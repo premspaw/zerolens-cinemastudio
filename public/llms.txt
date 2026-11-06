@@ -1,0 +1,18 @@
+# ZeroLens
+
+> ZeroLens is a web-based AI video creation studio for creating and editing video content, including product and UGC ads, fashion reels, food videos, real estate tours, and cinematic projects.
+
+## Public pages
+
+- [Home](https://zerolens.in/): Overview of the ZeroLens creative studio.
+- [AI food videos](https://zerolens.in/food): Food, restaurant, and menu video workflow.
+- [AI fashion videos](https://zerolens.in/fashion): Fashion reels, lookbooks, and product lifestyle videos.
+- [Real estate videos](https://zerolens.in/real-estate): Property tours and real estate marketing videos.
+- [AI cinema](https://zerolens.in/cinema): Cinematic projects and filmmaking workflows.
+- [Privacy](https://zerolens.in/privacy.html)
+- [Terms](https://zerolens.in/terms.html)
+- [Support](https://zerolens.in/support.html)
+
+## Notes
+
+ZeroLens is a software product, not a video production agency. Product capabilities, availability, and pricing can change; consult the live site for current details. Public pages are intended for discovery. User projects and account areas require the app and may require sign-in.

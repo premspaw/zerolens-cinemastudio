@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+
+# Allow ChatGPT Search to discover and cite public ZeroLens pages.
+User-agent: OAI-SearchBot
+Allow: /
+
+# Training crawler; separate from ChatGPT Search discovery.
+User-agent: GPTBot
+Disallow: /
+
+Sitemap: https://zerolens.in/sitemap.xml
