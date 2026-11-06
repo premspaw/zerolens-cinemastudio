@@ -30,6 +30,8 @@ dist-ssr
 
 # Local/temp files
 *.txt
+!public/robots.txt
+!public/llms.txt
 *.log
 
 # Generated assets
