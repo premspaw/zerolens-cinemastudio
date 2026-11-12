@@ -1,0 +1,2755 @@
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useShorts } from "@/hooks/useShorts";
+import { useZeeBrain } from "../lib/zee-brain";
+import type { StudioProject } from "../lib/studio-projects";
+import type { HeaderTab } from "../components/AppleDockNav";
+import {
+  extractGalleryTagsFromName,
+  type GalleryClipItem,
+} from "../lib/pipeline-b/explainer-canvas-renderer";
+import { validateSceneScript } from "../lib/procedural-engine";
+import {
+  type EngineType,
+  type FormatType,
+  type TimingType,
+  type VoiceType,
+  type VoiceTrack,
+  type VideoAspectRatio,
+  type Beat,
+  type ChatMessageItem,
+  ENGINE_OPTIONS,
+  TEMPLATES,
+  FORMAT_OPTIONS,
+  AUTO_EDIT_TEMPLATE_OPTIONS,
+  MAX_AUDIO_STORY_DURATION_SEC,
+} from "../types";
+import { SHOWCASE_REELS } from "../constants";
+import { readGenerationResponse, addTokenUsage } from "../lib/studio-generators";
+import { calcReelShorts } from "../lib/pricing";
+import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
+import { useAppStore } from "../../../store";
+
+export type StudioMode = "create" | "autoEdit";
+
+// Strip fields that are huge / re-derivable before persisting a reel, and cap
+// how many reels are kept in a stored library (newest last).
+function slimReelsForStorage(list: ChatMessageItem[]): ChatMessageItem[] {
+  return (list || []).slice(-30).map((m: any) => {
+    if (!m || typeof m !== "object") return m;
+    const next: any = { ...m };
+    if (next.editPlan?.samBox?.frameMasks) {
+      next.editPlan = {
+        ...next.editPlan,
+        samBox: { ...next.editPlan.samBox, frameMasks: undefined },
+      };
+    }
+    // Strip multi-MB base64 data: audio URIs so localStorage never hits QuotaExceededError
+    // while keeping /api/sfx/... URLs and sparkCode 100% intact.
+    if (
+      typeof next.soundEffectsTrack?.url === "string" &&
+      next.soundEffectsTrack.url.startsWith("data:") &&
+      next.soundEffectsTrack.url.length > 65536
+    ) {
+      next.soundEffectsTrack = {
+        ...next.soundEffectsTrack,
+        url: undefined,
+      };
+    }
+    if (Array.isArray(next.voiceTracks)) {
+      next.voiceTracks = next.voiceTracks.map((vt: any) =>
+        typeof vt?.url === "string" && vt.url.startsWith("data:") && vt.url.length > 65536
+          ? { ...vt, url: "" }
+          : vt
+      );
+    }
+    if (next.audioStory && typeof next.audioStory === "object") {
+      next.audioStory = {
+        ...next.audioStory,
+        audioDataUrl: undefined,
+        waveform: undefined,
+      };
+    }
+    return next;
+  });
+}
+
+// Only real, user-generated reels belong in the durable library — not the
+// bundled showcase placeholders.
+const SHOWCASE_IDS = new Set(SHOWCASE_REELS.map((r) => r.id));
+function isRealReel(m: any): boolean {
+  if (!m?.id) return false;
+  // If it's a showcase reel but has user-generated sparkCode or edits, it IS a real reel and MUST be saved!
+  if (SHOWCASE_IDS.has(m.id) && !m?.sparkCode) return false;
+  return Boolean(
+    m?.generationStatus || m?.sparkCode || m?.videoUrl || m?.pipelineBRunId || m?.audioStory || m?.proceduralStory
+  );
+}
+
+export function buildBeatsFromEditPlan(editPlan: any): Beat[] {
+  if (!editPlan) return [];
+  const visualSegments = editPlan.visualSegments || [];
+  const keepSegments = editPlan.keepSegments || editPlan.cuts || editPlan.edlSegments || [];
+  const scenes = editPlan.scenes || [];
+  const rawSegments = visualSegments.length > 0 ? visualSegments : keepSegments;
+
+  if (rawSegments.length === 0 && scenes.length > 0) {
+    return scenes.map((sc: any, idx: number) => {
+      const dur = 5;
+      return {
+        id: idx + 1,
+        label: `Scene ${idx + 1} • ${sc.title || "Scene"}`,
+        duration: `${dur}s`,
+        durNum: dur,
+        start: idx * dur,
+        end: (idx + 1) * dur,
+        script: sc.subtitle || sc.title || `Scene ${idx + 1}`,
+        headline: sc.title || `Scene ${idx + 1}`,
+        visualDesc: sc.subtitle || "Visual story beat",
+        motion: "Synchronized animated sticker & kinetic punch",
+        camera: "Static Wide Angle",
+        transition: "Cut",
+      };
+    });
+  }
+
+  return rawSegments.map((seg: any, idx: number) => {
+    const matchedScene = scenes[idx];
+    const segStart =
+      typeof seg?.start === "number" ? seg.start : Number(seg?.editStart ?? seg?.rawStart ?? seg?.inSec ?? 0);
+    const segEnd =
+      typeof seg?.end === "number" ? seg.end : Number(seg?.editEnd ?? seg?.rawEnd ?? seg?.outSec ?? segStart + 1);
+    const segDur = Math.max(0.1, +(segEnd - segStart).toFixed(2));
+    const zoom =
+      typeof seg?.cameraZoom === "number"
+        ? seg.cameraZoom
+        : typeof seg?.zoomScale === "number"
+        ? seg.zoomScale
+        : typeof seg?.zoom === "number"
+        ? seg.zoom
+        : 1.0;
+    const techniqueLabel = seg?.template || (seg?.technique ? String(seg.technique).replace(/_/g, " ").toUpperCase() : "");
+    const layoutLabel = seg?.layoutType ? String(seg.layoutType).replace(/_/g, " ") : (seg?.layout ? String(seg.layout).replace(/_/g, " ") : "");
+    const headline = seg?.headlineText || matchedScene?.title || (techniqueLabel || (zoom > 1 ? `Punch-in ${zoom.toFixed(2)}x` : "Wide Shot"));
+    const script = seg?.spokenReference || matchedScene?.subtitle || `Scene ${idx + 1} (${zoom > 1 ? `${zoom.toFixed(2)}x Punch-in` : "Wide Shot"})`;
+
+    return {
+      id: idx + 1,
+      label: `Scene ${idx + 1}${techniqueLabel ? ` • ${techniqueLabel}` : ""}`,
+      duration: `${segDur.toFixed(1)}s`,
+      durNum: segDur,
+      start: +segStart.toFixed(2),
+      end: +segEnd.toFixed(2),
+      script,
+      headline,
+      visualDesc: seg?.motionIntent
+        ? `${techniqueLabel} (${layoutLabel}) — ${seg.motionIntent}`
+        : `Retained speech segment from ${segStart.toFixed(1)}s to ${segEnd.toFixed(1)}s`,
+      motion: seg?.motionIntent || "Synchronized animated sticker & kinetic punch",
+      camera: zoom > 1 ? `Dynamic ${zoom.toFixed(2)}x Zoom Punch-in` : "Static Wide Angle",
+      transition: seg?.transitionDirection
+        ? `${String(seg.transitionDirection).replace(/_/g, " ")} entrance`
+        : "Cut",
+    };
+  });
+}
+
+export function useZeroEditsStudio() {
+  const shortsData = useShorts();
+  const spend = shortsData?.spend || (async () => ({ success: true }));
+  const canAfford = shortsData?.canAfford || (() => true);
+  const { recordPageActivity, lockStudioProject, brain } = useZeeBrain();
+  // App-wide logged-in user (same source every other studio uses). Reels are
+  // saved per user in R2 under users/<userId>/ — see the sync effects below.
+  const userId =
+    (useAppStore((state: any) => state.userProfile?.id) as string | undefined) || null;
+
+  const [activeProject, setActiveProject] = useState<StudioProject | null>(null);
+  const [isNewReelModalOpen, setIsNewReelModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (brain?.activeProject && !activeProject) {
+      setActiveProject(brain.activeProject);
+    }
+  }, [brain?.activeProject]);
+
+  const [format, setFormat] = useState<FormatType>("auto");
+  const [engine, setEngine] = useState<EngineType>("gemini"); // Default to Gemini 4 Argon ("Very Smart")
+  const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>("9:16");
+  const [autoEditTemplate, setAutoEditTemplate] = useState<
+    "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery"
+  >("storyExplainer");
+  const [timing, setTiming] = useState<TimingType>("15s");
+  const [voice, setVoice] = useState<VoiceType>("EN-IN");
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [soundEffectsEnabled, setSoundEffectsEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("zeroedits_sfx_enabled") !== "false";
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleSoundEffects = useCallback(() => {
+    setSoundEffectsEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("zeroedits_sfx_enabled", String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("zeroedits_sfx_enabled", String(soundEffectsEnabled));
+    } catch {}
+  }, [soundEffectsEnabled]);
+  const [activeHeaderTab, setActiveHeaderTab] = useState<HeaderTab>("edit");
+  const [studioMode, setStudioMode] = useState<StudioMode>("create");
+  const [editScript, setEditScript] = useState("");
+  const [showEditScript, setShowEditScript] = useState(false);
+  const [editVideoName, setEditVideoName] = useState<string | null>(null);
+  const [editVideoDuration, setEditVideoDuration] = useState<number | null>(null);
+  const editVideoFileRef = useRef<File | null>(null);
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [audioVoiceoverName, setAudioVoiceoverName] = useState<string | null>(null);
+  const [audioVoiceoverDuration, setAudioVoiceoverDuration] = useState<number | null>(null);
+  const [audioVoiceoverOverLimit, setAudioVoiceoverOverLimit] = useState(false);
+  const [audioVoiceoverUrl, setAudioVoiceoverUrl] = useState<string | null>(null);
+  const [audioVoiceoverPlaying, setAudioVoiceoverPlaying] = useState(false);
+  const [audioStyle, setAudioStyle] = useState<"auto" | "anime" | "cinematic" | "storybook" | "noir">("anime");
+  const audioVoiceoverFileRef = useRef<File | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [referenceImageName, setReferenceImageName] = useState<string | null>(null);
+  const [referenceImageUrl, setReferenceImageUrl] = useState<string | null>(null);
+  const referenceImageFileRef = useRef<File | null>(null);
+  const referenceImageInputRef = useRef<HTMLInputElement | null>(null);
+  const [galleryClips, setGalleryClips] = useState<GalleryClipItem[]>([]);
+  const galleryFilesByIdRef = useRef<Map<string, File>>(new Map());
+  const [galleryFolderName, setGalleryFolderName] = useState<string | null>(null);
+  const galleryFolderInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryFilesInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleConnectGalleryFiles = useCallback(
+    (fileList: FileList | null) => {
+      if (!fileList || fileList.length === 0) return;
+      const items: GalleryClipItem[] = [];
+      let detectedFolder: string | null = null;
+
+      Array.from(fileList).forEach((file, idx) => {
+        const relPath = (file as any).webkitRelativePath || "";
+        if (relPath && !detectedFolder) {
+          const parts = relPath.split("/");
+          if (parts.length > 1) detectedFolder = parts[0];
+        }
+        const isVideo =
+          file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
+        const isImage =
+          file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|avif)$/i.test(file.name);
+        if (!isVideo && !isImage) return;
+
+        const subFolder = relPath ? relPath.split("/").slice(0, -1).join(" ") : "";
+        const tags = extractGalleryTagsFromName(file.name, subFolder);
+        const rawUrl = URL.createObjectURL(file);
+        const id = `gal-${Date.now()}-${idx}-${file.name.replace(/[^a-zA-Z0-9]/g, "")}`;
+        galleryFilesByIdRef.current.set(id, file);
+        items.push({
+          id,
+          name: file.name,
+          folderName: detectedFolder || undefined,
+          url: isVideo ? `${rawUrl}#gallery-video` : rawUrl,
+          kind: isVideo ? "video" : "image",
+          tags,
+        });
+      });
+
+      if (items.length > 0) {
+        setGalleryClips((prev) => [...prev, ...items]);
+        if (detectedFolder) {
+          setGalleryFolderName(detectedFolder);
+        } else if (!galleryFolderName) {
+          setGalleryFolderName("Personal Gallery");
+        }
+      }
+    },
+    [galleryFolderName]
+  );
+
+  const [input, setInput] = useState("");
+  const [isInternetEnabled, setIsInternetEnabled] = useState(false);
+  const [reviewCutsFirst, setReviewCutsFirst] = useState(false);
+
+  const [messages, setMessages] = useState<ChatMessageItem[]>(SHOWCASE_REELS);
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>("reel-1");
+  const hasHydratedHistoryRef = useRef(false);
+  const skipNextMessageScrollRef = useRef(false);
+  const restoreChatScrollRef = useRef<number | null>(null);
+  const skipSelectedPersistRef = useRef(true);
+  const autoUpgradedHistoryIdsRef = useRef<Set<string>>(new Set());
+
+  // Load persisted history safely on client mount
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get("tab") as HeaderTab | null;
+      const hash = window.location.hash.replace("#", "") as HeaderTab;
+      const targetTab = tabParam || hash;
+      if (
+        targetTab &&
+        (targetTab === "z" ||
+          targetTab === "u" ||
+          targetTab === "script" ||
+          targetTab === "edit" ||
+          targetTab === "post")
+      ) {
+        setActiveHeaderTab(targetTab);
+      }
+    }
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("pageshow", handlePageShow);
+
+    try {
+      const saved = localStorage.getItem("paper_studio_reels_v4");
+      const savedSelectedId = localStorage.getItem("paper_studio_selected_reel_v1");
+      const savedScroll = Number(sessionStorage.getItem("paper_studio_chat_scroll_v1"));
+      restoreChatScrollRef.current = Number.isFinite(savedScroll) ? savedScroll : null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const cleaned = parsed.filter((m: any) => {
+            if (m?.typing) return false;
+            if (typeof m?.proceduralStory?.sceneScript === "string") return false;
+            if (typeof m?.sparkCode === "string" && m.sparkCode.includes("Most people get")) return false;
+            if (typeof m?.sparkCode === "string" && m.sparkCode.includes("const SCENE_SCRIPT =")) return false;
+            return true;
+          });
+          const repaired = cleaned.map((m: any) => {
+            const cleanedText =
+              typeof m?.text === "string"
+                ? m.text.replace(/Paper Studio/gi, "Zeroedits")
+                : m?.text;
+            const strippedProcedural =
+              m?.id === "reel-procedural-dusk" || m?.proceduralStory
+                ? { ...m, proceduralStory: undefined }
+                : m;
+            const stuck =
+              (strippedProcedural?.generationStatus === "storyboarding" ||
+                strippedProcedural?.generationStatus === "rendering") &&
+              (!Array.isArray(strippedProcedural?.beats) || strippedProcedural.beats.length === 0) &&
+              !strippedProcedural?.sparkCode &&
+              !strippedProcedural?.storyboard;
+            return stuck
+              ? {
+                  ...strippedProcedural,
+                  typing: false,
+                  generationStatus: "error",
+                  text:
+                    cleanedText ||
+                    "This generation was interrupted. Press Generate to try again.",
+                  generationError:
+                    "Interrupted before any scenes were planned. Your other reels are untouched.",
+                }
+              : { ...strippedProcedural, text: cleanedText };
+          });
+          if (repaired.length > 0) {
+            skipNextMessageScrollRef.current = true;
+            setMessages(repaired);
+            const lastRealReel = [...repaired].reverse().find(isRealReel);
+            const fallbackId = lastRealReel?.id || repaired[repaired.length - 1]?.id || "reel-1";
+            const preferredId =
+              savedSelectedId && repaired.some((m: any) => m?.id === savedSelectedId)
+                ? savedSelectedId
+                : fallbackId;
+            setSelectedMessageId(preferredId);
+
+            // Auto-recover any Pipeline B message whose run completed on disk
+            repaired.forEach((m: any) => {
+              if (
+                m?.pipelineBRunId &&
+                (!m?.videoUrl ||
+                  m?.generationStatus === "error" ||
+                  m?.generationStatus === "rendering" ||
+                  m?.generationStatus === "storyboarding" ||
+                  !Array.isArray(m?.beats) ||
+                  m?.beats.length === 0)
+              ) {
+                fetch(`/api/pipeline-b/status/${m.pipelineBRunId}`)
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((data) => {
+                    const st = data?.state || data?.result;
+                    const isDone = (data?.status === "COMPLETED" || st?.status === "completed" || st?.currentStage === "PREVIEW_READY");
+                    if (st && isDone && (st.editPlan || st.manifest)) {
+                      const editPlan = st.editPlan || st;
+                      if (editPlan.samBox) {
+                        delete editPlan.samBox.frameMasks;
+                      }
+                      const beats = buildBeatsFromEditPlan(editPlan);
+                      const rId = st.runId || m.pipelineBRunId;
+                      const bust = Date.now();
+                      setMessages((prev) =>
+                        prev.map((msg) =>
+                          msg.id === m.id
+                            ? {
+                                ...msg,
+                                generationStatus: "ready",
+                                generationError: undefined,
+                                pipeline: "pipeline-b",
+                                pipelineBRunId: rId,
+                                videoUrl: `/api/pipeline-b/media/${rId}/clean?t=${bust}`,
+                                finalDownloadUrl: `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+                                sparkCode: data?.sparkCode || data?.motionCode || st?.sparkCode || st?.motionCode || st?.editPlan?.sparkCode || st?.editPlan?.motionCode || editPlan?.sparkCode || editPlan?.motionCode || msg.sparkCode || "",
+                                soundEffectsTrack: data?.soundEffectsTrack || st?.soundEffectsTrack || editPlan?.soundEffectsTrack || msg.soundEffectsTrack || { url: data?.soundEffectsUrl || st?.soundEffectsUrl || `/api/pipeline-b/media/${rId}/sfx?t=${bust}` },
+                                editPlan,
+                                beats: beats.length > 0 ? beats : msg.beats,
+                                text:
+                                  msg.text && !msg.text.includes("interrupted")
+                                    ? msg.text
+                                    : "✨ Zee is done! Your edited reel is ready in the preview area.",
+                              }
+                            : msg
+                        )
+                      );
+                    }
+                  })
+                  .catch(() => {});
+              }
+            });
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Could not load reels from localStorage", e);
+    } finally {
+      hasHydratedHistoryRef.current = true;
+    }
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
+
+  useEffect(() => {
+    if (skipSelectedPersistRef.current) {
+      skipSelectedPersistRef.current = false;
+      return;
+    }
+    if (selectedMessageId)
+      localStorage.setItem("paper_studio_selected_reel_v1", selectedMessageId);
+  }, [selectedMessageId]);
+
+  // Save history to localStorage (instant cache only — durable copy is in R2)
+  useEffect(() => {
+    if (!hasHydratedHistoryRef.current) return;
+    if (!messages || messages.length === 0) return;
+    try {
+      localStorage.setItem(
+        "paper_studio_reels_v4",
+        JSON.stringify(slimReelsForStorage(messages))
+      );
+    } catch {
+      try {
+        ["paper_studio_reels_v1", "paper_studio_reels_v2", "paper_studio_reels_v3"].forEach((k) =>
+          localStorage.removeItem(k)
+        );
+        const ultraSlim = slimReelsForStorage(messages.slice(-5)).map((m: any) => ({
+          ...m,
+          audioStory: m?.audioStory
+            ? { ...m.audioStory, audioDataUrl: undefined, waveform: undefined }
+            : undefined,
+        }));
+        localStorage.setItem("paper_studio_reels_v4", JSON.stringify(ultraSlim));
+      } catch {
+        // Browser storage full — R2 copy remains the durable store
+      }
+    }
+  }, [messages]);
+
+  // ── Per-user reel library in R2 + server disk: users/<userId>/zeroedits-reels.json ──
+  const effectiveUserId = userId && userId !== "anon" ? userId : "default-creator";
+  const cloudReelsReadyForRef = useRef<string | null>(null);
+  const cloudReelsJsonRef = useRef<string>("");
+  const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load this user's saved reels from server disk / R2 once hydrated.
+  useEffect(() => {
+    if (!hasHydratedHistoryRef.current) return;
+    if (cloudReelsReadyForRef.current === effectiveUserId) return;
+    cloudReelsReadyForRef.current = effectiveUserId;
+    fetch(`/api/zeroedits/reels?userId=${encodeURIComponent(effectiveUserId)}`, {
+      headers: { "x-user-id": effectiveUserId },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json?.success) return;
+        const cloud: any[] = Array.isArray(json.data) ? json.data : [];
+        const cleaned = cloud.filter(
+          (m: any) =>
+            !m?.typing &&
+            typeof m?.proceduralStory?.sceneScript !== "string" &&
+            !(typeof m?.sparkCode === "string" && m.sparkCode.includes("Most people get"))
+        );
+        cloudReelsJsonRef.current = JSON.stringify(
+          slimReelsForStorage(cleaned.filter(isRealReel))
+        );
+        if (cleaned.length > 0) {
+          skipNextMessageScrollRef.current = true;
+          setMessages((prev) => {
+            const mergedMap = new Map<string, any>();
+            // Start with local messages so in-progress or freshly generated code is never lost
+            (prev || []).forEach((m: any) => {
+              if (m?.id) mergedMap.set(m.id, m);
+            });
+            // Merge cloud messages, keeping the richest version of sparkCode / beats
+            cleaned.forEach((cm: any) => {
+              const existing = mergedMap.get(cm.id);
+              if (!existing) {
+                mergedMap.set(cm.id, cm);
+              } else {
+                mergedMap.set(cm.id, {
+                  ...existing,
+                  ...cm,
+                  sparkCode: cm.sparkCode || existing.sparkCode || "",
+                  storyboard: cm.storyboard || existing.storyboard,
+                  beats:
+                    Array.isArray(cm.beats) && cm.beats.length > 0
+                      ? cm.beats
+                      : existing.beats,
+                  generationStatus:
+                    cm.sparkCode || existing.sparkCode
+                      ? "ready"
+                      : cm.generationStatus || existing.generationStatus,
+                });
+              }
+            });
+            return Array.from(mergedMap.values());
+          });
+          const lastCloudReal = [...cleaned].reverse().find(isRealReel);
+          const fallbackCloudId = lastCloudReal?.id || cleaned[cleaned.length - 1]?.id;
+          setSelectedMessageId((prev) =>
+            cleaned.some((m: any) => m.id === prev) ? prev : fallbackCloudId || prev
+          );
+        }
+      })
+      .catch(() => {});
+  }, [effectiveUserId]);
+
+  // Debounced save of the whole library to server disk + R2 whenever reels change.
+  useEffect(() => {
+    if (cloudReelsReadyForRef.current !== effectiveUserId) return;
+    const reels = slimReelsForStorage(messages).filter(isRealReel);
+    const payload = JSON.stringify(reels);
+    if (payload === cloudReelsJsonRef.current) return;
+    if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
+    cloudSaveTimerRef.current = setTimeout(() => {
+      fetch("/api/zeroedits/reels", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "x-user-id": effectiveUserId },
+        body: JSON.stringify({ userId: effectiveUserId, reels }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (json?.success) cloudReelsJsonRef.current = payload;
+        })
+        .catch(() => {});
+    }, 800);
+    return () => {
+      if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
+    };
+  }, [messages, effectiveUserId]);
+
+  const [activePopover, setActivePopover] = useState<
+    "format" | "engine" | "timing" | "voice" | null
+  >(null);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [activeBeat, setActiveBeat] = useState(0);
+  const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatingStep, setGeneratingStep] = useState("");
+
+  const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
+  const [codeModalContent, setCodeModalContent] = useState("");
+  const [regeneratedSceneCode, setRegeneratedSceneCode] = useState("");
+  const [regeneratedSceneDuration, setRegeneratedSceneDuration] = useState(0);
+  const [regeneratedSceneStart, setRegeneratedSceneStart] = useState(0);
+  const [regeneratedSceneCameraPacing, setRegeneratedSceneCameraPacing] = useState<
+    Array<{ time: number; zoom: number }>
+  >([]);
+  const [codeModalBeat, setCodeModalBeat] = useState<Beat | null>(null);
+  const [isGeneratingCode, setIsGeneratingCode] = useState(false);
+  const [isCodeCopied, setIsCodeCopied] = useState(false);
+  const [modalTab, setModalTab] = useState<"preview" | "code">("preview");
+  const [isFullReelMode, setIsFullReelMode] = useState(true);
+  const [replayKey, setReplayKey] = useState(0);
+  const [modalActiveBeatIndex, setModalActiveBeatIndex] = useState(0);
+  const [modalElapsed, setModalElapsed] = useState(0);
+  const [isModalPlaying, setIsModalPlaying] = useState(true);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [activeDownloadNotification, setActiveDownloadNotification] = useState<{
+    isOpen: boolean;
+    status: "downloading" | "ready" | "error";
+    filename: string;
+    downloadUrl: string;
+    message?: string;
+  } | null>(null);
+
+  const triggerUserDownload = useCallback((url: string, filename: string, title?: string) => {
+    setActiveDownloadNotification({
+      isOpen: true,
+      status: "downloading",
+      filename,
+      downloadUrl: url,
+      message: title ? `Preparing ${title}...` : "Starting MP4 download...",
+    });
+
+    (async () => {
+      try {
+        // 1. If it's already a blob: or data: URL, trigger direct anchor download immediately
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            try { document.body.removeChild(a); } catch {}
+          }, 1000);
+
+          setActiveDownloadNotification((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "ready",
+                  message: "Download started! If not saved automatically, click below to save:",
+                }
+              : null
+          );
+          return;
+        }
+
+        // 2. For same-origin / relative / HTTP URLs, fetch as blob to guarantee native file save dialog
+        const downloadUrl = url.includes("?")
+          ? (!url.includes("download=") ? `${url}&download=1` : url)
+          : `${url}?download=1`;
+
+        try {
+          const res = await fetch(downloadUrl);
+          if (res.ok) {
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              try { document.body.removeChild(a); } catch {}
+              // Revoke after 60s so user can also click Save in notification card if needed
+              setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 60000);
+            }, 1000);
+
+            setActiveDownloadNotification((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: "ready",
+                    downloadUrl: blobUrl,
+                    message: "Download ready! If not saved automatically, click below to save:",
+                  }
+                : null
+            );
+            return;
+          }
+        } catch (fetchErr) {
+          console.warn("[triggerUserDownload] blob fetch failed, falling back to direct navigation:", fetchErr);
+        }
+
+        // 3. Fallback: direct anchor click without target="_blank" so browsers download directly
+        const a = document.createElement("a");
+        a.href = downloadUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          try { document.body.removeChild(a); } catch {}
+        }, 1000);
+
+        setActiveDownloadNotification((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "ready",
+                downloadUrl,
+                message: "Download started! If not saved automatically, click below to save:",
+              }
+            : null
+        );
+      } catch (err) {
+        console.error("[triggerUserDownload] download failed:", err);
+        setActiveDownloadNotification((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "error",
+                message: "Download failed. Please try again or open directly.",
+              }
+            : null
+        );
+      }
+    })();
+  }, []);
+
+  const [expandedPromptIds, setExpandedPromptIds] = useState<Record<string, boolean>>({});
+  const togglePrompt = (id: string) => {
+    setExpandedPromptIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleSelectHistoryItem = (messageId: string) => {
+    setSelectedMessageId(messageId);
+    const target = messages.find((m) => m.id === messageId);
+    if (target) {
+      if (target.format && target.format !== "auto") {
+        setFormat(target.format as FormatType);
+      }
+      if (target.timing) {
+        setTiming(target.timing as TimingType);
+      }
+      if (target.voice) {
+        setVoice(target.voice as VoiceType);
+      }
+      setAspectRatio(target.aspectRatio || target.audioStory?.aspectRatio || "9:16");
+    }
+    setActiveBeat(0);
+    setIsPlaying(true);
+    setIsMobileDrawerOpen(false);
+
+    setTimeout(() => {
+      const el = document.getElementById(`msg-${messageId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+  };
+
+  const handleSelectFormat = useCallback((newFormat: FormatType) => {
+    setFormat(newFormat);
+    if (newFormat !== "auto") {
+      const realMatch = [...messages].reverse().find((m) => isRealReel(m) && m.format === newFormat);
+      const showcaseMatch = messages.find((m) => SHOWCASE_IDS.has(m.id) && m.format === newFormat);
+      const match = realMatch || showcaseMatch;
+      if (match) {
+        setSelectedMessageId(match.id);
+        setActiveBeat(0);
+        setIsPlaying(true);
+      }
+    }
+  }, [messages]);
+
+  const handleProjectCreated = (project: StudioProject, launchPrompt?: string) => {
+    setActiveProject(project);
+    lockStudioProject(project);
+    setAspectRatio(project.lockedMemory.aspectRatio === "16:9" ? "16:9" : "9:16");
+
+    const projTemplate = (project.lockedMemory.template || (project.formatType === "procedural" ? "procedural" : "paperCard")) as FormatType;
+    if (projTemplate) {
+      setFormat(projTemplate);
+    }
+    const projVoice = project.lockedMemory.voice as VoiceType;
+    if (projVoice) {
+      setVoice(projVoice);
+      setVoiceEnabled(true);
+    }
+    const finalPrompt = (launchPrompt || project.storyPrompt || "").trim();
+    if (finalPrompt) {
+      setInput(finalPrompt);
+      // Auto-launch so the new reel immediately starts generating with the chosen template!
+      setTimeout(() => {
+        void handleSend(finalPrompt, projTemplate);
+      }, 80);
+    } else {
+      const matchingMsg = [...messages].reverse().find((m) => m.format === projTemplate);
+      if (matchingMsg) {
+        setSelectedMessageId(matchingMsg.id);
+        setActiveBeat(0);
+        setIsPlaying(true);
+      }
+    }
+
+    recordPageActivity(
+      "edit",
+      "Edit • Studio Project",
+      `Activated project "${project.title}" (${project.formatType}) - Voice: ${project.lockedMemory.voice}, Tone: ${project.lockedMemory.tonality}`,
+      project.title
+    );
+
+    setIsMobileDrawerOpen(false);
+    setTimeout(() => {
+      textareaRef.current?.focus();
+    }, 100);
+  };
+
+  const handleNextSeriesEpisode = (project: StudioProject) => {
+    const nextEpNum = (project.seriesMeta?.currentEpisode ?? 1) + 1;
+    const nextEpTitle = `${project.seriesMeta?.seriesName || project.title} - Episode ${nextEpNum}`;
+    const nextPrompt = `Episode ${nextEpNum}: `;
+    setInput(nextPrompt);
+
+    const updated: StudioProject = {
+      ...project,
+      seriesMeta: project.seriesMeta
+        ? {
+            ...project.seriesMeta,
+            currentEpisode: nextEpNum,
+            episodes: [
+              ...(project.seriesMeta.episodes || []),
+              {
+                id: `ep-${nextEpNum}-${Date.now()}`,
+                episodeNumber: nextEpNum,
+                title: nextEpTitle,
+                hook: nextPrompt,
+                status: "in_progress",
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          }
+        : undefined,
+      activityLog: [
+        {
+          timestamp: new Date().toLocaleTimeString(),
+          action: "Started Next Episode",
+          details: `Advanced to Episode ${nextEpNum} with locked tone "${project.lockedMemory.tonality}" and voice "${project.lockedMemory.voice}".`,
+        },
+        ...(project.activityLog || []),
+      ],
+    };
+
+    setActiveProject(updated);
+    lockStudioProject(updated);
+
+    fetch("/api/studio/project", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+      body: JSON.stringify(updated),
+    }).catch(console.error);
+
+    setTimeout(() => {
+      textareaRef.current?.focus();
+    }, 100);
+  };
+
+  const handleNewReel = () => {
+    setIsNewReelModalOpen(true);
+  };
+
+  const handleDeleteHistoryItem = (messageId: string) => {
+    setMessages((prev) => {
+      const filtered = prev.filter((m) => m.id !== messageId);
+      if (filtered.length === 0) return SHOWCASE_REELS;
+      return filtered;
+    });
+    if (selectedMessageId === messageId) {
+      setSelectedMessageId(null);
+    }
+    fetch("/api/zeroedits/reels/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-id": effectiveUserId },
+      body: JSON.stringify({ userId: effectiveUserId, id: messageId }),
+    }).catch(() => {});
+  };
+
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  const latestMessageRef = useRef<HTMLDivElement>(null);
+  const isInitialMountRef = useRef(true);
+  const prevMessagesLengthRef = useRef(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const savedTop = restoreChatScrollRef.current;
+    if (savedTop === null || !chatContainerRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (chatContainerRef.current) chatContainerRef.current.scrollTop = savedTop;
+      restoreChatScrollRef.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [messages]);
+
+  const activeMessage = useMemo(() => {
+    if (selectedMessageId) {
+      const found = messages.find((message) => message.id === selectedMessageId);
+      if (found) return found;
+    }
+    return [...messages]
+      .reverse()
+      .find(
+        (m) =>
+          m.role === "assistant" &&
+          (m.beats || m.audioStory || m.proceduralStory || m.videoUrl || m.finalDownloadUrl || m.sparkCode)
+      );
+  }, [messages, selectedMessageId]);
+
+  const currentSparkCode = activeMessage?.sparkCode || "";
+  const currentStoryboard = activeMessage?.storyboard;
+  const sparkError = activeMessage?.generationError || undefined;
+
+  const updateMessage = (messageId: string, patch: Partial<ChatMessageItem>) => {
+    setMessages((previous) =>
+      previous.map((message) => (message.id === messageId ? { ...message, ...patch } : message))
+    );
+  };
+
+  // Auto-upgrade any selected History item that only has text beats (no sparkCode)
+  // into a real playing Spark animation preview and save it to History.
+  useEffect(() => {
+    if (!activeMessage || isGenerating) return;
+    if (
+      activeMessage.pipeline === "pipeline-b" ||
+      activeMessage.sparkCode ||
+      activeMessage.audioStory ||
+      activeMessage.videoUrl ||
+      activeMessage.finalDownloadUrl ||
+      activeMessage.typing ||
+      activeMessage.generationStatus === "storyboarding" ||
+      activeMessage.generationStatus === "error" ||
+      Boolean(activeMessage.generationError) ||
+      !Array.isArray(activeMessage.beats) ||
+      activeMessage.beats.length === 0
+    ) {
+      return;
+    }
+    if (autoUpgradedHistoryIdsRef.current.has(activeMessage.id)) return;
+    autoUpgradedHistoryIdsRef.current.add(activeMessage.id);
+
+    const targetId = activeMessage.id;
+    const targetFormat = (activeMessage.format && activeMessage.format !== "auto"
+      ? activeMessage.format
+      : "paperCard") as FormatType;
+    const targetDur =
+      activeMessage.beats.reduce((m, b) => Math.max(m, Number(b.end) || 0), 0) ||
+      Number(String(activeMessage.timing || "15s").replace("s", "")) ||
+      15;
+    const targetTheme = activeMessage.theme || TEMPLATES[targetFormat] || TEMPLATES.paperCard;
+
+    fetch("/api/code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-id": effectiveUserId },
+      body: JSON.stringify({
+        preferFast: true,
+        storyboard: {
+          ...(activeMessage.storyboard || {}),
+          title: activeMessage.topic || "Studio Reel",
+          duration: targetDur,
+          beats: activeMessage.beats,
+          format: targetFormat,
+          theme: targetTheme,
+        },
+        beats: activeMessage.beats,
+        duration: targetDur,
+        timing: `${Math.round(targetDur)}s`,
+        format: targetFormat,
+        engine: activeMessage.engine || "spark",
+        theme: targetTheme,
+        topic: activeMessage.topic || activeMessage.text || "Studio Reel",
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((codeJson) => {
+        if (codeJson?.success && codeJson.data?.code) {
+          updateMessage(targetId, {
+            sparkCode: codeJson.data.code,
+            storyboard: codeJson.data.storyboard || activeMessage.storyboard,
+            timeline: codeJson.data.timeline || codeJson.data.storyboard?.timeline,
+            cueSheet: codeJson.data.cueSheet || codeJson.data.storyboard?.cueSheet,
+            captionsSrt: codeJson.data.captionsSrt || codeJson.data.storyboard?.captionsSrt,
+            qualityNote: codeJson.data.qualityNote || undefined,
+            generationStatus: "ready",
+            generationError: undefined,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [activeMessage, isGenerating, effectiveUserId]);
+
+  const handlePreviewReady = () => {
+    if (activeMessage?.generationStatus !== "rendering" || !activeMessage.sparkCode) return;
+    updateMessage(activeMessage.id, {
+      generationStatus: "ready",
+      generationError: undefined,
+      text: "Your video is ready. Watch it here, or explore Zee’s scene-by-scene direction below.",
+    });
+  };
+
+  const handlePreviewError = (message: string) => {
+    if (!activeMessage || activeMessage.generationError === message) return;
+    // If the message already has valid sparkCode or videoUrl, do NOT corrupt its status to "error"
+    if (activeMessage.sparkCode || activeMessage.videoUrl || activeMessage.finalDownloadUrl) {
+      console.warn("[ZeroEdits preview runtime notice]:", message);
+      return;
+    }
+    updateMessage(activeMessage.id, {
+      generationStatus: "error",
+      generationError: message,
+      text: "Your storyboard is saved. Zee needs another try to finish the preview.",
+    });
+  };
+
+  const currentBeats = useMemo(() => {
+    return activeMessage?.beats || [];
+  }, [activeMessage]);
+
+  const currentTheme =
+    activeMessage?.theme ||
+    (activeMessage?.format && activeMessage.format !== "auto" && TEMPLATES[activeMessage.format]
+      ? TEMPLATES[activeMessage.format]
+      : format !== "auto"
+      ? TEMPLATES[format]
+      : TEMPLATES.paperCard);
+
+  const hasBeats =
+    currentBeats.length > 0 ||
+    Boolean(activeMessage?.audioStory) ||
+    Boolean(activeMessage?.proceduralStory) ||
+    Boolean(activeMessage?.videoUrl) ||
+    Boolean(activeMessage?.finalDownloadUrl) ||
+    Boolean(activeMessage?.sparkCode);
+
+  // Autoplay ticker synced to each beat's real duration — ONLY for static paperCard slides when no Spark animation or video is active
+  useEffect(() => {
+    if (
+      activeMessage?.sparkCode ||
+      currentSparkCode ||
+      activeMessage?.videoUrl ||
+      activeMessage?.finalDownloadUrl ||
+      activeMessage?.proceduralStory
+    ) {
+      return;
+    }
+    if (!isPlaying || currentBeats.length === 0 || isGenerating) return;
+    const currentDur = currentBeats[activeBeat]?.durNum || 2.5;
+    const timer = setTimeout(() => {
+      setActiveBeat((prev) => (prev + 1) % currentBeats.length);
+    }, currentDur * 1000);
+    return () => clearTimeout(timer);
+  }, [
+    isPlaying,
+    currentBeats,
+    activeBeat,
+    isGenerating,
+    activeMessage?.sparkCode,
+    currentSparkCode,
+    activeMessage?.videoUrl,
+    activeMessage?.finalDownloadUrl,
+    activeMessage?.proceduralStory,
+  ]);
+
+  // Modal continuous playback timer cycling all beats
+  useEffect(() => {
+    if (!isCodeModalOpen || !isModalPlaying || currentBeats.length === 0) return;
+    const totalSec = Number(timing.replace("s", "")) || 15;
+    const interval = setInterval(() => {
+      setModalElapsed((prev) => {
+        const next = +(prev + 0.1).toFixed(1);
+        if (next >= totalSec) {
+          setModalActiveBeatIndex(0);
+          return 0;
+        }
+        const matchingIdx = currentBeats.findIndex((b) => {
+          const bStart = typeof b.start === "number" ? b.start : 0;
+          const bEnd = typeof b.end === "number" ? b.end : totalSec;
+          return next >= bStart && next < bEnd;
+        });
+        if (matchingIdx !== -1) {
+          setModalActiveBeatIndex(matchingIdx);
+        }
+        return next;
+      });
+    }, 100);
+    return () => clearInterval(interval);
+  }, [isCodeModalOpen, isModalPlaying, currentBeats, timing]);
+
+  // Smooth scroll on brand new message
+  useEffect(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      prevMessagesLengthRef.current = messages.length;
+      return;
+    }
+    if (messages.length > prevMessagesLengthRef.current) {
+      prevMessagesLengthRef.current = messages.length;
+      if (skipNextMessageScrollRef.current) {
+        skipNextMessageScrollRef.current = false;
+        return;
+      }
+      latestMessageRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [messages.length]);
+
+  const handleRetrySpark = async (forceRegenerate = false) => {
+    const targetMessage = activeMessage;
+    const sb = targetMessage?.storyboard;
+    if (
+      !targetMessage ||
+      isGenerating ||
+      isGeneratingCode ||
+      targetMessage.pipeline === "pipeline-b" ||
+      targetMessage.videoUrl ||
+      targetMessage.editPlan
+    ) return;
+
+    // If we already have valid sparkCode and this is a reload attempt, do NOT wipe the code!
+    if (!forceRegenerate && targetMessage.sparkCode && targetMessage.sparkCode.length > 50) {
+      updateMessage(targetMessage.id, {
+        generationStatus: "ready",
+        generationError: undefined,
+      });
+      setReplayKey((k) => k + 1);
+      return;
+    }
+
+    if (!sb) return handleOpenFullReel({ ...targetMessage, sparkCode: targetMessage.sparkCode || "" });
+    setIsGeneratingCode(true);
+    updateMessage(targetMessage.id, {
+      generationStatus: "rendering",
+      generationError: undefined,
+    });
+    try {
+      const durationNum =
+        sb.duration || Number((targetMessage.timing || timing).replace("s", "")) || 10;
+      const res = await fetch("/api/code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+        body: JSON.stringify({
+          storyboard: sb,
+          topic: targetMessage.topic || targetMessage.text,
+          duration: durationNum,
+          timing: targetMessage.timing,
+          format: targetMessage.format,
+          engine: targetMessage.engine || engine,
+        }),
+      });
+      const codeJson = await readGenerationResponse(res, "Zee");
+      if (codeJson.success && codeJson.data?.code) {
+        updateMessage(targetMessage.id, {
+          sparkCode: codeJson.data.code,
+          generationStatus: "ready",
+          generationError: undefined,
+          tokenUsage: addTokenUsage(targetMessage.tokenUsage, codeJson.data.tokenUsage),
+        });
+        setCodeModalContent(codeJson.data.code);
+        setReplayKey((k) => k + 1);
+      } else {
+        throw new Error(codeJson.error || "Zee animation creation failed");
+      }
+    } catch (err: any) {
+      const msg = err.message || "Network error connecting to Zee";
+      updateMessage(targetMessage.id, {
+        generationStatus: targetMessage.sparkCode ? "ready" : "error",
+        generationError: msg,
+      });
+    } finally {
+      setIsGeneratingCode(false);
+    }
+  };
+
+  const handleEditVideoFile = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("video/") && !/\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(file.name))
+      return;
+    editVideoFileRef.current = file;
+    setEditVideoName(file.name.length > 28 ? `${file.name.slice(0, 25)}...` : file.name);
+    setEditVideoDuration(null);
+    try {
+      const url = URL.createObjectURL(file);
+      const probe = document.createElement("video");
+      probe.preload = "metadata";
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration)) setEditVideoDuration(probe.duration);
+        URL.revokeObjectURL(url);
+      };
+      probe.onerror = () => URL.revokeObjectURL(url);
+      probe.src = url;
+    } catch {}
+  };
+
+  const handleAudioVoiceoverFile = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("audio/") && !/\.(mp3|wav|m4a|aac|ogg|webm|flac)$/i.test(file.name))
+      return;
+    audioVoiceoverFileRef.current = file;
+    setAudioVoiceoverName(file.name.length > 28 ? `${file.name.slice(0, 25)}...` : file.name);
+    setAudioVoiceoverDuration(null);
+    setAudioVoiceoverOverLimit(false);
+    try {
+      const url = URL.createObjectURL(file);
+      setAudioVoiceoverUrl(url);
+      const probe = new Audio(url);
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration)) {
+          setAudioVoiceoverDuration(probe.duration);
+          setAudioVoiceoverOverLimit(probe.duration > MAX_AUDIO_STORY_DURATION_SEC);
+        }
+      };
+    } catch {}
+  };
+
+  const handleClearAudioVoiceover = () => {
+    if (audioPreviewAudioRef.current) {
+      audioPreviewAudioRef.current.pause();
+    }
+    audioVoiceoverFileRef.current = null;
+    setAudioVoiceoverName(null);
+    setAudioVoiceoverDuration(null);
+    setAudioVoiceoverOverLimit(false);
+    setAudioVoiceoverUrl(null);
+    setAudioVoiceoverPlaying(false);
+  };
+
+  const toggleAudioVoiceoverPreview = () => {
+    const audio = audioPreviewAudioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      audio.play().catch(console.warn);
+      setAudioVoiceoverPlaying(true);
+    } else {
+      audio.pause();
+      setAudioVoiceoverPlaying(false);
+    }
+  };
+
+  const handleReferenceImageFile = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) return;
+    referenceImageFileRef.current = file;
+    setReferenceImageName(file.name.length > 24 ? `${file.name.slice(0, 21)}...` : file.name);
+    try {
+      const url = URL.createObjectURL(file);
+      setReferenceImageUrl(url);
+    } catch {}
+  };
+
+  const handleClearReferenceImage = () => {
+    if (referenceImageUrl) {
+      try {
+        URL.revokeObjectURL(referenceImageUrl);
+      } catch {}
+    }
+    referenceImageFileRef.current = null;
+    setReferenceImageName(null);
+    setReferenceImageUrl(null);
+  };
+
+  const handleApproveCuts = async (message: ChatMessageItem) => {
+    if (!message.pipelineBRunId || isGenerating || isGeneratingCode) return;
+    const runId = message.pipelineBRunId;
+    setIsGenerating(true);
+    setGeneratingStep("Applying your cuts");
+
+    updateMessage(message.id, {
+      generationStatus: "rendering",
+    });
+
+    let pollTimer: NodeJS.Timeout | null = null;
+    pollTimer = setInterval(async () => {
+      try {
+        const statusRes = await fetch(`/api/pipeline-b/status/${runId}`);
+        if (statusRes.ok) {
+          const statusData = await statusRes.json();
+          const curStage = statusData?.state?.currentStage;
+          if (curStage === "CLEAN_VIDEO_CREATED") {
+            setGeneratingStep("Finishing your video");
+          } else if (curStage === "VISUAL_PLAN_CREATED") {
+            setGeneratingStep("Planning your scenes");
+          } else if (curStage === "MOTION_GENERATED") {
+            setGeneratingStep("Adding motion to your video");
+          } else if (curStage === "PREVIEW_READY") {
+            setGeneratingStep("Your video is ready!");
+          }
+        }
+      } catch {}
+    }, 800);
+
+    try {
+      const resumeRes = await fetch("/api/pipeline-b/resume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+        body: JSON.stringify({ runId }),
+      });
+      if (pollTimer) clearInterval(pollTimer);
+      const data = await resumeRes.json();
+      if (!resumeRes.ok || !data.success) {
+        throw new Error(data.error || "Failed to resume Pipeline B execution");
+      }
+
+      const state = data.state || {};
+      const bust = Date.now();
+      const cleanVideoUrl = `/api/pipeline-b/media/${runId}/clean?t=${bust}`;
+      const finalVideoUrl = `/api/pipeline-b/media/${runId}/final?t=${bust}`;
+      const beats = buildBeatsFromEditPlan(state.editPlan || state);
+
+      const resolvedSparkCode =
+        data.sparkCode ||
+        data.motionCode ||
+        state.sparkCode ||
+        state.motionCode ||
+        state.editPlan?.sparkCode ||
+        state.editPlan?.motionCode ||
+        message.sparkCode ||
+        "";
+
+      updateMessage(message.id, {
+        generationStatus: "ready",
+        generationError: undefined,
+        pipeline: "pipeline-b",
+        pipelineBRunId: runId,
+        videoUrl: cleanVideoUrl,
+        finalDownloadUrl: finalVideoUrl,
+        sparkCode: resolvedSparkCode,
+        soundEffectsTrack: data.soundEffectsTrack || state.soundEffectsTrack || state.editPlan?.soundEffectsTrack || message.soundEffectsTrack || { url: data.soundEffectsUrl || state.soundEffectsUrl || `/api/pipeline-b/media/${runId}/sfx?t=${bust}` },
+        beats: beats.length > 0 ? beats : message.beats,
+        editPlan: state.editPlan,
+        text: `✨ Zee finished your reel! Trimmed ${
+          state?.editPlan?.cutSilenceDuration || 0
+        }s. Clean video composited with 60fps kinetic graphics.`,
+      });
+    } catch (err: any) {
+      if (pollTimer) clearInterval(pollTimer);
+      updateMessage(message.id, {
+        generationStatus: "error",
+        generationError: err.message,
+        text: `❌ Error cutting video: ${err.message}`,
+      });
+    } finally {
+      if (pollTimer) clearInterval(pollTimer);
+      setIsGenerating(false);
+      setGeneratingStep("");
+    }
+  };
+
+  const handleRecreateSingleScene = async (
+    targetMessage: ChatMessageItem,
+    sceneIndex: number,
+    instruction: string,
+    customStart?: number,
+    customEnd?: number,
+    visualStyle = "auto"
+  ) => {
+    if (!targetMessage) return;
+    setSelectedMessageId(targetMessage.id);
+    setActiveBeat(sceneIndex);
+    setIsGenerating(true);
+    setGeneratingStep(`Recreating Scene ${sceneIndex + 1} for you...`);
+
+    try {
+      const currentBeat = targetMessage.beats?.[sceneIndex];
+      const res = await fetch("/api/recreate-scene", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+        body: JSON.stringify({
+          mode: targetMessage.audioStory
+            ? "imageStory"
+            : targetMessage.pipeline === "pipeline-b" || targetMessage.editPlan
+            ? "pipeline-b"
+            : "pipeline-a",
+          runId:
+            targetMessage.audioStory?.runId ||
+            targetMessage.pipelineBRunId ||
+            targetMessage.editPlan?.runId,
+          sceneIndex,
+          userInstruction: instruction,
+          visualStyle,
+          customStart,
+          customEnd,
+          currentBeat,
+          storyboard: targetMessage.storyboard,
+          beats: targetMessage.beats || [],
+          editPlan: targetMessage.editPlan,
+          audioStory: targetMessage.audioStory,
+          currentSparkCode: targetMessage.sparkCode || currentSparkCode || "",
+          format: targetMessage.format || format,
+          timing: targetMessage.timing || timing,
+          theme: targetMessage.theme || currentTheme,
+          topic: targetMessage.topic || targetMessage.text || input || "",
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Failed to recreate Scene ${sceneIndex + 1}`);
+      }
+
+      const nextBeats = (targetMessage.beats || []).map((b, i) =>
+        i === sceneIndex ? { ...b, ...data.updatedBeat } : b
+      );
+
+      if (data.mode === "imageStory" && targetMessage.audioStory) {
+        const nextScenes = (targetMessage.audioStory.scenes || []).map((sc: any, i: number) =>
+          i === sceneIndex ? data.updatedScene : sc
+        );
+        updateMessage(targetMessage.id, {
+          beats: nextBeats,
+          audioStory: {
+            ...targetMessage.audioStory,
+            scenes: nextScenes,
+          },
+          text: `✨ Recreated Scene ${sceneIndex + 1} (${data.updatedScene.start}s–${data.updatedScene.end}s) with Zee! All other scenes were preserved untouched.`,
+        });
+      } else if (data.mode === "pipeline-b") {
+        const nextVisualSegments = (targetMessage.editPlan?.visualSegments || []).map(
+          (seg: any, i: number) => (i === sceneIndex ? data.updatedVisualSegment : seg)
+        );
+        updateMessage(targetMessage.id, {
+          beats: nextBeats,
+          sparkCode: targetMessage.sparkCode,
+          editPlan: targetMessage.editPlan
+            ? {
+                ...targetMessage.editPlan,
+                visualSegments: nextVisualSegments,
+              }
+            : data.updatedEditPlan || targetMessage.editPlan,
+          text: `✨ Recreated Auto-Edit Scene ${sceneIndex + 1} (${data.updatedVisualSegment.start}s–${data.updatedVisualSegment.end}s)!`,
+        });
+        if (data.updatedMotionCode) {
+          setCodeModalContent(data.updatedMotionCode);
+          setRegeneratedSceneCode(data.updatedMotionCode);
+          setRegeneratedSceneDuration(
+            Math.max(0.5, data.updatedVisualSegment.end - data.updatedVisualSegment.start)
+          );
+          setRegeneratedSceneStart(Math.max(0, data.updatedVisualSegment.start));
+          setRegeneratedSceneCameraPacing(
+            Array.isArray(data.updatedVisualSegment.cameraPacing)
+              ? data.updatedVisualSegment.cameraPacing
+              : []
+          );
+          setIsFullReelMode(false);
+          setCodeModalBeat(nextBeats[sceneIndex]);
+          setIsCodeModalOpen(true);
+        }
+        return data;
+      } else {
+        const nextStoryboard = targetMessage.storyboard
+          ? {
+              ...targetMessage.storyboard,
+              beats: (targetMessage.storyboard.beats || []).map((sb: any, i: number) =>
+                i === sceneIndex ? data.updatedStoryboardBeat : sb
+              ),
+            }
+          : targetMessage.storyboard;
+
+        const baseCode = targetMessage.sparkCode || currentSparkCode || "";
+        const finalBeats =
+          Array.isArray(data.nextBeats) && data.nextBeats.length === nextBeats.length
+            ? data.nextBeats
+            : nextBeats;
+
+        const updatedCode =
+          data.updatedSparkCode || spliceSparkCodeBeats(baseCode, finalBeats);
+
+        const updatedMsg: ChatMessageItem = {
+          ...targetMessage,
+          beats: finalBeats,
+          storyboard: nextStoryboard,
+          sparkCode: updatedCode,
+          generationStatus: "ready",
+          generationError: undefined,
+          text: `✨ Recreated Scene ${sceneIndex + 1} (${data.updatedBeat.start}s–${data.updatedBeat.end}s)! The Hook and all other scenes were preserved untouched.`,
+        };
+        updateMessage(targetMessage.id, updatedMsg);
+
+        if (updatedCode) {
+          setCodeModalContent(updatedCode);
+        }
+        setActiveBeat(sceneIndex);
+        setModalActiveBeatIndex(sceneIndex);
+        const targetStart =
+          typeof data.updatedBeat?.start === "number" ? data.updatedBeat.start : 0;
+        setModalElapsed(targetStart);
+        setReplayKey((k) => k + 1);
+        return data;
+      }
+    } catch (err: any) {
+      console.error("Failed to recreate single scene:", err);
+      return { error: err?.message || "Failed to recreate this scene." };
+    } finally {
+      setIsGenerating(false);
+      setGeneratingStep("");
+    }
+  };
+
+  const handleSend = async (overridePrompt?: string | any, overrideFormat?: FormatType) => {
+    // Shorts depend on engine + video length + voice (see PRICING.md)
+    const reelSeconds = Number(String(timing).replace("s", "")) || 15;
+    const reelShorts = calcReelShorts(engine, reelSeconds, Boolean(voiceEnabled));
+    const isSceneRecreateCmd =
+      typeof (typeof overridePrompt === "string" ? overridePrompt : input) === "string" &&
+      /^\s*Recreate\s+(?:scene|beat)\s+\d+/i.test(typeof overridePrompt === "string" ? overridePrompt : input);
+    if (!isSceneRecreateCmd && canAfford && !(canAfford as any)("zeroedits_script_gen", reelShorts)) {
+      alert(`Not enough Shorts. This reel costs ${reelShorts} Shorts. Please top up your balance.`);
+      return;
+    }
+
+    if (studioMode === "create") {
+      if (isGenerating || isGeneratingCode) return;
+      const audioFile = audioVoiceoverFileRef.current;
+      const refImgFile = referenceImageFileRef.current;
+      const activeFormat: FormatType =
+        typeof overrideFormat === "string" && overrideFormat ? overrideFormat : format;
+      const rawPromptInput =
+        typeof overridePrompt === "string" ? overridePrompt : input;
+      const userNote = rawPromptInput.trim();
+
+      // Scene recreation intent: route directly to handleRecreateSingleScene so we ONLY recreate that beat
+      const recreateMatch = userNote.match(/^Recreate\s+(?:scene|beat)\s+(\d+)\s*(?::\s*(.*))?$/i);
+      if (recreateMatch && activeMessage) {
+        const sceneNum = parseInt(recreateMatch[1], 10);
+        const sceneIdx = Math.max(0, sceneNum - 1);
+        const instruction = recreateMatch[2]?.trim() || "Make it punchier with high-contrast motion";
+        setInput("");
+        return handleRecreateSingleScene(activeMessage, sceneIdx, instruction);
+      }
+
+      const customScript =
+        userNote.length > 220 || userNote.split("\n").filter(Boolean).length >= 3
+          ? userNote
+          : "";
+
+      if (!audioFile && !userNote && !customScript && !refImgFile) return;
+
+      if (
+        audioFile &&
+        audioVoiceoverDuration !== null &&
+        audioVoiceoverDuration > MAX_AUDIO_STORY_DURATION_SEC
+      ) {
+        setAudioVoiceoverOverLimit(true);
+        return;
+      }
+
+      // Immediately stage the new user & assistant messages and switch selectedMessageId
+      // so the UI NEVER stays stuck showing an old reel while AI Decides or credits run.
+      const nowTs = Date.now();
+      const userMsgId = `user-${nowTs}-${Math.random().toString(36).slice(2, 6)}`;
+      const botMsgId = `bot-${nowTs + 1}-${Math.random().toString(36).slice(2, 6)}`;
+      const trimmedPrompt = userNote || customScript || "Visual Story";
+
+      const selectedEngineObj =
+        ENGINE_OPTIONS.find((e) => e.id === engine) || ENGINE_OPTIONS[0];
+      const engineBadgeText = `${selectedEngineObj.label} ${selectedEngineObj.subLabel}`;
+
+      const initialUserMsg: ChatMessageItem = {
+        id: userMsgId,
+        role: "user",
+        engine,
+        text: `${activeFormat === "auto" ? "✨ AI Decides" : `🎨 ${activeFormat}`} (${engineBadgeText})${
+          audioFile ? ` • Voiceover: ${audioFile.name}` : ""
+        }${refImgFile ? ` • Ref Image: ${refImgFile.name}` : ""}: ${trimmedPrompt}`,
+      };
+
+      const initialBotMsg: ChatMessageItem = {
+        id: botMsgId,
+        role: "assistant",
+        text:
+          activeFormat === "auto"
+            ? `✨ AI Decides (${engineBadgeText}) is analyzing your prompt & reference to select the optimal template...`
+            : `Directing your **${activeFormat}** reel with **${engineBadgeText}**...`,
+        typing: true,
+        generationStatus: "storyboarding",
+        topic: trimmedPrompt,
+        format: activeFormat,
+        engine,
+        timing,
+        voice,
+        voiceEnabled,
+        aspectRatio,
+        shortsCharged: reelShorts,
+      };
+
+      setMessages((prev) => [...prev, initialUserMsg, initialBotMsg]);
+      setSelectedMessageId(botMsgId);
+      setActiveBeat(0);
+      setInput("");
+      setIsGenerating(true);
+      setGeneratingStep(
+        activeFormat === "auto"
+          ? refImgFile
+            ? "AI Decides: Analyzing your reference photo & prompt..."
+            : "AI Decides: Choosing the best visual template..."
+          : `Directing ${activeFormat} storyboard...`
+      );
+
+      // Spend credits non-blockingly so network/auth hiccups never freeze the pipeline
+      if (spend) {
+        (spend as any)("zeroedits_script_gen", reelShorts).catch((e: any) =>
+          console.warn("[ZeroEdits spend warning]:", e)
+        );
+      }
+
+      // Convert optional reference image to Data URI so AI Decides & Wonder can inspect it
+      let refImageDataUri: string | null = null;
+      if (refImgFile) {
+        try {
+          refImageDataUri = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("Failed to read reference image"));
+            reader.readAsDataURL(refImgFile);
+          });
+        } catch {
+          refImageDataUri = null;
+        }
+      }
+
+      // 1. Resolve template: if activeFormat === "auto" ("AI Decides"), call /api/ai-decide
+      let effectiveFormat: FormatType = activeFormat;
+      let aiDecisionNote = "";
+      let decidedProceduralStyle = "auto";
+      let decidedImageStoryStyle = "auto";
+
+      if (activeFormat === "auto") {
+        try {
+          const decideRes = await fetch("/api/ai-decide", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+            body: JSON.stringify({
+              prompt: userNote,
+              userScript: customScript,
+              referenceImage: refImageDataUri,
+              hasAudioVoiceover: Boolean(audioFile),
+            }),
+          });
+          const decideData = await decideRes.json().catch(() => null);
+          if (decideRes.ok && decideData?.chosenFormat) {
+            effectiveFormat = decideData.chosenFormat as FormatType;
+            aiDecisionNote = decideData.reason || "";
+            if (decideData.proceduralStyle) decidedProceduralStyle = decideData.proceduralStyle;
+            if (decideData.imageStoryStyle) decidedImageStoryStyle = decideData.imageStoryStyle;
+          }
+        } catch (decideErr) {
+          console.warn("[AI Decides] fallback to client format:", decideErr);
+        }
+      }
+
+      // 2. Route: Image Storyteller / Image Storyteller 2 (explicitly chosen OR selected by AI Decides)
+      if (effectiveFormat === "imageStory" || effectiveFormat === "imageStory2") {
+        const isStory2 = effectiveFormat === "imageStory2";
+        const storyLabel = isStory2 ? "Image Storyteller 2" : "Image Storyteller";
+        const modePrefix =
+          format === "auto" ? `✨ AI Decides → 🖼️ ${storyLabel}` : `🖼️ ${storyLabel}`;
+
+        updateMessage(userMsgId, {
+          text: audioFile
+            ? `${modePrefix} • Voiceover: ${audioFile.name} (${Math.round(
+                audioVoiceoverDuration || 0
+              )}s)${refImgFile ? ` • Ref Image: ${refImgFile.name}` : ""}${
+                userNote ? ` • Prompt: ${userNote}` : ""
+              }`
+            : `${modePrefix} (${timing})${
+                refImgFile ? ` • Ref Image: ${refImgFile.name}` : ""
+              }: ${trimmedPrompt}`,
+        });
+
+        const clientRunId = `story-${new Date()
+          .toISOString()
+          .replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 7)}`;
+
+        updateMessage(botMsgId, {
+          text: `✨ ${
+            aiDecisionNote ? `${aiDecisionNote} — ` : ""
+          }Directing your scenes & illustrating with ${isStory2 ? "Nano Banana 2 Lite" : "Nano Banana 2"}...`,
+          typing: true,
+          generationStatus: "storyboarding",
+          topic: trimmedPrompt,
+          format: isStory2 ? "imageStory2" : "imageStory",
+          aspectRatio,
+        });
+
+        setGeneratingStep(
+          audioFile
+            ? "Listening to your voiceover..."
+            : isStory2
+              ? "Directing 5 cinematic frames with Nano Banana 2 Lite..."
+              : "Generating scene artwork with Nano Banana 2..."
+        );
+
+        try {
+          const formData = new FormData();
+          if (audioFile) {
+            formData.append("audio", audioFile);
+            if (audioVoiceoverDuration !== null) {
+              formData.append("audioDuration", String(audioVoiceoverDuration));
+            }
+          }
+          formData.append("style", decidedImageStoryStyle);
+          formData.append("prompt", userNote);
+          formData.append("userScript", customScript);
+          formData.append("timing", timing);
+          formData.append("voice", voice);
+          formData.append("aspectRatio", aspectRatio);
+          formData.append("engine", engine);
+          formData.append("runId", clientRunId);
+          if (isStory2) formData.append("pipeline", "imageStory2");
+          if (refImgFile) {
+            formData.append("referenceImage", refImgFile);
+          }
+
+          // Storyteller 2 rides the long-existing /api/audio-story endpoint
+          // with pipeline=imageStory2 (appended above) — never a new route,
+          // so it cannot 404 on a backend that predates the v2 endpoint.
+          let response = await fetch("/api/audio-story", {
+            method: "POST",
+            body: formData,
+          });
+          // Belt-and-braces: if a newer backend prefers the dedicated v2
+          // route and this one 404s, retry there once.
+          if (isStory2 && response.status === 404) {
+            response = await fetch("/api/audio-story-2", {
+              method: "POST",
+              body: formData,
+            });
+          }
+
+          const data = await response.json();
+          if (!response.ok || !data.success) {
+            throw new Error(data.error || "Failed to direct image storytelling animation");
+          }
+
+          const beats: Beat[] = (data.beats || []).map((b: any) => ({
+            id: b.id,
+            label: b.label,
+            start: b.start,
+            end: b.end,
+            durNum: b.durNum,
+            duration: b.duration,
+            script: b.script,
+            headline: b.headline,
+            visualDesc: b.visualDesc,
+            motion: b.motion,
+            camera: b.camera,
+            tone: data.style || "cinematic",
+            sound: b.sound,
+            sfxCues: b.sfxCues,
+          }));
+
+          let storySfxTrack: ChatMessageItem["soundEffectsTrack"] = undefined;
+          if (soundEffectsEnabled) {
+            try {
+              const sfxRes = await fetch("/api/create-sound-effects", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+                body: JSON.stringify({
+                  duration: data.duration || Number(timing.replace("s", "")) || 15,
+                  beats,
+                  format: isStory2 ? "imageStory2" : "imageStory",
+                  topic: trimmedPrompt,
+                }),
+              });
+              const sfxJson = await sfxRes.json().catch(() => null);
+              if (sfxRes.ok && sfxJson?.data?.url) {
+                storySfxTrack = {
+                  url: sfxJson.data.url,
+                  count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
+                  cues: sfxJson.data.cues || [],
+                };
+              }
+            } catch {}
+          }
+
+          updateMessage(botMsgId, {
+            typing: false,
+            generationStatus: "ready",
+            generationError: undefined,
+            format: isStory2 ? "imageStory2" : "imageStory",
+            aspectRatio: data.aspectRatio || aspectRatio,
+            soundEffectsTrack: storySfxTrack,
+            text: `✨ ${
+              format === "auto" ? `AI Decides → ${storyLabel}: ` : ""
+            }Illustrated ${data.scenes?.length || 4} character-consistent ${
+              data.aspectRatio || aspectRatio
+            } scenes (${Math.round(
+              data.duration || 15
+            )}s) using ${
+              isStory2 ? "Nano Banana 2 Lite" : "Nano Banana 2"
+            } (${
+              data.imageModel || "gemini-3.1-flash-lite-image"
+            }) with ${
+              isStory2
+                ? "story-driven timing, per-scene cinematic camera & parallax"
+                : "2.5D Ken Burns camera"
+            }, Gemini TTS voiceover & AI-judged SFX.`,
+            beats,
+            audioStory: {
+              runId: data.runId,
+              audioUrl: data.audioUrl,
+              finalVideoUrl: data.finalVideoUrl,
+              referenceImageUrl: data.referenceImageUrl,
+              characterAndWorldBible: data.characterAndWorldBible,
+              scenes: (data.scenes || []).map((sc: any) => ({
+                ...sc,
+                assetUrl: sc.imageUrl || sc.assetUrl || sc.imageDataUri,
+              })),
+              words: data.transcriptWords,
+              duration: data.duration,
+              aspectRatio: data.aspectRatio || aspectRatio,
+              title: data.title,
+              style: data.style || "cinematic",
+            },
+          });
+        } catch (err: any) {
+          updateMessage(botMsgId, {
+            typing: false,
+            generationStatus: "error",
+            generationError: err.message,
+            text: `❌ ${storyLabel} error: ${err.message}`,
+          });
+        } finally {
+          setIsGenerating(false);
+          setGeneratingStep("");
+        }
+        return;
+      }
+
+      // 3. Route: Template-Driven Wonder + Spark 1.3 / Gemini 4 Argon Code Pipeline
+      //    (procedural, clay3d, anime, paperCut, paperCard, blackNeon, minimal, glass, cutout)
+      const trimmed = trimmedPrompt;
+      setGeneratingStep(`Directing ${effectiveFormat} storyboard...`);
+
+      updateMessage(userMsgId, {
+        text:
+          activeFormat === "auto"
+            ? `✨ AI Decides → ${effectiveFormat}${
+                refImgFile ? ` • Ref Image: ${refImgFile.name}` : ""
+              }: ${trimmed}`
+            : `${trimmed}${refImgFile ? ` (Ref Image: ${refImgFile.name})` : ""}`,
+      });
+
+      updateMessage(botMsgId, {
+        text: aiDecisionNote
+          ? `✨ AI Decides chose **${effectiveFormat}**: ${aiDecisionNote}`
+          : `Directing your **${effectiveFormat}** reel...`,
+        typing: true,
+        generationStatus: "storyboarding",
+        topic: trimmed,
+        format: effectiveFormat,
+        timing,
+        voice,
+        voiceEnabled,
+      });
+
+      const typingMessage = { id: botMsgId };
+
+      const stepTimer1 = setTimeout(() => {
+        setGeneratingStep("Writing the scenes & visual elements...");
+      }, 1200);
+
+      const stepTimer2 = setTimeout(() => {
+        setGeneratingStep("Directing camera & motion choreography...");
+      }, 2400);
+
+      try {
+        // Optional uploaded audio transcription
+        let uploadedTranscript = customScript;
+        let uploadedVoiceTracks: VoiceTrack[] | undefined = undefined;
+        if (audioFile && audioVoiceoverUrl) {
+          try {
+            const tForm = new FormData();
+            tForm.append("audio", audioFile);
+            const tRes = await fetch("/api/transcribe-audio", { method: "POST", body: tForm });
+            const tJson = await tRes.json().catch(() => null);
+            if (tJson?.transcript) {
+              uploadedTranscript = tJson.transcript;
+            }
+          } catch {}
+          const uploadDur = audioVoiceoverDuration || Number(timing.replace("s", "")) || 15;
+          uploadedVoiceTracks = [
+            {
+              id: `upload-${Date.now()}`,
+              url: audioVoiceoverUrl,
+              file: audioFile.name || "uploaded-voiceover.mp3",
+              start: 0,
+              end: uploadDur,
+              duration: uploadDur,
+              hasAudio: true,
+            },
+          ];
+        }
+
+        const effectiveTiming =
+          audioFile && audioVoiceoverDuration
+            ? `${Math.max(5, Math.round(audioVoiceoverDuration))}s`
+            : timing;
+
+        const response = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+          body: JSON.stringify({
+            prompt: trimmed,
+            userScript: uploadedTranscript,
+            format: effectiveFormat,
+            engine,
+            timing: effectiveTiming,
+            voice,
+            voiceEnabled: Boolean(voiceEnabled || audioFile),
+            voiceoverEnabled: Boolean(voiceEnabled || audioFile),
+            soundEffectsEnabled: Boolean(soundEffectsEnabled),
+            referenceImage: refImageDataUri,
+            aspectRatio,
+          }),
+        });
+
+        const json = await readGenerationResponse(response, "Zee");
+        clearTimeout(stepTimer1);
+        clearTimeout(stepTimer2);
+
+        if (json.success && json.data) {
+          const lockedFormat = (json.data.format || effectiveFormat) as FormatType;
+          let generatedBeats: Beat[] = (json.data.beats || []).map((b: any) => ({
+            ...b,
+            id: b.id,
+            label: b.label,
+            start: b.start,
+            end: b.end,
+            durNum: b.durNum,
+            duration: b.duration,
+            script: b.script,
+            headline: b.headline,
+            visualDesc: b.visualDesc,
+            motion: b.motion,
+            camera: b.camera,
+            tone: b.tone || "tension",
+            sound: b.sound,
+            sfxCues: b.sfxCues,
+            motionBeats: Array.isArray(b.motionBeats) ? b.motionBeats : Array.isArray(b.motion_beats) ? b.motion_beats : undefined,
+            heroKey: b.heroKey,
+            world: b.world,
+            props: b.props,
+            elements: b.elements,
+            animationCues: b.animationCues,
+            action: b.action,
+          }));
+
+          let activeVoiceTracks: VoiceTrack[] | undefined =
+            uploadedVoiceTracks || json.data.voiceTracks;
+          let totalReelDuration =
+            Number((json.data.timing || effectiveTiming).replace("s", "")) || 15;
+
+          // Synthesize per-beat TTS voiceover if voiceEnabled and no uploaded audio
+          if (voiceEnabled && !uploadedVoiceTracks && generatedBeats.length > 0) {
+            try {
+              setGeneratingStep("Synthesizing natural voiceover audio...");
+              const voRes = await fetch("/api/voiceover", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+                body: JSON.stringify({
+                  beats: generatedBeats,
+                  voice,
+                }),
+              });
+              const voJson = await voRes.json().catch(() => null);
+              if (voRes.ok && voJson?.success && Array.isArray(voJson.data?.tracks)) {
+                const tracks: VoiceTrack[] = voJson.data.tracks;
+                activeVoiceTracks = tracks;
+                const hasRealVo = tracks.some((t: any) => t.hasAudio && t.duration > 0);
+                if (hasRealVo) {
+                  let cursor = 0;
+                  generatedBeats = generatedBeats.map((b, idx) => {
+                    const tr = tracks[idx];
+                    const fallbackDur = typeof b.durNum === "number" ? b.durNum : 3.5;
+                    const dur = Math.max(
+                      2.0,
+                      tr && Number(tr.duration) > 0
+                        ? +(Number(tr.duration) + 0.25).toFixed(2)
+                        : fallbackDur
+                    );
+                    const start = +cursor.toFixed(2);
+                    const end = +(start + dur).toFixed(2);
+                    cursor = end;
+                    const scaleRatio = b.durNum ? dur / b.durNum : 1;
+                    const scaledMotionBeats = Array.isArray(b.motionBeats)
+                      ? b.motionBeats.map((mb) => ({
+                          ...mb,
+                          startSec: +(Math.min(dur - 0.2, (mb.startSec || 0) * scaleRatio)).toFixed(2),
+                        }))
+                      : b.motionBeats;
+                    return {
+                      ...b,
+                      start,
+                      end,
+                      durNum: dur,
+                      duration: `${dur}s`,
+                      motionBeats: scaledMotionBeats,
+                    };
+                  });
+                  totalReelDuration = +cursor.toFixed(2);
+                }
+              }
+            } catch (voErr) {
+              console.warn("Voiceover synthesis warning:", voErr);
+            }
+          }
+
+          // Synthesize procedural SFX track (skipped if sound effects are toggled OFF in chat bar)
+          let sfxUrl: string | undefined = soundEffectsEnabled ? json.data.soundEffectsTrack?.url : undefined;
+          let sfxTrack: ChatMessageItem["soundEffectsTrack"] = soundEffectsEnabled ? json.data.soundEffectsTrack : undefined;
+          if (soundEffectsEnabled) {
+            try {
+              const sfxRes = await fetch("/api/create-sound-effects", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+                body: JSON.stringify({
+                  duration: totalReelDuration,
+                  beats: generatedBeats,
+                  format: lockedFormat,
+                  topic: trimmed,
+                }),
+              });
+              const sfxJson = await sfxRes.json().catch(() => null);
+              if (sfxRes.ok && sfxJson?.data?.url) {
+                sfxUrl = sfxJson.data.url;
+                sfxTrack = {
+                  url: sfxJson.data.url,
+                  count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
+                  cues: sfxJson.data.cues || [],
+                };
+              }
+            } catch {}
+          }
+
+          updateMessage(typingMessage.id, {
+            typing: false,
+            generationStatus: "rendering",
+            topic: trimmed,
+            format: lockedFormat,
+            theme: json.data.theme,
+            timing: `${Math.round(totalReelDuration)}s` as TimingType,
+            voice: json.data.voice || voice,
+            voiceEnabled: Boolean(voiceEnabled || activeVoiceTracks?.length),
+            voiceTracks: activeVoiceTracks,
+            soundEffectsTrack: sfxTrack || (sfxUrl ? { url: sfxUrl } : undefined),
+            beats: generatedBeats,
+            tokenUsage: json.data.tokenUsage || undefined,
+            storyboard: {
+              ...(json.data.storyboard || {}),
+              duration: totalReelDuration,
+              beats: generatedBeats,
+              theme: json.data.theme,
+            },
+            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Zee). Now synthesizing 60fps ${lockedFormat} animations...`,
+          });
+
+          setGeneratingStep(`Coding 60fps ${lockedFormat} animations...`);
+
+          try {
+            const codeRes = await fetch("/api/code", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+              body: JSON.stringify({
+                storyboard: {
+                  ...(json.data.storyboard || {}),
+                  duration: totalReelDuration,
+                  beats: generatedBeats,
+                  format: lockedFormat,
+                  theme: json.data.theme,
+                },
+                beats: generatedBeats,
+                duration: totalReelDuration,
+                timing: `${Math.round(totalReelDuration)}s`,
+                format: lockedFormat,
+                engine,
+                theme: json.data.theme,
+                topic: trimmed,
+              }),
+            });
+
+            const codeJson = await readGenerationResponse(codeRes, "Zee");
+            if (codeJson.success && codeJson.data?.code) {
+              updateMessage(typingMessage.id, {
+                sparkCode: codeJson.data.code,
+                format: lockedFormat,
+                engine,
+                modelUsed: codeJson.data.model,
+                // Pipeline A A10 delivery bundle: the server-normalized
+                // storyboard (ONE timeline + cue sheet + captions SRT).
+                storyboard: codeJson.data.storyboard || undefined,
+                timeline: codeJson.data.timeline || codeJson.data.storyboard?.timeline,
+                cueSheet: codeJson.data.cueSheet || codeJson.data.storyboard?.cueSheet,
+                captionsSrt: codeJson.data.captionsSrt || codeJson.data.storyboard?.captionsSrt,
+                tokenUsage: addTokenUsage(json.data.tokenUsage, codeJson.data.tokenUsage),
+                theme: json.data.theme,
+                generationStatus: "ready",
+                generationError: undefined,
+                qualityNote: codeJson.data.qualityNote || undefined,
+                text: `✨ ${
+                  format === "auto" ? `AI Decides → **${lockedFormat}**: ` : ""
+                }Synthesized your continuous 60fps **${lockedFormat}** video reel with **${engineBadgeText}**! Watch it in the preview or inspect each scene below.${codeJson.data.qualityNote ? `\n\n⚠️ ${codeJson.data.qualityNote}` : ""}`,
+              });
+              setCodeModalContent(codeJson.data.code);
+              setIsMobilePreviewOpen(true);
+            } else {
+              throw new Error(codeJson.error || "Spark did not return animation code.");
+            }
+          } catch (codeErr: any) {
+            console.warn("Spark code synthesis error:", codeErr);
+            updateMessage(typingMessage.id, {
+              generationStatus: "error",
+              text: "Your storyboard is saved. Zee needs another try to finish the preview.",
+              generationError:
+                codeErr.message ||
+                "Spark could not be reached. Your storyboard is saved below; retry the video.",
+            });
+          }
+        } else {
+          throw new Error(json.error || "Failed to generate beats");
+        }
+      } catch (err: any) {
+        const message =
+          err.message || "Zee could not create the storyboard. Please submit your prompt again.";
+        updateMessage(typingMessage.id, {
+          typing: false,
+          text: message,
+          generationStatus: "error",
+          generationError: message,
+        });
+        setInput(trimmed);
+      } finally {
+        clearTimeout(stepTimer1);
+        clearTimeout(stepTimer2);
+        setIsGenerating(false);
+        setGeneratingStep("");
+        setIsPlaying(true);
+      }
+      return;
+    }
+
+    if (studioMode === "autoEdit") {
+      if (isGenerating || isGeneratingCode) return;
+      const videoFile = editVideoFileRef.current;
+      if (!videoFile) {
+        editFileInputRef.current?.click();
+        return;
+      }
+
+      setIsGenerating(true);
+      setGeneratingStep("Analyzing your video...");
+
+      const userNote = input.trim();
+      const userScriptContent = editScript.trim();
+      const userMsgId = Date.now().toString();
+      const botMsgId = (Date.now() + 1).toString();
+
+      const stagedUser: ChatMessageItem = {
+        id: userMsgId,
+        role: "user",
+        text: `🎬 Auto-Edit: ${videoFile.name} (${Math.round(
+          editVideoDuration || 0
+        )}s)${userScriptContent ? " • Script provided" : ""}${
+          userNote ? ` • Note: ${userNote}` : ""
+        }`,
+      };
+
+      const clientRunId = `run-b-${new Date()
+        .toISOString()
+        .replace(/[:.]/g, "-")}-${Math.random().toString(36).substring(2, 7)}`;
+      const stagedReply: ChatMessageItem = {
+        id: botMsgId,
+        role: "assistant",
+        text: "Hey, I’m Zee! Analyzing your talking-head video & script to craft your best clean cut...",
+        topic: userNote || userScriptContent || videoFile.name,
+        generationStatus: "rendering",
+        pipeline: "pipeline-b",
+        pipelineBRunId: clientRunId,
+        aspectRatio,
+      };
+
+      setMessages((prev) => [...prev, stagedUser, stagedReply]);
+      setSelectedMessageId(botMsgId);
+      setInput("");
+
+      let pollTimer: NodeJS.Timeout | null = null;
+
+      try {
+        let r2Key: string | null = null;
+
+        if (videoFile.size > 4 * 1024 * 1024) {
+          try {
+            setGeneratingStep("Uploading video to Cloudflare R2 CDN...");
+            const r2Init = await fetch("/api/r2", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+              body: JSON.stringify({
+                filename: videoFile.name,
+                contentType: videoFile.type || "video/mp4",
+              }),
+            });
+            if (r2Init.ok) {
+              const r2Data = await r2Init.json();
+              if (r2Data.uploadUrl && r2Data.key) {
+                const putRes = await fetch(r2Data.uploadUrl, {
+                  method: "PUT",
+                  headers: { "Content-Type": videoFile.type || "video/mp4" },
+                  body: videoFile,
+                });
+                if (putRes.ok) {
+                  r2Key = r2Data.key;
+                }
+              }
+            }
+          } catch (r2Err) {
+            console.warn("Direct R2 upload bypassed or failed, falling back to standard upload:", r2Err);
+          }
+        }
+
+        const formData = new FormData();
+        if (r2Key) {
+          formData.append("r2Key", r2Key);
+        } else {
+          formData.append("video", videoFile);
+        }
+        formData.append("runId", clientRunId);
+        formData.append("aspectRatio", aspectRatio);
+        if (userScriptContent && userNote) {
+          formData.append(
+            "userScript",
+            `[Target Script]:\n${userScriptContent}\n\n[Director Instructions]:\n${userNote}`
+          );
+        } else if (userScriptContent) {
+          formData.append("userScript", userScriptContent);
+        }
+        if (reviewCutsFirst) {
+          formData.append("stopAtStage", "EDIT_PLANNED");
+        }
+        formData.append(
+          "templateId",
+          autoEditTemplate === "auto" ? "storyExplainer" : autoEditTemplate
+        );
+        if (autoEditTemplate === "gallery") {
+          for (const clip of galleryClips) {
+            const file = galleryFilesByIdRef.current.get(clip.id);
+            if (file) formData.append("galleryAsset", file, file.name);
+          }
+        }
+
+        setGeneratingStep("Uploading video for Gemini 4 Argon analysis...");
+
+        const response = await fetch("/api/pipeline-b/upload", {
+          method: "POST",
+          body: formData,
+        });
+
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok || !data?.success) {
+          const errMsg =
+            response.status === 413
+              ? "The upload was rejected as too large by the server (HTTP 413)."
+              : data?.error || `Failed to process video in Pipeline B (HTTP ${response.status})`;
+          updateMessage(botMsgId, {
+            generationStatus: "error",
+            generationError: errMsg,
+            text: `❌ Pipeline B error: ${errMsg}`,
+          });
+          return;
+        }
+
+        const runId = data.runId || clientRunId;
+        updateMessage(botMsgId, { pipelineBRunId: runId });
+        setGeneratingStep("Gemini 4 Argon: Analyzing speech boundaries & candidate cuts...");
+
+        // Poll Pipeline B status until completed or error
+        const { st, rId, pausedForReview, statusData } = await new Promise<{
+          st: any;
+          rId: string;
+          pausedForReview?: boolean;
+          statusData?: any;
+        }>((resolve, reject) => {
+          let pollAttempts = 0;
+          pollTimer = setInterval(async () => {
+            pollAttempts++;
+            try {
+              const statusRes = await fetch(`/api/pipeline-b/status/${runId}`);
+              if (!statusRes.ok) return;
+              const statusData = await statusRes.json();
+              const curStage = statusData?.state?.currentStage || statusData?.currentStage;
+              const st = statusData?.state || statusData?.result;
+              const isDone =
+                statusData?.status === "COMPLETED" ||
+                st?.status === "completed" ||
+                curStage === "PREVIEW_READY";
+
+              if (curStage === "QUEUED" || curStage === "WAITING_IN_QUEUE") {
+                setGeneratingStep("Queued for processing...");
+              } else if (curStage === "MEDIA_PROBING") {
+                setGeneratingStep("Checking media metadata & audio tracks...");
+              } else if (curStage === "ARGON_ANALYZING") {
+                setGeneratingStep("Gemini 4 Argon: Analyzing speech boundaries & story structure...");
+              } else if (curStage === "CUTTING_CLEAN_VIDEO") {
+                setGeneratingStep("Frame-accurate cutting clean video & removing stumbles...");
+              } else if (curStage === "QA_AUDITING") {
+                setGeneratingStep("Auditing 1:1 timeline duration & QA gates...");
+              } else if (curStage === "EDIT_PLANNED" || st?.status === "paused") {
+                if (st?.editPlan || st?.manifest) {
+                  if (pollTimer) clearInterval(pollTimer);
+                  resolve({ st, rId: st?.runId || runId, pausedForReview: true, statusData });
+                }
+              } else if (curStage === "PREVIEW_READY" || isDone) {
+                if (isDone && (st?.editPlan || st?.manifest)) {
+                  if (pollTimer) clearInterval(pollTimer);
+                  resolve({ st, rId: st?.runId || runId, pausedForReview: false, statusData });
+                } else {
+                  setGeneratingStep("Finalizing your video preview...");
+                }
+              } else if (statusData?.status === "FAILED" || statusData?.error) {
+                if (pollTimer) clearInterval(pollTimer);
+                reject(new Error(statusData.error || "Pipeline B execution failed"));
+              }
+            } catch {
+              // network glitch, continue polling
+            }
+            if (pollAttempts > 300) {
+              if (pollTimer) clearInterval(pollTimer);
+              reject(new Error("Video editing timed out after 4 minutes."));
+            }
+          }, 800);
+        });
+
+        const editPlan = st.editPlan || st;
+        if (editPlan?.samBox) {
+          delete editPlan.samBox.frameMasks;
+        }
+        if (!editPlan.templateId) {
+          editPlan.templateId =
+            autoEditTemplate === "auto" ? "storyExplainer" : autoEditTemplate;
+        }
+
+        if (Array.isArray(st?.galleryAssets) && st.galleryAssets.length) {
+          setGalleryClips(
+            st.galleryAssets.map((asset: any) => ({
+              ...asset,
+              folderName: galleryFolderName || "Connected Gallery",
+            }))
+          );
+        }
+
+        const beats = buildBeatsFromEditPlan(editPlan);
+        const bust = Date.now();
+
+        const resolvedSparkCode =
+          statusData?.sparkCode ||
+          statusData?.motionCode ||
+          st?.sparkCode ||
+          st?.motionCode ||
+          st?.editPlan?.sparkCode ||
+          st?.editPlan?.motionCode ||
+          editPlan?.sparkCode ||
+          editPlan?.motionCode ||
+          "";
+
+
+        const resolvedSfxUrl =
+          statusData?.soundEffectsUrl ||
+          st?.soundEffectsUrl ||
+          st?.soundEffectsTrack?.url ||
+          editPlan?.soundEffectsUrl ||
+          editPlan?.soundEffectsTrack?.url ||
+          `/api/pipeline-b/media/${rId}/sfx?t=${bust}`;
+
+        const resolvedSfxTrack =
+          statusData?.soundEffectsTrack ||
+          st?.soundEffectsTrack ||
+          editPlan?.soundEffectsTrack ||
+          (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined);
+
+        if (pausedForReview) {
+          updateMessage(botMsgId, {
+            generationStatus: "storyboarding",
+            generationError: undefined,
+            pipeline: "pipeline-b",
+            pipelineBRunId: rId,
+            aspectRatio: st.aspectRatio || aspectRatio,
+            videoUrl: `/api/pipeline-b/media/${rId}/clean?t=${bust}`,
+            finalDownloadUrl: `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+            sparkCode: resolvedSparkCode,
+            soundEffectsTrack: resolvedSfxTrack,
+            beats,
+            editPlan,
+            text: `✂️ Zee analyzed your cuts! Review candidate cuts in the storyboard above and click "Apply Cuts & Generate Reel".`,
+          });
+        } else {
+          updateMessage(botMsgId, {
+            generationStatus: "ready",
+            generationError: undefined,
+            pipeline: "pipeline-b",
+            pipelineBRunId: rId,
+            aspectRatio: st.aspectRatio || aspectRatio,
+            videoUrl: `/api/pipeline-b/media/${rId}/clean?t=${bust}`,
+            finalDownloadUrl: `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+            sparkCode: resolvedSparkCode,
+            soundEffectsTrack: resolvedSfxTrack,
+            beats,
+            editPlan,
+            text: `✨ Zee finished your reel with Gemini 4 Argon!`,
+          });
+        }
+
+        setActiveBeat(0);
+        setIsMobilePreviewOpen(true);
+      } catch (err: any) {
+        if (pollTimer) clearInterval(pollTimer);
+        updateMessage(botMsgId, {
+          generationStatus: "error",
+          generationError: err.message,
+          text: `❌ Pipeline B error: ${err.message}`,
+        });
+      } finally {
+        if (pollTimer) clearInterval(pollTimer);
+        setIsGenerating(false);
+        setGeneratingStep("");
+      }
+      return;
+    }
+  };
+
+  const handleExport = () => {
+    const payload = JSON.stringify(
+      {
+        format,
+        timing,
+        voice,
+        beats: currentBeats,
+      },
+      null,
+      2
+    );
+
+    if (typeof navigator !== "undefined" && navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(payload);
+    } else {
+      const textArea = document.createElement("textarea");
+      textArea.value = payload;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textArea);
+    }
+
+    setIsCopied(true);
+    setTimeout(() => setIsCopied(false), 1800);
+  };
+
+  const handleSelectPrompt = (prompt: string) => {
+    setInput(prompt);
+    const lower = prompt.toLowerCase();
+    if (
+      lower.includes("edit reels with ai") ||
+      lower.includes("auto-edit") ||
+      lower.includes("talking-head")
+    ) {
+      setStudioMode("autoEdit");
+    } else if (lower.includes("anime")) {
+      setStudioMode("create");
+      setFormat("anime");
+    } else if (lower.includes("clay")) {
+      setStudioMode("create");
+      setFormat("clay3d");
+    } else if (lower.includes("paper")) {
+      setStudioMode("create");
+      setFormat("paperCard");
+    }
+    const matchingShowcase = messages.find(
+      (m) => m.role === "assistant" && (m.topic || "").toLowerCase() === lower
+    );
+    if (matchingShowcase) {
+      setSelectedMessageId(matchingShowcase.id);
+      setActiveBeat(0);
+      setIsPlaying(true);
+    }
+    setIsMobileDrawerOpen(false);
+    textareaRef.current?.focus();
+  };
+
+  const handleOpenFullReel = async (
+    message?: ChatMessageItem,
+    targetBeatIndex: number = 0
+  ) => {
+    const targetMessage = message || activeMessage;
+    if (!targetMessage || isGenerating || isGeneratingCode) return;
+    setSelectedMessageId(targetMessage.id);
+
+    if (
+      targetMessage.pipeline === "pipeline-b" ||
+      targetMessage.videoUrl ||
+      targetMessage.finalDownloadUrl
+    ) {
+      setIsMobilePreviewOpen(true);
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent("restart-pipeline-b"));
+      }, 60);
+      return;
+    }
+
+    setIsFullReelMode(true);
+    setModalActiveBeatIndex(targetBeatIndex);
+    const totalSec = Number((targetMessage.timing || timing).replace("s", "")) || 15;
+    const initialElapsed = targetMessage.beats?.[targetBeatIndex]?.start ?? 0;
+    setModalElapsed(initialElapsed);
+    setIsModalPlaying(true);
+    setIsCodeModalOpen(true);
+    setModalTab("preview");
+    setReplayKey((k) => k + 1);
+
+    if (targetMessage.audioStory) {
+      setIsGeneratingCode(false);
+      return;
+    }
+
+    if (!targetMessage.beats || targetMessage.beats.length === 0) return;
+
+    setIsGeneratingCode(true);
+    if (targetMessage.sparkCode) {
+      setCodeModalContent(targetMessage.sparkCode);
+      setIsGeneratingCode(false);
+      return;
+    }
+    updateMessage(targetMessage.id, {
+      generationStatus: "rendering",
+      generationError: undefined,
+    });
+
+    setCodeModalContent(
+      "// Connecting to Gemini 4 Argon...\n// Synthesizing & stitching all " +
+        targetMessage.beats.length +
+        " beats into complete " +
+        (targetMessage.timing || timing) +
+        " video reel component..."
+    );
+
+    try {
+      const activeTheme =
+        targetMessage.theme || (format !== "auto" ? TEMPLATES[format] : null);
+      const durationNum =
+        Number((targetMessage.timing || timing).replace("s", "")) || 15;
+
+      const res = await fetch("/api/code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+        body: JSON.stringify({
+          storyboard: targetMessage.storyboard,
+          beats: targetMessage.beats,
+          duration: durationNum,
+          timing: targetMessage.timing || timing,
+          theme: activeTheme,
+          format: targetMessage.format || format,
+          engine: targetMessage.engine || engine,
+          topic: targetMessage.topic || targetMessage.text || input || "Paper Reel",
+        }),
+      });
+
+      const data = await readGenerationResponse(res, "Zee");
+      if (data.success && data.data?.code) {
+        setCodeModalContent(data.data.code);
+        updateMessage(targetMessage.id, { sparkCode: data.data.code });
+      } else {
+        const errMsg =
+          data.error || "Zee couldn’t create the animation. Please try again.";
+        updateMessage(targetMessage.id, {
+          generationStatus: "error",
+          generationError: errMsg,
+        });
+        setCodeModalContent("");
+      }
+    } catch (err: any) {
+      const errMsg = err.message || "Network error connecting to Zee.";
+      updateMessage(targetMessage.id, {
+        generationStatus: "error",
+        generationError: errMsg,
+      });
+      setCodeModalContent("");
+    } finally {
+      setIsGeneratingCode(false);
+    }
+  };
+
+  const handleOpenCodeForBeat = (beat: Beat) => {
+    const targetIdx = currentBeats.findIndex((b) => b.id === beat.id);
+    handleOpenFullReel(activeMessage, targetIdx !== -1 ? targetIdx : 0);
+  };
+
+  const handleCopyCode = () => {
+    if (
+      !codeModalContent ||
+      isGeneratingCode ||
+      codeModalContent.startsWith("// Connecting")
+    )
+      return;
+    if (typeof navigator !== "undefined" && navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(codeModalContent);
+    }
+    setIsCodeCopied(true);
+    setTimeout(() => setIsCodeCopied(false), 2000);
+  };
+
+  const handleDownloadCode = () => {
+    if (
+      !codeModalContent ||
+      isGeneratingCode ||
+      codeModalContent.startsWith("// Connecting")
+    )
+      return;
+    const blob = new Blob([codeModalContent], {
+      type: "text/typescript;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = isFullReelMode
+      ? `FullReel_${timing}.tsx`
+      : `Beat_${codeModalBeat?.id ?? 1}.tsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const currentFormat =
+    studioMode === "autoEdit"
+      ? AUTO_EDIT_TEMPLATE_OPTIONS.find((t) => t.id === autoEditTemplate) ||
+        AUTO_EDIT_TEMPLATE_OPTIONS[0]
+      : FORMAT_OPTIONS.find((f) => f.id === format);
+
+  return {
+    activeProject,
+    setActiveProject,
+    isNewReelModalOpen,
+    setIsNewReelModalOpen,
+    engine,
+    setEngine,
+    format,
+    setFormat: handleSelectFormat,
+    aspectRatio,
+    setAspectRatio,
+    autoEditTemplate,
+    setAutoEditTemplate,
+    timing,
+    setTiming,
+    voice,
+    setVoice,
+    voiceEnabled,
+    setVoiceEnabled,
+    soundEffectsEnabled,
+    setSoundEffectsEnabled,
+    toggleSoundEffects,
+    activeHeaderTab,
+    setActiveHeaderTab,
+    studioMode,
+    setStudioMode,
+    editScript,
+    setEditScript,
+    showEditScript,
+    setShowEditScript,
+    editVideoName,
+    setEditVideoName,
+    editVideoDuration,
+    setEditVideoDuration,
+    editVideoFileRef,
+    editFileInputRef,
+    audioVoiceoverName,
+    audioVoiceoverDuration,
+    audioVoiceoverOverLimit,
+    audioVoiceoverUrl,
+    audioVoiceoverPlaying,
+    audioStyle,
+    audioVoiceoverFileRef,
+    audioFileInputRef,
+    audioPreviewAudioRef,
+    referenceImageName,
+    referenceImageUrl,
+    referenceImageFileRef,
+    referenceImageInputRef,
+    galleryClips,
+    setGalleryClips,
+    galleryFolderName,
+    galleryFolderInputRef,
+    galleryFilesInputRef,
+    input,
+    setInput,
+    isInternetEnabled,
+    messages,
+    setMessages,
+    selectedMessageId,
+    setSelectedMessageId,
+    activePopover,
+    setActivePopover,
+    isPlaying,
+    setIsPlaying,
+    activeBeat,
+    setActiveBeat,
+    isMobilePreviewOpen,
+    setIsMobilePreviewOpen,
+    isMobileDrawerOpen,
+    setIsMobileDrawerOpen,
+    isCopied,
+    isGenerating,
+    isGeneratingCode,
+    generatingStep,
+    isCodeModalOpen,
+    setIsCodeModalOpen,
+    codeModalContent,
+    regeneratedSceneCode,
+    regeneratedSceneDuration,
+    regeneratedSceneStart,
+    regeneratedSceneCameraPacing,
+    codeModalBeat,
+    isCodeCopied,
+    modalTab,
+    setModalTab,
+    isFullReelMode,
+    replayKey,
+    setReplayKey,
+    modalActiveBeatIndex,
+    setModalActiveBeatIndex,
+    modalElapsed,
+    setModalElapsed,
+    isModalPlaying,
+    setIsModalPlaying,
+    isExportModalOpen,
+    setIsExportModalOpen,
+    activeDownloadNotification,
+    setActiveDownloadNotification,
+    expandedPromptIds,
+    chatContainerRef,
+    latestMessageRef,
+    textareaRef,
+    activeMessage,
+    currentSparkCode,
+    currentStoryboard,
+    sparkError,
+    currentBeats,
+    currentTheme,
+    hasBeats,
+    currentFormat,
+    triggerUserDownload,
+    togglePrompt,
+    handleSelectHistoryItem,
+    handleProjectCreated,
+    handleNextSeriesEpisode,
+    handleNewReel,
+    handleDeleteHistoryItem,
+    updateMessage,
+    handlePreviewReady,
+    handlePreviewError,
+    handleRetrySpark,
+    handleEditVideoFile,
+    handleAudioVoiceoverFile,
+    handleClearAudioVoiceover,
+    toggleAudioVoiceoverPreview,
+    handleReferenceImageFile,
+    handleClearReferenceImage,
+    handleApproveCuts,
+    handleRecreateSingleScene,
+    handleSend,
+    handleExport,
+    handleSelectPrompt,
+    handleOpenFullReel,
+    handleOpenCodeForBeat,
+    handleCopyCode,
+    handleDownloadCode,
+  };
+}
+

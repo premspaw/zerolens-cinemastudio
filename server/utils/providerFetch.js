@@ -12,8 +12,19 @@ export function isGoogleKeyDestination(input) {
   } catch { return false; }
 }
 export function createGoogleProviderFetch(originalFetch, { apiKey, appOrigin }) {
+  // @google/genai sends WHATWG Request instances. node-fetch v3 can mistake a
+  // Request from another realm for a URL and throw TypeError: Invalid URL.
+  // Route every trusted Google endpoint through native fetch when available and
+  // originalFetch is default fetch; preserve caller-supplied fetch wrappers/mocks in tests.
+  const nativeFetch = typeof globalThis.fetch === 'function'
+    ? globalThis.fetch.bind(globalThis)
+    : null;
+  const isMockOrCustom = originalFetch && originalFetch !== globalThis.fetch && originalFetch.name !== 'fetch';
+
   return (input, options = {}) => {
-    if (!isGoogleKeyDestination(input)) return originalFetch(input, options);
+    const isGoogleDestination = isGoogleKeyDestination(input);
+    const fetchImpl = (!isMockOrCustom && isGoogleDestination && nativeFetch) ? nativeFetch : originalFetch;
+    if (!isGoogleDestination) return fetchImpl(input, options);
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     const headers = new Headers(options.headers ?? input?.headers);
     headers.set('Referer', `${appOrigin.replace(/\/$/, '')}/`);
@@ -21,6 +32,6 @@ export function createGoogleProviderFetch(originalFetch, { apiKey, appOrigin }) 
       headers.set('X-Goog-Api-Key', apiKey.trim());
     }
     // No cross-origin redirects carrying API-key headers. Provider API URLs are final endpoints.
-    return originalFetch(input, { ...options, headers, redirect: 'error' });
+    return fetchImpl(input, { ...options, headers, redirect: 'error' });
   };
 }

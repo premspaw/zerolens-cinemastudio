@@ -15,7 +15,10 @@ import createAdsRouter from '../routes/adsStudioRoutes.js';
 import createMcpRouter from '../routes/mcpRoutes.js';
 import createRemixRouter from '../routes/remixRoutes.js';
 import createOmniRouter from '../routes/omniRoutes.js';
-import {probeMedia} from '../reels/media.js';
+const probeMedia = async (filePath) => {
+  const { probeMediaExact } = await import('../pipeline-b/media/mediaProbe.js');
+  return probeMediaExact(filePath);
+};
 import createAdminRouter from '../routes/adminRoutes.js';
 import createCreditsRouter from '../routes/creditsRoutes.js';
 import {requireAppUser} from '../auth/requireAppUser.js';

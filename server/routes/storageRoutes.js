@@ -28,6 +28,12 @@ export default function createRouter(deps) {
         const abortController = new AbortController();
         let nodeStream = null;
 
+        // CORS headers — always required so browser receives valid responses (including errors)
+        res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, ETag');
+
         // Ensure compression middleware does not touch streaming media or partial content
         res.setHeader('x-no-compression', '1');
 
@@ -73,12 +79,14 @@ export default function createRouter(deps) {
             const isVideo = !isImageParam && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(finalUrl);
             const rangeHeader = req.headers['range'];
 
-            // Forward Range header to upstream if present
+            // Forward Range and caching headers to upstream if present
             const upstreamHeaders = {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ZerolensProxy/1.0',
                 'Accept': '*/*'
             };
             if (rangeHeader) upstreamHeaders['Range'] = rangeHeader;
+            if (req.headers['if-range']) upstreamHeaders['If-Range'] = req.headers['if-range'];
+            if (req.headers['if-none-match']) upstreamHeaders['If-None-Match'] = req.headers['if-none-match'];
 
             let upstream;
             let lastErr;
@@ -89,7 +97,7 @@ export default function createRouter(deps) {
                         maxBytes: 200 * 1024 * 1024,
                         signal: abortController.signal
                     });
-                    if (upstream.ok || upstream.status === 206) {
+                    if (upstream.ok || upstream.status === 206 || upstream.status === 304) {
                         break;
                     }
                     if (attempt < 3) await new Promise(r => setTimeout(r, 400));
@@ -100,19 +108,13 @@ export default function createRouter(deps) {
                 }
             }
 
-            if (!upstream || (!upstream.ok && upstream.status !== 206)) {
+            if (!upstream || (!upstream.ok && upstream.status !== 206 && upstream.status !== 304)) {
                 if (res.writableEnded || res.headersSent) return;
-                const status = upstream ? upstream.status : 500;
+                const status = upstream ? upstream.status : (lastErr?.status || 500);
                 const statusText = upstream ? upstream.statusText : (lastErr ? lastErr.message : 'Unknown proxy fetch error');
                 console.error(`[Proxy Error]: Failed to fetch ${finalUrl} after 3 attempts. Status: ${status}, Error: ${statusText}`);
                 return res.status(status).json({ error: `Upstream error: ${statusText}` });
             }
-
-            // CORS headers — always required
-            res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
-            res.setHeader('Access-Control-Allow-Credentials', 'true');
-            res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-            res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, ETag');
 
             const ct = upstream.headers.get('content-type') || (isVideo ? 'video/mp4' : 'application/octet-stream');
             assertSafeMediaContentType(ct);
@@ -405,10 +407,10 @@ export default function createRouter(deps) {
             assertOrdinaryAssetType(type);
             if (!image) throw new Error("No image data provided");
 
-            const mimeMatch = image.match(/^data:(image\/[a-zA-Z+]+|video\/[a-zA-Z0-9]+);base64,/);
-            const mimeType = mimeMatch ? mimeMatch[1] : (type === 'video' ? 'video/mp4' : 'image/png');
+            const mimeMatch = image.match(/^data:(image\/[a-zA-Z+.-]+|video\/[a-zA-Z0-9.+-]+|audio\/[a-zA-Z0-9.+-]+);base64,/);
+            const mimeType = mimeMatch ? mimeMatch[1] : (type === 'video' ? 'video/mp4' : type === 'audio' ? 'audio/mpeg' : 'image/png');
             assertSafeMediaContentType(mimeType);
-            const ext = mimeType.split('/')[1] || (type === 'video' ? 'mp4' : 'png');
+            const ext = type === 'audio' && mimeType === 'audio/mpeg' ? 'mp3' : mimeType.split('/')[1] || (type === 'video' ? 'mp4' : type === 'audio' ? 'mp3' : 'png');
             
             const aspect = req.body.aspect || req.body.aspectRatio || req.body.aspect_ratio || '16:9';
 
@@ -422,8 +424,24 @@ export default function createRouter(deps) {
             const storagePath = storageSegment(isRefUpload ? 'uploads' : (folder || 'generated'), 'folder');
             const filePath = `users/${userId || 'anon'}/${storagePath}/${name}`;
             const dbType = isRefUpload ? 'reference_upload' : type;
+            const pipelineC = req.body.pipeline === 'pipeline-c';
+            const storyId = pipelineC && req.body.storyId ? storageSegment(String(req.body.storyId), 'story ID') : undefined;
+            const referenceType = ['character', 'location', 'product'].includes(req.body.referenceType) ? req.body.referenceType : undefined;
+            const metadata = {
+                aspect,
+                folder: storagePath,
+                ...(pipelineC ? { projectId: 'z3d-style', project_id: 'z3d-style', pipeline: 'pipeline-c', mediaType: mimeType, assetRole: String(req.body.assetRole || (isRefUpload ? 'reference-upload' : 'generated')).slice(0, 80), assetTitle: String(req.body.assetTitle || name).slice(0, 200) } : {}),
+                ...(storyId ? { storyId } : {}),
+                ...(referenceType ? { referenceType } : {}),
+                ...(typeof req.body.referenceTarget === 'string' ? { referenceTarget: req.body.referenceTarget.slice(0, 120) } : {}),
+                ...(typeof req.body.characterId === 'string' ? { characterId: req.body.characterId.slice(0, 120) } : {}),
+                ...(typeof req.body.locationId === 'string' ? { locationId: req.body.locationId.slice(0, 120) } : {}),
+            };
 
-            const publicUrl = await storageService.uploadToGCS(buffer, filePath, mimeType, BUCKET_NAME);
+            const publicUrl = pipelineC
+                ? await storageService.uploadToR2(buffer, filePath, mimeType)
+                : await storageService.uploadToGCS(buffer, filePath, mimeType, BUCKET_NAME);
+            if (pipelineC && !/^https:\/\//i.test(publicUrl)) throw Object.assign(new Error('Pipeline C upload did not reach durable remote storage.'), { status: 503 });
             
             // Only save generated assets to local_assets.json (not reference uploads)
             if (!isRefUpload) {
@@ -433,7 +451,7 @@ export default function createRouter(deps) {
                     url: publicUrl,
                     user_id: userId || 'local_user',
                     aspect: aspect,
-                    metadata: { folder: storagePath }
+                        metadata
                 });
             }
 
@@ -447,7 +465,7 @@ export default function createRouter(deps) {
                         url: publicUrl,
                         user_id: userId,
                         created_at: new Date().toISOString(),
-                        metadata: { aspect, folder: storagePath }
+                        metadata
                     }]);
                     console.log(`[UPLOAD-ASSET] Saved ${dbType} to DB for user ${userId}`);
                 } catch (dbErr) {

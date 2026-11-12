@@ -1,0 +1,340 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// SHARED MEDIA ENGINE — Python/Edge-TTS helpers, Vertex Gemini TTS, ffprobe
+// duration probing and Gemini audio transcription with word timestamps.
+// Template-free; Storyteller, Procedural, voiceover and transcribe use it.
+// ─────────────────────────────────────────────────────────────────────────────
+import fs from 'fs';
+import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { GoogleGenAI } from '@google/genai';
+import { GoogleAuth } from 'google-auth-library';
+import { callGeminiModel } from './llm.js';
+import { extractJsonObject } from './llmParsers.js';
+import { buildSegmentWordTimestamps, buildEvenWordTimestamps, detectTextLanguage } from './timeline.js';
+import {
+  GEMINI_TTS_VOICE_PROFILES,
+  EDGE_VOICE_MAP,
+  resolveVoiceProfile,
+} from './voiceProfiles.js';
+
+export { GEMINI_TTS_VOICE_PROFILES, EDGE_VOICE_MAP, resolveVoiceProfile };
+
+const execFileAsync = promisify(execFile);
+
+export function resolvePythonBin() {
+  const candidates = [
+    process.env.PYTHON_BIN,
+    path.join(process.cwd(), '.venv', 'Scripts', 'python.exe'),
+    path.join(process.cwd(), 'venv', 'Scripts', 'python.exe'),
+    'C:\\Users\\Hemanth\\AppData\\Local\\Programs\\Python\\Python311\\python.exe',
+    'C:\\Users\\Hemanth\\AppData\\Local\\Programs\\Python\\Python312\\python.exe',
+    'python',
+  ].filter(Boolean);
+
+  for (const c of candidates) {
+    if (c === 'python' || fs.existsSync(c)) return c;
+  }
+  return 'python';
+}
+
+// (GEMINI_TTS_VOICE_PROFILES and EDGE_VOICE_MAP are imported from ./voiceProfiles.js above)
+
+function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const dataSize = pcmBuffer.length;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM chunk size
+  header.writeUInt16LE(1, 20);  // PCM format = 1
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(dataSize, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+export async function probeMediaDurationSec(filePath) {
+  try {
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration',
+        '-of',
+        'default=noprint_wrappers=1:nokey=1',
+        filePath,
+      ],
+      { timeout: 12000 }
+    );
+    const d = parseFloat(String(stdout || '').trim());
+    return Number.isFinite(d) && d > 0 ? +d.toFixed(2) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const GEMINI_TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.1-flash-tts-preview';
+
+// ── Google Vertex AI TTS ────────────────────────────────────────────────────
+// Text-to-speech runs on Vertex AI (aiplatform.googleapis.com) with the
+// service-account OAuth token — same project/credentials as the rest of
+// the Vertex stack — using Gemini 3.1 Flash TTS (Preview). The old Google
+// AI Studio API-key endpoint is kept only as a last-resort fallback.
+export const VERTEX_TTS_LOCATION = process.env.VERTEX_TTS_LOCATION || 'global';
+export const VERTEX_TTS_PROJECT =
+  process.env.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+
+function resolveVertexKeyFile() {
+  const candidates = [
+    process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    process.env.VERTEX_KEY_FILE,
+    path.join(process.cwd(), 'new-zerolens-api.json'),
+    path.join(process.cwd(), 'server', 'config', 'vertexKey.json'),
+    path.join(process.cwd(), 'server', 'config', 'new-zerolens-api.json'),
+    path.join(process.cwd(), 'project-c0b5ea74-5ba2-4e68-8ab.json'),
+    path.join(process.cwd(), 'freeeapi-499012-fd14302639c7.json'),
+    path.join(process.cwd(), '.google-credentials-temp.json'),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch { /* keep looking */ }
+  }
+  return null;
+}
+
+let _vertexTtsAuth = null;
+let _vertexTtsTokenCache = { token: null, expiry: 0 };
+
+async function getVertexTtsAccessToken() {
+  const now = Date.now();
+  if (_vertexTtsTokenCache.token && _vertexTtsTokenCache.expiry > now + 60_000) {
+    return _vertexTtsTokenCache.token;
+  }
+  if (!_vertexTtsAuth) {
+    const keyFile = resolveVertexKeyFile();
+    _vertexTtsAuth = new GoogleAuth({
+      ...(keyFile ? { keyFile } : {}),
+      scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+    });
+  }
+  const client = await _vertexTtsAuth.getClient();
+  const tokenResponse = await client.getAccessToken();
+  const token = tokenResponse?.token || tokenResponse;
+  if (!token) throw new Error('Vertex AI returned no access token.');
+  _vertexTtsTokenCache = { token, expiry: now + 50 * 60 * 1000 };
+  return token;
+}
+
+function vertexTtsProjectId() {
+  const keyFile = resolveVertexKeyFile();
+  if (keyFile) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
+      if (parsed?.project_id) return parsed.project_id;
+    } catch { /* fall through to env/default */ }
+  }
+  return VERTEX_TTS_PROJECT;
+}
+
+/** Call Gemini 3.1 Flash TTS on Vertex AI; returns the REST JSON or throws. */
+async function generateVertexTtsContent({ directorPrompt, geminiVoiceName }) {
+  const token = await getVertexTtsAccessToken();
+  const projectId = vertexTtsProjectId();
+  const locations = [...new Set([VERTEX_TTS_LOCATION, 'global', 'us-central1'])];
+  let lastError = null;
+
+  for (const location of locations) {
+    const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+    const url = `https://${host}/v1beta1/projects/${projectId}/locations/${location}/publishers/google/models/${GEMINI_TTS_MODEL}:generateContent`;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: directorPrompt }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: geminiVoiceName },
+              },
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(120_000),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.error) {
+        throw new Error(`Vertex TTS (${location}) HTTP ${res.status}: ${data?.error?.message || 'unknown error'}`);
+      }
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      if (!parts.some((p) => p?.inlineData?.data)) {
+        throw new Error(`Vertex TTS (${location}) returned no audio.`);
+      }
+      console.log(`[Vertex AI TTS] ✅ ${GEMINI_TTS_MODEL} · project=${projectId} · location=${location} · voice=${geminiVoiceName}`);
+      return { parts, location, projectId };
+    } catch (err) {
+      lastError = err;
+      console.warn(`[Vertex AI TTS] ${location} failed:`, err?.message || err);
+    }
+  }
+  throw lastError || new Error('Vertex AI TTS failed in all locations.');
+}
+
+export async function synthesizeGeminiTtsAudio({ text = '', voice = 'IN-SLANG', slangNotes = '', outputPath }) {
+  const cleanText = String(text || '').replace(/[\r\n]+/g, ' ').trim();
+  if (!cleanText) return { ok: false, duration: 0 };
+
+  const profile = resolveVoiceProfile(voice);
+  const geminiVoiceName = profile.geminiVoice || 'Kore';
+  const directorPrompt = [
+    '# AUDIO PROFILE: ZeroLens Story Narrator',
+    '### DIRECTOR\'S NOTES',
+    profile.directorNotes,
+    slangNotes ? `Additional Style / Slang Direction: ${slangNotes}` : '',
+    'Keep pacing natural, expressive, and locked to short-form storytelling without robotic pauses.',
+    '### TRANSCRIPT',
+    cleanText,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const saveAudioParts = async (parts, provider) => {
+    for (const part of parts) {
+      if (part?.inlineData?.data) {
+        const rawBuf = Buffer.from(part.inlineData.data, 'base64');
+        const mime = String(part.inlineData.mimeType || '').toLowerCase();
+        const isWavOrMp3 =
+          rawBuf.slice(0, 4).toString('ascii') === 'RIFF' ||
+          rawBuf.slice(0, 3).toString('ascii') === 'ID3';
+        const finalBuf =
+          isWavOrMp3 || mime.includes('mp3') || mime.includes('wav')
+            ? rawBuf
+            : pcmToWavBuffer(rawBuf, 24000, 1, 16);
+
+        const pyDir = path.dirname(outputPath);
+        if (!fs.existsSync(pyDir)) fs.mkdirSync(pyDir, { recursive: true });
+        fs.writeFileSync(outputPath, finalBuf);
+
+        if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 200) {
+          const pcmDurEstimate = +(rawBuf.length / (24000 * 2)).toFixed(2);
+          const dur =
+            (await probeMediaDurationSec(outputPath)) ||
+            (pcmDurEstimate > 0.4 ? pcmDurEstimate : Math.max(2.0, +(cleanText.split(/\s+/).length / 2.6).toFixed(2)));
+          return {
+            ok: true,
+            duration: dur,
+            provider,
+            model: GEMINI_TTS_MODEL,
+            voiceId: `${provider}:${GEMINI_TTS_MODEL}:${geminiVoiceName}`,
+            mimeType: 'audio/wav',
+          };
+        }
+      }
+    }
+    return null;
+  };
+
+  // 1. PRIMARY: Google Vertex AI — Gemini 3.1 Flash TTS (Preview)
+  try {
+    const vertex = await generateVertexTtsContent({ directorPrompt, geminiVoiceName });
+    const saved = await saveAudioParts(vertex.parts, 'vertex-ai');
+    if (saved) return saved;
+  } catch (err) {
+    console.warn(`[Vertex AI TTS (${GEMINI_TTS_MODEL})] error:`, err?.message);
+  }
+
+  // 2. FALLBACK: Google AI Studio API key (only if Vertex is unavailable)
+  const apiKey =
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    '';
+  if (apiKey) {
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const response = await ai.models.generateContent({
+        model: GEMINI_TTS_MODEL,
+        contents: [{ parts: [{ text: directorPrompt }] }],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: geminiVoiceName },
+            },
+          },
+        },
+      });
+      const parts = response?.candidates?.[0]?.content?.parts || [];
+      const saved = await saveAudioParts(parts, 'google-ai-studio-fallback');
+      if (saved) return saved;
+    } catch (err) {
+      console.warn(`[Gemini TTS fallback (${GEMINI_TTS_MODEL})] error:`, err?.message);
+    }
+  }
+
+  return {
+    ok: false,
+    duration: Math.max(2.2, +(cleanText.split(/\s+/).length / 2.6).toFixed(2)),
+    provider: 'vertex-ai',
+    model: GEMINI_TTS_MODEL,
+    voiceId: `vertex-ai:${GEMINI_TTS_MODEL}:${geminiVoiceName}`,
+    mimeType: 'audio/wav',
+  };
+}
+
+export async function synthesizeEdgeTtsAudio({ text = '', voice = 'IN-SLANG', slangNotes = '', outputPath }) {
+  return synthesizeGeminiTtsAudio({ text, voice, slangNotes, outputPath });
+}
+
+export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType = 'audio/mpeg', durationSec = 15 }) {
+  if (!audioBuffer || audioBuffer.length === 0) {
+    return { transcript: '', words: [] };
+  }
+  try {
+    const base64Audio = audioBuffer.toString('base64');
+    const res = await callGeminiModel({
+      deps,
+      systemInstruction:
+        'You are a precision speech-to-text transcriber. Transcribe the spoken audio verbatim and return JSON: { "transcript": "full spoken text", "segments": [{ "start": 0.0, "end": 3.2, "text": "..." }] }',
+      userPrompt: `Transcribe this ${durationSec}s audio file accurately into JSON with "transcript" and timed "segments".`,
+      inlineMedia: [{ mimeType: mimeType || 'audio/mpeg', data: base64Audio }],
+      jsonMode: true,
+      temperature: 0.1,
+      maxOutputTokens: 4096,
+      preferredModels: ['gemini-3.8-flash', 'gemini-4-argon'],
+      timeoutMs: 45000,
+    });
+    const parsed = extractJsonObject(res.text);
+    const transcript = String(parsed?.transcript || '').trim();
+    if (transcript) {
+      const segments = Array.isArray(parsed?.segments) ? parsed.segments : [];
+      const segmentWords = buildSegmentWordTimestamps(segments);
+      return {
+        transcript,
+        // Prefer segment-anchored timings; fall back to labelled estimates.
+        words: segmentWords.length ? segmentWords : buildEvenWordTimestamps(transcript, durationSec),
+        segments,
+        language: detectTextLanguage(transcript),
+        timingSource: segmentWords.length ? 'transcriber-segments' : 'even-estimate',
+      };
+    }
+  } catch (err) {
+    console.warn('[transcribeAudioBuffer Gemini] fallback:', err?.message);
+  }
+  return { transcript: '', words: [], segments: [] };
+}

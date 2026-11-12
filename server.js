@@ -697,6 +697,13 @@ app.use('/assets', express.static(path.join(__dirname, 'public', 'assets'), {
     }
 }));
 
+// Serve the static, crawlable industry pages before the generic static middleware
+// so their slash and non-slash forms share the canonical page response.
+app.get('/real-estate', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'real-estate', 'index.html')));
+app.get('/fashion', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'fashion', 'index.html')));
+app.get('/food', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'food', 'index.html')));
+app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'cinema', 'index.html')));
+
 // Serve public static assets (logos, favicons, challenge verification files) directly
 app.use(express.static(path.join(__dirname, 'public'), {
     maxAge: '1h',
@@ -1009,6 +1016,7 @@ function findVideoInResponse(obj) {
 }
 
 async function uploadVideoToSupabase(videoBuffer, userId, aspectRatio = '16:9', folder = 'generated', prompt = '', engine = '', extraMetadata = {}) {
+    const pipelineC = extraMetadata.pipeline === 'pipeline-c';
     let resolvedBuffer = videoBuffer;
     let targetUserId = userId;
     let targetAspect = aspectRatio;
@@ -1042,7 +1050,9 @@ async function uploadVideoToSupabase(videoBuffer, userId, aspectRatio = '16:9', 
 
     try {
         console.log(`[STORAGE-VIDEO] Uploading video ${name} via storageService (${resolvedBuffer?.length || 0} bytes)...`);
-        const publicUrl = await storageService.uploadToGCS(resolvedBuffer, filePath, 'video/mp4', BUCKET_NAME);
+        const publicUrl = pipelineC
+            ? await storageService.uploadToR2(resolvedBuffer, filePath, 'video/mp4')
+            : await storageService.uploadToGCS(resolvedBuffer, filePath, 'video/mp4', BUCKET_NAME);
         
         // Save to local fallback database
         saveLocalAsset({
@@ -1085,12 +1095,14 @@ async function uploadVideoToSupabase(videoBuffer, userId, aspectRatio = '16:9', 
         return publicUrl;
     } catch (err) {
         console.error('[GCS-VIDEO-ERR]', err.message);
+        if (pipelineC) throw err;
         return Buffer.isBuffer(resolvedBuffer) ? `data:video/mp4;base64,${resolvedBuffer.toString('base64')}` : resolvedBuffer;
     }
 }
 
 
 async function uploadImageToSupabase(imageBuffer, userId, mimeType = 'image/jpeg', targetBucket = MARKETING_BUCKET, folder = 'generated', aspectRatio = '1:1', prompt = '', engine = '', extraMetadata = {}) {
+    const pipelineC = extraMetadata.pipeline === 'pipeline-c';
     const ext = mimeType.split('/')[1] || 'jpg';
     const name = `gen_${userId || 'anon'}_${Date.now()}.${ext}`;
     const cleanFolder = folder || 'generated';
@@ -1098,7 +1110,9 @@ async function uploadImageToSupabase(imageBuffer, userId, mimeType = 'image/jpeg
     const projectId = extraMetadata.projectId || extraMetadata.project_id || (cleanFolder !== 'generated' ? cleanFolder : 'default');
 
     try {
-        const publicUrl = await storageService.uploadToGCS(imageBuffer, filePath, mimeType, targetBucket);
+        const publicUrl = pipelineC
+            ? await storageService.uploadToR2(imageBuffer, filePath, mimeType)
+            : await storageService.uploadToGCS(imageBuffer, filePath, mimeType, targetBucket);
         
         // Save to local fallback database
         saveLocalAsset({
@@ -1141,6 +1155,7 @@ async function uploadImageToSupabase(imageBuffer, userId, mimeType = 'image/jpeg
         return publicUrl;
     } catch (err) {
         console.error('[GCS-IMAGE-ERR]', err.message);
+        if (pipelineC) throw err;
         return `data:${mimeType};base64,${imageBuffer.toString('base64')}`;
     }
 }
@@ -1517,7 +1532,7 @@ async function handleOpenAI(req, res) {
 
 async function handleGoogle(req, res) {
     try {
-        const { model, modelEngine, prompt, negativePrompt, negative_prompt, aspect_ratio, aspectRatio, userId, firstFrame, lastFrame, referenceImages = [], quality, resolution, imageSize, size, folder, projectId } = req.body;
+        const { model, modelEngine, prompt, negativePrompt, negative_prompt, aspect_ratio, aspectRatio, userId, firstFrame, lastFrame, referenceImages = [], quality, resolution, imageSize, size, folder, projectId, pipeline, storyId, assetRole, assetTitle, characterId, beatId, locationId } = req.body;
         const targetModel = model || modelEngine;
         const modelLower = (targetModel || '').toLowerCase();
         const isGeminiImage = modelLower.includes('gemini') || modelLower.includes('banana') || modelLower.includes('nb2');
@@ -1919,7 +1934,17 @@ async function handleGoogle(req, res) {
             }
 
             const isGrid = !!req.body.isGrid;
-            const extraMetadata = { ...(isGrid ? { isGrid: true } : {}), ...(projectId ? { projectId } : {}) };
+            const extraMetadata = {
+                ...(isGrid ? { isGrid: true } : {}),
+                ...(projectId ? { projectId } : {}),
+                ...(pipeline ? { pipeline } : {}),
+                ...(storyId ? { storyId } : {}),
+                ...(assetRole ? { assetRole } : {}),
+                ...(assetTitle ? { assetTitle } : {}),
+                ...(characterId ? { characterId } : {}),
+                ...(beatId !== undefined && beatId !== null ? { beatId } : {}),
+                ...(locationId ? { locationId } : {})
+            };
             let imageBuffer = Buffer.from(b64, 'base64');
 
             // Automatically upscale to 2K (or 4K) if requested by the client
@@ -1964,10 +1989,13 @@ async function handleGoogle(req, res) {
                 model || 'Nano Banana 2', 
                 extraMetadata
             );
+            if (pipeline === 'pipeline-c' && !/^https:\/\//i.test(url)) {
+                return res.status(503).json({ error: 'Pipeline C image was generated, but could not be saved to durable user storage. Check R2 storage configuration and retry.' });
+            }
             res.json({ url });
         }
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(err.status || 500).json({ error: err.message });
     }
 }
 
@@ -2384,12 +2412,6 @@ app.get('/.well-known/openai-apps-challenge', (req, res) => {
     res.send('ft2QfXJHHo2eTq7c4RbGnsTyHNZpEkQ3vCTpU_IEr1A');
 });
 
-// Niche SEO Static Pages Handlers
-app.get('/real-estate', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'dist', 'real-estate', 'index.html')));
-app.get('/fashion', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'dist', 'fashion', 'index.html')));
-app.get('/food', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'dist', 'food', 'index.html')));
-app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'dist', 'cinema', 'index.html')));
-
 // Production static serving. Apply cache policy at the FIRST static handler.
 app.use(express.static(path.join(__dirname, 'dist'), staticAssetOptions(path.join(__dirname, 'dist'))));
 
@@ -2457,10 +2479,12 @@ import createYourVoiceRouter from './server/routes/yourVoiceRoutes.js';
 import createRemixRouter from './server/routes/remixRoutes.js';
 import createAdsStudioRouter from './server/routes/adsStudioRoutes.js';
 import createMcpRouter from './server/routes/mcpRoutes.js';
-import createReelsRouter from './server/routes/reelsRoutes.js';
 import createMotionStudioRouter from './server/routes/motionStudioRoutes.js';
+import createEditsRouter from './server/routes/editsRoutes.js';
+import createPipelineBRouter from './server/pipeline-b/pipelineBRouter.js';
 import { upload as argonUpload, handleArgonAutoEditRequest, DEFAULT_PHOTOSYNTHESIS_MANIFEST } from './server/argonAutoEdit.js';
 import { getOAuthMetadata } from './server/mcp/auth/oauthHandler.js';
+import { MCP_ISSUER, MCP_RESOURCE } from './server/mcp/auth/oauthHandler.js';
 
 // ── MCP (Model Context Protocol & ChatGPT Actions Gateway) ───────────────────
 const mcpRouterInstance = createMcpRouter(deps);
@@ -2484,11 +2508,27 @@ app.get([
   res.json(getOAuthMetadata(baseUrl));
 });
 
+// RFC 9728 protected resource metadata for ChatGPT/Codex OAuth discovery.
+app.get([
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/api/mcp'
+], (req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.json({
+    resource: MCP_RESOURCE,
+    authorization_servers: [MCP_ISSUER],
+    scopes_supported: ['generate_image', 'generate_video', 'check_generation', 'list_projects', 'get_project', 'get_usage', 'search', 'fetch'],
+    bearer_methods_supported: ['header'],
+    resource_documentation: 'https://zerolens.in'
+  });
+});
+
 // ── Credits ──────────────────────────────────────────────────────────────────
 app.use('/api', createCreditsRouter(deps));
 
 // ── Images ───────────────────────────────────────────────────────────────────
 app.use('/api', createImageRouter(deps));
+app.use('/api', createEditsRouter(deps));
 
 // ── Video (Veo / Kie) ────────────────────────────────────────────────────────
 app.use('/api/veo', createVideoRouter(deps));
@@ -2535,8 +2575,6 @@ app.use('/api', createRemixRouter(deps));
 app.use('/api', createAdsStudioRouter(deps));
 app.use('/api/ads-studio', createAdsStudioRouter(deps));
 
-// ── Reels Editor ─────────────────────────────────────────────────────────────
-app.use('/api/reels', createReelsRouter(deps));
 
 // ── ZeroLens Argon 4 Autonomous Video Editor ─────────────────────────────────
 app.get('/api/argon-auto-edit', (req, res) => res.json(DEFAULT_PHOTOSYNTHESIS_MANIFEST));
@@ -2545,6 +2583,12 @@ app.post('/api/argon-auto-edit', argonUpload.single('video'), handleArgonAutoEdi
 // ── Motion Studio (Gemini 4 Argon & Claude Procedural Choreography) ───────────
 app.use('/api/motion-studio', createMotionStudioRouter(deps));
 app.use('/api', createMotionStudioRouter(deps));
+
+// ── Pipeline B (Gemini 4 Argon Autonomous Video Editor & 100-User Queue) ─────
+app.use('/api/pipeline-b', createPipelineBRouter(deps));
+
+// ── EDITS Studio (ZeroEdits / Paper Studio Engine) ───────────────────────────
+app.use('/api', createEditsRouter(deps));
 
 // Explicit JSON 404 handler for any unhandled /api requests so they never return HTML
 app.use('/api', (req, res) => {
@@ -2556,6 +2600,24 @@ app.get(/^\/(?!api).*/, (req, res) => {
     // If request is for a missing static asset in /assets/, return 404 instead of index.html to prevent MIME type HTML errors
     if (req.path.startsWith('/assets/')) {
         return res.status(404).send('Asset not found');
+    }
+
+    // Only known client-side app routes should receive the SPA shell. Returning the
+    // shell for every unknown URL makes nonexistent pages look like successful 200s.
+    const appRoutes = new Set([
+        '/', '/edits', '/mobile-record', '/playground', '/avatar',
+        '/avatar-studio', '/avatarstudio', '/living-avatar', '/directors-cut',
+        '/marketing', '/ads-studio', '/carousel', '/ugc', '/motion-control', '/assets',
+        '/admin', '/auth', '/settings', '/pricing', '/brand-voice', '/agent',
+        '/cinematic-studio', '/studio', '/yourvoice', '/mcp-connection', '/storyboard',
+        '/templates', '/design', '/remix', '/object-swap', '/ai-influencer',
+        '/creator-influencer', '/remixnfluencer'
+    ]);
+    const routePath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
+    if (!appRoutes.has(routePath)) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        res.status(404).type('html');
+        return res.send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | ZeroLens</title></head><body><main><h1>Page not found</h1><p>The page you requested does not exist.</p><p><a href="/">Go to ZeroLens home</a></p></main></body></html>');
     }
     
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

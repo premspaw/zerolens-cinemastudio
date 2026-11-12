@@ -329,31 +329,17 @@ export function getTopHooks(nicheId: string, limit = 10): NicheHook[] {
 export function buildNicheHookContext(nicheId: string): string {
   if (!nicheId || nicheId === 'none') return '';
   const niche = HOOK_LIBRARY[nicheId];
-  if (!niche || niche.hooks.length === 0) return '';
-
-  const top = getTopHooks(nicheId, 8);
-  const hookList = top
-    .map(h => `  "${h.hook}" — ${h.view_count} views`)
-    .join('\n');
+  if (!niche) return '';
 
   return `
-VIRAL HOOK INTELLIGENCE — ${niche.emoji} ${niche.label}
-─────────────────────────────────────────────
-These hooks got millions of views. Study WHY they work:
+NICHE CREATIVE DIRECTION — ${niche.emoji} ${niche.label}
+Audience context: ${niche.description}
 
-${hookList}
+Choose one opening approach that fits this product and audience:
+- Start with a specific action already happening in the scene.
+- Name a recognizable friction or use moment in plain language.
+- Offer a concrete contrast or unexpected product detail supported by the brief.
+- Open a small curiosity gap and resolve it with a demonstration or answer.
 
-WHAT MAKES THESE HOOKS WORK (apply these patterns):
-1. They start with a SITUATION the viewer instantly recognises ("POV:", "When you", "Me after")
-2. They create a GAP — viewer doesn't know how it ends, so they keep watching
-3. They use CONTRAST — before/after, expectation vs reality, me vs them
-4. They are SPECIFIC not vague — "How I dress" beats "Fashion tips"
-5. They feel like the MIDDLE of a conversation, not the start of an ad
-
-YOUR HOOK MUST:
-- Feel like one of the examples above in energy and directness
-- Be 3-10 words maximum
-- NOT start with "I", "Are you", "Do you want", or any generic opener
-- Sound like something a real person would say, not a brand
-- Create immediate curiosity or recognition in the first 2 words`;
+Write a fresh line for this brief. Do not quote archived examples, claim a format is currently trending, or use old view counts as evidence. Keep the hook concise enough to land in 2-3 seconds, then fulfill its promise during the 15-second clip. First-person wording is welcome when it is specific and truthful.`;
 }

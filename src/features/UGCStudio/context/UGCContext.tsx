@@ -54,6 +54,8 @@ export interface SplitScene {
   label: string;
   dialog: string;
   prompt: string;
+  promptMode?: boolean;
+  promptPresetId?: string;
   refImage?: string | null;
   refImages?: string[] | null;
   duration?: number;
@@ -61,6 +63,7 @@ export interface SplitScene {
 
 // ── Context shape ──────────────────────────────────────────────────────────────
 export interface UGCContextType {
+  isMobile?: boolean;
   // ── Auth / user ──────────────────────────────────────────────────────────
   currentUserId: string;
   isGlobalAdmin: boolean;
@@ -131,8 +134,13 @@ export interface UGCContextType {
   setSelectedPromptVariant: (v: number) => void;
   multiShotPrompt: boolean;
   setMultiShotPrompt: (v: boolean) => void;
+  videoOutputMode: 'normal' | 'multi-ref';
+  setVideoOutputMode: (v: 'normal' | 'multi-ref') => void;
   selectedMultiShotPreset: string;
   setSelectedMultiShotPreset: (v: string) => void;
+  selectedCameraPreset: string;
+  setSelectedCameraPreset: (v: string) => void;
+  ensureProductKnowledge: () => Promise<{ analysis: any; details: string }>;
 
   // ── Audio ────────────────────────────────────────────────────────────────
   audioData: string;
@@ -148,8 +156,11 @@ export interface UGCContextType {
   // ── Video generation ──────────────────────────────────────────────────────
   videoPrompt: string;
   setVideoPrompt: (v: string) => void;
-  videoGenMode: 'omni-flash-1.1' | 'omni-flash' | 'seedance-fast' | 'seedance-2.5' | 'montage';
-  setVideoGenMode: (v: 'omni-flash-1.1' | 'omni-flash' | 'seedance-fast' | 'seedance-2.5' | 'montage') => void;
+  isExtractingPrompts?: boolean;
+  generateScript?: () => Promise<void>;
+  generateVoice?: () => Promise<void>;
+  videoGenMode: 'omni-flash-1.2' | 'omni-flash' | 'seedance-fast' | 'seedance-2.5' | 'montage';
+  setVideoGenMode: (v: 'omni-flash-1.2' | 'omni-flash' | 'seedance-fast' | 'seedance-2.5' | 'montage') => void;
   thAnimation: string;
   setThAnimation: (v: string) => void;
   isGeneratingVideo: boolean;
@@ -205,7 +216,7 @@ export interface UGCContextType {
   setSelectedTimelineId: (v: string | null) => void;
   isProcessingTimeline: boolean;
   addToTimeline: (item: any) => void;
-  processTimeline: () => Promise<void>;
+  processTimeline: (itemsToProcess?: TimelineItem[], useCrossfade?: boolean) => Promise<boolean>;
 
   // ── Gallery ───────────────────────────────────────────────────────────────
   projects: { id: string, name: string }[];
@@ -272,12 +283,12 @@ export interface UGCContextType {
   // ── Talking Head Tab States ───────────────────────────────────────────────
   thScript: string;
   setThScript: (v: string) => void;
-  thEngine: 'omni-flash-1.1' | 'omni-flash';
-  setThEngine: (v: 'omni-flash-1.1' | 'omni-flash') => void;
+  thEngine: 'omni-flash-1.2' | 'omni-flash';
+  setThEngine: (v: 'omni-flash-1.2' | 'omni-flash') => void;
   thAspectRatio: '9:16' | '16:9';
   setThAspectRatio: (v: '9:16' | '16:9') => void;
-  thDuration: '4' | '6' | '8' | '10';
-  setThDuration: (v: '4' | '6' | '8' | '10') => void;
+  thDuration: '4' | '6' | '8' | '10' | '15';
+  setThDuration: (v: '4' | '6' | '8' | '10' | '15') => void;
   thGeneratedImg: string;
   setThGeneratedImg: (v: string) => void;
   thGeneratedVideo: string;
@@ -389,10 +400,10 @@ export interface UGCContextType {
   showLiveGuide: boolean;
   setShowLiveGuide: (v: boolean) => void;
   generateSplitScenePrompt: (tabIdx: number) => Promise<void>;
-  generateAllSplitPrompts: () => Promise<void>;
+  generateAllSplitPrompts: (scenes?: SplitScene[], multiRef?: boolean, presetId?: string, cameraPresetId?: string) => Promise<void>;
   generateVideoWithMotionRef: (sceneIdx: number) => Promise<void>;
   isGeneratingMotionRef: boolean;
-  generateGeneralVideoPrompt: (overrideScript?: string) => Promise<void>;
+  generateGeneralVideoPrompt: (overrideScript?: string, cameraPresetId?: string) => Promise<void>;
   isGeneratingGeneralPrompt: boolean;
   isExpandModalOpen: boolean;
   setIsExpandModalOpen: (v: boolean) => void;

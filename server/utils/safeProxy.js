@@ -28,7 +28,7 @@ const getAllowedHosts = () => {
     }
     return hosts;
 };
-async function resolveProxyTarget(rawUrl, lookup = dns.lookup) {
+export async function resolveProxyTarget(rawUrl, lookup = dns.lookup) {
     let parsed;
     try { parsed = new URL(rawUrl); } catch { throw fail('Invalid URL', 400); }
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || (parsed.port && !['80','443'].includes(parsed.port))) throw fail('Unsupported proxy URL', 400);
@@ -50,11 +50,14 @@ export async function fetchAllowedProxyResponse(rawUrl, options = {}) {
         const { parsed, addresses } = await resolveProxyTarget(currentUrl, options.lookup);
         // node-fetch uses this agent; the approved addresses are pinned through connection.
         const Agent = parsed.protocol === 'https:' ? https.Agent : http.Agent;
-        const agent = new Agent({ lookup(_host, opts, callback) {
-            if (opts?.all) return callback(null, addresses);
-            const chosen = addresses.find(a => !opts?.family || a.family === opts.family) || addresses[0];
-            callback(null, chosen.address, chosen.family);
-        } });
+        const agent = new Agent({
+            keepAlive: false,
+            lookup(_host, opts, callback) {
+                if (opts?.all) return callback(null, addresses);
+                const chosen = addresses.find(a => !opts?.family || a.family === opts.family) || addresses[0];
+                callback(null, chosen.address, chosen.family);
+            }
+        });
         const response = await fetchImpl(parsed.toString(), { headers: options.headers, redirect: 'manual', signal, agent });
         if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
             response.body?.destroy?.();
@@ -62,7 +65,7 @@ export async function fetchAllowedProxyResponse(rawUrl, options = {}) {
             currentUrl = new URL(response.headers.get('location'), parsed).toString();
             continue;
         }
-        if (!response.ok) {
+        if (!response.ok && response.status !== 206 && response.status !== 304) {
             response.body?.destroy?.();
             throw fail('Remote media request failed', response.status);
         }

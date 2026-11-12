@@ -14,7 +14,15 @@ const arrayBufferToBase64 = (buffer) => {
 };
 
 const getAIConfig = () => {
-    const storeKey = typeof window !== 'undefined' && window.__VEO_API_KEY__;
+    let userProvidedKey = '';
+    if (typeof window !== 'undefined') {
+        try {
+            userProvidedKey = window.localStorage?.getItem('GOOGLE_API_KEY') || window.aistudio?.apiKey || '';
+        } catch (_) {
+            userProvidedKey = window.aistudio?.apiKey || '';
+        }
+    }
+    const storeKey = (typeof window !== 'undefined' && window.__VEO_API_KEY__) || userProvidedKey;
     let apiKey = storeKey ||
         (typeof globalThis.process !== 'undefined' ? globalThis.process.env.GOOGLE_API_KEY : null) ||
         '';
@@ -351,7 +359,7 @@ export const generateCharacterImage = async (params) => {
         try {
             const requestedEngine = params.modelEngine || 'gemini-3.1-flash-image-preview';
             const engine = resolveModelId(requestedEngine);
-            const client = getAI();
+            const client = getAI(params.apiKey);
 
             // 1. Process References
             const refs = params.consistencyRefs || params.identity_images || params.references || [];
@@ -686,7 +694,7 @@ export const synthesizeSpeech = async (text, voice = 'Puck') => {
         const voiceName = namedVoices.includes(voice) ? voice : 'Puck';
 
         const result = await client.models.generateContent({
-            model: "gemini-2.5-flash-preview-tts",
+            model: "gemini-3.1-flash-tts-preview",
             contents: [{ role: 'user', parts: [{ text }] }],
             config: {
                 responseModalities: ['AUDIO'],

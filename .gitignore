@@ -66,3 +66,17 @@ local_assets.json
 .google-credentials-temp.json
 
 server/data/reels/
+
+# Generated media, caches, build artifacts & release bundles
+android/
+workspace/
+output/
+public/sfx/
+public/assets/story-*/
+public/assets/*.mp4
+data/
+.temp_zeroedits_ref/
+supabase/.temp/
+__pycache__/
+*.pyc
+zerolens-ai-studio-*.zip

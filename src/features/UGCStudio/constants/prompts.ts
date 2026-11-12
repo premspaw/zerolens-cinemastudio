@@ -2,47 +2,13 @@
 // Injected into EVERY prompt that generates or regenerates dialogue.
 // This ensures tone NEVER drifts back to "ad voice" on any code path.
 const VOICE_RULES_BLOCK = `
-─── HUMAN VOICE RULES (APPLY TO EVERY LINE) ────────────────────────────────
-▸ SOUND LIKE A REAL PERSON, NOT AN AD:
-  - Write EXACTLY how someone talks when they're hyped and telling a friend about something.
-  - Imagine you're sending a voice note to your best friend. That energy. That looseness.
-  - Thoughts don't have to be perfectly ordered. Real people jump around a little.
-  - It's OKAY to start mid-thought: "Okay wait—", "So I've been using this for like—", "Not gonna lie,"
-  - Sentences can trail off: "and it's just like... I can't even explain it."
-  - Use intentionally imperfect grammar: "it's so good I can't" / "this thing goes hard" / "I'm literally obsessed"
-
-▸ BANNED WORDS — never use even once (instantly sounds fake/robotic):
-  "premium", "luxury", "exclusivity", "experience", "elevate", "indulge", "journey", "discover",
-  "innovative", "solution", "transformative", "revolutionary", "features", "designed to", "unmatched",
-  "perfect choice", "game-changer", "state-of-the-art", "cutting-edge", "world-class", "exceptional",
-  "superior", "high-quality", "best-in-class", "seamless", "effortlessly", "unleash", "harness",
-  "leverage", "empower", "curated", "bespoke", "artisan", "craft", "crafted", "showcase",
-  "It's literally in my bio", "link in bio", "link's in my bio".
-
-▸ BANNED OPENERS — never start a line with:
-  "Are you looking for...", "Introducing...", "Say goodbye to...", "Say hello to...",
-  "This product is...", "I'm excited to share...", "Today I'm reviewing...", "Check out this..."
-
-▸ CONTRACTIONS — use in every single sentence:
-  "I've", "you'll", "it's", "don't", "can't", "this'll", "what's", "I'm", "they're",
-  "we've", "wouldn't", "couldn't", "didn't", "I'd", "isn't", "hasn't", "you'd".
-
-▸ NATURAL FILLERS & EMOTION — sprinkle throughout:
-  "okay so", "honestly", "literally", "like", "real talk", "no cap", "seriously",
-  "I'm not even joking", "wait—", "okay but", "hear me out", "lowkey", "not gonna lie",
-  "bro", "okay okay", "alright so", "so basically", "and I was like", "the thing is".
-
-▸ SENTENCE RHYTHM — mix every scene:
-  - Short punchy fragment: "It works."
-  - One-breath sentence: "I've been using it every single day and I'm not stopping."
-  - Trailing thought: "It's just... different, you know?"
-  - Reaction line: "And I was like, wait, actually?"
-  - Never write 2 long sentences back to back. Break it up.
-
-▸ CTA STYLE — end casually, never corporate:
-  Use: "comment 'me' and I'll send it to you", "go check it out", "it's in my profile", "seriously just try it"
-  Never: "purchase now", "buy today", "click below to order", "visit our website", "link in bio", "It's literally in my bio".
-────────────────────────────────────────────────────────────────────────────
+VOICE AUTHENTICITY:
+- Write speakable dialogue that sounds like one specific person thinking aloud to a friend. Use contractions and varied sentence lengths where they fit; never force slang, fillers, stumbles, or polished ad-copy cadence.
+- Keep each sentence easy to say in one breath. Use one or two purposeful pauses across a 15-second clip, not a pause after every phrase.
+- Avoid generic ad language and empty superlatives. Do not force "literally", "obsessed", "game changer", "premium", or "revolutionary".
+- Do not invent personal use, a testimonial, a result, a statistic, a review, scarcity, a discount, medical claims, or product facts. Use only details present in the brief or visible in supplied product information. If no proof is supplied, frame the line as an observation or intended use, not a proven result.
+- Follow the selected tone, language, niche, and creator context without copying stock example lines. Keep the creator's voice consistent across every clip.
+- End with a low-pressure CTA only when the brief calls for one; match the real destination or offer supplied by the user. Never invent a promo, booking link, or "link in bio".
 `;
 
 // ─── LANGUAGE-AWARE WORD COUNT ───────────────────────────────────────────────
@@ -51,42 +17,45 @@ function getWordRange(language: string, isOmni: boolean, sceneCount: number, isM
   const isDravidian = ['kannada', 'tamil', 'telugu', 'malayalam'].some(l => lang.includes(l));
   const isHindi = lang.includes('hindi') || lang.includes('urdu');
   if (isOmni) {
-    // 10-second scenes
-    if (isMultiShot) {
-      if (isDravidian) return `Strictly 20-22 spoken words per 10-second scene (natural Dravidian pace ~2.0 words/sec — 20 min, 22 max). Total ≈ ${sceneCount * 21} words.`;
-      if (isHindi)    return `Strictly 22-24 spoken words per 10-second scene (energetic Hindi pace ~2.2 words/sec — 22 min, 24 max). Total ≈ ${sceneCount * 23} words.`;
-      return               `Strictly 22-25 spoken words per 10-second scene (natural English pace ~2.3 words/sec — 22 min, 25 max). Total ≈ ${sceneCount * 23} words.`;
-    } else {
-      if (isDravidian) return `Strictly 20-22 spoken words or less per 10-second scene (natural Dravidian pace ~2.0 words/sec — 20 min, 22 max). Total ≈ ${sceneCount * 21} words.`;
-      if (isHindi)    return `Strictly 22-24 spoken words or less per 10-second scene (energetic Hindi pace ~2.3 words/sec — 22 min, 24 max). Total ≈ ${sceneCount * 23} words.`;
-      return               `Strictly 22-25 spoken words per 10-second scene (natural English pace ~2.4 words/sec — 22 min, 25 max). Total ≈ ${sceneCount * 23} words.`;
-    }
-  } else {
-    // 8-second scenes
-    if (isMultiShot) {
-      if (isDravidian) return `Strictly 15-18 spoken words per 8-second scene (natural Dravidian pace ~2.0 words/sec — 15 min, 18 max). Total ≈ ${sceneCount * 16} words.`;
-      if (isHindi)    return `Strictly 17-20 spoken words per 8-second scene (energetic Hindi pace ~2.2 words/sec — 17 min, 20 max). Total ≈ ${sceneCount * 18} words.`;
-      return               `Strictly 20-24 spoken words per 8-second scene (natural English pace ~2.5 words/sec — 20 min, 24 max). Total ≈ ${sceneCount * 22} words.`;
-    } else {
-      if (isDravidian) return `Strictly 16-18 spoken words or less per 8-second scene (natural Dravidian pace ~2.0 words/sec — 16 min, 18 max). Total ≈ ${sceneCount * 17} words.`;
-      if (isHindi)    return `Strictly 19-21 spoken words or less per 8-second scene (energetic Hindi pace ~2.5 words/sec — 19 min, 21 max). Total ≈ ${sceneCount * 20} words.`;
-      return               `Strictly 22-24 spoken words or less per 8-second scene (natural English pace ~2.8 words/sec — 22 min, 24 max). Total ≈ ${sceneCount * 23} words.`;
-    }
+    const range = isDravidian
+      ? { min: 22, target: 25, max: 27, pace: 'about 1.6 words per second' }
+      : isHindi
+        ? { min: 24, target: 27, max: 29, pace: 'about 1.8 words per second' }
+        : { min: 26, target: 29, max: 32, pace: 'about 1.9 words per second' };
+    return `For EACH 15-second clip, write ${range.min}-${range.max} spoken words, aiming near ${range.target} (${range.pace}). This is a hard pacing ceiling, not a quota to fill: a shorter line is better than rushed speech. Across ${sceneCount} clips, aim for about ${range.target * sceneCount} spoken words total. Leave 1-2 seconds for natural breaths, product action, and finishing the sentence. Count only spoken dialogue, not visual cues, labels, or timestamps.`;
   }
+  if (isMultiShot) {
+    if (isDravidian) return `For each 8-second scene, aim for 15-18 spoken words (about 2.0 words/sec); total about ${sceneCount * 16}.`;
+    if (isHindi) return `For each 8-second scene, aim for 17-20 spoken words (about 2.2 words/sec); total about ${sceneCount * 18}.`;
+    return `For each 8-second scene, aim for 20-24 spoken words (about 2.5 words/sec); total about ${sceneCount * 22}.`;
+  }
+  if (isDravidian) return `For each 8-second scene, aim for 16-18 spoken words; total about ${sceneCount * 17}.`;
+  if (isHindi) return `For each 8-second scene, aim for 19-21 spoken words; total about ${sceneCount * 20}.`;
+  return `For each 8-second scene, aim for 22-24 spoken words; total about ${sceneCount * 23}.`;
 }
 
 // ─── TIMESTAMP HELPER ────────────────────────────────────────────────────────
 // Generates full timestamp examples for ANY scene count so the model never
 // has to infer the pattern beyond scene 2.
 function buildTimestampExamples(sceneCount: number, sceneSeconds: number): string {
-  const labels = ['HOOK', 'PAYOFF', 'PROOF', 'SOCIAL PROOF', 'CTA', 'BONUS'];
+  const labels = sceneCount === 1
+    ? ['HOOK / DEMO / CTA']
+    : sceneCount === 2
+      ? ['HOOK / PROBLEM', 'DEMO / PAYOFF / CTA']
+      : sceneCount === 3
+        ? ['HOOK / PROBLEM', 'PRODUCT DEMO / TURNING POINT', 'PROOF / REACTION / CTA']
+        : sceneCount === 4
+          ? ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION / CTA']
+          : sceneCount === 5
+            ? ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION', 'CTA']
+            : ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION', 'OBJECTION / REASSURANCE', 'CTA'];
   const lines: string[] = [];
   for (let i = 0; i < sceneCount; i++) {
     const start = i * sceneSeconds;
     const end = (i + 1) * sceneSeconds;
     const startStr = `${Math.floor(start / 60)}:${String(start % 60).padStart(2, '0')}`;
     const endStr = `${Math.floor(end / 60)}:${String(end % 60).padStart(2, '0')}`;
-    const label = labels[i] ?? `SCENE ${i + 1}`;
+    const label = labels[i] ?? `CONTINUING STORY ${i + 1}`;
     lines.push(`[${startStr} - ${endStr}] ${label}: dialogue for scene ${i + 1}`);
   }
   return lines.join('\n');
@@ -171,9 +140,28 @@ export const buildScriptPrompt = (params: {
     : null;
 
   const isOmni = true;
-  const sceneSeconds = 10;
+  const sceneSeconds = 15;
   const wordCountConstraint = getWordRange(params.language, true, params.sceneCount, !!params.isMultiShot);
   const timestampExamples = buildTimestampExamples(params.sceneCount, sceneSeconds);
+  const sceneArrayExample = JSON.stringify(Array.from({ length: params.sceneCount }, (_, index) => {
+    const start = index * sceneSeconds;
+    const end = start + sceneSeconds;
+    const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    const label = params.sceneCount === 1
+      ? 'HOOK / DEMO / CTA'
+      : index === 0
+        ? 'HOOK / PROBLEM'
+        : index === params.sceneCount - 1
+          ? 'PROOF / REACTION / CTA'
+          : 'PRODUCT DEMO / TURNING POINT';
+    return {
+      id: String(index + 1),
+      timestamp: `${formatTime(start)} - ${formatTime(end)}`,
+      label,
+      dialogue: `Exact spoken words for scene ${index + 1}`,
+      visualCue: `Detailed, physically plausible UGC action and camera direction for scene ${index + 1}.`
+    };
+  }), null, 2);
 
   return `You are a professional UGC script writer. You write exactly how real people talk on camera.
   
@@ -211,72 +199,33 @@ ${params.strategyContext}
 
 ${VOICE_RULES_BLOCK}
 
-─── ADDITIONAL SCRIPT RULES ──────────────────────────────────────────────
-1. Write the HOOK first. It must follow the niche hook patterns and rules above.
-   The hook is the most important line — spend 70% of your thinking on it.
-   CRITICAL: DO NOT start the hook with generic, overused clichéd prefixes like "Okay wait", "Wait", "Wait, okay", "So...", or "Literally". These are boring and reduce engagement.
-   Create a fresh, unique, product-specific hook statement that connects to the main benefit or problem of the product.
-2. The hook must work WITHOUT seeing the product.
-   Viewer clicks because of the hook, not the product.
-3. After the hook, write the rest of the script naturally — don't announce scene names mid-script.
+─── ADDITIONAL SCRIPT RULES — DIRECTOR'S PLAN:
+1. Create a specific, emotionally clear UGC story that earns attention and trust. Write for a real creator speaking to one viewer, not a narrator reading ad copy.
+2. HOOK (first 0-3 seconds): begin with a concrete tension, surprising observation, relatable frustration, unexpected comparison, or immediate visual demonstration. Make it product- and audience-specific. Keep the opening line to 4-9 spoken words when possible. Avoid generic questions, "wait", "introducing", "this product is", empty shock, and claims the brief cannot prove.
+3. STORY ARC: follow the supplied duration plan. The hook occurs only in scene one. Each next scene adds new information or advances one physical action; do not repeat the hook, reintroduce the product, or repeat benefits. Escalate from curiosity to demonstration or credible evidence, then resolve cleanly.
+4. PRODUCT TRUTH: ground every benefit in the supplied product details or user brief. Do not invent personal experience, results, ingredients, guarantees, statistics, reviews, scarcity, discounts, health claims, or booking availability. If the brief lacks evidence, keep the creator's line observational and modest.
+5. DIALOGUE: count spoken words only. ${wordCountConstraint} Prefer a shorter, memorable line over rushing. Use one clear idea per sentence, varied sentence lengths, and natural contractions; never force filler, slang, or laughter.
+6. SCENE LOCK: output exactly ${params.sceneCount} scenes with the exact 15-second time ranges below. Treat boundaries as clip edits within one continuous story, not new introductions or time jumps. Finish each clip on a complete sentence and a pose/action the next clip can continue. The final scene alone carries the CTA unless this is a 15-second ad.
+7. SCRIPT LOCK: the top-level "script" field must equal the scene dialogue joined in order, word for word. Each scene's dialogue contains only words spoken in that 15-second segment. Do not move a sentence across a boundary, duplicate a hook, or leave a sentence unfinished. The next scene must advance the previous thought naturally without restating its setup.
+8. WORD LOCK: meet the spoken-word range for every clip in rule 5. Count words per scene before returning JSON; keep the total near the stated target for ${params.sceneCount} clips. Do not include labels, timestamps, or visual directions in the count. If the line sounds rushed, simplify the wording while preserving the essential idea.
+9. VIDEO PROMPT (visualCue): write this as a complete, production-ready video-generation prompt, not a short summary or a list of ideas. Make the opening frame immediately usable: the creator is already present and naturally holding or presenting the product when that fits the product and action. Describe the creator's appearance from the supplied references, the real product and how it is held, a specific expression, natural movement that follows this scene's dialogue, framing and gentle phone-camera movement, available light, and a believable setting. Keep the creator, outfit, product, room, and screen direction consistent across scenes. Keep anatomy and object handling physically plausible and stable; no extra limbs, duplicated products, or morphing. Do not invent product details, labels, claims, dialogue, captions, or overlays. ${params.isMultiShot ? 'For the selected multi-shot style, describe two or three motivated framing changes that support the dialogue while preserving one continuous voice and action.' : 'For the normal single-clip style, direct one natural UGC performance: start with the product already visible in the opening frame, let the creator speak and demonstrate it in a relaxed way, and use only natural camera movement or a simple motivated cut. Do not force a montage or multiple-angle sequence.'} Keep spoken dialogue clear in the foreground and add only subtle, realistic sound effects synchronized to visible actions underneath it; lower effects during words. NO MUSIC, score, melody, or beat. Make the visualCue detailed enough to use directly as the video prompt, about 70-110 words per 15-second scene.
+10. STYLE: ${toneInfo.name} and ${styleInfo.name} are creative direction, not catchphrases. Ignore quoted example lines in old preset copy and create fresh wording for this product and viewer. Avoid stock slogans, repeated adjectives, unsupported testimonials, hard-sell language, and corporate CTAs. If the user requests a booking CTA, use only their real booking details.
 
-4. HOOK TYPES — pick one that fits the product naturally:
-   - Question hook: "Why does nobody talk about this?"
-   - Confession hook: "I was NOT expecting this to work."
-   - Contrast hook: "I wasted so much money before I found this."
-   - Reaction hook: "I tried this as a joke and now I'm completely obsessed."
-   - Statement hook: "This changed my entire morning routine."
-
-5. SCRIPT IS SPOKEN WORDS ONLY. No stage directions. No [smiles]. No (pause) in the dialogue text.
-
-6. WORD COUNT: ${wordCountConstraint}
-
-7. SCENE COUNT: Output EXACTLY ${params.sceneCount} scene(s). No more, no less.
-
-8. COMPLETE THOUGHTS: Each scene is self-contained — no sentence starts in one scene and ends in another.
-
-9. PRODUCT INTEGRATION: Use specific details from the product knowledge (benefits, use cases, audience) — not generic claims.
-   Show the benefit through a real story or reaction, don't just list it.
-
-10. FORMATTING: In the "script" JSON field, write the entire script as one single continuous, complete spoken text flow (a clean combined paragraph) WITHOUT any timestamps (e.g. no [0:00 - 0:08]), and WITHOUT scene names or labels (e.g. no HOOK:, PAYOFF:, CTA:). It must read like a single natural spoken flow.
-
-11. VISUAL CUES: Describe a realistic UGC creator shot — natural lighting, phone camera, authentic setting. Include the Prompt Modifier details in your visual descriptions.
-
-12. CLOTHING RULE: If the product is clothing/apparel, the creator MUST be wearing it — never just holding it.
-
-13. ENERGY RULE: Each scene must have a distinct energy shift.
-    HOOK = curiosity/surprise → PAYOFF = proof/excitement → CTA = casual confidence.
-    Don't write every scene at the same flat energy level.
-─────────────────────────────────────────────────────────────────────────
-
+EXACT 15-SECOND SCENE PLAN:
+${timestampExamples}
 STRUCTURE FOR ${params.scriptDuration}:
 ${params.durationLogic}
 
-${params.trainingContent ? `TRAINING EXAMPLES FROM YOUR KNOWLEDGE BASE:\n${params.trainingContent}` : ''}
+${params.trainingContent ? `TRAINING EXAMPLES FROM YOUR KNOWLEDGE BASE (style inspiration only; current duration, product facts, and script rules take priority):\n${params.trainingContent}` : ''}
 
 Write the script now. Return ONLY a valid JSON object.
 The "scenes" array MUST contain EXACTLY ${params.sceneCount} scene(s) matching the duration.
 
-Example structure (script shown as a single continuous paragraph):
+Example structure (the sample array matches the requested number of 15-second scenes):
 {
-  "hook": "the opening line only — max 10 words, matching the hook dialogue exactly",
-  "script": "One complete spoken script flow (the combined dialogues from all scenes) as a single continuous paragraph without any timestamps, brackets, or scene labels (e.g. 'No joke, I\\'ve been using... It\\'s like, I don\\'t... Honestly, if you\\'re...')",
-  "scenes": [
-    {
-      "id": "1",
-      "timestamp": "0:00 - 0:${isOmni ? '10' : '08'}",
-      "label": "HOOK",
-      "dialogue": "The exact spoken words for scene 1 in ${params.language}",
-      "visualCue": "Realistic UGC shot description: creator action, expression, environment, camera angle. Performance: ${styleInfo.modifier || ''}. The creator is saying: [insert dialogue here]. Visual style preset details: ${sceneStyleInfo ? sceneStyleInfo.promptModifier : 'direct-to-camera'}."
-    },
-    {
-      "id": "2",
-      "timestamp": "0:${isOmni ? '10' : '08'} - 0:${isOmni ? '20' : '16'}",
-      "label": "PAYOFF",
-      "dialogue": "The exact spoken words for scene 2 in ${params.language}",
-      "visualCue": "Realistic UGC shot description for scene 2... Visual style preset details: ${sceneStyleInfo ? sceneStyleInfo.promptModifier : 'direct-to-camera'}."
-    }
-  ]
+  "hook": "Exact opening words copied from scene 1 dialogue.",
+  "script": "All scene dialogues joined in order, with no labels or timestamps.",
+  "scenes": ${sceneArrayExample}
 }`;
 };
 
@@ -295,7 +244,7 @@ export const buildRegenerateScriptPartPrompt = (params: {
     : null;
 
   const isOmni = true;
-  const sceneSeconds = 10;
+  const sceneSeconds = 15;
   const wordRange = getWordRange(params.language || 'English', true, 1, true);
 
   return `You are an expert UGC video editor refining a viral script.
@@ -356,7 +305,7 @@ ${params.imageDescription ? `REFERENCE IMAGE ANALYSIS: ${params.imageDescription
     ? `VISUAL STYLE PRESET: ${sceneStyleInfo.name} — ${sceneStyleInfo.description}. You MUST ensure the visual cue describes this style. Prompt Modifier: ${sceneStyleInfo.promptModifier}`
     : '';
 
-  return `Analyze the following UGC script dialogue and generate a detailed visual prompt for a video generation model (Gemini Omni Flash 1.1).
+  return `Analyze the following UGC script dialogue and generate a detailed visual prompt for a video generation model (Gemini Omni Flash 1.2).
 
 DIALOGUE: "${params.text}"
 PRODUCT: ${params.productDetails}
@@ -396,11 +345,11 @@ export const buildImageAnalysisPrompt = (params: {
     ? params.SCENE_STYLES[params.selectedSceneStyle]
     : null;
 
-  return `You are an expert Gemini Omni Flash 1.1 prompt engineer. A reference image of the UGC creator is provided.
+  return `You are an expert Gemini Omni Flash 1.2 prompt engineer. A reference image of the UGC creator is provided.
 
 Your job is to:
 1. ANALYZE the reference image — describe the person's exact face, skin tone, hair, eye color, facial structure, outfit, and expression in detail.
-2. GENERATE a Gemini Omni Flash 1.1 video prompt (max 120 words) that:
+2. GENERATE a Gemini Omni Flash 1.2 video prompt (max 120 words) that:
    - Starts by describing the creator using the EXACT physical details from the image (e.g. "A [skin tone] [gender] creator with [hair description], [eye description], wearing [outfit]...")
    - Has them speak naturally to camera: "${params.text}"
    - Uses UGC creator style — direct, relatable, authentic — NOT cinematic
@@ -436,7 +385,7 @@ export const buildSplitScenePrompt = (params: {
     ? params.SCENE_STYLES[params.selectedSceneStyle]
     : null;
 
-  return `You are an expert Gemini Omni Flash 1.1 video prompt engineer for UGC (User-Generated Content) videos.
+  return `You are an expert Gemini Omni Flash 1.2 video prompt engineer for UGC (User-Generated Content) videos.
 
 DIALOGUE for this scene: "${params.dialog}"
 PRODUCT / BRAND CONTEXT: ${params.productDetails || 'a consumer product'}
@@ -468,7 +417,7 @@ export const buildTalkingHeadScriptPrompt = (params: {
   isMultiShot: boolean;
 }) => {
   const durSec = parseInt(params.duration) || 20;
-  const wordRange = getWordRange(params.language, true, Math.ceil(durSec / 10), params.isMultiShot);
+  const wordRange = getWordRange(params.language, true, Math.ceil(durSec / 15), params.isMultiShot);
 
   return `You are a viral Talking Head scriptwriter and video director.
 Create an engaging, authentic creator script where an individual is speaking directly to camera on the given topic.

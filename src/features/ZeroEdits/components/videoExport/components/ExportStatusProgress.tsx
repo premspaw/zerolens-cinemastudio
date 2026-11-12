@@ -1,0 +1,163 @@
+import React from "react";
+import { AlertCircle, CheckCircle2, Download, Loader2 } from "lucide-react";
+import { StoryboardBeat } from "../videoExportTypes";
+
+interface ExportStatusProgressProps {
+  exportError: string | null;
+  exportComplete: boolean;
+  isExporting: boolean;
+  pipelineBRunId?: string;
+  phase: "idle" | "composing" | "rendering";
+  usedFallback: boolean;
+  hasSparkCode: boolean;
+  hasMeasuredRemotionProgress: boolean;
+  currentFrame: number;
+  totalFrames: number;
+  progress: number;
+  renderedFps: number;
+  exportFormat: "mp4" | "webm";
+  downloadUrl: string | null;
+  totalDuration: number;
+  outputResolution: string;
+  aspectRatio: "9:16" | "16:9";
+  activeBeatsList: StoryboardBeat[];
+  onCancel: () => void;
+  onClose: () => void;
+  onStartExport: () => void;
+}
+
+export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
+  exportError,
+  exportComplete,
+  isExporting,
+  pipelineBRunId,
+  phase,
+  usedFallback,
+  hasSparkCode,
+  hasMeasuredRemotionProgress,
+  currentFrame,
+  totalFrames,
+  progress,
+  renderedFps,
+  exportFormat,
+  downloadUrl,
+  totalDuration,
+  outputResolution,
+  aspectRatio,
+  activeBeatsList,
+  onCancel,
+  onClose,
+  onStartExport,
+}) => {
+  return (
+    <div className="w-full text-center space-y-4 font-['Poppins']">
+      {exportError ? (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-rose-300 text-[12px] flex items-center gap-2 text-left font-medium">
+          <AlertCircle size={16} className="shrink-0 text-rose-400" />
+          <span>{exportError}</span>
+        </div>
+      ) : exportComplete ? (
+        <div className="rounded-2xl border border-white/10 bg-[#0C0C0E] p-4 text-white text-center space-y-2 shadow-lg">
+          <div className="inline-flex items-center gap-2 text-[14px] font-bold text-[#D5FF40]">
+            <CheckCircle2 size={18} className="text-[#D5FF40]" />
+            <span>Download Complete!</span>
+          </div>
+          <p className="text-[12px] text-[#C0C2B8] leading-snug">
+            Your {renderedFps}fps reel has been generated and saved to your Downloads / Photos gallery as a{" "}
+            <strong className="text-white">.{exportFormat.toUpperCase()}</strong> file.
+          </p>
+          {usedFallback && (
+            <p className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 leading-snug text-left">
+              Simplified renderer was used because the full animation could not be composed or rendered.
+              This file may differ from the preview — retry the download for the exact version.
+            </p>
+          )}
+          {downloadUrl && (
+            <div className="pt-2">
+              <a
+                href={downloadUrl}
+                download={`Zeroedits_${totalDuration}s_Reel.${exportFormat}`}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#D5FF40]/30 bg-[#D5FF40] text-black text-[11px] font-bold shadow-md shadow-[#D5FF40]/20 hover:scale-105 active:scale-95 transition"
+              >
+                <Download size={13} />
+                <span>Download Again</span>
+              </a>
+            </div>
+          )}
+        </div>
+      ) : isExporting ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-[11px] font-mono text-[#C0C2B8]">
+            <span className="flex items-center gap-1.5 font-bold text-white">
+              <Loader2 size={13} className="animate-spin text-[#D5FF40]" />
+              {pipelineBRunId
+                ? "Exporting edited video..."
+                : phase === "composing"
+                ? "Composing full animation from scenes…"
+                : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Starting Remotion render..." : !usedFallback && hasSparkCode ? (progress < 90 ? "Rendering with Remotion..." : "Finalising MP4...") : `Rendering Frame ${currentFrame} / ${totalFrames}`}
+            </span>
+            {!pipelineBRunId && (!hasSparkCode || usedFallback || hasMeasuredRemotionProgress) && <span className="font-bold text-[#D5FF40]">{progress}%</span>}
+          </div>
+
+          {/* Progress Bar */}
+          <div className="w-full h-2.5 rounded-full bg-black/60 border border-white/10 overflow-hidden">
+            <div
+              className={`h-full bg-[#D5FF40] transition-all duration-300 ${isExporting && (pipelineBRunId || (hasSparkCode && !usedFallback && !hasMeasuredRemotionProgress)) ? "animate-pulse" : ""}`}
+              style={isExporting && (pipelineBRunId || (hasSparkCode && !usedFallback && !hasMeasuredRemotionProgress)) ? { width: "38%" } : { width: `${progress}%` }}
+            />
+          </div>
+
+          <div className="text-[10px] text-[#C0C2B8] font-mono">
+            {pipelineBRunId
+              ? "Preparing the edited video file..."
+              : phase === "composing"
+              ? "Building the exact animation you see in the preview…"
+              : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Remotion is preparing the composition..." : !usedFallback && hasSparkCode ? "Frame-accurate Remotion render" : "Encoding canvas fallback"}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          <h4 className="text-[18px] text-white font-semibold">
+            Export high-definition video
+          </h4>
+          <p className="text-[12px] text-[#C0C2B8] max-w-[380px] mx-auto leading-relaxed">
+            Synthesizes all {activeBeatsList.length || 6} scenes with paper physics, clean typography,
+            and {outputResolution} {aspectRatio} framing.
+          </p>
+        </div>
+      )}
+
+      {/* Action Button */}
+      {!exportComplete && (
+        <div className="w-full pt-4 flex gap-3">
+          <button
+            type="button"
+            onClick={isExporting ? onCancel : onClose}
+            className="flex-1 py-2.5 rounded-full border border-white/10 bg-[#18181B] hover:bg-white/10 text-[12px] text-white font-bold transition"
+          >
+            {isExporting ? "Cancel export" : "Cancel"}
+          </button>
+          <button
+            type="button"
+            onClick={onStartExport}
+            disabled={isExporting}
+            className="flex-1 py-2.5 rounded-full border border-[#D5FF40]/30 bg-[#D5FF40] hover:bg-[#c2ed2c] text-black text-[12px] font-black uppercase tracking-wider shadow-md shadow-[#D5FF40]/20 transition disabled:opacity-40 flex items-center justify-center gap-2"
+          >
+            {isExporting ? (
+              <>
+                <Loader2 size={14} className="animate-spin" />
+                <span>{pipelineBRunId ? "Exporting..." : `Rendering (${progress}%)...`}</span>
+              </>
+            ) : (
+              <>
+                <Download size={14} />
+                <span>Download MP4 Reel</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+

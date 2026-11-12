@@ -1,0 +1,335 @@
+{
+  "meta": {
+    "topic": "How Hampi was built",
+    "domain": "heritage",
+    "emotion": "awe",
+    "language": "en",
+    "aspect": "9:16",
+    "fps": 30,
+    "duration": 10.0,
+    "audio": "none",
+    "sources": [
+      "https://whc.unesco.org/en/list/241",
+      "https://wzcc.nvli.in/node/2497511"
+    ]
+  },
+  "palette": {
+    "mood": "warm",
+    "sky_top": "#f6dfca",
+    "sky_bottom": "#f1bb93",
+    "sun": "#fdf3dd",
+    "hills_far": "#dbcbbd",
+    "hills_mid": "#cdb098",
+    "hills_near": "#c19b7b",
+    "floor_light": "#e6cbb3",
+    "floor_dark": "#d3a982",
+    "hero_light": "#d1bcb1",
+    "hero_mid": "#b38f7e",
+    "hero_dark": "#745243",
+    "secondary_light": "#c8a289",
+    "secondary_dark": "#9a6a4c",
+    "block_light": "#e6d7d1",
+    "block_dark": "#c1a090",
+    "text": "#fff6e8",
+    "gold": "#ffcf63",
+    "accent": "#2b9891",
+    "accent_stroke": "#12403d",
+    "highlight_word": "#39c7be",
+    "stroke": "#3f2418",
+    "shadow": "#603824",
+    "reason": "Hampi is granite pink-grey, golden-hour heritage site, so warm mood and coral accent"
+  },
+  "number": {
+    "from": 0,
+    "to": 234,
+    "unit": "years",
+    "label_template": "{n} YEARS",
+    "start": 8.4,
+    "count_seconds": 1.3
+  },
+  "scenes": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 2.5,
+      "world": "boulder hills at sunset",
+      "hero": {
+        "object": "granite boulder",
+        "personality": "curious"
+      },
+      "motion": [
+        "drop",
+        "squash-stretch",
+        "blink"
+      ],
+      "camera": {
+        "move": "push-in",
+        "amount": 0.05
+      },
+      "captions": [
+        {
+          "text": "HOW",
+          "y": 118,
+          "tin": 0.5,
+          "tout": 2.4
+        },
+        {
+          "text": "HAMPI",
+          "pill": true,
+          "y": 182,
+          "tin": 0.75,
+          "tout": 2.4
+        },
+        {
+          "text": "WAS BUILT?",
+          "y": 246,
+          "tin": 1.0,
+          "tout": 2.4
+        }
+      ],
+      "subtitles": [],
+      "sfx": [
+        {
+          "t": 0.4,
+          "cue": "thud"
+        },
+        {
+          "t": 0.5,
+          "cue": "pop"
+        },
+        {
+          "t": 0.75,
+          "cue": "pop"
+        },
+        {
+          "t": 1.0,
+          "cue": "pop"
+        }
+      ],
+      "render_route": "engine",
+      "fallback_route": "engine"
+    },
+    {
+      "id": 2,
+      "start": 2.5,
+      "end": 5.1,
+      "world": "boulder hills at sunset",
+      "hero": {
+        "object": "granite boulder",
+        "personality": "brave",
+        "props": [
+          "wedge",
+          "mallet"
+        ]
+      },
+      "motion": [
+        "hit-react",
+        "crack",
+        "burst"
+      ],
+      "captions": [
+        {
+          "text": "SPLIT IT",
+          "y": 128,
+          "tin": 2.6,
+          "tout": 5.0
+        },
+        {
+          "text": "WITH WEDGES",
+          "pill": true,
+          "y": 192,
+          "tin": 2.8,
+          "tout": 5.0
+        }
+      ],
+      "subtitles": [
+        {
+          "parts": [
+            {
+              "text": "Hammer + wedge = granite blocks"
+            }
+          ],
+          "y": 590,
+          "tin": 3.0,
+          "tout": 5.0
+        }
+      ],
+      "sfx": [
+        {
+          "t": 3.175,
+          "cue": "tick"
+        },
+        {
+          "t": 3.525,
+          "cue": "tick"
+        },
+        {
+          "t": 3.875,
+          "cue": "tick"
+        },
+        {
+          "t": 3.2,
+          "cue": "crack"
+        },
+        {
+          "t": 4.3,
+          "cue": "burst"
+        }
+      ],
+      "render_route": "engine",
+      "fallback_route": "engine"
+    },
+    {
+      "id": 3,
+      "start": 5.1,
+      "end": 7.7,
+      "world": "boulder hills at sunset",
+      "hero": {
+        "object": "stacked temple tiers",
+        "personality": "proud",
+        "props": [
+          "gold finial",
+          "doorway"
+        ]
+      },
+      "motion": [
+        "stack",
+        "blink"
+      ],
+      "captions": [
+        {
+          "text": "STACK IT",
+          "y": 128,
+          "tin": 5.2,
+          "tout": 7.6
+        },
+        {
+          "text": "BLOCK BY BLOCK",
+          "pill": true,
+          "y": 192,
+          "tin": 5.4,
+          "tout": 7.6
+        }
+      ],
+      "subtitles": [
+        {
+          "parts": [
+            {
+              "text": "Stone posts and beams,"
+            }
+          ],
+          "y": 580,
+          "tin": 5.6,
+          "tout": 7.6
+        },
+        {
+          "parts": [
+            {
+              "text": "capped by "
+            },
+            {
+              "text": "granite slabs",
+              "highlight": true
+            }
+          ],
+          "y": 606,
+          "tin": 5.85,
+          "tout": 7.6
+        }
+      ],
+      "sfx": [
+        {
+          "t": 5.58,
+          "cue": "land"
+        },
+        {
+          "t": 5.9,
+          "cue": "land"
+        },
+        {
+          "t": 6.22,
+          "cue": "land"
+        },
+        {
+          "t": 6.54,
+          "cue": "land"
+        },
+        {
+          "t": 6.98,
+          "cue": "boing"
+        }
+      ],
+      "render_route": "engine",
+      "fallback_route": "engine"
+    },
+    {
+      "id": 4,
+      "start": 7.7,
+      "end": 10.0,
+      "world": "boulder hills at sunset",
+      "hero": {
+        "object": "stacked temple tiers",
+        "personality": "proud"
+      },
+      "motion": [
+        "hop",
+        "counter",
+        "wiggle"
+      ],
+      "captions": [
+        {
+          "text": "BUILT BY",
+          "y": 128,
+          "tin": 7.8
+        },
+        {
+          "text": "VIJAYANAGARA",
+          "pill": true,
+          "y": 192,
+          "tin": 8.0
+        }
+      ],
+      "subtitles": [
+        {
+          "parts": [
+            {
+              "text": "1336–1570 · Hampi, Karnataka"
+            }
+          ],
+          "y": 580,
+          "tin": 8.5
+        },
+        {
+          "parts": [
+            {
+              "text": "UNESCO",
+              "highlight": true
+            },
+            {
+              "text": " World Heritage Site"
+            }
+          ],
+          "y": 606,
+          "tin": 8.9
+        }
+      ],
+      "sfx": [
+        {
+          "t": 8.0,
+          "cue": "sparkle"
+        },
+        {
+          "t": 8.4,
+          "cue": "counter"
+        }
+      ],
+      "render_route": "engine",
+      "fallback_route": "engine"
+    }
+  ],
+  "qa": {
+    "text_clipping_checked": true,
+    "facts_verified": true,
+    "duration_matches_audio": true
+  }
+}

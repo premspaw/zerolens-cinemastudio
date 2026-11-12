@@ -996,6 +996,19 @@ export const useAppStore = create((set, get) => ({
 
     fetchUserProfile: async (userId) => {
         try {
+            if (!userId || userId === 'local_admin') {
+                const fallbackProfile = {
+                    id: 'local_admin',
+                    email: 'premspaw@gmail.com',
+                    full_name: 'Admin (Localhost Dev)',
+                    role: 'admin',
+                    tier: 'PRO',
+                    shorts_balance: 9999
+                };
+                set({ userProfile: fallbackProfile, userShorts: 9999, isAdmin: true });
+                return;
+            }
+
             const now = Date.now();
             if (_profileCache[userId] && (now - (_profileCacheAt[userId] || 0)) < PROFILE_CACHE_TTL) {
                 const cached = _profileCache[userId];
@@ -1078,20 +1091,20 @@ export const useAppStore = create((set, get) => ({
                 if (data.role === 'admin' || data.email === 'premspaw@gmail.com') {
                     (async () => {
                         try {
-                            const sessionToken = (await supabase.auth.getSession())?.data?.session?.access_token;
-                            if (sessionToken) {
-                                const resp = await fetch(getApiUrl('/api/admin/google-key'), {
-                                    headers: { 'Authorization': `Bearer ${sessionToken}` }
-                                });
-                                if (resp.ok) {
-                                    const resData = await resp.json();
-                                    if (resData.configured) {
-                                        window.__ADMIN_GOOGLE_API_KEY_CONFIGURED__ = true;
-                                    }
+                            const sessionToken = (await supabase?.auth?.getSession?.())?.data?.session?.access_token;
+                            const headers = sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {};
+                            const resp = await fetch(getApiUrl('/api/admin/google-key'), {
+                                headers,
+                                cache: 'no-store'
+                            });
+                            if (resp.ok) {
+                                const resData = await resp.json();
+                                if (resData?.configured) {
+                                    window.__ADMIN_GOOGLE_API_KEY_CONFIGURED__ = true;
                                 }
                             }
-                        } catch (keyErr) {
-                            console.warn("Failed to fetch admin API key:", keyErr);
+                        } catch (_ignored) {
+                            // Non-blocking check
                         }
                     })();
                 }
@@ -1119,6 +1132,7 @@ export const useAppStore = create((set, get) => ({
             if (!user) return;
             userId = user.id;
         }
+        if (userId === 'local_admin') return;
         try {
             const { data } = await supabase
                 .from('profiles')

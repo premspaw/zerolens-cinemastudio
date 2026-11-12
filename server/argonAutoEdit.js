@@ -112,7 +112,7 @@ CRITICAL EDITING RULES:
 2. STRICT 1:1 DURATION MATH: For every segment where layout !== "APPENDED_FULL_ANIMATION", (editEnd - editStart) MUST EQUAL (rawEnd - rawStart) to the exact tenth of a second.
 3. CONTIGUOUS TIMELINE: Segment 0 starts at editStart = 0.0. Each subsequent segment starts at the exact editEnd of the previous segment.
 4. APPENDED FINALE: Add a final 6.0-second segment with layout = "APPENDED_FULL_ANIMATION" (where rawStart === rawEnd) using the "COSMIC_FINALE" template to summarize the entire topic.
-5. DYNAMIC LAYOUTS: Use "SIDE_BY_SIDE_50" when the speaker makes an analogy or comparison; use "TOP_BOTTOM_50" for hooks, lists, processes, and dual outputs.
+5. DYNAMIC LAYOUTS & CONTINUOUS 3-5s MOTION: Use "SIDE_BY_SIDE_50" when the speaker makes an analogy or comparison; use "TOP_BOTTOM_50" for hooks, lists, processes, and dual outputs. Never leave animations frozen for 5-8 seconds; develop scene graphics every 3-5 seconds matching speech progression.
 6. PROCEDURAL SFX: Place "POP" when cards/hooks appear, "WHOOSH" at layout transitions, "DING" as each list item or output card highlights, "RISER" 0.6s before the finale, and "SUCCESS_CHORD" at the start of the finale.
 `;
 

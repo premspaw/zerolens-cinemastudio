@@ -88,7 +88,7 @@ export const Dropdown = ({ label, value, options, onChange, icon: Icon, classNam
         <button
           ref={triggerRef}
           onClick={toggleDropdown}
-          className="w-full h-7 flex items-center justify-between bg-gray-900/40 backdrop-blur-xl border border-white/10 rounded-full px-1.5 md:px-3 text-white font-mono text-[8px] uppercase tracking-wider md:tracking-widest hover:border-white/30 hover:bg-gray-800/60 transition-all group cursor-pointer"
+          className="w-full h-8 flex items-center justify-between bg-[#111923] backdrop-blur-xl border border-white/[0.14] rounded-lg px-2 md:px-3 text-slate-100 font-mono text-[8px] uppercase tracking-wider md:tracking-widest hover:border-[#c8f135]/45 hover:bg-[#17212d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/20 transition-all group cursor-pointer"
         >
           <div className="flex items-center gap-1.5">
             {Icon && <Icon size={11} className="text-[#c8f135]" />}
@@ -109,7 +109,7 @@ export const Dropdown = ({ label, value, options, onChange, icon: Icon, classNam
                 left: pos.left,
                 width: pos.width
               }}
-              className="bg-black/95 border border-white/10 rounded-lg shadow-2xl z-[10000] overflow-hidden backdrop-blur-2xl ring-1 ring-white/5"
+              className="bg-[#0c1118]/[0.98] border border-white/[0.14] rounded-xl shadow-[0_18px_48px_rgba(0,0,0,0.55)] z-[10000] overflow-hidden backdrop-blur-2xl ring-1 ring-white/[0.045]"
             >
               <div className="max-h-48 overflow-y-auto custom-scrollbar p-1">
                 {options.map((opt: string, optIdx: number) => (
@@ -119,7 +119,7 @@ export const Dropdown = ({ label, value, options, onChange, icon: Icon, classNam
                       onChange(opt);
                       setIsOpen(false);
                     }}
-                    className={`w-full text-left px-3 py-1.5 text-[8px] font-mono uppercase tracking-widest transition-all rounded-md hover:bg-[#c8f135]/10 hover:text-[#c8f135] cursor-pointer ${value === opt ? 'bg-[#c8f135]/5 text-[#c8f135] font-bold' : 'text-gray-400'}`}
+                    className={`w-full text-left px-3 py-2 text-[8px] font-mono uppercase tracking-widest transition-all rounded-lg hover:bg-[#c8f135]/[0.10] hover:text-[#c8f135] cursor-pointer ${value === opt ? 'bg-[#c8f135]/[0.12] text-[#c8f135] font-bold' : 'text-slate-400'}`}
                   >
                     {opt}
                   </button>

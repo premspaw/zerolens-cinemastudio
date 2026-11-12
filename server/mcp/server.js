@@ -42,6 +42,10 @@ const TOOL_ANNOTATION_DEFAULTS = {
   get_project: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   get_usage: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
 };
+const TOOL_REQUIRED_SCOPES = {
+  search: 'search', fetch: 'fetch', generate_image: 'generate_image', generate_video: 'generate_video',
+  check_generation: 'check_generation', list_projects: 'list_projects', get_project: 'get_project', get_usage: 'get_usage'
+};
 
 /**
  * Returns all tool definitions exposed to ChatGPT with guaranteed annotations
@@ -71,6 +75,10 @@ export function getAllMcpTools() {
 
     return {
       ...tool,
+      _meta: {
+        ...tool._meta,
+        securitySchemes: [{ type: 'oauth2', scopes: ['generate_image', 'generate_video', 'check_generation', 'list_projects', 'get_project', 'get_usage', 'search', 'fetch'] }]
+      },
       annotations: resolvedAnnotations,
       provided_tool_annotations: resolvedAnnotations,
       readOnlyHint: resolvedAnnotations.readOnlyHint,
@@ -85,6 +93,8 @@ export function getAllMcpTools() {
  */
 export async function dispatchMcpToolCall(name, args, user, deps = {}) {
   if(!user?.id)throw new Error('Unauthorized');
+  const requiredScope=TOOL_REQUIRED_SCOPES[name];
+  if(requiredScope && user.authMethod==='oauth2' && !user.scopes?.includes(requiredScope))throw new Error('Insufficient scope');
   switch (name) {
     case 'search':
       return await executeSearch(args, user, deps);
@@ -362,11 +372,7 @@ Then plan the title, slide content, and invoke ZeroLens generate_image for each 
   // Call tool handler - returns both structuredContent and content for OpenAI Deep Research & Plugin compatibility
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    const activeUser = userContext || {
-      id: process.env.DEV_MOCK_USER_ID || 'cec79985-ce59-4d23-82a2-3ae6f69994ed',
-      email: 'dev@zerolens.in',
-      role: 'authenticated'
-    };
+    const activeUser = userContext;
 
     try {
       const result = await dispatchMcpToolCall(name, args || {}, activeUser, deps);

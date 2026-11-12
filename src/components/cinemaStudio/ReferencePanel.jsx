@@ -16,6 +16,7 @@ export const ReferencePanel = ({
     handleCancelRefBoard,
     refUploadInputRef,
     handleRefUpload,
+    refUploadAccept = 'image/*,video/mp4,audio/mp3',
     showLibPicker,
     setShowLibPicker,
     libPickerTarget,
@@ -491,7 +492,7 @@ export const ReferencePanel = ({
                     </button>
                 </div>
 
-                <input type="file" ref={refUploadInputRef} className="hidden" accept="image/*,video/mp4,audio/mp3" onChange={handleRefUpload} />
+                <input type="file" ref={refUploadInputRef} className="hidden" accept={refUploadAccept} onChange={handleRefUpload} />
             </div>
 
             {showLibPicker && (

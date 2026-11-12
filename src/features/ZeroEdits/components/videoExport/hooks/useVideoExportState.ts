@@ -1,0 +1,688 @@
+import { useState, useRef, useEffect, useCallback } from "react";
+import { StoryboardBeat, VoiceTrackInfo, GalleryBrollSegment } from "../videoExportTypes";
+import { renderFrameToCanvas } from "../utils/canvasRenderer";
+import { useAppStore } from "../../../../../store";
+
+// Logged-in user id for per-user R2 export paths (users/<id>/zeroedits/...).
+function userIdHeaders(): Record<string, string> {
+  try {
+    const id = (useAppStore as any).getState?.()?.userProfile?.id;
+    return id ? { "x-user-id": String(id) } : {};
+  } catch {
+    return {};
+  }
+}
+
+interface UseVideoExportParams {
+  isOpen: boolean;
+  onClose: () => void;
+  aspectRatio: "9:16" | "16:9";
+  beats: StoryboardBeat[];
+  duration: number;
+  timing: string;
+  theme?: any;
+  topic: string;
+  format: string;
+  storyboard?: any;
+  sparkCode: string;
+  voiceTracks: VoiceTrackInfo[];
+  soundEffectsUrl?: string;
+  soundEffectsEnabled?: boolean;
+  pipelineBRunId?: string;
+  regeneratedSceneCode?: string;
+  regeneratedSceneDuration?: number;
+  pipelineBVideoUrl?: string;
+  regeneratedSceneStart?: number;
+  regeneratedSceneCameraPacing?: Array<{ time: number; zoom: number }>;
+  galleryBrollSegments?: GalleryBrollSegment[];
+}
+
+export const useVideoExportState = ({
+  isOpen,
+  onClose,
+  aspectRatio,
+  beats,
+  duration,
+  timing,
+  theme,
+  topic,
+  format,
+  storyboard,
+  sparkCode,
+  voiceTracks,
+  soundEffectsUrl,
+  soundEffectsEnabled = true,
+  pipelineBRunId,
+  regeneratedSceneCode,
+  regeneratedSceneDuration,
+  pipelineBVideoUrl,
+  regeneratedSceneStart,
+  regeneratedSceneCameraPacing,
+  galleryBrollSegments = [],
+}: UseVideoExportParams) => {
+  const [localSparkCode, setLocalSparkCode] = useState("");
+  const [phase, setPhase] = useState<"idle" | "composing" | "rendering">("idle");
+  const [usedFallback, setUsedFallback] = useState(false);
+  const [renderedFps, setRenderedFps] = useState(60);
+  const effectiveSparkCode = regeneratedSceneCode ? sparkCode : (localSparkCode || sparkCode);
+  const hasSparkCode = effectiveSparkCode.trim().length > 30;
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const portraitCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [hasMeasuredRemotionProgress, setHasMeasuredRemotionProgress] = useState(false);
+  const [currentFrame, setCurrentFrame] = useState(0);
+  const [totalFrames, setTotalFrames] = useState(0);
+  const [exportComplete, setExportComplete] = useState(false);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportFormat, setExportFormat] = useState<"mp4" | "webm">("mp4");
+  const [isMinimized, setIsMinimized] = useState(false);
+  const exportAbortControllerRef = useRef<AbortController | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+
+  const activeBeatsList: StoryboardBeat[] =
+    beats && beats.length > 0
+      ? beats
+      : storyboard?.beats && storyboard.beats.length > 0
+      ? storyboard.beats
+      : [];
+
+  const beatsEnd = activeBeatsList.reduce(
+    (m, b) => Math.max(m, typeof b.end === "number" ? b.end : 0),
+    0
+  );
+  const uploadedDuration = voiceTracks.find((track) => String(track.id).startsWith("upload-"))?.duration || 0;
+  const totalDuration = Math.max(beatsEnd, Number(storyboard?.duration) || 0, uploadedDuration)
+    || Number(timing.replace("s", "")) || duration || 15;
+  const fps = 60;
+  const totalFramesCount = Math.max(60, Math.round(totalDuration * fps));
+  const outputResolution = aspectRatio === "16:9" ? "1920×1080" : "1080×1920";
+
+  // Clean up URL on unmount
+  useEffect(() => {
+    return () => {
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    };
+  }, [downloadUrl]);
+
+  const renderOutputFrame = useCallback((ctx: CanvasRenderingContext2D, time: number) => {
+    try {
+      if (aspectRatio !== "16:9") {
+        renderFrameToCanvas(ctx, time, { activeBeatsList, totalDuration, format, theme, topic, soundEffectsEnabled });
+        return;
+      }
+      let portrait = portraitCanvasRef.current;
+      if (!portrait) {
+        portrait = document.createElement("canvas");
+        portrait.width = 1080;
+        portrait.height = 1920;
+        portraitCanvasRef.current = portrait;
+      }
+      const portraitCtx = portrait.getContext("2d");
+      if (!portraitCtx) return;
+      renderFrameToCanvas(portraitCtx, time, { activeBeatsList, totalDuration, format, theme, topic, soundEffectsEnabled });
+      ctx.fillStyle = "#0B0C10";
+      ctx.fillRect(0, 0, 1920, 1080);
+      ctx.drawImage(portrait, (1920 - 607.5) / 2, 0, 607.5, 1080);
+    } catch (err) {
+      console.warn("[renderOutputFrame] Frame render error:", err);
+    }
+  }, [aspectRatio, activeBeatsList, totalDuration, format, theme, topic, soundEffectsEnabled]);
+
+  // Render initial frame on canvas immediately when modal opens
+  useEffect(() => {
+    if (isOpen && canvasRef.current) {
+      const ctx = canvasRef.current.getContext("2d");
+      if (ctx) {
+        try {
+          renderOutputFrame(ctx, 0);
+        } catch (err) {
+          console.warn("[VideoExportModal] Initial frame render error:", err);
+        }
+      }
+    }
+  }, [isOpen, renderOutputFrame]);
+
+  // Reset state when opened
+  useEffect(() => {
+    if (isOpen) {
+      setProgress(0);
+      setCurrentFrame(0);
+      setTotalFrames(totalFramesCount);
+      setExportComplete(false);
+      setExportError(null);
+      setIsExporting(false);
+      setLocalSparkCode("");
+      setUsedFallback(false);
+      setPhase("idle");
+      setIsMinimized(false);
+    }
+  }, [isOpen, totalFramesCount]);
+
+  const synthesizeSparkCode = async (signal?: AbortSignal): Promise<string> => {
+    const n = Math.max(1, activeBeatsList.length);
+    const step = totalDuration / n;
+    const normalizedBeats = activeBeatsList.map((b, i) => ({
+      id: typeof b.id === "number" ? b.id : i + 1,
+      role: b.role || b.label || `SCENE ${i + 1}`,
+      start: +(i * step).toFixed(2),
+      end: +((i + 1) * step).toFixed(2),
+      duration: +step.toFixed(2),
+      text: b.script || b.headline || b.text || topic,
+      voiceover: b.voiceover || "",
+      visualDesc: b.visualDesc || "",
+      motion: b.motion || "",
+      camera: b.camera || "",
+      lighting: b.lighting || "",
+      sound: b.sound || "",
+    }));
+    const resp = await fetch("/api/code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        beats: normalizedBeats,
+        theme: theme || storyboard?.theme || null,
+        topic,
+        duration: totalDuration,
+        timing,
+        format,
+      }),
+    });
+    const data = await resp.json().catch(() => null);
+    if (
+      !resp.ok ||
+      !data?.success ||
+      typeof data?.data?.code !== "string" ||
+      data.data.code.trim().length <= 30
+    ) {
+      throw new Error(data?.error || "Could not compose the full animation.");
+    }
+    return data.data.code;
+  };
+
+  const startExport = async () => {
+    const abortController = new AbortController();
+    exportAbortControllerRef.current = abortController;
+    setIsExporting(true);
+    setProgress(0);
+    setHasMeasuredRemotionProgress(false);
+    setCurrentFrame(0);
+    setExportError(null);
+    setExportComplete(false);
+
+    // PATH Pipeline B
+    if (pipelineBRunId && !regeneratedSceneCode && !hasSparkCode) {
+      setPhase("rendering");
+      try {
+        const resp = await fetch("/api/pipeline-b/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ runId: pipelineBRunId }),
+          signal: abortController.signal,
+        });
+        const result = await resp.json();
+        if (!resp.ok || !result.success) {
+          throw new Error(result.error || "Failed to render Pipeline B final reel.");
+        }
+        const finalUrl = `/api/pipeline-b/media/${pipelineBRunId}/final?download=1&t=${Date.now()}`;
+        const mediaResp = await fetch(finalUrl, { cache: "no-store", signal: abortController.signal });
+        if (!mediaResp.ok) {
+          throw new Error(`Failed to fetch exported MP4 file (HTTP ${mediaResp.status}).`);
+        }
+        const arrayBuf = await mediaResp.arrayBuffer();
+        if (!arrayBuf || arrayBuf.byteLength < 1000) {
+          throw new Error("Exported MP4 file was empty or incomplete.");
+        }
+        const mp4Blob = new Blob([arrayBuf], { type: "video/mp4" });
+        const blobUrl = URL.createObjectURL(mp4Blob);
+        setDownloadUrl(blobUrl);
+        setExportFormat("mp4");
+        setRenderedFps(30);
+        setProgress(100);
+        setExportComplete(true);
+        const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = `${cleanName || "Zee"}_Edited.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      } catch (err: any) {
+        console.error("Pipeline B export failed:", err);
+        setExportError(abortController.signal.aborted ? "Export cancelled." : err.message || "Failed to export Pipeline B video.");
+      } finally {
+        exportAbortControllerRef.current = null;
+        setIsExporting(false);
+      }
+      return;
+    }
+
+    let effectsUrlForExport = soundEffectsEnabled ? soundEffectsUrl : undefined;
+    if (soundEffectsEnabled && !pipelineBVideoUrl && !effectsUrlForExport && activeBeatsList.length > 0) {
+      try {
+        setPhase("composing");
+        const response = await fetch("/api/create-sound-effects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ beats: activeBeatsList, duration: totalDuration }),
+          signal: abortController.signal,
+        });
+        const result = await response.json();
+        if (!response.ok || !result?.success) throw new Error(result?.error || "Sound effects generation failed.");
+        effectsUrlForExport = result?.data?.url || undefined;
+      } catch (error: any) {
+        // SFX are an enhancement, never a reason to kill the whole export —
+        // the reel must still ship (with voice) if the effects bed fails.
+        if (abortController.signal.aborted) {
+          setExportError("Export cancelled.");
+          setIsExporting(false);
+          exportAbortControllerRef.current = null;
+          return;
+        }
+        console.warn("[export] sound effects unavailable, exporting without them:", error);
+        effectsUrlForExport = undefined;
+      }
+    }
+
+    let codeToRender = effectiveSparkCode;
+    if (!hasSparkCode) {
+      try {
+        setPhase("composing");
+        setProgress(2);
+        codeToRender = await synthesizeSparkCode(abortController.signal);
+        setLocalSparkCode(codeToRender);
+      } catch (composeErr: any) {
+        if (abortController.signal.aborted) {
+          setExportError("Export cancelled.");
+          setIsExporting(false);
+          exportAbortControllerRef.current = null;
+          return;
+        }
+        // No Spark code is fine: the canvas renderer draws from the beats,
+        // and voice/SFX are muxed in afterwards by /api/mux-export-audio.
+        console.warn("[export] animation compose failed, using canvas fallback:", composeErr);
+        setUsedFallback(true);
+      }
+    }
+
+    // PATH A: Remotion server-side render
+    let renderedOk = false;
+    if (codeToRender.trim().length > 30) {
+      try {
+        setPhase("rendering");
+        setProgress(0);
+        const resp = await fetch("/api/render-video", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sparkCode: codeToRender,
+            storyboard,
+            beats: activeBeatsList,
+            format,
+            theme,
+            serverRender: true,
+            sceneOverlayCode: regeneratedSceneCode || undefined,
+            sceneOverlayStart: regeneratedSceneCode ? regeneratedSceneStart : undefined,
+            sceneOverlayDuration: regeneratedSceneCode ? regeneratedSceneDuration : undefined,
+            sceneCameraPacing: regeneratedSceneCode ? regeneratedSceneCameraPacing : undefined,
+            galleryBrollSegments: galleryBrollSegments.filter((segment) => segment.assetUrl),
+            duration: totalDuration,
+            aspectRatio,
+            fps: 30,
+            topic,
+            backgroundVideoUrl: pipelineBVideoUrl || undefined,
+            backgroundVideoStart: 0,
+            background: String(theme?.bg || storyboard?.theme?.bg || "#FFF8F0"),
+            ink: String(theme?.ink || storyboard?.theme?.ink || "#3D2E22"),
+            audioTracks: pipelineBVideoUrl ? [] : (voiceTracks || [])
+              .filter((t) => t?.hasAudio && t?.url)
+              .map((t) => ({ url: t.url, start: t.start })),
+            soundEffectsUrl: (soundEffectsEnabled && !pipelineBVideoUrl) ? effectsUrlForExport : undefined,
+          }),
+          signal: abortController.signal,
+        });
+
+        if (!resp.ok) throw new Error(`Server render failed (HTTP ${resp.status})`);
+        const contentType = resp.headers.get("content-type") || "";
+
+        if (contentType.includes("video/mp4")) {
+          // Direct server-rendered MP4 binary response
+          const mp4Buffer = await resp.arrayBuffer();
+          const blob = new Blob([mp4Buffer], { type: "video/mp4" });
+          const url = URL.createObjectURL(blob);
+          setDownloadUrl(url);
+          setExportFormat("mp4");
+          setRenderedFps(30);
+          setExportComplete(true);
+          setProgress(100);
+          renderedOk = true;
+
+          const cleanName = topic
+            .replace(/[^a-zA-Z0-9_-]/g, "_")
+            .slice(0, 30)
+            .replace(/_+/g, "_")
+            .replace(/^_|_$/g, "") || "SparkReel";
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${cleanName}_${totalDuration}s_Reel.mp4`;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            try { document.body.removeChild(a); } catch {}
+          }, 1000);
+        } else {
+          // Streaming progress + --VIDEO--\n binary marker protocol
+          const reader = resp.body?.getReader();
+          if (!reader) throw new Error("The render stream could not be read.");
+          const marker = new TextEncoder().encode("--VIDEO--\n");
+          let pending = new Uint8Array(0);
+          let videoStarted = false;
+          let renderFailure: string | null = null;
+          const videoChunks: Uint8Array[] = [];
+          const concat = (a: Uint8Array, b: Uint8Array) => {
+            const merged = new Uint8Array(a.length + b.length);
+            merged.set(a);
+            merged.set(b, a.length);
+            return merged;
+          };
+
+          const markerIndex = (bytes: Uint8Array) => {
+            outer: for (let i = 0; i <= bytes.length - marker.length; i++) {
+              for (let j = 0; j < marker.length; j++) if (bytes[i + j] !== marker[j]) continue outer;
+              return i;
+            }
+            return -1;
+          };
+
+          const parseEvents = (bytes: Uint8Array) => {
+            const lines = new TextDecoder().decode(bytes).split("\n").filter(Boolean);
+            for (const line of lines) {
+              let event: any;
+              try { event = JSON.parse(line); } catch { continue; }
+              if (event.type === "progress") {
+                setPhase("rendering");
+                setHasMeasuredRemotionProgress(true);
+                setProgress(Math.min(88, Math.max(5, 5 + Math.floor(Number(event.progress || 0) * 83))));
+              } else if (event.type === "error" || event.type === "cancelled") {
+                renderFailure = event.error || "Export cancelled.";
+              }
+            }
+          };
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (videoStarted) {
+              videoChunks.push(value);
+              continue;
+            }
+            pending = concat(pending, value);
+            const index = markerIndex(pending);
+            if (index >= 0) {
+              parseEvents(pending.slice(0, index));
+              const firstVideoBytes = pending.slice(index + marker.length);
+              if (firstVideoBytes.length) videoChunks.push(firstVideoBytes);
+              videoStarted = true;
+              pending = new Uint8Array(0);
+            } else {
+              const lastLineEnd = pending.lastIndexOf(10);
+              if (lastLineEnd >= 0) {
+                parseEvents(pending.slice(0, lastLineEnd + 1));
+                pending = pending.slice(lastLineEnd + 1);
+              }
+            }
+          }
+
+          if (!videoStarted) {
+            parseEvents(pending);
+            throw new Error(renderFailure || "Remotion did not return a rendered video.");
+          }
+
+          const blobParts: BlobPart[] = videoChunks.map((chunk) => {
+            const copy = new Uint8Array(chunk.byteLength);
+            copy.set(chunk);
+            return copy.buffer;
+          });
+          const blob = new Blob(blobParts, { type: "video/mp4" });
+          const url = URL.createObjectURL(blob);
+          setDownloadUrl(url);
+          setExportFormat("mp4");
+          setRenderedFps(30);
+          setExportComplete(true);
+          setProgress(100);
+          renderedOk = true;
+
+          const cleanName = topic
+            .replace(/[^a-zA-Z0-9_-]/g, "_")
+            .slice(0, 30)
+            .replace(/_+/g, "_")
+            .replace(/^_|_$/g, "") || "SparkReel";
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${cleanName}_${totalDuration}s_Reel.mp4`;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            try { document.body.removeChild(a); } catch {}
+          }, 1000);
+        }
+      } catch (err: any) {
+        if (!String(err?.message || "").includes("501")) {
+          console.warn("[Remotion export] server render notice:", err);
+        }
+        if (abortController.signal.aborted) {
+          setExportError("Export cancelled.");
+          setIsExporting(false);
+          exportAbortControllerRef.current = null;
+          return;
+        }
+        const renderMessage = String(err?.message || "");
+        if (/ENOSPC|no space left|not enough (temporary )?disk space|render drive ran out/i.test(renderMessage)) {
+          setExportError(`${renderMessage} The preview is saved; free space on the render drive and retry Download MP4.`);
+          setIsExporting(false);
+          exportAbortControllerRef.current = null;
+          return;
+        }
+        // The server render path returns 501 by design in this deployment to delegate
+        // to the client GPU canvas renderer with FFmpeg server H.264 MP4 remuxing.
+        console.info("[export] server rendering delegated to client canvas + audio mux");
+        setUsedFallback(true);
+      }
+
+      if (renderedOk) {
+        setIsExporting(false);
+        return;
+      }
+      setPhase("rendering");
+    }
+
+    // PATH B: Canvas fallback + FFmpeg server H.264 MP4 remux
+    const canvas = canvasRef.current;
+    if (!canvas) { setIsExporting(false); return; }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) { setIsExporting(false); return; }
+
+    try {
+      const mimeTypes = [
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+        "video/webm",
+        "video/mp4;codecs=avc1",
+        "video/mp4",
+      ];
+      let selectedMimeType = "";
+      for (const mime of mimeTypes) {
+        if (MediaRecorder.isTypeSupported(mime)) { selectedMimeType = mime; break; }
+      }
+      if (!selectedMimeType) throw new Error("Your browser does not support MediaRecorder video encoding.");
+
+      const fallbackFps = 30;
+      const fallbackTotalFrames = Math.max(30, Math.round(totalDuration * fallbackFps));
+      setTotalFrames(fallbackTotalFrames);
+
+      const stream = canvas.captureStream(fallbackFps);
+      const videoTrack = stream.getVideoTracks()[0] as any;
+      const recorder = new MediaRecorder(stream, { mimeType: selectedMimeType, videoBitsPerSecond: 8_000_000 });
+      mediaRecorderRef.current = recorder;
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+      const renderPromise = new Promise<Blob>((resolve, reject) => {
+        recorder.onstop = () => { try { resolve(new Blob(chunks, { type: selectedMimeType })); } catch (err) { reject(err); } };
+        recorder.onerror = () => reject(new Error("MediaRecorder error during render"));
+      });
+
+      recorder.start(100);
+      const frameStepTime = 1 / fallbackFps;
+      for (let f = 0; f < fallbackTotalFrames; f++) {
+        if (abortController.signal.aborted) {
+          if (recorder.state !== "inactive") recorder.stop();
+          throw new Error("Export cancelled.");
+        }
+        renderOutputFrame(ctx, f * frameStepTime);
+        if (typeof videoTrack?.requestFrame === "function") {
+          try { videoTrack.requestFrame(); } catch {}
+        }
+        setCurrentFrame(f + 1);
+        setProgress(Math.min(88, Math.round(((f + 1) / fallbackTotalFrames) * 88)));
+        await new Promise((r) => setTimeout(r, 12));
+      }
+
+      recorder.stop();
+      const rawVideoBlob = await renderPromise;
+
+      let finalMp4Blob = rawVideoBlob;
+      let finalExt: "mp4" | "webm" = selectedMimeType.includes("mp4") ? "mp4" : "webm";
+      // The canvas recorder captures picture only. Voice tracks and the SFX
+      // bed are muxed into the file server-side — without this step Pipeline A
+      // exports were always silent.
+      const audioSources: Array<{ url: string; start: number; kind: "voice" | "sfx" }> = [
+        ...(voiceTracks || [])
+          .filter((t) => t?.hasAudio && t?.url)
+          .map((t) => ({ url: t.url, start: Number(t.start) || 0, kind: "voice" as const })),
+        ...(soundEffectsEnabled && effectsUrlForExport ? [{ url: effectsUrlForExport, start: 0, kind: "sfx" as const }] : []),
+      ];
+      let audioMuxed = false;
+      if (audioSources.length) {
+        try {
+          setProgress(90);
+          const form = new FormData();
+          form.append("video", rawVideoBlob, selectedMimeType.includes("mp4") ? "video.mp4" : "video.webm");
+          const starts: number[] = [];
+          const kinds: string[] = [];
+          for (let i = 0; i < audioSources.length; i++) {
+            try {
+              const audioResp = await fetch(audioSources[i].url, { signal: abortController.signal });
+              if (!audioResp.ok) continue;
+              const audioBlob = await audioResp.blob();
+              if (!audioBlob.size) continue;
+              form.append("audio", audioBlob, `audio-${i}`);
+              starts.push(audioSources[i].start);
+              kinds.push(audioSources[i].kind);
+            } catch { /* skip one missing track, keep the rest */ }
+          }
+          if (starts.length) {
+            form.append("starts", JSON.stringify(starts));
+            form.append("kinds", JSON.stringify(kinds));
+            form.append("expectAudio", "true");
+            const muxResp = await fetch("/api/mux-export-audio", { method: "POST", headers: userIdHeaders(), body: form, signal: abortController.signal });
+            if (muxResp.ok) {
+              const muxedBuf = await muxResp.arrayBuffer();
+              if (muxedBuf && muxedBuf.byteLength > 1000) {
+                finalMp4Blob = new Blob([muxedBuf], { type: "video/mp4" });
+                finalExt = "mp4";
+                audioMuxed = true;
+              }
+            }
+          }
+        } catch (muxErr) {
+          console.warn("[VideoExportModal] audio mux warning, exporting video-only:", muxErr);
+        }
+      }
+      // If audio muxing did not produce a combined file (e.g. tracks unavailable or mux error),
+      // gracefully transcode via /api/remux-mp4 so the user ALWAYS gets their rendered MP4 reel!
+      if (!audioMuxed) {
+        if (audioSources.length) {
+          console.warn("[VideoExportModal] Audio tracks could not be muxed into the video; falling back to video MP4 transcode.");
+        }
+        try {
+          setProgress(94);
+          const remuxResp = await fetch("/api/remux-mp4", {
+            method: "POST",
+            headers: { "Content-Type": "application/octet-stream", ...userIdHeaders() },
+            body: await rawVideoBlob.arrayBuffer(),
+            signal: abortController.signal,
+          });
+          if (remuxResp.ok) {
+            const mp4Buf = await remuxResp.arrayBuffer();
+            if (mp4Buf && mp4Buf.byteLength > 1000) {
+              finalMp4Blob = new Blob([mp4Buf], { type: "video/mp4" });
+              finalExt = "mp4";
+            }
+          }
+        } catch (remuxErr) {
+          console.warn("[VideoExportModal] FFmpeg remux warning, using browser blob:", remuxErr);
+        }
+      }
+
+      setExportFormat(finalExt);
+      const url = URL.createObjectURL(finalMp4Blob);
+      setDownloadUrl(url);
+      setRenderedFps(30);
+      setProgress(100);
+      setExportComplete(true);
+
+      const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${cleanName || "Zeroedits"}_${totalDuration}s_Reel.${finalExt}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err: any) {
+      console.error("Export failed:", err);
+      setExportError(abortController.signal.aborted ? "Export cancelled." : err.message || "Failed to render video reel.");
+    } finally {
+      mediaRecorderRef.current = null;
+      exportAbortControllerRef.current = null;
+      setIsExporting(false);
+    }
+  };
+
+  const cancelExport = () => {
+    exportAbortControllerRef.current?.abort();
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try { mediaRecorderRef.current.stop(); } catch {}
+    }
+    if (!isExporting) onClose();
+  };
+
+  return {
+    canvasRef,
+    isExporting,
+    progress,
+    hasMeasuredRemotionProgress,
+    currentFrame,
+    totalFrames,
+    exportComplete,
+    downloadUrl,
+    exportError,
+    exportFormat,
+    isMinimized,
+    setIsMinimized,
+    phase,
+    usedFallback,
+    renderedFps,
+    effectiveSparkCode,
+    hasSparkCode,
+    totalDuration,
+    outputResolution,
+    activeBeatsList,
+    startExport,
+    cancelExport,
+  };
+};
+

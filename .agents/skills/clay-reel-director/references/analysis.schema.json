@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zerolens.ai/schemas/pipeline-a/analysis.schema.json",
+  "title": "PipelineAAnalysisJSON",
+  "type": "object",
+  "required": [
+    "topic",
+    "domain",
+    "language",
+    "emotion",
+    "hook",
+    "beats",
+    "hero",
+    "world",
+    "palette_seed",
+    "mood",
+    "duration_target"
+  ],
+  "properties": {
+    "topic": { "type": "string", "minLength": 1 },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "heritage",
+        "food",
+        "health",
+        "money",
+        "space",
+        "nature",
+        "tech",
+        "mind",
+        "sport",
+        "education",
+        "weather",
+        "other"
+      ]
+    },
+    "language": { "type": "string", "minLength": 2, "maxLength": 8 },
+    "emotion": {
+      "type": "string",
+      "enum": ["awe", "curiosity", "shock", "calm"]
+    },
+    "hook": { "type": "string", "minLength": 1 },
+    "beats": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["idea", "vo_text", "keyword", "metaphor_object"],
+        "properties": {
+          "idea": { "type": "string" },
+          "vo_text": { "type": "string" },
+          "keyword": { "type": "string" },
+          "metaphor_object": { "type": "string" }
+        }
+      }
+    },
+    "number": {
+      "type": ["object", "null"],
+      "properties": {
+        "value": { "type": "number" },
+        "unit": { "type": "string" },
+        "label": { "type": "string" }
+      }
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["claim", "source_url"],
+        "properties": {
+          "claim": { "type": "string" },
+          "source_url": { "type": "string" }
+        }
+      }
+    },
+    "hero": {
+      "type": "object",
+      "required": ["object", "personality"],
+      "properties": {
+        "object": { "type": "string", "minLength": 1 },
+        "personality": { "type": "string", "minLength": 1 }
+      }
+    },
+    "world": { "type": "string", "minLength": 1 },
+    "palette_seed": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "mood": {
+      "type": "string",
+      "enum": ["warm", "cool", "night", "fresh", "pastel"]
+    },
+    "duration_target": {
+      "type": "number",
+      "minimum": 3,
+      "maximum": 90
+    }
+  }
+}
+

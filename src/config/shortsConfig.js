@@ -85,6 +85,12 @@ export const SHORTS_COST = {
     ads_studio_sunburst: 2.5,
     ads_studio_flare: 1.5,
     ads_studio_nano_banana: 1,
+
+    // ZeroEdits Studio (Tactile Story & Editorial AI)
+    zeroedits_script_gen: 2,
+    zeroedits_story_render: 5,
+    zeroedits_scene_regen: 1,
+    zeroedits_spark_code: 3,
 };
 
 /**

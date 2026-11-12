@@ -3,7 +3,17 @@
   "mcpServers": {
     "zerolens": {
       "type": "streamable-http",
-      "url": "https://zerolens.in/api/mcp"
+      "url": "https://zerolens.in/api/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://zerolens.in/api/mcp/auth/authorize",
+            "tokenUrl": "https://zerolens.in/api/mcp/auth/token"
+          }
+        }
+      }
     }
   }
 }
+

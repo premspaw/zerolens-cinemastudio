@@ -4,6 +4,8 @@ import {createClient} from '@supabase/supabase-js';
 // Single-process grants. Restarts revoke grants; use a shared transactional store before scaling.
 const authCodes=new Map(), refreshTokens=new Map(), clients=new Map();
 const TTL=900, MAX_ENTRIES=1000;
+export const MCP_ISSUER=(process.env.PUBLIC_APP_URL||'https://zerolens.in').replace(/\/+$/,'');
+export const MCP_RESOURCE=MCP_ISSUER+'/api/mcp';
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const random=()=>crypto.randomBytes(32).toString('base64url');
 const constantEqual=(a,b)=>{
@@ -47,7 +49,8 @@ export function generateAccessToken(payload,expiresInSeconds=TTL){
   if(typeof payload.sub!=='string'||!payload.sub)throw new Error('Missing subject');
   const now=Math.floor(Date.now()/1000);
   const unsigned=encode({alg:'HS256',typ:'at+jwt'})+'.'+encode({
-    sub:payload.sub,email:payload.email,role:'authenticated',iss:'zerolens-mcp',aud:'zerolens-mcp',
+    sub:payload.sub,email:payload.email,role:'authenticated',iss:MCP_ISSUER,aud:payload.aud||MCP_RESOURCE,
+    scope:'generate_image generate_video check_generation list_projects get_project get_usage search fetch',
     iat:now,exp:now+Math.min(TTL,expiresInSeconds),
   });
   return unsigned+'.'+crypto.createHmac('sha256',getOAuthSecret()).update(unsigned).digest('base64url');
@@ -61,7 +64,7 @@ export function verifyAccessToken(token){
     if(!constantEqual(s,signature))return null;
     const header=JSON.parse(Buffer.from(h,'base64url')),payload=JSON.parse(Buffer.from(p,'base64url'));
     const now=Math.floor(Date.now()/1000);
-    if(header.alg!=='HS256'||header.typ!=='at+jwt'||payload.iss!=='zerolens-mcp'||payload.aud!=='zerolens-mcp'
+    if(header.alg!=='HS256'||header.typ!=='at+jwt'||payload.iss!==MCP_ISSUER||(payload.aud!==MCP_RESOURCE&&payload.aud!=='zerolens-mcp')
       ||typeof payload.sub!=='string'||!payload.sub||!Number.isFinite(payload.exp)||payload.exp<=now
       ||!Number.isFinite(payload.iat)||payload.iat>now+30)return null;
     return payload;
@@ -69,18 +72,25 @@ export function verifyAccessToken(token){
 }
 function formSignature(p,nonce,expires){
   return crypto.createHmac('sha256',getOAuthSecret()).update(JSON.stringify([
-    p.client_id,p.redirect_uri,p.state||'',p.code_challenge,nonce,expires])).digest('base64url');
+    p.client_id,p.redirect_uri,p.state||'',p.code_challenge,p.resource||'',nonce,expires])).digest('base64url');
+}
+function redirectOAuthError(res,p,error){
+  const target=new URL(p.redirect_uri);
+  target.searchParams.set('error',error);
+  if(p.state)target.searchParams.set('state',p.state);
+  target.searchParams.set('iss',MCP_ISSUER);
+  return res.redirect(target.toString());
 }
 export async function handleAuthorizeGet(req,res){
   noStore(res);
   const p=req.query||{};
-  if(!authorizeParams(p))return res.status(400).send('Invalid OAuth client, redirect URI or S256 challenge.');
+  if(!authorizeParams(p)||(p.resource&&p.resource!==MCP_RESOURCE))return res.status(400).send('Invalid OAuth client, resource, redirect URI or S256 challenge.');
   try{
     const nonce=random(),expires=Date.now()+600000,csrf=nonce+'.'+expires+'.'+formSignature(p,nonce,expires);
     res.setHeader('Set-Cookie','__Host-zerolens-oauth='+csrf+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600');
     res.setHeader('Content-Type','text/html; charset=utf-8');
     res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-    const fields={client_id:p.client_id,redirect_uri:p.redirect_uri,state:p.state||'',
+    const fields={client_id:p.client_id,redirect_uri:p.redirect_uri,state:p.state||'',resource:p.resource,
       code_challenge:p.code_challenge,code_challenge_method:'S256',csrf};
     return res.send('<!doctype html><html lang="en"><meta charset="utf-8"><title>Authorize ZeroLens</title>'+
       '<style>body{font:16px system-ui;background:#101525;color:white;max-width:440px;margin:10vh auto;padding:24px}label,input,button{display:block;margin:12px 0}input,button{padding:12px;width:100%;box-sizing:border-box}</style>'+
@@ -94,14 +104,14 @@ export async function handleAuthorizeGet(req,res){
 }
 export async function handleAuthorizePost(req,res,deps={}){
   noStore(res);const p=req.body||{};
-  if(!authorizeParams(p))return res.status(400).send('Invalid OAuth request.');
+  if(!authorizeParams(p)||(p.resource&&p.resource!==MCP_RESOURCE))return res.status(400).send('Invalid OAuth request.');
   try{
     const cookie=(req.headers?.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('__Host-zerolens-oauth='))?.slice(22);
     const [nonce,expires,signature]=String(p.csrf||'').split('.');
     if(!constantEqual(cookie,p.csrf)||!nonce||!Number.isFinite(Number(expires))||Number(expires)<Date.now()
-      ||!constantEqual(signature,formSignature(p,nonce,Number(expires))))return res.status(403).send('Authorization form expired. Start again.');
+      ||!constantEqual(signature,formSignature(p,nonce,Number(expires))))return res.status(403).send('Invalid CSRF token.');
     if(typeof p.email!=='string'||p.email.length>254||typeof p.password!=='string'||p.password.length>1024)
-      return res.status(400).send('Invalid credentials.');
+      return res.status(400).send('Invalid email or password.');
     const url=process.env.SUPABASE_URL;
     const key=process.env.SUPABASE_ANON_KEY||process.env.SUPABASE_KEY;
     // Do not mutate the shared server Supabase session by signing a user into it.
@@ -111,8 +121,9 @@ export async function handleAuthorizePost(req,res,deps={}){
     if(error||!data?.user?.id)return res.status(401).send('Invalid credentials.');
     const code=random();
     put(authCodes,hash(code),{userId:data.user.id,email:data.user.email,clientId:p.client_id,
-      redirectUri:p.redirect_uri,challenge:p.code_challenge,expiresAt:Date.now()+300000});
+      redirectUri:p.redirect_uri,challenge:p.code_challenge,resource:p.resource,expiresAt:Date.now()+300000});
     const target=new URL(p.redirect_uri);target.searchParams.set('code',code);if(p.state)target.searchParams.set('state',p.state);
+    target.searchParams.set('iss',MCP_ISSUER);
     res.setHeader('Set-Cookie','__Host-zerolens-oauth=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
     return res.redirect(target.toString());
   }catch{return res.status(503).send('Authorization unavailable. Please retry.');}
@@ -130,7 +141,7 @@ function requestClient(req){
   return {...client,clientId:id};
 }
 function issueTokens(res,data,clientId){
-  const refresh=random(),access=generateAccessToken({sub:data.userId,email:data.email});
+  const refresh=random(),access=generateAccessToken({sub:data.userId,email:data.email,aud:data.resource||MCP_RESOURCE});
   put(refreshTokens,hash(refresh),{...data,clientId,expiresAt:Date.now()+30*86400000});
   return res.json({access_token:access,token_type:'Bearer',expires_in:TTL,refresh_token:refresh,
     scope:'generate_image generate_video check_generation list_projects get_usage'});
@@ -141,17 +152,20 @@ export async function handleTokenPost(req,res){
     getOAuthSecret();
     const client=requestClient(req);
     if(!client)return res.status(401).json({error:'invalid_client'});
+    if(p.resource&&p.resource!==MCP_RESOURCE)return res.status(400).json({error:'invalid_target'});
     if(p.grant_type==='authorization_code'){
       const key=hash(String(p.code||'')),data=authCodes.get(key);
       const verifier=typeof p.code_verifier==='string'&&/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier);
       if(!data||data.expiresAt<=Date.now()||data.clientId!==client.clientId||data.redirectUri!==p.redirect_uri
+        ||(data.resource&&p.resource&&data.resource!==p.resource)
         ||!verifier||!constantEqual(crypto.createHash('sha256').update(p.code_verifier).digest('base64url'),data.challenge))
         return res.status(400).json({error:'invalid_grant'});
       authCodes.delete(key);return issueTokens(res,data,client.clientId);
     }
     if(p.grant_type==='refresh_token'){
       const key=hash(String(p.refresh_token||'')),data=refreshTokens.get(key);
-      if(!data||data.expiresAt<=Date.now()||data.clientId!==client.clientId)return res.status(400).json({error:'invalid_grant'});
+      if(!data||data.expiresAt<=Date.now()||data.clientId!==client.clientId
+        ||(data.resource&&p.resource&&data.resource!==p.resource))return res.status(400).json({error:'invalid_grant'});
       refreshTokens.delete(key);return issueTokens(res,data,client.clientId);
     }
     return res.status(400).json({error:'unsupported_grant_type'});
@@ -174,11 +188,11 @@ export async function handleUserInfoGet(req,res,user){
   if(!user)return res.status(401).json({error:'unauthorized'});
   return res.json({sub:user.id,email:user.email,role:'authenticated'});
 }
-export function getOAuthMetadata(baseUrl=process.env.PUBLIC_APP_URL||'https://zerolens.in'){
+export function getOAuthMetadata(baseUrl=MCP_ISSUER){
   const base=baseUrl.replace(/\/+$/,'');
-  return {issuer:base,authorization_endpoint:base+'/api/mcp/auth/authorize',token_endpoint:base+'/api/mcp/auth/token',
+  return {issuer:base,authorization_response_iss_parameter_supported:true,authorization_endpoint:base+'/api/mcp/auth/authorize',token_endpoint:base+'/api/mcp/auth/token',
     userinfo_endpoint:base+'/api/mcp/auth/userinfo',registration_endpoint:base+'/api/mcp/auth/register',
     response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],
-    token_endpoint_auth_methods_supported:['client_secret_post','client_secret_basic','none'],code_challenge_methods_supported:['S256']};
+    token_endpoint_auth_methods_supported:['client_secret_post','client_secret_basic','none'],code_challenge_methods_supported:['S256'],scopes_supported:['generate_image','generate_video','check_generation','list_projects','get_project','get_usage','search','fetch']};
 }
 export function handleJwksGet(req,res){noStore(res);return res.json({keys:[]});}

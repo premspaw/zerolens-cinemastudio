@@ -1,0 +1,514 @@
+import fs from 'fs';
+import path from 'path';
+
+// ============================================================================
+// Z ANIMATOR — DYNAMIC SKILL SCANNER, ASSET UNDERSTANDING & PERSISTENT MEMORY
+// ============================================================================
+// Automatically discovers and hot-reloads any skill added to:
+//   1. .agents/skills/<skill-name>/SKILL.md
+//   2. .agent/skills/<skill-name>/SKILL.md
+//   3. data/z-animator/skills/<skill-name>/SKILL.md (or *.md)
+// And persists evolving training rules, user preferences, and asset memory in:
+//   data/z-animator/memory.json
+// ============================================================================
+
+const DATA_DIR = path.join(process.cwd(), 'data', 'z-animator');
+const CUSTOM_SKILLS_DIR = path.join(DATA_DIR, 'skills');
+const MEMORY_FILE = path.join(DATA_DIR, 'memory.json');
+
+const SKILL_ROOT_DIRS = [
+  path.join(process.cwd(), '.agents', 'skills'),
+  path.join(process.cwd(), '.agent', 'skills'),
+  CUSTOM_SKILLS_DIR,
+];
+
+// Relevant animation/video/audio/design skill keywords so we prioritize creative skills
+// while still indexing any newly added custom skill in the workspace.
+const ANIMATION_RELEVANT_SKILL_IDS = new Set([
+  'zerolens-motion-as-code',
+  'hyperframes',
+  'hyperframes-animation',
+  'hyperframes-creative',
+  'hyperframes-media',
+  'hyperframes-registry',
+  'clay-reel-director',
+  'universal-reel-skill',
+  'kinetic-typography-pop',
+  'anime-blitz-director',
+  'paper-cut-shadowbox',
+  'procedural-generative-world',
+  'yapping-story-explainer',
+  'hormozi-talking-head-editor',
+  'motion-graphics',
+  'faceless-explainer',
+  'general-video',
+  'music-to-video',
+  'media-use',
+  'ui-ux-pro-max',
+  'veo3-prompting',
+  'argon-video-editor',
+  'zerolens-sfx-director',
+  'openverse-earshot-sfx',
+  'earshot',
+  'real-sound',
+  'film-storyteller',
+]);
+
+let cachedSkills = [];
+let lastScanTimestamp = 0;
+
+function ensureZAnimatorDirs() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(CUSTOM_SKILLS_DIR)) fs.mkdirSync(CUSTOM_SKILLS_DIR, { recursive: true });
+  if (!fs.existsSync(MEMORY_FILE)) {
+    const initialMemory = {
+      agentName: 'Z Animator',
+      version: '2.0',
+      updatedAt: new Date().toISOString(),
+      coreDirectives: [
+        'Every scene MUST contain 3 distinct depth layers: (1) Animated atmospheric backdrop with parallax/particles, (2) Bespoke multi-part SVG Hero Actor/Diagram in the center stage with continuous internal physics (never a static box), and (3) Kinetic word-by-word typography & lower-third karaoke captions.',
+        'Every beat MUST follow a 3-phase motion arc driven purely by currentTime: Entrance (0.0–0.18 beatProgress with spring overshoot), Living Hold (0.18–0.82 beatProgress with continuous secondary motion, path morphing, floating props, or live data counters), and Transition Exit (0.82–1.0 beatProgress with whip-pan or scale morph).',
+        'Sound Design Law: Every beat MUST have ONE single story-specific physical sound effect in sfxCues (max 1 cue per beat) that matches the literal action/environment in visualDesc and script (e.g. wind gust for flying, water splash for ocean, blade swish for sword, deep impact for crash). NEVER add generic template whooshes, UI pops, kalimba chimes, or automatic risers.',
+        'Asset Understanding Law: When a reference image, voiceover audio, or custom script is provided, extract its exact color palette, character identity, emotional cadence, and visual medium and lock it across all scenes.',
+      ],
+      learnedRules: [
+        {
+          id: 'rule-full-bleed',
+          addedAt: new Date().toISOString(),
+          category: 'layout',
+          rule: 'Always fill 100% of the 9:16 stage (390x693 virtual viewport) edge-to-edge without any nested phone frame or small box wrapper.',
+        },
+        {
+          id: 'rule-rich-svg-actors',
+          addedAt: new Date().toISOString(),
+          category: 'animation',
+          rule: 'Never output plain text slideshows. Construct multi-part SVG illustrations (minimum 12-25 SVG primitives per scene: gradients, filters, paths, circles, animated groups) that visually act out the script.',
+        },
+        {
+          id: 'rule-story-specific-sfx',
+          addedAt: new Date().toISOString(),
+          category: 'sound',
+          rule: 'Generate ONLY 1 story-matched diegetic sound effect per beat based on the physical action in the scene. Never layer a second template sound (no generic UI pops, kalimba notes, or template risers).',
+        },
+      ],
+      templateMastery: {
+        clay3d: 'Clay Reel Director v2 plasticine 3D world: single root 1080x1920 SVG, <ClayDefs/> with softShadow & blur14 filters, multi-stop <radialGradient> with top-left specular highlight, squash-and-stretch bounce, blinking eyes, <PillCaption> keywords, <ClayCounter> bars, and contact shadows.',
+        paperCut: 'Multi-layered physical shadowbox diorama: 4-5 overlapping paper-cut silhouette & illustrated ridges with feDropShadow depth, hanging celestial sun/moon on threads, origami birds, and warm backlit paper grain.',
+        paperCard: 'Warm archival cream editorial (#F5F1E8): Instrument Serif display headlines, hand-drawn animated ink SVG diagrams (strokeDasharray draw-on), highlighter marker sweeps behind key words, and tactile card shadows.',
+        blackNeon: 'Cybernetic neon world (#08090C): perspective neon grid, glowing cyan (#00F0FF) & violet (#A855F7) laser borders, and animated neural/circuit nodes with traveling signal pulses.',
+        anime: 'Shonen impact anime stage (#0B0719): radial speed-lines, diagonal manga slash panels, crimson (#FF2E63) & teal (#08D9D6) energy auras, chromatic impact frames, and dramatic camera punch-ins.',
+        cutout: 'Neo-brutalist street collage (#FFE600): 3px solid black borders, hard 7px offset shadows (#0D0D0D), halftone dots, and bold pop-art vector cutouts.',
+        glass: 'VisionOS spatial glass (#0F172A): orbiting aurora mesh blobs, frosted backdropFilter blur(20px) cards with specular top-edge highlights, and 3D parallax float.',
+        minimal: 'Swiss keynote precision grid (#FAFAFA): crisp 1px architectural hairlines, Apple bento cards, animated radial/bar data visualizations, and high-contrast geometric vector art.',
+        procedural: 'Seeded generative landscape & world: multi-stop morphing sky gradient, layered organic horizon/ocean waves, orbital particles, and detailed articulated SVG subject/character driven purely by currentTime with zero HUD or technical text overlays.',
+      },
+      assetMemory: [],
+      generationCount: 0,
+      recentGenerations: [],
+    };
+    fs.writeFileSync(MEMORY_FILE, JSON.stringify(initialMemory, null, 2), 'utf8');
+  }
+}
+
+function parseSkillMarkdown(filePath, folderName) {
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const stat = fs.statSync(filePath);
+    let name = folderName;
+    let description = '';
+    let body = raw;
+
+    const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+    if (fmMatch) {
+      const fm = fmMatch[1];
+      body = fmMatch[2];
+      const nameMatch = fm.match(/^name:\s*(.+)$/m);
+      const descMatch = fm.match(/^description:\s*(.+)$/m);
+      if (nameMatch) name = nameMatch[1].trim().replace(/^['"]|['"]$/g, '');
+      if (descMatch) description = descMatch[1].trim().replace(/^['"]|['"]$/g, '');
+    }
+
+    // Extract key actionable bullet points & headings. The matched format
+    // skill is the director's brain for this reel — keep enough of it to
+    // actually steer generation (including the kit code blocks).
+    const cleanBody = body
+      .replace(/```[\s\S]*?```/g, (block) => (block.length < 4500 ? block : block.slice(0, 1000) + '\n// ...\n```'))
+      .replace(/\r/g, '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('<!--'))
+      .slice(0, 220)
+      .join('\n')
+      .slice(0, 14000);
+
+    return {
+      id: folderName,
+      name,
+      description: description || cleanBody.slice(0, 180),
+      summary: cleanBody,
+      filePath,
+      mtimeMs: stat.mtimeMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Dynamically scans all skill directories so any newly added skill folder or .md file
+ * is automatically discovered and used by Z Animator without restarting the server.
+ */
+export function scanAllZAnimatorSkills({ force = false } = {}) {
+  ensureZAnimatorDirs();
+  const now = Date.now();
+  if (!force && cachedSkills.length > 0 && now - lastScanTimestamp < 4000) {
+    return cachedSkills;
+  }
+
+  const discovered = new Map();
+
+  for (const rootDir of SKILL_ROOT_DIRS) {
+    if (!fs.existsSync(rootDir)) continue;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(rootDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        const folderName = entry.name;
+        const skillMdPath = path.join(rootDir, folderName, 'SKILL.md');
+        if (!fs.existsSync(skillMdPath)) continue;
+
+        // Index all custom skills in data/z-animator/skills, .agent/skills, and animation/video skills in .agents/skills
+        const isCustomDir = rootDir === CUSTOM_SKILLS_DIR || rootDir.includes('.agent\\skills') || rootDir.includes('.agent/skills');
+        const isAnimationSkill =
+          isCustomDir ||
+          ANIMATION_RELEVANT_SKILL_IDS.has(folderName) ||
+          /animat|video|reel|motion|clay|kinetic|sound|audio|story|spark|wonder|zee|zero/i.test(folderName);
+
+        if (!isAnimationSkill) continue;
+
+        const parsed = parseSkillMarkdown(skillMdPath, folderName);
+        if (parsed) {
+          discovered.set(folderName, parsed);
+        }
+      } else if (entry.isFile() && entry.name.endsWith('.md') && rootDir === CUSTOM_SKILLS_DIR) {
+        const baseName = path.basename(entry.name, '.md');
+        const parsed = parseSkillMarkdown(path.join(rootDir, entry.name), baseName);
+        if (parsed) {
+          discovered.set(baseName, parsed);
+        }
+      }
+    }
+  }
+
+  cachedSkills = Array.from(discovered.values());
+  lastScanTimestamp = now;
+  return cachedSkills;
+}
+
+const EARSHOT_SOUND_RULE = {
+  id: 'rule-earshot-sfx',
+  category: 'sound',
+  rule: 'Sound is rendered by the ZeroLens SFX Director (zerolens-sfx-director skill; commercial-safe CC0 only). Animations get real Openverse environment + action foley plus wyzowl/sfx-kit moment hits; talking heads get sparse sfx-kit sounds ducked under the voice. In each beat describe the literal setting, the subject\'s action and the on-screen moments (e.g. "ocean waves", "car engine driving on sand", "flies past", "lands on a rock", "number counts up") so the director can match them. Never request music.',
+};
+
+const DURATION_SCENE_RULE = {
+  id: 'rule-duration-scene-vs-reel',
+  category: 'animation',
+  rule: 'Duration-Aware Structure Law: For short animations (<= 15s, such as 5s, 10s, 15s), NEVER split into Hook / Beat 1 / Beat 2 / Climax / Payoff and NEVER render "01 / HOOK" badges or marketing text cards. Instead, render 1 single continuous scene from 0s to duration focusing 100% on constructing the exact character/subject (anatomy, attire, vehicle, props), multi-plane environment (ocean waves, beach, sky, forest trees), color palette, and continuous 60fps motion. Only use multi-beat Hook -> Context -> Climax -> Payoff structure when duration > 15s.',
+};
+
+const NO_TECHNICAL_TEXT_RULE = {
+  id: 'rule-no-technical-meta-text',
+  category: 'visual-cleanliness',
+  rule: 'Zero Technical / Meta Text Law: NEVER render template names (Clay 3D, Procedural, Paper-Cut, etc.), phase/beat labels (HOOK, BEAT 1, SCENE 01, PHASE), time readouts (0.0s / 5.0s), FPS badges (60 FPS, 30 FPS), or technical/algorithmic terms (FBM, FBM x 3, mulberry32, PARALLAX 1.3x, ORGANIC SURFACE, SEED, TELEMETRY, HUD) anywhere on the animation stage. Concentrate 100% on the visual animation itself without unnecessary informational or debug text.',
+};
+
+export function loadZAnimatorMemory() {
+  ensureZAnimatorDirs();
+  try {
+    const memory = JSON.parse(fs.readFileSync(MEMORY_FILE, 'utf8'));
+    if (Array.isArray(memory.learnedRules)) {
+      memory.learnedRules = memory.learnedRules.filter(
+        (r) =>
+          r.id !== 'rule-layered-sfx' &&
+          r.id !== EARSHOT_SOUND_RULE.id &&
+          r.id !== DURATION_SCENE_RULE.id &&
+          r.id !== NO_TECHNICAL_TEXT_RULE.id
+      );
+      memory.learnedRules.push(
+        { ...EARSHOT_SOUND_RULE, addedAt: new Date().toISOString() },
+        { ...DURATION_SCENE_RULE, addedAt: new Date().toISOString() },
+        { ...NO_TECHNICAL_TEXT_RULE, addedAt: new Date().toISOString() }
+      );
+      try { fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), 'utf8'); } catch {}
+    }
+    return memory;
+  } catch {
+    return {
+      agentName: 'Z Animator',
+      version: '2.0',
+      coreDirectives: [],
+      learnedRules: [],
+      templateMastery: {},
+      assetMemory: [],
+      generationCount: 0,
+      recentGenerations: [],
+    };
+  }
+}
+
+export function saveZAnimatorMemory(memory) {
+  ensureZAnimatorDirs();
+  memory.updatedAt = new Date().toISOString();
+  fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), 'utf8');
+  return memory;
+}
+
+/**
+ * Teach Z Animator a new persistent rule, skill note, or asset preference.
+ */
+export function trainZAnimatorMemory({ rule = '', category = 'general', template = '', assetNote = '' } = {}) {
+  const memory = loadZAnimatorMemory();
+  const cleanRule = String(rule || '').trim();
+  if (cleanRule) {
+    memory.learnedRules = memory.learnedRules || [];
+    const exists = memory.learnedRules.some(
+      (r) => String(r.rule || '').toLowerCase() === cleanRule.toLowerCase()
+    );
+    if (!exists) {
+      memory.learnedRules.unshift({
+        id: `rule-${Date.now()}`,
+        addedAt: new Date().toISOString(),
+        category,
+        template: template || undefined,
+        rule: cleanRule,
+      });
+      memory.learnedRules = memory.learnedRules.slice(0, 60);
+    }
+  }
+
+  if (template && cleanRule) {
+    memory.templateMastery = memory.templateMastery || {};
+    const prev = memory.templateMastery[template] || '';
+    if (!prev.includes(cleanRule)) {
+      memory.templateMastery[template] = prev ? `${prev} | Learned: ${cleanRule}` : cleanRule;
+    }
+  }
+
+  if (assetNote && String(assetNote).trim()) {
+    memory.assetMemory = memory.assetMemory || [];
+    memory.assetMemory.unshift({
+      id: `asset-${Date.now()}`,
+      addedAt: new Date().toISOString(),
+      note: String(assetNote).trim(),
+    });
+    memory.assetMemory = memory.assetMemory.slice(0, 30);
+  }
+
+  return saveZAnimatorMemory(memory);
+}
+
+/**
+ * Automatically extract any user training directive from a prompt (e.g. "always...", "remember...", "make sure...")
+ * and record the generation in Z Animator's memory.
+ */
+export function recordZAnimatorGeneration({
+  prompt = '',
+  format = 'paperCard',
+  engine = 'spark',
+  modelUsed = '',
+  hasReferenceImage = false,
+  hasAudio = false,
+  referenceAnalysis = '',
+}) {
+  const memory = loadZAnimatorMemory();
+  memory.generationCount = (Number(memory.generationCount) || 0) + 1;
+
+  // Auto-detect explicit user style/training instructions inside the prompt
+  const p = String(prompt || '').trim();
+  if (/\b(always|never|from now on|remember to|make sure every|train:|rule:)\b/i.test(p) && p.length < 320) {
+    const exists = (memory.learnedRules || []).some((r) => r.rule === p);
+    if (!exists) {
+      memory.learnedRules = memory.learnedRules || [];
+      memory.learnedRules.unshift({
+        id: `auto-${Date.now()}`,
+        addedAt: new Date().toISOString(),
+        category: 'auto-learned',
+        template: format,
+        rule: p,
+      });
+      memory.learnedRules = memory.learnedRules.slice(0, 60);
+    }
+  }
+
+  if (referenceAnalysis && String(referenceAnalysis).trim()) {
+    memory.assetMemory = memory.assetMemory || [];
+    memory.assetMemory.unshift({
+      id: `ref-${Date.now()}`,
+      addedAt: new Date().toISOString(),
+      format,
+      note: String(referenceAnalysis).trim().slice(0, 300),
+    });
+    memory.assetMemory = memory.assetMemory.slice(0, 25);
+  }
+
+  memory.recentGenerations = memory.recentGenerations || [];
+  memory.recentGenerations.unshift({
+    timestamp: new Date().toISOString(),
+    prompt: p.slice(0, 140),
+    format,
+    engine,
+    modelUsed,
+    hasReferenceImage,
+    hasAudio,
+  });
+  memory.recentGenerations = memory.recentGenerations.slice(0, 25);
+
+  return saveZAnimatorMemory(memory);
+}
+
+/**
+ * Selects the top matched skills for the current prompt + template and builds
+ * the complete Z Animator Brain Context to inject into Stage 1 & Stage 2 LLMs.
+ */
+export function buildZAnimatorPromptContext({
+  prompt = '',
+  format = 'paperCard',
+  hasReferenceImage = false,
+  hasAudio = false,
+} = {}) {
+  const skills = scanAllZAnimatorSkills();
+  const memory = loadZAnimatorMemory();
+  const lowerPrompt = `${prompt} ${format}`.toLowerCase();
+
+  // Score skills by relevance to the current format & prompt
+  const scoredSkills = skills
+    .map((skill) => {
+      let score = 1;
+      const idLower = skill.id.toLowerCase();
+      const textLower = `${skill.name} ${skill.description}`.toLowerCase();
+
+      // Core motion-as-code & animation skills are always high priority for Z Animator
+      if (idLower === 'zerolens-motion-as-code') score += 10;
+      if (idLower === 'hyperframes-animation') score += 9;
+      if (idLower === 'kinetic-typography-pop') score += 8;
+      if (idLower === 'hyperframes-creative') score += 7;
+      if (idLower === 'hyperframes-media') score += 7;
+
+      if (format === 'clay3d') {
+        if (idLower === 'clay-reel-director') score += 100;
+        if (/clay|3d|plasticine/.test(idLower + ' ' + textLower)) score += 20;
+      }
+      if (format === 'paperCard') {
+        if (idLower === 'universal-reel-skill') score += 100;
+        if (/paper|editorial|motion-as-code/.test(idLower + ' ' + textLower)) score += 20;
+      }
+      if (format === 'paperCut') {
+        if (idLower === 'paper-cut-shadowbox') score += 100;
+        if (/paper|cut|shadowbox|diorama/.test(idLower + ' ' + textLower)) score += 20;
+      }
+      if (format === 'anime') {
+        if (idLower === 'anime-blitz-director') score += 100;
+        if (/anime|manga|cel|shonen/.test(idLower + ' ' + textLower)) score += 20;
+      }
+      if (format === 'procedural') {
+        if (idLower === 'procedural-generative-world') score += 100;
+        if (/procedural|generative|canvas/.test(idLower + ' ' + textLower)) score += 20;
+      }
+      if (format === 'blackNeon' && /motion-as-code|motion-graphics|ui-ux|neon/.test(idLower + ' ' + textLower)) score += 25;
+
+      // Custom user-added skills in data/z-animator/skills get automatic priority boost!
+      if (skill.filePath.includes('z-animator')) score += 20;
+
+      // Prompt keyword overlap
+      const words = lowerPrompt.split(/\W+/).filter((w) => w.length > 3);
+      for (const w of words) {
+        if (textLower.includes(w)) score += 3;
+      }
+
+      return { skill, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const activeSkills = scoredSkills.slice(0, 5).map((s) => s.skill);
+  const templateMasteryNote =
+    memory.templateMastery?.[format] ||
+    memory.templateMastery?.paperCard ||
+    'Build multi-layered bespoke SVG illustrations with continuous 60fps physics.';
+
+  const learnedRulesList = (memory.learnedRules || [])
+    .slice(0, 10)
+    .map((r, i) => `${i + 1}. [${r.category || 'rule'}] ${r.rule}`)
+    .join('\n');
+
+  const coreDirectivesList = (memory.coreDirectives || [])
+    .map((d, i) => `${i + 1}. ${d}`)
+    .join('\n');
+
+  // The top-scored skill (the selected format's director skill, boosted +100
+  // above) gets a deep excerpt — it is the craft brain for this reel. The
+  // remaining skills stay as one-line awareness so the prompt stays lean.
+  const skillsDigest = activeSkills
+    .map((s, idx) => {
+      if (idx === 0) {
+        // Deep excerpt for the primary director skill. The old 42-line /
+        // 2600-char cap cut off before the clay kit code (ClayDefs, ClayText,
+        // choreography constants) that lives deep in clay-reel-director, so
+        // the model never saw the actual toolkit it was told to use.
+        const lines = s.summary.split('\n');
+        let excerpt = lines.slice(0, 150).join('\n').slice(0, 7500);
+        const kitStart = s.summary.search(/ClayDefs|##.*[Kk]it|clay-kit/);
+        if (kitStart > 2000 && !excerpt.includes('ClayDefs')) {
+          excerpt += `\n--- KIT (required toolkit) ---\n${s.summary.slice(kitStart, kitStart + 2200)}`;
+        }
+        return `• **PRIMARY SKILL: ${s.name} (\`${s.id}\`)** — follow this director skill closely:\n${excerpt}`;
+      }
+      return `• **Skill: ${s.name} (\`${s.id}\`)**: ${s.description.slice(0, 220)}\n  Key Rules: ${s.summary
+        .split('\n')
+        .slice(0, 6)
+        .join(' | ')
+        .slice(0, 360)}`;
+    })
+    .join('\n');
+
+  const recentAssetNotes = (memory.assetMemory || [])
+    .slice(0, 3)
+    .map((a) => `- ${a.note}`)
+    .join('\n');
+
+  const promptBlock = `
+================================================================================
+🧠 Z ANIMATOR AGENT BRAIN — ACTIVE SKILLS, ASSET MEMORY & CHOREOGRAPHY LAWS
+================================================================================
+Active Discovered Workspace Skills (${skills.length} total indexed, top ${activeSkills.length} activated for this reel):
+${skillsDigest}
+
+Core Z Animator Directives:
+${coreDirectivesList}
+
+Template Mastery Lock ("${format}"):
+${templateMasteryNote}
+
+Learned Studio Memory & User Training Rules:
+${learnedRulesList || 'None yet.'}
+${
+  hasReferenceImage || hasAudio || recentAssetNotes
+    ? `\nAsset Context & Memory:\n- Reference Image Attached: ${hasReferenceImage ? 'YES (lock character & palette to image)' : 'NO'}\n- Voiceover Audio Attached: ${hasAudio ? 'YES (sync beat pacing to spoken cadence)' : 'NO'}\n${recentAssetNotes ? `Recent Asset Notes:\n${recentAssetNotes}` : ''}`
+    : ''
+}
+================================================================================`;
+
+  return {
+    promptBlock,
+    totalSkillsIndexed: skills.length,
+    activeSkillNames: activeSkills.map((s) => s.name),
+    learnedRulesCount: (memory.learnedRules || []).length,
+    generationCount: memory.generationCount || 0,
+  };
+}
+

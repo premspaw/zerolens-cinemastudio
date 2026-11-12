@@ -1,4 +1,4 @@
-import { Robot, FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, Users, ShieldCheck, VideoCamera, Coins, SquaresFour, Aperture, Megaphone, UserFocus, MicrophoneStage, UsersThree, ChatCircle, Microphone, Palette, Cpu, Kanban, ArrowsClockwise, MagicWand, Sparkle, Scissors } from '@phosphor-icons/react'
+import { Robot, FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, Users, ShieldCheck, VideoCamera, Coins, SquaresFour, Aperture, Megaphone, UserFocus, MicrophoneStage, UsersThree, ChatCircle, Microphone, Palette, Cpu, Kanban, ArrowsClockwise, MagicWand, Sparkle, Scissors, NotePencil, MagnifyingGlass, X } from '@phosphor-icons/react'
 
 import logo from '../../assets/acs-icon.svg'
 import BrandLogo from '../common/BrandLogo'
@@ -9,7 +9,7 @@ import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
 import { useShorts } from '../../hooks/useShorts'
 
-function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY }) {
+function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY, onItemClick }) {
     const ref = useRef(null);
     const isCollapsedRef = useRef(isCollapsed);
     useEffect(() => {
@@ -50,7 +50,11 @@ function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY }) 
                 transformOrigin: isCollapsed ? 'center' : 'left center',
                 position: 'relative'
             }}
-            onClick={() => item.onClick ? item.onClick() : setActiveTab(item.id)}
+            onClick={() => {
+                if (item.onClick) item.onClick();
+                else setActiveTab(item.id);
+                if (onItemClick) onItemClick();
+            }}
             className={cn(
                 "w-full flex items-center py-2.5 rounded-xl border-[1px] border-transparent group/navitem overflow-visible relative transition-[background-color,border-color,color,opacity] duration-300",
                 isActive
@@ -83,7 +87,7 @@ function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY }) 
     );
 }
 
-export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }) {
+export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, setIsCollapsed }) {
     const mouseY = useMotionValue(Infinity);
     const { runtimeMode, apiKey, setApiKey, checkRuntimeMode, userProfile } = useAppStore();
     const isLocalhost = typeof window !== 'undefined' && (
@@ -93,13 +97,72 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
     );
     const isAdmin = userProfile?.email === 'premspaw@gmail.com' || isLocalhost;
 
+    // Search and auto-collapse state (auto-collapses after 5 seconds of inactivity)
+    const [searchQuery, setSearchQuery] = useState('');
+    const [isSearchFocused, setIsSearchFocused] = useState(false);
+    const searchInputRef = useRef(null);
+    const autoCollapseTimerRef = useRef(null);
+
+    const collapseSidebar = () => {
+        if (!isCollapsed) {
+            if (typeof setIsCollapsed === 'function') {
+                setIsCollapsed(true);
+            } else if (typeof toggleCollapse === 'function') {
+                toggleCollapse();
+            }
+        }
+    };
+
+    const expandSidebar = () => {
+        if (isCollapsed) {
+            if (typeof setIsCollapsed === 'function') {
+                setIsCollapsed(false);
+            } else if (typeof toggleCollapse === 'function') {
+                toggleCollapse();
+            }
+        }
+    };
+
+    const clearAutoCollapse = () => {
+        if (autoCollapseTimerRef.current) {
+            clearTimeout(autoCollapseTimerRef.current);
+            autoCollapseTimerRef.current = null;
+        }
+    };
+
+    const scheduleAutoCollapse = (delay = 5000) => {
+        clearAutoCollapse();
+        if (isCollapsed || isSearchFocused) return;
+        autoCollapseTimerRef.current = setTimeout(() => {
+            collapseSidebar();
+        }, delay);
+    };
+
+    // Auto-collapse after 5 seconds whenever the sidebar is open
+    useEffect(() => {
+        if (!isCollapsed) {
+            scheduleAutoCollapse(5000);
+        } else {
+            clearAutoCollapse();
+            setSearchQuery('');
+        }
+        return () => clearAutoCollapse();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isCollapsed, isSearchFocused]);
+
+    const handleActivity = () => {
+        if (!isCollapsed && !isSearchFocused) {
+            scheduleAutoCollapse(5000);
+        }
+    };
+
     useEffect(() => {
         checkRuntimeMode();
     }, [checkRuntimeMode]);
 
     const navItems = [
         { id: 'ugc', label: 'UGC Engine', icon: UsersThree, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.1)]' },
-        { id: 'reels', label: 'AI Reels Editor', icon: Scissors, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)]' },
+        { id: 'edits', label: 'EDITS', icon: NotePencil, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.45)]' },
         { id: 'avatar', label: 'Avatar Studio', icon: UserFocus, color: 'text-emerald-400', bgColor: 'bg-emerald-400', hoverColor: 'group-hover/navitem:text-emerald-400', glow: 'shadow-[0_0_15px_rgba(52,211,153,0.1)]' },
         { id: 'living-avatar', label: 'Living Avatar', icon: ChatCircle, color: 'text-[#00FFFF]', bgColor: 'bg-[#00FFFF]', hoverColor: 'group-hover/navitem:text-[#00FFFF]', glow: 'shadow-[0_0_15px_rgba(0,255,255,0.15)]' },
         { id: 'cinematic-studio', label: 'Cinema Studio', icon: FilmSlate, color: 'text-fuchsia-400', bgColor: 'bg-fuchsia-400', hoverColor: 'group-hover/navitem:text-fuchsia-400', glow: 'shadow-[0_0_15px_rgba(232,121,249,0.15)]' },
@@ -114,7 +177,8 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
         { id: 'yourvoice', label: 'Your Voice', icon: Microphone, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)] sidebar-glow-pulse' },
         { id: 'project-box', label: 'Project Box', icon: Kanban, color: 'text-cyan-400', bgColor: 'bg-cyan-400', hoverColor: 'group-hover/navitem:text-cyan-400', glow: 'shadow-[0_0_15px_rgba(6,182,212,0.25)]', onClick: () => useAppStore.getState().openProjectVault() },
         { id: 'assets', label: 'Assets Library', icon: FolderOpen, color: 'text-[#AADD00]', bgColor: 'bg-[#AADD00]', hoverColor: 'group-hover/navitem:text-[#AADD00]', glow: 'shadow-[0_0_15px_rgba(96,165,250,0.1)]' },
-        { id: 'design', label: 'Design', icon: Palette, color: 'text-purple-400', bgColor: 'bg-purple-400', hoverColor: 'group-hover/navitem:text-purple-400', glow: 'shadow-[0_0_15px_rgba(192,132,252,0.25)]', onClick: () => window.open('http://127.0.0.1:7456', '_blank') },
+        { id: 'styles', label: 'Styles', icon: Palette, color: 'text-purple-400', bgColor: 'bg-purple-400', hoverColor: 'group-hover/navitem:text-purple-400', glow: 'shadow-[0_0_15px_rgba(192,132,252,0.25)]' },
+        { id: 'pipeline-c', label: 'AI Studio', icon: MagicWand, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_15px_rgba(213,255,64,0.25)]' },
         { id: 'agent', label: 'Director Agent', icon: Robot, color: 'text-violet-400', bgColor: 'bg-violet-400', hoverColor: 'group-hover/navitem:text-violet-400', glow: 'shadow-[0_0_15px_rgba(167,139,250,0.2)]' },
         { id: 'admin', label: 'Admin', icon: ShieldCheck, color: 'text-red-500', bgColor: 'bg-red-500', hoverColor: 'group-hover/navitem:text-red-500', glow: 'shadow-[0_0_15px_rgba(248,113,113,0.1)]' },
     ]
@@ -134,10 +198,40 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []) // intentionally run once on mount only
 
+    const filteredNavItems = navItems.filter(item => {
+        if (!isAdmin) {
+            const allowedForRegular = new Set([
+                'ugc',
+                'avatar',
+                'cinematic-studio',
+                'studio',
+                'marketing',
+                'templates',
+                'styles',
+                'ai-create',
+                'pipeline-c',
+                'remix',
+                'brand-voice',
+                'yourvoice'
+            ]);
+            if (!allowedForRegular.has(item.id)) return false;
+        }
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase().trim();
+        return item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q);
+    });
+
     return (
         <aside
-            onMouseMove={(e) => mouseY.set(e.clientY)}
-            onMouseLeave={() => mouseY.set(Infinity)}
+            onMouseMove={(e) => {
+                mouseY.set(e.clientY);
+                handleActivity();
+            }}
+            onMouseEnter={handleActivity}
+            onMouseLeave={() => {
+                mouseY.set(Infinity);
+                handleActivity();
+            }}
             className={cn(
                 "border-r border-white/10 surface-glass flex flex-col z-50 relative h-full min-h-0 overflow-hidden transition-[width] duration-[350ms] ease-[cubic-bezier(0.4,0,0.2,1)]",
                 isCollapsed ? "w-12" : "w-48"
@@ -168,28 +262,77 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
                 </button>
             </div>
 
+            {/* Search the sidebar: Quick filter input (auto-collapses after 5s inactivity) */}
+            {!isCollapsed ? (
+                <div className="px-2 pt-1 pb-1.5 shrink-0">
+                    <div className="relative flex items-center">
+                        <MagnifyingGlass
+                            weight="bold"
+                            className="w-3.5 h-3.5 text-zinc-400 absolute left-2 pointer-events-none"
+                        />
+                        <input
+                            ref={searchInputRef}
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => {
+                                setSearchQuery(e.target.value);
+                                scheduleAutoCollapse(7000);
+                            }}
+                            onFocus={() => {
+                                setIsSearchFocused(true);
+                                clearAutoCollapse();
+                            }}
+                            onBlur={() => {
+                                setIsSearchFocused(false);
+                                scheduleAutoCollapse(5000);
+                            }}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                    setSearchQuery('');
+                                    searchInputRef.current?.blur();
+                                    collapseSidebar();
+                                }
+                            }}
+                            placeholder="Search studios..."
+                            className="w-full pl-7 pr-6 py-1.5 text-[10px] rounded-lg bg-white/5 border border-white/10 text-white placeholder-zinc-500 focus:outline-none focus:border-[#c8f135]/60 focus:bg-white/10 transition-colors"
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearchQuery('');
+                                    searchInputRef.current?.focus();
+                                }}
+                                className="absolute right-2 text-zinc-400 hover:text-white cursor-pointer"
+                                title="Clear search"
+                            >
+                                <X weight="bold" className="w-3 h-3" />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            ) : (
+                <div className="px-1.5 pt-1 pb-1 shrink-0 flex justify-center">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            expandSidebar();
+                            setTimeout(() => searchInputRef.current?.focus(), 150);
+                        }}
+                        className="w-8 h-7 rounded-lg text-zinc-400 hover:text-[#c8f135] hover:bg-white/5 flex items-center justify-center transition-all cursor-pointer"
+                        title="Search Navigation"
+                    >
+                        <MagnifyingGlass weight="bold" className="w-3.5 h-3.5" />
+                    </button>
+                </div>
+            )}
+
             {/* Nav — flex-1 + min-h-0 lets it scroll when content overflows */}
             <nav
                 className="flex-1 min-h-0 px-2 space-y-2 relative overflow-y-auto overflow-x-hidden custom-scrollbar"
                 onMouseLeave={() => mouseY.set(Infinity)}
             >
-                {navItems.filter(item => {
-                    if (isAdmin) return true;
-                    // Regular users can access UGC, Avatar, Cinema Studio, Studio Generator, Marketing, 9:16 Templates, Remix Studio, Brand Voice, and Your Voice
-                    const allowedForRegular = new Set([
-                        'ugc',
-                        'reels',
-                        'avatar',
-                        'cinematic-studio',
-                        'studio',
-                        'marketing',
-                        'templates',
-                        'remix',
-                        'brand-voice',
-                        'yourvoice'
-                    ]);
-                    return allowedForRegular.has(item.id);
-                }).map((item) => (
+                {filteredNavItems.map((item) => (
                     <SidebarNavItem
                         key={item.id}
                         item={item}
@@ -197,8 +340,21 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse }
                         setActiveTab={setActiveTab}
                         isCollapsed={isCollapsed}
                         mouseY={mouseY}
+                        onItemClick={collapseSidebar}
                     />
                 ))}
+                {filteredNavItems.length === 0 && (
+                    <div className="py-4 text-center px-2">
+                        <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">No matches</p>
+                        <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            className="mt-1 text-[9px] text-[#c8f135] hover:underline cursor-pointer"
+                        >
+                            Clear search
+                        </button>
+                    </div>
+                )}
             </nav>
 
             {/* Footer — Profile Card, Shorts Balance & Collapse Button */}

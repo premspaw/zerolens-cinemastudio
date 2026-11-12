@@ -8,7 +8,7 @@ import ProjectVaultModal from '../common/ProjectVaultModal'
 
 const FULL_BLEED_TABS = new Set([
     'home',
-    'reels',
+    'edits',
     'forge',
     'playground',
     'avatar',
@@ -32,6 +32,7 @@ const FULL_BLEED_TABS = new Set([
     'mcp-connection',
     'storyboard',
     'templates',
+    'styles',
     'remix',
     'object-swap',
     'ai-influencer',
@@ -73,11 +74,12 @@ export function Layout({ children, activeTab, setActiveTab }) {
                     activeTab={activeTab}
                     setActiveTab={setActiveTab}
                     isCollapsed={isCollapsed}
+                    setIsCollapsed={setIsCollapsed}
                     toggleCollapse={() => setIsCollapsed(prev => !prev)}
                 />
             </div>
 
-            <main className={`flex-1 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'reels' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} pb-20 md:pb-0`}>
+            <main className={`flex-1 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} pb-20 md:pb-0`}>
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />
                 <motion.div
                     key={activeTab}
@@ -86,7 +88,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
                     transition={{ duration: 0.3 }}
                     className={
                         FULL_BLEED_TABS.has(activeTab)
-                            ? (activeTab === 'reels' ? "w-full min-h-full" : "w-full h-full")
+                            ? (activeTab === 'edits' ? "w-full min-h-full" : "w-full h-full")
                             : (isCollapsed ? "max-w-[95%] mx-auto" : "max-w-6xl mx-auto")
                     }
                 >

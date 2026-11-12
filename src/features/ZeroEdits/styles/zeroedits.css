@@ -1,0 +1,352 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Geist:wght@400;500;600&display=swap');
+@import '@fontsource/poppins/400.css';
+@import '@fontsource/poppins/500.css';
+@import '@fontsource/poppins/600.css';
+@import '@fontsource/poppins/700.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/montserrat/800.css';
+@import '@fontsource/montserrat/900.css';
+@import '@fontsource/anton/400.css';
+@import '@fontsource/instrument-serif/400.css';
+@import '@fontsource/instrument-serif/400-italic.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import '@fontsource/caveat/400.css';
+@import '@fontsource/caveat/700.css';
+
+/* Scoped EDITS theme variables & helpers (Neon Lime #D5FF40 Dark Design System) */
+.edits-studio-root {
+  --bg: #0A0B0E;
+  --paper: #14161D;
+  --surface: #14161D;
+  --surfaceSubtle: #1C1F2B;
+  --border: #2A2E3D;
+  --borderSubtle: rgba(255, 255, 255, 0.08);
+  --ink: #FFFFFF;
+  --muted: #C0C2B8;
+  --mutedDark: #7E828E;
+  --accent: #D5FF40;
+  --accentHover: #C0EC2B;
+  --accentSoft: rgba(213, 255, 64, 0.12);
+  --highlight: rgba(213, 255, 64, 0.22);
+  --safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+  color: #FFFFFF;
+  background-color: #0A0B0E;
+  font-family: 'Poppins', 'Inter', sans-serif;
+}
+
+.edits-studio-root * {
+  box-sizing: border-box;
+}
+
+/* ── Obsidian Kinetic Studio (Script Room) ──────────────────────────────
+   DESIGN.md tokens: obsidian surface tiers, phosphor signals, Space
+   Grotesk headlines / Geist body / JetBrains Mono telemetry. Scoped to the
+   Script Room root (.script-room-theme) so other studios keep their look. */
+.script-room-theme {
+  --oks-stage: #0A0B0E;
+  --oks-surface: #11131b;
+  --oks-surface-dim: #11131b;
+  --oks-surface-bright: #373942;
+  --oks-surface-container-lowest: #0c0e16;
+  --oks-surface-container-low: #191b23;
+  --oks-surface-container: #1d1f28;
+  --oks-surface-container-high: #282a32;
+  --oks-surface-container-highest: #33343d;
+  --oks-on-surface: #e1e1ed;
+  --oks-on-surface-variant: #c5c9ae;
+  --oks-outline: #8f937a;
+  --oks-outline-variant: #444934;
+  --oks-primary: #ffffff;
+  --oks-on-primary: #293500;
+  --oks-primary-container: #c9f232;
+  --oks-primary-fixed-dim: #aed502;
+  --oks-secondary: #f5fff3;
+  --oks-on-secondary: #003919;
+  --oks-secondary-container: #34ff8c;
+  --oks-secondary-fixed: #60ff98;
+  --oks-secondary-fixed-dim: #00e478;
+  --oks-tertiary: #ffffff;
+  --oks-tertiary-container: #ffdada;
+  --oks-tertiary-fixed-dim: #ffb3b6;
+  --oks-on-tertiary-container: #c9023b;
+  --oks-panel: #12141C;
+  --oks-elevated: #1A1D28;
+  --oks-hover: #232734;
+  --oks-modal: #161922;
+  --oks-hairline: #282D3D;
+  --oks-border-strong: #3E455B;
+  --oks-accent: #D5FF40;
+  --oks-accent-hover: #E1FF6B;
+  --oks-ready: #00FF87;
+  --oks-alert: #FF3B5C;
+  --oks-text: #FFFFFF;
+  --oks-text-mid: #949EBA;
+  --oks-text-mute: #565E73;
+  background-color: var(--oks-stage);
+  color: var(--oks-text);
+  font-family: 'Geist', 'Inter', system-ui, sans-serif;
+}
+.script-room-theme h1,
+.script-room-theme h2,
+.script-room-theme h3 {
+  font-family: 'Space Grotesk', 'Geist', sans-serif;
+  letter-spacing: -0.01em;
+}
+.script-room-theme .font-mono,
+.script-room-theme code,
+.script-room-theme kbd {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Token remap layer: legacy ZeroEdits utility values → Obsidian Kinetic
+   tokens, scoped to the Script Room only. (Source classes still carry the
+   old hexes; these rules win by scope + order.) */
+.script-room-theme .bg-\[\#14161D\] { background-color: #12141C; }
+.script-room-theme .bg-\[\#0F1117\] { background-color: #161922; }
+.script-room-theme .bg-\[\#1C1F2B\] { background-color: #1A1D28; }
+.script-room-theme .bg-\[\#242836\] { background-color: #232734; }
+.script-room-theme .bg-\[\#2A2E3D\] { background-color: #282D3D; }
+.script-room-theme .border-\[\#2A2E3D\] { border-color: #282D3D; }
+.script-room-theme .border-\[\#242836\] { border-color: #232734; }
+.script-room-theme .border-\[\#1C1F2B\] { border-color: #1A1D28; }
+.script-room-theme .border-\[\#14161D\] { border-color: #12141C; }
+.script-room-theme .text-\[\#C0C2B8\] { color: #949EBA; }
+.script-room-theme .text-zinc-200,
+.script-room-theme .text-zinc-300 { color: #E1E1ED; }
+.script-room-theme .text-zinc-400 { color: #949EBA; }
+.script-room-theme .text-zinc-500 { color: #565E73; }
+.script-room-theme .placeholder\:text-zinc-600::placeholder,
+.script-room-theme .placeholder\:text-zinc-500::placeholder { color: #565E73; }
+.script-room-theme .font-\[\'Poppins\'\,sans-serif\] { font-family: 'Geist', 'Inter', sans-serif; }
+/* Semantic signals per DESIGN.md: #00FF87 = ready/success, #FF3B5C = live/alert. */
+.script-room-theme .text-red-300,
+.script-room-theme .text-red-400 { color: #FF3B5C; }
+.script-room-theme .bg-red-500 { background-color: #FF3B5C; }
+.script-room-theme .bg-red-500\/10 { background-color: rgba(255, 59, 92, .10); }
+.script-room-theme .bg-red-500\/20 { background-color: rgba(255, 59, 92, .20); }
+.script-room-theme .border-red-500 { border-color: #FF3B5C; }
+.script-room-theme .border-red-500\/30 { border-color: rgba(255, 59, 92, .3); }
+.script-room-theme .hover\:border-red-400:hover { border-color: #FF3B5C; }
+.script-room-theme .hover\:text-red-300:hover { color: #FF3B5C; }
+.script-room-theme .text-emerald-300,
+.script-room-theme .text-emerald-400,
+.script-room-theme .text-green-400 { color: #00FF87; }
+.script-room-theme .bg-emerald-500,
+.script-room-theme .bg-green-500 { background-color: #00FF87; }
+/* Shapes per DESIGN.md: 8px primary card radius, 16px floating/modals, pills stay full. */
+.script-room-theme .rounded-\[18px\],
+.script-room-theme .rounded-\[16px\],
+.script-room-theme .rounded-2xl,
+.script-room-theme .rounded-xl { border-radius: 8px; }
+.script-room-theme .rounded-\[24px\],
+.script-room-theme .rounded-\[28px\],
+.script-room-theme .rounded-3xl { border-radius: 16px; }
+
+/* ── Script Room 3-zone colour separation ───────────────────────────────
+   Left = Memory (warm sage / archive), Centre = Script stage (brightest,
+   chartreuse primary), Right = Episodes & Saved vault (cool mint / ready).
+   Warm-left → bright-centre → cool-right so the three columns read as
+   different places at a glance. Zone classes beat the flat #12141C panel
+   colour above by scope + file order. */
+.script-room-theme .oks-zone-memory {
+  background: linear-gradient(180deg, #171A10 0%, #101208 100%);
+  border-color: #353B27;
+  box-shadow: inset 0 2px 0 rgba(197, 201, 174, .38), 0 14px 34px rgba(0, 0, 0, .38);
+}
+.script-room-theme .oks-zone-stage-wrap {
+  background: #0C0E14;
+  border: 1px solid #1F2431;
+  border-radius: 18px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .42);
+}
+.script-room-theme .oks-zone-stage {
+  background: linear-gradient(180deg, #191C28 0%, #12141C 72%);
+  border-color: rgba(213, 255, 64, .30);
+  box-shadow: inset 0 2px 0 rgba(213, 255, 64, .28), 0 0 0 1px rgba(213, 255, 64, .05), 0 18px 44px rgba(0, 0, 0, .45), 0 0 32px rgba(213, 255, 64, .05);
+}
+.script-room-theme .oks-zone-vault {
+  background: linear-gradient(180deg, #0E1A12 0%, #0B120E 100%);
+  border-color: rgba(0, 255, 135, .26);
+  box-shadow: inset 0 2px 0 rgba(0, 255, 135, .32), 0 14px 34px rgba(0, 0, 0, .38);
+}
+
+.edits-studio-root .serif, .serif {
+  font-family: 'Instrument Serif', Georgia, serif;
+}
+
+.edits-studio-root .mono, .mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.edits-studio-root .caveat, .caveat {
+  font-family: 'Caveat', cursive;
+}
+
+.edits-studio-root ::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.edits-studio-root ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.edits-studio-root ::-webkit-scrollbar-thumb {
+  background: #2A2E3D;
+  border-radius: 999px;
+}
+
+.edits-studio-root ::-webkit-scrollbar-thumb:hover {
+  background: #D5FF40;
+}
+
+.edits-studio-root.studio-ambient,
+.edits-studio-root .studio-ambient,
+.studio-ambient {
+  background-color: #0A0B0E;
+  background-image: 
+    radial-gradient(ellipse at 50% 100%, rgba(213, 255, 64, 0.12) 0%, transparent 60%),
+    radial-gradient(ellipse at 88% 0%, rgba(213, 255, 64, 0.06) 0%, transparent 45%),
+    radial-gradient(ellipse at 12% 15%, rgba(255, 255, 255, 0.03) 0%, transparent 40%);
+  background-attachment: fixed;
+}
+
+.edits-studio-root .scrollbar-none::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.edits-studio-root .scrollbar-none,
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes editsModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.edits-studio-root .animate-popover {
+  animation: editsModalIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes editsMemoryWireTrace {
+  0% { stroke-dashoffset: 84; opacity: 0.18; }
+  48% { stroke-dashoffset: 0; opacity: 0.95; }
+  100% { stroke-dashoffset: -84; opacity: 0.22; }
+}
+
+@keyframes editsMemoryBrainPulse {
+  0% { transform: scale(0.5); opacity: 0.72; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
+@keyframes editsMemoryNodeBreath {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+.edits-studio-root .memory-brain-wire {
+  animation: editsMemoryWireTrace 3.6s linear infinite;
+}
+
+.edits-studio-root .memory-brain-pulse {
+  animation: editsMemoryBrainPulse 2.2s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.edits-studio-root .memory-brain-node-active {
+  animation: editsMemoryNodeBreath 2.1s ease-in-out infinite;
+}
+
+.edits-studio-root .memory-brain-node-empty {
+  animation: editsMemoryNodeBreath 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edits-studio-root .memory-brain-wire,
+  .edits-studio-root .memory-brain-pulse,
+  .edits-studio-root .memory-brain-node-active,
+  .edits-studio-root .memory-brain-node-empty {
+    animation-duration: 8s;
+  }
+}
+
+/* ==========================================================================
+   PREMIUM DOTTED STAGE, STORYBOARD CANVAS & HIGHLIGHTED CHAT DOCKS
+   ========================================================================== */
+
+@keyframes oksDotDrift {
+  0% {
+    background-position: 0px 0px, 0px 0px, 50% 35%;
+  }
+  100% {
+    background-position: 16px 16px, 16px 16px, 50% 35%;
+  }
+}
+
+@keyframes oksChatBorderPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(0, 255, 135, 0.24),
+      0 0 28px rgba(213, 255, 64, 0.2),
+      0 18px 48px rgba(0, 0, 0, 0.9);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(213, 255, 64, 0.42),
+      0 0 36px rgba(0, 255, 135, 0.24),
+      0 18px 48px rgba(0, 0, 0, 0.9);
+  }
+}
+
+/* Outer stage — faint small grid (24px) */
+.oks-dotted-stage {
+  background-image:
+    linear-gradient(rgba(213, 255, 64, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(213, 255, 64, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 0 0;
+}
+
+/* Inner Storyboard / Script Board — small grid canvas (16px cells),
+   lime verticals + mint horizontals over the warm centre glow. The drift
+   moves exactly one cell so the loop is seamless. */
+.oks-dotted-canvas {
+  background-color: #08090D !important;
+  background-image:
+    linear-gradient(rgba(0, 255, 135, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(213, 255, 64, 0.07) 1px, transparent 1px),
+    radial-gradient(ellipse at 50% 35%, rgba(213, 255, 64, 0.07) 0%, rgba(0, 255, 135, 0.03) 38%, transparent 72%);
+  background-size: 16px 16px, 16px 16px, 100% 100%;
+  background-position: 0px 0px, 0px 0px, 50% 35%;
+  animation: oksDotDrift 26s linear infinite;
+}
+
+/* Distinct, permanently highlighted bottom chat bar for Script Room & Edit Studio */
+.oks-chat-dock-highlight {
+  background: linear-gradient(155deg, #1F2538 0%, #141827 55%, #101420 100%) !important;
+  border: 1.5px solid rgba(213, 255, 64, 0.72) !important;
+  animation: oksChatBorderPulse 4.5s ease-in-out infinite;
+}
+
+.oks-chat-dock-highlight:focus-within {
+  border-color: #D5FF40 !important;
+  box-shadow:
+    0 0 0 1.5px rgba(0, 255, 135, 0.45),
+    0 0 38px rgba(213, 255, 64, 0.32),
+    0 20px 52px rgba(0, 0, 0, 0.92) !important;
+}
+
+

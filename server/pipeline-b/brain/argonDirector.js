@@ -1,0 +1,352 @@
+// server/pipeline-b/brain/argonDirector.js — Gemini 4 Argon Creative Director & Editor
+// Strict ZeroLens Law: File must remain <= 600 lines.
+
+import fs from 'fs';
+import path from 'path';
+import { spawnSync } from 'child_process';
+import { GoogleGenAI } from '@google/genai';
+import { GoogleAuth } from 'google-auth-library';
+import { ARGON_AUTO_EDIT_SYSTEM_PROMPT } from './argonPrompts.js';
+import {
+  EDIT_MANIFEST_JSON_SCHEMA,
+  CALIBRATED_DEFAULT_MANIFEST,
+  validateAndSanitizeManifest,
+} from './manifestSchema.js';
+
+const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
+
+/**
+ * Returns an authenticated GoogleGenAI client (Vertex AI or API Key).
+ */
+export async function getArgonGenAIClient({ vertexLocation, requireVertex = false, timeoutMs } = {}) {
+  const apiKey =
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.GOOGLE_CLOUD_API_KEY;
+
+  // 1. Try Vertex AI with service account credentials
+  const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
+  let vertexSetupError = null;
+  if (fs.existsSync(keyFilePath)) {
+    try {
+      process.env.GOOGLE_APPLICATION_CREDENTIALS = keyFilePath;
+      const auth = new GoogleAuth({
+        keyFile: keyFilePath,
+        scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+      });
+      const client = await auth.getClient();
+      const tokenRes = await client.getAccessToken();
+      const token = tokenRes.token || tokenRes;
+      if (token) {
+        return {
+          client: new GoogleGenAI({
+            vertexai: true,
+            project: process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api',
+            location: vertexLocation || 'global', // gemini-4-argon is only published under 'global'
+            googleAuthOptions: { keyFilename: keyFilePath },
+            ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+              ? { httpOptions: { timeout: Number(timeoutMs) } }
+              : {}),
+          }),
+          mode: 'vertex',
+          token,
+        };
+      }
+    } catch (vertexErr) {
+      vertexSetupError = vertexErr;
+      console.warn('[ARGON-DIRECTOR] Vertex client setup notice:', vertexErr.message);
+    }
+  } else {
+    vertexSetupError = new Error('The configured service-account JSON file was not found.');
+  }
+
+  // Vertex AI only: Google AI Studio / API-key fallback is intentionally disabled.
+  return { client: null, mode: 'vertex-unavailable', error: vertexSetupError };
+}
+
+/**
+ * Live Google Search grounding tool for Argon 4
+ */
+export async function callArgonSearchTool(query) {
+  const { client } = await getArgonGenAIClient();
+  if (!client) throw new Error('Argon GenAI client not configured');
+
+  const models = ['gemini-4-argon'];
+  for (const model of models) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: query,
+        config: {
+          tools: [{ googleSearch: {} }],
+        },
+      });
+      return {
+        text: response.text,
+        modelUsed: model,
+      };
+    } catch (err) {
+      console.warn(`[ARGON-SEARCH] ${model} search failed:`, err.message);
+    }
+  }
+  throw new Error('Argon search failed across candidate models');
+}
+
+/**
+ * Generates an EditManifest tailored to the user's script and video duration
+ * when the external AI endpoint is unreachable.
+ */
+function createScriptCalibratedFallback(userScript, rawDuration = 30) {
+  const fallback = JSON.parse(JSON.stringify(CALIBRATED_DEFAULT_MANIFEST));
+  const cleanScript = String(userScript || '').trim();
+
+  if (cleanScript) {
+    const sentences = cleanScript
+      .split(/[.!?]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 2);
+
+    if (sentences.length > 0) {
+      fallback.scenes[0].title = sentences[0].slice(0, 32).toUpperCase();
+      fallback.scenes[0].subtitle = sentences[0];
+    }
+    if (sentences.length > 1) {
+      fallback.scenes[1].title = 'THE BREAKDOWN';
+      fallback.scenes[1].subtitle = sentences[1];
+    }
+    if (sentences.length > 2) {
+      fallback.scenes[2].title = 'KEY TAKEAWAYS';
+      fallback.scenes[2].items = sentences.slice(2, 5).map((sent, i) => ({
+        label: `${i + 1}. ${sent.slice(0, 24)}`,
+        sublabel: sent.slice(24, 60),
+        color: ['#10b981', '#38bdf8', '#f59e0b'][i % 3],
+      }));
+    }
+  }
+
+  const durationScale = Math.max(0.4, Math.min(2.5, rawDuration / 30));
+  fallback.edlSegments = fallback.edlSegments.map((seg) => ({
+    ...seg,
+    rawStart: Math.min(rawDuration, +(seg.rawStart * durationScale).toFixed(2)),
+    rawEnd: Math.min(rawDuration, +(seg.rawEnd * durationScale).toFixed(2)),
+  }));
+
+  const validated = validateAndSanitizeManifest(fallback, rawDuration);
+  return validated.manifest;
+}
+
+/**
+ * Main Director function: Invokes Gemini 4 Argon to analyze video and ground-truth script.
+ */
+export async function analyzeVideoWithArgon({
+  videoPath,
+  cloudVideoUrl = '',
+  mimeType = 'video/mp4',
+  userScript = '',
+  rawDuration = 30,
+  wordTranscript = '',
+  onLog = () => {},
+}) {
+  onLog('ARGON_ANALYSIS_STARTED', { videoPath, cloudVideoUrl, hasScript: !!userScript, rawDuration });
+
+  const { client, mode } = await getArgonGenAIClient();
+  if (!client) {
+    onLog('ARGON_CLIENT_UNCONFIGURED', { reason: 'No valid Vertex or Gemini API key found' });
+    return createScriptCalibratedFallback(userScript, rawDuration);
+  }
+
+  let tempAudioPath = null;
+  try {
+    let videoPart = null;
+
+    // 1. Prepare multimodal video/audio payload for Gemini 4 Argon
+    if (fs.existsSync(videoPath)) {
+      const stats = fs.statSync(videoPath);
+
+      // Strategy A: If Gemini File API is available (supports up to 2GB cloud files)
+      if (client.files && typeof client.files.upload === 'function') {
+        try {
+          onLog('UPLOADING_VIDEO_TO_GEMINI_FILES_API', { videoPath, sizeBytes: stats.size });
+          let uploadedFile = await client.files.upload({
+            file: videoPath,
+            mimeType: mimeType || 'video/mp4',
+          });
+          let pollAttempts = 0;
+          while (uploadedFile.state === 'PROCESSING' && pollAttempts < 30) {
+            await new Promise((r) => setTimeout(r, 1500));
+            uploadedFile = await client.files.get({ name: uploadedFile.name });
+            pollAttempts++;
+          }
+          if (uploadedFile.state === 'ACTIVE') {
+            videoPart = {
+              fileData: {
+                fileUri: uploadedFile.uri,
+                mimeType: uploadedFile.mimeType || 'video/mp4',
+              },
+            };
+            onLog('GEMINI_FILE_ACTIVE', { fileUri: uploadedFile.uri });
+          }
+        } catch (fileErr) {
+          onLog('GEMINI_FILE_UPLOAD_FAILED', { error: fileErr.message });
+        }
+      }
+
+      // Strategy B: Cloud Storage URI (gs://) for Vertex AI native ingestion
+      if (!videoPart && typeof cloudVideoUrl === 'string' && cloudVideoUrl.startsWith('gs://')) {
+        videoPart = {
+          fileData: {
+            fileUri: cloudVideoUrl,
+            mimeType: mimeType || 'video/mp4',
+          },
+        };
+        onLog('USING_GCS_CLOUD_URI_FOR_VERTEX', { gcsUri: cloudVideoUrl });
+      }
+
+      // Strategy C: Inline base64 for files <= 20MB
+      if (!videoPart && stats.size > 0 && stats.size <= 20 * 1024 * 1024) {
+        onLog('ENCODING_INLINE_VIDEO_FOR_VERTEX', { sizeBytes: stats.size });
+        const base64Data = fs.readFileSync(videoPath).toString('base64');
+        videoPart = {
+          inlineData: {
+            mimeType: mimeType || 'video/mp4',
+            data: base64Data,
+          },
+        };
+      }
+
+      // Strategy D: Safety audio-track fallback for large files when cloud file upload is not active
+      if (!videoPart && stats.size > 20 * 1024 * 1024) {
+        onLog('EXTRACTING_COMPACT_AUDIO_TRACK_FOR_ARGON', { originalSizeBytes: stats.size });
+        tempAudioPath = path.join(path.dirname(videoPath), `argon_audio_${Date.now()}.mp3`);
+        const proc = spawnSync('ffmpeg', [
+          '-y',
+          '-i', videoPath,
+          '-vn',
+          '-ac', '1',
+          '-ar', '16000',
+          '-b:a', '64k',
+          tempAudioPath,
+        ]);
+        if (proc.status === 0 && fs.existsSync(tempAudioPath)) {
+          const audioBase64 = fs.readFileSync(tempAudioPath).toString('base64');
+          videoPart = {
+            inlineData: {
+              mimeType: 'audio/mp3',
+              data: audioBase64,
+            },
+          };
+          onLog('AUDIO_EXTRACTED_FOR_ARGON', { audioSizeBytes: fs.statSync(tempAudioPath).size });
+        }
+      }
+    }
+
+    // 2. Prepare user prompt with ground truth script
+    const userPromptText = `
+Analyze this talking-head video and audio stream with frame-level accuracy.
+TOTAL RAW DURATION: ${rawDuration.toFixed(2)}s
+CLOUD MEDIA REFERENCE: ${cloudVideoUrl || 'workspace-local'}
+GROUND TRUTH SCRIPT:
+"""
+${userScript || 'Deliver a punchy, confident, stumble-free explainer reel on the core subject.'}
+"""
+
+${wordTranscript ? `
+REAL WORD-LEVEL TRANSCRIPT (Whisper ASR on the raw audio — this is the ground truth of what was actually said, with exact raw timestamps in seconds):
+"""
+${wordTranscript}
+"""
+` : ''}
+INSTRUCTIONS (Wonder editorial contract):
+1. Read the transcript sentence by sentence. Group words into sentences/takes.
+2. If the speaker repeats or restarts a sentence, KEEP ONLY the last complete, clean take and cut the earlier aborted attempts entirely.
+3. Cut fillers (um, uh, like, you know), stutters, false starts, pre-speech settling and long dead air.
+4. NEVER cut inside a kept sentence — never drop meaningful words. Every word of every kept take must survive.
+5. EDL rawStart/rawEnd MUST land exactly on word timestamps from the transcript (rawStart = first kept word's start, rawEnd = last kept word's end).
+6. Each scene's subtitle must quote the exact kept words of its segment (no paraphrasing), and each scene must carry a specific motion idea for those words.
+7. Output strict 1:1 duration EDL segments, alternating layout pacing, captions and sound effects.
+`.trim();
+
+    const contents = [
+      {
+        role: 'user',
+        parts: [
+          ...(videoPart ? [videoPart] : []),
+          { text: userPromptText },
+        ],
+      },
+    ];
+
+    // 3. Candidate models with active Vertex gemini-2.5-flash
+    const candidateModels = ['gemini-4-argon'];
+    let lastError = null;
+
+    for (const modelName of candidateModels) {
+      try {
+        const isThinking = /argon|thinking/i.test(modelName);
+        onLog('INVOKING_GEMINI_DIRECTOR', { model: modelName, isThinking });
+
+        const config = {
+          systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
+          ...(isThinking ? { thinkingConfig: { thinkingLevel: 'high' } } : {}),
+          responseMimeType: 'application/json',
+          responseSchema: EDIT_MANIFEST_JSON_SCHEMA,
+        };
+
+        let responseText = '';
+        try {
+          const response = await client.models.generateContent({
+            model: modelName,
+            contents,
+            config,
+          });
+          responseText = response.text;
+        } catch (schemaErr) {
+          if (/RESOURCE_EXHAUSTED|429/i.test(schemaErr.message)) {
+            onLog('RATE_LIMIT_BACKOFF_WAIT', { model: modelName, delayMs: 2500 });
+            await new Promise((r) => setTimeout(r, 2500));
+          }
+          // If responseSchema or thinkingConfig is rejected, retry with standard JSON response
+          onLog('SCHEMA_ATTEMPT_FALLBACK', { model: modelName, error: schemaErr.message });
+          const response = await client.models.generateContent({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
+              responseMimeType: 'application/json',
+            },
+          });
+          responseText = response.text;
+        }
+
+        const parsed = JSON.parse(responseText);
+        const { valid, manifest, errors } = validateAndSanitizeManifest(parsed, rawDuration);
+
+        onLog('ARGON_RESPONSE_PARSED', {
+          modelUsed: modelName,
+          valid,
+          errorsCount: errors.length,
+          totalDuration: manifest.totalDuration,
+          segmentsCount: manifest.edlSegments.length,
+        });
+        return manifest;
+      } catch (modelErr) {
+        lastError = modelErr;
+        onLog('MODEL_ATTEMPT_FAILED', { model: modelName, error: modelErr.message });
+        if (/RESOURCE_EXHAUSTED|429/i.test(modelErr.message)) {
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+      }
+    }
+
+    throw lastError || new Error('All candidate models failed');
+  } catch (err) {
+    onLog('ARGON_DIRECTOR_FAILED', { error: err.message, fallbackUsed: true });
+    console.warn('[ARGON-DIRECTOR] Fallback activated due to error:', err.message);
+    return createScriptCalibratedFallback(userScript, rawDuration);
+  } finally {
+    if (tempAudioPath && fs.existsSync(tempAudioPath)) {
+      try { fs.unlinkSync(tempAudioPath); } catch {}
+    }
+  }
+}
+

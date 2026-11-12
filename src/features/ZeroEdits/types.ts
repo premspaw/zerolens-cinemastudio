@@ -1,0 +1,770 @@
+import type { SceneScript } from "./lib/procedural-engine";
+
+export type FormatType =
+  | "auto"
+  | "procedural"
+  | "paperCut"
+  | "imageStory"
+  | "imageStory2"
+  | "storyExplainer"
+  | "paperCard"
+  | "blackNeon"
+  | "minimal"
+  | "cutout"
+  | "anime"
+  | "glass"
+  | "clay3d";
+
+export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s";
+
+export type EngineType = "spark" | "gemini" | "codex" | "claude";
+
+export interface EngineOption {
+  id: EngineType;
+  label: string;
+  subLabel: string;
+  modelTag: string;
+  status: "connected" | "ready";
+  badgeColor: string;
+  desc: string;
+}
+
+export const ENGINE_OPTIONS: EngineOption[] = [
+  {
+    id: "gemini",
+    label: "Very Smart",
+    subLabel: "- Gemini 4 Argon",
+    modelTag: "Gemini 4 Argon • primary",
+    status: "connected",
+    badgeColor: "#38BDF8",
+    desc: "Gemini 4 Argon — deep creative showrunner & bespoke 60fps vector motion",
+  },
+  {
+    id: "spark",
+    label: "Smart",
+    subLabel: "- motion engine",
+    modelTag: "Gemini 4 Argon • connected",
+    status: "connected",
+    badgeColor: "#D5FF40",
+    desc: "Gemini 4 Argon — motion & vector animation engine",
+  },
+  {
+    id: "codex",
+    label: "Ultra Smart",
+    subLabel: "- precision engine",
+    modelTag: "Zee Ultra Smart • connected",
+    status: "connected",
+    badgeColor: "#10B981",
+    desc: "Zee Ultra Smart — precision graphics & physics motion",
+  },
+  {
+    id: "claude",
+    label: "Deep Smart",
+    subLabel: "- Claude Sonnet 5",
+    modelTag: "Claude Sonnet 5 (Vertex) • ready",
+    status: "connected",
+    badgeColor: "#F97316",
+    desc: "Claude Sonnet 5 on Google Cloud Vertex AI — deep reasoning & multi-phase direction",
+  },
+];
+
+export type VoiceType =
+  | "IN-SLANG"
+  | "IN-HINGLISH"
+  | "IN-SOUTH"
+  | "IN-NEERJA"
+  | "IN-KAVYA"
+  | "IN-ARJUN"
+  | "IN-VIHAAN-EN"
+  | "IN-MAYA"
+  | "IN-ROHIT"
+  | "US-SLANG"
+  | "US-JENNY"
+  | "US-GUY"
+  | "US-ERIC"
+  | "US-LEDA"
+  | "US-DESPINA"
+  | "US-ALGIEBA"
+  | "US-CALLIRRHOE"
+  | "UK-SLANG"
+  | "UK-FEMALE"
+  | "UK-ARTHUR"
+  | "UK-LIBBY"
+  | "UK-GEORGE"
+  | "UK-BEATRICE"
+  | "AU-SLANG"
+  | "GLOBAL-STUDIO"
+  | "EN-IN"
+  | "EN-US"
+  | "HI-VIHAAN"
+  | "HI-ANANYA"
+  | "HI-MADHUR"
+  | "HI-SWARA"
+  | "HI-ROSHAN"
+  | "HI-PRIYA"
+  | "KN-DIVYA"
+  | "KN-KIRAN"
+  | "KN-CHETAN"
+  | "KN-SAHANA"
+  | "KN-RAKESH"
+  | "TA-VALLUVAR"
+  | "TA-PALLAVI"
+  | "TA-KARTHIK"
+  | "TA-MEERA"
+  | "TA-SURYA"
+  | "TA-ANITHA"
+  | "TE-MOHAN"
+  | "TE-SHRUTI"
+  | "TE-CHAITANYA"
+  | "TE-BHAVANA"
+  | "TE-SURYA"
+  | "TE-ANANYA"
+  | "TE-KARTHIK"
+  | "TE-DEEPTHI"
+  | "ML-MIDHUN"
+  | "ML-SOBHANA"
+  | "ML-RAHUL"
+  | "ML-ANJALI"
+  | "ML-ARUN"
+  | "ES-MATEO"
+  | "ES-SOFIA"
+  | "ES-ALVARO"
+  | "ES-ELVIRA"
+  | "FR-HENRI"
+  | "FR-DENISE"
+  | "FR-ALAIN"
+  | "FR-BRIGITTE"
+  | "DE-CONRAD"
+  | "DE-KATJA"
+  | "DE-KILLIAN"
+  | "DE-BERNA"
+  | (string & {});
+
+export type VoiceLang =
+  | "GEMINI"
+  | "EN-UK"
+  | "EN-US"
+  | "ES"
+  | "FR"
+  | "DE"
+  | "EN-IN"
+  | "HI"
+  | "KN"
+  | "TA"
+  | "TE"
+  | "ML"
+  | "EN";
+
+export type VideoAspectRatio = "9:16" | "16:9";
+
+export const MAX_AUDIO_STORY_DURATION_SEC = 195;
+
+export interface VoiceTrack {
+  id: number | string;
+  url: string;
+  file: string;
+  start: number;
+  end: number;
+  duration: number;
+  hasAudio: boolean;
+}
+
+export interface ThemeConfig {
+  bg: string;
+  paper: string;
+  accent: string;
+  effect: string;
+  font?: string;
+}
+
+export interface Beat {
+  id: number;
+  role?: string;
+  label: string;
+  tone: string;
+  start?: number;
+  end?: number;
+  duration: string;
+  durNum?: number;
+  script: string;
+  text?: string;
+  visualDesc?: string;
+  motion?: string;
+  layout?: string;
+  camera?: string;
+  lighting?: string;
+  transition?: string;
+  voiceover?: string | any;
+  sound?: string | any;
+  sfxCues?: Array<{
+    soundId: string;
+    category?: string;
+    query: string;
+    offsetSec: number;
+    gainDb?: number;
+    reason?: string;
+  }>;
+  emphasis?: string[];
+  headline?: string;
+  action?: string;
+  heroKey?: string;
+  world?: string;
+  props?: string[];
+  elements?: any[];
+  animationCues?: any[];
+  renderNotes?: string;
+  caption?: string;
+  subtitle?: string;
+  motionBeats?: Array<{
+    cueText?: string;
+    startSec?: number;
+    target?: string;
+    action?: string;
+    endState?: string;
+    holdReason?: string;
+  }>;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  typing?: boolean;
+  beats?: Beat[];
+  format?: FormatType | string;
+  engine?: EngineType;
+  modelUsed?: string;
+  /** Shorts deducted when this reel was generated (engine + length + voice). */
+  shortsCharged?: number;
+  tokenUsage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    estimated?: boolean;
+  };
+  aspectRatio?: VideoAspectRatio;
+  timing?: TimingType;
+  voice?: VoiceType;
+  voiceEnabled?: boolean;
+  voiceLang?: VoiceLang;
+  voiceTracks?: VoiceTrack[];
+  soundEffectsTrack?: {
+    url: string;
+    count?: number;
+    /** Per-cue decisions from the sound engine, shown in the Edit page. */
+    cues?: Array<{ time: number; kind: string; description?: string }>;
+  };
+  theme?: ThemeConfig;
+  styleHint?: string;
+  storyboard?: any;
+  /** Pipeline A delivery bundle (A10): ONE shared timeline, cue sheet, captions. */
+  timeline?: { duration: number; fps: number; beats: Array<{ id: number; start: number; end: number }> };
+  cueSheet?: Array<{ time: number; beatId: number; kind: string; soundId: string; query: string; gainDb: number; reason: string }>;
+  captionsSrt?: string;
+  editPlan?: any;
+  sparkCode?: string;
+  generationStatus?: "storyboarding" | "rendering" | "ready" | "error";
+  generationError?: string;
+  /** Set when the server quality gate replaced model output (e.g. clay richness). */
+  qualityNote?: string;
+  topic?: string;
+  pipeline?: "pipeline-a" | "pipeline-b";
+  pipelineBRunId?: string;
+  videoUrl?: string;
+  finalDownloadUrl?: string;
+  audioStory?: {
+    runId: string;
+    audioUrl: string;
+    finalVideoUrl?: string;
+    referenceImageUrl?: string;
+    characterAndWorldBible?: string;
+    scenes: any[];
+    words: any[];
+    duration: number;
+    aspectRatio?: VideoAspectRatio;
+    title: string;
+    style: string;
+  };
+  proceduralStory?: {
+    runId: string;
+    audioUrl?: string;
+    sceneScript: SceneScript;
+    duration: number;
+    title: string;
+  };
+}
+
+export const TEMPLATES: Record<string, ThemeConfig> = {
+  procedural: {
+    bg: "#090D24",
+    paper: "#161B33",
+    accent: "#F97316",
+    effect: "Procedural math & noise animation engine",
+    font: "Montserrat",
+  },
+  paperCut: {
+    bg: "#F8FAFC",
+    paper: "#FFFEFB",
+    accent: "#D5FF40",
+    effect: "Handmade layered paper-cut animation with depth & tactile edges",
+    font: "Instrument Serif",
+  },
+  imageStory: {
+    bg: "#090D24",
+    paper: "#16193B",
+    accent: "#FFE17D",
+    effect: "Consistent AI story images with 2.5D camera motion & dynamic VFX",
+    font: "Montserrat",
+  },
+  imageStory2: {
+    bg: "#0B1026",
+    paper: "#1B1440",
+    accent: "#FFD166",
+    effect: "Universal cinematic storyteller — exactly 5 Nano Banana 2 Lite frames, story-driven timing, parallax & camera moves",
+    font: "Montserrat",
+  },
+  storyExplainer: {
+    bg: "#0E101A",
+    paper: "#FFFFFF",
+    accent: "#D5FF40",
+    effect: "High face-value talking-head with script pop-up motions and visual bursts",
+    font: "Montserrat",
+  },
+  paperCard: {
+    bg: "#F8FAFC",
+    paper: "#FFFEFB",
+    accent: "#D5FF40",
+    effect: "Torn paper edges, soft shadow, #F8FAFC bg, orange pop",
+    font: "Instrument Serif",
+  },
+  blackNeon: {
+    bg: "#0A0A0A",
+    paper: "#0F172A",
+    accent: "#00D9FF",
+    effect: "Black bg, electric blue + purple glow, glitch, RGB split",
+    font: "JetBrains Mono",
+  },
+  minimal: {
+    bg: "#FFFFFF",
+    paper: "#FAFAFA",
+    accent: "#111111",
+    effect: "White bg, black bold typography, generous negative space",
+    font: "Inter",
+  },
+  cutout: {
+    bg: "#0E101A",
+    paper: "#FFFFFF",
+    accent: "#D5FF40",
+    effect: "SAM 3.1 speaker cutouts with layered depth typography",
+    font: "Montserrat",
+  },
+  anime: {
+    bg: "#181824",
+    paper: "#222238",
+    accent: "#FF3366",
+    effect: "Anime cel shading, speed lines, impact frames",
+    font: "Impact, Inter",
+  },
+  glass: {
+    bg: "#1E1E2E",
+    paper: "rgba(255, 255, 255, 0.12)",
+    accent: "#64B5F6",
+    effect: "Glassmorphism blur, frosted floating cards",
+    font: "Inter",
+  },
+  clay3d: {
+    bg: "#FBE8D3",
+    paper: "#FFFDF7",
+    accent: "#E76F51",
+    effect: "Tactile clay 3D stop-motion, plasticine diorama, squash-and-stretch",
+    font: "Montserrat",
+  },
+};
+
+export const FORMAT_OPTIONS: {
+  id: FormatType;
+  label: string;
+  shortLabel?: string;
+  swatch: string;
+  desc: string;
+}[] = [
+  {
+    id: "auto",
+    label: "Auto (AI Decides)",
+    shortLabel: "Auto",
+    swatch: "linear-gradient(135deg, #D5FF40 0%, #00D9FF 100%)",
+    desc: "AI decides theme & style",
+  },
+  {
+    id: "clay3d",
+    label: "Clay 3D",
+    shortLabel: "Clay 3D",
+    swatch: "linear-gradient(135deg, #FBE8D3 0%, #F4A261 50%, #E76F51 100%)",
+    desc: "Plasticine stop-motion, tactile characters, squash & stretch",
+  },
+  {
+    id: "procedural",
+    label: "Procedural",
+    shortLabel: "Procedural",
+    swatch: "linear-gradient(135deg, #1E1B4B 0%, #F97316 55%, #00F0FF 100%)",
+    desc: "Generative math & noise looks driven by story, script & voice",
+  },
+  {
+    id: "paperCut",
+    label: "Paper Cut",
+    shortLabel: "PaperCut",
+    swatch: "linear-gradient(135deg, #F8FAFC 0%, #D5FF40 55%, #2D4A43 100%)",
+    desc: "Layered paper diorama shaped around your story",
+  },
+  {
+    id: "imageStory",
+    label: "Image Storyteller",
+    shortLabel: "Story",
+    swatch: "linear-gradient(135deg, #16193B 0%, #9E4F6E 55%, #FFE17D 100%)",
+    desc: "Consistent AI story images + motion & VFX",
+  },
+  {
+    id: "imageStory2",
+    label: "Image Storyteller 2",
+    shortLabel: "Story 2",
+    swatch: "linear-gradient(135deg, #1B1440 0%, #7C3AED 45%, #FFD166 100%)",
+    desc: "Universal cinematic — 5 frames, story timing, parallax (Nano Banana 2 Lite)",
+  },
+  {
+    id: "paperCard",
+    label: "Paper Card",
+    shortLabel: "Paper",
+    swatch: "#FFFEFB",
+    desc: "Torn edges, soft shadow",
+  },
+  {
+    id: "blackNeon",
+    label: "Black Neon",
+    shortLabel: "Neon",
+    swatch: "#111111",
+    desc: "High contrast, glow",
+  },
+  {
+    id: "minimal",
+    label: "Minimal",
+    shortLabel: "Minimal",
+    swatch: "#FFFFFF",
+    desc: "Clean, editorial",
+  },
+  {
+    id: "cutout",
+    label: "Cutout",
+    shortLabel: "Cutout",
+    swatch: "linear-gradient(135deg, #D5FF40 0%, #FFE600 50%, #00D9FF 100%)",
+    desc: "Codebase story animations + SAM 3.1 speaker cutout",
+  },
+  {
+    id: "anime",
+    label: "Anime",
+    shortLabel: "Anime",
+    swatch: "#181824",
+    desc: "Cel shading, speed lines",
+  },
+  {
+    id: "glass",
+    label: "Glass",
+    shortLabel: "Glass",
+    swatch: "rgba(255, 255, 255, 0.2)",
+    desc: "Glassmorphism blur",
+  },
+];
+
+export const AUTO_EDIT_TEMPLATE_OPTIONS: {
+  id: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
+  label: string;
+  shortLabel?: string;
+  swatch: string;
+  desc: string;
+}[] = [
+  {
+    id: "storyExplainer",
+    label: "Yapping Style",
+    shortLabel: "Yapping",
+    swatch: "linear-gradient(135deg, #14182B 0%, #D5FF40 50%, #FFE600 100%)",
+    desc: "High face-value yapping edit + script-driven pop-up motions & short 3s visual bursts",
+  },
+  {
+    id: "auto",
+    label: "Auto (AI Decides)",
+    shortLabel: "Auto",
+    swatch: "linear-gradient(135deg, #D5FF40 0%, #00D9FF 100%)",
+    desc: "AI Master Editor: high face-value yapping flow + dynamic script pop-ups",
+  },
+  {
+    id: "gallery",
+    label: "Gallery B-Roll Director",
+    shortLabel: "Gallery",
+    swatch: "linear-gradient(135deg, #10B981 0%, #D5FF40 50%, #F59E0B 100%)",
+    desc: "AI matches sampled gallery frames to spoken scenes, trimmed into B-roll",
+  },
+  {
+    id: "clay3d",
+    label: "Clay 3D Explainer",
+    shortLabel: "3D",
+    swatch: "linear-gradient(135deg, #FBE8D3 0%, #F4A261 50%, #E76F51 100%)",
+    desc: "Handmade clay 3D characters, squash & stretch bounce, warm coral/amber palette",
+  },
+  {
+    id: "cutout",
+    label: "Cutout (SAM 3.1 + Code Animation)",
+    shortLabel: "Cutout",
+    swatch: "linear-gradient(135deg, #D5FF40 0%, #FFE600 50%, #00D9FF 100%)",
+    desc: "Codebase story animations run first, layered with SAM 3.1 speaker cutouts",
+  },
+];
+
+export const TIMING_OPTIONS: {
+  id: TimingType;
+  label: string;
+  words: string;
+  count: number;
+  desc: string;
+}[] = [
+  { id: "5s", label: "5s", words: "14 words", count: 2, desc: "Fast whipPan, 2 beats" },
+  { id: "10s", label: "10s", words: "28 words", count: 4, desc: "Punchy, 4 beats" },
+  { id: "15s", label: "15s", words: "42 words", count: 6, desc: "Detailed, 6 beats" },
+  { id: "20s", label: "20s", words: "56 words", count: 8, desc: "Storytelling, 8 beats" },
+  { id: "30s", label: "30s", words: "84 words", count: 8, desc: "Extended cut, 8 beats" },
+];
+
+export interface VoiceLanguageItem {
+  id: VoiceLang;
+  label: string;
+  nativeLabel?: string;
+  flag: string;
+  category: "international" | "indian";
+}
+
+export const VOICE_LANGUAGES: VoiceLanguageItem[] = [
+  // Gemini Studio Multilingual 30 Voices
+  { id: "GEMINI", label: "Gemini Studio (30 Voices)", nativeLabel: "✨ Multilingual", flag: "✨", category: "international" },
+
+  // International Languages
+  { id: "EN-US", label: "English (US)", flag: "🇺🇸", category: "international" },
+  { id: "EN-UK", label: "English (UK)", flag: "🇬🇧", category: "international" },
+  { id: "ES", label: "Spanish", nativeLabel: "Español", flag: "🇪🇸", category: "international" },
+  { id: "FR", label: "French", nativeLabel: "Français", flag: "🇫🇷", category: "international" },
+  { id: "DE", label: "German", nativeLabel: "Deutsch", flag: "🇩🇪", category: "international" },
+
+  // Indian Local Languages
+  { id: "EN-IN", label: "English (India)", flag: "🇮🇳", category: "indian" },
+  { id: "TE", label: "Telugu", nativeLabel: "తెలుగు", flag: "🇮🇳", category: "indian" },
+  { id: "HI", label: "Hindi", nativeLabel: "हिंदी", flag: "🇮🇳", category: "indian" },
+  { id: "KN", label: "Kannada", nativeLabel: "ಕನ್ನಡ", flag: "🇮🇳", category: "indian" },
+  { id: "TA", label: "Tamil", nativeLabel: "தமிழ்", flag: "🇮🇳", category: "indian" },
+  { id: "ML", label: "Malayalam", nativeLabel: "മലയാളം", flag: "🇮🇳", category: "indian" },
+];
+
+export interface VoiceOptionItem {
+  id: VoiceType;
+  lang: VoiceLang;
+  label: string;
+  flag: string;
+  characterName: string;
+  persona: string;
+  name: string;
+}
+
+export const VOICE_OPTIONS: VoiceOptionItem[] = [
+  // ── Gemini Studio Multilingual Voices (30 Google Gemini Prebuilts) ────────
+  { id: "GEMINI-PUCK", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Puck", persona: "Playful & Upbeat • Natural Multilingual", name: "Puck • Playful & Upbeat" },
+  { id: "GEMINI-AOEDE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Aoede", persona: "Breezy & Melodic • High Narrative Clarity", name: "Aoede • Breezy & Melodic" },
+  { id: "GEMINI-KORE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Kore", persona: "Firm & Professional • Clear Articulation", name: "Kore • Firm & Professional" },
+  { id: "GEMINI-FENRIR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Fenrir", persona: "Excitable & High-Energy • Dramatic Turn", name: "Fenrir • High Energy" },
+  { id: "GEMINI-CHARON", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Charon", persona: "Informative & Steady • Clear Cadence", name: "Charon • Informative & Clear" },
+  { id: "GEMINI-ZEPHYR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Zephyr", persona: "Bright & Velvety • Cinematic Documentary", name: "Zephyr • Cinematic & Bright" },
+  { id: "GEMINI-ORUS", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Orus", persona: "Firm & Authoritative • Resonant Tone", name: "Orus • Authoritative & Deep" },
+  { id: "GEMINI-LEDA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Leda", persona: "Youthful & Friendly • Relatable Creator", name: "Leda • Youthful & Friendly" },
+  { id: "GEMINI-ACHERNAR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Achernar", persona: "Soft & Gentle • Delicate Storytelling", name: "Achernar • Soft & Gentle" },
+  { id: "GEMINI-ACHIRD", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Achird", persona: "Friendly & Natural • Lower Middle Pitch", name: "Achird • Friendly & Natural" },
+  { id: "GEMINI-ALGENIB", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Algenib", persona: "Gravelly & Deep • Character Delivery", name: "Algenib • Gravelly & Deep" },
+  { id: "GEMINI-ALGIEBA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Algieba", persona: "Smooth & Warm • Rich Storytelling", name: "Algieba • Smooth & Warm" },
+  { id: "GEMINI-ALNILAM", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Alnilam", persona: "Firm & Steady • Grounded Delivery", name: "Alnilam • Firm & Steady" },
+  { id: "GEMINI-AUTONOE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Autonoe", persona: "Bright & Clear • Crisp Articulation", name: "Autonoe • Bright & Clear" },
+  { id: "GEMINI-CALLIRRHOE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Callirrhoe", persona: "Easy-going & Conversational • Relatable", name: "Callirrhoe • Easy-going" },
+  { id: "GEMINI-DESPINA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Despina", persona: "Smooth & Intimate • Soft Pacing", name: "Despina • Smooth & Intimate" },
+  { id: "GEMINI-ENCELADUS", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Enceladus", persona: "Breathy & Close • Near-Mic Proximity", name: "Enceladus • Breathy & Close" },
+  { id: "GEMINI-ERINOME", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Erinome", persona: "Clear & Direct • Crisp Voice", name: "Erinome • Clear & Direct" },
+  { id: "GEMINI-GACRUX", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Gacrux", persona: "Mature & Deep • Resonant Authority", name: "Gacrux • Mature & Deep" },
+  { id: "GEMINI-IAPETUS", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Iapetus", persona: "Clear & Natural • Effortless Delivery", name: "Iapetus • Clear & Natural" },
+  { id: "GEMINI-LAOMEDEIA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Laomedeia", persona: "Upbeat & Friendly • Warm Enthusiasm", name: "Laomedeia • Upbeat & Friendly" },
+  { id: "GEMINI-PULCHERRIMA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Pulcherrima", persona: "Forward & Expressive • Dynamic Story", name: "Pulcherrima • Expressive" },
+  { id: "GEMINI-RASALGETHI", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Rasalgethi", persona: "Informative & Steady • Calm Pacing", name: "Rasalgethi • Steady Narrator" },
+  { id: "GEMINI-SADACHBIA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Sadachbia", persona: "Lively & Low Pitch • Charismatic", name: "Sadachbia • Lively & Warm" },
+  { id: "GEMINI-SADALTAGER", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Sadaltager", persona: "Knowledgeable & Measured • Documentary", name: "Sadaltager • Knowledgeable" },
+  { id: "GEMINI-SCHEDAR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Schedar", persona: "Even & Balanced • Neutral Tone", name: "Schedar • Balanced & Calm" },
+  { id: "GEMINI-SULAFAT", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Sulafat", persona: "Warm & Middle Pitch • Inviting Voice", name: "Sulafat • Warm & Inviting" },
+  { id: "GEMINI-UMBRIEL", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Umbriel", persona: "Easy-going & Casual • Lower Pitch", name: "Umbriel • Casual & Relaxed" },
+  { id: "GEMINI-VINDEMIATRIX", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Vindemiatrix", persona: "Gentle & Poised • Elegant Storytelling", name: "Vindemiatrix • Poised & Gentle" },
+  { id: "GEMINI-ZUBENELGENUBI", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Zubenelgenubi", persona: "Casual & Lower Middle Pitch • Conversational", name: "Zubenelgenubi • Casual & Grounded" },
+
+  // ── English (India) ────────────────────────────────────────────────────────
+  { id: "EN-IN", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Prabhat", persona: "Urban Indian Creator • Natural & Direct", name: "Prabhat • Urban Indian Creator" },
+  { id: "IN-SLANG", lang: "EN-IN", label: "IN-SLANG", flag: "🇮🇳", characterName: "Kore", persona: "Conversational & Relatable Indian Creator", name: "Kore • Casual & Relatable" },
+  { id: "IN-NEERJA", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Neerja", persona: "Expressive & Articulate Storyteller", name: "Neerja • Expressive Narrator" },
+  { id: "IN-KAVYA", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Kavya", persona: "Warm & Melodic Indian Creator", name: "Kavya • Warm & Melodic" },
+  { id: "IN-ARJUN", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Arjun", persona: "Confident Tech & Business Narrator", name: "Arjun • Confident Tech Voice" },
+  { id: "IN-VIHAAN-EN", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Vihaan", persona: "Resonant Indian English Storyteller", name: "Vihaan • Resonant Storyteller" },
+  { id: "IN-MAYA", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Maya", persona: "Bright & Contemporary Creator Voice", name: "Maya • Bright & Engaging" },
+  { id: "IN-ROHIT", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Rohit", persona: "Casual & Witty Urban Creator", name: "Rohit • Casual & Witty" },
+
+  // ── Telugu (TE) ────────────────────────────────────────────────────────────
+  { id: "TE-MOHAN", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Mohan", persona: "Confident & Deep Telugu Storyteller", name: "Mohan • Confident & Deep" },
+  { id: "TE-SHRUTI", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Shruti", persona: "Warm & Melodic Telugu Voice", name: "Shruti • Warm & Melodic" },
+  { id: "TE-CHAITANYA", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Chaitanya", persona: "Energetic & Punchy Telugu Reel Creator", name: "Chaitanya • Energetic Creator" },
+  { id: "TE-BHAVANA", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Bhavana", persona: "Bright & Expressive Telugu Narrator", name: "Bhavana • Bright & Expressive" },
+  { id: "TE-SURYA", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Surya", persona: "Resonant & Dramatic Telugu Storyteller", name: "Surya • Dramatic Storyteller" },
+  { id: "TE-ANANYA", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Ananya", persona: "Gentle & Relatable Telugu Voice", name: "Ananya • Gentle & Relatable" },
+  { id: "TE-KARTHIK", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Karthik", persona: "Clear & Crisp Conversational Vlogger", name: "Karthik • Crisp Conversational" },
+  { id: "TE-DEEPTHI", lang: "TE", label: "TE-IN", flag: "🇮🇳", characterName: "Deepthi", persona: "Velvety Cinematic Documentary Narrator", name: "Deepthi • Cinematic Documentary" },
+
+  // ── Hindi (HI) ─────────────────────────────────────────────────────────────
+  { id: "HI-VIHAAN", lang: "HI", label: "HI-IN", flag: "🇮🇳", characterName: "Vihaan", persona: "Warm Hindi Storyteller • Deep & Natural", name: "Vihaan • Warm Storyteller" },
+  { id: "HI-ANANYA", lang: "HI", label: "HI-IN", flag: "🇮🇳", characterName: "Ananya", persona: "Expressive & Bright Narrator", name: "Ananya • Expressive & Bright" },
+  { id: "IN-HINGLISH", lang: "HI", label: "HINGLISH", flag: "🇮🇳", characterName: "Kabir", persona: "High-Energy Desi Hinglish Creator", name: "Kabir • Hinglish Vibe" },
+  { id: "HI-MADHUR", lang: "HI", label: "HI-IN", flag: "🇮🇳", characterName: "Madhur", persona: "Confident & Resonant Hindi Voice", name: "Madhur • Confident & Deep" },
+  { id: "HI-SWARA", lang: "HI", label: "HI-IN", flag: "🇮🇳", characterName: "Swara", persona: "Gentle & Melodic Hindi Narrator", name: "Swara • Melodic & Gentle" },
+  { id: "HI-ROSHAN", lang: "HI", label: "HI-IN", flag: "🇮🇳", characterName: "Roshan", persona: "Punchy & Enthusiastic Hindi Vlogger", name: "Roshan • Punchy Vlogger" },
+  { id: "HI-PRIYA", lang: "HI", label: "HI-IN", flag: "🇮🇳", characterName: "Priya", persona: "Smooth & Cinematic Hindi Storyteller", name: "Priya • Smooth & Cinematic" },
+
+  // ── Kannada (KN) ───────────────────────────────────────────────────────────
+  { id: "KN-KIRAN", lang: "KN", label: "KN-IN", flag: "🇮🇳", characterName: "Kiran", persona: "Resonant Kannada Storyteller", name: "Kiran • Resonant Storyteller" },
+  { id: "KN-DIVYA", lang: "KN", label: "KN-IN", flag: "🇮🇳", characterName: "Divya", persona: "Warm & Melodic Kannada Voice", name: "Divya • Warm & Melodic" },
+  { id: "IN-SOUTH", lang: "KN", label: "IN-SOUTH", flag: "🇮🇳", characterName: "Gagan", persona: "Bengaluru South Storyteller", name: "Gagan • Grounded Narrative" },
+  { id: "KN-CHETAN", lang: "KN", label: "KN-IN", flag: "🇮🇳", characterName: "Chetan", persona: "Vibrant & High-Energy Kannada Creator", name: "Chetan • Vibrant & High-Energy" },
+  { id: "KN-SAHANA", lang: "KN", label: "KN-IN", flag: "🇮🇳", characterName: "Sahana", persona: "Gentle & Expressive Kannada Narrator", name: "Sahana • Gentle & Expressive" },
+  { id: "KN-RAKESH", lang: "KN", label: "KN-IN", flag: "🇮🇳", characterName: "Rakesh", persona: "Crisp & Clear Conversational Kannada", name: "Rakesh • Crisp Conversational" },
+
+  // ── Tamil (TA) ─────────────────────────────────────────────────────────────
+  { id: "TA-VALLUVAR", lang: "TA", label: "TA-IN", flag: "🇮🇳", characterName: "Valluvar", persona: "Grounded & Articulate Tamil Voice", name: "Valluvar • Grounded Storyteller" },
+  { id: "TA-PALLAVI", lang: "TA", label: "TA-IN", flag: "🇮🇳", characterName: "Pallavi", persona: "Bright & Expressive Tamil Narrator", name: "Pallavi • Bright & Expressive" },
+  { id: "TA-KARTHIK", lang: "TA", label: "TA-IN", flag: "🇮🇳", characterName: "Karthik", persona: "Confident & Deep Tamil Narrator", name: "Karthik • Deep & Confident" },
+  { id: "TA-MEERA", lang: "TA", label: "TA-IN", flag: "🇮🇳", characterName: "Meera", persona: "Gentle & Melodic Tamil Conversational", name: "Meera • Melodic & Warm" },
+  { id: "TA-SURYA", lang: "TA", label: "TA-IN", flag: "🇮🇳", characterName: "Surya", persona: "Dynamic & Punchy Tamil Creator", name: "Surya • Dynamic & Punchy" },
+  { id: "TA-ANITHA", lang: "TA", label: "TA-IN", flag: "🇮🇳", characterName: "Anitha", persona: "Velvety Cinematic Tamil Documentary", name: "Anitha • Cinematic Narrator" },
+
+  // ── Malayalam (ML) ─────────────────────────────────────────────────────────
+  { id: "ML-MIDHUN", lang: "ML", label: "ML-IN", flag: "🇮🇳", characterName: "Midhun", persona: "Natural Malayalam Storyteller", name: "Midhun • Natural Storyteller" },
+  { id: "ML-SOBHANA", lang: "ML", label: "ML-IN", flag: "🇮🇳", characterName: "Sobhana", persona: "Gentle & Expressive Malayalam Voice", name: "Sobhana • Gentle & Melodic" },
+  { id: "ML-RAHUL", lang: "ML", label: "ML-IN", flag: "🇮🇳", characterName: "Rahul", persona: "Confident & Resonant Malayalam Voice", name: "Rahul • Confident & Resonant" },
+  { id: "ML-ANJALI", lang: "ML", label: "ML-IN", flag: "🇮🇳", characterName: "Anjali", persona: "Warm & Expressive Storyteller", name: "Anjali • Warm & Expressive" },
+  { id: "ML-ARUN", lang: "ML", label: "ML-IN", flag: "🇮🇳", characterName: "Arun", persona: "Punchy & Upbeat Malayalam Creator", name: "Arun • Punchy Creator" },
+
+  // ── English (US) ───────────────────────────────────────────────────────────
+  { id: "EN-US", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Christopher", persona: "Dynamic Creator • Punchy & Confident", name: "Christopher • Dynamic Creator" },
+  { id: "GLOBAL-STUDIO", lang: "EN-US", label: "STUDIO", flag: "🎙️", characterName: "Aria", persona: "Documentary Narrator • Smooth & Cinematic", name: "Aria • Smooth & Cinematic" },
+  { id: "US-SLANG", lang: "EN-US", label: "US-SLANG", flag: "🇺🇸", characterName: "Tyler", persona: "Conversational & Upbeat Creator", name: "Tyler • Casual Creator" },
+  { id: "US-JENNY", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Jenny", persona: "Warm & Welcoming Narrator", name: "Jenny • Warm & Welcoming" },
+  { id: "US-GUY", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Guy", persona: "High-Energy & Hype Reel Narrator", name: "Guy • High Energy Hype" },
+  { id: "US-ERIC", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Eric", persona: "Authoritative & Deep Broadcast Tone", name: "Eric • Deep & Authoritative" },
+  { id: "US-LEDA", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Leda", persona: "Youthful & Vibrant American Creator", name: "Leda • Youthful & Vibrant" },
+  { id: "US-DESPINA", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Despina", persona: "Smooth & Intimate American Storyteller", name: "Despina • Smooth & Intimate" },
+  { id: "US-ALGIEBA", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Algieba", persona: "Rich & Resonant American Narrator", name: "Algieba • Rich & Resonant" },
+  { id: "US-CALLIRRHOE", lang: "EN-US", label: "EN-US", flag: "🇺🇸", characterName: "Callirrhoe", persona: "Relatable & Easy-going Conversational", name: "Callirrhoe • Relatable & Casual" },
+
+  // ── English (UK) ───────────────────────────────────────────────────────────
+  { id: "UK-SLANG", lang: "EN-UK", label: "UK-EN", flag: "🇬🇧", characterName: "Oliver", persona: "London Storyteller • Crisp & Articulate", name: "Oliver • London Storyteller" },
+  { id: "UK-FEMALE", lang: "EN-UK", label: "UK-EN", flag: "🇬🇧", characterName: "Emma", persona: "Warm & Elegant Narrator", name: "Emma • Elegant & Warm" },
+  { id: "UK-ARTHUR", lang: "EN-UK", label: "UK-EN", flag: "🇬🇧", characterName: "Arthur", persona: "Classic BBC Documentary Narrator", name: "Arthur • Classic BBC Style" },
+  { id: "UK-LIBBY", lang: "EN-UK", label: "UK-EN", flag: "🇬🇧", characterName: "Libby", persona: "Crisp & Direct Contemporary British", name: "Libby • Crisp & Direct" },
+  { id: "UK-GEORGE", lang: "EN-UK", label: "UK-EN", flag: "🇬🇧", characterName: "George", persona: "Witty & Engaging British Creator", name: "George • Witty & Engaging" },
+  { id: "UK-BEATRICE", lang: "EN-UK", label: "UK-EN", flag: "🇬🇧", characterName: "Beatrice", persona: "Velvety & Scholarly Storyteller", name: "Beatrice • Velvety Scholarly" },
+
+  // ── Spanish ────────────────────────────────────────────────────────────────
+  { id: "ES-MATEO", lang: "ES", label: "ES-ES", flag: "🇪🇸", characterName: "Mateo", persona: "Expressive & Warm Storyteller", name: "Mateo • Warm Storyteller" },
+  { id: "ES-SOFIA", lang: "ES", label: "ES-ES", flag: "🇪🇸", characterName: "Sofia", persona: "Clear & Melodic Narrator", name: "Sofia • Clear & Melodic" },
+  { id: "ES-ALVARO", lang: "ES", label: "ES-ES", flag: "🇪🇸", characterName: "Alvaro", persona: "Confident & Punchy Spanish Creator", name: "Alvaro • Punchy Creator" },
+  { id: "ES-ELVIRA", lang: "ES", label: "ES-ES", flag: "🇪🇸", characterName: "Elvira", persona: "Smooth & Cinematic Spanish Voice", name: "Elvira • Smooth & Cinematic" },
+
+  // ── French ─────────────────────────────────────────────────────────────────
+  { id: "FR-HENRI", lang: "FR", label: "FR-FR", flag: "🇫🇷", characterName: "Henri", persona: "Sophisticated & Resonant Voice", name: "Henri • Sophisticated & Rich" },
+  { id: "FR-DENISE", lang: "FR", label: "FR-FR", flag: "🇫🇷", characterName: "Denise", persona: "Elegant & Poised Storyteller", name: "Denise • Elegant & Poised" },
+  { id: "FR-ALAIN", lang: "FR", label: "FR-FR", flag: "🇫🇷", characterName: "Alain", persona: "Resonant & Confident French Narrator", name: "Alain • Confident Narrator" },
+  { id: "FR-BRIGITTE", lang: "FR", label: "FR-FR", flag: "🇫🇷", characterName: "Brigitte", persona: "Warm & Melodic French Storyteller", name: "Brigitte • Warm & Melodic" },
+
+  // ── German ─────────────────────────────────────────────────────────────────
+  { id: "DE-CONRAD", lang: "DE", label: "DE-DE", flag: "🇩🇪", characterName: "Conrad", persona: "Confident & Deep Narrator", name: "Conrad • Confident & Deep" },
+  { id: "DE-KATJA", lang: "DE", label: "DE-DE", flag: "🇩🇪", characterName: "Katja", persona: "Natural & Precise Storyteller", name: "Katja • Natural & Precise" },
+  { id: "DE-KILLIAN", lang: "DE", label: "DE-DE", flag: "🇩🇪", characterName: "Killian", persona: "Dynamic & Engaging German Creator", name: "Killian • Dynamic & Engaging" },
+  { id: "DE-BERNA", lang: "DE", label: "DE-DE", flag: "🇩🇪", characterName: "Berna", persona: "Warm & Melodic German Narrator", name: "Berna • Melodic Narrator" },
+];
+
+export function voiceLangOf(v: VoiceType): VoiceLang {
+  const found = VOICE_OPTIONS.find((o) => o.id === v);
+  if (found) return found.lang;
+  if (typeof v === "string" && (v.startsWith("GEMINI-") || v.startsWith("gemini-"))) return "GEMINI";
+  if (typeof v === "string" && v.startsWith("TE-")) return "TE";
+  if (typeof v === "string" && v.startsWith("TA-")) return "TA";
+  if (typeof v === "string" && v.startsWith("KN-")) return "KN";
+  if (typeof v === "string" && v.startsWith("HI-")) return "HI";
+  if (typeof v === "string" && v.startsWith("ML-")) return "ML";
+  if (typeof v === "string" && v.startsWith("UK-")) return "EN-UK";
+  if (typeof v === "string" && v.startsWith("US-")) return "EN-US";
+  if (typeof v === "string" && v.startsWith("ES-")) return "ES";
+  if (typeof v === "string" && v.startsWith("FR-")) return "FR";
+  if (typeof v === "string" && v.startsWith("DE-")) return "DE";
+  if (typeof v === "string" && (v.startsWith("IN-") || v === "EN-IN")) return "EN-IN";
+  return "EN-IN";
+}
+
+export function voiceNameOf(v: VoiceType): string {
+  return VOICE_OPTIONS.find((o) => o.id === v)?.name || v;
+}
+
+export const PROMPT_SUGGESTIONS = [
+  "how to ride a bicycle in anime style",
+  "Now Edit Reels with AI",
+  "Why paper cards convert better",
+  "Explain quantum computing in 5s",
+];
+
+export function generateBeats(topic: string, timing: TimingType): Beat[] {
+  const cleanTopic = topic.trim().replace(/[.!?]+$/, "");
+  const durationNum = parseInt(timing.replace("s", ""), 10) || 10;
+  const count =
+    durationNum <= 7 ? 2 : durationNum <= 10 ? 4 : durationNum <= 15 ? 6 : 8;
+
+  const beatTemplates = [
+    { label: "Hook", tone: "tension" },
+    { label: "Transform", tone: "shift" },
+    { label: "Mechanism", tone: "proof" },
+    { label: "Magic", tone: "wonder" },
+    { label: "Benefit", tone: "uplift" },
+    { label: "Payoff", tone: "action" },
+    { label: "Detail", tone: "clarity" },
+    { label: "Outro", tone: "impact" },
+  ];
+
+  return Array.from({ length: count }, (_, i) => {
+    const tmpl = beatTemplates[i % beatTemplates.length];
+    const durPerBeat = (durationNum / count).toFixed(1);
+    return {
+      id: i + 1,
+      label: tmpl.label,
+      tone: tmpl.tone,
+      duration: `${durPerBeat}s`,
+      durNum: parseFloat(durPerBeat),
+      start: (i * durationNum) / count,
+      end: ((i + 1) * durationNum) / count,
+      script:
+        i === 0
+          ? `Stop doing ${cleanTopic || "this"} the hard way.`
+          : i === 1
+          ? `Here is the shift that changes everything.`
+          : i === count - 1
+          ? `Now try it yourself.`
+          : `Observe how this unlocks immediate clarity.`,
+      visualDesc: `Tactile scene ${i + 1} for ${cleanTopic || "story"}`,
+      motion: i === 0 ? "scaleSpringPop" : "smoothPan",
+      camera: "front",
+      lighting: "studioSoft",
+      transition: "cut",
+    };
+  });
+}
+

@@ -1,0 +1,4 @@
+interface:
+  display_name: "ZeroLens Motion as Code"
+  short_description: "Render editorial motion graphics from code"
+  default_prompt: "Use $zerolens-motion-as-code to create a source-timed motion-graphics sequence for my ZeroLens edit."

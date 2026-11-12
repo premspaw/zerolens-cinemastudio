@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZeroLens Clay Reel</title>
+<style>
+  :root {
+    --sky-top: #FFF3E0;
+    --sky-bot: #FBE8D3;
+    --ground-top: #EED2B5;
+    --ground-bot: #D7B38E;
+    --hero-light: #FFD485;
+    --hero-mid: #F4A23A;
+    --hero-dark: #B56917;
+    --accent: #E8644A;
+    --accent-dark: #B9432C;
+    --stroke: #3E2723;
+    --cream: #FFF6E8;
+    --cheek: #FF9E8A;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--sky-bot);
+    font-family: 'Poppins', 'Noto Sans Devanagari', 'Noto Sans Kannada', 'Montserrat', system-ui, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #clay-stage {
+    width: 100%;
+    height: 100%;
+    max-width: 100vw;
+    max-height: 100vh;
+    display: block;
+  }
+  .clay-text {
+    font-family: 'Poppins', 'Noto Sans Devanagari', 'Noto Sans Kannada', 'Montserrat', system-ui, sans-serif;
+    font-weight: 800;
+    fill: var(--cream);
+    stroke: var(--stroke);
+    stroke-width: 4.5px;
+    paint-order: stroke fill;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .clay-sub {
+    font-family: 'Poppins', 'Noto Sans Devanagari', 'Noto Sans Kannada', 'Montserrat', system-ui, sans-serif;
+    font-weight: 800;
+    fill: var(--cream);
+    stroke: var(--stroke);
+    stroke-width: 3.2px;
+    paint-order: stroke fill;
+    stroke-linejoin: round;
+  }
+</style>
+</head>
+<body>
+<script id="storyboard" type="application/json">
+__STORYBOARD_JSON__
+</script>
+
+<svg id="clay-stage" viewBox="0 0 360 640" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="skyGrad" cx="50%" cy="32%" r="75%">
+      <stop offset="0%" stop-color="var(--sky-top)" />
+      <stop offset="100%" stop-color="var(--sky-bot)" />
+    </radialGradient>
+    <linearGradient id="groundGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="var(--ground-top)" />
+      <stop offset="100%" stop-color="var(--ground-bot)" />
+    </linearGradient>
+    <radialGradient id="heroClayGrad" cx="34%" cy="28%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.65" />
+      <stop offset="26%" stop-color="var(--hero-light)" />
+      <stop offset="68%" stop-color="var(--hero-mid)" />
+      <stop offset="100%" stop-color="var(--hero-dark)" />
+    </radialGradient>
+    <radialGradient id="accentClayGrad" cx="32%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.52" />
+      <stop offset="35%" stop-color="var(--accent)" />
+      <stop offset="100%" stop-color="var(--accent-dark)" />
+    </radialGradient>
+    <radialGradient id="creamClayGrad" cx="35%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="var(--cream)" />
+      <stop offset="100%" stop-color="var(--ground-top)" />
+    </radialGradient>
+    <filter id="clayShadow" x="-20%" y="-20%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#190E0A" flood-opacity="0.34" />
+    </filter>
+    <filter id="pillShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#190E0A" flood-opacity="0.28" />
+    </filter>
+  </defs>
+
+  <!-- 8-Layer Mandatory Contract Order: background, world, props, hero, captions, number, subtitles, grain overlay -->
+  <g id="layer-background"></g>
+  <g id="layer-world"></g>
+  <g id="layer-props"></g>
+  <g id="layer-hero"></g>
+  <g id="layer-captions"></g>
+  <g id="layer-number"></g>
+  <g id="layer-subtitles"></g>
+  <g id="layer-grain" pointer-events="none"></g>
+</svg>
+
+<script>
+(function () {
+  var sbEl = document.getElementById('storyboard');
+  var STORYBOARD = {};
+  try {
+    STORYBOARD = JSON.parse(sbEl ? sbEl.textContent : '{}');
+  } catch (e) {
+    STORYBOARD = { duration: 10, fps: 30, seed: 42, palette: {}, scenes: [] };
+  }
+
+  var DURATION = Number(STORYBOARD.duration) > 0 ? Number(STORYBOARD.duration) : 10;
+  var FPS = 30;
+  window.CLAY = { duration: DURATION, fps: FPS };
+
+  // Apply palette tokens to CSS variables
+  var palette = STORYBOARD.palette || {};
+  var rootStyle = document.documentElement.style;
+  Object.keys(palette).forEach(function (k) {
+    if (palette[k]) rootStyle.setProperty(k, palette[k]);
+  });
+
+  // Deterministic seeded RNG (mulberry32)
+  function rng(seed) {
+    var a = (Number(seed) || 1337) >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Easing helpers (do not rewrite)
+  function clamp(v, lo, hi) {
+    return Math.max(lo === undefined ? 0 : lo, Math.min(hi === undefined ? 1 : hi, v));
+  }
+  function back(x) {
+    var p = clamp(x, 0, 1);
+    var c1 = 1.70158;
+    var c3 = c1 + 1;
+    return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+  }
+  function cubic(x) {
+    var p = clamp(x, 0, 1);
+    return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  }
+  function spring(x) {
+    var p = clamp(x, 0, 1);
+    return 1 - Math.cos(p * Math.PI * 2.5) * Math.exp(-p * 5.2);
+  }
+
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // Shared Clay Face Renderer (glossy eyes + white catchlight + blink every 2.6s + coral cheeks + raising brows)
+  function clayFace(t, opts) {
+    var yOff = (opts && opts.y) || 0;
+    var scale = (opts && opts.scale) || 1;
+    var phase = (opts && opts.phase) || 0;
+    var browLift = (opts && opts.browLift) || 0;
+    var cyc = (t + phase) % 2.6;
+    var blink = cyc > 2.48 && cyc < 2.57;
+    var eyeRy = blink ? 0.9 : 6.2;
+    var smile = (opts && opts.expression === 'awe')
+      ? '<ellipse cx="0" cy="' + (12 + yOff) + '" rx="5.5" ry="6.5" fill="var(--stroke)" />'
+      : '<path d="M -10 ' + (10 + yOff) + ' Q 0 ' + (20 + yOff) + ' 10 ' + (10 + yOff) + '" fill="none" stroke="var(--stroke)" stroke-width="3.2" stroke-linecap="round" />';
+    return (
+      '<g transform="scale(' + scale + ')">' +
+        '<path d="M -20 ' + (-14 + yOff - browLift) + ' Q -14 ' + (-19 + yOff - browLift) + ' -8 ' + (-14 + yOff - browLift) + '" fill="none" stroke="var(--stroke)" stroke-width="2.8" stroke-linecap="round"/>' +
+        '<path d="M 8 ' + (-14 + yOff - browLift) + ' Q 14 ' + (-19 + yOff - browLift) + ' 20 ' + (-14 + yOff - browLift) + '" fill="none" stroke="var(--stroke)" stroke-width="2.8" stroke-linecap="round"/>' +
+        '<ellipse cx="-14" cy="' + (-3 + yOff) + '" rx="5.8" ry="' + eyeRy + '" fill="var(--stroke)"/>' +
+        '<ellipse cx="14" cy="' + (-3 + yOff) + '" rx="5.8" ry="' + eyeRy + '" fill="var(--stroke)"/>' +
+        (blink ? '' :
+          '<circle cx="-16" cy="' + (-5.5 + yOff) + '" r="2.2" fill="#FFFFFF"/>' +
+          '<circle cx="12" cy="' + (-5.5 + yOff) + '" r="2.2" fill="#FFFFFF"/>') +
+        '<ellipse cx="-24" cy="' + (6 + yOff) + '" rx="6.2" ry="3.6" fill="var(--cheek)" opacity="0.82"/>' +
+        '<ellipse cx="24" cy="' + (6 + yOff) + '" rx="6.2" ry="3.6" fill="var(--cheek)" opacity="0.82"/>' +
+        smile +
+      '</g>'
+    );
+  }
+
+  // 20 Sculpted Clay Heroes Library
+  var HEROES = {
+    honey_jar: function (t, p) {
+      var tilt = Math.sin(t * 2.8) * 3.5;
+      var dripY = (t * 22) % 18;
+      return (
+        '<g transform="rotate(' + tilt.toFixed(2) + ')">' +
+          '<rect x="-46" y="-44" width="92" height="102" rx="34" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.5" filter="url(#clayShadow)"/>' +
+          '<rect x="-36" y="-62" width="72" height="22" rx="10" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          '<path d="M -32 -40 Q -14 -24 -4 -36 Q 8 -20 22 -38 Q 30 -26 36 -38" fill="none" stroke="#FFF6E8" stroke-width="5" stroke-linecap="round" opacity="0.75"/>' +
+          '<circle cx="-22" cy="-18" r="10" fill="#FFFFFF" opacity="0.32"/>' +
+          '<circle cx="28" cy="' + (-24 + dripY).toFixed(1) + '" r="5" fill="var(--hero-light)" stroke="var(--stroke)" stroke-width="2"/>' +
+          clayFace(t, { y: 6, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    coin: function (t, p) {
+      var spinTilt = Math.sin(t * 3.2) * 5;
+      return (
+        '<g transform="rotate(' + spinTilt.toFixed(2) + ')">' +
+          '<circle cx="0" cy="4" r="56" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<circle cx="0" cy="4" r="44" fill="none" stroke="var(--cream)" stroke-width="2.5" stroke-dasharray="8 6" opacity="0.65"/>' +
+          '<ellipse cx="-20" cy="-22" rx="14" ry="8" transform="rotate(-28 -20 -22)" fill="#FFFFFF" opacity="0.42"/>' +
+          clayFace(t, { y: 6, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    heart: function (t, p) {
+      var pulse = 1 + 0.045 * Math.sin(t * 5.2);
+      return (
+        '<g transform="scale(' + pulse.toFixed(3) + ')">' +
+          '<path d="M 0 54 C -68 12 -64 -52 -24 -52 C -4 -52 0 -32 0 -26 C 0 -32 4 -52 24 -52 C 64 -52 68 12 0 54 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-24" cy="-28" rx="12" ry="7" transform="rotate(-25 -24 -28)" fill="#FFFFFF" opacity="0.45"/>' +
+          clayFace(t, { y: -2, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    brain: function (t, p) {
+      var floatY = Math.sin(t * 3.0) * 3;
+      return (
+        '<g transform="translate(0,' + floatY.toFixed(1) + ')">' +
+          '<rect x="-54" y="-42" width="108" height="88" rx="42" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<path d="M -28 -22 Q -10 -34 0 -18 Q 16 -34 30 -18 M -34 2 Q -14 -10 2 4 Q 18 -10 34 6" fill="none" stroke="var(--stroke)" stroke-width="2.6" stroke-linecap="round" opacity="0.45"/>' +
+          '<ellipse cx="-24" cy="-24" rx="13" ry="7" fill="#FFFFFF" opacity="0.38"/>' +
+          clayFace(t, { y: 8, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    planet: function (t, p) {
+      var ringRot = -16 + Math.sin(t * 2.1) * 4;
+      return (
+        '<g>' +
+          '<ellipse cx="0" cy="6" rx="78" ry="20" transform="rotate(' + ringRot.toFixed(2) + ')" fill="none" stroke="var(--accent)" stroke-width="9" opacity="0.85"/>' +
+          '<circle cx="0" cy="4" r="50" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-18" cy="-20" rx="14" ry="8" transform="rotate(-25 -18 -20)" fill="#FFFFFF" opacity="0.42"/>' +
+          clayFace(t, { y: 5, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    rocket: function (t, p) {
+      var flame = 1 + 0.22 * Math.sin(t * 14);
+      return (
+        '<g>' +
+          '<path d="M -22 46 L -38 66 L -14 56 Z M 22 46 L 38 66 L 14 56 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<ellipse cx="0" cy="' + (62 + flame * 4).toFixed(1) + '" rx="14" ry="' + (12 * flame).toFixed(1) + '" fill="var(--accent)" stroke="var(--stroke)" stroke-width="2.5"/>' +
+          '<path d="M 0 -64 C 36 -34 40 24 28 52 L -28 52 C -40 24 -36 -34 0 -64 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-12" cy="-26" rx="8" ry="16" transform="rotate(-14 -12 -26)" fill="#FFFFFF" opacity="0.38"/>' +
+          clayFace(t, { y: 4, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    book: function (t, p) {
+      var tilt = Math.sin(t * 2.5) * 3;
+      return (
+        '<g transform="rotate(' + tilt.toFixed(2) + ')">' +
+          '<rect x="-50" y="-48" width="100" height="104" rx="18" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<rect x="-42" y="-40" width="12" height="88" rx="5" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="2.4"/>' +
+          '<ellipse cx="-14" cy="-24" rx="14" ry="7" fill="#FFFFFF" opacity="0.36"/>' +
+          clayFace(t, { y: 6, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    sprout: function (t, p) {
+      var leafSway = Math.sin(t * 3.4) * 8;
+      return (
+        '<g>' +
+          '<g transform="translate(0,-48) rotate(' + leafSway.toFixed(2) + ')">' +
+            '<path d="M 0 0 L 0 -22" stroke="var(--stroke)" stroke-width="4" stroke-linecap="round"/>' +
+            '<ellipse cx="-14" cy="-24" rx="14" ry="8" transform="rotate(-24 -14 -24)" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="2.8"/>' +
+            '<ellipse cx="14" cy="-24" rx="14" ry="8" transform="rotate(24 14 -24)" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="2.8"/>' +
+          '</g>' +
+          '<path d="M -42 -28 L 42 -28 L 32 52 Q 0 58 -32 52 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<rect x="-48" y="-40" width="96" height="18" rx="9" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          clayFace(t, { y: 12, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    cloud: function (t, p) {
+      var drift = Math.sin(t * 2.2) * 4;
+      return (
+        '<g transform="translate(' + drift.toFixed(1) + ',0)">' +
+          '<path d="M -44 34 C -66 34 -72 4 -52 -8 C -54 -34 -24 -48 -4 -34 C 14 -50 48 -38 48 -12 C 68 -6 66 34 42 34 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-22" cy="-18" rx="14" ry="8" fill="#FFFFFF" opacity="0.48"/>' +
+          clayFace(t, { y: 2, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    robot: function (t, p) {
+      var ant = Math.sin(t * 6) * 6;
+      return (
+        '<g>' +
+          '<line x1="0" y1="-48" x2="' + ant.toFixed(1) + '" y2="-70" stroke="var(--stroke)" stroke-width="4" stroke-linecap="round"/>' +
+          '<circle cx="' + ant.toFixed(1) + '" cy="-74" r="8" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="2.8"/>' +
+          '<rect x="-50" y="-46" width="100" height="96" rx="28" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-24" cy="-26" rx="12" ry="6" fill="#FFFFFF" opacity="0.4"/>' +
+          clayFace(t, { y: 4, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    trophy: function (t, p) {
+      return (
+        '<g>' +
+          '<path d="M -42 -36 C -64 -36 -64 4 -34 10 M 42 -36 C 64 -36 64 4 34 10" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round"/>' +
+          '<path d="M -42 -46 L 42 -46 L 34 16 Q 0 38 -34 16 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<rect x="-12" y="26" width="24" height="18" rx="5" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<rect x="-32" y="42" width="64" height="16" rx="8" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          clayFace(t, { y: -12, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    clock: function (t, p) {
+      var handAng = (t * 72) % 360;
+      return (
+        '<g>' +
+          '<circle cx="-34" cy="-48" r="14" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<circle cx="34" cy="-48" r="14" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<circle cx="0" cy="4" r="54" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<circle cx="0" cy="4" r="42" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.6"/>' +
+          '<line x1="0" y1="4" x2="' + (Math.sin(handAng * Math.PI / 180) * 24).toFixed(1) + '" y2="' + (4 - Math.cos(handAng * Math.PI / 180) * 24).toFixed(1) + '" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round"/>' +
+          clayFace(t, { y: 8, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    temple_stone: function (t, p) {
+      return (
+        '<g>' +
+          '<path d="M -28 -58 L 28 -58 L 42 -32 L -42 -32 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          '<rect x="-48" y="-34" width="96" height="88" rx="22" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-22" cy="-16" rx="12" ry="6" fill="#FFFFFF" opacity="0.38"/>' +
+          clayFace(t, { y: 10, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    shield: function (t, p) {
+      return (
+        '<g>' +
+          '<path d="M 0 -56 L 48 -38 L 42 14 Q 0 58 0 58 Q 0 58 -42 14 L -48 -38 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-18" cy="-24" rx="12" ry="7" fill="#FFFFFF" opacity="0.4"/>' +
+          clayFace(t, { y: -2, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    battery: function (t, p) {
+      return (
+        '<g>' +
+          '<rect x="-18" y="-60" width="36" height="14" rx="5" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<rect x="-44" y="-46" width="88" height="100" rx="24" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-20" cy="-24" rx="10" ry="6" fill="#FFFFFF" opacity="0.4"/>' +
+          clayFace(t, { y: 6, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    magnifying_glass: function (t, p) {
+      var tilt = Math.sin(t * 2.6) * 6;
+      return (
+        '<g transform="rotate(' + tilt.toFixed(2) + ')">' +
+          '<rect x="24" y="24" width="18" height="44" rx="8" transform="rotate(-42 33 46)" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          '<circle cx="-6" cy="-4" r="48" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-22" cy="-22" rx="12" ry="6" fill="#FFFFFF" opacity="0.44"/>' +
+          clayFace(t, { y: -2, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    mountain: function (t, p) {
+      return (
+        '<g>' +
+          '<path d="M 0 -58 L 58 48 Q 0 56 -58 48 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<path d="M 0 -58 L 22 -18 Q 10 -10 0 -20 Q -10 -10 -22 -18 Z" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.6"/>' +
+          clayFace(t, { y: 16, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    water_drop: function (t, p) {
+      return (
+        '<g>' +
+          '<path d="M 0 -60 C 32 -16 50 10 50 32 C 50 60 28 60 0 60 C -28 60 -50 60 -50 32 C -50 10 -32 -16 0 -60 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<ellipse cx="-16" cy="4" rx="10" ry="16" transform="rotate(-18 -16 4)" fill="#FFFFFF" opacity="0.42"/>' +
+          clayFace(t, { y: 20, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    warrior_deity: function (t, p) {
+      var capeWave = Math.sin(t * 5.0) * 8;
+      var flyTilt = -8 + Math.sin(t * 2.8) * 3;
+      return (
+        '<g transform="rotate(' + flyTilt.toFixed(2) + ')">' +
+          '<circle cx="0" cy="-14" r="64" fill="var(--accent)" opacity="0.18"/>' +
+          '<path d="M -32 10 Q ' + (-62 + capeWave).toFixed(1) + ' 28 -54 58 Q -20 46 0 42 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<path d="M 36 -28 L 58 -52" stroke="var(--stroke)" stroke-width="5" stroke-linecap="round"/>' +
+          '<circle cx="62" cy="-56" r="14" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<rect x="-42" y="-36" width="84" height="86" rx="36" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<path d="M -26 -36 L -16 -60 L 0 -46 L 16 -60 L 26 -36 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          clayFace(t, { y: 4, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    car_driver: function (t, p) {
+      var bounce = Math.sin(t * 9.0) * 2.2;
+      var wheelRot = (t * 240) % 360;
+      return (
+        '<g transform="translate(0,' + bounce.toFixed(1) + ')">' +
+          '<path d="M -56 12 L -42 -26 Q -34 -40 -14 -40 L 18 -40 Q 36 -40 44 -22 L 60 12 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.5" filter="url(#clayShadow)"/>' +
+          '<rect x="-64" y="4" width="128" height="36" rx="16" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.5"/>' +
+          '<g transform="translate(-36,40) rotate(' + wheelRot.toFixed(1) + ')"><circle r="15" fill="var(--stroke)"/><circle r="6" fill="var(--cream)"/></g>' +
+          '<g transform="translate(36,40) rotate(' + wheelRot.toFixed(1) + ')"><circle r="15" fill="var(--stroke)"/><circle r="6" fill="var(--cream)"/></g>' +
+          clayFace(t, { y: -8, scale: 0.85, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    cat: function (t, p) {
+      var tailSway = Math.sin(t * 3.2) * 10;
+      return (
+        '<g>' +
+          '<path d="M 40 30 Q ' + (78 + tailSway).toFixed(1) + ' 10 70 -28" fill="none" stroke="var(--hero-dark)" stroke-width="11" stroke-linecap="round"/>' +
+          '<circle cx="0" cy="0" r="52" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<path d="M -44 -34 L -52 -72 L -18 -52 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.2" stroke-linejoin="round"/>' +
+          '<path d="M 44 -34 L 52 -72 L 18 -52 Z" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.2" stroke-linejoin="round"/>' +
+          '<path d="M -40 -40 L -44 -60 L -28 -48 Z" fill="var(--cheek)"/>' +
+          '<path d="M 40 -40 L 44 -60 L 28 -48 Z" fill="var(--cheek)"/>' +
+          '<path d="M -70 8 L -46 12 M -68 22 L -46 20 M 70 8 L 46 12 M 68 22 L 46 20" stroke="var(--stroke)" stroke-width="2.4" stroke-linecap="round"/>' +
+          clayFace(t, { y: 2, scale: 0.9, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    fish: function (t, p) {
+      var wag = Math.sin(t * 6.0) * 9;
+      var bobY = Math.sin(t * 2.2) * 5;
+      return (
+        '<g transform="translate(0,' + bobY.toFixed(1) + ')">' +
+          '<path d="M -38 0 L ' + (-78 + wag).toFixed(1) + ' -26 L ' + (-78 + wag).toFixed(1) + ' 26 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.4" stroke-linejoin="round"/>' +
+          '<ellipse cx="6" cy="0" rx="58" ry="40" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<path d="M -6 -38 Q 12 -56 26 -38 Q 10 -30 -6 -38 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<circle cx="34" cy="-8" r="9" fill="var(--cream)" stroke="var(--stroke)" stroke-width="2.6"/>' +
+          '<circle cx="36" cy="-8" r="4.6" fill="var(--stroke)"/>' +
+          '<path d="M 44 8 Q 52 14 58 8" fill="none" stroke="var(--stroke)" stroke-width="3" stroke-linecap="round"/>' +
+          '<circle cx="-16" cy="-16" r="5" fill="var(--cream)" opacity="0.75"/><circle cx="-30" cy="-30" r="3.6" fill="var(--cream)" opacity="0.6"/>' +
+        '</g>'
+      );
+    },
+    bird: function (t, p) {
+      var flap = Math.sin(t * 7.0) * 16;
+      return (
+        '<g>' +
+          '<ellipse cx="0" cy="4" rx="46" ry="52" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<path d="M -38 0 Q -66 ' + (-18 + flap).toFixed(1) + ' -58 22 Q -42 26 -34 18 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          '<ellipse cx="0" cy="24" rx="26" ry="28" fill="var(--cream)" opacity="0.85"/>' +
+          '<path d="M -8 -48 Q 0 -68 10 -50 Q 2 -44 -8 -48 Z" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3"/>' +
+          '<path d="M -10 2 L 10 2 L 0 16 Z" fill="var(--accent)" stroke="var(--stroke)" stroke-width="2.6" stroke-linejoin="round"/>' +
+          clayFace(t, { y: -16, scale: 0.82, browLift: p.browLift }) +
+        '</g>'
+      );
+    },
+    elephant: function (t, p) {
+      var trunkSway = Math.sin(t * 2.6) * 7;
+      var earFlap = Math.sin(t * 1.8) * 4;
+      return (
+        '<g>' +
+          '<ellipse cx="' + (-52 - earFlap).toFixed(1) + '" cy="-6" rx="24" ry="34" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          '<ellipse cx="' + (52 + earFlap).toFixed(1) + '" cy="-6" rx="24" ry="34" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+          '<circle cx="0" cy="0" r="50" fill="url(#heroClayGrad)" stroke="var(--stroke)" stroke-width="3.6" filter="url(#clayShadow)"/>' +
+          '<path d="M -8 18 Q ' + (-4 + trunkSway).toFixed(1) + ' 52 6 ' + (72 + trunkSway).toFixed(1) + '" fill="none" stroke="var(--hero-dark)" stroke-width="13" stroke-linecap="round"/>' +
+          '<path d="M -26 34 Q -22 46 -14 38 M 26 34 Q 22 46 14 38" fill="none" stroke="var(--cream)" stroke-width="5" stroke-linecap="round"/>' +
+          clayFace(t, { y: -14, scale: 0.88, browLift: p.browLift }) +
+        '</g>'
+      );
+    }
+  };
+  // Custom Hero Hook Slot (Spark 1.3 may add at most 1 hero function here)
+  /* __CUSTOM_HERO_SLOT__ */
+
+  function resolveHeroKey(rawObj) {
+    var s = String(rawObj || '').toLowerCase();
+    if (HEROES[s]) return s;
+    if (/hanuman|warrior|deity|god|hero|flying|monkey|gada|crown/.test(s)) return 'warrior_deity';
+    if (/elephant/.test(s)) return 'elephant';
+    if (/\bcat\b|kitten|kitty/.test(s)) return 'cat';
+    if (/\bfish\b|goldfish|koi|shark|whale/.test(s)) return 'fish';
+    if (/\bbird\b|sparrow|parrot|owl|eagle|penguin|duck/.test(s)) return 'bird';
+    if (/car|drive|vehicle|truck|bus|road|auto/.test(s)) return 'car_driver';
+    if (/honey|jar|pot|food|jam|cook|spice|milk|cup/.test(s)) return 'honey_jar';
+    if (/coin|money|rupee|gold|wealth|bank|tax|price|cash|salary/.test(s)) return 'coin';
+    if (/heart|health|blood|love|care|fit|doctor/.test(s)) return 'heart';
+    if (/brain|mind|think|idea|memory|focus|psych/.test(s)) return 'brain';
+    if (/planet|earth|space|world|globe|moon|star|orbit/.test(s)) return 'planet';
+    if (/rocket|launch|fast|speed|startup|boost/.test(s)) return 'rocket';
+    if (/book|read|study|school|history|law|story|learn/.test(s)) return 'book';
+    if (/plant|tree|sprout|leaf|seed|nature|forest|farm|grow/.test(s)) return 'sprout';
+    if (/cloud|rain|weather|sky|wind|storm|air/.test(s)) return 'cloud';
+    if (/robot|ai|tech|code|chip|computer|phone|app/.test(s)) return 'robot';
+    if (/trophy|win|sport|award|goal|medal|champion/.test(s)) return 'trophy';
+    if (/clock|time|hour|watch|alarm|schedule|habit/.test(s)) return 'clock';
+    if (/temple|stone|pillar|monument|heritage|fort|statue/.test(s)) return 'temple_stone';
+    if (/shield|safe|guard|protect|immune|security/.test(s)) return 'shield';
+    if (/battery|energy|power|charge|sleep|stamina/.test(s)) return 'battery';
+    if (/search|magnif|lens|fact|clue|detective/.test(s)) return 'magnifying_glass';
+    if (/mountain|peak|hill|climb|rock/.test(s)) return 'mountain';
+    if (/water|drop|ocean|sea|river|wave|drink/.test(s)) return 'water_drop';
+    return 'honey_jar';
+  }
+
+  var bgEl = document.getElementById('layer-background');
+  var worldEl = document.getElementById('layer-world');
+  var propsEl = document.getElementById('layer-props');
+  var heroEl = document.getElementById('layer-hero');
+  var captionsEl = document.getElementById('layer-captions');
+  var numberEl = document.getElementById('layer-number');
+  var subtitlesEl = document.getElementById('layer-subtitles');
+  var grainEl = document.getElementById('layer-grain');
+
+  // Static grain dots generated once with seeded rng
+  var grainRand = rng((STORYBOARD.seed || 101) + 77);
+  var grainDots = '';
+  for (var g = 0; g < 45; g++) {
+    var gx = (grainRand() * 360).toFixed(1);
+    var gy = (grainRand() * 640).toFixed(1);
+    var gr = (0.6 + grainRand() * 1.1).toFixed(2);
+    grainDots += '<circle cx="' + gx + '" cy="' + gy + '" r="' + gr + '" fill="#3E2723" opacity="0.045"/>';
+  }
+  if (grainEl) grainEl.innerHTML = grainDots;
+
+  function getScenes() {
+    if (Array.isArray(STORYBOARD.scenes) && STORYBOARD.scenes.length > 0) return STORYBOARD.scenes;
+    var beats = Array.isArray(STORYBOARD.beats) ? STORYBOARD.beats : [];
+    return beats.map(function (b, idx) {
+      var t0 = Number(b.start) || 0;
+      var t1 = Number(b.end) || DURATION;
+      var words = String(b.headline || b.script || 'CLAY REEL').trim().split(/\s+/).slice(0, 4);
+      var kw = words[words.length - 1] || 'NOW';
+      return {
+        id: b.id || (idx + 1),
+        t0: t0,
+        t1: t1,
+        world: STORYBOARD.world || 'studio',
+        hero: {
+          object: b.heroKey || b.visualDesc || b.headline || 'honey_jar',
+          personality: b.tone || 'curious',
+          props: (Array.isArray(b.props) && b.props.length) ? b.props : ['sparkle', 'orb']
+        },
+        caption: {
+          text: words.join(' '),
+          keyword: kw,
+          tin: t0 + 0.08,
+          tout: t1 - 0.08
+        },
+        number: null,
+        subtitle: {
+          text: String(b.script || ''),
+          parts: []
+        },
+        sfx: []
+      };
+    });
+  }
+
+  var SCENES = getScenes();
+
+  // Pure function of t (seconds)
+  window.renderFrame = function (rawT) {
+    var t = clamp(Number(rawT) || 0, 0, DURATION);
+    var sceneIdx = 0;
+    for (var i = 0; i < SCENES.length; i++) {
+      if (t >= SCENES[i].t0 && (t < SCENES[i].t1 || i === SCENES.length - 1)) {
+        sceneIdx = i;
+        break;
+      }
+    }
+    var scene = SCENES[sceneIdx] || {
+      id: 1, t0: 0, t1: DURATION,
+      hero: { object: 'honey_jar', personality: 'cheerful', props: [] },
+      caption: { text: STORYBOARD.title || 'CLAY STORY', keyword: 'STORY', tin: 0, tout: DURATION },
+      number: null,
+      subtitle: { text: '', parts: [] }
+    };
+
+    var FORMAT = String(STORYBOARD.format || 'clay3d');
+    var dur = Math.max(0.4, (scene.t1 || DURATION) - (scene.t0 || 0));
+    var p = clamp((t - (scene.t0 || 0)) / dur, 0, 1);
+
+    // Beat Choreography: Entrance (0-0.18), Living Hold (0.18-0.82), Exit (0.82-1.0)
+    var enterScale = p < 0.18 ? back(p / 0.18) : 1.0;
+    var landSquash = (p >= 0.14 && p <= 0.26) ? Math.sin(((p - 0.14) / 0.12) * Math.PI) * (FORMAT === 'clay3d' ? 0.12 : 0.04) : 0;
+    var exitProgress = (SCENES.length > 1 && p > 0.86) ? cubic((p - 0.86) / 0.14) : 0;
+    var sx = enterScale * (1 + landSquash + 0.03 * Math.sin(t * 4.2)) * (1 - exitProgress * 0.15);
+    var sy = enterScale * (1 - landSquash - 0.03 * Math.sin(t * 4.2)) * (1 - exitProgress * 0.15);
+    var bobY = Math.sin(t * 3.4) * 4.5 - exitProgress * 18;
+    var slideX = exitProgress * -45;
+    var heroKey = resolveHeroKey(scene.hero && scene.hero.object);
+
+    // 1. Background Layer
+    bgEl.innerHTML = '<rect x="0" y="0" width="360" height="640" fill="url(#skyGrad)"/>';
+
+    // 2-4. Format-Specific World, Props & Hero Layers (Every template has its own distinct visual system!)
+    if (FORMAT === 'paperCut') {
+      var sunY = 104 + Math.sin(t * 1.8) * 6;
+      var par1 = (p - 0.5) * -18;
+      var par2 = (p - 0.5) * -34;
+      worldEl.innerHTML =
+        '<g filter="url(#clayShadow)">' +
+          '<line x1="282" y1="0" x2="282" y2="' + sunY.toFixed(1) + '" stroke="var(--stroke)" stroke-width="1.5" stroke-dasharray="3 3"/>' +
+          '<circle cx="282" cy="' + sunY.toFixed(1) + '" r="34" fill="var(--accent)"/>' +
+          '<path d="M -30 430 L 55 ' + (360 + par1 * 0.3).toFixed(1) + ' L 145 415 L 240 ' + (345 - par1 * 0.3).toFixed(1) + ' L 390 430 L 390 640 L -30 640 Z" fill="var(--ground-top)"/>' +
+          '<path d="M -30 478 Q 95 ' + (446 + par2 * 0.25).toFixed(1) + ' 195 474 T 390 464 L 390 640 L -30 640 Z" fill="var(--ground-bot)"/>' +
+        '</g>';
+      propsEl.innerHTML =
+        '<g filter="url(#pillShadow)">' +
+          '<polygon points="48,468 64,412 80,468" fill="var(--hero-dark)"/>' +
+          '<polygon points="288,464 308,398 328,464" fill="var(--hero-dark)"/>' +
+        '</g>';
+      var puppetSwing = Math.sin(t * 3.6) * 9;
+      heroEl.innerHTML =
+        '<g id="hero-actor" transform="translate(' + (180 + slideX).toFixed(1) + ',' + (386 + bobY * 0.6).toFixed(1) + ') scale(' + enterScale.toFixed(3) + ')" filter="url(#clayShadow)">' +
+          '<polygon points="0,-68 54,-18 38,54 -38,54 -54,-18" fill="var(--hero-mid)" stroke="var(--cream)" stroke-width="2.5"/>' +
+          '<polygon points="0,-52 38,-12 24,38 -24,38 -38,-12" fill="var(--hero-light)" stroke="var(--stroke)" stroke-width="1.5"/>' +
+          '<g transform="translate(-38,-12) rotate(' + puppetSwing.toFixed(1) + ')"><rect x="-28" y="-7" width="32" height="14" rx="4" fill="var(--accent)" stroke="var(--cream)" stroke-width="1.5"/><circle cx="0" cy="0" r="3" fill="var(--stroke)"/></g>' +
+          '<g transform="translate(38,-12) rotate(' + (-puppetSwing).toFixed(1) + ')"><rect x="-4" y="-7" width="32" height="14" rx="4" fill="var(--accent)" stroke="var(--cream)" stroke-width="1.5"/><circle cx="0" cy="0" r="3" fill="var(--stroke)"/></g>' +
+          '<circle cx="-12" cy="-14" r="4" fill="var(--stroke)"/><circle cx="12" cy="-14" r="4" fill="var(--stroke)"/>' +
+        '</g>';
+    } else if (FORMAT === 'anime') {
+      var linesHtml = '';
+      for (var ai = 0; ai < 24; ai++) {
+        var ang = (ai / 24) * Math.PI * 2 + t * 0.35;
+        var rIn = 68 + (ai % 3) * 14;
+        linesHtml += '<line x1="' + (180 + Math.cos(ang) * rIn).toFixed(1) + '" y1="' + (370 + Math.sin(ang) * rIn).toFixed(1) + '" x2="' + (180 + Math.cos(ang) * 340).toFixed(1) + '" y2="' + (370 + Math.sin(ang) * 340).toFixed(1) + '" stroke="' + (ai % 2 === 0 ? 'var(--accent)' : 'var(--hero-mid)') + '" stroke-width="' + (ai % 3 === 0 ? '3.2' : '1.4') + '" opacity="0.55"/>';
+      }
+      worldEl.innerHTML = '<g>' + linesHtml + '<polygon points="0,285 360,235 360,245 0,295" fill="var(--accent)" opacity="0.75"/><polygon points="0,475 360,435 360,443 0,483" fill="var(--hero-mid)" opacity="0.75"/></g>';
+      propsEl.innerHTML = '<circle cx="180" cy="370" r="' + (76 + Math.sin(t * 8) * 7).toFixed(1) + '" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="14 8"/>';
+      heroEl.innerHTML =
+        '<g id="hero-actor" transform="translate(' + (180 + slideX).toFixed(1) + ',' + (370 + Math.sin(t * 6) * 4).toFixed(1) + ') scale(' + enterScale.toFixed(3) + ')">' +
+          '<polygon points="0,-74 22,-24 74,-18 32,16 46,68 0,38 -46,68 -32,16 -74,-18 -22,-24" fill="var(--hero-mid)" stroke="#FFFFFF" stroke-width="3"/>' +
+          '<polygon points="0,-52 16,-16 52,-12 22,12 32,48 0,26 -32,48 -22,12 -52,-12 -16,-16" fill="var(--accent)" stroke="var(--stroke)" stroke-width="2.5"/>' +
+          '<path d="M -22 -6 L -6 -2 M 22 -6 L 6 -2" stroke="var(--stroke)" stroke-width="4" stroke-linecap="round"/>' +
+        '</g>';
+    } else if (FORMAT === 'blackNeon') {
+      var gridHtml = '';
+      for (var ni = 0; ni < 9; ni++) {
+        var gy = 440 + ((ni * 22 + t * 36) % 190);
+        gridHtml += '<line x1="0" y1="' + gy.toFixed(1) + '" x2="360" y2="' + gy.toFixed(1) + '" stroke="var(--hero-mid)" stroke-width="1" opacity="0.28"/>';
+      }
+      worldEl.innerHTML = '<g>' + gridHtml + '<rect x="18" y="88" width="324" height="464" rx="14" fill="none" stroke="var(--hero-mid)" stroke-width="1.2" opacity="0.32"/></g>';
+      propsEl.innerHTML = '<circle cx="180" cy="370" r="84" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="10 6" transform="rotate(' + (t * 32 % 360).toFixed(1) + ' 180 370)"/>';
+      var wavePts = '';
+      for (var wi = 0; wi < 25; wi++) {
+        var wx = -96 + wi * 8;
+        var wy = Math.sin(wi * 0.65 + t * 6.0) * (18 + 14 * Math.sin(p * Math.PI));
+        wavePts += wx.toFixed(1) + ',' + wy.toFixed(1) + ' ';
+      }
+      heroEl.innerHTML =
+        '<g id="hero-actor" transform="translate(180,370) scale(' + enterScale.toFixed(3) + ')">' +
+          '<circle cx="0" cy="0" r="58" fill="var(--ground-top)" stroke="var(--hero-mid)" stroke-width="2.5"/>' +
+          '<polyline points="' + wavePts.trim() + '" fill="none" stroke="var(--hero-mid)" stroke-width="3.2" stroke-linecap="round"/>' +
+        '</g>';
+    } else if (FORMAT === 'procedural') {
+      var procRand = rng((STORYBOARD.seed || 42) + sceneIdx * 17);
+      var stars = '';
+      for (var si = 0; si < 28; si++) {
+        var sx0 = procRand() * 360;
+        var sy0 = (procRand() * 460 + t * (10 + (si % 4) * 5)) % 460;
+        stars += '<circle cx="' + sx0.toFixed(1) + '" cy="' + sy0.toFixed(1) + '" r="' + (1.2 + (si % 3) * 0.7).toFixed(1) + '" fill="var(--accent)" opacity="0.65"/>';
+      }
+      worldEl.innerHTML =
+        '<g>' + stars +
+          '<path d="M 0 465 Q 90 ' + (438 + Math.sin(t * 1.1) * 14).toFixed(1) + ' 180 458 T 360 448 L 360 640 L 0 640 Z" fill="var(--ground-top)" opacity="0.85"/>' +
+        '</g>';
+      propsEl.innerHTML = '<circle cx="180" cy="370" r="' + (74 + Math.sin(t * 2.2) * 6).toFixed(1) + '" fill="none" stroke="var(--hero-mid)" stroke-width="1.4" opacity="0.45"/>';
+      var phylo = '';
+      for (var pi = 0; pi < 22; pi++) {
+        var ga = pi * 2.39996 + t * 0.65;
+        var gr2 = Math.sqrt(pi + 1) * 13.5;
+        phylo += '<circle cx="' + (Math.cos(ga) * gr2).toFixed(1) + '" cy="' + (Math.sin(ga) * gr2).toFixed(1) + '" r="' + (3.2 + (pi % 3)).toFixed(1) + '" fill="' + (pi % 2 === 0 ? 'var(--accent)' : 'var(--hero-mid)') + '"/>';
+      }
+      heroEl.innerHTML = '<g id="hero-actor" transform="translate(180,370) scale(' + enterScale.toFixed(3) + ')">' + phylo + '</g>';
+    } else if (FORMAT === 'paperCard' || FORMAT === 'minimal' || FORMAT === 'cutout' || FORMAT === 'glass') {
+      worldEl.innerHTML =
+        '<g>' +
+          '<rect x="24" y="268" width="312" height="210" rx="' + (FORMAT === 'cutout' ? '8' : '22') + '" fill="var(--ground-top)" stroke="var(--stroke)" stroke-width="' + (FORMAT === 'cutout' ? '3.5' : '1.8') + '" opacity="' + (FORMAT === 'glass' ? '0.45' : '0.92') + '"/>' +
+        '</g>';
+      propsEl.innerHTML =
+        '<g transform="translate(180,372)">' +
+          '<circle cx="-110" cy="-68" r="10" fill="var(--accent)"/>' +
+          '<circle cx="110" cy="68" r="10" fill="var(--hero-mid)"/>' +
+        '</g>';
+      var barH1 = 30 + 65 * clamp(p * 1.4, 0.1, 1);
+      var barH2 = 40 + 80 * clamp(p * 1.2, 0.1, 1);
+      var barH3 = 50 + 95 * clamp(p, 0.1, 1);
+      heroEl.innerHTML =
+        '<g id="hero-actor" transform="translate(180,' + (378 + Math.sin(t * 2.5) * 3).toFixed(1) + ') scale(' + enterScale.toFixed(3) + ')">' +
+          '<rect x="-78" y="' + (48 - barH1).toFixed(1) + '" width="36" height="' + barH1.toFixed(1) + '" rx="6" fill="var(--hero-light)" stroke="var(--stroke)" stroke-width="2.5"/>' +
+          '<rect x="-18" y="' + (48 - barH2).toFixed(1) + '" width="36" height="' + barH2.toFixed(1) + '" rx="6" fill="var(--hero-mid)" stroke="var(--stroke)" stroke-width="2.5"/>' +
+          '<rect x="42" y="' + (48 - barH3).toFixed(1) + '" width="36" height="' + barH3.toFixed(1) + '" rx="6" fill="var(--accent)" stroke="var(--stroke)" stroke-width="2.5"/>' +
+        '</g>';
+    } else {
+      // Default clay3d World, Props & Sculpted Clay Hero
+      var c1x = 70 + Math.sin(t * 0.45) * 18;
+      var c2x = 278 + Math.cos(t * 0.38) * 16;
+      worldEl.innerHTML =
+        '<g opacity="0.88">' +
+          '<g transform="translate(' + c1x.toFixed(1) + ', 82)">' +
+            '<rect x="-32" y="-12" width="64" height="24" rx="12" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.2"/>' +
+            '<circle cx="-10" cy="-10" r="13" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.2"/>' +
+            '<circle cx="10" cy="-8" r="10" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.2"/>' +
+          '</g>' +
+          '<g transform="translate(' + c2x.toFixed(1) + ', 104) scale(0.85)">' +
+            '<rect x="-30" y="-11" width="60" height="22" rx="11" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.2"/>' +
+            '<circle cx="-8" cy="-9" r="12" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.2"/>' +
+          '</g>' +
+        '</g>' +
+        (scene.world === 'ocean' || scene.world === 'sea'
+          ? '<path d="M -20 478 Q 40 452 100 478 T 220 478 T 340 478 T 460 478 L 460 650 L -20 650 Z" fill="var(--ground-top)" stroke="var(--stroke)" stroke-width="3.2"/>' +
+            '<path d="M -20 522 Q 40 498 100 522 T 220 522 T 340 522 T 460 522 L 460 650 L -20 650 Z" fill="var(--ground-bot)" stroke="var(--stroke)" stroke-width="3"/>'
+          : '<path d="M -20 472 Q 180 442 380 472 L 380 650 L -20 650 Z" fill="url(#groundGrad)" stroke="var(--stroke)" stroke-width="3.2"/>') +
+        (scene.world === 'forest'
+          ? '<g><rect x="22" y="392" width="9" height="34" rx="4" fill="var(--hero-dark)"/><circle cx="26" cy="378" r="24" fill="var(--ground-bot)" stroke="var(--stroke)" stroke-width="2.6"/><rect x="330" y="392" width="9" height="34" rx="4" fill="var(--hero-dark)"/><circle cx="334" cy="378" r="24" fill="var(--ground-bot)" stroke="var(--stroke)" stroke-width="2.6"/></g>'
+          : '') +
+        (scene.world === 'night' || scene.world === 'space'
+          ? '<g fill="#FFFFFF"><circle cx="42" cy="60" r="2.4" opacity="0.8"/><circle cx="120" cy="34" r="1.8" opacity="0.6"/><circle cx="238" cy="52" r="2.2" opacity="0.75"/><circle cx="318" cy="30" r="1.7" opacity="0.6"/><circle cx="286" cy="120" r="1.6" opacity="0.5"/></g>'
+          : '') +
+        '<ellipse cx="' + (180 + slideX).toFixed(1) + '" cy="466" rx="' + (56 * Math.max(0.4, sx)).toFixed(1) + '" ry="12" fill="#3E2723" opacity="0.26"/>';
+
+      var p1y = 356 + Math.sin(t * 2.8) * 9;
+      var p2y = 364 + Math.cos(t * 3.1) * 9;
+      propsEl.innerHTML =
+        '<g opacity="' + clamp(enterScale, 0, 1).toFixed(2) + '">' +
+          '<g transform="translate(64,' + p1y.toFixed(1) + ')">' +
+            '<circle r="15" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="2.6" filter="url(#pillShadow)"/>' +
+            '<circle cx="-5" cy="-5" r="3.5" fill="#FFFFFF" opacity="0.55"/>' +
+          '</g>' +
+          '<g transform="translate(296,' + p2y.toFixed(1) + ')">' +
+            '<rect x="-13" y="-13" width="26" height="26" rx="8" transform="rotate(' + (t * 25 % 360).toFixed(1) + ')" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="2.6" filter="url(#pillShadow)"/>' +
+          '</g>' +
+        '</g>';
+
+      var heroFn = HEROES[heroKey] || HEROES.honey_jar;
+      var browLift = (p > 0.22 && p < 0.65) ? 3.5 : 0;
+      heroEl.innerHTML =
+        '<g id="hero-actor" transform="translate(' + (180 + slideX).toFixed(1) + ',' + (388 + bobY).toFixed(1) + ') scale(' + sx.toFixed(3) + ',' + sy.toFixed(3) + ')">' +
+          heroFn(t, { progress: p, browLift: browLift, scene: scene }) +
+        '</g>';
+    }
+
+    // 5. Captions Layer (Strictly inside safe box y 110–250, 1 accent pill keyword; hidden on single-scene pure animations)
+    var cap = scene.caption || {};
+    var capText = SCENES.length > 1 ? String(cap.text || '').trim() : '';
+    var kw = String(cap.keyword || '').trim();
+    if (capText) {
+      var capWords = capText.split(/\s+/).slice(0, 6);
+      var line1 = capWords.slice(0, Math.min(3, Math.ceil(capWords.length / 2))).join(' ').toUpperCase();
+      var line2 = capWords.slice(Math.min(3, Math.ceil(capWords.length / 2))).join(' ').toUpperCase();
+      var pillWord = (kw || line2 || line1).toUpperCase().slice(0, 16);
+      var capPop = back(clamp((p - 0.04) / 0.18, 0, 1));
+      var pillW = Math.max(76, Math.min(240, pillWord.length * 14 + 28));
+      captionsEl.innerHTML =
+        '<g id="caption-box" transform="translate(180, 162) scale(' + capPop.toFixed(3) + ')">' +
+          '<text x="0" y="-12" text-anchor="middle" font-size="22" class="clay-text">' + esc(line1) + '</text>' +
+          '<g transform="translate(0, 26)">' +
+            '<rect x="' + (-pillW / 2).toFixed(1) + '" y="-22" width="' + pillW.toFixed(1) + '" height="34" rx="17" fill="url(#accentClayGrad)" stroke="var(--stroke)" stroke-width="3" filter="url(#pillShadow)"/>' +
+            '<text x="0" y="2" text-anchor="middle" font-size="20" class="clay-text">' + esc(pillWord) + '</text>' +
+          '</g>' +
+        '</g>';
+    } else {
+      captionsEl.innerHTML = '';
+    }
+
+    // 6. Number Layer (Clay UI Counter + Progress Bar at y=506–548 when scene.number is present)
+    var num = SCENES.length > 1 ? scene.number : null;
+    if (num && typeof num.value === 'number' && num.value > 0) {
+      var numP = cubic(clamp((p - 0.15) / 0.65, 0, 1));
+      var curVal = Math.round(num.value * numP);
+      var barW = Math.max(12, 168 * numP);
+      var unitStr = num.unit ? ' ' + String(num.unit) : '';
+      numberEl.innerHTML =
+        '<g id="number-counter" transform="translate(180, 520)">' +
+          '<rect x="-96" y="-22" width="192" height="44" rx="16" fill="url(#creamClayGrad)" stroke="var(--stroke)" stroke-width="3" filter="url(#pillShadow)"/>' +
+          '<rect x="-84" y="6" width="168" height="8" rx="4" fill="#D7B38E"/>' +
+          '<rect x="-84" y="6" width="' + barW.toFixed(1) + '" height="8" rx="4" fill="var(--accent)"/>' +
+          '<text x="0" y="-1" text-anchor="middle" font-size="18" class="clay-sub">' + esc(curVal + unitStr) + '</text>' +
+        '</g>';
+    } else {
+      numberEl.innerHTML = '';
+    }
+
+    // 7. Subtitles Layer (Strictly inside safe box y 575–612, max ~32 chars per line; hidden on single-scene pure animations)
+    var subText = SCENES.length > 1 ? String((scene.subtitle && scene.subtitle.text) || '').trim() : '';
+    if (subText) {
+      var subWords = subText.split(/\s+/);
+      var windowSize = 6;
+      var activeWordIdx = Math.min(subWords.length - 1, Math.floor(p * subWords.length));
+      var winStart = Math.floor(activeWordIdx / windowSize) * windowSize;
+      var sliceWords = subWords.slice(winStart, winStart + windowSize).join(' ');
+      if (sliceWords.length > 34) sliceWords = sliceWords.slice(0, 32) + '…';
+      subtitlesEl.innerHTML =
+        '<g id="subtitle-box" transform="translate(180, 594)">' +
+          '<rect x="-148" y="-18" width="296" height="30" rx="12" fill="var(--stroke)" opacity="0.78"/>' +
+          '<text x="0" y="2" text-anchor="middle" font-size="13.5" class="clay-sub">' + esc(sliceWords) + '</text>' +
+        '</g>';
+    } else {
+      subtitlesEl.innerHTML = '';
+    }
+
+    return {
+      t: t,
+      sceneId: scene.id,
+      heroKey: heroKey
+    };
+  };
+
+  // Render initial frame at t = 0
+  window.renderFrame(0);
+
+  // In preview mode (no ?render=1), run deterministic 30fps loop + Studio postMessage bridge
+  var isRenderMode = /[?&]render=1\b/.test(window.location.search || '');
+  if (!isRenderMode) {
+    var frameCursor = 0;
+    var playing = true;
+    function stepPreview() {
+      if (playing) {
+        var curT = (frameCursor / FPS) % DURATION;
+        window.renderFrame(curT);
+        frameCursor = (frameCursor + 1) % Math.max(1, Math.round(DURATION * FPS));
+      }
+      window.requestAnimationFrame(stepPreview);
+    }
+    window.requestAnimationFrame(stepPreview);
+
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'SET_PLAYING') {
+        playing = Boolean(d.isPlaying);
+      } else if (d.type === 'SEEK' && typeof d.time === 'number') {
+        playing = false;
+        frameCursor = Math.round(clamp(d.time, 0, DURATION) * FPS);
+        window.renderFrame(d.time);
+      } else if (d.type === 'STEP_FRAME' && typeof d.frame === 'number') {
+        playing = false;
+        frameCursor = d.frame;
+        var st = clamp(d.frame / FPS, 0, DURATION);
+        window.renderFrame(st);
+        if (window.parent) {
+          window.parent.postMessage({ type: 'FRAME_RENDERED', previewId: d.previewId, frame: d.frame, currentTime: st }, '*');
+        }
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>
+

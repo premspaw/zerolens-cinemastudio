@@ -283,7 +283,7 @@ export default function createRouter(deps) {
                                 url: uploaded,
                                 user_id: userId,
                                 created_at: new Date().toISOString(),
-                                model: modelName || 'nano-banana-2',
+                                model: targetModel || 'nano-banana-2',
                                 metadata: { aspect: '9:16', prompt: cleanPrompt, folder: 'marketing' }
                             }]);
                         } catch (dbErr) {

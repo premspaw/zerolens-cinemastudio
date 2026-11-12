@@ -1,0 +1,1768 @@
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { GoogleGenAI } from "@google/genai";
+import { useShorts } from '../../../hooks/useShorts';
+import { useAppStore, inferStudioFolder } from '../../../store';
+import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
+import {
+  ENGINES,
+  IMAGE_ENGINES,
+  MARKETING_CAMPAIGN_TYPES,
+  ADS_STUDIO_ENGINES,
+  ADS_NICHES,
+  ADS_TARGET_AUDIENCES,
+  ADS_ASPECT_RATIOS,
+  ADS_PROMPT_PRESETS,
+  DURATION_OPTIONS,
+  SEEDANCE_DURATION_OPTIONS,
+  VEO_DURATION_OPTIONS,
+  OMNI_DURATION_OPTIONS,
+  SIZE_OPTIONS,
+  QUALITY_OPTIONS,
+  LOADING_MESSAGES_DEFAULT,
+  CATEGORIES,
+  USD_TO_INR,
+  getGenerateCostINR,
+  TEMPLATES,
+  VIDEO_CATEGORIES,
+  VIDEO_TEMPLATES,
+  LS_KEY
+} from '../marketingConstants';
+
+export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
+    const userProfile = useAppStore(state => state.userProfile);
+    const currentUserId = userProfile?.id || null;
+    // Per-user localStorage key so admin-generated images never bleed into other users' galleries
+    const mktLSKey = currentUserId ? `marketing_generation_history_${currentUserId}` : null;
+    const userShorts = useAppStore(state => state.userShorts);
+    const userCredits = userShorts ?? 0;
+    const isAdmin = userProfile?.email === 'premspaw@gmail.com';
+
+    // Workspace mode: 'marketing' | 'ads-studio'
+    const [workspaceMode, setWorkspaceMode] = useState(initialWorkspace);
+    useEffect(() => {
+        if (initialWorkspace) setWorkspaceMode(initialWorkspace);
+    }, [initialWorkspace]);
+
+    // Ads Studio State
+    const [adsPrompt, setAdsPrompt] = useState('');
+    const [adsNiche, setAdsNiche] = useState('Beauty & Skincare');
+    const [adsCustomNiche, setAdsCustomNiche] = useState('');
+    const [adsAudience, setAdsAudience] = useState('Gen Z Trendsetters');
+    const [adsCustomAudience, setAdsCustomAudience] = useState('');
+    const [adsAspectRatio, setAdsAspectRatio] = useState('1:1');
+    const [adsBatchSize, setAdsBatchSize] = useState(1);
+    const [adsEngine, setAdsEngine] = useState('higgsfield/ads-studio/v1.0');
+    const [adsImages, setAdsImages] = useState([]);
+    const [adsIsUploading, setAdsIsUploading] = useState(false);
+    const adsFileInputRef = useRef(null);
+
+    const handleAdsFileUpload = async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+
+        const remaining = 10 - adsImages.length;
+        if (remaining <= 0) {
+            alert('Maximum 10 product reference images allowed.');
+            return;
+        }
+
+        const toUpload = files.slice(0, remaining);
+        setAdsIsUploading(true);
+
+        try {
+            // 1. Instantly read all files in parallel so thumbnails appear in 0ms!
+            const localPreviews = await Promise.all(toUpload.map(file => {
+                return new Promise((resolve) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve({ file, dataUrl: reader.result });
+                    reader.onerror = () => resolve({ file, dataUrl: null });
+                    reader.readAsDataURL(file);
+                });
+            }));
+
+            const validPreviews = localPreviews.filter(p => p.dataUrl).map(p => p.dataUrl);
+            setAdsImages(prev => [...prev, ...validPreviews]);
+
+            // 2. Concurrently upload all files to backend cloud CDN in parallel
+            Promise.all(localPreviews.map(async ({ file, dataUrl }) => {
+                if (!file || !dataUrl) return;
+                try {
+                    const formData = new FormData();
+                    formData.append('image', file);
+                    formData.append('userId', currentUserId || 'anonymous');
+
+                    const resp = await fetch(getApiUrl('/api/ads-studio/upload-asset'), {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        if (data.url) {
+                            setAdsImages(prev => prev.map(u => u === dataUrl ? data.url : u));
+                        }
+                    }
+                } catch (syncErr) {
+                    console.warn('[Ads Upload Sync]:', syncErr.message);
+                }
+            })).finally(() => {
+                setAdsIsUploading(false);
+            });
+
+        } catch (err) {
+            console.error('[Ads Upload Error]:', err);
+            setAdsIsUploading(false);
+        } finally {
+            if (adsFileInputRef.current) adsFileInputRef.current.value = '';
+        }
+    };
+
+    const handleAdsGenerate = async () => {
+        if (!adsPrompt.trim()) {
+            alert('Please enter your ad creative brief or vision first.');
+            return;
+        }
+
+        const activeEng = ADS_STUDIO_ENGINES.find(e => e.id === adsEngine) || ADS_STUDIO_ENGINES[0];
+        const totalCredits = (activeEng?.cost || 3) * adsBatchSize;
+
+        if (userCredits < totalCredits) {
+            alert(`Insufficient Shorts! You need ${totalCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
+            useAppStore.getState().setActiveTab('pricing');
+            return;
+        }
+
+        setIsGenerating(true);
+        setPollMsg('Ads Studio 1.0 rendering creative…');
+
+        try {
+            const finalNiche = adsCustomNiche.trim() || adsNiche;
+            const finalAudience = adsCustomAudience.trim() || adsAudience;
+
+            const resp = await fetch(getApiUrl('/api/ads-studio/generate'), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-user-id': currentUserId || 'anonymous'
+                },
+                body: JSON.stringify({
+                    prompt: adsPrompt.trim(),
+                    niche: finalNiche,
+                    target_audience: finalAudience,
+                    aspect_ratio: adsAspectRatio,
+                    batch_size: adsBatchSize,
+                    image_urls: adsImages,
+                    engine: adsEngine,
+                    sync: true
+                })
+            });
+
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.error || 'Ads generation failed.');
+            }
+
+            const images = data.images || [];
+            if (images.length === 0) throw new Error('No images returned by Ads Studio 1.0.');
+
+            // Display on the center hero canvas
+            setGeneratedImage(images[0].url);
+
+            // Resolve actual pixel dimensions for the chosen aspect ratio
+            const ADS_SIZE_MAP = {
+                '1:1': '1024x1024',
+                '3:4': '1024x1365',
+                '4:5': '1080x1350',
+                '9:16': '1024x1792',
+                '16:9': '1792x1024',
+                '21:9': '1792x768',
+            };
+            const resolvedSize = ADS_SIZE_MAP[adsAspectRatio] || (adsAspectRatio?.includes(':') ? adsAspectRatio.replace(':', 'x') : '1024x1024');
+
+            // Add all images to generation history & unified store
+            const newAssets = images.map((img, i) => ({
+                url: img.url,
+                ts: Date.now() + i,
+                size: resolvedSize,
+                aspect: adsAspectRatio,
+                ratio: adsAspectRatio,
+                type: 'image',
+                folder: 'marketing-ads',
+                prompt: adsPrompt.trim(),
+                engine: activeEng.label
+            }));
+
+            newAssets.forEach(a => useAppStore.getState().addUnifiedAsset(a));
+
+            setGenerationHistory(prev => {
+                const next = [...newAssets, ...prev].slice(0, 50);
+                try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { void 0; }
+                return next;
+            });
+
+            refreshShorts();
+        } catch (err) {
+            console.error('[Ads Studio Error]:', err);
+            alert('Ads Studio generation failed: ' + (err.message || 'Unknown error'));
+        } finally {
+            setIsGenerating(false);
+            setPollMsg('');
+        }
+    };
+    const [activeCategory, setActiveCategory] = useState('food');
+    const [templateTab, setTemplateTab] = useState('image'); // 'image' | 'video'
+    const [activeVideoCategory, setActiveVideoCategory] = useState('product');
+    const [selectedTemplate, setSelectedTemplate] = useState(null);
+    const [referenceImages, setReferenceImages] = useState([]); // Array of { id, url, base64, meta }
+    const [logoImage, setLogoImage] = useState(null);
+    const [isPostProcessing, setIsPostProcessing] = useState(false);
+    const [editInstruction, setEditInstruction] = useState('');
+    const [showEditBar, setShowEditBar] = useState(false);
+    const [showSidePanel, setShowSidePanel] = useState(false);
+    const [panelTab, setPanelTab] = useState('veo');
+    const [generateMode, setGenerateMode] = useState('image');
+    const [imageEngine, setImageEngine] = useState('gpt-image-2');
+    const [videoEngine, setVideoEngine] = useState('veo-3.1-fast-generate-preview');
+    const [videoDuration, setVideoDuration] = useState(8);
+    const [generateAudio, setGenerateAudio] = useState(false);
+    const [omniTask, setOmniTask] = useState('auto');
+    const [imageFormat, setImageFormat] = useState('png'); // 'png' | 'jpeg' | 'webp'
+    const [imageCompression, setImageCompression] = useState(80); // 0-100
+    const [imageBackground, setImageBackground] = useState('auto'); // 'auto' | 'opaque'
+    const [pollMsg, setPollMsg] = useState('');
+    const [firstFrame, setFirstFrame] = useState(null);
+    const [lastFrame, setLastFrame] = useState(null);
+    const firstFrameRef = useRef(null);
+    const lastFrameRef = useRef(null);
+    const [previewTemplateIdx, setPreviewTemplateIdx] = useState(null);
+    const [showPropertyDetails, setShowPropertyDetails] = useState(false); // 'image' | 'video'
+    const logoInputRef = useRef(null);
+    const [isGenerating, setIsGenerating] = useState(false);
+    const [generatedImage, setGeneratedImage] = useState(null);
+    const fileInputRef = useRef(null);
+    const [promptText, setPromptText] = useState('');
+    const [selectedStyle, setSelectedStyle] = useState('premium marketing');
+    const [brandColors, setBrandColors] = useState(['#FF0000', '#000000']);
+    const [isAnalyzing, setIsAnalyzing] = useState(false);
+    const [brandLogoPreview, setBrandLogoPreview] = useState(null);
+    const [zoomedImage, setZoomedImage] = useState(null);
+    const [zoomedIndex, setZoomedIndex] = useState(null);
+    const [inpaintOpen, setInpaintOpen] = useState(false);
+    const [upscalingItems, setUpscalingItems] = useState({});
+    const [marketingCampaignType, setMarketingCampaignType] = useState('carousel');
+    const [showGeneratorPanel, setShowGeneratorPanel] = useState(true);
+    const [showTemplatePanel, setShowTemplatePanel] = useState(false);
+    const [customTemplates, setCustomTemplates] = useState({ food: [], restaurant: [], realestate: [], medical: [], other: [] });
+    const [showAddModal, setShowAddModal] = useState(false);
+    const [templatesLoading, setTemplatesLoading] = useState(true);
+    const [recipeData, setRecipeData] = useState({
+        dish_name: '',
+        dish_presentation: '',
+        ingredients: [],
+        steps: [],
+        meta: { calories: '', time: '', servings: 4 }
+    });
+    const [quality, setQuality] = useState('medium');
+    const [imageSize, setImageSize] = useState('1024x1024');
+    const [specialIngredients, setSpecialIngredients] = useState([]);
+    const [ingredientInput, setIngredientInput] = useState('');
+    const [realEstateData, setRealEstateData] = useState({
+        property_name: '',
+        property_type: 'apartment',
+        location: '',
+        price: '',
+        bedrooms: '',
+        bathrooms: '',
+        area: '',
+        features: '',
+        tagline: '',
+        agent_name: '',
+    });
+    const [medicalData, setMedicalData] = useState({
+        clinic_name: '',
+        doctor_name: '',
+        specialization: '',
+        phone: '',
+        address: '',
+        services: '',
+        tagline: '',
+        timings: '',
+    });
+    // Reset omniTask to auto if firstFrame is cleared
+    useEffect(() => {
+        if (omniTask === 'image_to_video' && !firstFrame) {
+            setOmniTask('auto');
+        }
+    }, [firstFrame, omniTask]);
+
+    // Meta details are now stored inline within the referenceImages array elements
+    const [generationHistory, setGenerationHistory] = useState(() => {
+        // Start empty for unidentified users — prevents loading admin's cached images.
+        if (!currentUserId) return [];
+        try {
+            const saved = localStorage.getItem(`marketing_generation_history_${currentUserId}`);
+            const parsed = saved ? JSON.parse(saved) : [];
+            return (Array.isArray(parsed) ? parsed : []).filter(item => inferStudioFolder(item) === 'marketing');
+        } catch { return []; }
+    });
+
+    // Hydrate and sync marketing assets from unified gallery so server-persisted marketing assets show
+    useEffect(() => {
+        if (!currentUserId) return;
+        const unified = useAppStore.getState().unifiedGallery || [];
+        const mktItems = unified.filter(item => inferStudioFolder(item) === 'marketing');
+        if (mktItems.length > 0) {
+            setGenerationHistory(prev => {
+                const existingUrls = new Set(prev.map(i => i.url));
+                const missing = mktItems.filter(m => !existingUrls.has(m.url));
+                if (missing.length === 0) return prev;
+                const combined = [...prev, ...missing].sort((a, b) => (b.ts || b.timestamp || 0) - (a.ts || a.timestamp || 0));
+                return combined.slice(0, 50);
+            });
+        }
+    }, [currentUserId]);
+    const [gallerySearch, setGallerySearch] = useState('');
+    const [activeTag, setActiveTag] = useState(null);
+    const [isGeneratingPrompt, setIsGeneratingPrompt] = useState(false);
+
+    const { spend, refund, canAfford, refresh: refreshShorts } = useShorts();
+
+    // Only user-supplied keys may be used by a browser SDK.
+    const getApiKey = () => localStorage.getItem('GOOGLE_API_KEY') || window.aistudio?.apiKey || '';
+    const getAI = () => {
+        const key = getApiKey();
+        if (!key) throw new Error("No API Key detected. Please provide a Gemini API Key.");
+        return new GoogleGenAI({ apiKey: key });
+    };
+
+    const cleanErrorMessage = (msg) => {
+        if (!msg || typeof msg !== 'string') return '';
+        let cleaned = msg;
+        if (cleaned.toLowerCase().includes('real person') || cleaned.toLowerCase().includes('realperson')) {
+            return "Real-Person Policy Flagged: Volcano/BytePlus Ark safety filters restrict generating video from reference images that resemble real people. Recommendations: 1) Switch to Veo 3.1 or 2) Use a more stylized or cartoonish/drawn reference image.";
+        }
+        if (cleaned.includes('SAFETY_REFUSAL') || cleaned.toLowerCase().includes('safety filter')) {
+            return "Safety Filter Blocked: The prompt or input image triggered the model's safety filters. Please refine your prompt text or try a different reference image.";
+        }
+        return cleaned;
+    };
+    const pollSeedanceTask = async (taskId, activePrompt, activeRatio, engine, folder = 'marketing') => {
+        const engineLabel = engine.includes('fast') ? 'Seedance Fast' : 'Seedance 2.0';
+
+        for (let i = 0; i < 250; i++) {
+            await new Promise(r => setTimeout(r, 6000));
+            const elapsed = (i + 1) * 6;
+            setPollMsg(`Rendering video... (${elapsed}s)`);
+
+            try {
+                const res = await fetch(getApiUrl(`/api/seedance/status/${taskId}?userId=${currentUserId}&aspectRatio=${activeRatio}&engine=${engine}&folder=${folder}`));
+                const json = await res.json();
+                const st = json.status;
+
+                if (st === 'completed') {
+                    const url = json.url;
+                    if (url) {
+                        const newAsset = { url, ts: Date.now(), size: imageSize, aspect: activeRatio, type: 'video', folder: 'marketing', prompt: activePrompt };
+                        useAppStore.getState().addUnifiedAsset(newAsset);
+                        setGenerationHistory(prev => {
+                            const next = [newAsset, ...prev.filter(x => x.url !== url)].slice(0, 50);
+                            try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                            return next;
+                        });
+                        refreshShorts();
+                        return;
+                    }
+                }
+
+                if (st === 'failed' || st === 'error') {
+                    const cleanErr = cleanErrorMessage(json.error || json.message || `${engineLabel} generation failed.`);
+                    throw new Error(cleanErr);
+                }
+            } catch (pollErr) {
+                console.warn('[Seedance Poll Error]:', pollErr.message);
+                if (pollErr.message.includes('Volcano') || pollErr.message.includes('safety') || pollErr.message.includes('failed')) {
+                    throw pollErr;
+                }
+                continue;
+            }
+        }
+        throw new Error(`${engineLabel} compilation timed out.`);
+    };
+
+    const getRequiredCredits = (engineId, customDuration) => {
+        const duration = customDuration ?? videoDuration;
+        if (generateMode === 'image') {
+            if (engineId === 'gpt-image-2') {
+                if (quality === 'low') return 1;
+                if (quality === 'high') return 5;
+                return 3; // default medium (HD)
+            }
+            return IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
+        }
+        if (engineId === 'omni-flash') {
+            const costPerSec = generateAudio ? 8 : 6; // halved from 15 : 12
+            return Math.ceil(costPerSec * 1.1 * duration);
+        }
+        if (engineId.startsWith('veo-3.1') || engineId === 'veo3') {
+            let costPerSec = 5;
+            const modelId = engineId === 'veo3' ? 'veo-3.1-generate-preview' : engineId;
+            if (modelId === 'veo-3.1-generate-preview') {
+                costPerSec = generateAudio ? 27 : 15; // halved from 54 : 30
+            } else if (modelId === 'veo-3.1-fast-generate-preview') {
+                costPerSec = generateAudio ? 8 : 6; // halved from 15 : 12
+            } else if (modelId === 'veo-3.1-lite-generate-preview') {
+                costPerSec = generateAudio ? 5 : 3; // halved from 10 : 6
+            }
+            return costPerSec * duration;
+        }
+        if (engineId === 'seedance-fast') {
+            return 6 * duration; // halved from 12
+        }
+        if (engineId === 'seedace' || engineId === 'seedance2') {
+            return 8 * duration; // halved from 16
+        }
+        return (ENGINES.find(e => e.id === engineId)?.cost || 4) * duration;
+    };
+
+    useEffect(() => {
+        const isOmni = videoEngine === 'omni' || videoEngine === 'omni-flash' || videoEngine === 'omni-flash-1.1' || videoEngine === 'gemini-omni-1.1-flash' || videoEngine === 'gemini-omni-1.1-flash-preview';
+        const isSeed = videoEngine === 'seedance-fast' || videoEngine === 'seedace';
+        const isVeo3 = videoEngine.startsWith('veo-3.1');
+        
+        if (isOmni) {
+            if (![4, 6, 10].includes(videoDuration)) {
+                if (videoDuration < 5) setVideoDuration(4);
+                else if (videoDuration < 8) setVideoDuration(6);
+                else setVideoDuration(10);
+            }
+        } else if (isVeo3) {
+            if (![4, 6, 8].includes(videoDuration)) {
+                if (videoDuration < 5) setVideoDuration(4);
+                else if (videoDuration < 8) setVideoDuration(6);
+                else setVideoDuration(8);
+            }
+        } else if (isSeed) {
+            if (![5, 10, 15].includes(videoDuration)) {
+                if (videoDuration <= 7) setVideoDuration(5);
+                else if (videoDuration <= 12) setVideoDuration(10);
+                else setVideoDuration(15);
+            }
+        } else {
+            if (![5, 8, 10].includes(videoDuration)) {
+                if (videoDuration <= 6) setVideoDuration(5);
+                else if (videoDuration <= 9) setVideoDuration(8);
+                else setVideoDuration(10);
+            }
+        }
+    }, [videoEngine, videoDuration]);
+
+    useEffect(() => {
+        if (generateMode === 'image' && imageEngine === 'gpt-image-2') {
+            const validValues = ['1024x1024', '2048x1152', '2160x3840'];
+            if (!validValues.includes(imageSize)) {
+                setImageSize('1024x1024');
+            }
+        }
+    }, [imageEngine, generateMode, imageSize]);
+
+    const getAvailableSizes = () => {
+        if (generateMode === 'image' && imageEngine === 'gpt-image-2') {
+            return [
+                { value: '1024x1024', label: '1:1 Square (Feed)',    desc: '1:1 social post & carousel', ratio: '1:1' },
+                { value: '2048x1152', label: '16:9 Landscape', desc: '16:9 widescreen & web', ratio: '16:9' },
+                { value: '2160x3840', label: '9:16 Story / Reel',     desc: '9:16 vertical video & story', ratio: '9:16' }
+            ];
+        }
+        return SIZE_OPTIONS;
+    };
+
+    const activeDurationOptions = (() => {
+        const isOmni = videoEngine === 'omni' || videoEngine === 'omni-flash' || videoEngine === 'omni-flash-1.1' || videoEngine === 'gemini-omni-1.1-flash' || videoEngine === 'gemini-omni-1.1-flash-preview';
+        const isSeed = videoEngine === 'seedance-fast' || videoEngine === 'seedace' || videoEngine === 'seedance-2.5';
+        const isVeo3 = videoEngine.startsWith('veo-3.1');
+        if (isOmni) return OMNI_DURATION_OPTIONS;
+        if (isVeo3) return VEO_DURATION_OPTIONS;
+        if (isSeed) return [
+            { value: 5, label: '5 Seconds', desc: 'Quick cut — fast social hook' },
+            { value: 10, label: '10 Seconds', desc: 'Standard narrative flow' },
+            { value: 15, label: '15 Seconds', desc: 'Maximum full commercial' },
+        ];
+        return DURATION_OPTIONS;
+    })();
+    // Load persisted custom templates — DB first, localStorage fallback
+    useEffect(() => {
+        // Load from localStorage immediately so UI isn't blank
+        // but strip any stale localhost proxy URLs
+        try {
+            const cached = localStorage.getItem(LS_KEY);
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                Object.values(parsed).forEach(arr => arr.forEach(t => {
+                    const m = (t.imageUrl || '').match(/proxy-image\?url=(.+)$/);
+                    if (m) t.imageUrl = decodeURIComponent(m[1]);
+                }));
+                setCustomTemplates(parsed);
+            }
+        } catch (_) {
+            /* ignore */
+        }
+
+        fetch(getApiUrl('/api/marketing/templates'))
+            .then(r => r.ok ? r.json() : Promise.reject(r.status))
+            .then(rows => {
+                if (!Array.isArray(rows)) return;
+                const grouped = { food: [], restaurant: [], realestate: [], medical: [], other: [] };
+                rows.forEach(row => {
+                    const cat = row.category || 'other';
+                    if (!grouped[cat]) grouped[cat] = [];
+                    // Strip old localhost proxy wrapper if present → use direct R2 URL
+                    let imageUrl = row.image_url || '';
+                    const proxyMatch = imageUrl.match(/proxy-image\?url=(.+)$/);
+                    if (proxyMatch) imageUrl = decodeURIComponent(proxyMatch[1]);
+                    grouped[cat].push({
+                        id: row.id,
+                        name: row.name,
+                        imageUrl,
+                        prompt: row.prompt,
+                        aspect: row.aspect,
+                        isCustom: true,
+                    });
+                });
+                setCustomTemplates(grouped);
+                try { localStorage.setItem(LS_KEY, JSON.stringify(grouped)); } catch (_) { /* ignore */ }
+            })
+            .catch(err => console.warn('[Templates] DB unavailable, using localStorage cache:', err))
+            .finally(() => setTemplatesLoading(false));
+    }, []);
+
+    const handleAddTemplate = async (tpl) => {
+        const updated = (prev) => ({
+            ...prev,
+            [activeCategory]: [...(prev[activeCategory] || []), tpl]
+        });
+        setCustomTemplates(prev => {
+            const next = updated(prev);
+            try { localStorage.setItem(LS_KEY, JSON.stringify(next)); } catch (_) { /* ignore */ }
+            return next;
+        });
+        fetch(getApiUrl('/api/marketing/templates'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: tpl.id, name: tpl.name, image_url: tpl.imageUrl,
+                prompt: tpl.prompt, aspect: tpl.aspect,
+                category: activeCategory, user_id: currentUserId,
+            })
+        }).catch(() => {}); // localStorage is source of truth; DB sync is best-effort
+    };
+
+    const handleDeleteCustom = async (tplId) => {
+        setCustomTemplates(prev => {
+            const next = { ...prev, [activeCategory]: prev[activeCategory].filter(t => t.id !== tplId) };
+            try { localStorage.setItem(LS_KEY, JSON.stringify(next)); } catch (_) { /* ignore */ }
+            return next;
+        });
+        fetch(getApiUrl(`/api/marketing/templates/${tplId}`), { method: 'DELETE' }).catch(() => {}); // best-effort
+    };
+
+    const allTemplates = [
+        ...(TEMPLATES[activeCategory] || []),
+        ...(customTemplates[activeCategory] || [])
+    ];
+    console.log('[GALLERY] Custom templates for', activeCategory, ':', customTemplates[activeCategory]?.map(t => ({ name: t.name, url: t.imageUrl?.slice(0, 60) })));
+
+    const allTags = [...new Set(allTemplates.flatMap(t => t.tags || []))];
+    const filteredTemplates = allTemplates.filter(t => {
+        const matchSearch = !gallerySearch || t.name.toLowerCase().includes(gallerySearch.toLowerCase());
+        const matchTag = !activeTag || (t.tags || []).includes(activeTag);
+        return matchSearch && matchTag;
+    });
+
+    // ── Zoom/Lightbox helpers ──────────────────────────────────────────────
+    const openZoom = (url, idx = null) => {
+        setZoomedImage(url);
+        setZoomedIndex(idx);
+    };
+    const closeZoom = () => {
+        setZoomedImage(null);
+        setZoomedIndex(null);
+    };
+
+    const getGeminiAspectRatio = (size) => {
+        if (!size) return '1:1';
+        const str = String(size).toLowerCase().trim();
+        if (str === '3:4' || str === '3/4' || str.includes('1024x1365') || str.includes('768x1024')) return '3:4';
+        if (str === '4:3' || str === '4/3' || str.includes('1365x1024') || str.includes('1024x768')) return '4:3';
+        if (str === '4:5' || str === '4/5' || str.includes('1080x1350')) return '3:4'; // Closest native Google GenAI portrait aspect
+        if (str === '16:9' || str === '16/9' || str.includes('1536x1024') || str.includes('2048x1152') || str.includes('3840x2160') || str.includes('1792x1024') || str.includes('21:9')) return '16:9';
+        if (str === '9:16' || str === '9/16' || str.includes('1024x1536') || str.includes('2160x3840') || str.includes('1024x1792')) return '9:16';
+        return '1:1';
+    };
+
+    const handleUpscale = async (item, targetRes, e) => {
+        if (e) e.stopPropagation();
+        
+        const showToast = useAppStore.getState().showToast;
+        
+        const isVideo = item.type === 'video' || item.url?.includes('.mp4');
+        if (isVideo) {
+            if (showToast) showToast("Only images can be upscaled.", "error");
+            return;
+        }
+
+        setUpscalingItems(prev => ({ ...prev, [item.url]: targetRes }));
+        closeZoom();
+        setIsGenerating(true);
+        
+        const costKey = 'image_upscale_4k';
+        const requiredCredits = targetRes === '4K' ? 5 : 2;
+
+        try {
+            // Check if user can afford
+            if (!canAfford(costKey, requiredCredits)) {
+                throw new Error(`Insufficient Shorts! You need ${requiredCredits}⚡ to upscale.`);
+            }
+
+            // Deduct credits
+            const spendResult = await spend(costKey, requiredCredits);
+            if (!spendResult.success) {
+                throw new Error(spendResult.reason || 'Failed to authorize credit deduction.');
+            }
+
+            if (showToast) showToast(`Initiating ${targetRes} refinement using Nano Banana...`, "info");
+
+            const prompt = `REFINE TO ${targetRes}: Upscale this image to high resolution. 
+STRICT RULE: Maintain 100% pixel-perfect fidelity to the original subject, lighting, and composition. 
+DO NOT add new objects or change the scene. Enhance only.
+Any written text, characters, letters, numbers, and labels inside the image must be corrected, rendered with clear typography, and made perfectly sharp, legible, and clearly visible.`;
+
+            // Derive aspect ratio from item size
+            const aspect = getGeminiAspectRatio(item.size);
+
+            const payload = {
+                model: targetRes === '4K' ? 'gemini-3-pro-image-preview' : 'gemini-3.1-flash-image-preview', // Call premium Pro model for 4K upscaling/text correction
+                prompt,
+                aspect_ratio: aspect,
+                quality: targetRes,
+                imageSize: targetRes,
+                resolution: targetRes,
+                referenceImages: [item.url], // Pass URL directly — let backend download
+                userId: currentUserId,
+                folder: 'marketing'
+            };
+
+            const resp = await fetch(getApiUrl('/api/generate-image'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || data.message || 'Upscale request failed.');
+
+            if (data.url) {
+                const finalAspect = aspect || getGeminiAspectRatio(item.size);
+                const newItem = {
+                    url: data.url,
+                    ts: Date.now(),
+                    size: targetRes === '4K' ? '3840x2160' : '2048x1152',
+                    aspect: finalAspect,
+                    type: 'image',
+                    folder: 'marketing',
+                    prompt: prompt,
+                    engine: `Gemini (${targetRes})`
+                };
+                useAppStore.getState().addUnifiedAsset(newItem);
+
+                // Add the new upscaled image to the top of the history
+                setGenerationHistory(prev => {
+                    const next = [newItem, ...prev.filter(x => x.url !== data.url)].slice(0, 50);
+                    try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                    return next;
+                });
+                
+                setGeneratedImage(data.url);
+                
+                if (showToast) showToast(`Image successfully upscaled to ${targetRes}!`, "success");
+            } else {
+                throw new Error("Upscale API returned no URL.");
+            }
+        } catch (err) {
+            console.error("[Upscale Error]:", err);
+            // Refund credits on failure
+            await refund(costKey, requiredCredits);
+            if (showToast) showToast(`Upscale failed: ${err.message}`, "error");
+        } finally {
+            setIsGenerating(false);
+            setUpscalingItems(prev => {
+                const next = { ...prev };
+                delete next[item.url];
+                return next;
+            });
+            refreshShorts();
+        }
+    };
+
+    // ── Download helper (blob fetch to force save-as on cross-origin URLs) ─
+    const downloadAsset = async (url, type = 'image') => {
+        const ext = type === 'video' ? 'mp4' : 'png';
+        const filename = `marketing-asset-${Date.now()}.${ext}`;
+
+        // Step 1: Try proxying through our backend (same-origin) so the
+        // browser's `download` attribute works on cross-origin CDN URLs.
+        try {
+            const proxyUrl = getApiUrl(`/api/proxy-image?url=${encodeURIComponent(url)}`);
+            const resp = await fetch(proxyUrl);
+            if (!resp.ok) throw new Error(`Proxy fetch failed: ${resp.status}`);
+            const blob = await resp.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+            return;
+        } catch (proxyErr) {
+            console.warn('[downloadAsset] Proxy failed, trying direct fetch:', proxyErr.message);
+        }
+
+        // Step 2: Direct fetch (works if CDN has permissive CORS headers).
+        try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error('Direct fetch failed');
+            const blob = await resp.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+            return;
+        } catch (directErr) {
+            console.warn('[downloadAsset] Direct fetch failed, opening new tab:', directErr.message);
+        }
+
+        // Step 3: Open in new tab — NEVER replace the current app page.
+        window.open(url, '_blank', 'noopener,noreferrer');
+    };
+
+    // Derive CSS aspect-ratio string from an item object, ratio string (e.g. '3:4'), or WxH size string (e.g. '1024x1365')
+    const getAspectRatio = (input) => {
+        if (!input) return '1/1';
+        let val = input;
+        if (typeof input === 'object') {
+            val = input.aspect || input.aspect_ratio || input.ratio || input.size || '1/1';
+        }
+        if (typeof val !== 'string') return '1/1';
+        const trimmed = val.trim();
+        if (!trimmed || trimmed === 'auto') return '1/1';
+
+        // Check for colon notation e.g. '3:4', '16:9', '9:16', '1:1', '21:9', '4:5'
+        if (trimmed.includes(':')) {
+            const parts = trimmed.split(':').map(Number);
+            if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+                return `${parts[0]}/${parts[1]}`;
+            }
+        }
+
+        // Check for slash notation e.g. '3/4', '16/9', '9/16', '1/1', '21/9', '4/5'
+        if (trimmed.includes('/')) {
+            const parts = trimmed.split('/').map(Number);
+            if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+                return `${parts[0]}/${parts[1]}`;
+            }
+        }
+
+        // Check for WxH notation e.g. '1024x1365', '1792x1024', '1080x1350'
+        if (trimmed.toLowerCase().includes('x')) {
+            const parts = trimmed.toLowerCase().split('x').map(Number);
+            if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+                return `${parts[0]}/${parts[1]}`;
+            }
+        }
+
+        return '1/1';
+    };
+
+    const addIngredient = () => {
+        const val = ingredientInput.trim();
+        if (val && !specialIngredients.includes(val)) {
+            setSpecialIngredients(prev => [...prev, val]);
+        }
+        setIngredientInput('');
+    };
+    const removeIngredient = (idx) => setSpecialIngredients(prev => prev.filter((_, i) => i !== idx));
+    // Helper to convert image prompt to video cinematic prompt
+    const toVideoPrompt = (imgPrompt, templateName) => {
+        if (!imgPrompt) return `Cinematic product video for ${templateName || 'marketing'}. Dynamic camera movement, professional lighting, slow motion reveal, photorealistic, 4K quality.`;
+        // Extract key elements from image prompt
+        const base = imgPrompt.replace(/photorealistic|high resolution|no watermarks?|no logos?/gi, '').trim();
+        return `Cinematic video: ${base}. Dynamic camera movement, smooth pan and dolly shots, professional lighting, shallow depth of field, motion blur, slow motion reveal, photorealistic, 4K quality, no watermarks.`;
+    };
+
+    const handleTemplateSelect = (template) => {
+        setSelectedTemplate(template);
+        // Set prompt based on current mode
+        if (generateMode === 'video') {
+            setPromptText(toVideoPrompt(template.prompt, template.name));
+        } else {
+            setPromptText(template.prompt);
+        }
+        setGeneratedImage(null);
+        // On mobile, automatically close the template panel and reveal generator
+        if (window.innerWidth < 768) {
+            setShowTemplatePanel(false);
+            setShowGeneratorPanel(true);
+        }
+    };
+
+    // Update prompt when switching between Image/Video modes
+    useEffect(() => {
+        if (!selectedTemplate) return;
+        if (generateMode === 'video') {
+            setPromptText(toVideoPrompt(selectedTemplate.prompt, selectedTemplate.name));
+        } else {
+            setPromptText(selectedTemplate.prompt);
+        }
+    }, [generateMode, selectedTemplate]);
+
+
+    const saveGeneratedAsTemplate = async () => {
+        if (!generatedImage) return;
+        const name = window.prompt('Name this template:', `${selectedTemplate?.name || 'Generated'} Variant`);
+        if (!name) return;
+        const tpl = {
+            id: `custom_${Date.now()}`,
+            name: name.trim(),
+            imageUrl: generatedImage,
+            prompt: promptText || selectedTemplate?.prompt || '',
+            aspect: selectedTemplate?.aspect || '16/9',
+            tags: ['ai-generated'],
+            isCustom: true,
+        };
+        handleAddTemplate(tpl);
+    };
+
+    const handleGeneratePrompt = async () => {
+        setIsGeneratingPrompt(true);
+        try {
+            const resp = await fetch(getApiUrl('/api/marketing/generate-prompt'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    category: activeCategory,
+                    recipeData,
+                    medicalData,
+                    specialIngredients,
+                    brandColors,
+                    selectedStyle,
+                    referenceImage: referenceImages[0]?.url || null
+                })
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || 'Prompt generation failed');
+            // Merge AI-generated prompt into the existing finalPrompt structure
+            const aiPrompt = data.prompt;
+            const merged = {
+                goal: aiPrompt.goal || `Create a professional marketing asset`,
+                mode: aiPrompt.mode || (selectedStyle === 'infographic' ? 'detailed_infographic' : 'premium_product_ad'),
+                scene: aiPrompt.scene || `Minimalist modern ${selectedStyle} aesthetic, soft diffused lighting.`,
+                subject: aiPrompt.subject || (recipeData.dish_name || medicalData.clinic_name || promptText),
+                details: {
+                    composition: aiPrompt.details?.composition || 'Centered subject with balanced negative space',
+                    visual_quality: aiPrompt.details?.visual_quality || '8K resolution, ultra-sharp, photorealistic, cinematic lighting',
+                    ...(activeCategory === 'medical' ? {
+                        medical_context: {
+                            clinic_name: medicalData.clinic_name,
+                            doctor: medicalData.doctor_name,
+                            specialization: medicalData.specialization,
+                            phone: medicalData.phone,
+                            address: medicalData.address,
+                            services: medicalData.services,
+                            tagline: medicalData.tagline,
+                            timings: medicalData.timings,
+                        }
+                    } : {
+                        recipe_context: recipeData.dish_name ? {
+                            dish: recipeData.dish_name,
+                            presentation: recipeData.dish_presentation || 'Modern editorial plating',
+                            nutrition: recipeData.meta,
+                            ingredients: recipeData.ingredients,
+                            steps: recipeData.steps
+                        } : null
+                    })
+                },
+                special_ingredients: (activeCategory !== 'medical' && specialIngredients.length > 0) ? specialIngredients : undefined,
+                constraints: aiPrompt.constraints || [
+                    'No watermarks',
+                    'No generic placeholder text',
+                    ...(brandLogoPreview ? ['Include the uploaded brand logo prominently'] : []),
+                    `Preserve brand colors: ${brandColors.join(', ')}`,
+                    'High contrast for readability'
+                ]
+            };
+            setPromptText(JSON.stringify(merged, null, 2));
+        } catch (err) {
+            console.error('Prompt gen failed:', err);
+            alert('Prompt generation failed: ' + err.message);
+        } finally {
+            setIsGeneratingPrompt(false);
+        }
+    };
+
+    // Normalize any image format (AVIF, BMP, TIFF, HEIC, etc.) to PNG via Canvas.
+    // OpenAI images API only accepts: png, jpeg, gif, webp.
+    const normalizeImageForOpenAI = (dataUrl) => new Promise((resolve) => {
+        const SUPPORTED = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+        const mime = dataUrl.match(/data:([^;]+)/)?.[1];
+        if (mime && SUPPORTED.includes(mime.toLowerCase())) {
+            resolve(dataUrl);
+            return;
+        }
+        
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+                ctx.drawImage(img, 0, 0);
+                try {
+                    const pngDataUrl = canvas.toDataURL('image/png');
+                    resolve(pngDataUrl);
+                } catch (err) {
+                    console.error('Canvas conversion error:', err);
+                    resolve(dataUrl);
+                }
+            } else {
+                resolve(dataUrl);
+            }
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+    });
+
+    const handleFileUpload = async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+
+        const remaining = 9 - referenceImages.length;
+        if (remaining <= 0) {
+            alert("You can upload a maximum of 9 reference images.");
+            return;
+        }
+        const filesToUpload = files.slice(0, remaining);
+
+        filesToUpload.forEach((file, index) => {
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                const rawBase64 = event.target.result;
+                const base64 = await normalizeImageForOpenAI(rawBase64);
+
+                const tempId = Math.random().toString();
+                const newImg = { id: tempId, url: base64, base64 };
+                setReferenceImages(prev => [...prev, newImg]);
+
+                // Run analysis/default prompt only for the first image
+                const isFirstImage = index === 0 && referenceImages.length === 0;
+
+                if (selectedTemplate && isFirstImage && activeCategory !== 'realestate' && activeCategory !== 'medical') {
+                    setPromptText(`Ultra-clean modern recipe infographic. Showcase the attached food image in a visually appealing finished form—sliced, plated, or portioned—floating slightly in perspective or angled view. Arrange ingredients, steps, and tips around the dish in a dynamic editorial layout, not restricted to top-down. Ingredients Section: Include icons or mini illustrations for each ingredient with quantities. Arrange them in clusters, lists, or circular flows connected visually to the dish. Steps Section: Show preparation steps with numbered panels, arrows, or lines, forming a logical flow around the main dish. Include small cooking icons (knife, pan, oven, timer) where helpful. Additional Info: Total calories, prep/cook time, servings, spice level—displayed as clean bubbles or badges near the dish. Visual Style: Editorial infographic meets lifestyle food photography. Vibrant, natural food colors, subtle drop shadows, clean vector icons, modern typography, soft gradients for step panels. Composition: Finished meal as hero visual in perspective or angled view. Ingredients and steps flow dynamically around the dish. Clear visual hierarchy: dish > steps > ingredients > optional stats. Enough negative space to keep design airy and readable. Soft natural studio lighting, minimal textured or gradient background. Output: 1080x1080, ultra-crisp, social-feed optimized, no watermarks.`);
+                }
+
+                setIsAnalyzing(true);
+                try {
+                    const [uploadResp, analyzeResp] = isFirstImage
+                        ? await Promise.all([
+                            fetch(getApiUrl('/api/marketing/upload-reference'), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ image: base64, userId: currentUserId })
+                            }),
+                            fetch(getApiUrl('/api/marketing/analyze-image'), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ image: base64 })
+                            })
+                          ])
+                        : await Promise.all([
+                            fetch(getApiUrl('/api/marketing/upload-reference'), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ image: base64, userId: currentUserId })
+                            })
+                          ]);
+
+                    const uploadData = await uploadResp.json();
+                    if (uploadData.url) {
+                        setReferenceImages(prev => prev.map(item =>
+                            item.id === tempId
+                                ? { ...item, url: uploadData.url, meta: { url: uploadData.url, bucket: uploadData.bucket, storage: uploadData.storage } }
+                                : item
+                        ));
+                    }
+
+                    if (isFirstImage && analyzeResp) {
+                        const analyzeData = await analyzeResp.json();
+                        if (analyzeData.dish_name) {
+                            setRecipeData(analyzeData);
+                        }
+                    }
+                } catch (err) {
+                    console.error("Upload/Analysis failed:", err);
+                } finally {
+                    setIsAnalyzing(false);
+                }
+            };
+            reader.readAsDataURL(file);
+        });
+    };
+
+    const handleBrandImage = async () => {
+        if (!generatedImage || !logoImage) return;
+        setIsPostProcessing(true);
+        try {
+            const payload = {
+                model: 'gpt-image-2',
+                prompt: 'Add the logo from the second image to the top-right corner of the first image. Keep it clean, proportional, and subtle. Preserve all food content and colors exactly.',
+                quality,
+                size: imageSize,
+                userId: currentUserId,
+                image: generatedImage,
+                secondImage: logoImage,
+                format: imageFormat,
+                output_compression: imageCompression,
+                background: imageBackground,
+                folder: 'marketing'
+            };
+            const resp = await fetch(getApiUrl('/api/generate-image'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await resp.json();
+            if (data.url || data.imageUrl) setGeneratedImage(data.url || data.imageUrl);
+            else throw new Error(data.error || 'Branding failed');
+        } catch (err) {
+            alert('Branding failed: ' + err.message);
+        } finally {
+            setIsPostProcessing(false);
+        }
+    };
+
+    const handleEditImage = async () => {
+        if (!generatedImage || !editInstruction.trim()) return;
+        setIsPostProcessing(true);
+        try {
+            const payload = {
+                model: 'gpt-image-2',
+                prompt: editInstruction.trim(),
+                quality,
+                size: imageSize,
+                userId: currentUserId,
+                image: generatedImage,
+                format: imageFormat,
+                output_compression: imageCompression,
+                background: imageBackground,
+                folder: 'marketing'
+            };
+            const resp = await fetch(getApiUrl('/api/generate-image'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await resp.json();
+            if (data.url || data.imageUrl) { setGeneratedImage(data.url || data.imageUrl); setEditInstruction(''); setShowEditBar(false); }
+            else throw new Error(data.error || 'Edit failed');
+        } catch (err) {
+            alert('Edit failed: ' + err.message);
+        } finally {
+            setIsPostProcessing(false);
+        }
+    };
+
+    const handleGenerate = async () => {
+        if (!selectedTemplate && !promptText.trim() && referenceImages.length === 0) {
+            alert('Please select a template, upload an image, or enter a prompt first.');
+            return;
+        }
+
+        const requiredCredits = getRequiredCredits(generateMode === 'image' ? imageEngine : videoEngine);
+        const costKey = generateMode === 'image' ? imageEngine : videoEngine;
+
+        if (!canAfford(costKey, requiredCredits)) {
+            alert(`Insufficient Shorts! You need ${requiredCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
+            useAppStore.getState().setActiveTab('pricing');
+            return;
+        }
+
+        setIsGenerating(true);
+        setPollMsg('');
+
+        // Deduct credits
+        try {
+            const spendResult = await spend(costKey, requiredCredits);
+            if (!spendResult.success) {
+                throw new Error(spendResult.reason || 'Failed to authorize credit deduction.');
+            }
+        } catch (err) {
+            setIsGenerating(false);
+            alert(err.message || 'Credit deduction failed.');
+            return;
+        }
+
+        if (generateMode === 'video') {
+            try {
+                const isOmni = videoEngine === 'omni' || videoEngine === 'omni-flash' || videoEngine === 'omni-flash-1.1' || videoEngine === 'gemini-omni-1.1-flash' || videoEngine === 'gemini-omni-1.1-flash-preview';
+                const isSeed = videoEngine === 'seedance-fast' || videoEngine === 'seedace';
+                
+                if (isOmni) {
+                    setPollMsg('Gemini Omni rendering video...');
+                    const aspectMap = {
+                        '1536x1024': '16:9',
+                        '1024x1536': '9:16',
+                        '1024x1024': '16:9',
+                        '1024x1792': '9:16',
+                        '1792x1024': '16:9'
+                    };
+                    const targetModel = 'gemini-omni-1.1-flash';
+
+                    // Convert staged reference images to expected structure
+                    const ref_images = referenceImages.map(img => ({
+                        url: img.url || img.base64
+                    }));
+
+                    const _headers = { 'Content-Type': 'application/json' };
+                    const customKey = getApiKey();
+                    if (customKey) _headers['x-admin-trial-key'] = customKey;
+
+                    const resp = await fetch(getApiUrl('/api/omni-i2v'), {
+                        method: 'POST',
+                        headers: _headers,
+                        body: JSON.stringify({
+                            image: firstFrame || referenceImages[0]?.url || referenceImages[0]?.base64 || undefined,
+                            firstFrameImage: firstFrame || undefined,
+                            lastFrameImage: lastFrame || undefined,
+                            imageEnd: lastFrame || undefined,
+                            motionPrompt: promptText || 'Cinematic product video',
+                            duration: videoDuration,
+                            aspectRatio: aspectMap[imageSize] || '9:16',
+                            resolution: '1080p',
+                            model: targetModel,
+                            ref_images,
+                            userId: currentUserId,
+                            generateAudio,
+                            task: omniTask,
+                            creditReason: 'marketing_video_generation'
+                        })
+                    });
+
+                    const data = await resp.json();
+                    const aspect = aspectMap[imageSize] || '9:16';
+                    const newAsset = { url: data.videoUrl, ts: Date.now(), size: imageSize, aspect, type: 'video', folder: 'marketing', prompt: promptText };
+                    useAppStore.getState().addUnifiedAsset(newAsset);
+
+                    setGenerationHistory(prev => {
+                        const next = [newAsset, ...prev.filter(x => x.url !== data.videoUrl)].slice(0, 50);
+                        try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                        return next;
+                    });
+                } else if (isSeed) {
+                    // Seedance video generation path
+                    const modelParam = videoEngine === 'seedance-fast'
+                        ? 'dreamina-seedance-2-0-fast-260128'
+                        : 'dreamina-seedance-2-0-260128';
+
+                    const seedanceContentArray = buildSeedanceContentArray(promptText || 'Cinematic product video', [], firstFrame, lastFrame);
+
+                    const resp = await fetch(getApiUrl('/api/seedance/generate'), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            engine: videoEngine,
+                            model: modelParam,
+                            seedanceContentArray,
+                            duration: videoDuration,
+                            aspectRatio: '9:16', // default aspect
+                            resolution: '1080p',
+                            userId: currentUserId,
+                            generateAudio,
+                            folder: 'marketing'
+                        })
+                    });
+
+                    const json = await resp.json();
+                    if (!resp.ok) throw new Error(json.error || 'Seedance task initialization failed.');
+
+                    const taskId = json.requestId;
+                    if (!taskId) throw new Error('No task ID returned from backend.');
+
+                    // Poll Seedance
+                    await pollSeedanceTask(taskId, promptText || 'Cinematic product video', '9:16', json.engine || videoEngine, 'marketing');
+                } else {
+                    // Veo video generation path
+                    const ai = getAI();
+
+                    // Get active image (firstFrame, reference, or uploaded)
+                    const activeImage = firstFrame || referenceImages[0]?.base64 || referenceImages[0]?.url || null;
+                    if (!activeImage) { 
+                        throw new Error('Please upload a First Frame image for video generation.'); 
+                    }
+
+                    // Prepare image payload
+                    let imagePayload = null;
+                    if (activeImage) {
+                        let base64 = '';
+                        let mimeType = 'image/jpeg';
+                        if (activeImage.startsWith('http')) {
+                            const res = await fetch(activeImage);
+                            const blob = await res.blob();
+                            base64 = await new Promise((resolve) => {
+                                const reader = new FileReader();
+                                reader.onloadend = () => resolve(reader.result?.toString().split(',')[1] || '');
+                                reader.readAsDataURL(blob);
+                            });
+                        } else if (activeImage.startsWith('data:')) {
+                            base64 = activeImage.split(',')[1];
+                            mimeType = activeImage.match(/data:([^;]+)/)?.[1] || 'image/jpeg';
+                        }
+                        imagePayload = { imageBytes: base64, mimeType };
+                    }
+
+                    // Map aspect ratio
+                    const aspectMap = {
+                        '1536x1024': '16:9',
+                        '1024x1536': '9:16',
+                        '1024x1024': '9:16', // Veo doesn't support 1:1, use 9:16
+                        '1024x1792': '9:16',
+                        '1792x1024': '16:9'
+                    };
+
+                    let targetModel = videoEngine;
+                    if (videoEngine === 'veo3') {
+                        targetModel = 'veo-3.1-generate-preview';
+                    }
+
+                    const videoRequest = {
+                        model: targetModel,
+                        prompt: promptText || 'Cinematic product video',
+                        config: {
+                            numberOfVideos: 1,
+                            resolution: '1080p',
+                            aspectRatio: aspectMap[imageSize] || '9:16',
+                            durationSeconds: videoDuration,
+                        }
+                    };
+
+                    if (imagePayload) {
+                        videoRequest.image = imagePayload;
+                    }
+
+                    console.log('[Marketing] Generating video with Veo:', { model: videoRequest.model, hasImage: !!imagePayload });
+
+                    let operation = await ai.models.generateVideos(videoRequest);
+
+                    // Poll for completion
+                    let pollCount = 0;
+                    while (!operation.done) {
+                        setPollMsg(`Veo is rendering... (~${pollCount * 10}s)`);
+                        await new Promise(resolve => setTimeout(resolve, 10000));
+                        pollCount++;
+                        operation = await ai.operations.getVideosOperation({ operation });
+                    }
+
+                    const generateVideoResponse = operation.response?.generateVideoResponse;
+                    const raiFiltered = generateVideoResponse?.raiMediaFilteredCount || 0;
+
+                    if (raiFiltered > 0) {
+                        const reason = generateVideoResponse?.raiMediaFilteredReasons?.[0] || 'Prompt conflicted with safety policies.';
+                        throw new Error(`Video blocked by safety filter: ${reason}`);
+                    }
+
+                    const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
+                    if (!downloadLink) throw new Error('No video URL in response');
+
+                    const apiKey = getApiKey();
+                    // Play direct Google GenAI streaming URL instantly
+                    const directUrl = `${downloadLink}${downloadLink.includes('?') ? '&' : '?'}key=${apiKey}`;
+
+                    const aspect = aspectMap[imageSize] || '9:16';
+                    const veoAsset = { url: directUrl, ts: Date.now(), size: imageSize, aspect, type: 'video', folder: 'marketing', prompt: promptText };
+                    useAppStore.getState().addUnifiedAsset(veoAsset);
+
+                    setGenerationHistory(prev => {
+                        const next = [veoAsset, ...prev.filter(x => x.url !== directUrl)].slice(0, 50);
+                        try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                        return next;
+                    });
+
+                    // Download video and upload to permanent GCS storage in the background asynchronously
+                    const runBackgroundArchiving = async () => {
+                        try {
+                            const bgResponse = await fetch(downloadLink, {
+                                method: 'GET',
+                                headers: { 'x-goog-api-key': apiKey },
+                            });
+                            if (!bgResponse.ok) throw new Error(`Background download failed: ${bgResponse.status}`);
+                            const blob = await bgResponse.blob();
+
+                            // Convert to base64
+                            const reader = new FileReader();
+                            const base64 = await new Promise((resolve) => {
+                                reader.onloadend = () => resolve(reader.result);
+                                reader.readAsDataURL(blob);
+                            });
+
+                            // Upload to universal upload-asset
+                            const uploadResp = await fetch(getApiUrl('/api/upload-asset'), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    data: base64,
+                                    type: 'video',
+                                    userId: currentUserId,
+                                    aspect,
+                                    folder: 'marketing'
+                                })
+                            });
+                            if (!uploadResp.ok) throw new Error(`Upload failed: ${uploadResp.statusText}`);
+                            const { url: publicUrl } = await uploadResp.json();
+                            if (publicUrl) {
+                                console.log('[Marketing] Background archiving complete:', publicUrl);
+                                const archivedAsset = { url: publicUrl, ts: Date.now(), size: imageSize, aspect, type: 'video', folder: 'marketing', prompt: promptText };
+                                useAppStore.getState().addUnifiedAsset(archivedAsset);
+                                setGenerationHistory(prev => {
+                                    const next = prev.map(item => item.url === directUrl ? { ...item, url: publicUrl } : item);
+                                    try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                                    return next;
+                                });
+                            }
+                        } catch (bgErr) {
+                            console.error('[Marketing] Background archiving failed:', bgErr);
+                        }
+                    };
+
+                    runBackgroundArchiving();
+                }
+                
+                refreshShorts();
+            } catch (err) {
+                // Refund credits on failure
+                await refund(costKey, requiredCredits);
+                refreshShorts();
+                alert('Video generation failed: ' + (err?.message || 'Unknown error'));
+            } finally {
+                setIsGenerating(false);
+                setPollMsg('');
+            }
+            return;
+        }
+
+        // Image Mode
+        try {
+            const isMedical = activeCategory === 'medical';
+            const isRealEstate = activeCategory === 'realestate';
+
+            // Convert JSON template → clean English prompt if needed
+            let templateEnglish = '';
+            let userInstruction = '';
+            if (promptText && promptText.trim().startsWith('{')) {
+                try {
+                    const parsed = JSON.parse(promptText);
+                    const ep = parsed?.image_edit_prompt || parsed;
+                    
+                    // Dynamically map and overwrite aspect_ratio based on active user choice
+                    const sizeOpt = getAvailableSizes().find(s => s.value === imageSize);
+                    const currentRatio = sizeOpt ? sizeOpt.ratio : 'Auto';
+                    if (ep.output_format) {
+                        ep.output_format.aspect_ratio = `Match user requested ratio: ${currentRatio}`;
+                    } else {
+                        ep.output_format = { aspect_ratio: `Match user requested ratio: ${currentRatio}` };
+                    }
+
+                    // Extract every meaningful field and write as plain English
+                    const parts = [];
+                    if (ep.goal) parts.push(ep.goal);
+                    if (ep.type) parts.push(`Visual type: ${ep.type}.`);
+                    if (ep.drawing_rules) {
+                        const dr = ep.drawing_rules;
+                        parts.push(`Drawing style: ${dr.line_style || 'thin hand-drawn lines'}, ${dr.stroke_quality || 'loose sketchy strokes'}.`);
+                        if (dr.connectors?.length) parts.push(`Use ${dr.connectors.join(', ')} as connectors between annotations.`);
+                        if (dr.outline_visible_objects) parts.push(`Outline every visible food object with white ink.`);
+                    }
+                    if (ep.text_rules) {
+                        const tr = ep.text_rules;
+                        parts.push(`Add handwritten ${tr.language || 'English'} annotations in ${tr.font_style || 'casual diary'} style with a ${tr.tone || 'cozy emotional'} tone.`);
+                        if (tr.examples?.length) parts.push(`Example annotation phrases: "${tr.examples.slice(0,3).join('", "')}".`);
+                    }
+                    if (ep.comment_generation?.food) parts.push(`For each food element describe: ${ep.comment_generation.food}.`);
+                    if (ep.decorations?.elements?.length) parts.push(`Add decorative elements: ${ep.decorations.elements.join(', ')}. Density: ${ep.decorations.density || 'minimal'}.`);
+                    if (ep.visual_style) {
+                        const vs = ep.visual_style;
+                        parts.push(`Overall mood: ${vs.mood || 'lifestyle food journal'}.`);
+                        if (vs.inspiration?.length) parts.push(`Inspired by: ${vs.inspiration.join(', ')}.`);
+                        if (vs.annotation_color) parts.push(`All annotation ink color: ${vs.annotation_color}.`);
+                        if (vs.preserve_original_food_colors) parts.push(`Preserve the original food colors exactly.`);
+                    }
+                    if (ep.composition) {
+                        const c = ep.composition;
+                        parts.push(`Layout: ${c.layout || 'dynamic free-flow'}. ${c.visual_hierarchy || ''}. ${c.negative_space || ''}.`);
+                    }
+                    if (ep.output) parts.push(`No watermarks. High resolution social media optimized output.`);
+                    
+                    // New detailed format fields
+                    if (ep.instruction) parts.push(ep.instruction);
+                    if (ep.style) {
+                        const s = ep.style;
+                        if (s.theme) parts.push(`Theme: ${s.theme}.`);
+                        if (s.background) parts.push(`Background: ${s.background}.`);
+                        if (s.view) parts.push(`View: ${s.view}.`);
+                        if (s.design_style) parts.push(`Design style: ${s.design_style}.`);
+                        if (s.lighting) parts.push(`Lighting: ${s.lighting}.`);
+                        if (s.graphics) parts.push(`Graphics: ${s.graphics}.`);
+                        if (s.typography) parts.push(`Typography: ${s.typography}.`);
+                        if (s.negative_space) parts.push(`Negative space: ${s.negative_space}.`);
+                    }
+                    if (ep.ingredients_section) {
+                        const ing = ep.ingredients_section;
+                        if (ing.instruction) parts.push(`Ingredients section: ${ing.instruction}`);
+                        if (ing.layout) parts.push(`Ingredients layout: ${ing.layout}.`);
+                    }
+                    if (ep.process_flow) {
+                        const pf = ep.process_flow;
+                        if (pf.instruction) parts.push(`Process flow steps: ${pf.instruction}`);
+                        if (pf.layout) parts.push(`Process flow layout: ${pf.layout} with ${pf.connector_style || 'connectors'}.`);
+                    }
+                    if (ep.final_presentation) {
+                        const fp = ep.final_presentation;
+                        if (fp.dish) parts.push(`Hero presentation: ${fp.dish}.`);
+                        if (fp.presentation_style) parts.push(`Presentation style: ${fp.presentation_style}.`);
+                        if (fp.position) parts.push(`Hero position: ${fp.position}.`);
+                        if (fp.shadow) parts.push(`Hero shadow: ${fp.shadow}.`);
+                    }
+                    if (ep.creative_enhancements) {
+                        const active = Object.entries(ep.creative_enhancements)
+                            .filter(([_, val]) => val === true)
+                            .map(([key]) => key.replace(/_/g, ' '))
+                            .join(', ');
+                        if (active) parts.push(`Creative enhancements: ${active}.`);
+                    }
+                    if (ep.output_format) {
+                        const of = ep.output_format;
+                        if (of.quality) parts.push(`Quality: ${of.quality}.`);
+                        if (of.resolution_style) parts.push(`Resolution style: ${of.resolution_style}.`);
+                    }
+
+                    templateEnglish = parts.filter(Boolean).join(' ');
+                } catch (_) {
+                    /* ignore */
+                }
+            } else {
+                userInstruction = promptText?.trim() || '';
+            }
+
+            // Build the final image natural language prompt
+            let textPrompt = '';
+            if (isRealEstate) {
+                const re = realEstateData;
+                const isCustomPrompt = !!(userInstruction || templateEnglish);
+                textPrompt = [
+                    userInstruction || templateEnglish || `Create a stunning real estate marketing visual for this property.`,
+                    re.property_name ? `Property: ${re.property_name}.` : '',
+                    re.property_type ? `Type: ${re.property_type}.` : '',
+                    re.location ? `Location: ${re.location}.` : '',
+                    re.price ? `Price: ${re.price}.` : '',
+                    re.bedrooms ? `${re.bedrooms} BHK.` : '',
+                    re.area ? `Area: ${re.area}.` : '',
+                    re.features ? `Key features: ${re.features}.` : '',
+                    re.tagline ? `Tagline: "${re.tagline}".` : '',
+                    re.agent_name ? `Agent: ${re.agent_name}.` : '',
+                    !isCustomPrompt
+                        ? (referenceImages.length > 0 ? `Use the uploaded property photos as the main visual. Enhance lighting and composition.` : `Show a premium exterior or interior shot of a ${re.property_type || 'modern property'}.`)
+                        : (referenceImages.length > 0 && !userInstruction.toLowerCase().includes('photo') && !userInstruction.toLowerCase().includes('image') ? `Use the uploaded property photos as the main visual.` : ''),
+                    !isCustomPrompt ? `Luxury real estate aesthetic, golden hour or bright daylight, architectural photography style, photorealistic. No watermarks.` : `Photorealistic, high resolution. No watermarks.`
+                ].filter(Boolean).join(' ');
+            } else if (isMedical) {
+                const isCustomPrompt = !!(userInstruction || templateEnglish);
+                textPrompt = [
+                    userInstruction || templateEnglish || `Create a professional medical clinic marketing poster.`,
+                    medicalData.clinic_name ? `Clinic name: ${medicalData.clinic_name}.` : '',
+                    medicalData.doctor_name ? `Doctor: ${medicalData.doctor_name}.` : '',
+                    medicalData.specialization ? `Specialization: ${medicalData.specialization}.` : '',
+                    medicalData.tagline ? `Tagline: "${medicalData.tagline}".` : '',
+                    medicalData.services ? `Services offered: ${medicalData.services}.` : '',
+                    !isCustomPrompt ? `Clean, trustworthy, professional healthcare aesthetic. White and teal tones. No watermarks.` : `Photorealistic, high resolution. No watermarks.`
+                ].filter(Boolean).join(' ');
+            } else if (!isMedical) {
+                const isCustomPrompt = !!(userInstruction || templateEnglish);
+                const dishDesc = recipeData.dish_name
+                    ? `a dish called "${recipeData.dish_name}"`
+                    : referenceImages.length > 0 ? 'the food shown in the reference photos' : 'a gourmet food dish';
+
+                const baseInstruction = userInstruction
+                    || (templateEnglish
+                        ? (referenceImages.length > 0
+                            ? `Take the food from the reference photos (${dishDesc}) and apply this visual treatment: ${templateEnglish}`
+                            : `Create an image of ${dishDesc}. ${templateEnglish}`)
+                        : (referenceImages.length > 0
+                            ? `Recreate ${dishDesc} as a stunning premium food marketing image with ${selectedStyle} editorial style, soft studio lighting, shallow depth of field.`
+                            : `Create a stunning premium food marketing image of ${dishDesc} with ${selectedStyle} editorial style, soft studio lighting, shallow depth of field.`));
+
+                textPrompt = [
+                    baseInstruction,
+                    referenceImages.length > 0 && !isCustomPrompt ? `Match the dish appearance, plating, colors and ingredients from the reference photos exactly.` : '',
+                    specialIngredients.length > 0 ? `Prominently feature: ${specialIngredients.join(', ')}.` : '',
+                    `Color palette: ${brandColors[0]} and ${brandColors[1]}.`,
+                    `Photorealistic, high resolution, no watermarks, no logos.`
+                ].filter(Boolean).join(' ');
+            }
+
+            // Use base64 if available, otherwise fall back to URL.
+            // Logo: if there's reference images, logo goes as secondImage for multi-image edit.
+            // If there's NO reference images but there IS a logo, use the logo as the primary image
+            // so gpt-image-2 can use it in edit mode (incorporating it into the design).
+            const payloadReferenceImages = referenceImages.map(img => img.base64 || img.url);
+            const imageToSend = referenceImages[0]?.base64 || referenceImages[0]?.url || (logoImage ? logoImage : undefined);
+            const secondImageToSend = (imageToSend && logoImage && referenceImages.length > 0)
+                ? logoImage
+                : undefined;
+            // Enrich prompt with chosen marketing campaign format (Carousel, Offer, etc.)
+            const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
+            const campaignSystemPrompt = activeCampaign.systemPrompt || '';
+            const enrichedPrompt = `${campaignSystemPrompt} ${textPrompt}`.trim();
+
+            const payload = {
+                model: imageEngine,
+                prompt: enrichedPrompt,
+                quality,
+                size: imageSize,
+                userId: currentUserId,
+                image: imageToSend,
+                secondImage: secondImageToSend,
+                referenceImages: payloadReferenceImages,
+                folder: 'marketing',
+                campaignType: marketingCampaignType,
+                ...(imageEngine === 'gpt-image-2' ? {
+                    format: imageFormat,
+                    output_compression: imageCompression,
+                    background: imageBackground
+                } : {})
+            };
+
+            const resp = await fetch(getApiUrl('/api/generate-image'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            let data;
+            try { data = await resp.json(); }
+            catch { throw new Error(`Server returned non-JSON (status ${resp.status})`); }
+
+            if (!resp.ok) throw new Error(data?.error || data?.message || `Server error ${resp.status}`);
+
+            const newUrl = data.url || data.imageUrl;
+            if (!newUrl) throw new Error('No image URL in response: ' + JSON.stringify(data));
+            
+            setGeneratedImage(newUrl);
+            const imgAsset = {
+                url: newUrl,
+                ts: Date.now(),
+                size: imageSize,
+                aspect: getGeminiAspectRatio(imageSize),
+                type: 'image',
+                folder: 'marketing',
+                prompt: enrichedPrompt,
+                campaignType: marketingCampaignType
+            };
+            useAppStore.getState().addUnifiedAsset(imgAsset);
+            setGenerationHistory(prev => {
+                const next = [imgAsset, ...prev.filter(x => x.url !== newUrl)].slice(0, 50);
+                try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                return next;
+            });
+            
+            // On mobile, automatically show the gallery so user sees their new image
+            if (window.innerWidth < 768) {
+                setShowGeneratorPanel(false);
+            }
+            
+            refreshShorts();
+        } catch (error) {
+            // Refund credits on failure
+            await refund(costKey, requiredCredits);
+            refreshShorts();
+            console.error('Generation failed:', error?.message || error);
+            alert('Generation failed: ' + (error?.message || 'Unknown error — check console'));
+        } finally {
+            setIsGenerating(false);
+        }
+    };
+
+  return {
+    closeZoom,
+    setGeneratedImage,
+    fileInputRef,
+    adsFileInputRef,
+    logoInputRef,
+    firstFrameRef,
+    lastFrameRef,
+    userProfile,
+    currentUserId,
+    userShorts,
+    userCredits,
+    isAdmin,
+    workspaceMode,
+    setWorkspaceMode,
+    adsPrompt,
+    setAdsPrompt,
+    adsNiche,
+    setAdsNiche,
+    adsCustomNiche,
+    setAdsCustomNiche,
+    adsAudience,
+    setAdsAudience,
+    adsCustomAudience,
+    setAdsCustomAudience,
+    adsAspectRatio,
+    setAdsAspectRatio,
+    adsBatchSize,
+    setAdsBatchSize,
+    adsEngine,
+    setAdsEngine,
+    adsImages,
+    setAdsImages,
+    adsIsUploading,
+    setAdsIsUploading,
+    handleAdsFileUpload,
+    handleAdsGenerate,
+    activeCategory,
+    setActiveCategory,
+    templateTab,
+    setTemplateTab,
+    activeVideoCategory,
+    setActiveVideoCategory,
+    selectedTemplate,
+    setSelectedTemplate,
+    referenceImages,
+    setReferenceImages,
+    logoImage,
+    setLogoImage,
+    isPostProcessing,
+    setIsPostProcessing,
+    editInstruction,
+    setEditInstruction,
+    showEditBar,
+    setShowEditBar,
+    showSidePanel,
+    setShowSidePanel,
+    panelTab,
+    setPanelTab,
+    generateMode,
+    setGenerateMode,
+    imageEngine,
+    setImageEngine,
+    videoEngine,
+    setVideoEngine,
+    videoDuration,
+    setVideoDuration,
+    generateAudio,
+    setGenerateAudio,
+    omniTask,
+    setOmniTask,
+    imageFormat,
+    setImageFormat,
+    imageCompression,
+    setImageCompression,
+    imageBackground,
+    setImageBackground,
+    pollMsg,
+    setPollMsg,
+    firstFrame,
+    setFirstFrame,
+    lastFrame,
+    setLastFrame,
+    previewTemplateIdx,
+    setPreviewTemplateIdx,
+    showPropertyDetails,
+    setShowPropertyDetails,
+    isGenerating,
+    setIsGenerating,
+    generatedImage,
+    setGeneratedImage,
+    promptText,
+    setPromptText,
+    selectedStyle,
+    setSelectedStyle,
+    brandColors,
+    setBrandColors,
+    isAnalyzing,
+    setIsAnalyzing,
+    brandLogoPreview,
+    setBrandLogoPreview,
+    zoomedImage,
+    setZoomedImage,
+    zoomedIndex,
+    setZoomedIndex,
+    inpaintOpen,
+    setInpaintOpen,
+    upscalingItems,
+    setUpscalingItems,
+    marketingCampaignType,
+    setMarketingCampaignType,
+    showGeneratorPanel,
+    setShowGeneratorPanel,
+    showTemplatePanel,
+    setShowTemplatePanel,
+    customTemplates,
+    setCustomTemplates,
+    showAddModal,
+    setShowAddModal,
+    templatesLoading,
+    setTemplatesLoading,
+    recipeData,
+    setRecipeData,
+    quality,
+    setQuality,
+    imageSize,
+    setImageSize,
+    specialIngredients,
+    setSpecialIngredients,
+    ingredientInput,
+    setIngredientInput,
+    realEstateData,
+    setRealEstateData,
+    medicalData,
+    setMedicalData,
+    generationHistory,
+    setGenerationHistory,
+    gallerySearch,
+    setGallerySearch,
+    activeTag,
+    setActiveTag,
+    isGeneratingPrompt,
+    setIsGeneratingPrompt,
+    handleAddTemplate,
+    handleDeleteCustom,
+    handleUpscale,
+    handleTemplateSelect,
+    handleGeneratePrompt,
+    handleFileUpload,
+    handleBrandImage,
+    handleEditImage,
+    handleGenerate,
+    normalizeImageForOpenAI,
+    allTemplates,
+    availableTemplates: allTemplates,
+    filteredTemplates,
+    allTags,
+    openZoom,
+    closeZoom
+  };
+}

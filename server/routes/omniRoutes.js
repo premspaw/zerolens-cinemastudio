@@ -6,7 +6,7 @@ import ffmpegStatic from 'ffmpeg-static';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleAuth } from 'google-auth-library';
 import { Storage } from '@google-cloud/storage';
 import { getEmbeddedVertexCredentials } from '../config/vertexAuth.js';
 
@@ -44,7 +44,9 @@ async function stripAudioFromBuffer(inputBuffer) {
 
 const ALLOWED_MIME_TYPES = new Set([
     'image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/heic', 'image/heif', 
-    'image/gif', 'image/bmp', 'image/tiff', 'video/mp4', 'video/webm', 'video/quicktime', 'audio/mp3', 'audio/wav', 'audio/mpeg'
+    'image/gif', 'image/bmp', 'image/tiff', 'video/mp4', 'video/webm', 'video/quicktime',
+    'audio/mp3', 'audio/wav', 'audio/wave', 'audio/x-wav', 'audio/mpeg', 'audio/webm',
+    'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/flac'
 ]);
 
 function sanitizeMime(mime, defaultMime = 'image/jpeg') {
@@ -293,41 +295,53 @@ export default function createRouter(deps) {
         return gsUri;
     }
 
-    // Build a dedicated Vertex AI client for the Interactions API (Omni Flash)
-    // Must use location='global' and Api-Revision: 2026-05-20 as per the Python SDK reference.
-    function createVertexOmniClient(explicitToken) {
-        const creds = resolveVertexCredentials();
-        const authOptions = {
-            scopes: [
-                'https://www.googleapis.com/auth/cloud-platform',
-                'https://www.googleapis.com/auth/generative-language'
-            ]
-        };
-        if (creds) {
-            authOptions.credentials = creds;
+    async function createVertexOmniInteraction(interactionParams, explicitToken) {
+        const credentials = resolveVertexCredentials();
+        let accessToken = explicitToken;
+        if (!accessToken) {
+            const auth = new GoogleAuth({
+                ...(credentials ? { credentials } : {}),
+                scopes: ['https://www.googleapis.com/auth/cloud-platform']
+            });
+            const authClient = await auth.getClient();
+            const tokenResponse = await authClient.getAccessToken();
+            accessToken = tokenResponse?.token || tokenResponse;
         }
-        const headers = {
-            'Api-Revision': '2026-05-20'
-        };
-        if (explicitToken) {
-            headers['Authorization'] = `Bearer ${explicitToken}`;
+        if (!accessToken) throw new Error('Vertex AI access token could not be acquired.');
+
+        const projectId = VERTEX_PROJECT_ID || credentials?.project_id || 'new-zerolens-api';
+        const endpoint = `https://aiplatform.googleapis.com/v1beta1/projects/${encodeURIComponent(projectId)}/locations/global/interactions`;
+        let response;
+        try {
+            response = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                    'Api-Revision': '2026-05-20'
+                },
+                body: JSON.stringify(interactionParams),
+                signal: AbortSignal.timeout(300000)
+            });
+        } catch (cause) {
+            const networkDetail = cause?.cause?.code || cause?.cause?.message || cause?.message || 'unknown network error';
+            console.error('[OMNI-I2V] Vertex Interactions network request failed:', networkDetail);
+            const error = new Error(`Vertex AI Interactions request failed: ${networkDetail}`);
+            error.cause = cause;
+            throw error;
         }
-        const client = new GoogleGenAI({
-            vertexai: true,
-            project: VERTEX_PROJECT_ID || creds?.project_id || 'new-zerolens-api',
-            location: 'global',
-            googleAuthOptions: authOptions,
-            httpOptions: {
-                timeout: 300000,
-                headers
-            }
-        });
-        // CRITICAL: Prevent @google/genai from falling back to process.env.GEMINI_API_KEY
-        // which causes Vertex AI to reject requests with "API keys are not supported by this API"
-        if (client.interactions?._client) {
-            client.interactions._client.apiKey = null;
+
+        const responseText = await response.text();
+        let payload;
+        try { payload = responseText ? JSON.parse(responseText) : {}; }
+        catch { payload = { raw: responseText }; }
+        if (!response.ok) {
+            const detail = payload?.error?.message || payload?.message || payload?.raw || response.statusText || 'Unknown Vertex AI error';
+            const error = new Error(`Vertex AI Interactions API ${response.status}: ${String(detail).slice(0, 1200)}`);
+            error.status = response.status;
+            throw error;
         }
-        return client;
+        return payload;
     }
 
     // Gemini Omni/Omni Flash Video Generation Route
@@ -338,8 +352,9 @@ export default function createRouter(deps) {
             catch(error){return res.status(error.status===503?503:401).json({error:'Authentication required to generate video.'});}
             const {user,isAdmin}=identity;
             req.body.userId=user.id;
+            req.omniUserId = user.id;
 
-            const { image, motionPrompt, prompt, duration = 8, aspectRatio = '16:9', nodeId, userId, generateAudio, resolution = '720p', model } = req.body;
+            const { image, audio, motionPrompt, prompt, duration = 8, aspectRatio = '16:9', nodeId, userId, generateAudio, resolution = '720p', model } = req.body;
             const rawTask = req.body.task && req.body.task !== 'auto' ? req.body.task : null;
             const requestedTask = (rawTask === 'extension' || rawTask === 'extend') ? 'extend' : rawTask;
             if (!motionPrompt && !prompt && requestedTask !== 'extend' && requestedTask !== 'motion_control') throw new Error('No motion prompt provided');
@@ -389,6 +404,7 @@ export default function createRouter(deps) {
                 const creditReason = req.body.creditReason || 'cinematic_video_generation';
                 console.log(`[OMNI-I2V] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (reason: ${creditReason})`);
                 await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                req.omniCreditsCharged = requiredCredits;
             }
 
             const taskId = nodeId ? `veo-${nodeId}` : `veo-${targetUserId}-${Date.now()}`;
@@ -676,6 +692,21 @@ export default function createRouter(deps) {
                 }
             }
 
+            // A single speaker reference is reused for every generated scene so
+            // voice identity and delivery do not drift between stitched clips.
+            let voiceReferenceResolved = null;
+            if (typeof audio === 'string' && (audio.startsWith('data:audio/') || /^https:\/\//i.test(audio))) {
+                voiceReferenceResolved = await resolveMediaToBase64(audio);
+                if (voiceReferenceResolved?.mimeType?.startsWith('audio/')) {
+                    inputParts.push({
+                        type: 'audio',
+                        data: voiceReferenceResolved.data,
+                        mime_type: voiceReferenceResolved.mimeType
+                    });
+                    console.log(`[OMNI-I2V] Added audio voice reference (${voiceReferenceResolved.mimeType}, ${voiceReferenceResolved.data.length} chars)`);
+                }
+            }
+
             // 2. Middle Prompt (Directives and scene motion instructions)
             const secFormatted = validDuration < 10 ? `0${validDuration}` : `${validDuration}`;
             const sfxDirective = (generateAudio && !compiledPrompt.includes('[Audio:'))
@@ -885,6 +916,24 @@ export default function createRouter(deps) {
                 console.log(`[OMNI-I2V] motion_control task remapped to '${finalTaskType}' (images:${finalImageCount}, videos:${finalVideoCount})`);
             }
 
+            // Vertex Interactions rejects media attached to text_to_video. Some
+            // clients label a shot as text-to-video while still supplying cast,
+            // location, or voice references; infer a compatible task from the
+            // media actually present before constructing the provider payload.
+            if (finalTaskType === 'text_to_video' && (finalImageCount > 0 || finalVideoCount > 0 || finalAudioCount > 0)) {
+                if (finalVideoCount > 0 && finalImageCount === 0 && finalAudioCount === 0) {
+                    finalTaskType = 'edit';
+                } else if (finalImageCount === 1 && finalVideoCount === 0 && finalAudioCount === 0) {
+                    finalTaskType = 'image_to_video';
+                } else {
+                    finalTaskType = 'reference_to_video';
+                }
+                console.log(`[OMNI-I2V] text_to_video request upgraded to '${finalTaskType}' for attached media (images:${finalImageCount}, videos:${finalVideoCount}, audio:${finalAudioCount})`);
+            } else if (finalTaskType === 'image_to_video' && finalAudioCount > 0) {
+                finalTaskType = 'reference_to_video';
+                console.log(`[OMNI-I2V] image_to_video request upgraded to 'reference_to_video' for attached audio (images:${finalImageCount}, audio:${finalAudioCount})`);
+            }
+
             // When multiple images are provided (e.g. Start Frame + End Frame, or multi-reference images),
             // task MUST be 'reference_to_video' because Google Omni's 'image_to_video' only animates 1 image!
             if (finalImageCount > 1 && finalTaskType !== 'extend' && finalTaskType !== 'edit') {
@@ -914,12 +963,13 @@ export default function createRouter(deps) {
                 finalTaskType = finalImageCount > 0 ? 'reference_to_video' : 'text_to_video';
             }
 
-            // Enforce Google Gemini Omni Flash 1.1 as the active model per official Gemini cookbook
-            let modelName = 'gemini-omni-1.1-flash';
+            // Enforce Google Gemini Omni Flash 1.2 as the active model per official Gemini cookbook
+            // Legacy 1.1 identifiers from older clients are transparently routed to 1.2.
+            let modelName = 'gemini-omni-1.2-flash';
             if (req.body.model === 'gemini-omni-flash-preview') {
                 modelName = 'gemini-omni-flash-preview';
-            } else if (req.body.model === 'gemini-omni-1.1-flash' || req.body.model === 'gemini-omni-1.1-flash-preview' || req.body.model === 'omni-flash' || req.body.model === 'omni-flash-1.1' || req.body.model === 'omni') {
-                modelName = 'gemini-omni-1.1-flash';
+            } else if (req.body.model === 'gemini-omni-1.2-flash' || req.body.model === 'gemini-omni-1.2-flash-preview' || req.body.model === 'gemini-omni-1.1-flash' || req.body.model === 'gemini-omni-1.1-flash-preview' || req.body.model === 'omni-flash' || req.body.model === 'omni-flash-1.2' || req.body.model === 'omni-flash-1.1' || req.body.model === 'omni') {
+                modelName = 'gemini-omni-1.2-flash';
             }
 
             const responseFormat = {
@@ -1016,11 +1066,9 @@ export default function createRouter(deps) {
             // Matches user Colab code: client = genai.Client(vertexai=True, project="new-zerolens-api", location="global", http_options=...)
             if (token || VERTEX_PROJECT_ID) {
                 try {
-                    const vertexOmniClient = createVertexOmniClient(token);
-
-                    console.log(`[OMNI-I2V] [Vertex AI SDK PRIMARY] Calling client.interactions.create with model gemini-omni-1.1-flash-preview on project ${VERTEX_PROJECT_ID}`);
+                    console.log(`[OMNI-I2V] [Vertex AI PRIMARY] Calling Vertex Interactions API with model gemini-omni-1.2-flash on project ${VERTEX_PROJECT_ID || resolveVertexCredentials()?.project_id || 'new-zerolens-api'}`);
                     const interactionParams = {
-                        model: 'gemini-omni-1.1-flash-preview',
+                        model: 'gemini-omni-1.2-flash',
                         input: sdkInput,
                         response_format: responseFormat,
                     };
@@ -1030,12 +1078,13 @@ export default function createRouter(deps) {
 
                     let interaction = null;
                     try {
-                        interaction = await vertexOmniClient.interactions.create(interactionParams);
+                        interaction = await createVertexOmniInteraction(interactionParams, token);
                     } catch (primaryModelErr) {
-                        if (primaryModelErr?.message?.includes('Unsupported model interaction') || primaryModelErr?.message?.includes('not found')) {
-                            console.warn(`[OMNI-I2V] Model gemini-omni-1.1-flash-preview failed, retrying with gemini-omni-flash-preview...`);
-                            interactionParams.model = 'gemini-omni-flash-preview';
-                            interaction = await vertexOmniClient.interactions.create(interactionParams);
+                        const unsupportedModel = primaryModelErr?.status === 404 && /model|interaction/i.test(primaryModelErr.message);
+                        if (unsupportedModel) {
+                            console.warn(`[OMNI-I2V] Model gemini-omni-1.2-flash failed, retrying with gemini-omni-1.2-flash-preview...`);
+                            interactionParams.model = 'gemini-omni-1.2-flash-preview';
+                            interaction = await createVertexOmniInteraction(interactionParams, token);
                         } else {
                             throw primaryModelErr;
                         }
@@ -1128,10 +1177,10 @@ export default function createRouter(deps) {
                 // Deduplicate keys
                 const uniqueKeys = [...new Set(candidateKeys)];
 
-                // Candidate models in preference order (Omni 1.1 first, legacy preview fallback)
+                // Candidate models in preference order (Omni 1.2 first, legacy preview fallback)
                 const candidateModels = [...new Set([
                     modelName,
-                    'gemini-omni-1.1-flash',
+                    'gemini-omni-1.2-flash',
                     'gemini-omni-flash-preview'
                 ])].filter(Boolean);
 
@@ -1279,14 +1328,30 @@ export default function createRouter(deps) {
                 }
             }
 
+            const isPipelineC = String(req.body.nodeId || '').startsWith('pipeline_c_');
             const publicUrl = await uploadVideoToSupabase(
                 videoBuffer,
                 userId,
                 validAspectRatio,
                 'generated',
                 motionPrompt || prompt || '',
-                'Omni'
+                'Omni',
+                isPipelineC ? {
+                    projectId: 'z3d-style',
+                    pipeline: 'pipeline-c',
+                    ...(req.body.storyId ? { storyId: req.body.storyId } : {}),
+                    ...(Array.isArray(req.body.beatIds) ? { beatIds: req.body.beatIds } : {}),
+                    ...(req.body.assetRole ? { assetRole: String(req.body.assetRole).slice(0, 80) } : {}),
+                    ...(req.body.assetTitle ? { assetTitle: String(req.body.assetTitle).slice(0, 200) } : {}),
+                    ...(req.body.clipIndex ? { clipIndex: Number(req.body.clipIndex) } : {}),
+                    ...(req.body.finalCut === true ? { finalCut: true } : {}),
+                    durationSec: validDuration,
+                    nativeAudio: generateAudio !== false
+                } : {}
             );
+            if (isPipelineC && !/^https:\/\//i.test(publicUrl)) {
+                throw Object.assign(new Error('Omni video was generated, but could not be saved to durable user storage. Check R2 storage configuration and retry.'), { status: 503 });
+            }
 
             broadcastProgress(taskId, 3, 3, 'Sequence ready!');
             broadcastComplete(taskId);
@@ -1299,21 +1364,26 @@ export default function createRouter(deps) {
             broadcastProgress(taskId, 0, 0, `Error: ${error.message}`);
             
             // Refund user credits if deducted
-            const targetUser = req.body.userId || 'cec79985-ce59-4d23-82a2-3ae6f69994ed';
-            if (targetUser && (deps.supabaseAdmin || deps.supabase)) {
+            const targetUser = req.omniUserId;
+            const chargedCredits = Number(req.omniCreditsCharged) || 0;
+            let refundApplied = false;
+            if (targetUser && chargedCredits > 0 && (deps.supabaseAdmin || deps.supabase)) {
                 const dbClient = deps.supabaseAdmin || deps.supabase;
                 try {
-                    const reqCreds = Number(req.body.requiredCredits) || 66;
-                    const { data: prof } = await dbClient.from('profiles').select('shorts_balance').eq('id', targetUser).maybeSingle();
+                    const { data: prof, error: profileError } = await dbClient.from('profiles').select('shorts_balance').eq('id', targetUser).maybeSingle();
+                    if (profileError) throw profileError;
                     if (prof) {
-                        await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + reqCreds }).eq('id', targetUser);
-                        await dbClient.from('shorts_transactions').insert({
+                        const { error: balanceError } = await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + chargedCredits }).eq('id', targetUser);
+                        if (balanceError) throw balanceError;
+                        refundApplied = true;
+                        const { error: transactionError } = await dbClient.from('shorts_transactions').insert({
                             user_id: targetUser,
-                            amount: reqCreds,
+                            amount: chargedCredits,
                             action_type: 'omni_generation_refund',
                             reason: `Refund: ${error.message?.substring(0, 100)}`
                         });
-                        console.log(`[OMNI-I2V] 🔄 Refunded ${reqCreds} credits to user ${targetUser}`);
+                        if (transactionError) throw transactionError;
+                        console.log(`[OMNI-I2V] Refunded ${chargedCredits} credits to user ${targetUser}`);
                     }
                 } catch (refErr) {
                     console.warn('[OMNI-I2V] Failed to refund credits:', refErr.message);
@@ -1323,13 +1393,13 @@ export default function createRouter(deps) {
             let msg = error.message || 'Video generation failed';
             const isParamOrConfigError = msg.includes('Unknown parameter') || msg.includes('safety_settings');
             if (msg.includes('speech edits')) {
-                msg = "Google's video edit model currently cannot edit audio/speech tracks. The audio track has been automatically stripped. Please try again. Your credits have been refunded.";
+                msg = `Google's video edit model currently cannot edit audio/speech tracks. The audio track has been automatically stripped. Please try again.${refundApplied ? ' Your credits have been refunded.' : ''}`;
             } else if (!isParamOrConfigError && (msg.includes('Responsible AI') || msg.includes('violates Google') || msg.includes('prominent individuals') || msg.includes('prohibited_content') || msg.includes('prohibited content') || msg.includes('content_blocked') || msg.includes('safety violations') || msg.includes('harmful content') || msg.includes('reputational harms') || msg.includes('photorealistic individuals'))) {
-                msg = "Google's Responsible AI policy blocked this generation (detected recognizable persons or prohibited content). Please use a different reference image/video or adjust your prompt and try again. Your credits have been refunded.";
+                msg = `Google's Responsible AI policy blocked this generation (detected recognizable persons or prohibited content). Please use a different reference image/video or adjust your prompt and try again.${refundApplied ? ' Your credits have been refunded.' : ''}`;
             } else if (msg.includes('prepayment credits are depleted')) {
-                msg = "Google AI Studio API key prepayment credits are depleted. Please add credits at https://ai.studio/projects or wait for Vertex AI quota to reset. Credits refunded.";
+                msg = `Google AI Studio API key prepayment credits are depleted. Please add credits at https://ai.studio/projects or wait for Vertex AI quota to reset.${refundApplied ? ' Credits refunded.' : ''}`;
             } else if (msg.includes('429') || msg.includes('Quota exceeded')) {
-                msg = "Omni Flash generation quota temporarily exceeded (1 request/min). Please wait 60 seconds and try again. Credits refunded.";
+                msg = `Omni Flash generation quota temporarily exceeded (1 request/min). Please wait 60 seconds and try again.${refundApplied ? ' Credits refunded.' : ''}`;
             }
             return res.status(500).json({ error: msg });
         }

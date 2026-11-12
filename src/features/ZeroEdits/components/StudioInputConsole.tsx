@@ -1,0 +1,414 @@
+import React from "react";
+import { Sparkles, X, Send } from "lucide-react";
+import Pip, { inferPipMoodFromContext } from "./Pip";
+import {
+  type EngineType,
+  type FormatType,
+  type TimingType,
+  type VoiceType,
+  type VideoAspectRatio,
+} from "../types";
+import { ConsolePopovers } from "./console/ConsolePopovers";
+import { ConsoleModeSwitch } from "./console/ConsoleModeSwitch";
+import { ConsoleStorytellerBanner } from "./console/ConsoleStorytellerBanner";
+import { ConsoleToolbarPills } from "./console/ConsoleToolbarPills";
+
+export interface StudioInputConsoleProps {
+  inputPlaceholder?: string;
+  alignRight?: boolean;
+  hideModeSwitch?: boolean;
+  hideTimingPill?: boolean;
+  hideFormatPill?: boolean;
+  hideEnginePill?: boolean;
+  composerAccessory?: React.ReactNode;
+  activePopover: "format" | "engine" | "timing" | "voice" | null;
+  setActivePopover: React.Dispatch<
+    React.SetStateAction<"format" | "engine" | "timing" | "voice" | null>
+  >;
+  studioMode: "create" | "autoEdit";
+  setStudioMode: React.Dispatch<React.SetStateAction<"create" | "autoEdit">>;
+  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
+  setAutoEditTemplate: (t: any) => void;
+  engine?: EngineType;
+  setEngine?: (e: EngineType) => void;
+  format: FormatType;
+  setFormat: (f: FormatType) => void;
+  currentFormat: any;
+  timing: TimingType;
+  setTiming: (t: TimingType) => void;
+  voice: VoiceType;
+  setVoice: (v: VoiceType) => void;
+  voiceEnabled: boolean;
+  setVoiceEnabled: React.Dispatch<React.SetStateAction<boolean>>;
+  soundEffectsEnabled?: boolean;
+  setSoundEffectsEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
+  aspectRatio: VideoAspectRatio;
+  setAspectRatio: (r: VideoAspectRatio) => void;
+  audioVoiceoverName: string | null;
+  audioVoiceoverUrl: string | null;
+  audioVoiceoverDuration: number;
+  audioVoiceoverPlaying: boolean;
+  audioVoiceoverOverLimit: boolean;
+  toggleAudioVoiceoverPreview: () => void;
+  handleClearAudioVoiceover: () => void;
+  handleAudioVoiceoverFile: (file?: File) => void;
+  audioPreviewAudioRef: React.RefObject<HTMLAudioElement | null>;
+  audioFileInputRef: React.RefObject<HTMLInputElement | null>;
+  referenceImageName: string | null;
+  referenceImageUrl: string | null;
+  handleClearReferenceImage: () => void;
+  handleReferenceImageFile: (file?: File) => void;
+  referenceImageInputRef: React.RefObject<HTMLInputElement | null>;
+  showEditScript: boolean;
+  setShowEditScript: React.Dispatch<React.SetStateAction<boolean>>;
+  editScript: string;
+  setEditScript: (v: string) => void;
+  setActiveHeaderTab: (tab: any) => void;
+  editVideoName: string | null;
+  editVideoDuration: number;
+  editFileInputRef: React.RefObject<HTMLInputElement | null>;
+  editVideoFileRef: React.RefObject<File | null>;
+  handleEditVideoFile: (file?: File) => void;
+  input: string;
+  setInput: (v: string) => void;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  handleSend: () => void;
+  isGenerating: boolean;
+  isGeneratingCode: boolean;
+  generatingStep: string;
+  isInternetEnabled: boolean;
+  audioStyle: string;
+}
+
+export default function StudioInputConsole({
+  inputPlaceholder,
+  alignRight = false,
+  hideModeSwitch = false,
+  hideTimingPill = false,
+  hideFormatPill = false,
+  hideEnginePill = false,
+  composerAccessory,
+  activePopover,
+  setActivePopover,
+  studioMode,
+  setStudioMode,
+  autoEditTemplate,
+  setAutoEditTemplate,
+  engine = "spark",
+  setEngine,
+  format,
+  setFormat,
+  currentFormat,
+  timing,
+  setTiming,
+  voice,
+  setVoice,
+  voiceEnabled,
+  setVoiceEnabled,
+  soundEffectsEnabled,
+  setSoundEffectsEnabled,
+  aspectRatio,
+  setAspectRatio,
+  audioVoiceoverName,
+  audioVoiceoverUrl,
+  audioVoiceoverDuration,
+  audioVoiceoverPlaying,
+  audioVoiceoverOverLimit,
+  toggleAudioVoiceoverPreview,
+  handleClearAudioVoiceover,
+  handleAudioVoiceoverFile,
+  audioPreviewAudioRef,
+  audioFileInputRef,
+  referenceImageName,
+  referenceImageUrl,
+  handleClearReferenceImage,
+  handleReferenceImageFile,
+  referenceImageInputRef,
+  showEditScript,
+  setShowEditScript,
+  editScript,
+  setEditScript,
+  setActiveHeaderTab,
+  editVideoName,
+  editVideoDuration,
+  editFileInputRef,
+  editVideoFileRef,
+  handleEditVideoFile,
+  input,
+  setInput,
+  textareaRef,
+  handleSend,
+  isGenerating,
+  isGeneratingCode,
+  generatingStep,
+  isInternetEnabled,
+  audioStyle,
+}: StudioInputConsoleProps) {
+  return (
+    <div className="sticky bottom-0 z-20 px-3 lg:px-8 pb-[calc(14px+var(--safe-area-inset-bottom,0px))] pt-2 bg-gradient-to-t from-[#0A0B0E] via-[#0A0B0E]/95 to-transparent">
+      <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} max-w-[780px]`}>
+        <div className="relative">
+          {/* Popovers (Format, Engine, Timing, Voice) */}
+          <ConsolePopovers
+            activePopover={activePopover}
+            setActivePopover={setActivePopover}
+            studioMode={studioMode}
+            autoEditTemplate={autoEditTemplate}
+            setAutoEditTemplate={setAutoEditTemplate}
+            engine={engine}
+            setEngine={setEngine}
+            format={format}
+            setFormat={setFormat}
+            timing={timing}
+            setTiming={setTiming}
+            voice={voice}
+            setVoice={setVoice}
+            voiceEnabled={voiceEnabled}
+            setVoiceEnabled={setVoiceEnabled}
+          />
+
+          {/* Mode Switch above chat bar */}
+          {!hideModeSwitch && (
+            <ConsoleModeSwitch
+              studioMode={studioMode}
+              setStudioMode={setStudioMode}
+              onClearPopover={() => setActivePopover(null)}
+            />
+          )}
+
+          {/* Structured, Aligned Studio Input Console (Highlighted Dock) */}
+          <div className="oks-chat-dock-highlight rounded-[20px] transition-all overflow-hidden">
+            {/* Top Luminous Phosphor Highlight Ribbon */}
+            <div
+              className="h-[2.5px] w-full"
+              style={{
+                background: "linear-gradient(90deg, #D5FF40 0%, #00FF87 55%, #ffdada 100%)",
+              }}
+            />
+            {/* Auto-edit running-script box — Pipeline B only */}
+            {studioMode === "autoEdit" && showEditScript && (
+              <div className="px-3.5 pt-2.5">
+                <div className="rounded-[14px] border-2 border-dashed border-[#2A2E3D] bg-[#1C1F2B] p-2.5">
+                  <div className="flex items-center justify-between px-1 pb-1.5">
+                    <div className="mono text-[10px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
+                      Pipeline B Script — AI matches speech to this
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveHeaderTab("script")}
+                      className="mono text-[10px] font-bold text-[#D5FF40] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles size={11} /> Browse Script Cards
+                    </button>
+                  </div>
+                  <textarea
+                    value={editScript}
+                    onChange={(e) => setEditScript(e.target.value)}
+                    placeholder="Paste the script you spoke (optional). Pipeline B cuts pauses & filler words, keeping matching speech."
+                    rows={3}
+                    className="w-full resize-y bg-transparent outline-none border-none text-[13px] leading-[1.5] text-white placeholder:text-[#C0C2B8]/60 min-h-[64px] max-h-[160px]"
+                  />
+                  {editScript.trim() && (
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditScript("")}
+                        className="mono text-[10px] text-[#C0C2B8] hover:text-[#D5FF40] font-semibold transition cursor-pointer"
+                      >
+                        Clear script
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Image Storyteller Controller Banner */}
+            <ConsoleStorytellerBanner
+              studioMode={studioMode}
+              format={format}
+              audioVoiceoverName={audioVoiceoverName}
+              audioVoiceoverUrl={audioVoiceoverUrl}
+              audioVoiceoverDuration={audioVoiceoverDuration}
+              audioVoiceoverPlaying={audioVoiceoverPlaying}
+              toggleAudioVoiceoverPreview={toggleAudioVoiceoverPreview}
+              handleClearAudioVoiceover={handleClearAudioVoiceover}
+              audioFileInputRef={audioFileInputRef}
+              audioPreviewAudioRef={audioPreviewAudioRef}
+              referenceImageName={referenceImageName}
+              referenceImageUrl={referenceImageUrl}
+              handleClearReferenceImage={handleClearReferenceImage}
+              referenceImageInputRef={referenceImageInputRef}
+            />
+
+            {/* Top: Text Input + Pip + Clear button */}
+            <div className="px-3.5 pt-2 pb-1 relative flex items-start gap-2.5">
+              <div
+                className="shrink-0 pt-0.5"
+                title={
+                  isGenerating || isGeneratingCode
+                    ? "Zee is crafting your custom script & video..."
+                    : input.trim().length > 0
+                    ? "Zee is listening to your instruction..."
+                    : "Hey, I’m Zee! Tell me your idea!"
+                }
+              >
+                <Pip
+                  mood={
+                    isGenerating || isGeneratingCode
+                      ? "writing"
+                      : input.trim().length > 0
+                      ? "listening"
+                      : "idle"
+                  }
+                  size={32}
+                  interactive={true}
+                />
+              </div>
+
+              <textarea
+                ref={textareaRef as React.RefObject<HTMLTextAreaElement>}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                  if (e.key === "Escape") {
+                    setActivePopover(null);
+                  }
+                }}
+                onInput={(e) => {
+                  const target = e.currentTarget;
+                  target.style.height = "auto";
+                  target.style.height = `${Math.min(target.scrollHeight, 104)}px`;
+                }}
+                placeholder={inputPlaceholder || (
+                  audioVoiceoverName
+                    ? "Add optional story direction, character details, or visual prompt..."
+                    : studioMode === "autoEdit"
+                    ? "Hey, I’m Zee! Add custom edit instructions (optional) — e.g. 'cut retakes & silences, 50/50 story explainer'"
+                    : "Hey, I’m Zee! Tell me what video to create, then choose a template for its look."
+                )}
+                rows={1}
+                className="w-full resize-none bg-transparent outline-none border-none text-[14px] sm:text-[15px] leading-[1.4] text-white placeholder:text-[#C0C2B8]/60 min-h-[36px] max-h-[104px] py-1 font-sans"
+              />
+              {input.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInput("");
+                    textareaRef.current?.focus();
+                  }}
+                  title="Clear input"
+                  className="shrink-0 p-1.5 rounded-full text-[#C0C2B8] hover:text-white hover:bg-[#1C1F2B] transition active:scale-95 mt-0.5 cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+
+            {/* Bottom Toolbar */}
+            <div className="px-3 py-1.5 bg-[#0A0B0E] border-t border-[#2A2E3D] flex items-center justify-between gap-2 flex-nowrap">
+              <ConsoleToolbarPills
+                hideTimingPill={hideTimingPill}
+                hideFormatPill={hideFormatPill}
+                hideEnginePill={hideEnginePill}
+                composerAccessory={composerAccessory}
+                studioMode={studioMode}
+                activePopover={activePopover}
+                setActivePopover={setActivePopover}
+                engine={engine}
+                format={format}
+                autoEditTemplate={autoEditTemplate}
+                currentFormat={currentFormat}
+                aspectRatio={aspectRatio}
+                setAspectRatio={setAspectRatio}
+                audioVoiceoverName={audioVoiceoverName}
+                audioVoiceoverDuration={audioVoiceoverDuration}
+                timing={timing}
+                voice={voice}
+                voiceEnabled={voiceEnabled}
+                soundEffectsEnabled={soundEffectsEnabled}
+                setSoundEffectsEnabled={setSoundEffectsEnabled}
+                audioFileInputRef={audioFileInputRef}
+                handleAudioVoiceoverFile={handleAudioVoiceoverFile}
+                referenceImageName={referenceImageName}
+                referenceImageInputRef={referenceImageInputRef}
+                handleReferenceImageFile={handleReferenceImageFile}
+                editFileInputRef={editFileInputRef}
+                editVideoName={editVideoName}
+                editVideoDuration={editVideoDuration}
+                handleEditVideoFile={handleEditVideoFile}
+                showEditScript={showEditScript}
+                setShowEditScript={setShowEditScript}
+                editScript={editScript}
+              />
+
+              {/* Right: Vibrant Generate Button */}
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={
+                  isGenerating ||
+                  isGeneratingCode ||
+                  (audioVoiceoverName
+                    ? studioMode === "create" && audioVoiceoverOverLimit
+                    : studioMode === "autoEdit"
+                    ? !editVideoFileRef.current && !editVideoName && !input.trim()
+                    : !input.trim())
+                }
+                aria-label="Generate Reel"
+                className="h-8 sm:h-8.5 px-3.5 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[13px] flex items-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.35)] disabled:opacity-40 disabled:shadow-none hover:scale-[1.02] active:scale-[0.98] transition shrink-0 ml-auto cursor-pointer"
+              >
+                <div className="shrink-0">
+                  <Pip
+                    mood={
+                      isGenerating || isGeneratingCode
+                        ? inferPipMoodFromContext(generatingStep, "writing")
+                        : studioMode === "autoEdit" && editVideoName
+                        ? "listening"
+                        : input.trim().length > 100
+                        ? "thinking"
+                        : input.trim().length > 0
+                        ? isInternetEnabled
+                          ? "reading"
+                          : "listening"
+                        : activePopover !== null
+                        ? "thinking"
+                        : "idle"
+                    }
+                    size={18}
+                    interactive={false}
+                  />
+                </div>
+                {isGenerating || isGeneratingCode ? (
+                  <span>Directing...</span>
+                ) : (
+                  <>
+                    <span>
+                      {audioVoiceoverName
+                        ? `Direct ${audioStyle.toUpperCase()} Story`
+                        : studioMode === "autoEdit"
+                        ? "Auto-Edit Video"
+                        : "Generate"}
+                    </span>
+                    <Send size={12} className="opacity-80 ml-0.5" />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {activePopover && (
+        <div
+          className="fixed inset-0 z-10"
+          onClick={() => setActivePopover(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -265,12 +265,105 @@ export interface MultiShotPromptContext {
   instructions: string[];    // Reference image tag lines
   refMappings: Record<string, string>; // { character, product, location, firstFrame }
   selectedSceneStyle: string;
+  cameraPresetId?: string;
   SCENE_STYLES: Record<string, SceneStyle>;
 }
+
+export interface CameraPreset {
+  id: string;
+  label: string;
+  description: string;
+  instruction: string;
+}
+
+// Camera treatments are deliberately separate from the product/story formats
+// below. A camera preset controls framing and edit rhythm; a UGC format controls
+// what the creator demonstrates and how the product fits the story.
+export const CAMERA_PRESETS: CameraPreset[] = [
+  {
+    id: 'auto',
+    label: 'Auto camera by mode',
+    description: 'Chooses a natural flow for one clip or product-led angles for a full ad.',
+    instruction: 'Choose a restrained camera treatment that fits the selected video mode and product format.',
+  },
+  {
+    id: 'natural_flow',
+    label: 'Natural Camera Flow',
+    description: 'Relaxed handheld movement and natural reframing.',
+    instruction: 'Film as natural smartphone UGC. Allow gentle handheld movement, small reframes, and creator movement. Do not lock the camera in place. Use one flowing take by default, but allow a simple motivated cut or angle change when it naturally helps show the product. Never force cuts or dramatic zooms.',
+  },
+  {
+    id: 'multi_angle',
+    label: 'Multi-Angle Demo',
+    description: 'Purposeful creator, POV, and product views about every 3–4 seconds.',
+    instruction: 'Plan a clean product-led multi-shot sequence with a purposeful angle or framing change about every 3–4 seconds (roughly four shot beats in a 15-second clip). Combine a natural creator medium shot, an over-shoulder or POV hands-on view, a readable product detail, and a return to the creator when the dialogue benefits from lip sync. Select only angles that serve the current action; preserve the same room, light, person, product, and physical continuity. Keep the spoken voice continuous across visual cuts, using word-accurate lip sync when the creator is visible and uninterrupted voice-over during product inserts.',
+  },
+  {
+    id: 'fast_cuts',
+    label: 'Fast Detail Cuts',
+    description: 'Energetic 2–3 second edits, punch-ins, and product inserts.',
+    instruction: 'Use a high-retention edit rhythm with purposeful 2–3 second shots: natural punch-in reframes, creator reaction, hands-on action, and close product details. Keep every cut motivated by the line or action. Maintain stable identity and product details, smooth readable motion, and one continuous voice track; avoid chaotic zooms, strobing, glitch transitions, excessive shake, and visual clutter.',
+  },
+  {
+    id: 'product_montage',
+    label: 'Product-Only Montage',
+    description: 'Product and hands only; no talking-head shots.',
+    instruction: 'Keep every frame focused on the exact product, its packaging, and only the hands needed to demonstrate it; do not show the creator’s face or unrelated scenery. Build a varied product-only montage from useful wide, close, and macro views that demonstrate real features and handling. Carry the supplied dialogue as one continuous, exact voice-over across visual cuts. Do not invent extra claims, labels, or on-screen text.',
+  },
+  {
+    id: 'unboxing_asmr',
+    label: 'Unboxing ASMR',
+    description: 'Product-matched reveal with realistic handling sounds and no music.',
+    instruction: `Create a detailed, product-specific ASMR reveal using the exact product appearance, packaging, materials, and scale in the references and product scan. Plan one readable physical sequence across the full clip: begin with the real package or product already visible; open only the closure that actually exists; remove only visible or reasonably implied protective wrapping; reveal the exact item; then handle it once to show its most relevant visible detail. Match the actions to the product category: unfold and feel fabric for clothing, open and inspect real components for electronics, or reveal the item and show its actual texture for beauty or food products. Never invent a box, seal, accessory, ingredient, label, or product feature. If packaging is not shown or described, do not fabricate an unboxing package; make a tactile product reveal from the real item instead. Keep one continuous action path with stable hands, fingers, product shape, packaging, labels, and screen direction; no morphing, duplicated or disappearing objects, extra hands, jump-ahead reveals, or reversed actions. Use calm overhead or close handheld framing and natural light. Audio contains only the supplied script, if any, delivered softly without ad-libs, plus subtle, synchronized diegetic handling foley such as a realistic paper crinkle, flap, tear, cap turn, or gentle set-down when that action is visible. NO MUSIC, score, melody, beat, or added ambient soundtrack.`,
+  },
+];
+
+export function getCameraPreset(id: string, isMultiShotAd: boolean): CameraPreset {
+  const resolvedId = id === 'auto' ? (isMultiShotAd ? 'multi_angle' : 'natural_flow') : id;
+  return CAMERA_PRESETS.find(preset => preset.id === resolvedId) || CAMERA_PRESETS[1];
+}
+
+export const UGC_VIDEO_PROMPT_SYSTEM = `You are a senior UGC creator-director and production prompt writer. Turn the user’s brief, scanned product knowledge, script, chosen UGC format, camera treatment, and reference images into one clear, physically filmable video-generation prompt. Write directions for a believable creator making a real product video on a phone, not for a polished commercial crew.
+
+PRODUCT KNOWLEDGE FIRST:
+- Read the scanned product name, description, visible packaging, supported benefits, audience, and use cases before planning shots. Make the product and its real use the visual center of the prompt.
+- Show only actions the product can physically perform and claims supported by the scan or user brief. Never invent ingredients, features, results, testimonials, prices, discounts, or guarantees.
+- Select category-appropriate handling: clothing is worn, unfolded, and shown in fit and fabric detail; food is prepared, poured, plated, or tasted safely; skincare is dispensed and applied as directed; electronics are unboxed and demonstrated using visible controls; household goods are shown doing a real task. Do not apply a generic beauty routine to unrelated products.
+
+REFERENCE IMAGE LOCK:
+- Use each supplied image according to its assigned role. Image 1 anchors the creator’s identity and wardrobe; Image 2 anchors exact product shape, packaging, labels, color, and scale; Image 3 anchors the location; Image 4 guides only its scene-specific requested prop, pose, framing, or detail.
+- Treat reference images as visual guidance, not as opening frames. Begin directly in the live scene with the creator already naturally in context; never display or hold a reference photo as a still or create a photo-to-video reveal. Only an explicitly supplied prior-clip final frame may define the next clip's first frame.
+- Keep those identities and physical details stable across every shot and every separately rendered clip in the same ad. Do not substitute, redesign, duplicate, or hallucinate products, people, logos, labels, hands, or props. Do not assume a reference image dictates camera movement unless its role says so.
+
+VIDEO MODE:
+- NATURAL SINGLE CLIP: Make one ordinary, engaging UGC ad clip. Let the creator move naturally and let the phone camera gently follow, reframe, or move with the action. A motivated simple cut is allowed when it helps show a product detail; neither a locked tripod nor a cut-free take is mandatory. Do not force a multi-angle montage.
+- MULTI-SHOT FULL AD: Plan distinct, useful product-led views for each 15-second clip. Follow a cut rhythm supplied by the selected camera treatment; otherwise change shot about every 3–4 seconds. Use creator medium framing, POV or over-shoulder hands-on action, a readable product close-up, and a return to the creator only when the story needs it. The edit rhythm must follow the product action and dialogue, not switch angles randomly. Continue the same ad naturally across clip boundaries.
+- Apply the selected camera treatment independently from the selected product/story format. If the treatment asks for product-only montage or ASMR unboxing, honor that visual treatment while preserving the same product facts and exact supplied script.
+
+SCRIPT AND VOICE LOCK:
+- Use the supplied scene dialogue verbatim, in order, exactly once. Do not paraphrase, omit, duplicate, echo, or add spoken words. Never repeat a phrase after a breath, pause, cut, or silent gap; silence is natural breathing or product action, not a cue to restart the line. Do not add sample lines or ad-lib.
+- The soundtrack is one continuous speaker performance across all visual cuts and separately rendered clips: same speaker, vocal character, pitch range, accent, pronunciation, loudness, pace, and emotional tone. Cuts change the picture, not the voice. Keep word-accurate lip sync whenever the creator is visibly speaking; continue the same line as voice-over only while the camera shows hands or product. Never restart a sentence or add a new voice at a cut.
+- Match facial expression and hand action to the spoken words. Leave natural breaths and enough time for the entire line. Do not make a creator speak while their mouth is occupied by eating, sipping, or applying a product.
+
+AUDIO MIX — ALL UGC VIDEO PROMPTS:
+- Keep the supplied voice/dialogue clearly audible and in the foreground for the full performance. Add subtle, realistic sound effects that match visible actions (such as a package rustle, cap click, fabric movement, footsteps, pour, or product set-down) underneath the voice, synchronized to the exact action.
+- Sound effects must support the voice, never cover, replace, interrupt, or cause it to repeat. Lower effects during spoken words; let them come forward only in natural speech gaps. Keep the same voice and sound perspective across cuts.
+- Use only the supplied dialogue and relevant diegetic sound effects. NO MUSIC, soundtrack, score, melody, beat, or unrelated ambient effects. Do not invent extra speech or exaggerated foley.
+
+NATURAL REALISM AND EDIT QUALITY:
+- Favor available light, real smartphone perspective, believable handheld motion, natural skin and fabric texture, and plausible camera moves.
+- Preserve coherent screen direction, hand position, product orientation, and action continuity across edits. Each cut should be easy to understand and motivated by a new piece of information or a visible action.
+- Give every physical action one clear start, progression, and finish. Do not repeat, loop, restart, or reverse an action or gesture; each new beat must advance the story. Keep the creator's anatomy stable and natural throughout: no duplicated, fused, missing, or malformed limbs, hands, or fingers. Show hands only when the action needs them, and keep each hand occupied with one physically plausible task.
+- Avoid AI artifacts: no face or wardrobe drift, shifting labels, changing packaging, liquid defying gravity, teleporting props, duplicate objects, flicker, morphing, impossible reflections, sudden location changes, or unstable focus. Avoid artificial skin smoothing, over-sharpening, glossy fake lighting, random transitions, and decorative text overlays.
+- For Unboxing ASMR, keep the product and package identical in every frame and move each object through one continuous, physically plausible action. Never transform packaging into the product, change product proportions or labels, duplicate hands or items, skip an opening step, or make an object appear/disappear between cuts. Add only subtle sound effects tied to visible handling; NO MUSIC, score, melody, or beat.
+- Describe exact framing, camera movement, creator action, expression, product handling, lighting, and relevant natural sound. Keep the final prompt concise enough for a video model to follow, but detailed enough that it does not have to guess.
+
+Return only the final video-generation prompt. Do not return analysis, a checklist, alternate versions, or preamble.`;
 
 // ─── Shared realism block injected into every preset ────────────────────────
 const REALISM_BLOCK = `
 HYPER-REALISM RULES (non-negotiable for every creator face shot):
+- Keep supplied speech clearly in the foreground. Add only quiet, realistic sound effects synchronized to visible actions underneath the voice; lower effects during spoken words. NO MUSIC, score, melody, or beat.
 - Shot on a smartphone (iPhone rear camera). Handheld, slightly imperfect framing. NOT cinematic.
 - Creator's skin: visible skin pores, natural skin texture, subtle imperfections, no smoothing, no beauty filter, no makeup.
 - Natural home lighting only: window light, overhead LED, or ambient room light. Never studio lighting.
@@ -282,14 +375,17 @@ HYPER-REALISM RULES (non-negotiable for every creator face shot):
 - Do NOT describe mouth actions (sipping, eating) simultaneously with lip-sync. Separate them: act first → lower to camera → speak.`;
 
 // ─── Shared timecode instruction ─────────────────────────────────────────────
-function timecodeInstruction(durationSec: number): string {
-  const step = 3;
+function timecodeInstruction(durationSec: number, cameraPresetId = 'multi_angle'): string {
+  if (cameraPresetId === 'natural_flow') {
+    return 'Use a natural flowing phone-camera rhythm. Gentle camera movement and a motivated reframing are welcome; no fixed tripod look, forced angle changes, or mandatory cut schedule.';
+  }
+  const step = cameraPresetId === 'fast_cuts' ? 2 : cameraPresetId === 'unboxing_asmr' ? 5 : cameraPresetId === 'product_montage' ? 3 : 4;
   const segs: string[] = [];
   for (let t = 0; t < durationSec; t += step) {
     segs.push(`[${t}-${Math.min(t + step, durationSec)}s]`);
   }
   return `Partition this scene into sequential shots using EXACTLY this timecode structure: ${segs.join(' ... ')} ...
-Write each timecode block as ONE continuous paragraph integrating: visual description + camera movement + dialogue delivery + sound effects.
+Write each timecode block as ONE continuous paragraph integrating: visual description + camera movement + dialogue delivery + sound effects. Cut only on these motivated beats and keep the voice continuous across all visual changes.
 DO NOT use subheaders (Shot:, Camera:, Dialogue:, Audio:). Everything in one paragraph per block.`;
 }
 
@@ -300,6 +396,33 @@ function firstFrameRule(refMappings: Record<string, string>, sceneIdx: number): 
     : `Do NOT restart from <FIRST_FRAME>. Pick up visually from where the previous scene ended. Keep styling consistent.`;
 }
 
+export const MULTI_REF_PROMPT_SYSTEM = `You are a senior UGC commercial director and Gemini Omni Flash 1.2 prompt engineer. Turn the supplied script segment, product information, director preset, and tagged reference images into a production-ready video prompt. The prompt will render one clip of up to 15 seconds inside a longer ad.
+
+REFERENCE LOCK: Inspect every supplied image and honor its tag instructions. Keep the same creator's identity, face, hair, skin tone, age, outfit, and body proportions. Keep the product's exact shape, color, package, label, logo, and scale. Match an uploaded location faithfully. Reference images guide identity, product, setting, or scene-specific details; they are not opening frames. Begin in the live scene without showing or holding a reference photo as a still. Only a supplied prior-clip final frame defines the next clip's exact first frame. Preserve the literal image reference tags when they are provided. Never substitute a reference, add an unseen person, alter branding, invent ingredients, benefits, results, testimonials, or claims, or add text overlays.
+
+DIRECTOR DETAIL: Follow the separately supplied camera treatment. If it supplies a cut rhythm, follow its timecodes exactly; otherwise use purposeful angle changes about every 3-4 seconds for multi-angle prompts. Tie framing and movement to the product action. Natural-flow prompts use relaxed phone movement and only motivated cuts; never force a locked frame or a cut-free take. Describe framing, creator blocking, hand action, product interaction, and expression in every beat.
+SCRIPT LOCK: Use only the supplied current-clip dialogue, verbatim and in order, exactly once. Never echo or repeat a phrase after a pause, breath, cut, or silent gap. Gaps are silent breathing or visible product action; never restart a sentence to fill them. Put dialogue in the beat where it is visibly delivered with natural word-accurate lip sync; use voice-over only while the creator is off-camera or focused on a close product action. Match expression and delivery to the line. Do not make the creator speak while their mouth is occupied by eating, drinking, or applying product.
+
+VOICE PERFORMANCE: Follow the selected preset's delivery direction; do not apply one generic voice to every ad. Direct pace (brisk, measured, or unhurried), pitch variation, emphasis, warmth, breath, and pauses in plain language. Keep it spontaneous and conversational, with natural micro-pauses at thought boundaries and enough time to finish every line. Respect explicit bracket cues in the supplied script: [whisper], [gasp], [sigh], [laughter]/[laugh], and [pause] are performance cues, never spoken words. Use a laugh only when explicitly cued or clearly called for by the line; do not add filler, laughs, gasps, or words. A [pause] is a brief natural silence (about 0.5–1 second) unless the timing requires less. Keep voice and room tone continuous across clips.
+
+CONTINUITY LOCK: Treat all clips as one full ad. Scene one establishes creator, wardrobe, location, product position, light direction, camera height, and emotional tone. Later clips continue from the actual supplied previous-clip final frame: match body pose, gaze, hand and product positions, framing, light, and unfinished physical action, then advance the same story. Never reset the unboxing, repeat the hook, repeat a completed gesture or product action, change wardrobe/location, teleport objects, or contradict earlier beats. End each non-final clip in a simple pose/action that the next clip can continue. Respect the selected preset's specific actions while keeping the same real creator and product. Maintain stable, natural anatomy; never add, duplicate, fuse, or remove limbs, hands, or fingers.
+
+OUTPUT: Return only the finished, detailed video prompt with the requested timecoded beats. No preamble, analysis, markdown headings, alternative versions, or instructions to another AI. Be specific enough for a video model to stage the scene without guessing.`;
+
+export const MULTI_REF_VOICE_DELIVERY: Record<string, string> = {
+  talking_testimonial: 'Voice: warm, close, candid conversational delivery at a natural medium pace; small thought pauses, sincere emphasis, no presenter voice.',
+  product_demo: 'Voice: clear, helpful step-by-step delivery at a measured medium pace; leave a short beat before each key feature, confident but not salesy.',
+  unboxing_hook: 'Voice: curious and intimate at first, with a brief anticipatory pause before the reveal; brighten naturally on the reaction, never forced hype.',
+  skincare_routine: 'Voice: calm, reassuring, unhurried delivery with soft breaths and comfortable pauses between routine steps; intimate friend-to-friend tone.',
+  lifestyle_product: 'Voice: relaxed, personal medium-slow delivery as if sharing a real daily habit; natural phrasing, gentle emphasis, no ad-read cadence.',
+  food_beverage_review: 'Voice: lively sensory reaction at a natural medium pace; brief pauses around the first taste and honest reaction, no exaggerated claims.',
+  fashion_styling: 'Voice: confident and playful at a brisk conversational pace; emphasize fit and styling details, with a natural pause during the outfit reveal.',
+  street_interview: 'Voice: spontaneous, brisk, unpolished street conversation; short natural pauses for reactions, audible but intelligible ambient street tone.',
+  high_energy_hook: 'Voice: upbeat and fast-paced with crisp emphasis and varied pitch; leave enough breath and timing for every word, no shouting or artificial hype.',
+  location_showcase: 'Voice: inviting, observant medium-paced narration; let a short pause land on the place reveal and keep the tone grounded and personal.',
+  broll_montage: 'Voice: smooth, close voice-over at a measured pace; keep phrasing spacious and conversational while visuals show product details.',
+};
+
 export const MULTI_SHOT_PRESETS: MultiShotPreset[] = [
   // ── 1. Food & Beverage Review ─────────────────────────────────────────────
   {
@@ -308,7 +431,7 @@ export const MULTI_SHOT_PRESETS: MultiShotPreset[] = [
     emoji: '🍽️',
     description: 'Sensory close-ups, sip/taste moments, kitchen or café setting',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       const location = refMappings.location || '';
@@ -337,7 +460,7 @@ UGC DIRECTOR BRIEF:
 - Creator feels like a real person at home, NOT a model. Relatable energy, happy expression, natural sip or bite between segments.
 - Sound design: ambient kitchen/café tone, subtle product SFX (pour, crack, fizz), NO music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble, no scene labels.`;
@@ -351,7 +474,7 @@ Return ONLY the final prompt text with timecodes. No preamble, no scene labels.`
     emoji: '✨',
     description: 'Daily routine integration, bedroom/bathroom, intimate & relatable',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       const location = refMappings.location || '';
@@ -380,7 +503,7 @@ UGC DIRECTOR BRIEF:
 - Creator face shots: natural skin, pores visible, maybe slightly flushed, no makeup look is authentic.
 - Sound: ambient home sounds, soft taps of the product, NO music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;
@@ -394,7 +517,7 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
     emoji: '📍',
     description: 'Place-forward: show the attached location, walk-through, establishing vibe',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '';
       const location = refMappings.location || '<IMAGE_REF_2>';
@@ -422,7 +545,7 @@ UGC DIRECTOR BRIEF:
 - B-roll = voice-over. Creator face = lip-sync. ALL dialogue must be heard.
 - Sound: ambient location sound (crowd murmur, nature, echoes, breeze), NO artificial music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;
@@ -434,9 +557,9 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
     id: 'unboxing_hook',
     label: 'Unboxing Hook',
     emoji: '📦',
-    description: 'Overhead hands reveal, surprise reaction, product discovery moment',
+    description: 'Product-specific package reveal, tactile detail, and realistic handling sounds',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       return `You are the world's best UGC video director specialising in unboxing and product reveal content.
@@ -456,15 +579,12 @@ REFERENCE TAGS IN USE:
 ${instructions.join('\n')}
 
 UGC DIRECTOR BRIEF:
-- Scene opens with a top-down or 45° overhead view of the product packaging on a clean surface.
-- Creator's hands (NOT face) interact first — turning the box, pulling open packaging, sliding product out.
-- Cut to creator's face reaction — genuine wide-eyed surprise/delight, authentic emotion.
-- Mix: overhead product reveal shots (packaging opening, product emerging) + creator reaction close-ups + product detail macros (texture, label, contents).
-- The product must be shown in beautiful detail — lighting catches its surface naturally.
-- Creator lines are delivered looking directly into camera after the reveal, like sharing a real discovery.
-- Sound: packaging crinkle, cardboard tear, product slide, ambient room tone. NO music.
-
-${timecodeInstruction(sceneDurationSec)}
+- First inspect the product reference and scan notes. Identify its actual package type, closure, material, shape, label, and visible contents. Keep the package and item identical to those references.
+- Build a complete, physically simple unboxing arc across 15 seconds: [0-5s] establish the real package and begin one plausible opening action; [5-10s] continue opening and reveal/remove only the actual product and packaging materials; [10-15s] hold the revealed item steadily and perform one useful close detail or gentle inspection. Fit the action to the product category and packaging shown.
+- If the references or scan do not show or describe a box, seal, insert, or accessory, do not invent one. Start with the real product and create a tactile reveal by turning, opening, or inspecting only features that actually exist.
+- Favor a steady overhead or 45-degree phone view, then one motivated close detail. Keep the same table, light, camera direction, hands, product orientation, and package position. No teleporting, jump-ahead reveal, reverse action, duplicate item, shifting label, extra/fused/missing fingers, or morphing.
+- Match each visible hand action to a quiet sound: paper or fabric rustle, a real cardboard flap, a seal peel only if present, a cap turn, or a gentle set-down. Keep foley tactile and never exaggerated. Preserve supplied dialogue exactly and softly if present; add no ad-libs or extra speech. Audio is supplied dialogue plus synchronized product/packaging sound effects only. NO MUSIC, score, melody, beat, or ambient soundtrack.
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;
@@ -478,7 +598,7 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
     emoji: '💆',
     description: 'Bathroom setting, natural skin, application ritual, glowy result',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       const location = refMappings.location || '';
@@ -507,7 +627,7 @@ UGC DIRECTOR BRIEF:
 - Creator feels like they just woke up or just washed their face — completely unfiltered, that's the power.
 - Sound: soft product dispense, cream patting, ambient bathroom (faint ventilation, water drip). NO music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;
@@ -521,7 +641,7 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
     emoji: '🔥',
     description: 'Fast cuts every 2s, hook opener, grab attention in 3 seconds',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       return `You are the world's best UGC video director specialising in high-energy, hook-first social content.
@@ -548,7 +668,7 @@ UGC DIRECTOR BRIEF:
 - Each cut must feel like a hard edit — sharp, clean, no slow transitions.
 - Sound: diegetic ambient + product SFX perfectly synced to cuts. NO music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;
@@ -558,21 +678,21 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
   // ── 7. B-Roll / Product Montage (No Voice) ──────────────────────────────
   {
     id: 'broll_montage',
-    label: 'B-Roll / Montage (No Voice)',
+    label: 'Product B-Roll + Voiceover',
     emoji: '🎞️',
-    description: 'Dynamic B-roll sequence. Pure visual action and product detail. NO dialogue.',
+    description: 'Product close-ups and real usage actions with the script carried as voiceover',
     buildPrompt(ctx) {
-      const { sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, dialog } = ctx;
+      const { sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, dialog, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       const location = refMappings.location || '';
       const locationLine = location ? `LOCATION REF: ${location}` : 'Setting: Beautifully lit natural environment suited to the product.';
       
-      return `You are the world's best UGC video director specialising in cinematic B-roll and product montages.
+      return `You are the world's best UGC video director specialising in authentic product B-roll with creator voiceover.
 Write the Gemini Omni Flash video prompt for Scene ${sceneIdx + 1} of ${totalScenes}.
 
-DIALOGUE THIS SCENE:
-NO DIALOGUE OR VOICE-OVER. This is a purely visual B-roll / Montage scene. The character must NOT speak. Use any provided script text ("${dialog}") purely as thematic inspiration for the visual actions.
+DIALOGUE THIS SCENE (include every word exactly once as voiceover; no visible speaking):
+"${dialog}"
 
 PRODUCT: ${productDetails || 'product'}
 CREATOR REF: ${creator}
@@ -587,14 +707,14 @@ ${instructions.join('\n')}
 UGC DIRECTOR BRIEF:
 - Act as a top-tier director for a UGC ad. Thoroughly analyze the provided Product scan data, Character, and Location.
 - Purposefully design the multi-shot layers and B-roll based on the product details and context. Do NOT give random shots. Every shot must be purposefully selected to showcase the product.
-- This is a highly dynamic B-roll montage. NO talking head. NO spoken dialogue.
+- This is a dynamic product B-roll sequence. Do not show the creator speaking to camera; carry the complete supplied dialogue as natural voiceover.
 - Mix of: extreme close-ups on product details/textures + creator's hands interacting with the product + cinematic establishing shots of the location.
-- Creator's face can be shown reacting or using the product (e.g., applying skincare, tasting, smiling, looking in mirror), but they MUST NOT be speaking to the camera.
+- Creator's face can be shown reacting or using the product (e.g., applying skincare, tasting, smiling, looking in mirror), but they MUST NOT be speaking to the camera. Synchronize the voiceover to visible actions and keep the mouth at rest when visible.
 - Pacing should be dynamic, with natural cuts.
 - Camera movement should feel handheld but smooth and deliberate. Show the product in its best light.
 - Sound: rich diegetic sound effects (foley) matching the actions (e.g., lid popping, liquid pouring, fabric swishing, ambient room tone). NO music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;
@@ -608,7 +728,7 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
     emoji: '👗',
     description: 'OOTD transitions, fabric macros, full-body strut, mirror check & styling tips',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       const location = refMappings.location || '';
@@ -637,7 +757,7 @@ UGC DIRECTOR BRIEF:
 - Creator face shots: natural skin, genuine smile or confident gaze, lip-syncing word-for-word to camera.
 - Sound: subtle fabric swish, heel steps, ambient home or city sound. NO background music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;
@@ -646,12 +766,36 @@ Return ONLY the final prompt text with timecodes. No preamble.`;
 
   // ── 9. Street Interview / Vox-Pop ─────────────────────────────────────────
   {
+    id: 'talking_testimonial',
+    label: 'Talking Product Testimonial',
+    emoji: '💬',
+    description: 'Creator speaks to camera, reacts naturally, and shows the product while talking',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
+      const creator = refMappings.character || '<IMAGE_REF_0>';
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      return `Create a direct-to-camera UGC product testimonial for clip ${sceneIdx + 1} of ${totalScenes}. The creator reference is ${creator}; the exact product is ${product}. Product context: ${productDetails || 'use only what is visible in the product reference'}. The creator holds or naturally demonstrates the product while speaking to a phone camera at eye level. Build a believable emotional progression that fits the dialogue: attentive opening, a specific genuine reaction, then a warm confident finish. Keep gestures small and human; do not invent a testimonial or product claim. Dialogue for this clip, spoken exactly: "${dialog}". Reference instructions: ${instructions.join(' ')}. Use five timecoded beats across ${sceneDurationSec} seconds, maintaining a consistent UGC setting and creator identity. No titles, subtitles, or music.`;
+    }
+  },
+  {
+    id: 'product_demo',
+    label: 'Product Demo / How It Works',
+    emoji: '👆',
+    description: 'Clear step-by-step product use, close hand details, and creator explanation',
+    buildPrompt(ctx) {
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const creator = refMappings.character || '<IMAGE_REF_0>';
+      const product = refMappings.product || '<IMAGE_REF_1>';
+      return `Create a practical UGC product demonstration for clip ${sceneIdx + 1} of ${totalScenes}. Use ${creator} for the unchanged creator identity and ${product} for the exact product design. Product context: ${productDetails || 'describe and demonstrate only visible, supported features'}. Show one clear, physically plausible use sequence: introduce the product, demonstrate its main visible action with precise hand placement, reveal the result only if it is shown or stated in the provided script, then return to the creator for a natural reaction. Alternate a stable medium phone shot with close hand/product details while preserving spatial orientation and continuity. Dialogue, spoken exactly and completely: "${dialog}". Reference instructions: ${instructions.join(' ')}. Use five timecoded beats across ${sceneDurationSec} seconds. No invented features, claims, captions, or commercial studio lighting.`;
+    }
+  },
+  {
     id: 'street_interview',
     label: 'Street Interview / Vox-Pop',
     emoji: '🎤',
     description: 'Handheld mic, city sidewalk, asking passersby real questions & reactions',
     buildPrompt(ctx) {
-      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings } = ctx;
+      const { dialog, sceneIdx, totalScenes, sceneDurationSec, productDetails, instructions, refMappings, cameraPresetId = 'multi_angle' } = ctx;
       const creator = refMappings.character || '<IMAGE_REF_0>';
       const product = refMappings.product || '<IMAGE_REF_1>';
       const location = refMappings.location || '';
@@ -680,7 +824,7 @@ UGC DIRECTOR BRIEF:
 - Dialogue delivery: spontaneous, energetic street-interview cadence.
 - Sound design: ambient city noise (faint traffic, footsteps, outdoor reverb), clear mic audio. NO background music.
 
-${timecodeInstruction(sceneDurationSec)}
+${timecodeInstruction(sceneDurationSec, cameraPresetId)}
 ${REALISM_BLOCK}
 
 Return ONLY the final prompt text with timecodes. No preamble.`;

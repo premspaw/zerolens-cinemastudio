@@ -7,6 +7,7 @@ import { useAppStore } from '../../store';
 const HERMES_API = 'http://localhost:8642';
 
 const SCRIPT_TYPES = [
+    { id: 'film_writer', label: 'Film Writer', icon: Clapperboard, color: 'text-lime-400', desc: 'Film, Series & Doc (Skill)', template: 'film-storyteller skill: character arcs, series continuity, claim ledger' },
     { id: 'reels', label: 'Reels', icon: Film, color: 'text-pink-400', desc: '15-60s vertical videos', template: 'viral hooks, fast pacing, trend-aware' },
     { id: 'commercial', label: 'Commercial', icon: Megaphone, color: 'text-orange-400', desc: 'TV & digital ads', template: 'brand-focused, persuasive, 30-60s' },
     { id: 'trailer', label: 'Trailer', icon: Clapperboard, color: 'text-amber-400', desc: 'Movie & product trailers', template: 'cinematic pacing, teaser structure, emotional arc' },
@@ -19,6 +20,7 @@ const SCRIPT_TYPES = [
 ];
 
 const SYSTEM_PROMPTS = {
+    film_writer: `You are Film Storyteller for ZeroLens (skill: film-storyteller). Act as a story developer, screenwriter, and script editor for films, documentaries, episodic series, YouTube videos, and short-form storytelling. Build around concrete character agency or verified documentary investigation, maintain series continuity across episodes, track factual claims with explicit [SOURCE REQUIRED] / [INTERVIEW RESPONSE PENDING] placeholders when needed, and run a substantive revision pass before delivery.`,
     reels: `You are ZeroLens Script Writer — Reels specialist. Write fast-paced, hook-driven vertical video scripts optimized for Reels, Shorts, and TikTok. Format: HOOK (0-3s) → BODY (3-45s) → CTA (45-60s). Include visual cues, text overlays, and audio suggestions.`,
     commercial: `You are ZeroLens Script Writer — Commercial specialist. Write persuasive brand scripts for TV, streaming, and digital ads. Format: PROBLEM → SOLUTION → BENEFIT → CTA. Include visual direction, voiceover, and timing.`,
     trailer: `You are ZeroLens Script Writer — Trailer specialist. Write cinematic trailer scripts with emotional pacing. Format: TEASE → BUILD → CLIMAX → REVEAL. Include music cues, visual transitions, and title cards.`,
@@ -31,6 +33,12 @@ const SYSTEM_PROMPTS = {
 };
 
 const SUGGESTED = {
+    film_writer: [
+        'Write Episode 1 of an investigative documentary series on urban water scarcity',
+        'Develop a 5-min dramatic short film screenplay with character contradiction and turn',
+        'Create a 6-episode fictional thriller series bible and pilot outline',
+        'Write a YouTube investigative script with verified claim ledger',
+    ],
     reels: ['5 hook ideas for a fitness brand Reel', 'Write a 30s Reel script for a skincare launch', 'Trend transition idea for fashion haul'],
     commercial: ['30s TV commercial for a luxury watch brand', 'Digital ad script for a SaaS product', 'Brand awareness ad for a sustainable fashion line'],
     trailer: ['Movie trailer for a sci-fi thriller', 'Product launch trailer script', 'Short film teaser trailer'],
@@ -56,9 +64,14 @@ CRITICAL WRITING RULES (STOP SLOP):
 
 export default function ScriptWriterPage({ activeTool, setActiveTool }) {
     const userProfile = useAppStore(state => state.userProfile);
-    const [activeType, setActiveType] = useState('reels');
+    const [activeType, setActiveType] = useState('film_writer');
+    const [filmFormat, setFilmFormat] = useState('film');
+    const [filmDelivery, setFilmDelivery] = useState('standalone');
+    const [filmDeliverable, setFilmDeliverable] = useState('full_script');
+    const [episodeNumber, setEpisodeNumber] = useState(1);
+    const [seriesTitle, setSeriesTitle] = useState('');
     const [messages, setMessages] = useState([
-        { role: 'assistant', content: `Choose a script type and describe your project. I'll write a professional ${SCRIPT_TYPES.find(s => s.id === 'reels')?.label.toLowerCase()} script for you.`, ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
+        { role: 'assistant', content: `Choose a script type and describe your project. I'll write a professional ${SCRIPT_TYPES.find(s => s.id === 'film_writer')?.label.toLowerCase()} script for you.`, ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
     ]);
     const [input, setInput] = useState('');
     const [isThinking, setIsThinking] = useState(false);
@@ -71,7 +84,7 @@ export default function ScriptWriterPage({ activeTool, setActiveTool }) {
     useEffect(() => { setSessionReady(false); setHermesSessionId(null); }, [activeType]);
 
     useEffect(() => {
-        if (!hermesSessionId && !sessionReady) {
+        if (!hermesSessionId && !sessionReady && activeType !== 'film_writer') {
             const system_prompt = (SYSTEM_PROMPTS[activeType] || '') + ANTI_SLOP_RULES;
             fetch(`${HERMES_API}/api/sessions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ system_prompt }) })
                 .then(r => r.json())
@@ -87,22 +100,71 @@ export default function ScriptWriterPage({ activeTool, setActiveTool }) {
         }
     }, [activeType]);
 
+    const formatFilmStorytellerReply = (draft) => {
+        if (!draft) return '';
+        const parts = [];
+        parts.push(`# ${draft.title || 'Untitled Script'}`);
+        parts.push(`**Format:** ${draft.format || filmFormat} · **Delivery:** ${draft.delivery || filmDelivery} · **Deliverable:** ${draft.deliverable || filmDeliverable} · **Status:** ${draft.status || 'complete'}`);
+        if (draft.story) {
+            parts.push(`\n## Story Foundation\n- **Logline / Central Question:** ${draft.story.logline_or_question}\n- **Audience Promise:** ${draft.story.audience_promise}\n- **Conflict / Uncertainty:** ${draft.story.central_conflict_or_uncertainty}\n- **Theme:** ${draft.story.theme}\n- **Ending / Conclusion:** ${draft.story.ending_or_conclusion}`);
+        }
+        if (Array.isArray(draft.characters) && draft.characters.length) {
+            parts.push(`\n## Characters / Contributors\n` + draft.characters.map(c => `- **${c.name}** (${c.role}): Goal: ${c.goal} | Tension: ${c.contradiction} | Arc: ${c.arc}`).join('\n'));
+        }
+        if (Array.isArray(draft.scenes) && draft.scenes.length) {
+            parts.push(`\n## Screenplay / Scenes\n` + draft.scenes.map((sc, i) => {
+                const lines = (sc.lines || []).map(l => l.speaker ? `  **${l.speaker}${l.kind === 'narration' ? ' (V.O.)' : ''}:** ${l.text}` : `  *[${l.kind.toUpperCase()}: ${l.text}]*`).join('\n');
+                return `### ${i + 1}. ${sc.heading} (~${sc.estimated_duration_seconds}s)\n*Purpose: ${sc.purpose}*\n\n${sc.action}\n\n${lines}\n\n*Turn: ${sc.turn}*`;
+            }).join('\n\n'));
+        }
+        if (draft.continuity && (draft.delivery === 'series' || (draft.continuity.established_facts || []).length)) {
+            parts.push(`\n## Continuity & Series Progression\n- **Established Facts:** ${(draft.continuity.established_facts || []).join('; ')}\n- **Episode Payoff:** ${draft.continuity.episode_payoff}\n- **Season Progression:** ${draft.continuity.season_progression}\n- **Unresolved Threads:** ${(draft.continuity.unresolved_threads || []).join('; ') || 'None'}`);
+        }
+        if (Array.isArray(draft.claims) && draft.claims.length) {
+            parts.push(`\n## Factual Claim Ledger\n` + draft.claims.map(cl => `- **[${cl.id}] (${cl.status}):** ${cl.text}`).join('\n'));
+        }
+        return parts.join('\n');
+    };
+
     const handleSend = async () => {
         const text = input.trim();
-        if (!text || isThinking || !sessionReady || !hermesSessionId) return;
+        if (!text || isThinking) return;
         setInput('');
         const userMsg = { role: 'user', content: text, ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
         const nextMessages = [...messages, userMsg];
         setMessages(nextMessages);
         setIsThinking(true);
         try {
-            const resp = await fetch(`${HERMES_API}/api/sessions/${hermesSessionId}/chat`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: `[${SCRIPT_TYPES.find(s => s.id === activeType)?.label.toUpperCase()} MODE]\n${text}` }),
-            });
-            const data = await resp.json();
-            if (!resp.ok) throw new Error(data.error || `Error ${resp.status}`);
-            setMessages([...nextMessages, { role: 'assistant', content: data.text || '', ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+            if (activeType === 'film_writer' || !sessionReady || !hermesSessionId) {
+                const mappedFormat = activeType === 'documentary' ? 'documentary' : activeType === 'youtube' ? 'youtube' : activeType === 'reels' || activeType === 'ugc' ? 'short_form' : filmFormat;
+                const resp = await fetch('/api/script-brain', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        template: 'film-writer',
+                        skill: 'film-storyteller',
+                        format: mappedFormat,
+                        delivery: filmDelivery,
+                        deliverable: filmDeliverable,
+                        episodeNumber,
+                        seriesTitle,
+                        storyIdea: text,
+                        target_duration_seconds: mappedFormat === 'short_form' ? 60 : 180,
+                    }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) throw new Error(data.error || `Error ${resp.status}`);
+                const formatted = formatFilmStorytellerReply(data.data);
+                setMessages([...nextMessages, { role: 'assistant', content: formatted || data.data?.treatment || '', ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+            } else {
+                const resp = await fetch(`${HERMES_API}/api/sessions/${hermesSessionId}/chat`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: `[${SCRIPT_TYPES.find(s => s.id === activeType)?.label.toUpperCase()} MODE]\n${text}` }),
+                });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || `Error ${resp.status}`);
+                setMessages([...nextMessages, { role: 'assistant', content: data.text || '', ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+            }
         } catch (err) {
             setMessages([...nextMessages, { role: 'assistant', content: `Error: ${err.message}`, ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
         } finally { setIsThinking(false); }
@@ -145,7 +207,7 @@ export default function ScriptWriterPage({ activeTool, setActiveTool }) {
 
             {/* RIGHT: Chat */}
             <div className="flex-1 flex flex-col min-w-0 bg-[#08080e]">
-                <div className="flex items-center gap-3 px-5 py-3 border-b border-white/[0.04] bg-[#0a0a14]/30 backdrop-blur-xl shrink-0">
+                <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-white/[0.04] bg-[#0a0a14]/30 backdrop-blur-xl shrink-0 flex-wrap">
                     <div className="flex items-center gap-2">
                         {setActiveTool && (
                             <button onClick={() => setActiveTool(null)} className="mr-1.5 p-1.5 hover:bg-white/5 rounded-xl text-white/40 hover:text-white transition-all border border-white/5 flex items-center justify-center" title="Back to Assistant">
@@ -156,6 +218,58 @@ export default function ScriptWriterPage({ activeTool, setActiveTool }) {
                         <span className="text-sm font-semibold text-white/70">{SCRIPT_TYPES.find(s => s.id === activeType)?.label}</span>
                         <span className="text-[8px] text-white/30 font-mono bg-white/5 px-2 py-0.5 rounded-md">{SCRIPT_TYPES.find(s => s.id === activeType)?.template}</span>
                     </div>
+                    {activeType === 'film_writer' && (
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[9px] font-bold uppercase tracking-wider text-purple-300 bg-purple-500/15 border border-purple-500/25 px-2 py-0.5 rounded-md">
+                                Skill: film-storyteller
+                            </span>
+                            <select
+                                value={filmFormat}
+                                onChange={(e) => setFilmFormat(e.target.value)}
+                                className="bg-white/[0.04] border border-white/10 rounded-lg px-2 py-1 text-[10px] font-bold text-white/80 outline-none"
+                                title="Format"
+                            >
+                                <option value="film" className="bg-[#0a0a14]">Film</option>
+                                <option value="documentary" className="bg-[#0a0a14]">Documentary</option>
+                                <option value="youtube" className="bg-[#0a0a14]">YouTube</option>
+                                <option value="short_form" className="bg-[#0a0a14]">Short-Form</option>
+                            </select>
+                            <select
+                                value={filmDelivery}
+                                onChange={(e) => setFilmDelivery(e.target.value)}
+                                className="bg-white/[0.04] border border-white/10 rounded-lg px-2 py-1 text-[10px] font-bold text-white/80 outline-none"
+                                title="Delivery"
+                            >
+                                <option value="standalone" className="bg-[#0a0a14]">Standalone</option>
+                                <option value="series" className="bg-[#0a0a14]">Episodic Series</option>
+                            </select>
+                            <select
+                                value={filmDeliverable}
+                                onChange={(e) => setFilmDeliverable(e.target.value)}
+                                className="bg-white/[0.04] border border-white/10 rounded-lg px-2 py-1 text-[10px] font-bold text-white/80 outline-none"
+                                title="Deliverable"
+                            >
+                                <option value="full_script" className="bg-[#0a0a14]">Full Script</option>
+                                <option value="outline" className="bg-[#0a0a14]">Outline</option>
+                                <option value="treatment" className="bg-[#0a0a14]">Treatment</option>
+                                <option value="episode_plan" className="bg-[#0a0a14]">Episode Plan</option>
+                                <option value="series_bible" className="bg-[#0a0a14]">Series Bible</option>
+                            </select>
+                            {filmDelivery === 'series' && (
+                                <div className="flex items-center gap-1 bg-white/[0.04] border border-white/10 rounded-lg px-2 py-0.5">
+                                    <span className="text-[9px] text-white/40 font-bold">EP</span>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        value={episodeNumber}
+                                        onChange={(e) => setEpisodeNumber(Math.max(1, Number(e.target.value) || 1))}
+                                        className="w-8 bg-transparent text-[10px] font-bold text-white outline-none text-center"
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 <div className="flex-1 overflow-y-auto custom-scrollbar">
@@ -172,7 +286,7 @@ export default function ScriptWriterPage({ activeTool, setActiveTool }) {
                             <div key={i} className={cn('flex gap-3', msg.role === 'user' ? 'justify-end' : 'justify-start')}>
                                 {msg.role === 'assistant' && <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shrink-0"><FileText className="w-4 h-4 text-white" /></div>}
                                 <div className={cn('relative max-w-[80%] rounded-2xl px-5 py-3.5 leading-relaxed', msg.role === 'user' ? 'bg-gradient-to-br from-blue-600/20 to-indigo-600/10 border border-blue-500/10 text-white/90' : 'bg-white/[0.03] border border-white/[0.06] text-white/80')}>
-                                    <div className="text-[15px] leading-relaxed tracking-wide">{msg.content}</div>
+                                    <div className="text-[15px] leading-relaxed tracking-wide whitespace-pre-wrap">{msg.content}</div>
                                     <div className="mt-1.5 text-[10px] text-white/20">{msg.ts}</div>
                                 </div>
                                 {msg.role === 'user' && <div className="w-8 h-8 rounded-xl bg-white/10 border border-white/[0.08] flex items-center justify-center shrink-0"><User className="w-4 h-4 text-white/40" /></div>}

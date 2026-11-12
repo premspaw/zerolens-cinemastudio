@@ -1,0 +1,140 @@
+// server/lib/vertexClient.js — Unified Vertex AI Client for ZeroLens
+// Enforces 100% Vertex AI execution (Project: new-zerolens-api).
+// ZERO AI Studio / generativelanguage fallbacks.
+// Handles automatic model-to-location routing, token caching, and retries.
+// Strict ZeroLens Law: File must remain <= 600 lines.
+
+import fs from 'fs';
+import path from 'path';
+import { GoogleGenAI } from '@google/genai';
+import { GoogleAuth } from 'google-auth-library';
+
+const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
+
+// Exact Model to Vertex Location Mapping
+// gemini-4-argon is published ONLY under 'global'
+export const VERTEX_MODEL_LOCATIONS = Object.freeze({
+  'gemini-4-argon': 'global',
+  'gemini-3.8-flash': 'global',
+  'gemini-2.5-flash': 'us-central1',
+  'gemini-1.5-pro': 'us-central1',
+  'gemini-1.5-flash': 'us-central1',
+});
+
+let cachedAuth = null;
+let cachedToken = null;
+let tokenExpiresAt = 0;
+
+/**
+ * Resolves an active Google Cloud access token for Vertex AI.
+ */
+export async function getVertexAccessToken() {
+  const now = Date.now();
+  if (cachedToken && tokenExpiresAt > now + 60000) {
+    return cachedToken;
+  }
+
+  const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
+  if (!fs.existsSync(keyFilePath)) {
+    throw new Error(`[VERTEX-CLIENT] Credentials key file not found at: ${keyFilePath}`);
+  }
+
+  if (!cachedAuth) {
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = keyFilePath;
+    cachedAuth = new GoogleAuth({
+      keyFile: keyFilePath,
+      scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+    });
+  }
+
+  const client = await cachedAuth.getClient();
+  const tokenRes = await client.getAccessToken();
+  const token = tokenRes.token || tokenRes;
+
+  if (!token) {
+    throw new Error('[VERTEX-CLIENT] Failed to retrieve Vertex access token from service account');
+  }
+
+  cachedToken = token;
+  tokenExpiresAt = now + 50 * 60 * 1000; // cache for 50 mins
+  return cachedToken;
+}
+
+/**
+ * Returns an authenticated GoogleGenAI client configured strictly for Vertex AI.
+ * Routes model calls to their exact Vertex location (global for gemini-4-argon).
+ */
+export async function getVertexGenAIClient({ model = 'gemini-4-argon', locationOverride = null, timeoutMs = 150000 } = {}) {
+  const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
+  if (!fs.existsSync(keyFilePath)) {
+    throw new Error(`[VERTEX-CLIENT] Service account key file not found: ${keyFilePath}`);
+  }
+
+  const token = await getVertexAccessToken();
+  const location = locationOverride || VERTEX_MODEL_LOCATIONS[model] || (model.includes('argon') ? 'global' : 'global');
+  const projectId = process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+
+  const client = new GoogleGenAI({
+    vertexai: true,
+    project: projectId,
+    location,
+    googleAuthOptions: { keyFilename: keyFilePath },
+    ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? { httpOptions: { timeout: Number(timeoutMs) } }
+      : {}),
+  });
+
+  return { client, token, projectId, location };
+}
+
+/**
+ * Invokes a Vertex AI model with automatic error handling, thinkingConfig sanity, and retry backoff.
+ */
+export async function callVertexGenerateContent({
+  model = 'gemini-4-argon',
+  contents,
+  systemInstruction = null,
+  temperature = 0.7,
+  thinkingLevel = 'low',
+  jsonMode = false,
+  timeoutMs = 150000,
+  maxRetries = 2,
+}) {
+  const { client, location } = await getVertexGenAIClient({ model, timeoutMs });
+
+  const isArgon = /argon/i.test(model);
+  const config = {
+    temperature,
+    ...(systemInstruction ? { systemInstruction } : {}),
+    ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+    ...(isArgon && thinkingLevel && thinkingLevel !== 'none'
+      ? { thinkingConfig: { thinkingLevel } }
+      : {}),
+  };
+
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents,
+        config,
+      });
+      return {
+        text: response.text || '',
+        modelUsed: model,
+        location,
+      };
+    } catch (err) {
+      lastErr = err;
+      const isRateLimit = /RESOURCE_EXHAUSTED|429/i.test(err.message);
+      if (isRateLimit && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 3000 * attempt));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+

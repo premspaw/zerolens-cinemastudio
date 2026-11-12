@@ -1,0 +1,526 @@
+﻿"use client";
+
+import React from "react";
+import { Menu } from "lucide-react";
+import AppleDockNav from "./components/AppleDockNav";
+import ZeeView from "./views/ZeeView";
+import YouView from "./views/YouView";
+import PostView from "./views/PostView";
+import ScriptRoom from "./views/ScriptRoom";
+import NewStudioReelModal from "./components/NewStudioReelModal";
+import VideoExportModal from "./components/VideoExportModal";
+import StudioMobileDrawer from "./components/StudioMobileDrawer";
+import StudioHistorySidebar from "./components/StudioHistorySidebar";
+import StudioChatStream from "./components/StudioChatStream";
+import StudioInputConsole from "./components/StudioInputConsole";
+import StudioPreviewSidebar from "./components/StudioPreviewSidebar";
+import StudioMobilePreviewSheet from "./components/StudioMobilePreviewSheet";
+import StudioCodeModal from "./components/StudioCodeModal";
+import StudioDownloadNotification from "./components/StudioDownloadNotification";
+import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
+import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
+import { useZeeBrain } from "./lib/zee-brain";
+import StylesPage from "../Styles/StylesPage";
+
+export default function ZeroEditsPage() {
+  const { recordPageActivity } = useZeeBrain();
+  const studio = useZeroEditsStudio();
+
+  return (
+    <div
+      suppressHydrationWarning
+      className="edits-studio-root min-h-screen w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40]"
+      style={{ paddingTop: 0 }}
+    >
+      {/* Mobile Drawer */}
+      <StudioMobileDrawer
+        isOpen={studio.isMobileDrawerOpen}
+        onClose={() => studio.setIsMobileDrawerOpen(false)}
+        activeHeaderTab={studio.activeHeaderTab}
+        onSelectTab={studio.setActiveHeaderTab}
+        onNewReel={studio.handleNewReel}
+        messages={studio.messages}
+        activeMessage={studio.activeMessage || null}
+        onSelectHistoryItem={studio.handleSelectHistoryItem}
+      />
+
+      {/* Shared Dock Navigation — auto-hides; hover the top-centre edge to reveal */}
+      <div
+        className="group pointer-events-none fixed inset-x-0 top-1.5 z-[9999] flex w-full items-center justify-center px-3"
+        style={{ top: "max(0.35rem, env(safe-area-inset-top, 0.35rem))" }}
+      >
+        {/* Invisible hover bridge across the top-centre + lime reveal indicator */}
+        <div className="pointer-events-auto absolute left-1/2 top-0 h-7 w-[min(560px,86vw)] -translate-x-1/2" aria-hidden="true" />
+        <div className="pointer-events-none absolute left-1/2 top-0 flex -translate-x-1/2 flex-col items-center gap-1 opacity-70 transition-opacity duration-300 lg:group-hover:opacity-0" aria-hidden="true">
+          <span className="h-[3px] w-14 rounded-full bg-[#D5FF40] shadow-[0_0_10px_rgba(213,255,64,0.65)]" />
+        </div>
+        <div className="pointer-events-auto relative flex items-center justify-center gap-2 transition-all duration-300 ease-out lg:-translate-y-[150%] lg:opacity-0 lg:group-hover:translate-y-0 lg:group-hover:opacity-100 lg:focus-within:translate-y-0 lg:focus-within:opacity-100">
+          {/* Mobile drawer trigger */}
+          <button
+            onClick={() => studio.setIsMobileDrawerOpen(true)}
+            aria-label="Open menu"
+            className="lg:hidden shrink-0 w-9 h-9 rounded-[14px] bg-[#14161D]/80 backdrop-blur-2xl border border-[#2A2E3D] grid place-items-center shadow-lg hover:bg-[#1C1F2B] transition active:scale-95 text-white cursor-pointer"
+          >
+            <Menu size={15} />
+          </button>
+
+          <AppleDockNav
+            activeTab={studio.activeHeaderTab}
+            onTabChange={studio.setActiveHeaderTab}
+          />
+        </div>
+      </div>
+
+      {/* Main Viewport: Z vs U vs Script vs Edit vs Post */}
+      {studio.activeHeaderTab === "z" ? (
+        <div className="pt-12">
+          <ZeeView
+            onSwitchToTab={(tab) => {
+              studio.setActiveHeaderTab(tab);
+              recordPageActivity(
+                tab,
+                `Switched to ${tab.toUpperCase()}`,
+                `Opened ${tab.toUpperCase()} stage from Zee Brain`
+              );
+            }}
+            onNewReel={studio.handleNewReel}
+            recentTopic={
+              studio.activeMessage?.topic ||
+              studio.activeMessage?.text ||
+              studio.input
+            }
+            totalReelsCount={
+              studio.messages.filter(
+                (m) => m.role === "assistant" && (m.topic || m.beats)
+              ).length
+            }
+          />
+        </div>
+      ) : studio.activeHeaderTab === "u" ? (
+        <div className="pt-12">
+          <YouView
+            onSwitchToTab={(tab) => {
+              studio.setActiveHeaderTab(tab);
+              recordPageActivity(
+                tab,
+                `Switched to ${tab.toUpperCase()}`,
+                `Navigated from You Memory Bank to ${tab.toUpperCase()}`
+              );
+            }}
+            onSelectTopicForScript={(hookIdea, matchedFormat) => {
+              studio.setInput(hookIdea);
+              if (matchedFormat) {
+                studio.setFormat(matchedFormat as FormatType);
+              }
+              recordPageActivity(
+                "script",
+                "Script • Story Bank",
+                `Loaded personal memory hook: "${hookIdea.slice(0, 48)}..."`,
+                hookIdea
+              );
+              studio.setActiveHeaderTab("script");
+            }}
+          />
+        </div>
+      ) : studio.activeHeaderTab === "script" ? (
+        <div className="w-full max-w-[1600px] mx-auto px-0 pt-0 pb-0">
+          <ScriptRoom
+            initialTopicFromYou={studio.input}
+            onSwitchToStudio={(fullScriptText, title) => {
+              if (fullScriptText) {
+                studio.setEditScript(fullScriptText);
+                studio.setShowEditScript(true);
+                studio.setInput(fullScriptText);
+              }
+              if (title) {
+                recordPageActivity(
+                  "script",
+                  "Script • Story Bank",
+                  `Locked script for "${title}"`,
+                  title
+                );
+              }
+              studio.setActiveHeaderTab("edit");
+            }}
+            onCompleteRecordingToStudio={(videoFile, fullScriptText, title) => {
+              studio.editVideoFileRef.current = videoFile;
+              studio.setEditVideoName(videoFile.name);
+              studio.setEditVideoDuration(28);
+              studio.setEditScript(fullScriptText);
+              studio.setShowEditScript(true);
+              studio.setStudioMode("autoEdit");
+              studio.setInput(title);
+              recordPageActivity(
+                "edit",
+                "Edit • Video Studio",
+                `Received recorded take "${videoFile.name}" from Teleprompter & Mobile Loop`,
+                title
+              );
+              studio.setActiveHeaderTab("edit");
+            }}
+          />
+        </div>
+      ) : studio.activeHeaderTab === "ai" ? (
+        <div className="h-screen w-full">
+          <StylesPage layoutMode="template-studio" />
+        </div>
+      ) : studio.activeHeaderTab === "post" ? (
+        <div className="pt-12">
+          <PostView
+            onSwitchToTab={studio.setActiveHeaderTab}
+            activeTopic={
+              studio.activeMessage?.topic ||
+              studio.activeMessage?.text ||
+              studio.input
+            }
+            activeVideoUrl={
+              studio.activeMessage?.audioStory?.finalVideoUrl ||
+              studio.activeMessage?.videoUrl ||
+              studio.activeMessage?.finalDownloadUrl
+            }
+            duration={
+              studio.activeMessage?.audioStory?.duration ||
+              studio.activeMessage?.editPlan?.cleanDuration ||
+              33.5
+            }
+            onDownloadMp4={() => {
+              if (studio.activeMessage?.audioStory) {
+                if (studio.activeMessage.audioStory.finalVideoUrl) {
+                  studio.triggerUserDownload(
+                    `${studio.activeMessage.audioStory.finalVideoUrl}&download=1`,
+                    `${(
+                      studio.activeMessage.audioStory.title || "Story_Reel"
+                    ).replace(/[^a-zA-Z0-9_-]/g, "_")}.mp4`,
+                    studio.activeMessage.audioStory.title
+                  );
+                } else {
+                  studio.setActiveHeaderTab("edit");
+                  setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent("export-audio-story-mp4")
+                    );
+                  }, 300);
+                }
+              } else if (
+                studio.activeMessage?.videoUrl ||
+                studio.activeMessage?.finalDownloadUrl ||
+                studio.activeMessage?.pipelineBRunId
+              ) {
+                window.dispatchEvent(
+                  new CustomEvent("export-pipeline-b-mp4")
+                );
+              } else {
+                studio.setIsExportModalOpen(true);
+              }
+            }}
+          />
+        </div>
+      ) : (
+        <>
+          {/* Main Studio Viewport (Edit) */}
+          <div className="mx-auto max-w-[1600px] w-full flex flex-col lg:flex-row min-h-screen">
+            {/* Left History Sidebar */}
+            <StudioHistorySidebar
+              onNewReel={studio.handleNewReel}
+              activeProject={studio.activeProject}
+              onNextSeriesEpisode={studio.handleNextSeriesEpisode}
+              onOpenNewReelModal={() => studio.setIsNewReelModalOpen(true)}
+              onClearProject={() => studio.setActiveProject(null)}
+              messages={studio.messages}
+              activeMessage={studio.activeMessage || null}
+              onSelectHistoryItem={studio.handleSelectHistoryItem}
+              onDeleteHistoryItem={studio.handleDeleteHistoryItem}
+              onOpenSampleReel={studio.handleOpenFullReel}
+              onSelectPrompt={studio.handleSelectPrompt}
+              promptSuggestions={PROMPT_SUGGESTIONS}
+              studioMode={studio.studioMode}
+              autoEditTemplate={studio.autoEditTemplate}
+              galleryClips={studio.galleryClips}
+              setGalleryClips={studio.setGalleryClips}
+              galleryFolderName={studio.galleryFolderName || ""}
+              galleryFolderInputRef={studio.galleryFolderInputRef}
+              galleryFilesInputRef={studio.galleryFilesInputRef}
+              editFileInputRef={studio.editFileInputRef}
+              onSetStudioMode={studio.setStudioMode}
+              onSetAutoEditTemplate={studio.setAutoEditTemplate}
+            />
+
+            {/* Center Chat View — premium editable-canvas backdrop: faint grid + warm lime glow behind the chat bar */}
+            <main
+              className="flex-1 flex flex-col min-w-0 relative"
+              style={{
+                backgroundImage:
+                  "radial-gradient(ellipse 62% 340px at 50% 100%, rgba(213,255,64,0.12) 0%, rgba(213,255,64,0.04) 45%, transparent 72%), linear-gradient(rgba(148,158,186,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.04) 1px, transparent 1px)",
+                backgroundSize: "100% 340px, 20px 20px, 20px 20px",
+                backgroundPosition: "50% 100%, 0 0, 0 0",
+                backgroundRepeat: "no-repeat, repeat, repeat",
+              }}
+            >
+              <StudioChatStream
+                chatContainerRef={studio.chatContainerRef}
+                latestMessageRef={studio.latestMessageRef}
+                messages={studio.messages}
+                activeMessage={studio.activeMessage || null}
+                activeProject={studio.activeProject}
+                isGenerating={studio.isGenerating}
+                isGeneratingCode={studio.isGeneratingCode}
+                generatingStep={studio.generatingStep}
+                studioMode={studio.studioMode}
+                editVideoName={studio.editVideoName}
+                input={studio.input}
+                setInput={studio.setInput}
+                textareaRef={studio.textareaRef}
+                expandedPromptIds={studio.expandedPromptIds}
+                togglePrompt={studio.togglePrompt}
+                currentBeats={studio.currentBeats}
+                activeBeat={studio.activeBeat}
+                hasBeats={studio.hasBeats}
+                isMobilePreviewOpen={studio.isMobilePreviewOpen}
+                setIsMobilePreviewOpen={studio.setIsMobilePreviewOpen}
+                handleOpenFullReel={studio.handleOpenFullReel}
+                handleApproveCuts={studio.handleApproveCuts}
+                handleRecreateSingleScene={studio.handleRecreateSingleScene}
+                setSelectedMessageId={studio.setSelectedMessageId}
+                updateMessage={studio.updateMessage}
+                setIsNewReelModalOpen={studio.setIsNewReelModalOpen}
+                setIsExportModalOpen={studio.setIsExportModalOpen}
+                triggerUserDownload={studio.triggerUserDownload}
+              />
+
+              {/* Bottom Capsule Input Console */}
+              <StudioInputConsole
+                activePopover={studio.activePopover}
+                setActivePopover={studio.setActivePopover}
+                studioMode={studio.studioMode}
+                setStudioMode={studio.setStudioMode}
+                autoEditTemplate={studio.autoEditTemplate}
+                setAutoEditTemplate={studio.setAutoEditTemplate}
+                engine={studio.engine}
+                setEngine={studio.setEngine}
+                format={studio.format}
+                setFormat={studio.setFormat}
+                currentFormat={studio.currentFormat}
+                timing={studio.timing}
+                setTiming={studio.setTiming}
+                voice={studio.voice}
+                setVoice={studio.setVoice}
+                voiceEnabled={studio.voiceEnabled}
+                setVoiceEnabled={studio.setVoiceEnabled}
+                soundEffectsEnabled={studio.soundEffectsEnabled}
+                setSoundEffectsEnabled={studio.setSoundEffectsEnabled}
+                aspectRatio={studio.aspectRatio}
+                setAspectRatio={studio.setAspectRatio}
+                audioVoiceoverName={studio.audioVoiceoverName}
+                audioVoiceoverUrl={studio.audioVoiceoverUrl}
+                audioVoiceoverDuration={studio.audioVoiceoverDuration || 0}
+                audioVoiceoverPlaying={studio.audioVoiceoverPlaying}
+                audioVoiceoverOverLimit={studio.audioVoiceoverOverLimit}
+                toggleAudioVoiceoverPreview={studio.toggleAudioVoiceoverPreview}
+                handleClearAudioVoiceover={studio.handleClearAudioVoiceover}
+                handleAudioVoiceoverFile={studio.handleAudioVoiceoverFile}
+                audioPreviewAudioRef={studio.audioPreviewAudioRef}
+                audioFileInputRef={studio.audioFileInputRef}
+                referenceImageName={studio.referenceImageName}
+                referenceImageUrl={studio.referenceImageUrl}
+                handleClearReferenceImage={studio.handleClearReferenceImage}
+                handleReferenceImageFile={studio.handleReferenceImageFile}
+                referenceImageInputRef={studio.referenceImageInputRef}
+                showEditScript={studio.showEditScript}
+                setShowEditScript={studio.setShowEditScript}
+                editScript={studio.editScript}
+                setEditScript={studio.setEditScript}
+                setActiveHeaderTab={studio.setActiveHeaderTab}
+                editVideoName={studio.editVideoName}
+                editVideoDuration={studio.editVideoDuration || 0}
+                editFileInputRef={studio.editFileInputRef}
+                editVideoFileRef={studio.editVideoFileRef}
+                handleEditVideoFile={studio.handleEditVideoFile}
+                input={studio.input}
+                setInput={studio.setInput}
+                textareaRef={studio.textareaRef}
+                handleSend={studio.handleSend}
+                isGenerating={studio.isGenerating}
+                isGeneratingCode={studio.isGeneratingCode}
+                generatingStep={studio.generatingStep}
+                isInternetEnabled={studio.isInternetEnabled}
+                audioStyle={studio.audioStyle}
+              />
+            </main>
+
+            {/* Right Desktop Preview Sidebar */}
+            <StudioPreviewSidebar
+              activeMessage={studio.activeMessage || null}
+              aspectRatio={studio.aspectRatio}
+              currentBeats={studio.currentBeats}
+              activeBeat={studio.activeBeat}
+              setActiveBeat={studio.setActiveBeat}
+              isPlaying={studio.isPlaying}
+              setIsPlaying={studio.setIsPlaying}
+              format={studio.format}
+              voice={studio.voice}
+              timing={studio.timing}
+              currentTheme={studio.currentTheme || TEMPLATES.procedural}
+              isGenerating={studio.isGenerating}
+              isGeneratingCode={studio.isGeneratingCode}
+              generatingStep={studio.generatingStep}
+              currentSparkCode={studio.currentSparkCode}
+              currentStoryboard={studio.currentStoryboard}
+              input={studio.input}
+              sparkError={studio.sparkError}
+              handleRetrySpark={studio.handleRetrySpark}
+              handlePreviewReady={studio.handlePreviewReady}
+              handlePreviewError={studio.handlePreviewError}
+              setIsExportModalOpen={studio.setIsExportModalOpen}
+              galleryClips={studio.galleryClips}
+              soundEffectsEnabled={studio.soundEffectsEnabled}
+              onSoundTrackGenerated={(track) => {
+                if (studio.activeMessage) {
+                  studio.updateMessage(studio.activeMessage.id, { soundEffectsTrack: track });
+                }
+              }}
+              handleRecreateSingleScene={studio.handleRecreateSingleScene}
+            />
+          </div>
+
+          {/* Mobile Preview Slide-Up */}
+          <StudioMobilePreviewSheet
+            isMobilePreviewOpen={studio.isMobilePreviewOpen}
+            setIsMobilePreviewOpen={studio.setIsMobilePreviewOpen}
+            hasBeats={studio.hasBeats}
+            activeMessage={studio.activeMessage || null}
+            aspectRatio={studio.aspectRatio}
+            timing={studio.timing}
+            voice={studio.voice}
+            isPlaying={studio.isPlaying}
+            setIsPlaying={studio.setIsPlaying}
+            format={studio.format}
+            currentBeats={studio.currentBeats}
+            activeBeat={studio.activeBeat}
+            setActiveBeat={studio.setActiveBeat}
+            currentTheme={studio.currentTheme || TEMPLATES.procedural}
+            isGenerating={studio.isGenerating}
+            isGeneratingCode={studio.isGeneratingCode}
+            generatingStep={studio.generatingStep}
+            currentSparkCode={studio.currentSparkCode}
+            currentStoryboard={studio.currentStoryboard}
+            input={studio.input}
+            sparkError={studio.sparkError}
+            handleRetrySpark={studio.handleRetrySpark}
+            handlePreviewReady={studio.handlePreviewReady}
+            handlePreviewError={studio.handlePreviewError}
+            setIsExportModalOpen={studio.setIsExportModalOpen}
+            galleryClips={studio.galleryClips}
+            soundEffectsEnabled={studio.soundEffectsEnabled}
+            handleRecreateSingleScene={studio.handleRecreateSingleScene}
+          />
+        </>
+      )}
+
+      {/* Spark 1.3 Live Animation & Code Modal */}
+      <StudioCodeModal
+        isOpen={studio.isCodeModalOpen}
+        onClose={() => studio.setIsCodeModalOpen(false)}
+        isFullReelMode={studio.isFullReelMode}
+        codeModalBeat={studio.codeModalBeat}
+        timing={studio.timing}
+        currentBeats={studio.currentBeats}
+        modalTab={studio.modalTab}
+        setModalTab={studio.setModalTab}
+        isGeneratingCode={studio.isGeneratingCode}
+        codeModalContent={studio.codeModalContent}
+        isCodeCopied={studio.isCodeCopied}
+        handleCopyCode={studio.handleCopyCode}
+        handleDownloadCode={studio.handleDownloadCode}
+        replayKey={studio.replayKey}
+        setReplayKey={studio.setReplayKey}
+        activeMessage={studio.activeMessage || null}
+        aspectRatio={studio.aspectRatio}
+        currentStoryboard={studio.currentStoryboard}
+        currentSparkCode={studio.currentSparkCode}
+        currentTheme={studio.currentTheme || TEMPLATES.procedural}
+        sparkError={studio.sparkError}
+        handleRetrySpark={studio.handleRetrySpark}
+        handlePreviewReady={studio.handlePreviewReady}
+        handlePreviewError={studio.handlePreviewError}
+        setIsExportModalOpen={studio.setIsExportModalOpen}
+        input={studio.input}
+        regeneratedSceneCode={studio.regeneratedSceneCode}
+        regeneratedSceneDuration={studio.regeneratedSceneDuration}
+        galleryClips={studio.galleryClips}
+        handleRecreateSingleScene={studio.handleRecreateSingleScene}
+        modalActiveBeatIndex={studio.modalActiveBeatIndex}
+        setModalActiveBeatIndex={studio.setModalActiveBeatIndex}
+        modalElapsed={studio.modalElapsed}
+        setModalElapsed={studio.setModalElapsed}
+        isModalPlaying={studio.isModalPlaying}
+        setIsModalPlaying={studio.setIsModalPlaying}
+        triggerUserDownload={studio.triggerUserDownload}
+      />
+
+      {/* New Studio Reel / Project Launch & Memory Lock Modal */}
+      <NewStudioReelModal
+        isOpen={studio.isNewReelModalOpen}
+        onClose={() => studio.setIsNewReelModalOpen(false)}
+        onProjectCreated={studio.handleProjectCreated}
+        activeProject={studio.activeProject}
+      />
+
+      {/* On-Demand Video Export Modal */}
+      <VideoExportModal
+        isOpen={studio.isExportModalOpen}
+        onClose={() => studio.setIsExportModalOpen(false)}
+        aspectRatio={
+          studio.activeMessage?.audioStory || studio.activeMessage?.videoUrl
+            ? studio.activeMessage?.aspectRatio || studio.aspectRatio
+            : studio.aspectRatio
+        }
+        pipelineBRunId={studio.activeMessage?.pipelineBRunId}
+        beats={
+          studio.currentBeats.length > 0
+            ? studio.currentBeats
+            : studio.activeMessage?.storyboard?.beats || []
+        }
+        duration={
+          Number((studio.activeMessage?.timing || studio.timing).replace("s", "")) || 15
+        }
+        timing={studio.activeMessage?.timing || studio.timing}
+        theme={studio.currentTheme || TEMPLATES.procedural}
+        topic={
+          studio.activeMessage?.topic ||
+          studio.activeMessage?.text ||
+          studio.input ||
+          "Zeroedits Reel"
+        }
+        format={studio.activeMessage?.format || studio.format}
+        storyboard={studio.currentStoryboard || studio.activeMessage?.storyboard}
+        sparkCode={
+          studio.regeneratedSceneCode
+            ? studio.activeMessage?.sparkCode || studio.currentSparkCode || ""
+            : studio.codeModalContent ||
+              studio.currentSparkCode ||
+              studio.activeMessage?.sparkCode ||
+              ""
+        }
+        voiceTracks={studio.activeMessage?.voiceTracks}
+        soundEffectsUrl={studio.soundEffectsEnabled ? studio.activeMessage?.soundEffectsTrack?.url : undefined}
+        soundEffectsEnabled={studio.soundEffectsEnabled}
+        regeneratedSceneCode={studio.regeneratedSceneCode}
+        regeneratedSceneDuration={studio.regeneratedSceneDuration}
+        regeneratedSceneStart={studio.regeneratedSceneStart}
+        regeneratedSceneCameraPacing={studio.regeneratedSceneCameraPacing}
+        galleryBrollSegments={
+          studio.activeMessage?.editPlan?.templateId === "gallery"
+            ? studio.activeMessage?.editPlan?.visualSegments || []
+            : []
+        }
+        pipelineBVideoUrl={studio.activeMessage?.videoUrl}
+      />
+
+      {/* Floating Download Manager Notification */}
+      <StudioDownloadNotification
+        notification={studio.activeDownloadNotification}
+        onClose={() => studio.setActiveDownloadNotification(null)}
+      />
+    </div>
+  );
+}

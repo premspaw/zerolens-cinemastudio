@@ -48,6 +48,16 @@ export default {
                     DEFAULT: "hsl(var(--card))",
                     foreground: "hsl(var(--card-foreground))",
                 },
+                // ZeroEdits paper & tactile studio colors
+                bg: "#ECEAE3",
+                paper: "#FFFFFF",
+                borderSubtle: "#D5D2C8",
+                ink: "#141414",
+                textPrimary: "#141414",
+                textSecondary: "#52504A",
+                accentHover: "#C93D14",
+                highlight: "#F6D9CC",
+                accentSoft: "#F6D9CC",
             },
             borderRadius: {
                 lg: "var(--radius)",
@@ -57,6 +67,8 @@ export default {
             fontFamily: {
                 mono: ["'JetBrains Mono'", "monospace"],
                 terminal: ["'Space Mono'", "monospace"],
+                serif: ["'Instrument Serif'", "Georgia", "serif"],
+                caveat: ["'Caveat'", "cursive"],
             },
             keyframes: {
                 scan: {

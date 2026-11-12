@@ -13,31 +13,50 @@ export interface ScriptTone {
 
 export const SCRIPT_TONES: Record<string, ScriptTone> = {
 
+  creator_pov: {
+    category: 'Creator Formats',
+    name: 'POV Moment',
+    icon: '🎥',
+    description: 'A recognizable situation with a clear payoff',
+    prompt:
+      `Open inside a specific situation the intended viewer recognizes. Make the first line and visible action feel connected. Use a small curiosity gap, then resolve it with the product demonstration or useful detail. Do not force the phrase "POV" or invent a trend.`,
+  },
+
+  hands_on_demo: {
+    category: 'Creator Formats',
+    name: 'Show, Don’t Tell',
+    icon: '👐',
+    description: 'Dialogue follows a simple product demonstration',
+    prompt:
+      `Build the script around one clear, physically filmable product action. Let each spoken line explain what the viewer is seeing and why it matters. Use one benefit at a time, keep claims grounded in the brief, and finish with a natural next step only when requested.`,
+  },
+
+  routine_fit: {
+    category: 'Lifestyle',
+    name: 'Fits My Routine',
+    icon: '☀️',
+    description: 'A practical product moment inside a daily routine',
+    prompt:
+      `Place one product action inside a believable routine supplied by the user. Use present tense and a concrete setting detail, then explain the practical fit in plain language. Avoid invented schedules, personal outcomes, or aesthetic filler.`,
+  },
+
   // ── MARKETING ──────────────────────────────────────────────────────────────
   viral_marketing: {
     category: 'Marketing',
-    name: 'Viral Hook',
+    name: 'Creator Hook',
     icon: '🔥',
-    description: 'Stops the scroll in 2 seconds',
+    description: 'A product-specific opening with an earned payoff',
     prompt:
-      `Write exactly how someone talks when they're genuinely excited and can't wait to tell their friend something. 
-      Start mid-thought — drop the viewer into the middle of the energy. 
-      Short, punchy lines. Real pauses ("okay wait—", "no seriously—", "I'm not joking"). 
-      Never say "attention-grabbing" or "scroll-stopper" — just BE that. 
-      Sounds like it was filmed spontaneously, not scripted.`,
+      `Write a fresh, product-specific creator opening: a visible action, concrete friction, useful contrast, or precise observation. Speak to one viewer as if filming in the moment. Build curiosity, then pay it off clearly inside the selected duration. Use natural wording and an honest level of energy. Do not copy catchphrases, force slang, fake surprise, invent a personal result, or use a generic question.`,
   },
 
   luxury_sales: {
     category: 'Marketing',
-    name: 'Soft Luxury',
+    name: 'Quiet Luxury',
     icon: '💎',
-    description: 'Quiet confidence, premium feel',
+    description: 'Tactile details and calm confidence',
     prompt:
-      `Write like someone who genuinely has taste and isn't trying to sell you anything — they're just sharing what they love. 
-      Slow, deliberate sentences. No hype words. 
-      Describe the feeling of using it, not the features. 
-      "The texture is just—" / "I didn't expect to love it this much" / "it's one of those things you just keep reaching for." 
-      Sounds like a whisper, not a shout.`,
+      `Use calm, measured speech and one or two precise sensory details that can be seen or supported by the product brief. Connect the detail to a practical benefit without listing specifications. Let confidence come from restraint and a clear demonstration, not status language or invented personal experience.`,
   },
 
   direct_response: {
@@ -46,24 +65,16 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     icon: '🎯',
     description: 'Names the pain, gives the answer',
     prompt:
-      `Write like someone who had a real problem and found the thing that actually fixed it. 
-      Start by naming the exact frustration — be specific, not vague. 
-      Then the pivot: "and then I found this" / "okay so I tried this and—". 
-      End with what changed. No fake urgency. No "limited time offer" language. 
-      Real person. Real problem. Real result.`,
+      `Start with one specific, everyday frustration supplied by the user. Show the product being used to address it, then state only the benefit supported by the product details or brief. Keep the payoff modest and credible; never invent a personal result, timeline, guarantee, or urgency.`,
   },
 
   social_proof: {
     category: 'Marketing',
-    name: 'Everyone\'s Using It',
+    name: 'Word of Mouth',
     icon: '⭐',
-    description: 'Feels like a recommendation from a friend',
+    description: 'A grounded discovery, without fake popularity claims',
     prompt:
-      `Write like you're texting a friend to tell them about something you discovered. 
-      Casual, a little breathless, slightly gossipy. 
-      "Okay so I've been seeing this everywhere and I finally tried it—" 
-      Use "literally", "honestly", "I was not expecting this". 
-      Sounds like you found a secret and you're letting them in on it.`,
+      `Frame this as a clear, low-pressure recommendation. Use audience adoption, reviews, or popularity only when the brief provides evidence. Otherwise make it a discovery without claiming the creator used the product or that everybody is buying it. Keep the reason for recommending it specific.`,
   },
 
   // ── STORYTELLING ───────────────────────────────────────────────────────────
@@ -73,12 +84,7 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     icon: '❤️',
     description: 'Vulnerable, honest, human',
     prompt:
-      `Write like someone opening up about something they went through. 
-      Start with the low point — the actual feeling, not a generic problem. 
-      Don't rush to the product. Let the story breathe. 
-      "I remember thinking—" / "there was this one day where—". 
-      The product appears naturally as part of what helped, not as the hero. 
-      Sounds like they're talking to a camera at 11pm, not a film set.`,
+      `Build a compact three-beat story: a concrete moment, the choice or demonstration, and an honest takeaway. Use a human detail from the brief; do not invent a private memory, hardship, testimonial, or result. Let the product enter naturally and keep the creator voice intimate, clear, and easy to perform.`,
   },
 
   hero_journey: {
@@ -87,11 +93,7 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     icon: '🦸',
     description: 'Before → struggle → transformation',
     prompt:
-      `Write like someone telling their transformation story with real detail — not a highlight reel. 
-      Include the messy middle: "I tried like three other things first." 
-      Make the turning point feel earned. 
-      "And then something actually shifted" / "week three was when I noticed—". 
-      End with where they are now, in their own words. Grounded, not motivational-poster.`,
+      `Use a small, believable before-to-after arc only when the user supplies evidence for both states. Show the practical turning point through an action or demonstration. Never invent a timeline, repeated product use, transformation, or testimonial. End with a grounded takeaway rather than a motivational slogan.`,
   },
 
   // ── EDUCATIONAL ────────────────────────────────────────────────────────────
@@ -135,15 +137,11 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
   // ── LIFESTYLE ──────────────────────────────────────────────────────────────
   casual_vlog: {
     category: 'Lifestyle',
-    name: 'Just Talking',
+    name: 'Creator Diary',
     icon: '📹',
-    description: 'Zero effort energy, maximum relatability',
+    description: 'Loose, conversational, but still shaped',
     prompt:
-      `Write exactly like someone filming a casual vlog — stream of consciousness, natural rhythm. 
-      Incomplete sentences are fine. Filler words are fine ("like", "you know", "honestly"). 
-      Small digressions are fine. 
-      "Okay so I was just — wait let me back up." 
-      No polish. No structure. Just a person talking.`,
+      `Write like a creator sharing one useful moment from their day. Keep the phrasing conversational and lightly spontaneous, but preserve a clear beginning, one main thought, and a satisfying close. Avoid filler, digressions, fake diary details, and polished ad-copy cadence.`,
   },
 
   day_in_life: {
@@ -230,24 +228,17 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     icon: '🔄',
     description: 'Specific results, believable timeline',
     prompt:
-      `Write like someone showing their actual results — not the best case, just their real case. 
-      Be specific about time ("by day 4", "after about two weeks"). 
-      Describe what they noticed first. Then what changed more gradually. 
-      "I didn't even realize until someone pointed it out" type of moment. 
-      Real, not exaggerated. The specificity is what makes it believable.`,
+      `Describe a before-and-after only when both states and the timeline are supported by the brief. Prefer an observable, product-specific detail over a sweeping claim. Never invent results, duration, health effects, or personal usage.`,
   },
 
   // ── URGENCY ────────────────────────────────────────────────────────────────
   trending_now: {
     category: 'Urgency',
-    name: 'Caught On Late',
+    name: 'Skeptical to Curious',
     icon: '🌊',
-    description: 'FOMO without sounding desperate',
+    description: 'A change of mind, without borrowing trend claims',
     prompt:
-      `Write like someone who resisted a trend for a while and then finally caved — and now gets why everyone was obsessed. 
-      Self-aware about being late. 
-      "I was literally the last person to try this." / "I kept seeing it and I was like — okay fine." 
-      Now they're a convert. The FOMO is real because they felt it themselves.`,
+      `If the brief supports it, show an initial question or hesitation, then the specific product detail that answers it. Do not claim the item is trending, widely used, or personally tested unless the user supplied that information. Curiosity should come from the product demonstration, not FOMO.`,
   },
 
   limited_time: {
@@ -256,10 +247,7 @@ export const SCRIPT_TONES: Record<string, ScriptTone> = {
     icon: '⏰',
     description: 'Genuine urgency, not manufactured',
     prompt:
-      `Write like a friend who just found out about something good and is texting you immediately. 
-      The urgency comes from caring, not from a countdown timer. 
-      "I don't know how long this is going to be available but—". 
-      Short. Direct. Sounds like they filmed this in 30 seconds because they didn't want you to miss it.`,
+      `Use urgency only when the user gives a real deadline, limited quantity, or expiring offer. State that detail plainly and accurately. Without verified urgency, write a timely but low-pressure CTA and do not imply scarcity.`,
   },
 
   // ── TRUST ──────────────────────────────────────────────────────────────────

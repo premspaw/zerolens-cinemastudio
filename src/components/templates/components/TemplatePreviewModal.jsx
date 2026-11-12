@@ -1,0 +1,272 @@
+import React from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  X,
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Wand2,
+  Check,
+  Copy,
+  ArrowRight,
+} from 'lucide-react';
+import { resolveUrl } from '../../../config/apiConfig';
+
+export function TemplatePreviewModal({
+  activePreview,
+  setActivePreview,
+  previewVideoRef,
+  previewMuted,
+  setPreviewMuted,
+  previewIsPlaying,
+  setPreviewIsPlaying,
+  previewProgress,
+  setPreviewProgress,
+  previewCurrentTime,
+  setPreviewCurrentTime,
+  previewTotalDuration,
+  setPreviewTotalDuration,
+  copiedPrompt,
+  copyPromptText,
+  handleRemix,
+}) {
+  return (
+    <AnimatePresence>
+      {activePreview && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => setActivePreview(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
+        >
+          <motion.div
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.95, opacity: 0 }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-sm sm:max-w-md bg-[#0C0C0E] border border-[#2A2E3D] rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.9)] flex flex-col max-h-[92vh]"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between p-3.5 border-b border-[#2A2E3D] bg-black/40">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[10px] font-mono font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30">
+                  9:16 Preview
+                </span>
+                <h4 className="text-xs font-black uppercase text-white truncate">
+                  {activePreview.title}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePreview(null)}
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            {/* 9:16 Video Player Container */}
+            <div
+              onClick={() => {
+                if (!previewVideoRef.current) return;
+                if (previewVideoRef.current.paused) {
+                  previewVideoRef.current
+                    .play()
+                    .then(() => setPreviewIsPlaying(true))
+                    .catch(() => {});
+                } else {
+                  previewVideoRef.current.pause();
+                  setPreviewIsPlaying(false);
+                }
+              }}
+              className="relative aspect-[9/16] max-h-[58vh] bg-black overflow-hidden flex items-center justify-center cursor-pointer select-none group"
+            >
+              <video
+                ref={previewVideoRef}
+                src={resolveUrl(activePreview.video_url)}
+                autoPlay
+                loop
+                playsInline
+                muted={previewMuted}
+                onPlaying={() => setPreviewIsPlaying(true)}
+                onPause={() => setPreviewIsPlaying(false)}
+                onTimeUpdate={(e) => {
+                  const ct = e.currentTarget.currentTime;
+                  const dur = e.currentTarget.duration;
+                  if (dur && !isNaN(dur) && dur > 0) {
+                    setPreviewProgress((ct / dur) * 100);
+                    const curMin = Math.floor(ct / 60);
+                    const curSec = Math.floor(ct % 60);
+                    setPreviewCurrentTime(`${curMin}:${curSec < 10 ? '0' : ''}${curSec}`);
+                    const totMin = Math.floor(dur / 60);
+                    const totSec = Math.floor(dur % 60);
+                    setPreviewTotalDuration(`${totMin}:${totSec < 10 ? '0' : ''}${totSec}`);
+                  }
+                }}
+                onLoadedMetadata={(e) => {
+                  if (e.currentTarget?.duration && !isNaN(e.currentTarget.duration)) {
+                    const durSec = Math.max(1, Math.round(e.currentTarget.duration));
+                    const totMin = Math.floor(durSec / 60);
+                    const totSec = Math.floor(durSec % 60);
+                    setPreviewTotalDuration(`${totMin}:${totSec < 10 ? '0' : ''}${totSec}`);
+                    if (!activePreview.duration || activePreview.duration === '5s') {
+                      setActivePreview((prev) =>
+                        prev ? { ...prev, duration: `${durSec}s` } : null
+                      );
+                    }
+                  }
+                  if (previewVideoRef.current) {
+                    previewVideoRef.current
+                      .play()
+                      .then(() => setPreviewIsPlaying(true))
+                      .catch(() => {
+                        if (previewVideoRef.current) {
+                          previewVideoRef.current.muted = true;
+                          setPreviewMuted(true);
+                          previewVideoRef.current.play().catch(() => {});
+                        }
+                      });
+                  }
+                }}
+                className="w-full h-full object-cover"
+              />
+
+              {/* Big Centered Play Overlay when paused */}
+              {!previewIsPlaying && (
+                <div className="absolute inset-0 bg-black/40 flex items-center justify-center transition-all pointer-events-none">
+                  <div className="w-14 h-14 rounded-full bg-black/80 backdrop-blur-md border border-[#D5FF40]/60 flex items-center justify-center text-[#D5FF40] shadow-[0_0_30px_rgba(213,255,64,0.35)] animate-pulse">
+                    <Play size={24} className="fill-[#D5FF40] translate-x-0.5" />
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Scrub Timeline Bar */}
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const clickX = e.clientX - rect.left;
+                  const pct = Math.max(0, Math.min(1, clickX / rect.width));
+                  if (previewVideoRef.current && previewVideoRef.current.duration) {
+                    previewVideoRef.current.currentTime =
+                      pct * previewVideoRef.current.duration;
+                  }
+                }}
+                className="absolute bottom-0 left-0 right-0 h-1.5 hover:h-2.5 transition-all bg-white/20 cursor-pointer z-20"
+              >
+                <div
+                  className="h-full bg-[#D5FF40] transition-all"
+                  style={{ width: `${previewProgress}%` }}
+                />
+              </div>
+
+              {/* Controls Bar */}
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-2.5 inset-x-2.5 flex items-center justify-between z-20 pointer-events-auto"
+              >
+                <div className="flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-2 py-1 rounded-lg border border-white/10 text-[9px] font-mono text-[#C0C2B8]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!previewVideoRef.current) return;
+                      if (previewVideoRef.current.paused) {
+                        previewVideoRef.current
+                          .play()
+                          .then(() => setPreviewIsPlaying(true))
+                          .catch(() => {});
+                      } else {
+                        previewVideoRef.current.pause();
+                        setPreviewIsPlaying(false);
+                      }
+                    }}
+                    className="text-white hover:text-[#D5FF40] transition-colors"
+                    title={previewIsPlaying ? 'Pause' : 'Play'}
+                  >
+                    {previewIsPlaying ? (
+                      <Pause size={12} className="fill-current" />
+                    ) : (
+                      <Play size={12} className="fill-current" />
+                    )}
+                  </button>
+                  <span>
+                    {previewCurrentTime} /{' '}
+                    {previewTotalDuration || activePreview.duration || '0:05'}
+                  </span>
+                </div>
+
+                {/* Sound Toggle Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMuted = !previewMuted;
+                    setPreviewMuted(nextMuted);
+                    if (previewVideoRef.current) previewVideoRef.current.muted = nextMuted;
+                  }}
+                  className="w-8 h-8 rounded-full bg-black/70 hover:bg-black/90 text-white flex items-center justify-center backdrop-blur-md border border-white/15 transition-all cursor-pointer shadow-lg"
+                  title={previewMuted ? 'Unmute' : 'Mute'}
+                >
+                  {previewMuted ? (
+                    <VolumeX size={14} />
+                  ) : (
+                    <Volume2 size={14} className="text-[#D5FF40]" />
+                  )}
+                </button>
+              </div>
+
+              {/* Badge */}
+              {activePreview.badge && (
+                <span className="absolute top-3 left-3 text-[9px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#D5FF40] text-[#0C0C0E] shadow-md z-10 pointer-events-none">
+                  {activePreview.badge}
+                </span>
+              )}
+            </div>
+
+            {/* Prompt & Remix Action Drawer */}
+            <div className="p-3.5 sm:p-4 bg-gradient-to-t from-black via-[#0C0C0E] to-transparent space-y-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#C0C2B8]">
+                  <span className="flex items-center gap-1 text-[#D5FF40]">
+                    <Wand2 size={11} /> Universal Remix Prompt
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyPromptText(activePreview.prompt)}
+                    className="text-[#C0C2B8] hover:text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedPrompt ? (
+                      <Check size={11} className="text-[#D5FF40]" />
+                    ) : (
+                      <Copy size={11} />
+                    )}
+                    <span>{copiedPrompt ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <p className="p-2 rounded-xl bg-black/50 border border-[#2A2E3D] text-[11px] text-[#C0C2B8] font-medium leading-relaxed max-h-20 overflow-y-auto custom-scrollbar">
+                  {activePreview.prompt}
+                </p>
+              </div>
+
+              {/* Big Remix CTA Button */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  handleRemix(activePreview, e);
+                  setActivePreview(null);
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(213,255,64,0.4)] active:scale-95 transition-all cursor-pointer"
+              >
+                <Wand2 size={15} className="fill-[#0C0C0E] text-[#0C0C0E]" />
+                <span>Use This Template (Remix)</span>
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+

@@ -1,0 +1,265 @@
+import React, { useEffect, useState } from "react";
+import { Clapperboard, Scissors, Brain, Sparkles, Plus, Check, RefreshCw } from "lucide-react";
+
+interface ConsoleModeSwitchProps {
+  studioMode: "create" | "autoEdit";
+  setStudioMode: (m: "create" | "autoEdit") => void;
+  onClearPopover: () => void;
+}
+
+interface ZAnimatorStatus {
+  agentName: string;
+  role?: string;
+  skillCount?: number;
+  totalSkills?: number;
+  skills: Array<{
+    id: string;
+    name: string;
+    description: string;
+  }>;
+  memory: {
+    version?: number;
+    updatedAt: string;
+    generationsCount?: number;
+    generationCount?: number;
+    coreDirectivesCount: number;
+    learnedRules: Array<{
+      id: string;
+      rule: string;
+      category: string;
+      addedAt: string;
+    }>;
+    recentAssets?: Array<{
+      timestamp: string;
+      prompt: string;
+      format: string;
+      engine: string;
+    }>;
+  };
+}
+
+export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
+  studioMode,
+  setStudioMode,
+  onClearPopover,
+}) => {
+  const [brainStatus, setBrainStatus] = useState<ZAnimatorStatus | null>(null);
+  const [isBrainOpen, setIsBrainOpen] = useState(false);
+  const [trainRuleInput, setTrainRuleInput] = useState("");
+  const [isTraining, setIsTraining] = useState(false);
+  const [trainSuccess, setTrainSuccess] = useState(false);
+
+  const fetchBrainStatus = async () => {
+    try {
+      const res = await fetch("/api/z-animator/status");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success) {
+        setBrainStatus(data);
+      }
+    } catch {
+      // Ignore transient offline status
+    }
+  };
+
+  useEffect(() => {
+    fetchBrainStatus();
+  }, [studioMode]);
+
+  const handleTrainRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const rule = trainRuleInput.trim();
+    if (!rule || isTraining) return;
+    setIsTraining(true);
+    try {
+      const res = await fetch("/api/z-animator/train", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rule, category: "user-trained" }),
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setTrainRuleInput("");
+        setTrainSuccess(true);
+        setTimeout(() => setTrainSuccess(false), 1800);
+        await fetchBrainStatus();
+      }
+    } catch {
+      // Ignore error
+    } finally {
+      setIsTraining(false);
+    }
+  };
+
+  return (
+    <div className="relative flex items-center justify-between gap-2 pb-2">
+      <div className="flex items-center gap-2">
+        <div
+          className="h-8 rounded-full border border-[#2A2E3D] overflow-hidden flex items-center bg-[#14161D]"
+          role="tablist"
+          aria-label="Studio mode"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={studioMode === "create"}
+            onClick={() => {
+              setStudioMode("create");
+              onClearPopover();
+            }}
+            title="Z Animator — skill-aware animation & SFX agent"
+            className={`h-full px-3 sm:px-4 flex items-center gap-1.5 mono text-[11px] sm:text-[12px] font-bold transition active:scale-95 cursor-pointer ${
+              studioMode === "create"
+                ? "bg-[#D5FF40] text-[#0A0B0E]"
+                : "text-white hover:bg-[#0A0B0E]"
+            }`}
+          >
+            <Clapperboard size={12} />
+            <span>Z Animator</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={studioMode === "autoEdit"}
+            onClick={() => {
+              setStudioMode("autoEdit");
+              setIsBrainOpen(false);
+              onClearPopover();
+            }}
+            title="Z Editor — raw video to edited reel"
+            className={`h-full px-3 sm:px-4 flex items-center gap-1.5 mono text-[11px] sm:text-[12px] font-bold transition active:scale-95 cursor-pointer ${
+              studioMode === "autoEdit"
+                ? "bg-[#D5FF40] text-[#0A0B0E]"
+                : "text-white hover:bg-[#0A0B0E]"
+            }`}
+          >
+            <Scissors size={12} />
+            <span>Z Editor</span>
+          </button>
+        </div>
+
+        {studioMode === "create" && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsBrainOpen((prev) => !prev);
+              if (!isBrainOpen) fetchBrainStatus();
+            }}
+            title="Inspect Z Animator Memory & Auto-Loaded Skills"
+            className={`h-7 px-2.5 rounded-full border mono text-[10px] font-medium flex items-center gap-1.5 transition cursor-pointer ${
+              isBrainOpen
+                ? "bg-[#D5FF40]/15 border-[#D5FF40] text-[#D5FF40]"
+                : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8] hover:text-white hover:border-[#3A3F52]"
+            }`}
+          >
+            <Brain size={11} className="text-[#D5FF40] shrink-0" />
+            <span>
+              {brainStatus
+                ? `${brainStatus.skillCount ?? brainStatus.totalSkills ?? 0} Skills`
+                : "Brain"}
+            </span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          </button>
+        )}
+      </div>
+
+      {isBrainOpen && studioMode === "create" && (
+        <div className="absolute bottom-full left-0 mb-2 w-[320px] sm:w-[370px] rounded-2xl border border-[#2A2E3D] bg-[#11131A]/98 backdrop-blur-xl p-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] z-50 text-left">
+          <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[#232736]">
+            <div className="flex items-center gap-2">
+              <div className="w-6 h-6 rounded-lg bg-[#D5FF40]/15 border border-[#D5FF40]/40 flex items-center justify-center">
+                <Brain size={13} className="text-[#D5FF40]" />
+              </div>
+              <div>
+                <div className="mono text-[11px] font-bold text-white flex items-center gap-1.5">
+                  <span>Z Animator Brain</span>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    Active
+                  </span>
+                </div>
+                <div className="mono text-[9px] text-[#8E929F]">
+                  Auto-discovers skills & builds persistent memory
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={fetchBrainStatus}
+              title="Rescan skills folder"
+              className="p-1.5 rounded-lg bg-[#181B24] hover:bg-[#232736] text-[#C0C2B8] hover:text-white transition cursor-pointer"
+            >
+              <RefreshCw size={11} />
+            </button>
+          </div>
+
+          <form onSubmit={handleTrainRule} className="mb-3">
+            <label className="block mono text-[9px] uppercase tracking-wider text-[#C0C2B8] mb-1">
+              Train Z Animator Memory (Persists Across All Engines)
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={trainRuleInput}
+                onChange={(e) => setTrainRuleInput(e.target.value)}
+                placeholder="e.g. Always add kinetic pop & bass whoosh on cuts..."
+                className="flex-1 h-7 px-2.5 rounded-lg bg-[#0A0B0E] border border-[#2A2E3D] text-[11px] text-white placeholder:text-[#686C7A] focus:outline-none focus:border-[#D5FF40]"
+              />
+              <button
+                type="submit"
+                disabled={isTraining || !trainRuleInput.trim()}
+                className="h-7 px-2.5 rounded-lg bg-[#D5FF40] text-[#0A0B0E] mono text-[10px] font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                {trainSuccess ? <Check size={11} /> : <Plus size={11} />}
+                <span>{trainSuccess ? "Saved" : "Train"}</span>
+              </button>
+            </div>
+          </form>
+
+          {brainStatus?.memory?.learnedRules && brainStatus.memory.learnedRules.length > 0 && (
+            <div className="mb-2.5">
+              <div className="mono text-[9px] uppercase tracking-wider text-[#D5FF40] mb-1 flex items-center justify-between">
+                <span>Learned Memory Rules ({brainStatus.memory.learnedRules.length})</span>
+                <span className="text-[#8E929F]">
+                  {brainStatus.memory.generationsCount ?? brainStatus.memory.generationCount ?? 0} reels directed
+                </span>
+              </div>
+              <div className="max-h-20 overflow-y-auto space-y-1 pr-1">
+                {brainStatus.memory.learnedRules.slice(0, 4).map((r) => (
+                  <div
+                    key={r.id}
+                    className="text-[10px] text-white/85 bg-[#161922] border border-[#232736] rounded-lg px-2 py-1 leading-tight"
+                  >
+                    • {r.rule}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <div className="mono text-[9px] uppercase tracking-wider text-[#8E929F] mb-1 flex items-center justify-between">
+              <span>
+                Auto-Detected Skills ({brainStatus?.skillCount ?? brainStatus?.totalSkills ?? 0})
+              </span>
+              <span className="text-[8px] text-emerald-400">Hot-Reload Enabled</span>
+            </div>
+            <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+              {(brainStatus?.skills || []).slice(0, 14).map((sk) => (
+                <span
+                  key={sk.id}
+                  title={sk.description}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#181B24] border border-[#262B3A] mono text-[9px] text-[#D0D3DC]"
+                >
+                  <Sparkles size={8} className="text-[#D5FF40]" />
+                  {sk.id}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+

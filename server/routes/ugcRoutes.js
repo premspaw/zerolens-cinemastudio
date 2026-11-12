@@ -1,5 +1,9 @@
 import express from 'express';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import ffmpeg from 'fluent-ffmpeg';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -11,12 +15,47 @@ import * as masterExportService from '../../services/masterExportService.js';
 import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
 import { isValidUuid } from '../utils/validateUuid.js';
 import { validateExportInput } from '../utils/exportTemp.js';
+import { planPipelineCStory } from '../pipeline-c/argonPlanner.js';
+import { storageSegment } from '../utils/storageInput.js';
 
-import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { createUtilityAuth, validateUtilityInput } from '../utils/utilityAuth.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
     const utilityAuth = createUtilityAuth(deps.requireAuth);
+    const localUgcAiAuth = async (req, res, next) => {
+        if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) req.body = {};
+        try {
+            const user = await deps.requireAuth(req);
+            if (user?.id) {
+                validateUtilityInput(req.body);
+                req.utilityUser = user;
+                req.body.userId = user.id;
+                return next();
+            }
+        } catch (_) {
+            // A localhost development session may use server-side Gemini keys.
+        }
+
+        const host = String(req.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+        const origin = req.get('origin') || '';
+        let originHost = '';
+        try { originHost = new URL(origin).hostname.toLowerCase().replace(/^\[|\]$/g, ''); } catch (_) {}
+        const isLoopback = value => ['localhost', '127.0.0.1', '::1'].includes(value);
+        const isLocalDevelopment = process.env.NODE_ENV !== 'production' && isLoopback(host) && isLoopback(originHost);
+
+        if (!isLocalDevelopment) {
+            return res.status(401).json({ error: 'Authentication required' });
+        }
+        try {
+            validateUtilityInput(req.body);
+            req.utilityUser = { id: 'local_dev' };
+            req.body.userId = 'local_dev';
+            return next();
+        } catch (error) {
+            return res.status(400).json({ error: error.message });
+        }
+    };
     const {
         consumeCredits,
         claimOrCreateSpend,
@@ -34,6 +73,7 @@ export default function createRouter(deps) {
         VERTEX_LOCATIONEarly = 'us-central1',
         uploadVideoToSupabase,
         LOCAL_ASSETS_FILE,
+        saveLocalAsset,
         resolveGoogleApiKey,
         requireAuth
     } = deps;
@@ -445,7 +485,7 @@ ${transcript}`;
             console.log(`[UGC-SPEECH] Single-speaker TTS — voice: ${voiceName}, text: "${text.substring(0, 200)}${text.length > 200 ? '...' : ''}"`);
 
             const result = await gemini.models.generateContent({
-                model: 'gemini-2.5-flash-preview-tts',
+                model: 'gemini-3.1-flash-tts-preview',
                 contents: [{ role: 'user', parts: [{ text }] }],
                 config: {
                     safetySettings: [
@@ -720,10 +760,25 @@ Return ONLY valid JSON.`
     router.post('/compile-ad', async (req, res) => {
         try {
             const user=await requireAuth(req);
-            const { script, sceneVideos, bgMusicPath, nodeId } = req.body;
+            const { script, sceneVideos, bgMusicPath, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId } = req.body;
             validateExportInput({ script, sceneVideos, bgMusicPath, nodeId });
             if (!script || !sceneVideos || !sceneVideos.length) {
                 throw new Error("Missing script or scene videos for compilation");
+            }
+            if (!Array.isArray(sceneTrims) || (sceneTrims.length && sceneTrims.length !== sceneVideos.length)) {
+                return res.status(400).json({ error: 'Scene trim ranges must match the video clips.' });
+            }
+            if (sceneTrims.some((trim) => !trim || !Number.isFinite(Number(trim.start)) || !Number.isFinite(Number(trim.end)) || Number(trim.start) < 0 || Number(trim.end) <= Number(trim.start))) {
+                return res.status(400).json({ error: 'Each scene trim needs a valid start and end time.' });
+            }
+            if (sceneTrims.length && nativeAudio !== true) {
+                return res.status(400).json({ error: 'Scene trimming requires generated clips with native synchronized audio.' });
+            }
+            if (voiceoverAudio !== undefined && (typeof voiceoverAudio !== 'string' || voiceoverAudio.length > 28_000_000 || !/^data:audio\/[a-z0-9.+-]+;base64,/i.test(voiceoverAudio))) {
+                return res.status(400).json({ error: 'Narration audio must be a valid audio file smaller than 20 MB.' });
+            }
+            if (soundEffectsAudio !== undefined && (typeof soundEffectsAudio !== 'string' || soundEffectsAudio.length > 28_000_000 || !/^data:audio\/[a-z0-9.+-]+;base64,/i.test(soundEffectsAudio))) {
+                return res.status(400).json({ error: 'Sound effects audio must be a valid audio file smaller than 20 MB.' });
             }
 
             const taskId = `ugc-export-${nodeId || Date.now()}`;
@@ -736,11 +791,42 @@ Return ONLY valid JSON.`
                 bgMusicPath,
                 (step, total, message) => {
                     broadcastProgress(taskId, step, total, message);
+                },
+                duration,
+                voiceoverAudio,
+                soundEffectsAudio,
+                nativeAudio === true,
+                sceneTrims,
+                user.id,
+                { pipelineC: String(nodeId || '').startsWith('pipeline_c_') }
+            ).then(async result => {
+                const isPipelineC = String(nodeId || '').startsWith('pipeline_c_');
+                if (isPipelineC && result?.url) {
+                    if (!/^https:\/\//i.test(result.url)) throw Object.assign(new Error('FFmpeg completed the export, but the final video could not be saved to durable user storage.'), { status: 503 });
+                    const metadata = { aspect: '9:16', folder: 'generated', projectId: 'z3d-style', project_id: 'z3d-style', pipeline: 'pipeline-c', ...(storyId ? { storyId } : {}), nodeId, durationSec: Number(duration) || null, nativeAudio: nativeAudio === true, finalCut: true, assetRole: 'final-cut', assetTitle: `${Number(duration) || 0}s - ${script?.fullScript || 'Pipeline C final cut'}`.slice(0, 200) };
+                    const asset = { name: result.filename, type: 'video', url: result.url, user_id: user.id, project_id: 'z3d-style', aspect: '9:16', prompt: script?.fullScript || '', engine: 'Pipeline C FFmpeg', metadata };
+                    try { saveLocalAsset?.(asset); } catch (saveError) { console.warn('[Pipeline C] Could not save final export to local asset index:', saveError.message); }
+                    const dbClient = deps.supabaseAdmin || supabase;
+                    if (dbClient && isValidUuid(user.id)) {
+                        try {
+                            await dbClient.from('assets').insert([{
+                                name: result.filename,
+                                type: 'video',
+                                url: result.url,
+                                user_id: user.id,
+                                created_at: new Date().toISOString(),
+                                model: 'Pipeline C FFmpeg',
+                                metadata: { ...metadata, prompt: script?.fullScript || '', engine: 'Pipeline C FFmpeg' }
+                            }]);
+                        }
+                        catch (saveError) { console.warn('[Pipeline C] Could not save final export to Supabase assets:', saveError.message); }
+                    }
                 }
-            ).then(result => {
-                broadcastComplete(taskId, { url: result.url, filename: result.filename });
+                deps.updateJobStatus?.(taskId, 'completed', { userId: user.id, url: result.url, filename: result.filename, voiceoverUrl: result.voiceoverUrl });
+                broadcastComplete(taskId, { url: result.url, filename: result.filename, voiceoverUrl: result.voiceoverUrl });
             }).catch(err => {
                 console.error(`[SERVER] Export Task ${taskId} failed:`, err);
+                deps.updateJobStatus?.(taskId, 'failed', { userId: user.id }, err.message);
                 broadcastProgress(taskId, 0, 0, `Export Failed: ${err.message}`);
             });
 
@@ -887,7 +973,7 @@ Return ONLY valid JSON.`
             const uniqueAssets = merged.filter(a => {
                 if (!a.url) return false;
                 if (a.is_deleted === true || a.metadata?.is_deleted === true || a.metadata?.deleted_by_user === true) return false;
-                if (a.type === 'marketing_template' || a.type === 'reference_upload') return false;
+                if (a.type === 'marketing_template' || (a.type === 'reference_upload' && a.metadata?.pipeline !== 'pipeline-c')) return false;
                 if (uniqueUrls.has(a.url)) return false;
                 uniqueUrls.add(a.url);
                 return true;
@@ -1339,20 +1425,315 @@ Return ONLY valid JSON.`
         }
     });
 
-    // UGC Context Analysis (synergy between creator + product) / General Gemini Proxy
-    router.post('/ai/analyze-ugc', utilityAuth, async (req, res) => {
+    // Independent Pipeline C story planning. Pipeline A/B planning and prompts remain separate.
+    router.post('/pipeline-c/project', localUgcAiAuth, async (req, res) => {
         try {
-            const { parts, model, generationConfig, characterImage, productImage, characterMetadata, productMetadata, userId } = req.body;
+            const user = req.utilityUser;
+            if (!user?.id) return res.status(401).json({ error: 'Sign in to save Pipeline C projects.' });
+            if (!deps.storageService?.isR2Configured?.()) return res.status(503).json({ error: 'Cloudflare R2 is not configured; Pipeline C project checkpoints cannot be saved.' });
+
+            const source = req.body?.project;
+            if (!source || typeof source !== 'object' || Array.isArray(source)) return res.status(400).json({ error: 'Provide a Pipeline C project checkpoint.' });
+            const storyId = storageSegment(String(source.activeStoryId || source.storyId || ''), 'story ID');
+            const allowedFields = [
+                'topic', 'templateId', 'templateName', 'status', 'pipelineStage', 'plan', 'storyArc', 'script', 'beats',
+                'characters', 'locationBible', 'durations', 'totalDuration', 'voice', 'voiceEnabled', 'soundEffectsEnabled',
+                'continuityLocked', 'sceneEdits', 'manualDraft', 'pendingProduction', 'history', 'reusableCharacters', 'voiceReferenceUrl', 'voiceReferenceFileName', 'clientUpdatedAt'
+            ];
+            const project = Object.fromEntries(allowedFields.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
+            const assets = (Array.isArray(source.assets) ? source.assets : []).slice(0, 500).flatMap((asset) => {
+                if (!asset || typeof asset !== 'object' || typeof asset.url !== 'string' || !/^https:\/\//i.test(asset.url)) return [];
+                const fields = ['id', 'storyId', 'kind', 'title', 'url', 'prompt', 'badge', 'duration', 'nativeAudio', 'finalCut', 'beatId', 'beatIds', 'locationId', 'characterId', 'assetRole', 'clipIndex', 'createdAt', 'referenceType', 'referenceTarget', 'sourceAssetId'];
+                return [Object.fromEntries(fields.filter((key) => asset[key] !== undefined).map((key) => [key, asset[key]]))];
+            });
+            const checkpoint = {
+                schemaVersion: 1,
+                pipeline: 'pipeline-c',
+                projectId: 'z3d-style',
+                ownerUserId: user.id,
+                storyId,
+                activeStoryId: storyId,
+                updatedAt: new Date().toISOString(),
+                ...project,
+                assets,
+            };
+            const serialized = JSON.stringify(checkpoint);
+            if (Buffer.byteLength(serialized, 'utf8') > 5 * 1024 * 1024) return res.status(413).json({ error: 'Pipeline C checkpoint is larger than 5 MB.' });
+
+            const projectKey = `users/${user.id}/pipeline-c/projects/${storyId}.json`;
+            const activeKey = `users/${user.id}/pipeline-c/active.json`;
+            await deps.storageService.writeToR2(projectKey, serialized);
+            await deps.storageService.writeToR2(activeKey, serialized);
+            return res.json({ success: true, storyId, updatedAt: checkpoint.updatedAt });
+        } catch (error) {
+            console.error('[PIPELINE-C] R2 project checkpoint save failed:', error);
+            const networkErrorCodes = new Set(['EACCES', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT']);
+            const causes = [error, ...(Array.isArray(error?.errors) ? error.errors : []), error?.cause];
+            const networkUnavailable = causes.some((cause) => networkErrorCodes.has(cause?.code));
+            const message = networkUnavailable
+                ? 'This server cannot reach Cloudflare R2 over HTTPS. Restart it with outbound network access, then retry saving.'
+                : error.message || 'Could not save the Pipeline C project to R2.';
+            return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: message });
+        }
+    });
+
+    router.get('/pipeline-c/project/latest', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser;
+            if (!user?.id) return res.status(401).json({ error: 'Sign in to restore Pipeline C projects.' });
+            if (!deps.storageService?.isR2Configured?.()) return res.status(503).json({ error: 'Cloudflare R2 is not configured; Pipeline C project checkpoints cannot be loaded.' });
+            const activeKey = `users/${user.id}/pipeline-c/active.json`;
+            try {
+                const project = JSON.parse(await deps.storageService.readFromR2(activeKey));
+                if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c') return res.status(404).json({ project: null });
+                return res.json({ project });
+            } catch (readError) {
+                if (['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(readError?.name) || readError?.$metadata?.httpStatusCode === 404) return res.json({ project: null });
+                throw readError;
+            }
+        } catch (error) {
+            console.error('[PIPELINE-C] R2 project checkpoint restore failed:', error);
+            return res.status(error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C project from R2.' });
+        }
+    });
+
+    router.get('/pipeline-c/projects', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser;
+            if (!user?.id) return res.status(401).json({ error: 'Sign in to open saved Pipeline C stories.' });
+            if (!deps.storageService?.isR2Configured?.() || typeof deps.storageService.listAssetsGCS !== 'function') {
+                return res.status(503).json({ error: 'Pipeline C saved stories are unavailable because R2 listing is not configured.' });
+            }
+
+            const prefix = `users/${user.id}/pipeline-c/projects/`;
+            const objects = await deps.storageService.listAssetsGCS(prefix);
+            const keys = (Array.isArray(objects) ? objects : [])
+                .map((item) => item?.name)
+                .filter((key) => typeof key === 'string' && key.startsWith(prefix) && /^[A-Za-z0-9_-]+\.json$/.test(key.slice(prefix.length)))
+                .slice(0, 250);
+            const projects = [];
+            for (let offset = 0; offset < keys.length; offset += 10) {
+                const batch = await Promise.allSettled(keys.slice(offset, offset + 10).map(async (key) => {
+                    const project = JSON.parse(await deps.storageService.readFromR2(key));
+                    if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || !(project.topic || project.script || project.plan)) return null;
+                    const preview = (Array.isArray(project.assets) ? project.assets : []).find((asset) => asset?.finalCut && asset.kind === 'Videos')
+                        || (Array.isArray(project.assets) ? project.assets : []).find((asset) => asset?.kind === 'Videos');
+                    return {
+                        storyId: project.storyId,
+                        topic: project.topic || 'Untitled story',
+                        templateId: project.templateId || 'zack3d',
+                        templateName: project.templateName || 'Zack D 3D',
+                        status: project.status || 'draft',
+                        totalDuration: Number(project.totalDuration) || 0,
+                        updatedAt: project.updatedAt || new Date(Number(project.clientUpdatedAt) || 0).toISOString(),
+                        previewUrl: preview?.url || null,
+                    };
+                }));
+                for (const result of batch) if (result.status === 'fulfilled' && result.value) projects.push(result.value);
+            }
+            projects.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+            return res.json({ projects: projects.slice(0, 100) });
+        } catch (error) {
+            console.error('[PIPELINE-C] Saved story list failed:', error);
+            return res.status(error.status || 500).json({ error: error.message || 'Could not list saved Pipeline C stories.' });
+        }
+    });
+
+    router.get('/pipeline-c/project/:storyId', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser;
+            if (!user?.id) return res.status(401).json({ error: 'Sign in to restore a Pipeline C story.' });
+            if (!deps.storageService?.isR2Configured?.()) return res.status(503).json({ error: 'Cloudflare R2 is not configured; Pipeline C stories cannot be restored.' });
+            const storyId = storageSegment(String(req.params.storyId || ''), 'story ID');
+            const key = `users/${user.id}/pipeline-c/projects/${storyId}.json`;
+            try {
+                const project = JSON.parse(await deps.storageService.readFromR2(key));
+                if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || project?.storyId !== storyId) return res.status(404).json({ error: 'Saved story not found.' });
+                return res.json({ project });
+            } catch (readError) {
+                if (['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(readError?.name) || readError?.$metadata?.httpStatusCode === 404) return res.status(404).json({ error: 'Saved story not found.' });
+                throw readError;
+            }
+        } catch (error) {
+            console.error('[PIPELINE-C] Saved story restore failed:', error);
+            return res.status(error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C story.' });
+        }
+    });
+
+    router.post('/pipeline-c/plan-story', localUgcAiAuth, async (req, res) => {
+        try {
+            const { input, duration, beatDurations, templateId, templateSettings, userOverrides, inputType, language, aspectRatio, references, voice, voiceEnabled = true, soundEffectsEnabled = true } = req.body || {};
+            const totalDuration = Number(duration);
+            if (typeof input !== 'string' || !input.trim() || input.length > 100_000) {
+                return res.status(400).json({ error: 'Enter a topic, brief, or script up to 100,000 characters.' });
+            }
+            if (!Number.isFinite(totalDuration) || totalDuration < 3 || totalDuration > 55) {
+                return res.status(400).json({ error: 'Pipeline C story duration must be between 3 and 55 seconds.' });
+            }
+            if (!Array.isArray(beatDurations) || beatDurations.length < 1 || beatDurations.length > 20 || beatDurations.some((item) => !Number.isFinite(Number(item)) || Number(item) < 3 || Number(item) > 15) || Math.abs(beatDurations.reduce((sum, item) => sum + Number(item), 0) - totalDuration) > 0.01) {
+                return res.status(400).json({ error: 'Provide valid timed beats that add up to the selected video duration.' });
+            }
+            const planningStartedAt = Date.now();
+            console.info(`[PIPELINE-C] Planning request started: template=${templateId}, duration=${totalDuration}s, beats=${beatDurations.length}`);
+            const { plan, modelUsed, schedule } = await planPipelineCStory({
+                input: input.trim(),
+                duration: totalDuration,
+                beatDurations: beatDurations.map(Number),
+                templateId,
+                templateSettings: templateSettings && typeof templateSettings === 'object' ? templateSettings : {},
+                userOverrides: userOverrides && typeof userOverrides === 'object' ? userOverrides : {},
+                inputType: typeof inputType === 'string' ? inputType.slice(0, 40) : 'topic_or_brief',
+                language: typeof language === 'string' ? language.slice(0, 80) : 'en',
+                aspectRatio: ['9:16', '16:9'].includes(aspectRatio) ? aspectRatio : '9:16',
+                references: Array.isArray(references) ? references.slice(0, 30) : [],
+                voice: typeof voice === 'string' ? voice.slice(0, 80) : '',
+                voiceEnabled: voiceEnabled !== false,
+                soundEffectsEnabled: soundEffectsEnabled !== false,
+            });
+            console.info(`[PIPELINE-C] Planning request completed in ${Date.now() - planningStartedAt}ms: model=${modelUsed}, beats=${plan.beats.length}, clips=${schedule.clips.length}`);
+            return res.json({ plan, modelUsed, schedule });
+        } catch (error) {
+            console.error('[PIPELINE-C] Argon story planning failed:', error);
+            return res.status(error.status || 500).json({ error: error.message || 'Pipeline C story planning failed.' });
+        }
+    });
+
+    // Extract an actual prior clip ending frame for a deliberate Pipeline C continuation handoff.
+    router.post('/pipeline-c/extract-ending-frame', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let outputPath;
+        try {
+            const videoUrl = String(req.body?.videoUrl || '');
+            const requestedTimestamp = Number(req.body?.timestampSec);
+            if (!/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, { maxBytes: 80 * 1024 * 1024, timeoutMs: 60000 });
+            if (!String(contentType).toLowerCase().startsWith('video/')) return res.status(415).json({ error: 'The continuation source is not a video.' });
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-handoff-${suffix}.mp4`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-handoff-${suffix}.jpg`);
+            await fs.promises.writeFile(inputPath, buffer);
+            const metadata = await new Promise((resolve, reject) => ffmpeg.ffprobe(inputPath, (error, data) => error ? reject(error) : resolve(data)));
+            const durationSeconds = Number(metadata?.format?.duration);
+            if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error('Could not read the source clip duration.');
+            const timestamp = Number.isFinite(requestedTimestamp) ? Math.min(Math.max(0, requestedTimestamp), Math.max(0, durationSeconds - 0.04)) : Math.max(0, durationSeconds - 0.08);
+            const frameTimestamps = [...new Set([
+                timestamp,
+                Math.max(0, durationSeconds - 0.25),
+                Math.max(0, durationSeconds - 0.5),
+                Math.max(0, durationSeconds - 1),
+                0,
+            ].map(value => Number(value.toFixed(3))))];
+            let image = null;
+            let extractedAt = timestamp;
+            let lastFrameError = null;
+            for (const frameTimestamp of frameTimestamps) {
+                await fs.promises.unlink(outputPath).catch(() => {});
+                try {
+                    // Output-side seeking decodes from an earlier keyframe, so a
+                    // final-frame request still yields a frame on short clips.
+                    await new Promise((resolve, reject) => ffmpeg(inputPath)
+                        .seekOutput(frameTimestamp)
+                        .outputOptions(['-an', '-frames:v 1', '-q:v 2'])
+                        .output(outputPath)
+                        .on('end', resolve)
+                        .on('error', reject)
+                        .run());
+                    const candidate = await fs.promises.readFile(outputPath);
+                    if (candidate.length) {
+                        image = candidate;
+                        extractedAt = frameTimestamp;
+                        break;
+                    }
+                    throw new Error('FFmpeg produced an empty ending-frame image.');
+                } catch (frameError) {
+                    lastFrameError = frameError;
+                    console.warn(`[PIPELINE-C] No ending frame at ${frameTimestamp.toFixed(3)}s; trying an earlier frame: ${frameError.message}`);
+                }
+            }
+            if (!image) throw new Error(`Could not extract a frame from the saved clip.${lastFrameError?.message ? ` ${lastFrameError.message}` : ''}`);
+            let frameUrl = `data:image/jpeg;base64,${image.toString('base64')}`;
+            const owner = req.utilityUser;
+            if (owner?.id && deps.storageService?.uploadToR2) {
+                const storyId = storageSegment(String(req.body?.storyId || `pipeline-c-${Date.now()}`), 'story ID');
+                const clipIndex = Math.max(1, Math.min(20, Number(req.body?.clipIndex) || 1));
+                const assetTitle = `Clip ${clipIndex} ending frame - continuity`;
+                const fileName = `pipeline-c-${storyId}-clip-${clipIndex}-ending-${Date.now()}.jpg`;
+                const storageKey = `users/${owner.id}/generated/${fileName}`;
+                frameUrl = await deps.storageService.uploadToR2(image, storageKey, 'image/jpeg');
+                if (!/^https:\/\//i.test(frameUrl)) throw Object.assign(new Error('The extracted continuity frame could not be stored as a durable user asset.'), { status: 503 });
+                const metadata = { projectId: 'z3d-style', project_id: 'z3d-style', pipeline: 'pipeline-c', storyId, assetRole: 'continuity-frame', assetTitle, clipIndex, timestampSec: extractedAt };
+                try { deps.saveLocalAsset?.({ name: fileName, type: 'image', url: frameUrl, user_id: owner.id, project_id: 'z3d-style', prompt: 'Extracted from the preceding Omni clip for cross-clip continuity.', engine: 'FFmpeg frame extraction', metadata }); }
+                catch (saveError) { console.warn('[PIPELINE-C] Could not save continuity frame to local asset index:', saveError.message); }
+                const dbClient = deps.supabaseAdmin || deps.supabase;
+                if (dbClient && isValidUuid(owner.id)) {
+                    const { error: dbError } = await dbClient.from('assets').insert([{ name: fileName, type: 'image', url: frameUrl, user_id: owner.id, created_at: new Date().toISOString(), model: 'FFmpeg frame extraction', metadata }]);
+                    if (dbError) console.warn('[PIPELINE-C] Could not index continuity frame in Supabase:', dbError.message);
+                }
+            }
+            return res.json({ frame: frameUrl, url: frameUrl, timestamp: extractedAt, persisted: frameUrl.startsWith('https://') });
+        } catch (error) {
+            console.error('[PIPELINE-C] Ending frame extraction failed:', error);
+            return res.status(error.status || 422).json({ error: error.message || 'Could not extract the prior clip ending frame.' });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    // Reuse the first clip's generated voice as an audio conditioning reference
+    // for later independent Omni calls. The audio is never used as a replacement
+    // soundtrack; Omni still generates speech and scene audio for every clip.
+    router.post('/pipeline-c/extract-voice-reference', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let outputPath;
+        try {
+            const videoUrl = String(req.body?.videoUrl || '');
+            if (!/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, { maxBytes: 80 * 1024 * 1024, timeoutMs: 60000 });
+            if (!String(contentType).toLowerCase().startsWith('video/')) return res.status(415).json({ error: 'The voice reference source is not a video.' });
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-voice-${suffix}.mp4`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-voice-${suffix}.mp3`);
+            await fs.promises.writeFile(inputPath, buffer);
+            await new Promise((resolve, reject) => ffmpeg(inputPath)
+                .noVideo()
+                .audioCodec('libmp3lame')
+                .audioChannels(1)
+                .audioFrequency(24000)
+                .audioBitrate('64k')
+                .duration(10)
+                .output(outputPath)
+                .on('end', resolve)
+                .on('error', reject)
+                .run());
+            const audio = await fs.promises.readFile(outputPath);
+            if (!audio.length) throw new Error('The source clip did not contain usable audio.');
+            return res.json({ audio: `data:audio/mpeg;base64,${audio.toString('base64')}` });
+        } catch (error) {
+            console.warn('[PIPELINE-C] Voice reference extraction failed:', error.message);
+            return res.status(422).json({ error: error.message || 'Could not prepare a voice continuity reference.' });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    // UGC Context Analysis (synergy between creator + product) / General Gemini Proxy
+    router.post('/ai/analyze-ugc', localUgcAiAuth, async (req, res) => {
+        try {
+            const { parts, model, generationConfig, characterImage, productImage, characterMetadata, productMetadata, userId, fastProductScan } = req.body;
 
             // If parts are provided, act as a general Gemini proxy
             if (parts && Array.isArray(parts)) {
                 console.log(`[UGC AI API] Proxying general content generation: requestedModel=${model}`);
                 
                 // Map custom model tags to a stable, supported model name
-                let mappedModel = 'gemini-3.1-pro-preview';
+                let mappedModel = 'gemini-3.8-flash';
                 if (model) {
                     const cleanModel = String(model).toLowerCase();
-                    if (cleanModel.includes('3.1-pro') || cleanModel.includes('3.1')) {
+                    if (cleanModel.includes('3.8')) {
+                        mappedModel = 'gemini-3.8-flash';
+                    } else if (cleanModel.includes('3.1-pro') || cleanModel.includes('3.1')) {
                         mappedModel = 'gemini-3.1-pro-preview';
                     } else if (cleanModel.includes('3.5-flash') || cleanModel.includes('3.5')) {
                         mappedModel = 'gemini-3.5-flash';
@@ -1383,12 +1764,17 @@ Return ONLY valid JSON.`
                     return part;
                 });
 
-                const candidateModels = Array.from(new Set([
-                    mappedModel,
-                    'gemini-3.1-pro-preview',
-                    'gemini-3.5-flash',
-                    'gemini-2.5-flash'
-                ])).filter(Boolean);
+                // Product scans use a fast vision model and should not spend
+                // time walking the general-purpose model fallback ladder.
+                const candidateModels = fastProductScan
+                    ? [mappedModel]
+                    : Array.from(new Set([
+                        mappedModel,
+                        'gemini-3.8-flash',
+                        'gemini-3.1-pro-preview',
+                        'gemini-3.5-flash',
+                        'gemini-2.5-flash'
+                    ])).filter(Boolean);
 
                 const studioApiKey = process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY;
                 const apiKey = await resolveGoogleApiKey(req, userId);
@@ -1477,7 +1863,7 @@ Return ONLY valid JSON.`
                 }
 
                 // 3. Fallback: Legacy GoogleGenerativeAI SDK if needed
-                if (!responseText && studioApiKey) {
+                if (!fastProductScan && !responseText && studioApiKey) {
                     for (const candidateModel of candidateModels) {
                         try {
                             console.log(`[UGC AI API] Attempting legacy GoogleGenerativeAI with model=${candidateModel}`);
@@ -1501,7 +1887,7 @@ Return ONLY valid JSON.`
                 }
 
                 // 4. Fallback: OpenAI Vision/Text if Google models fail
-                if (!responseText && (process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY)) {
+                if (!fastProductScan && !responseText && (process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY)) {
                     try {
                         console.log('[UGC AI API] Google models failed. Falling back to OpenAI (gpt-4o-mini)...');
                         const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY });

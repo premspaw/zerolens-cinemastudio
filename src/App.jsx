@@ -76,7 +76,9 @@ const StoryboardStudio = lazyWithRetry(() => import('./components/pages/Storyboa
 const RemixStudio = lazyWithRetry(() => import('./components/pages/RemixStudio'));
 const ObjectSwapStudio = lazyWithRetry(() => import('./components/pages/ObjectSwapStudio'));
 const TemplatesPage = lazyWithRetry(() => import('./components/pages/TemplatesPage'));
-const ReelsEditor = lazyWithRetry(() => import('./features/ReelsEditor/ReelsEditorPage'));
+const StylesPage = lazyWithRetry(() => import('./features/Styles/StylesPage'));
+const EditsPage = lazyWithRetry(() => import('./features/ZeroEdits'));
+const EditsMobileRecordPage = lazyWithRetry(() => import('./features/ZeroEdits/MobileRecordPage'));
 
 
 
@@ -141,7 +143,8 @@ function StudioLoader() {
 
 const FULL_HEIGHT_TABS = new Set([
   'home',
-  'reels',
+  'edits',
+  'mobile-record',
   'playground',
   'avatar',
   'living-avatar',
@@ -164,6 +167,9 @@ const FULL_HEIGHT_TABS = new Set([
   'mcp-connection',
   'storyboard',
   'templates',
+  'styles',
+  'ai-create',
+  'pipeline-c',
   'design',
   'remix',
   'object-swap',
@@ -195,13 +201,17 @@ function App() {
     if (!isAdmin) {
       const allowedForRegular = new Set([
         'ugc',
-        'reels',
+        'edits',
+        'mobile-record',
         'avatar',
         'cinematic-studio',
         'studio',
         'marketing',
         'ads-studio',
         'templates',
+        'styles',
+        'ai-create',
+        'pipeline-c',
         'remix',
         'brand-voice',
         'yourvoice',
@@ -225,6 +235,8 @@ function App() {
     let tab = 'home';
     if (path === '/avatar-studio' || path === '/avatarstudio' || path === '/avatar') {
       tab = 'avatar';
+    } else if (path === '/reels') {
+      tab = 'edits';
     } else if (path !== '/') {
       tab = path.slice(1);
     }
@@ -262,6 +274,8 @@ function App() {
       let tab = 'home';
       if (path === '/avatar-studio' || path === '/avatarstudio' || path === '/avatar') {
         tab = 'avatar';
+      } else if (path === '/reels') {
+        tab = 'edits';
       } else if (path !== '/') {
         tab = path.slice(1);
       }
@@ -443,8 +457,16 @@ function App() {
         return <StoryboardStudio />;
       case 'templates':
         return <TemplatesPage />;
-      case 'reels':
-        return <ReelsEditor />;
+      case 'styles':
+        return <StylesPage />;
+      case 'ai-create':
+        return <StylesPage layoutMode="template-studio" />;
+      case 'pipeline-c':
+        return <StylesPage layoutMode="template-studio" />;
+      case 'edits':
+        return <EditsPage />;
+      case 'mobile-record':
+        return <EditsMobileRecordPage />;
       case 'remix':
         return <RemixStudio initialMode="motion-transfer" />;
       case 'object-swap':

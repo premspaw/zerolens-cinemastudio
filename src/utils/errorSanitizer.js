@@ -11,7 +11,7 @@
  * 3. If it's a user Shorts balance issue:
  *    "Insufficient Shorts balance. Please top up your Shorts credits in the top navigation or pricing tab to continue."
  * 4. If it's a server/backend failure, upstream payment/credit failure, timeout, crash, or 500 error:
- *    "High server demand or temporary service interruption. Any deducted Shorts have been refunded. Please try again or contact support at support@zerolens.in."
+ *    Use neutral server-failure copy; don't guess that demand is high.
  */
 
 export function sanitizeUserErrorMessage(rawMsg, engineContext = 'generation') {
@@ -25,6 +25,11 @@ export function sanitizeUserErrorMessage(rawMsg, engineContext = 'generation') {
 
   const lower = str.toLowerCase();
   const ctx = (typeof engineContext === 'string' ? engineContext : '').toLowerCase();
+
+  // This is a backend transport/configuration failure, not provider demand.
+  if (lower.includes('invalid url')) {
+    return 'Video request failed because the backend could not build a valid request URL. This is a server configuration error, not high demand. Any deducted Shorts have been refunded. Please retry after the backend update is loaded.';
+  }
 
   // 1. Content Policy / Safety Filter Violations
   const isPolicyViolation =
@@ -101,7 +106,7 @@ export function sanitizeUserErrorMessage(rawMsg, engineContext = 'generation') {
   }
 
   // 5. Vendor names, backend credits, upstream outages, quotas, timeouts, 500s, crashes
-  return 'High server demand or temporary service interruption. Any deducted Shorts have been refunded. Please try again or contact support at support@zerolens.in.';
+  return 'Video generation failed because of a server-side error. Any deducted Shorts have been refunded. Please retry; if it continues, contact support at support@zerolens.in.';
 }
 
 export default sanitizeUserErrorMessage;

@@ -23,6 +23,14 @@
   ],
   "extensions": {
     "com.openai": {
+      "auth": {
+        "type": "oauth",
+        "client": {
+          "mode": "dcr"
+        },
+        "authorizationUrl": "https://zerolens.in/api/mcp/auth/authorize",
+        "tokenUrl": "https://zerolens.in/api/mcp/auth/token"
+      },
       "interface": {
         "displayName": "ZeroLens AI Studio",
         "subtitle": "AI Video & Media Studio",

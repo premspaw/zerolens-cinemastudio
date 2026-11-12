@@ -115,6 +115,7 @@ export function detectUgcCategory(
 // Improves Omni Flash identity consistency and removes common artefacts.
 
 export const GLOBAL_UGC_STYLE_BLOCK = `UGC Style Requirements:
+- Spoken dialogue stays foreground and intelligible. Add subtle, realistic sound effects synchronized to visible product/creator actions underneath the voice; lower effects during words, never mask or interrupt speech. NO MUSIC, score, melody, or beat.
 - Single real person only.
 - Raw smartphone camera look: Shot on a regular smartphone (such as an iPhone rear camera), wide-angle lens, direct sensor capture, authentic handheld micro-shake. No cinematic lenses, anamorphic squeeze, bokeh depth, or studio lenses.
 - Raw skin realism: Creator's face must show 100% realistic, raw details with visible open skin pores, fine lines, natural skin texture, and minor blemishes. Absolutely NO beauty filters, NO skin smoothing, NO digital airbrushing, and NO makeup.
@@ -150,6 +151,8 @@ export interface BuildScenePromptParams {
   isBRollMontage?: boolean;
   bRollType?: string;
   multiShotPreset?: string;
+  cameraPresetId?: string;
+  cameraDirection?: string;
 }
 
 export function buildScenePrompt(p: BuildScenePromptParams): string {
@@ -202,7 +205,7 @@ export function buildScenePrompt(p: BuildScenePromptParams): string {
   }
 
   // Timecode partitioning — relative within this clip (always starts from 0s)
-  const step = p.sceneDurationSec > 20 ? 5 : 3;
+  const step = p.cameraPresetId === 'fast_cuts' ? 2 : p.cameraPresetId === 'unboxing_asmr' ? 5 : p.cameraPresetId === 'product_montage' ? 3 : 4;
   const timecodes: string[] = [];
   for (let t = 0; t < p.sceneDurationSec; t += step) {
     const end = Math.min(t + step, p.sceneDurationSec);
@@ -213,6 +216,10 @@ export function buildScenePrompt(p: BuildScenePromptParams): string {
     p.totalScenes > 1
       ? `This is scene ${p.sceneIdx + 1} of ${p.totalScenes} in a ${p.totalDurationSec}-second stitched video.`
       : `This is a ${p.totalDurationSec}-second video.`;
+  const cameraDirection = p.cameraDirection || 'Natural UGC flow: gentle handheld movement and natural reframing; do not force a locked camera or unnecessary cuts.';
+  const cameraSchedule = p.cameraPresetId === 'natural_flow'
+    ? `${cameraDirection} Use a natural flowing shot rhythm; only cut when a clear product action benefits from another view.`
+    : `${cameraDirection} Planned shot beats: ${timecodes.join(', ')}. Every angle change should be motivated by the dialogue or product action; keep the voice continuous across the visual edits.`;
 
   if (p.isBRollMontage) {
     return `You are an award-winning commercial director specializing in viral high-converting UGC B-Roll montages.
@@ -246,11 +253,13 @@ Immediate visual hook: Extreme macro texture, fast hand interaction, product ent
 
 CAMERA MOVEMENTS:
 Use dynamic camera language: Slow Push In, Push Out, Tracking Left/Right, Handheld Follow, Orbit, Static Macro, Top Down POV, Low Angle, Reveal Shot.
+SELECTED CAMERA TREATMENT:
+${cameraSchedule}
 
 PRODUCT INTERACTION:
 The creator must naturally interact with the product or outfit: Pick up, Rotate, Open, Close, Press, Pour, Spray, Apply, Wear, Hold, Pass between hands, Inspect, Touch gently.
 
-Break this scene into sequential shots covering the full ${p.sceneDurationSec} seconds with timestamp labels ([0-3s], [3-6s], etc.).
+Break this scene into sequential shots covering the full ${p.sceneDurationSec} seconds using the selected camera beat plan.
 Write each timecode segment as ONE unified, vivid block combining visual action, camera movement, product interaction, and diegetic sound effects.
 
 ${GLOBAL_UGC_STYLE_BLOCK}
@@ -268,23 +277,24 @@ IMPORTANT: This is a ${template.name} video. Every shot must stay strictly withi
 
 Style:
 Authentic smartphone front-camera visual look. Pure camera footage ONLY (no digital overlays, no recording icons, no phone UI). Natural handheld movement with subtle micro-shake. Real indoor or natural lighting only. No beauty filter, no cinematic grading, no artificial sharpening, no film grain. Keep facial details realistic with natural skin texture.
+Selected camera treatment: ${cameraSchedule}
 
 Dialogue for this scene — this is the complete, mandatory script. Every single word below MUST be spoken somewhere in this video, in this exact order. Do not skip, cut, shorten, drop, or omit any sentence or phrase:
 "${p.dialog}"
 
-Break this scene into sequential shots covering the full ${p.sceneDurationSec} seconds. You have complete freedom to define the timecode timestamps (e.g., [0-4s], [4-8s], [8-10s]) based on how long each physical action and spoken dialogue block takes.
+Break this scene into sequential shots covering the full ${p.sceneDurationSec} seconds. Follow the selected camera treatment for the timecode rhythm.
 
 For each shot segment:
 - Write the entire segment description as **ONE unified paragraph**. Do NOT use sub-headers (like "Visuals:", "Dialogue:", "Action:", "Audio:") or nested bullet points. Blended all descriptions (camera movement, visual action, dialogue narration, sound effects) into one block of text.
 - Focus on exactly ONE simple physical action per segment (e.g. only holding the product, or only opening the cap, or only applying/using). Do NOT pack multiple complex motions together.
-- Keep the visual pacing slow, steady, and realistic.
+- Keep the visual pacing natural and readable. The selected camera treatment controls how quickly the framing changes.
 - **Handling Dialogue Flow**: Ensure dialogue flows naturally. Never cut or split a sentence mid-word, mid-phrase, or on trailing articles/prepositions (e.g. ending a segment on "the", "and", "a", "of"). Complete the phrase or sentence fully within the current segment before transitioning to the next shot.
 - **ACTION & B-ROLL VOICE-OVER RULE**: If the creator is performing any physical action (e.g. eating, applying skincare, reacting, handling a product) OR if it is a close-up/B-roll shot, the assigned dialogue MUST STILL continue uninterrupted as a natural voice-over. Never pause, skip, shorten, or drop any spoken dialogue during actions or B-rolls; carry the speech over the visual naturally.
 - If the creator is directly on-camera (face visible) and not performing an action, they speak their dialogue exactly, word-for-word, in sync with natural mouth movement.
-- Use natural transitions like "the camera naturally reframes to" or "the camera shifts to show" rather than abrupt "cut to" transitions to maintain a smooth, continuous vlogging style.
+- Keep every visual transition motivated by the product action. The same voice and line continue cleanly across cuts; do not restart dialogue or reset the creator’s action.
 
 Audio:
-Natural room ambience only. Realistic sound matching each action (pouring, movement, breathing, handling as appropriate). No background music.
+Keep the supplied dialogue clear and in the foreground. Layer subtle, realistic action-matched sound effects underneath it (pouring, packaging, fabric movement, footsteps, or product handling as appropriate); lower effects during spoken words. Use only supplied dialogue and relevant diegetic sound effects. NO MUSIC, score, melody, beat, or unrelated ambient soundtrack.
 
 ${GLOBAL_UGC_STYLE_BLOCK}
 

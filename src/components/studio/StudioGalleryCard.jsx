@@ -1,0 +1,417 @@
+import React, { useState, useRef } from 'react';
+import {
+  Film, Sparkles, Image as ImageIcon, Video, Play, Download, Trash2, Eye,
+  Maximize2, Wand2, Shield, AlertCircle, Camera, Check, RefreshCw, Loader2, Zap, Copy, CheckCheck, Layers
+} from 'lucide-react';
+import { cn } from '../../lib/utils';
+import { resolveUrl } from '../../config/apiConfig';
+import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
+import { LazyVideo } from '../cinemaStudio/LazyVideo';
+import { formatRelativeTime } from './studioHelpers';
+
+const StudioGalleryCard = React.memo(function StudioGalleryCard({
+  item,
+  layout = 'masonry',
+  onOpenLightbox,
+  onDownload,
+  onDeleteItem,
+  onUseAsOmniRef,
+  onExtendVideo,
+  onRetry,
+  onUpscale
+}) {
+  const isVideo = item.type === 'video' || item.url?.includes('.mp4');
+  const isScreenshot = item.engine === 'Screenshot' ||
+                       item.engine === 'ZeroLens Frame Extract' ||
+                       (typeof item.id === 'string' && item.id.startsWith('frame_')) ||
+                       (item.prompt && item.prompt.toLowerCase().startsWith('screenshot'));
+  const isSequence = item.type === 'sequence' ||
+                     item.engine === 'Sequence' ||
+                     item.engine === 'Video Sequence';
+
+  const cleanPromptText = (item.prompt || 'Cinematic Asset')
+    .replace(/^Screenshot:\s*/i, '')
+    .replace(/ZeroLens Frame Extract/i, '')
+    .replace(/ZeroLens extracted frame/i, '')
+    .trim();
+
+  const rawAspect = (item.aspectRatio || item.aspect || '16:9').trim();
+
+  // Natural aspect ratio styling matching Cinema Studio — never force pillarbox!
+  const getAspectClass = () => {
+    if (rawAspect === '9:16') return 'aspect-[9/16]';
+    if (rawAspect === '1:1') return 'aspect-square';
+    if (rawAspect === '4:3') return 'aspect-[4/3]';
+    if (rawAspect === '21:9') return 'aspect-[21/9]';
+    return 'aspect-video';
+  };
+
+  if (item.status === 'generating') {
+    return (
+      <div
+        className={cn(
+          "w-full rounded-2xl border border-[#c8f135]/40 bg-[#0c0c14] relative overflow-hidden shadow-[0_0_30px_rgba(200,241,53,0.2)] flex flex-col justify-between p-3 sm:p-3.5 text-center group",
+          getAspectClass()
+        )}
+      >
+        <div
+          className="absolute inset-0 bg-gradient-to-r from-transparent via-[#c8f135]/15 to-transparent pointer-events-none"
+          style={{ animation: 'shimmer 1.8s infinite', transform: 'translateX(-100%)' }}
+        />
+        
+        {/* Top Badges */}
+        <div className="w-full flex items-center justify-between z-10 shrink-0">
+          <span className="px-2 py-0.5 rounded-full bg-[#c8f135]/15 text-[#c8f135] border border-[#c8f135]/30 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shadow-sm">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#c8f135] animate-ping" />
+            <span className="truncate max-w-[130px] sm:max-w-[160px]">{item.engine || 'Rendering Video'}</span>
+          </span>
+          <span className="text-[9px] font-mono text-zinc-400 font-bold px-1.5 py-0.5 rounded bg-white/5 border border-white/10 shrink-0">
+            {rawAspect} · {item.duration || 5}s
+          </span>
+        </div>
+
+        {/* Center Spinner */}
+        <div className="relative z-10 flex flex-col items-center justify-center gap-1 sm:gap-1.5 my-auto py-0.5">
+          <div className="relative w-8 h-8 sm:w-9 sm:h-9 shrink-0">
+            <div className="absolute inset-0 rounded-full border-2 border-[#c8f135]/20 animate-ping" />
+            <div className="absolute inset-0 rounded-full border-2 border-t-[#c8f135] border-r-transparent border-b-transparent border-l-transparent animate-spin" />
+            <Film className="absolute inset-0 m-auto w-4 h-4 text-[#c8f135]" />
+          </div>
+          <div className="space-y-0.5 max-w-[90%] px-1">
+            <p className="text-[11px] sm:text-xs font-bold text-white tracking-wide truncate">
+              Rendering Video Clip...
+            </p>
+            <p className="text-[9px] sm:text-[9.5px] text-zinc-400 font-mono line-clamp-1">
+              "{cleanPromptText}"
+            </p>
+          </div>
+        </div>
+
+        {/* Bottom Status & Cancel */}
+        <div className="w-full flex items-center justify-between pt-1 border-t border-white/5 z-10 shrink-0">
+          <span className="text-[9px] font-mono text-[#c8f135]/80 animate-pulse truncate max-w-[75%] text-left">
+            Processing job in background...
+          </span>
+          <button
+            onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
+            className="text-[9px] text-zinc-500 hover:text-white transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/10 shrink-0"
+            title="Cancel / Dismiss"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (item.status === 'failed' || item.status === 'error') {
+    const errLower = (item.error || '').toLowerCase();
+    const isPolicyViolation = errLower.includes('responsible ai') || 
+                              errLower.includes('celebrities') || 
+                              errLower.includes('policy') ||
+                              errLower.includes('prohibited') ||
+                              errLower.includes('prominent individuals') ||
+                              errLower.includes('recognizable') ||
+                              errLower.includes('content_blocked') ||
+                              errLower.includes('content safety') ||
+                              errLower.includes('safety filter') ||
+                              errLower.includes('safety_refusal') ||
+                              errLower.includes('violates google') ||
+                              errLower.includes('moderation') ||
+                              errLower.includes('sensitive content');
+    const isSeedance = (item.engine || item.model || '').toLowerCase().includes('seedance');
+    const engineCtx = isSeedance ? 'seedance' : 'google-omni';
+
+    return (
+      <div className={cn(
+        "w-full rounded-2xl flex flex-col items-center justify-between p-3 sm:p-3.5 relative overflow-hidden shadow-xl group",
+        getAspectClass(),
+        isPolicyViolation 
+          ? "border-2 border-amber-500/50 bg-gradient-to-b from-[#1c1408] to-[#0f0b04]" 
+          : "border border-red-500/30 bg-[#160b0c]"
+      )}>
+        {/* Top-Right Direct Delete / Dismiss Button */}
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onDeleteItem(item.id, e);
+            try {
+              window.dispatchEvent(new CustomEvent('zerolens_reset_cooldown'));
+            } catch (err) {
+              console.debug(err);
+            }
+          }}
+          className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-500 text-white/70 hover:text-white transition-all cursor-pointer z-20 flex items-center justify-center border border-white/10 shadow-md"
+          title="Delete / Dismiss Card"
+        >
+          <Trash2 size={11} />
+        </button>
+
+        <div className="flex flex-col items-center justify-center flex-1 gap-1.5 text-center w-full my-auto px-1">
+          <div className={cn(
+            "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
+            isPolicyViolation ? "bg-amber-500/20 text-amber-400" : "bg-red-500/10 text-red-400"
+          )}>
+            <AlertCircle size={18} />
+          </div>
+          <span className={cn(
+            "text-[10px] font-black uppercase tracking-wider",
+            isPolicyViolation ? "text-amber-400" : "text-red-400"
+          )}>
+            {isPolicyViolation ? "Content Policy Restriction" : "Generation Interrupted"}
+          </span>
+          <p className="text-[9.5px] text-white/80 leading-relaxed font-sans max-h-16 overflow-y-auto px-1 custom-scrollbar">
+            {sanitizeUserErrorMessage(item.error, engineCtx)}
+          </p>
+          {isPolicyViolation && (
+            <span className="text-[8px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+              ✓ Shorts credits refunded automatically
+            </span>
+          )}
+        </div>
+        <div className="w-full flex flex-col gap-1 pt-1.5 border-t border-white/5 shrink-0 z-10">
+          {isPolicyViolation ? (
+            <>
+              {isSeedance ? (
+                <div className="w-full py-1.5 px-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[8.5px] font-semibold text-center leading-snug flex items-center justify-center gap-1.5">
+                  <AlertCircle size={10} className="text-amber-400 shrink-0" />
+                  <span>Try with a different prompt, image, or character</span>
+                </div>
+              ) : (
+                <button
+                  onClick={(e) => { e.stopPropagation(); onRetry && onRetry(item, 'seedance'); }}
+                  className="w-full py-1 rounded-lg bg-gradient-to-r from-amber-400 to-[#c8f135] text-black text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-md hover:brightness-110 flex items-center justify-center gap-1 active:scale-95"
+                >
+                  <Sparkles size={10} className="fill-black text-black" />
+                  <span>Try with Seedance 2.0</span>
+                </button>
+              )}
+              <div className="flex gap-1.5 w-full">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteItem(item.id, e);
+                    try {
+                      window.dispatchEvent(new CustomEvent('zerolens_reset_cooldown'));
+                    } catch (err) {
+                      console.debug(err);
+                    }
+                  }}
+                  className="flex-1 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-300 hover:text-red-100 border border-red-500/30 text-[8.5px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-1 shadow-sm active:scale-95"
+                  title="Delete card immediately"
+                >
+                  <Trash2 size={9} />
+                  <span>Delete</span>
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteItem(item.id, e);
+                    try {
+                      window.dispatchEvent(new CustomEvent('zerolens_reset_cooldown'));
+                    } catch (err) {
+                      console.debug(err);
+                    }
+                  }}
+                  className="flex-1 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-white text-[8.5px] font-black uppercase tracking-widest transition-all cursor-pointer"
+                  title="Dismiss card"
+                >
+                  Dismiss
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); onRetry && onRetry(item, 'edit'); }}
+                  className="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white text-[8.5px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                >
+                  Change Media
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex gap-1.5 w-full">
+              <button
+                onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
+                className="flex-1 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-300 hover:text-red-100 border border-red-500/30 text-[8.5px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-1 shadow-sm active:scale-95"
+                title="Delete card immediately"
+              >
+                <Trash2 size={9} />
+                <span>Delete</span>
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
+                className="flex-1 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-white text-[8.5px] font-black uppercase tracking-widest transition-all cursor-pointer"
+              >
+                Dismiss
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); onRetry && onRetry(item); }}
+                className="flex-1 py-1 rounded-lg bg-[#c8f135]/20 hover:bg-[#c8f135]/30 text-[#c8f135] text-[8.5px] font-black uppercase tracking-widest transition-all cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "group relative w-full rounded-2xl bg-[#09090f] border border-white/10 hover:border-[#c8f135]/70 overflow-hidden shadow-xl hover:shadow-[0_0_35px_rgba(200,241,53,0.22)] transition-all duration-300 flex flex-col cursor-pointer select-none",
+        getAspectClass()
+      )}
+      onClick={() => onOpenLightbox(item)}
+    >
+      {/* Media Layer */}
+      <div className="w-full h-full relative bg-black overflow-hidden flex items-center justify-center">
+        {isVideo ? (
+          <LazyVideo src={item.url} aspect={rawAspect} onOpenLightbox={() => onOpenLightbox(item)} />
+        ) : (
+          <img
+            src={resolveUrl(item.url)}
+            alt={cleanPromptText}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            loading="lazy"
+            decoding="async"
+          />
+        )}
+      </div>
+
+      {/* Badges Top-Left */}
+      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-20 pointer-events-none">
+        {/* 1080p HD Upscaled Badge */}
+        {(item.resolution === '1080p' || item.quality?.includes('1080p') || item.prompt?.includes('1080p') || item.engine?.includes('1080p')) && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fuchsia-500/90 text-white text-[9px] font-black tracking-wider uppercase backdrop-blur-md border border-fuchsia-400 shadow-[0_0_10px_rgba(217,70,239,0.5)]">
+            <Zap size={9} className="fill-white" />
+            1080p HD
+          </span>
+        )}
+
+        {/* Aspect Ratio Pill */}
+        <span className={cn(
+          "px-1.5 py-0.5 rounded-md text-[9px] font-mono font-black tracking-wider backdrop-blur-md shadow-md border",
+          rawAspect === '16:9' || rawAspect === '21:9'
+            ? "bg-black/85 text-[#c8f135] border-[#c8f135]/50 shadow-[0_0_8px_rgba(200,241,53,0.15)]"
+            : rawAspect === '9:16'
+            ? "bg-black/85 text-violet-300 border-violet-400/50"
+            : "bg-black/85 text-cyan-300 border-cyan-400/50"
+        )}>
+          {rawAspect}
+        </span>
+
+        {/* Duration / Screenshot / Sequence */}
+        {isScreenshot ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[9px] font-semibold tracking-wide shadow-md">
+            <Camera size={10} />
+            Screenshot
+          </span>
+        ) : isSequence ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-cyan-400/40 text-cyan-300 text-[9px] font-semibold tracking-wide shadow-md">
+            <Film size={10} />
+            Sequence
+          </span>
+        ) : (isVideo && item.duration) ? (
+          <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white/90 text-[9px] font-mono font-medium shadow-md">
+            {item.duration}s
+          </span>
+        ) : null}
+      </div>
+
+      {/* Floating Action Buttons Top-Right */}
+      <div
+        className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 flex items-center gap-1 sm:gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200 z-20"
+        onClick={e => e.stopPropagation()}
+      >
+
+        {/* Use as Omni Reference (Desktop Hover or Lightbox on Mobile) */}
+        <button
+          onClick={(e) => onUseAsOmniRef(item, e)}
+          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer items-center justify-center"
+          title={item.type === 'image' ? "Use as Omni Reference Image" : "Use as Omni Reference Video"}
+        >
+          <Layers size={11} className="sm:w-[13px] sm:h-[13px]" />
+        </button>
+
+        {/* Extend Video with Omni Flash (+4s / +8s) */}
+        {isVideo && onExtendVideo && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onExtendVideo(item); }}
+            className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-[#c8f135] hover:text-black border border-[#c8f135]/40 backdrop-blur-md transition-all shadow-[0_0_12px_rgba(200,241,53,0.2)] cursor-pointer items-center justify-center"
+            title="Extend Video (+4s with Omni Flash)"
+          >
+            <Sparkles size={11} className="sm:w-[13px] sm:h-[13px]" />
+          </button>
+        )}
+
+        {/* Upscale (1080p HD / 2K) */}
+        {onUpscale && !item.loading && item.status !== 'generating' && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onUpscale(item, e); }}
+            className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-fuchsia-500 text-fuchsia-400 hover:text-white border border-fuchsia-500/30 backdrop-blur-md transition-all shadow-lg cursor-pointer items-center justify-center"
+            title={isVideo ? "Upscale Video to 1080p HD" : "Upscale Image to 2K"}
+          >
+            <Zap size={11} className="sm:w-[13px] sm:h-[13px]" />
+          </button>
+        )}
+
+        {/* Download */}
+        <button
+          onClick={() => onDownload(item.url, item.type, item.id)}
+          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer flex items-center justify-center"
+          title="Download Directly to Device"
+        >
+          <Download size={11} className="sm:w-[13px] sm:h-[13px]" />
+        </button>
+
+        {/* Expand / Lightbox */}
+        <button
+          onClick={() => onOpenLightbox(item)}
+          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer flex items-center justify-center"
+          title="Expand View / Production Suite"
+        >
+          <Maximize2 size={11} className="sm:w-[13px] sm:h-[13px]" />
+        </button>
+
+        {/* Delete (Desktop Hover or Lightbox on Mobile) */}
+        <button
+          onClick={(e) => onDeleteItem(item.id, e)}
+          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-red-500 text-white border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer items-center justify-center"
+          title="Delete Asset"
+        >
+          <Trash2 size={11} className="sm:w-[13px] sm:h-[13px]" />
+        </button>
+      </div>
+
+      {/* Bottom Metadata & Prompt Overlay */}
+      <div className="absolute inset-x-0 bottom-0 p-3 pt-8 bg-gradient-to-t from-black/90 via-black/40 to-transparent flex items-center justify-between gap-3 pointer-events-none z-10">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-medium text-white/95 truncate drop-shadow-md leading-tight" title={cleanPromptText}>
+            {cleanPromptText}
+          </p>
+          {item.timestamp && (
+            <span className="text-[8px] font-mono text-white/50 block mt-0.5">
+              {formatRelativeTime(item.timestamp)}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {item.resolution && (
+            <span className="px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-[#c8f135] font-black uppercase text-[8px] font-mono backdrop-blur-sm shadow-sm">
+              {item.resolution}
+            </span>
+          )}
+          {!isScreenshot && !isSequence && (
+            <span className="px-1.5 py-0.5 rounded bg-black/70 border border-white/10 text-white/70 text-[8px] font-bold uppercase font-mono backdrop-blur-sm shadow-sm">
+              {item.engine?.toLowerCase().includes('omni') ? 'Omni' : (item.engine?.includes('kling') ? 'Kling' : (item.engine || 'VEO'))}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+
+export { StudioGalleryCard };
+export default StudioGalleryCard;

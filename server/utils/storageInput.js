@@ -1,5 +1,6 @@
 const bad = message => Object.assign(new Error(message), { status: 400 });
 export function storageSegment(value, label, { filename = false } = {}) {
+    // eslint-disable-next-line no-control-regex
     if (typeof value !== 'string' || value.length > 200 || !value || /[\\/\x00-\x1f\x7f]/.test(value) || value === '.' || value === '..') throw bad(`Invalid ${label}`);
     if (filename && !/\.(?:png|jpe?g|webp|gif|avif|bmp|mp4|webm|mov|m4v|mp3|wav|ogg|aac|m4a)$/i.test(value)) throw bad('Unsupported media filename');
     if (!filename && !/^[A-Za-z0-9_-]+$/.test(value)) throw bad(`Invalid ${label}`);
@@ -12,7 +13,7 @@ export function storageUserId(body, user) {
 }
 export function assertSafeMediaContentType(type) {
     const base = (type || '').split(';')[0].trim().toLowerCase();
-    if (!/^(?:image\/(?:png|jpe?g|webp|gif|avif|bmp)|video\/(?:mp4|webm|quicktime|x-m4v)|audio\/(?:mpeg|mp3|wav|x-wav|ogg|aac|mp4)|application\/octet-stream)$/.test(base)) throw bad('Unsupported media content type');
+    if (!/^(?:image\/(?:png|jpe?g|webp|gif|avif|bmp)|video\/(?:mp4|webm|quicktime|x-m4v)|audio\/(?:mpeg|mp3|wav|x-wav|ogg|aac|mp4|webm|m4a|x-m4a|flac)|application\/octet-stream)$/.test(base)) throw bad('Unsupported media content type');
 }
 export function assertOrdinaryAssetType(type) {
     if (!['image','video','audio','reference_upload'].includes(type)) throw bad('Unsupported asset type');

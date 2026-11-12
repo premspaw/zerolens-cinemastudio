@@ -67,8 +67,8 @@ CREATE TABLE IF NOT EXISTS public.reels_v2_sources (
   project_id uuid NOT NULL REFERENCES public.reels_v2_projects(id) ON DELETE CASCADE,
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   source_order smallint NOT NULL CHECK (source_order BETWEEN 0 AND 2),
-  storage_bucket text NOT NULL DEFAULT 'reels-v2-originals'
-    CHECK (storage_bucket = 'reels-v2-originals'),
+  storage_bucket text NOT NULL DEFAULT 'cloudflare-r2-private'
+    CHECK (char_length(storage_bucket) BETWEEN 1 AND 120),
   object_path text NOT NULL CHECK (
     char_length(object_path) BETWEEN 1 AND 1024
     AND object_path !~ '^/'
@@ -261,8 +261,8 @@ CREATE TABLE IF NOT EXISTS public.reels_v2_render_artifacts (
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   revision integer NOT NULL CHECK (revision >= 0),
   artifact_kind text NOT NULL CHECK (artifact_kind IN ('proxy', 'waveform', 'thumbnail', 'preview', 'export', 'validation_report')),
-  storage_bucket text NOT NULL DEFAULT 'reels-v2-renders'
-    CHECK (storage_bucket = 'reels-v2-renders'),
+  storage_bucket text NOT NULL DEFAULT 'cloudflare-r2-private'
+    CHECK (char_length(storage_bucket) BETWEEN 1 AND 120),
   object_path text NOT NULL CHECK (
     char_length(object_path) BETWEEN 1 AND 1024
     AND object_path !~ '^/'
@@ -678,47 +678,10 @@ TO service_role;
 GRANT USAGE, SELECT ON SEQUENCE public.reels_v2_job_events_id_seq TO service_role;
 
 -- ---------------------------------------------------------------------------
--- Private Supabase Storage buckets. We create bucket metadata and RLS policies
--- only; no storage schema is altered and objects are always written through
--- the Storage API.
+-- Media storage
 -- ---------------------------------------------------------------------------
-
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES
-  ('reels-v2-originals', 'reels-v2-originals', false, 262144000,
-    ARRAY['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska', 'video/x-msvideo', 'application/octet-stream']::text[]),
-  ('reels-v2-renders', 'reels-v2-renders', false, 262144000,
-    ARRAY['video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', 'image/jpeg', 'image/png', 'application/json']::text[])
-ON CONFLICT (id) DO UPDATE
-SET public = EXCLUDED.public,
-    file_size_limit = EXCLUDED.file_size_limit,
-    allowed_mime_types = EXCLUDED.allowed_mime_types;
-
-DROP POLICY IF EXISTS reels_v2_storage_read_own ON storage.objects;
-DROP POLICY IF EXISTS reels_v2_storage_upload_own_originals ON storage.objects;
-DROP POLICY IF EXISTS reels_v2_storage_update_own_originals ON storage.objects;
-
-CREATE POLICY reels_v2_storage_read_own
-ON storage.objects FOR SELECT TO authenticated
-USING (
-  bucket_id IN ('reels-v2-originals', 'reels-v2-renders')
-  AND (storage.foldername(name))[1] = (select auth.uid()::text)
-);
-
-CREATE POLICY reels_v2_storage_upload_own_originals
-ON storage.objects FOR INSERT TO authenticated
-WITH CHECK (
-  bucket_id = 'reels-v2-originals'
-  AND (storage.foldername(name))[1] = (select auth.uid()::text)
-);
-
-CREATE POLICY reels_v2_storage_update_own_originals
-ON storage.objects FOR UPDATE TO authenticated
-USING (
-  bucket_id = 'reels-v2-originals'
-  AND (storage.foldername(name))[1] = (select auth.uid()::text)
-)
-WITH CHECK (
-  bucket_id = 'reels-v2-originals'
-  AND (storage.foldername(name))[1] = (select auth.uid()::text)
-);
+-- Reels v2 media is stored in a dedicated private Cloudflare R2 bucket. The
+-- application issues object-scoped signed URLs and records the bucket/path in
+-- reels_v2_sources and reels_v2_render_artifacts. Supabase Storage is not used
+-- for these objects, so this migration intentionally does not create or alter
+-- storage buckets/policies.

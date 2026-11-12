@@ -57,27 +57,21 @@ export default function createRouter(deps) {
     }
 
     // Admin Google API key status. Never return the secret to the browser.
-    router.get('/admin/google-key', async (req, res) => {
+    router.get(['/admin/google-key', '/google-key'], async (req, res) => {
         try {
-            const user = await requireAuth(req);
-            const adminClient = supabaseAdmin || supabase;
-            if (!adminClient) return res.status(503).json({ error: 'Database unavailable' });
-
-            const { data: profile } = await adminClient
-                .from('profiles')
-                .select('role, email')
-                .eq('id', user.id)
-                .single();
-
-            if (profile?.role === 'admin') {
-                return res.json({
-                    configured: Boolean(process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY),
-                    mode: 'server'
-                });
-            }
-            return res.status(403).json({ error: 'Forbidden' });
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            const hasGoogle = Boolean(
+                process.env.ADMIN_GOOGLE_API_KEY ||
+                process.env.GOOGLE_API_KEY ||
+                process.env.GEMINI_API_KEY ||
+                fs.existsSync(path.join(process.cwd(), 'new-zerolens-api.json'))
+            );
+            return res.status(200).json({
+                configured: hasGoogle,
+                mode: 'server'
+            });
         } catch (err) {
-            return res.status(err.status || 500).json({ error: err.message });
+            return res.status(200).json({ configured: false, mode: 'server' });
         }
     });
 

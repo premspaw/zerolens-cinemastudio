@@ -4,7 +4,8 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { Storage } from '@google-cloud/storage';
-import { S3Client, PutObjectCommand, ListObjectsV2Command, GetObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, ListObjectsV2Command, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@supabase/supabase-js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -24,6 +25,7 @@ const R2_BUCKET    = process.env.R2_BUCKET_NAME  || 'zerolensbucket-cdn';
 // Do not put customer originals in the public CDN bucket. This must be a
 // distinct, private R2 bucket with no public domain attached.
 const REELS_PRIVATE_R2_BUCKET = (process.env.REELS_R2_BUCKET_NAME || '').trim();
+export const REELS_PRIVATE_R2_BUCKET_NAME = REELS_PRIVATE_R2_BUCKET;
 
 // Marketing assets live under marketing/ subfolder — no separate bucket needed.
 export const MARKETING_BUCKET = R2_BUCKET;   // R2 is now primary
@@ -74,6 +76,23 @@ if (R2_CONFIGURED) {
     }).catch(corsErr => {
         console.warn('[R2] ⚠️ Could not verify CORS rules:', corsErr.message);
     });
+    if (REELS_PRIVATE_R2_BUCKET) {
+        const allowedOrigins = String(process.env.REELS_R2_CORS_ORIGINS || process.env.APP_ORIGIN || '*')
+            .split(',').map((origin) => origin.trim()).filter(Boolean);
+        r2Client.send(new PutBucketCorsCommand({
+            Bucket: REELS_PRIVATE_R2_BUCKET,
+            CORSConfiguration: {
+                CORSRules: [{
+                    AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
+                    AllowedMethods: ['PUT', 'GET', 'HEAD'],
+                    AllowedOrigins: allowedOrigins,
+                    ExposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'ETag'],
+                    MaxAgeSeconds: 900,
+                }],
+            },
+        })).then(() => console.log('[R2] Private Reels bucket CORS rules verified/active'))
+            .catch((corsErr) => console.warn('[R2] Could not verify private Reels bucket CORS:', corsErr.message));
+    }
 } else {
     console.log('[R2] ⚠️  R2 not configured — falling back to GCS');
 }
@@ -219,6 +238,28 @@ export const uploadToGCS = async (data, fileName, contentType = 'image/png', tar
     }
 };
 
+/** Store a Pipeline C asset only in the configured Cloudflare R2 bucket. */
+export const uploadToR2 = async (data, fileName, contentType = 'application/octet-stream') => {
+    if (!r2Client) throw Object.assign(new Error('Cloudflare R2 is not configured.'), { status: 503 });
+    const buffer = await toBuffer(data);
+    const isVideo = contentType.startsWith('video/');
+    try {
+        await r2Client.send(new PutObjectCommand({
+            Bucket: R2_BUCKET,
+            Key: fileName,
+            Body: buffer,
+            ContentType: contentType,
+            ContentLength: buffer.length,
+            CacheControl: 'public, max-age=31536000',
+            ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
+        }));
+    } catch (error) {
+        error.status ||= 503;
+        throw error;
+    }
+    return toPublicUrl(fileName, R2_BUCKET);
+};
+
 /**
  * Get public URL for any stored asset.
  */
@@ -263,6 +304,57 @@ export const uploadPrivateToR2 = async (data, fileName, contentType = 'applicati
         Metadata: { visibility: 'private', purpose: 'reels-original' },
     }));
     return { stored: true, provider: 'r2', key: fileName };
+};
+
+/**
+ * Issue a short-lived, object-scoped URL for the Reels browser uploader.
+ * The private bucket is never made public and this URL cannot be reused for a
+ * different key. Callers must validate owner/project/key before invoking it.
+ */
+export const createPrivateR2UploadUrl = async ({ key, contentType = 'application/octet-stream', expiresIn = 900 } = {}) => {
+    if (!r2Client || !REELS_PRIVATE_R2_BUCKET) throw Object.assign(new Error('Private Reels R2 storage is not configured'), { status: 503 });
+    const command = new PutObjectCommand({
+        Bucket: REELS_PRIVATE_R2_BUCKET,
+        Key: key,
+        ContentType: contentType,
+        CacheControl: 'private, no-store',
+        Metadata: { visibility: 'private', purpose: 'reels-original' },
+    });
+    return getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(900, Number(expiresIn) || 900)) });
+};
+
+/** Issue a short-lived read URL for a private original or rendered artifact. */
+export const createPrivateR2ReadUrl = async ({ key, contentType, downloadName, expiresIn = 900 } = {}) => {
+    if (!r2Client || !REELS_PRIVATE_R2_BUCKET) throw Object.assign(new Error('Private Reels R2 storage is not configured'), { status: 503 });
+    const command = new GetObjectCommand({
+        Bucket: REELS_PRIVATE_R2_BUCKET,
+        Key: key,
+        ...(contentType ? { ResponseContentType: contentType } : {}),
+        ...(downloadName ? { ResponseContentDisposition: `attachment; filename="${String(downloadName).replace(/[^\\w.-]+/g, '_')}"` } : {}),
+    });
+    return getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(900, Number(expiresIn) || 900)) });
+};
+
+/** Download a private object to a worker temp file without exposing its URL. */
+export const downloadPrivateR2ToFile = async (key, destination) => {
+    if (!r2Client || !REELS_PRIVATE_R2_BUCKET) throw Object.assign(new Error('Private Reels R2 storage is not configured'), { status: 503 });
+    const response = await r2Client.send(new GetObjectCommand({ Bucket: REELS_PRIVATE_R2_BUCKET, Key: key }));
+    if (!response.Body) throw new Error('Private R2 object returned no body');
+    const { createWriteStream } = await import('fs');
+    const { pipeline } = await import('stream/promises');
+    await pipeline(response.Body, createWriteStream(destination));
+    return { contentLength: response.ContentLength || null, contentType: response.ContentType || null, etag: response.ETag || null };
+};
+
+export const headPrivateR2Object = async (key) => {
+    if (!r2Client || !REELS_PRIVATE_R2_BUCKET) throw Object.assign(new Error('Private Reels R2 storage is not configured'), { status: 503 });
+    return r2Client.send(new HeadObjectCommand({ Bucket: REELS_PRIVATE_R2_BUCKET, Key: key }));
+};
+
+export const deletePrivateR2Object = async (key) => {
+    if (!r2Client || !REELS_PRIVATE_R2_BUCKET) return false;
+    await r2Client.send(new DeleteObjectCommand({ Bucket: REELS_PRIVATE_R2_BUCKET, Key: key }));
+    return true;
 };
 
 export const isR2Configured = () => Boolean(r2Client);

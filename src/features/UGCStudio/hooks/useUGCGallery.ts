@@ -216,7 +216,7 @@ export function useUGCGallery(currentUserId: string) {
   // store that leaked admin/other-user data and showed broken images.
   // Instead, the server fetch replaces the gallery and re-populates IDB.
   useEffect(() => {
-    if (!currentUserId) return;
+    if (!currentUserId || currentUserId === 'local_user' || currentUserId === 'anon') return;
     fetch(getApiUrl(`/api/ugc/assets/${currentUserId}`))
       .then(async r => {
         if (!r.ok) {

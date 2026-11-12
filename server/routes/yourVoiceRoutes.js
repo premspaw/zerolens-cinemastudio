@@ -13,8 +13,76 @@ export default function createRouter(deps) {
         storageService,
         supabaseAdmin,
         supabase,
-        resolveGoogleApiKey
+        resolveGoogleApiKey,
+        getVertexToken,
+        VERTEX_PROJECT_ID
     } = deps;
+
+    // ── Google Vertex AI TTS ─────────────────────────────────────────────
+    // Gemini 3.1 Flash TTS (Preview) on Vertex AI (aiplatform.googleapis.com)
+    // with the service-account OAuth token. Falls back to the Google AI
+    // Studio API key only when Vertex auth is unavailable.
+    const VERTEX_TTS_MODEL = 'gemini-3.1-flash-tts-preview';
+    async function geminiTtsGenerateContent({ text, voiceName, model = VERTEX_TTS_MODEL, apiKey }) {
+        const body = {
+            contents: [{ role: 'user', parts: [{ text }] }],
+            generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                    voiceConfig: {
+                        prebuiltVoiceConfig: { voiceName }
+                    }
+                }
+            }
+        };
+
+        // 1. PRIMARY: Vertex AI
+        try {
+            const token = typeof getVertexToken === 'function' ? await getVertexToken() : null;
+            if (token) {
+                const projectId = VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+                const locations = [...new Set([process.env.VERTEX_TTS_LOCATION || 'global', 'global', 'us-central1'])];
+                let lastError = null;
+                for (const location of locations) {
+                    try {
+                        const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+                        const endpoint = `https://${host}/v1beta1/projects/${projectId}/locations/${location}/publishers/google/models/${model}:generateContent`;
+                        const vertexResp = await fetch(endpoint, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                            body: JSON.stringify(body)
+                        });
+                        const result = await vertexResp.json().catch(() => null);
+                        if (!vertexResp.ok || result?.error) {
+                            throw new Error(result?.error?.message || `Vertex TTS HTTP ${vertexResp.status}`);
+                        }
+                        if (!result?.candidates?.[0]?.content?.parts?.some(p => p.inlineData?.data)) {
+                            throw new Error('Vertex TTS returned no audio.');
+                        }
+                        console.log(`[TTS] ✅ Vertex AI ${model} · project=${projectId} · location=${location} · voice=${voiceName}`);
+                        return { result, provider: 'vertex-ai' };
+                    } catch (locErr) {
+                        lastError = locErr;
+                        console.warn(`[TTS] Vertex ${location} failed:`, locErr.message);
+                    }
+                }
+                if (lastError) throw lastError;
+            }
+        } catch (vertexErr) {
+            console.warn('[TTS] Vertex AI unavailable, falling back to AI Studio key:', vertexErr.message);
+        }
+
+        // 2. FALLBACK: Google AI Studio API key
+        if (!apiKey) throw new Error('No Vertex AI token and no Google API key configured for TTS.');
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const studioResp = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const result = await studioResp.json();
+        return { result, provider: 'google-ai-studio-fallback' };
+    }
 
     // Helper to wrap raw PCM (24kHz, 1-channel, 16-bit) in a playable WAV header
     function pcmToWav(pcmBuffer, sampleRate = 24000, numChannels = 1, bitDepth = 16) {
@@ -63,28 +131,10 @@ export default function createRouter(deps) {
             const targetUserId = req.utilityUser.id;
             const rawApiKey = await resolveGoogleApiKey(req, targetUserId);
             const apiKey = (rawApiKey && rawApiKey !== 'VERTEX_AI_CLIENT') ? rawApiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent?key=${apiKey}`;
             const promptText = `Hi! I am the voice model, ${voiceName}.`;
 
-            const geminiResp = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: promptText }] }],
-                    generationConfig: {
-                        responseModalities: ['AUDIO'],
-                        speechConfig: {
-                            voiceConfig: {
-                                prebuiltVoiceConfig: {
-                                    voiceName: voiceName
-                                }
-                            }
-                        }
-                    }
-                })
-            });
+            const { result } = await geminiTtsGenerateContent({ text: promptText, voiceName, apiKey });
 
-            const result = await geminiResp.json();
             if (result.error) {
                 throw new Error(result.error.message || "Google API preview failed");
             }
@@ -167,7 +217,9 @@ export default function createRouter(deps) {
 
             const rawApiKey = await resolveGoogleApiKey(req, targetUserId);
             const apiKey = (rawApiKey && rawApiKey !== 'VERTEX_AI_CLIENT') ? rawApiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+            // TTS always uses Gemini 3.1 Flash TTS (Preview) on Vertex AI,
+            // even if the client sent a different (text) model name.
+            const ttsModel = String(model || '').includes('tts') ? model : VERTEX_TTS_MODEL;
 
             // Build final steerable prompt based on selected style, pace, accent, and language
             let finalPrompt = '';
@@ -191,26 +243,9 @@ export default function createRouter(deps) {
                 finalPrompt = prompt;
             }
 
-            console.log(`[TTS] Requesting Gemini TTS model ${model} for voice: ${voiceName} with prompt: "${finalPrompt}"...`);
-            const geminiResp = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: finalPrompt }] }],
-                    generationConfig: {
-                        responseModalities: ['AUDIO'],
-                        speechConfig: {
-                            voiceConfig: {
-                                prebuiltVoiceConfig: {
-                                    voiceName: voiceName
-                                }
-                            }
-                        }
-                    }
-                })
-            });
-
-            const result = await geminiResp.json();
+            console.log(`[TTS] Requesting Vertex AI Gemini TTS model ${ttsModel} for voice: ${voiceName} with prompt: "${finalPrompt}"...`);
+            const { result, provider: ttsProvider } = await geminiTtsGenerateContent({ text: finalPrompt, voiceName, model: ttsModel, apiKey });
+            console.log(`[TTS] Provider used: ${ttsProvider}`);
 
             if (result.error) {
                 console.error("[TTS Error Body]:", JSON.stringify(result.error, null, 2));

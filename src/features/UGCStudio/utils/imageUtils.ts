@@ -172,14 +172,28 @@ export const safeJsonParse = (text: string | undefined): any => {
   return null;
 };
 
-/** Convert a File to a Gemini-compatible inlineData part. */
-export const fileToGenerativePart = async (file: File) => {
-  const data = await new Promise<string>((resolve) => {
+/** Convert an uploaded image or image URL to a Gemini-compatible inlineData part. */
+export const fileToGenerativePart = async (source: File | Blob | string | unknown) => {
+  let blob: Blob;
+  if (typeof source === 'string') {
+    const response = await fetch(source);
+    if (!response.ok) throw new Error(`Unable to load image (${response.status})`);
+    blob = await response.blob();
+  } else if (source && typeof source === 'object' && typeof (source as any).arrayBuffer === 'function') {
+    const candidate = source as Blob;
+    // Re-wrap File/Blob values so FileReader always receives this window's Blob.
+    blob = new Blob([await candidate.arrayBuffer()], { type: candidate.type || 'image/jpeg' });
+  } else {
+    throw new Error('The uploaded product image is unavailable. Please upload it again.');
+  }
+
+  const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
-    reader.readAsDataURL(file);
+    reader.onerror = () => reject(reader.error || new Error('Unable to read image data'));
+    reader.readAsDataURL(blob);
   });
-  return { inlineData: { data, mimeType: file.type } };
+  return { inlineData: { data, mimeType: blob.type || 'image/jpeg' } };
 };
 
 /**

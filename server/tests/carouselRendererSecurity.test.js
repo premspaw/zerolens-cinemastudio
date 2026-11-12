@@ -99,7 +99,7 @@ test('encodes HTML in every brand, slide, nested field, and CTA before template 
     slide.points = [payload]; slide.features = [{ title: payload, desc: payload }]; slide.steps = [{ title: payload, desc: payload }];
   }
   input.ctaText = payload;
-  const result = await generateCarousel(input, '\"><img src="http://127.0.0.1/">'); cleanup(t, result);
+  const result = await generateCarousel(input, '"><img src="http://127.0.0.1/">'); cleanup(t, result);
   assert.doesNotMatch(state.html, /<b>|<img\b|127\.0\.0\.1/);
   assert.match(state.html, /&lt;b&gt;x&lt;\/b&gt;&amp;&quot;&#39;/);
   assert.match(state.html, /data-art-direction="cinematic"/);
@@ -221,6 +221,7 @@ test('real Chromium keeps text inert and exports distinct 1080x1350 slides offli
     const realClose = browser.close.bind(browser);
     browser.close = async () => {
       try {
+        /* global document, window */
         const observed = await page.evaluate(() => ({
           activeTags: document.querySelectorAll('script, iframe, img, object').length,
           name: document.querySelector('.ig-sub').textContent,

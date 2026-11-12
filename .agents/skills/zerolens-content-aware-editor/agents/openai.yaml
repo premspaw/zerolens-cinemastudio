@@ -1,0 +1,4 @@
+interface:
+  display_name: "ZeroLens Content-Aware Editor"
+  short_description: "Plans real video cuts and graphics"
+  default_prompt: "Use $zerolens-content-aware-editor to turn my source video into a reviewed edit plan and rendered MP4."

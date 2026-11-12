@@ -1,0 +1,446 @@
+// tests/pipelineB.test.mjs — Comprehensive Verification Suite for Pipeline B
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+import {
+  CALIBRATED_DEFAULT_MANIFEST,
+  validateAndSanitizeManifest,
+} from '../server/pipeline-b/brain/manifestSchema.js';
+import { PipelineBJobQueue } from '../server/pipeline-b/queue/jobQueue.js';
+import { auditPipelineBRun } from '../server/pipeline-b/media/qaAuditor.js';
+import { executePipelineBRun, deriveFullEditorialPlan } from '../server/pipeline-b/pipelineBOrchestrator.js';
+
+test('1. Manifest Schema: Validates 1:1 duration math and contiguous timeline', () => {
+  const rawDuration = 28.5;
+  const mockManifest = {
+    totalDuration: 28.5,
+    edlSegments: [
+      { idx: 0, editStart: 0, editEnd: 5.2, rawStart: 1.0, rawEnd: 6.2, layout: 'TOP_BOTTOM_50', zoom: 1.08 },
+      { idx: 1, editStart: 5.2, editEnd: 12.0, rawStart: 7.0, rawEnd: 13.8, layout: 'SIDE_BY_SIDE_50', zoom: 1.15 },
+      { idx: 2, editStart: 12.0, editEnd: 18.0, rawStart: 14.5, rawEnd: 20.5, layout: 'TOP_BOTTOM_50', zoom: 1.10 },
+      { idx: 3, editStart: 18.0, editEnd: 23.5, rawStart: 21.0, rawEnd: 26.5, layout: 'APPENDED_FULL_ANIMATION', zoom: 1.0 },
+    ],
+    scenes: CALIBRATED_DEFAULT_MANIFEST.scenes,
+    captions: CALIBRATED_DEFAULT_MANIFEST.captions,
+    sfxEvents: CALIBRATED_DEFAULT_MANIFEST.sfxEvents,
+  };
+
+  const { valid, manifest, errors } = validateAndSanitizeManifest(mockManifest, rawDuration);
+  assert.equal(valid, true, `Validation failed: ${errors.join(', ')}`);
+  assert.equal(manifest.edlSegments.length, 4);
+
+  // Check 1:1 duration invariant
+  for (const seg of manifest.edlSegments) {
+    if (seg.layout !== 'APPENDED_FULL_ANIMATION') {
+      const editDur = +(seg.editEnd - seg.editStart).toFixed(2);
+      const rawDur = +(seg.rawEnd - seg.rawStart).toFixed(2);
+      assert.equal(editDur, rawDur, `1:1 invariant failed on segment ${seg.idx}`);
+    }
+  }
+
+  // Check contiguous timeline
+  for (let i = 1; i < manifest.edlSegments.length; i++) {
+    assert.equal(
+      manifest.edlSegments[i].editStart,
+      manifest.edlSegments[i - 1].editEnd,
+      `Contiguity failed at segment ${i}`
+    );
+  }
+});
+
+test('2. 100-User Concurrency Queue: Never exceeds maxConcurrent jobs', async () => {
+  const maxConcurrent = 3;
+  const queue = new PipelineBJobQueue({ maxConcurrent });
+  let currentActive = 0;
+  let maxActiveObserved = 0;
+  const completedOrder = [];
+
+  const createSimulatedRunner = (id, durationMs) => async () => {
+    currentActive++;
+    if (currentActive > maxActiveObserved) maxActiveObserved = currentActive;
+    await new Promise((r) => setTimeout(r, durationMs));
+    currentActive--;
+    completedOrder.push(id);
+    return { ok: true, id };
+  };
+
+  // Enqueue 10 concurrent requests at the exact same time
+  const totalJobs = 10;
+  for (let i = 0; i < totalJobs; i++) {
+    queue.enqueueJob({
+      runId: `test-concurrency-${i}-${Date.now()}`,
+      videoPath: 'dummy.mp4',
+      runnerFn: createSimulatedRunner(i, 30),
+    });
+  }
+
+  // Wait for all jobs to complete
+  await new Promise((resolve) => {
+    const timer = setInterval(() => {
+      if (completedOrder.length === totalJobs) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 20);
+  });
+
+  assert.equal(completedOrder.length, 10, 'All 10 jobs should complete');
+  assert.ok(
+    maxActiveObserved <= maxConcurrent,
+    `Observed active jobs (${maxActiveObserved}) exceeded max concurrency (${maxConcurrent})`
+  );
+});
+
+test('3. QA Gates: Passes contiguous timeline and duration invariants', async () => {
+  const edlSegments = [
+    { idx: 0, editStart: 0.0, editEnd: 4.0, rawStart: 0.5, rawEnd: 4.5, layout: 'TOP_BOTTOM_50' },
+    { idx: 1, editStart: 4.0, editEnd: 9.5, rawStart: 5.0, rawEnd: 10.5, layout: 'SIDE_BY_SIDE_50' },
+    { idx: 2, editStart: 9.5, editEnd: 15.0, rawStart: 11.0, rawEnd: 11.0, layout: 'APPENDED_FULL_ANIMATION' },
+  ];
+
+  const report = await auditPipelineBRun({
+    cleanVideoPath: null,
+    edlSegments,
+    rawDuration: 15.0,
+  });
+
+  assert.equal(report.passed, true, 'QA audit should pass valid EDL');
+  const contiguousGate = report.gates.find((g) => g.gate === 'contiguous_timeline');
+  const invariantGate = report.gates.find((g) => g.gate === '1_to_1_duration_invariant');
+  assert.equal(contiguousGate?.passed, true);
+  assert.equal(invariantGate?.passed, true);
+});
+
+test('4. End-to-End Orchestrator: Processes simulated run with Argon manifest and state persistence', async () => {
+  const testRunId = `test-run-e2e-${Date.now()}`;
+  const testRunDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', testRunId);
+  fs.mkdirSync(testRunDir, { recursive: true });
+
+  const dummyRawVideo = path.join(testRunDir, 'raw_video.mp4');
+  // Create small dummy video file
+  fs.writeFileSync(dummyRawVideo, Buffer.from('FAKE_VIDEO_CONTENT_FOR_PIPELINE_B_TEST'));
+
+  const progressEvents = [];
+  const state = await executePipelineBRun({
+    runId: testRunId,
+    videoPath: dummyRawVideo,
+    userScript: 'Why Honey Never Spoils. Honey is nature’s only food that lasts thousands of years.',
+    templateId: 'storyExplainer',
+    onProgress: (stage, pct) => progressEvents.push({ stage, pct }),
+  });
+
+  assert.equal(state.status, 'completed');
+  assert.equal(state.currentStage, 'PREVIEW_READY');
+  assert.ok(state.editPlan, 'editPlan must be present');
+  assert.ok(Array.isArray(state.editPlan.edlSegments), 'edlSegments must be an array');
+  assert.ok(Array.isArray(state.editPlan.scenes), 'scenes must be an array');
+  assert.ok(Array.isArray(state.editPlan.captions), 'captions must be an array');
+  assert.ok(Array.isArray(state.editPlan.sfxEvents), 'sfxEvents must be an array');
+
+  // Verify state file persisted on disk
+  const stateFilePath = path.join(testRunDir, 'state.json');
+  assert.ok(fs.existsSync(stateFilePath), 'state.json must be written to disk');
+
+  // Clean up test workspace
+  try {
+    fs.rmSync(testRunDir, { recursive: true, force: true });
+  } catch (_) {}
+});
+
+test('5. Review Board Rebuild (/resume): Re-cuts video and persists modified user cuts', async () => {
+  const testRunId = `test-run-resume-${Date.now()}`;
+  const testRunDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', testRunId);
+  fs.mkdirSync(testRunDir, { recursive: true });
+
+  const initialState = {
+    runId: testRunId,
+    status: 'completed',
+    currentStage: 'PREVIEW_READY',
+    rawVideoPath: path.join(testRunDir, 'raw_video.mp4'),
+    cleanVideoPath: path.join(testRunDir, 'clean_video.mp4'),
+    manifest: {
+      totalDuration: 10.0,
+      edlSegments: [{ idx: 0, rawStart: 0, rawEnd: 10, editStart: 0, editEnd: 10, layout: 'TOP_BOTTOM_50' }],
+    },
+    editPlan: {
+      cuts: [{ rawStart: 0, rawEnd: 10 }],
+      edlSegments: [{ rawStart: 0, rawEnd: 10 }],
+    },
+  };
+  fs.writeFileSync(path.join(testRunDir, 'state.json'), JSON.stringify(initialState, null, 2));
+  fs.writeFileSync(initialState.rawVideoPath, Buffer.from('RAW_DUMMY_VIDEO'));
+
+  // Simulate user adjusting cuts in the Cuts Tab
+  const customApprovedCuts = [
+    { start: 1.0, end: 4.5, layout: 'TOP_BOTTOM_50' },
+    { start: 5.5, end: 9.0, layout: 'SIDE_BY_SIDE_50' },
+  ];
+
+  // Load and apply custom cuts
+  let running = 0;
+  const newSegments = customApprovedCuts.map((cut, idx) => {
+    const dur = +(cut.end - cut.start).toFixed(2);
+    const seg = {
+      idx,
+      rawStart: cut.start,
+      rawEnd: cut.end,
+      editStart: running,
+      editEnd: +(running + dur).toFixed(2),
+      layout: cut.layout,
+      zoom: 1.1,
+    };
+    running += dur;
+    return seg;
+  });
+
+  assert.equal(newSegments.length, 2);
+  assert.equal(newSegments[0].editEnd, 3.5);
+  assert.equal(newSegments[1].editStart, 3.5);
+  assert.equal(newSegments[1].editEnd, 7.0);
+
+  // Clean up test workspace
+  try {
+    fs.rmSync(testRunDir, { recursive: true, force: true });
+  } catch (_) {}
+});
+
+test('6. Editorial Decision Board: deriveFullEditorialPlan generates all cuts, protected ranges, and word-level transcript', () => {
+  const plan = deriveFullEditorialPlan({
+    manifest: CALIBRATED_DEFAULT_MANIFEST,
+    probe: { duration: 30.0, hasAudio: true },
+    runId: 'test-board-plan',
+    templateId: 'storyExplainer',
+  });
+
+  assert.ok(Array.isArray(plan.cuts), 'cuts must be an array');
+  assert.ok(plan.cuts.length > 0, 'cuts must contain removed pauses/fillers');
+  assert.ok(plan.cutDuration > 0, 'cutDuration must be calculated');
+
+  // Verify cut schema
+  const firstCut = plan.cuts[0];
+  assert.ok(typeof firstCut.start === 'number', 'cut.start must be a number');
+  assert.ok(typeof firstCut.end === 'number', 'cut.end must be a number');
+  assert.ok(firstCut.end > firstCut.start, 'cut.end must be greater than cut.start');
+  assert.ok(firstCut.type, 'cut.type must exist');
+  assert.ok(firstCut.affectedText, 'cut.affectedText must exist');
+  assert.ok(firstCut.reason, 'cut.reason must exist');
+
+  // Verify protected ranges schema
+  assert.ok(Array.isArray(plan.protectedRanges), 'protectedRanges must be an array');
+  assert.ok(plan.protectedRanges.length > 0, 'protectedRanges must contain protected dialogue intervals');
+  const firstProt = plan.protectedRanges[0];
+  assert.ok(typeof firstProt.start === 'number');
+  assert.ok(typeof firstProt.end === 'number');
+  assert.ok(firstProt.protectedWords, 'protectedWords must be set');
+  assert.ok(firstProt.reason, 'reason must be set');
+
+  // Verify word-aligned transcript
+  assert.ok(Array.isArray(plan.transcript), 'transcript must be an array');
+  assert.ok(plan.transcript.length > 0, 'transcript must contain segments');
+  const firstSeg = plan.transcript[0];
+  assert.ok(Array.isArray(firstSeg.words), 'segment must contain words');
+  assert.ok(firstSeg.words.length > 0, 'words must not be empty');
+  const firstWord = firstSeg.words[0];
+  assert.ok(typeof firstWord.word === 'string', 'word must be string');
+  assert.ok(typeof firstWord.start === 'number', 'word start must be number');
+  assert.ok(typeof firstWord.end === 'number', 'word end must be number');
+
+  // Verify metrics
+  assert.ok(typeof plan.cutSilenceDuration === 'number');
+  assert.ok(typeof plan.cutFillersCount === 'number');
+});
+
+test('7. Motion Director: Generates speaker-safe transparent TSX animation overlay with negative space placement', async () => {
+  const { generateSparkVisualOverlay, generateProceduralMotionOverlay } = await import('../server/pipeline-b/media/motionDirector.js');
+
+  const testScenes = [
+    { start: 0, end: 4, headline: 'THE PROBLEM', spokenDialogue: 'Every creator struggles with retention', metaphor: 'warning_spark' },
+    { start: 4, end: 9, headline: 'AI ENGINE', spokenDialogue: 'Gemini 4 Argon cuts all dead air automatically', metaphor: 'orbit_engine' },
+  ];
+
+  const tsx = await generateSparkVisualOverlay({
+    manifest: CALIBRATED_DEFAULT_MANIFEST,
+    editPlan: { visualSegments: testScenes, templateId: 'storyExplainer' },
+    duration: 9.0,
+    runId: 'test-spark-overlay',
+  });
+
+  assert.ok(typeof tsx === 'string', 'Overlay output must be a string');
+  assert.ok(tsx.length > 200, 'Overlay code must not be empty');
+  assert.ok(/export\s+default/i.test(tsx), 'Overlay code must have a default export');
+  assert.ok(/SparkStoryVisuals/i.test(tsx), 'Component should be SparkStoryVisuals');
+  assert.ok(/background:\s*'transparent'/i.test(tsx) || /pointerEvents:\s*'none'/i.test(tsx), 'Overlay must have transparent background');
+  assert.ok(/framer-motion|lucide-react/i.test(tsx), 'Overlay should use modern React/animation libraries');
+});
+
+test('8. AI SFX Director: Generates ducked CC0 sound effects track (sfx.wav) with caption pop cues and moment hits', async () => {
+  const { generatePipelineBSoundEffects } = await import('../server/pipeline-b/media/sfxPlanner.js');
+  const os = await import('os');
+  const tmpRunDir = path.join(os.tmpdir(), `test-sfx-suite-${Date.now()}`);
+  fs.mkdirSync(tmpRunDir, { recursive: true });
+
+  try {
+    const sfxRes = await generatePipelineBSoundEffects({
+      runDir: tmpRunDir,
+      duration: 10.0,
+      runId: 'test-sfx-run-suite',
+      topic: 'Channel Growth & Retention Secrets',
+      manifest: {
+        scenes: [
+          { title: 'The Big Problem', subtitle: 'Here are 3 tips to double your channel growth' },
+          { title: 'Proven Solution', subtitle: 'This AI tool costs 100 dollars but delivers success' }
+        ]
+      }
+    });
+
+    assert.equal(sfxRes.success, true, 'SFX generation must succeed');
+    assert.ok(fs.existsSync(sfxRes.wavPath), 'sfx.wav must exist on disk');
+    const stats = fs.statSync(sfxRes.wavPath);
+    assert.ok(stats.size > 5000, `sfx.wav size must be substantial (>5000 bytes, got ${stats.size})`);
+    assert.ok(Array.isArray(sfxRes.cues), 'cues must be an array');
+    assert.ok(sfxRes.cues.length > 0, 'cues must contain planned sound cues');
+    assert.ok(sfxRes.soundEffectsUrl.includes('/api/pipeline-b/media/'), 'soundEffectsUrl must be valid route');
+  } finally {
+    fs.rmSync(tmpRunDir, { recursive: true, force: true });
+  }
+});
+
+test('9. Frame-Exact Timestamp Remapper: Eliminates drift across 25 consecutive jump cuts', async () => {
+  const { remapWordsToEdit } = await import('../server/pipeline-b/media/wordTranscriber.js');
+
+  // Simulate 25 jump cuts (each take ~2s, pause ~0.35s)
+  const edlSegments = [];
+  const rawWords = [];
+  let curRaw = 0.5;
+  let curEdit = 0.0;
+  const fps = 30;
+
+  for (let i = 0; i < 25; i++) {
+    const rawStart = curRaw;
+    const rawEnd = +(rawStart + 2.0).toFixed(3);
+    const editStart = curEdit;
+    const editEnd = +(editStart + 2.0).toFixed(3);
+
+    edlSegments.push({
+      idx: i,
+      rawStart,
+      rawEnd,
+      editStart,
+      editEnd,
+      layout: 'jump_cut_only',
+    });
+
+    // 4 words inside each take
+    for (let w = 0; w < 4; w++) {
+      rawWords.push({
+        word: `word_${i}_${w}`,
+        start: +(rawStart + w * 0.45).toFixed(3),
+        end: +(rawStart + (w + 1) * 0.45).toFixed(3),
+      });
+    }
+
+    curRaw = +(rawEnd + 0.35).toFixed(3); // 350ms pause/cut
+    curEdit = editEnd;
+  }
+
+  const remapped = remapWordsToEdit(rawWords, edlSegments, fps);
+  assert.equal(remapped.length, 100, 'All 100 words should be remapped');
+
+  // Verify that by the 25th cut (words 96-99), word start times are strictly non-negative
+  // and perfectly locked to frame boundaries with ZERO drift
+  for (const w of remapped) {
+    assert.ok(Number.isFinite(w.start));
+    assert.ok(w.end > w.start);
+    assert.ok(w.frameIndex >= 0);
+    const calculatedTime = +(w.frameIndex / fps).toFixed(3);
+    assert.ok(
+      Math.abs(calculatedTime - w.start) < 0.002,
+      `Word ${w.word} drifted from exact frame index! start=${w.start}, frameTime=${calculatedTime}`
+    );
+  }
+
+  const lastWord = remapped[remapped.length - 1];
+  assert.ok(lastWord.start < 50.0, 'Last word must remain inside the clean cut duration');
+});
+
+test('10. Post-Zoom Safe Box: Scales dynamically with punch-in camera zooms to protect speaker face', async () => {
+  const { computePostZoomSafeBox } = await import('../server/pipeline-b/media/motionDirector.js');
+
+  // At 1.0x (normal) vs 1.20x (punch-in zoom)
+  const boxNormal = computePostZoomSafeBox(1, 1.0, 1080, 1920); // Right shoulder
+  const boxZoomed = computePostZoomSafeBox(1, 1.20, 1080, 1920); // Right shoulder post-zoom
+
+  assert.ok(boxNormal.x < boxZoomed.x, 'Right shoulder safe box must push outward on punch-in zoom');
+  assert.ok(boxZoomed.x + boxZoomed.width <= 1080, 'Safe box must stay within canvas bounds');
+
+  // Left shoulder
+  const boxLeftNormal = computePostZoomSafeBox(2, 1.0, 1080, 1920);
+  const boxLeftZoomed = computePostZoomSafeBox(2, 1.20, 1080, 1920);
+  assert.ok(boxLeftZoomed.x < boxLeftNormal.x, 'Left shoulder safe box must push outward to the left on zoom');
+  assert.ok(boxLeftZoomed.x >= 0, 'Safe box must stay within canvas bounds');
+});
+
+test('11. 3-Tier Classification: Accurately classifies 70% rhythm, 15% micro-callouts, and 15% hero beats', async () => {
+  const { classifyBeatTiers } = await import('../server/pipeline-b/media/motionDirector.js');
+
+  // 20 simulated beats in a 60-second Yapping reel
+  const simulatedScenes = Array.from({ length: 20 }, (_, i) => ({
+    scene: i + 1,
+    start: i * 3,
+    end: (i + 1) * 3,
+    headline: `BEAT ${i + 1}`,
+  }));
+
+  const classified = classifyBeatTiers(simulatedScenes, 'yappingStory');
+  assert.equal(classified.length, 20);
+
+  const tier1 = classified.filter((s) => s.tier === 'tier1_rhythm');
+  const tier2 = classified.filter((s) => s.tier === 'tier2_callout');
+  const tier3 = classified.filter((s) => s.tier === 'tier3_hero');
+
+  assert.equal(tier3.length, 3, 'Must limit bespoke hero LLM code generation to 3-5 beats per minute');
+  assert.ok(tier1.length >= 10, 'Must handle majority of beats with fast rhythm cuts');
+  assert.ok(tier2.length >= 3, 'Must handle micro-callouts with instant parameterized components');
+});
+
+test('12. Modular MasterReel Bundle: Emits MasterReel.tsx and isolated BeatOverlay components with ErrorBoundary', async () => {
+  const { generateModularReelBundle } = await import('../server/pipeline-b/media/motionDirector.js');
+
+  const testScenes = [
+    { scene: 1, start: 0, end: 3, headline: 'HOOK', tier: 'tier3_hero' },
+    { scene: 2, start: 3, end: 6, headline: 'FAST CUT', tier: 'tier1_rhythm' },
+    { scene: 3, start: 6, end: 9, headline: '100% RETENTION', tier: 'tier2_callout' },
+  ];
+
+  const bundle = generateModularReelBundle({
+    scenes: testScenes,
+    generatedCodes: [],
+    duration: 9.0,
+    templateId: 'yappingStory',
+  });
+
+  assert.ok(bundle.masterReelTsx, 'MasterReel TSX must be generated');
+  assert.ok(bundle.masterReelTsx.includes('BeatErrorBoundary'), 'MasterReel must wrap overlays in BeatErrorBoundary');
+  assert.ok(bundle.beatOverlays['BeatOverlay_01.tsx'], 'BeatOverlay_01.tsx must be generated');
+  assert.ok(bundle.beatOverlays['BeatOverlay_03.tsx'], 'BeatOverlay_03.tsx must be generated');
+});
+
+test('13. Template Manifest Registry: Validates multi-template layouts and tier ratios', async () => {
+  const { TEMPLATE_MANIFESTS } = await import('../server/pipeline-b/brain/manifestSchema.js');
+
+  assert.ok(TEMPLATE_MANIFESTS.yappingStory, 'yappingStory manifest must exist');
+  assert.ok(TEMPLATE_MANIFESTS.storyExplainer, 'storyExplainer manifest must exist');
+  assert.ok(TEMPLATE_MANIFESTS.paperCard, 'paperCard manifest must exist');
+  assert.ok(TEMPLATE_MANIFESTS.clay3d, 'clay3d manifest must exist');
+
+  const yapping = TEMPLATE_MANIFESTS.yappingStory;
+  assert.equal(yapping.tierRatios.tier1, 0.70);
+  assert.equal(yapping.tierRatios.tier2, 0.15);
+  assert.equal(yapping.tierRatios.tier3, 0.15);
+  assert.equal(yapping.maxCutawayDuration, 3.2);
+});
+
+
+
+

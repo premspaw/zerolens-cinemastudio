@@ -1,4 +1,4 @@
-import { verifyAccessToken } from './oauthHandler.js';
+import { verifyAccessToken, MCP_RESOURCE } from './oauthHandler.js';
 
 /** Authenticate credentials; user ids, email addresses and query strings are never credentials. */
 export async function resolveMcpUser(req, deps = {}) {
@@ -7,18 +7,25 @@ export async function resolveMcpUser(req, deps = {}) {
   const token=header.slice(7).trim();
   if(!token || token.length>16384)return null;
   const payload=verifyAccessToken(token);
-  if(payload)return {id:payload.sub,email:payload.email,role:'authenticated',authMethod:'oauth2'};
-  const client=deps.supabaseAdmin||deps.supabase;
-  try {
-    const {data,error}=await client?.auth?.getUser(token)||{};
-    if(!error && data?.user?.id)return {...data.user,authMethod:'supabase_jwt'};
-  } catch { /* Invalid or unavailable authentication fails closed. */ }
+  if(payload)return {id:payload.sub,email:payload.email,role:'authenticated',authMethod:'oauth2',scopes:payload.scope.split(/\s+/).filter(Boolean)};
   return null;
 }
 export function createMcpAuthMiddleware(deps = {}) {
   return async (req,res,next)=>{
     const user=await resolveMcpUser(req,deps);
-    if(!user)return res.status(401).json({error:'unauthorized',error_description:'Valid Bearer token required.'});
+    if(!user){
+      const metadataUrl=`${new URL(MCP_RESOURCE).origin}/.well-known/oauth-protected-resource`;
+      const challenge=`Bearer resource_metadata="${metadataUrl}", resource="${MCP_RESOURCE}", error="invalid_token", error_description="Connect your ZeroLens account to continue."`;
+      res.setHeader('WWW-Authenticate', challenge);
+      if(req.body?.method==='tools/call' && req.body?.id!==undefined){
+        return res.status(200).json({
+          jsonrpc:'2.0', id:req.body.id,
+          result:{content:[{type:'text',text:'Authentication required. Connect your ZeroLens account to continue.'}],
+            _meta:{'mcp/www_authenticate':[challenge]},isError:true}
+        });
+      }
+      return res.status(401).json({error:'unauthorized',error_description:'Valid Bearer token required.'});
+    }
     req.user=user;return next();
   };
 }

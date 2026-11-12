@@ -1,0 +1,1831 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AudioLines, Check, ChevronDown, FileText, Film, ImagePlus, Loader2, Maximize2, Pause, Play, RotateCcw, RotateCw, Upload, Volume2, VolumeX } from 'lucide-react';
+import StudioInputConsole from '../ZeroEdits/components/StudioInputConsole';
+import PipelineCStoryboard from './PipelineCStoryboard';
+import { VOICE_OPTIONS } from '../ZeroEdits/types';
+import { getApiUrl, getWsUrl } from '../../config/apiConfig';
+import { supabase } from '../../lib/supabase';
+
+const WORKSPACE_KEY = 'zerolens.pipeline-c.z3d.workspace.v1';
+const LEGACY_WORKSPACE_KEY = 'zerolens.styles.z3d.shared-workspace.v1';
+let activeWorkspaceStorageKey = WORKSPACE_KEY;
+const TEMPLATE_SELECTION_KEY = 'zerolens.pipeline-c.selected-template.v1';
+const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
+const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
+const isLiveActionTemplate = (templateId) => templateId === 'microDrama' || templateId === 'productAd';
+const userFacingAssetBadge = (badge = '') => {
+  const value = String(badge).toLowerCase();
+  if (value.includes('final cut')) return 'Final video';
+  if (value.includes('continuity frame')) return 'Scene continuation';
+  if (value.includes('location reference')) return 'Place guide';
+  if (value.includes('character sheet')) return 'Cast guide';
+  if (value.includes('keyframe')) return 'Scene image';
+  if (value.includes('nano banana') || value === 'nano banana') return 'Visual guide';
+  if (value.includes('omni flash') || value.includes('omni audio')) return 'Video with sound';
+  if (value === 'uploaded') return 'Uploaded';
+  if (value.startsWith('saved')) return 'Saved';
+  return badge || 'Asset';
+};
+const userFacingStoryError = (message) => /r2|cloudflare|bucket|s3|endpoint|http \d+|api server|vertex ai|gemini|nano banana|omni flash|ffmpeg/i.test(String(message || ''))
+  ? 'Could not save or open this story. Check your connection and retry.'
+  : message || 'Could not save or open this story. Please retry.';
+const TEMPLATES = [
+  { id: 'zack3d', name: 'Zack D 3D', subtitle: 'Curiosity-led 3D explainer', icon: '✦', settings: { storyForm: 'visual question, cause and effect, result', visualStyle: 'expressive stylized 3D, tactile clay/plastic, warm key light, contrasting rim light, macro depth of field', continuity: 'stable character proportions, materials, props, lighting and miniature world' } },
+  { id: 'microDrama', name: 'Micro Drama', subtitle: 'Character-driven short story', icon: '▶', settings: { storyForm: 'character want, behavior-driven obstacle, rising stakes, turning point, visible consequence', visualStyle: 'grounded photoreal cinematic performance, natural human skin tone and fine skin texture, motivated photographic lighting, no glossy or airbrushed look', performance: 'specific facial expression, gaze, posture and gesture matched to each dialogue line; restrained natural acting and evolving reactions', continuity: 'stable face, anatomy, hands, wardrobe, props, location geography, lighting and screen direction; no morphing, flicker, duplicate limbs or unmotivated cuts' } },
+  { id: 'productAd', name: 'Product Ad', subtitle: 'Character-led cinematic product spot', icon: 'AD', settings: { storyForm: 'audience-relevant question or pain-point hook, character-led product use, visible benefit or demonstration, truthful payoff, concise brand/offer/CTA when supplied', visualStyle: 'cinematic photoreal product commercial with natural human skin tone and texture, tactile product detail, motivated photographic lighting, premium but believable finish', performance: 'characters behave naturally in a specific use situation; dialogue is conversational, benefit-led and never an invented testimonial', camera: 'cinematic vertical commercial coverage with product reveal, motivated over-the-shoulder or POV use, tactile product inserts, human reaction shots and composed hero shot', continuity: 'preserve exact product shape, packaging, label, colors, logo, character identity, wardrobe, location and product handling across every shot' } },
+];
+
+const beatDurationsFor = (seconds) => {
+  const total = Math.max(3, Math.min(55, Number(seconds) || 10));
+  const count = Math.ceil(total / 5);
+  const base = Math.floor(total / count);
+  const remainder = total % count;
+  return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
+};
+const isValidBeatSchedule = (durations, total) => Array.isArray(durations)
+  && durations.length >= 1
+  && durations.length <= 20
+  && durations.every((value) => Number.isFinite(Number(value)) && Number(value) >= 3 && Number(value) <= 15)
+  && Math.abs(durations.reduce((sum, value) => sum + Number(value), 0) - Number(total)) <= 0.01;
+const timedDurationsFromPlan = (plan) => {
+  const beats = Array.isArray(plan?.beats) && plan.beats.length ? plan.beats : Array.isArray(plan?.scenes) ? plan.scenes : [];
+  if (!beats.length) return [];
+  return beats.map((beat) => {
+    const localDuration = Number(beat.endSec) - Number(beat.startSec);
+    const globalDuration = Number(beat.globalEndSec) - Number(beat.globalStartSec);
+    return localDuration > 0 ? localDuration : globalDuration > 0 ? globalDuration : Number(beat.sourceDuration || beat.duration);
+  });
+};
+const formatClock = (seconds) => `${Math.floor((Number(seconds) || 0) / 60)}:${String(Math.floor((Number(seconds) || 0) % 60)).padStart(2, '0')}`;
+const fileAsDataUrl = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(new Error('Could not read the selected image.'));
+  reader.readAsDataURL(file);
+});
+
+async function planStory(topic, duration, durations, templateId, options = {}) {
+  const controller = new AbortController();
+  // Leave room for the backend's Vertex timeout plus response serialization.
+  const planningTimeoutMs = 14 * 60 * 1000;
+  const timeout = window.setTimeout(() => controller.abort(), planningTimeoutMs);
+  const waitingNotice = window.setTimeout(() => options.onWaiting?.(), 12_000);
+  let response;
+  try {
+    response = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled }),
+    });
+  } catch (failure) {
+    if (failure.name === 'AbortError') throw new Error('Story planning took more than 14 minutes. No images or video were generated. Please retry.');
+    throw new Error(`Could not connect to the story planner: ${failure.message}`);
+  } finally {
+    window.clearTimeout(timeout);
+    window.clearTimeout(waitingNotice);
+  }
+  const responseText = await response.text();
+  let data = {};
+  try { data = responseText ? JSON.parse(responseText) : {}; } catch (parseError) { data = { parseError: parseError.message }; }
+  if (!response.ok) {
+    const responseBodySummary = responseText.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+    const responseMessage = data.error || data.message || responseBodySummary || `The API returned an empty HTTP ${response.status} response.`;
+    const proxyUnavailable = response.status === 502 && /proxy|econnrefused|connect.*failed/i.test(responseMessage);
+    throw new Error(proxyUnavailable
+      ? `The local story service is unavailable. Start the app server and retry. (${responseMessage})`
+      : responseMessage);
+  }
+  const plan = data.plan;
+  if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length !== durations.length || (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue))) throw new Error('The story plan was incomplete. Please retry.');
+  return { plan, modelUsed: data.modelUsed || 'gemini-4-argon' };
+}
+function waitForExport(taskId, onProgress) {
+  return new Promise((resolve, reject) => {
+    let socket;
+    let settled = false;
+    let timeout;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
+      fn(value);
+    };
+    timeout = setTimeout(() => finish(reject, new Error('Export timed out. Generated clips remain in the gallery.')), 10 * 60 * 1000);
+    const connect = async () => {
+      try {
+        const { data: { session } = {} } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error('Sign in again to assemble the final video.');
+        socket = new WebSocket(getWsUrl());
+        socket.onopen = () => socket.send(JSON.stringify({ type: 'authenticate', token: session.access_token }));
+        socket.onmessage = (event) => {
+          const message = JSON.parse(event.data);
+          if (message.type === 'connected') socket.send(JSON.stringify({ type: 'subscribe', taskId }));
+          if (message.type === 'progress' && message.taskId === taskId) { onProgress?.(message.message); if (message.step === 0) finish(reject, new Error(message.message.replace(/^Export Failed:\s*/i, ''))); }
+          if (message.type === 'complete' && message.taskId === taskId) message.data?.url ? finish(resolve, message.data) : finish(reject, new Error('Export completed without a video URL.'));
+        };
+        socket.onerror = () => finish(reject, new Error('Lost connection to the export service.'));
+        socket.onclose = () => { if (!settled) finish(reject, new Error('Export status connection closed unexpectedly.')); };
+      } catch (error) {
+        finish(reject, error);
+      }
+    };
+    void connect();
+  });
+}
+
+function readWorkspace(key = activeWorkspaceStorageKey) {
+  try {
+    const current = localStorage.getItem(key);
+    if (current) return JSON.parse(current);
+    if (key !== WORKSPACE_KEY) return {};
+    const legacy = localStorage.getItem(LEGACY_WORKSPACE_KEY);
+    if (!legacy) return {};
+    localStorage.setItem(key, legacy);
+    return JSON.parse(legacy);
+  } catch { return {}; }
+}
+
+function buildPipelineCProjectCheckpoint(source) {
+  const durableAssets = (Array.isArray(source.assets) ? source.assets : [])
+    .filter((asset) => asset?.storyId === source.activeStoryId && typeof asset.url === 'string' && /^https:\/\//i.test(asset.url));
+  const reusableCharacters = (Array.isArray(source.reusableCharacters) ? source.reusableCharacters : [])
+    .filter((item) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url));
+  return {
+    activeStoryId: source.activeStoryId,
+    topic: source.topic,
+    templateId: source.templateId,
+    templateName: source.templateName,
+    status: source.status,
+    pipelineStage: source.pipelineStage,
+    plan: source.plan,
+    storyArc: source.storyArc,
+    script: source.script,
+    beats: source.beats,
+    characters: source.characters,
+    locationBible: source.locationBible,
+    durations: source.durations,
+    totalDuration: source.totalDuration,
+    voice: source.voice,
+    voiceEnabled: source.voiceEnabled,
+    soundEffectsEnabled: source.soundEffectsEnabled,
+    continuityLocked: source.continuityLocked,
+    sceneEdits: source.sceneEdits,
+    manualDraft: source.manualDraft,
+    pendingProduction: source.pendingProduction,
+    voiceReferenceUrl: source.voiceReferenceUrl,
+    voiceReferenceFileName: source.voiceReferenceFileName,
+    history: Array.isArray(source.history) ? source.history.slice(-100) : [],
+    reusableCharacters,
+    assets: durableAssets,
+    clientUpdatedAt: source.clientUpdatedAt || Date.now(),
+  };
+}
+
+export default function StylesPage({ layoutMode = 'styles' } = {}) {
+  const [workspace, setWorkspace] = useState({});
+  const [selectedTemplate, setSelectedTemplate] = useState(() => localStorage.getItem(TEMPLATE_SELECTION_KEY) || workspace.templateId || 'zack3d');
+  const [autoMode, setAutoMode] = useState(() => localStorage.getItem(AUTO_MODE_KEY) !== 'false');
+  const [filter, setFilter] = useState('All assets');
+  const [selected, setSelected] = useState(null);
+  const [duration, setDuration] = useState(workspace.duration || '10 sec');
+  const [prompt, setPrompt] = useState('');
+  const [z3dInput, setZ3dInput] = useState('');
+  const [manualScriptOpen, setManualScriptOpen] = useState(false);
+  const [manualScriptText, setManualScriptText] = useState('');
+  const [manualScriptFileName, setManualScriptFileName] = useState('');
+  const [z3dVoiceoverFile, setZ3dVoiceoverFile] = useState(null);
+  const [z3dVoiceoverName, setZ3dVoiceoverName] = useState(null);
+  const [z3dVoiceoverUrl, setZ3dVoiceoverUrl] = useState(null);
+  const [z3dVoiceoverDuration, setZ3dVoiceoverDuration] = useState(0);
+  const [z3dVoiceoverPlaying, setZ3dVoiceoverPlaying] = useState(false);
+  const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(true);
+  const [boardTab, setBoardTab] = useState('Workflow');
+  const [recreatingBeatId, setRecreatingBeatId] = useState(null);
+  const [pendingRecreateBeat, setPendingRecreateBeat] = useState(null);
+  const [recreateInstructions, setRecreateInstructions] = useState('');
+  const [manualReferenceKind, setManualReferenceKind] = useState(selectedTemplate === 'productAd' ? 'product' : 'character');
+  const [manualReferenceTarget, setManualReferenceTarget] = useState('auto');
+  const [error, setError] = useState('');
+  const [activePopover, setActivePopover] = useState(null);
+  const [z3dEngine, setZ3dEngine] = useState('gemini');
+  const [z3dVoice, setZ3dVoice] = useState('EN-IN');
+  const [z3dVoiceEnabled, setZ3dVoiceEnabled] = useState(true);
+  const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
+  const [previewTime, setPreviewTime] = useState(0);
+  const [previewDuration, setPreviewDuration] = useState(0);
+  const [previewMuted, setPreviewMuted] = useState(false);
+  const [persistedAssets, setPersistedAssets] = useState([]);
+  const [savedStories, setSavedStories] = useState([]);
+  const [savedStoriesLoading, setSavedStoriesLoading] = useState(false);
+  const [savedStoriesError, setSavedStoriesError] = useState('');
+  const [startingNewStory, setStartingNewStory] = useState(false);
+  const [openingStoryId, setOpeningStoryId] = useState('');
+  const [storageUserId, setStorageUserId] = useState(null);
+  const [r2SyncStatus, setR2SyncStatus] = useState('idle');
+  const [r2SyncError, setR2SyncError] = useState('');
+  const [r2SyncRetry, setR2SyncRetry] = useState(0);
+  const [recreatingCharacterId, setRecreatingCharacterId] = useState(null);
+  const [recreatingLocationId, setRecreatingLocationId] = useState(null);
+  const [isUploadingReference, setIsUploadingReference] = useState(false);
+  const busyRef = useRef(false);
+  const runProductionRef = useRef(null);
+  const previewVideoRef = useRef(null);
+  const audioFileInputRef = useRef(null);
+  const audioPreviewAudioRef = useRef(null);
+  const voiceoverObjectUrlRef = useRef(null);
+  const projectSaveQueueRef = useRef(Promise.resolve());
+  const lastSavedProjectRef = useRef('');
+  const lastFailedProjectRef = useRef('');
+  const embedded = layoutMode === 'template-studio';
+  const allWorkspaceAssets = useMemo(() => (Array.isArray(workspace.assets) ? workspace.assets : []), [workspace.assets]);
+  const assets = workspace.activeStoryId
+    ? allWorkspaceAssets.filter((asset) => asset.storyId === workspace.activeStoryId)
+    : allWorkspaceAssets;
+  const galleryAssets = useMemo(() => {
+    const merged = [...allWorkspaceAssets, ...persistedAssets];
+    const seen = new Set();
+    return merged.filter((asset) => asset?.url && !seen.has(asset.url) && seen.add(asset.url));
+  }, [allWorkspaceAssets, persistedAssets]);
+  const visibleAssets = useMemo(() => filter === 'All assets' ? galleryAssets : galleryAssets.filter((asset) => asset.kind === filter), [galleryAssets, filter]);
+  const beats = Array.isArray(workspace.beats) ? workspace.beats : [];
+  const characters = Array.isArray(workspace.characters) ? workspace.characters : [];
+  const continuityLocked = workspace.continuityLocked !== false;
+   const busy = ['planning', 'beats', 'character', 'keyframes', 'motion', 'voice'].includes(workspace.status);
+
+  const updateWorkspace = useCallback((patch) => {
+    const next = { ...readWorkspace(), ...patch, clientUpdatedAt: Date.now() };
+    localStorage.setItem(activeWorkspaceStorageKey, JSON.stringify(next));
+    setWorkspace(next);
+  }, []);
+
+  const getAuthHeaders = async (headers = {}) => {
+    const { data: { session } = {} } = await supabase.auth.getSession();
+    if (!session?.access_token || !session.user?.id) throw new Error('Sign in again to save Pipeline C work.');
+    return { ...headers, Authorization: `Bearer ${session.access_token}` };
+  };
+
+  useEffect(() => {
+    let disposed = false;
+    let currentUserId = null;
+    const restoreUserWorkspace = async (session) => {
+      const userId = session?.user?.id || null;
+      if (userId === currentUserId) return;
+      currentUserId = userId;
+      if (!userId) {
+        activeWorkspaceStorageKey = WORKSPACE_KEY;
+        setStorageUserId(null);
+        setPersistedAssets([]);
+        setWorkspace({});
+        setR2SyncStatus('idle');
+        return;
+      }
+
+      const storageKey = `${WORKSPACE_KEY}:${userId}`;
+      activeWorkspaceStorageKey = storageKey;
+      lastSavedProjectRef.current = '';
+      lastFailedProjectRef.current = '';
+      setStorageUserId(userId);
+      setWorkspace({});
+      setPersistedAssets([]);
+      setR2SyncStatus('idle');
+      setR2SyncError('');
+      const local = readWorkspace(storageKey);
+      let remote = null;
+      try {
+        const response = await fetch(getApiUrl('/api/ugc/pipeline-c/project/latest'), {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (response.ok) remote = (await response.json()).project || null;
+        else if (response.status !== 404 && response.status !== 503) throw new Error(`R2 restore returned HTTP ${response.status}.`);
+      } catch (restoreError) {
+        console.warn('[Pipeline C] R2 workspace restore failed:', restoreError.message);
+      }
+      if (disposed || currentUserId !== userId) return;
+      const preferLocal = local.activeStoryId && Number(local.clientUpdatedAt || 0) > Number(remote?.clientUpdatedAt || 0);
+      const restored = preferLocal ? local : remote || local;
+      if (restored?.activeStoryId) localStorage.setItem(storageKey, JSON.stringify(restored));
+      else localStorage.removeItem(storageKey);
+      setWorkspace(restored || {});
+      setSelectedTemplate(restored?.templateId || localStorage.getItem(TEMPLATE_SELECTION_KEY) || 'zack3d');
+      if (restored?.totalDuration) setDuration(`${restored.totalDuration} sec`);
+      if (restored?.voice) setZ3dVoice(restored.voice);
+      if (restored?.voiceEnabled !== undefined) setZ3dVoiceEnabled(restored.voiceEnabled !== false);
+      if (restored?.soundEffectsEnabled !== undefined) setSoundEffectsEnabled(restored.soundEffectsEnabled !== false);
+      setR2SyncStatus(remote ? 'saved' : 'idle');
+    };
+
+    const { data: { subscription } = {} } = supabase.auth.onAuthStateChange((_event, session) => {
+      window.setTimeout(() => { void restoreUserWorkspace(session); }, 0);
+    });
+    void supabase.auth.getSession().then(({ data: { session } = {} }) => restoreUserWorkspace(session));
+    return () => { disposed = true; subscription?.unsubscribe(); };
+  }, []);
+
+  const uploadReferenceImage = async (file, options = {}) => {
+    const type = file?.type?.startsWith('audio/') ? 'audio' : file?.type?.startsWith('image/') ? 'image' : null;
+    if (!type) throw new Error('Choose an image or audio reference.');
+    if (file.size > (type === 'audio' ? 20 : 18) * 1024 * 1024) throw new Error(type === 'audio' ? 'Voice reference audio must be 20 MB or smaller.' : 'Reference images must be 18 MB or smaller.');
+    const image = await fileAsDataUrl(file);
+    const extension = String(file.name || '').match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toLowerCase() || (type === 'audio' ? 'mp3' : 'png');
+    const storageFilename = `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
+    const { data: { session } = {} } = await supabase.auth.getSession();
+    if (!session?.access_token || !session.user?.id) throw new Error('Sign in again to upload a reference.');
+    const response = await fetch(getApiUrl('/api/upload-asset'), {
+      method: 'POST',
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ image, type, filename: storageFilename, folder: 'reference', userId: session.user.id, projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: options.storyId || readWorkspace().activeStoryId, assetRole: options.assetRole || (type === 'audio' ? 'voice-reference' : 'reference-upload'), assetTitle: options.assetTitle || file.name, referenceType: options.referenceType, referenceTarget: options.referenceTarget, characterId: options.characterId || (options.referenceType === 'character' && options.referenceTarget !== 'auto' ? options.referenceTarget : undefined), locationId: options.locationId || (options.referenceType === 'location' && options.referenceTarget !== 'auto' ? options.referenceTarget : undefined) }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.url || !/^https:\/\//i.test(data.url)) throw new Error(data.error || 'Could not save the uploaded reference to durable storage.');
+    return data.url;
+  };
+
+  const refreshPersistentAssets = useCallback(async () => {
+    try {
+      const { data: { session } = {} } = await supabase.auth.getSession();
+      if (!session?.access_token || !session.user?.id) return;
+      const response = await fetch(getApiUrl(`/api/ugc/assets/${encodeURIComponent(session.user.id)}`), {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      const saved = (Array.isArray(data.assets) ? data.assets : [])
+        .filter((asset) => asset?.metadata?.projectId === 'z3d-style' || asset?.metadata?.project_id === 'z3d-style' || asset?.metadata?.pipeline === 'pipeline-c')
+        .map((asset) => {
+          const type = String(asset.type || '').toLowerCase();
+          const metadata = asset.metadata || {};
+          const mediaType = String(metadata.mediaType || '').toLowerCase();
+          const recoveredType = type === 'reference_upload' ? (mediaType.startsWith('audio/') ? 'audio' : mediaType.startsWith('video/') ? 'video' : 'image') : type;
+          return {
+            id: asset.id || asset.url,
+            storyId: metadata.storyId || metadata.story_id,
+            kind: recoveredType.includes('video') ? 'Videos' : recoveredType.includes('audio') ? 'Audio' : 'Images',
+            title: metadata.assetTitle || asset.name || 'Saved Pipeline C asset',
+            url: asset.url,
+            prompt: asset.prompt || metadata.prompt || '',
+            badge: ['reference-upload', 'voice-reference'].includes(metadata.assetRole) ? 'UPLOADED' : metadata.finalCut ? 'FINAL CUT · OMNI AUDIO' : metadata.assetRole === 'continuity-frame' ? 'CONTINUITY FRAME' : metadata.assetRole === 'character-bible' ? 'NANO BANANA' : metadata.assetRole === 'character-sheet' ? 'CHARACTER SHEET · UPDATED' : metadata.assetRole === 'location-reference' ? 'LOCATION REFERENCE · NANO BANANA 2' : metadata.assetRole === 'keyframe' ? 'KEYFRAME' : metadata.nativeAudio ? 'OMNI FLASH 1.2 · AUDIO' : metadata.pipeline === 'pipeline-c' ? 'SAVED · PIPELINE C' : 'SAVED · Z3D',
+            duration: Number(metadata.durationSec || metadata.duration) || undefined,
+            nativeAudio: metadata.nativeAudio === true,
+            finalCut: metadata.finalCut === true,
+            beatId: metadata.beatId,
+            beatIds: metadata.beatIds,
+            locationId: metadata.locationId,
+            characterId: metadata.characterId,
+            assetRole: metadata.assetRole,
+            clipIndex: metadata.clipIndex,
+            referenceType: metadata.referenceType,
+            referenceTarget: metadata.referenceTarget,
+            sourceAssetId: metadata.sourceAssetId,
+            createdAt: asset.created_at,
+          };
+        });
+      setPersistedAssets(saved);
+      const current = readWorkspace();
+      if (current.activeStoryId) {
+        const recovered = saved.filter((asset) => asset.storyId === current.activeStoryId || (!asset.storyId && asset.badge === 'UPLOADED'));
+        const existingUrls = new Set((current.assets || []).map((asset) => asset.url));
+        const missing = recovered.filter((asset) => !existingUrls.has(asset.url));
+        if (missing.length) updateWorkspace({ assets: [...missing, ...(current.assets || [])] });
+      }
+      return saved;
+    } catch (loadError) {
+      console.warn('[Pipeline C] Could not refresh the saved asset library:', loadError.message);
+      return [];
+    }
+  }, [updateWorkspace]);
+
+  useEffect(() => { void refreshPersistentAssets(); }, [refreshPersistentAssets]);
+
+  useEffect(() => { if (storageUserId) void refreshPersistentAssets(); }, [storageUserId, refreshPersistentAssets]);
+  useEffect(() => { if (workspace.activeStoryId) void refreshPersistentAssets(); }, [workspace.activeStoryId, refreshPersistentAssets]);
+
+  useEffect(() => {
+    if (!storageUserId || !workspace.activeStoryId) return undefined;
+    const checkpoint = buildPipelineCProjectCheckpoint(workspace);
+    const serialized = JSON.stringify(checkpoint);
+    if (serialized === lastSavedProjectRef.current || serialized === lastFailedProjectRef.current) return undefined;
+    const timer = window.setTimeout(() => {
+      projectSaveQueueRef.current = projectSaveQueueRef.current.catch(() => {}).then(async () => {
+        if (serialized === lastSavedProjectRef.current) return;
+        setR2SyncStatus('saving');
+        setR2SyncError('');
+        try {
+          const { data: { session } = {} } = await supabase.auth.getSession();
+          if (!session?.access_token || session.user?.id !== storageUserId) throw new Error('Your sign-in changed before the project checkpoint could be saved.');
+          const response = await fetch(getApiUrl('/api/ugc/pipeline-c/project'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify({ project: checkpoint }),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            if (response.status === 404 && /API endpoint not found/i.test(String(result.error || ''))) {
+              throw new Error('The app server needs to be restarted before stories can be saved. Restart it, then retry.');
+            }
+            throw new Error(result.error || `Could not save this story (HTTP ${response.status}).`);
+          }
+          lastSavedProjectRef.current = serialized;
+          lastFailedProjectRef.current = '';
+          setR2SyncStatus('saved');
+        } catch (saveError) {
+          console.warn('[Pipeline C] R2 checkpoint save failed:', saveError.message);
+          lastFailedProjectRef.current = serialized;
+          setR2SyncError(saveError.message);
+          setR2SyncStatus('error');
+        }
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [workspace, storageUserId, r2SyncRetry]);
+
+  const retryR2ProjectSave = () => {
+    lastSavedProjectRef.current = '';
+    lastFailedProjectRef.current = '';
+    setR2SyncRetry((value) => value + 1);
+  };
+
+  const refreshSavedStories = useCallback(async () => {
+    setSavedStoriesLoading(true);
+    setSavedStoriesError('');
+    try {
+      const { data: { session } = {} } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        setSavedStories([]);
+        return [];
+      }
+      const response = await fetch(getApiUrl('/api/ugc/pipeline-c/projects'), {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Could not load saved stories (HTTP ${response.status}).`);
+      const projects = Array.isArray(data.projects) ? data.projects : [];
+      setSavedStories(projects);
+      return projects;
+    } catch (failure) {
+      setSavedStoriesError(userFacingStoryError(failure.message || 'Could not load this account’s saved stories.'));
+      return [];
+    } finally {
+      setSavedStoriesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (storageUserId) void refreshSavedStories();
+    else setSavedStories([]);
+  }, [storageUserId, refreshSavedStories]);
+
+  useEffect(() => {
+    const saved = readWorkspace();
+    const runningStatuses = ['planning', 'beats', 'character', 'keyframes', 'motion', 'voice'];
+    if (runningStatuses.includes(saved.status)) {
+      const interruptedStage = saved.pipelineStage || saved.status;
+      updateWorkspace({
+        status: 'interrupted',
+        pipelineStage: interruptedStage,
+        stageMessage: 'Production stopped before this page finished. Your saved plan and completed assets are ready to resume.',
+        error: '',
+      });
+    }
+  }, [updateWorkspace]);
+
+  const chooseTemplate = (templateId) => {
+    setSelectedTemplate(templateId);
+    setManualReferenceKind(templateId === 'productAd' ? 'product' : 'character');
+    localStorage.setItem(TEMPLATE_SELECTION_KEY, templateId);
+  };
+
+  const sceneEditFor = (beat) => {
+    const saved = workspace.sceneEdits?.[beat.id] || {};
+    const sourceDuration = Number(beat.sourceDuration || beat.duration) || 0;
+    const start = Math.max(0, Math.min(Number(saved.start) || 0, sourceDuration));
+    const end = Math.max(0, Math.min(saved.end == null ? sourceDuration : Number(saved.end), sourceDuration));
+    return { include: saved.include !== false, start, end };
+  };
+
+  const updateSceneEdit = (beatId, patch) => {
+    const current = readWorkspace();
+    const previous = current.sceneEdits?.[beatId] || {};
+    updateWorkspace({ sceneEdits: { ...(current.sceneEdits || {}), [beatId]: { ...previous, ...patch } } });
+  };
+
+  const applyStoryboardCuts = async () => {
+    if (busyRef.current) return;
+    const current = readWorkspace();
+    const currentBeats = Array.isArray(current.beats) ? current.beats : [];
+    const currentAssets = Array.isArray(current.assets) ? current.assets.filter((asset) => asset.storyId === current.activeStoryId) : [];
+    if (!currentAssets.some((asset) => asset.kind === 'Videos' && asset.nativeAudio && !asset.finalCut && !String(asset.badge || '').startsWith('FINAL CUT')) || !currentBeats.length) {
+      setError('Generate the story video before applying scene cuts.');
+      return;
+    }
+
+    const clips = [];
+    for (const beat of currentBeats) {
+      const edit = sceneEditFor(beat);
+      if (!edit.include) continue;
+      if (!(edit.end > edit.start)) {
+        setError(`Scene ${beat.id} needs an end time after its start time.`);
+        return;
+      }
+      const segment = currentAssets.find((asset) => asset.kind === 'Videos' && asset.nativeAudio && String(asset.badge || '').includes('UPDATED') && (asset.beatIds || [asset.beatId]).includes(beat.id))
+        || currentAssets.find((asset) => asset.kind === 'Videos' && asset.nativeAudio && !asset.finalCut && !String(asset.badge || '').startsWith('FINAL CUT') && !String(asset.badge || '').includes('UPDATED') && (asset.beatIds || [asset.beatId]).includes(beat.id));
+      if (!segment) continue;
+      const segmentBeatIds = segment.beatIds || [segment.beatId];
+      const segmentBeats = currentBeats.filter((item) => segmentBeatIds.includes(item.id)).sort((a, b) => segmentBeatIds.indexOf(a.id) - segmentBeatIds.indexOf(b.id));
+      const beatOffset = segmentBeats.slice(0, segmentBeatIds.indexOf(beat.id)).reduce((sum, item) => sum + Number(item.sourceDuration || item.duration || 0), 0);
+      clips.push({ url: segment.url, trim: { start: beatOffset + edit.start, end: beatOffset + edit.end }, duration: edit.end - edit.start });
+    }
+    if (!clips.length) {
+      setError('Keep at least one scene with a valid in/out range.');
+      return;
+    }
+
+    busyRef.current = true;
+    setError('');
+    updateWorkspace({ status: 'voice', pipelineStage: 'voice', stageMessage: 'Applying storyboard cuts and preserving Omni audio...', error: '' });
+    try {
+      const totalDuration = clips.reduce((sum, clip) => sum + clip.duration, 0);
+      const response = await fetch(getApiUrl('/api/ugc/compile-ad'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ script: { fullScript: current.script || current.storyArc || current.topic || 'AI Studio story edit' }, sceneVideos: clips.map((clip) => clip.url), sceneTrims: clips.map((clip) => clip.trim), nodeId: `pipeline_c_cuts_${Date.now()}`, storyId: current.activeStoryId, duration: totalDuration, nativeAudio: true }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not apply the storyboard cuts.');
+      const result = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }));
+      const finalAsset = { id: `${Date.now()}-final-cut`, storyId: current.activeStoryId, kind: 'Videos', title: `${totalDuration.toFixed(1)}s - ${current.topic || 'Edited story'}`, url: result.url, prompt: current.script || current.storyArc, badge: 'FINAL CUT · OMNI AUDIO', duration: totalDuration, nativeAudio: true };
+      updateWorkspace({ status: 'complete', stageMessage: 'Storyboard cuts applied. Final video is ready.', assets: [finalAsset, ...readWorkspace().assets.filter((asset) => asset.id !== finalAsset.id)] });
+      setSelected(finalAsset);
+      refreshPersistentAssets();
+      setBoardTab('Scenes');
+    } catch (failure) {
+      setError(failure.message || 'Could not apply the storyboard cuts.');
+      updateWorkspace({ status: 'error', stageMessage: 'Storyboard cut export failed.', error: failure.message || 'Could not apply the storyboard cuts.' });
+    } finally {
+      busyRef.current = false;
+    }
+  };
+
+  const runProduction = async (rawTopic, options = {}) => {
+    const existingManualDraft = readWorkspace().manualDraft;
+    const refinementNote = String(rawTopic || '').trim();
+    const isVisualDirection = /character|cast|face|hair|wardrobe|clothing|clothes|outfit|shirt|jacket|eyes|skin|beard|glasses|appearance|location|visual|image|photo|portrait|reference|look|color|lighting|set design/i.test(refinementNote);
+    if (!autoMode && existingManualDraft?.stage === 'script_ready' && isVisualDirection && !options.plan && !options.planOnly) {
+      const visualNotes = [existingManualDraft.visualNotes, refinementNote].filter(Boolean).join('\n');
+      updateWorkspace({ manualDraft: { ...existingManualDraft, visualNotes }, stageMessage: 'Visual direction saved. Add more notes or create the character sheets when ready.' });
+      return;
+    }
+    const isVisualRefinement = !autoMode && existingManualDraft?.stage === 'references_ready' && isVisualDirection;
+    if (isVisualRefinement && !options.plan && !options.planOnly) {
+      options = {
+        ...options,
+        topic: existingManualDraft.topic,
+        plan: existingManualDraft.plan,
+        modelUsed: existingManualDraft.modelUsed,
+        stopAfterReferences: true,
+        storyId: existingManualDraft.storyId,
+        totalDuration: existingManualDraft.totalDuration,
+        durations: existingManualDraft.durations,
+        templateId: existingManualDraft.templateId,
+        voice: existingManualDraft.voice,
+        voiceEnabled: existingManualDraft.voiceEnabled,
+        soundEffectsEnabled: existingManualDraft.soundEffectsEnabled,
+        visualNotes: [existingManualDraft.visualNotes, refinementNote].filter(Boolean).join('\n'),
+      };
+    } else if (!autoMode && existingManualDraft && !options.plan && !options.planOnly && !options.stopAfterReferences) {
+      const revisionNote = refinementNote;
+      options = {
+        ...options,
+        topic: existingManualDraft.topic,
+        plannerInput: `Original brief: ${existingManualDraft.topic}\nCurrent script draft:\n${existingManualDraft.script}\n\nUser revision request:\n${revisionNote}\n\nRevise the script and timed scene plan to follow the user's request. Keep the same selected template and duration.`,
+        planOnly: true,
+        storyId: existingManualDraft.storyId,
+        totalDuration: existingManualDraft.totalDuration,
+        durations: existingManualDraft.durations,
+        templateId: existingManualDraft.templateId,
+        voice: existingManualDraft.voice,
+        voiceEnabled: existingManualDraft.voiceEnabled,
+        soundEffectsEnabled: existingManualDraft.soundEffectsEnabled,
+        userOverrides: { ...(options.userOverrides || {}), sourceTopic: existingManualDraft.topic, revisionRequest: revisionNote },
+      };
+    }
+    if (options.planOnly === undefined) options.planOnly = !autoMode && !options.plan && !options.stopAfterReferences;
+    const topic = String(options.topic || rawTopic || '').trim();
+    const plannerInput = String(options.plannerInput || rawTopic || topic).trim();
+    if (!topic || busyRef.current) return;
+    busyRef.current = true;
+    let total = Math.max(3, Math.min(55, Number(options.totalDuration) || parseInt(duration, 10) || 10));
+    let durations = Array.isArray(options.durations) ? options.durations : [];
+    const planDurations = timedDurationsFromPlan(options.plan);
+    const planTotal = planDurations.reduce((sum, value) => sum + Number(value || 0), 0);
+    if (options.plan && isValidBeatSchedule(planDurations, planTotal)) {
+      // The saved plan is the recovery source of truth; don't pair it with stale UI timing state.
+      total = Math.max(3, Math.min(55, planTotal));
+      durations = planDurations;
+    } else if (!isValidBeatSchedule(durations, total)) {
+      durations = beatDurationsFor(total);
+    }
+    const lockContinuity = readWorkspace().continuityLocked !== false;
+    const activeTemplate = options.templateId || selectedTemplate;
+    const liveAction = isLiveActionTemplate(activeTemplate);
+    const currentWorkspace = readWorkspace();
+    const storyId = options.storyId || (currentWorkspace.activeStoryId && !currentWorkspace.topic && currentWorkspace.status === 'idle' ? currentWorkspace.activeStoryId : `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    setBoardTab('Workflow');
+    setSelected(null);
+    const recoveryOptions = {
+      topic,
+      plannerInput,
+      storyId,
+      totalDuration: total,
+      durations,
+      templateId: activeTemplate,
+      voice: options.voice || z3dVoice,
+      voiceEnabled: options.voiceEnabled !== false,
+      soundEffectsEnabled: options.soundEffectsEnabled !== false,
+      inputType: options.inputType,
+      language: options.language,
+      userOverrides: options.userOverrides || {},
+      visualNotes: options.visualNotes || '',
+      plan: options.plan || null,
+      modelUsed: options.modelUsed || 'gemini-4-argon',
+      planOnly: Boolean(options.planOnly),
+      stopAfterReferences: Boolean(options.stopAfterReferences),
+      reuseReferences: Boolean(options.reuseReferences),
+    };
+    updateWorkspace({ pendingProduction: recoveryOptions });
+    const addAsset = (asset) => {
+      const current = readWorkspace();
+      if (asset.url && (current.assets || []).some((saved) => saved.storyId === storyId && saved.url === asset.url)) return;
+      updateWorkspace({ assets: [{ id: `${Date.now()}-${Math.random()}`, createdAt: new Date().toISOString(), storyId, ...asset }, ...(current.assets || [])] });
+    };
+    const setStage = (status, stageMessage) => {
+      const patch = { status, pipelineStage: ['planning', 'character', 'keyframes', 'motion', 'voice'].includes(status) ? status : undefined, stageMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: TEMPLATES.find((item) => item.id === activeTemplate)?.name || 'Zack D 3D', error: '' };
+      if (status === 'planning') {
+        const current = readWorkspace();
+        patch.plan = null;
+        patch.manualDraft = null;
+        patch.totalDuration = total;
+        patch.durations = durations;
+        patch.beats = [];
+        patch.script = '';
+        patch.storyArc = '';
+        patch.characters = [];
+        patch.locationBible = '';
+        patch.sceneEdits = {};
+        patch.history = [{ role: 'user', text: topic }];
+        const queuedCharacters = (current.reusableCharacters || []).map((saved) => ({
+          id: `reuse-${saved.characterId}-${storyId}`,
+          storyId,
+          kind: 'Images',
+          title: saved.assetTitle || `Reusable character - ${saved.character?.name || 'Character'}`,
+          url: saved.url,
+          prompt: saved.character?.description || '',
+          badge: 'UPLOADED',
+          referenceType: 'character',
+          referenceTarget: saved.character?.name || 'auto',
+          characterId: saved.characterId,
+          assetRole: 'character-sheet',
+          sourceAssetId: saved.sourceAssetId,
+        }));
+        patch.assets = [...queuedCharacters, ...(current.assets || []).filter((asset) => !asset.storyId && asset.badge === 'UPLOADED').map((asset) => ({ ...asset, storyId })), ...(current.assets || [])];
+      }
+      updateWorkspace(patch);
+    };
+    try {
+      const template = TEMPLATES.find((item) => item.id === activeTemplate) || TEMPLATES[0];
+      const voiceOption = VOICE_OPTIONS.find((item) => item.id === (options.voice || z3dVoice));
+      const voiceDirection = voiceOption ? `${voiceOption.characterName}, ${voiceOption.persona}, ${voiceOption.label} accent` : (options.voice || z3dVoice);
+      if (options.resume) {
+        const savedStage = readWorkspace().pipelineStage || 'character';
+        updateWorkspace({ status: savedStage, pipelineStage: savedStage, stageMessage: 'Restoring the saved plan and completed assets...', error: '' });
+      }
+      else setStage('planning', 'Planning your story and scene timing...');
+      const workspaceAtPlanning = readWorkspace();
+      const planningReferences = options.references || [
+        ...(workspaceAtPlanning.reusableCharacters || []).map((saved, index) => ({ referenceId: `saved-character-${index + 1}`, kind: 'character', description: `Preserve this saved recurring character in the new project: ${saved.character?.name || 'Character'}. ${saved.character?.description || ''}`, sourceAssetIds: [String(saved.sourceAssetId || saved.characterId)] })),
+        ...(workspaceAtPlanning.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === storyId)).map((asset, index) => ({ referenceId: `uploaded-reference-${index + 1}`, kind: asset.referenceType === 'location' ? 'location' : asset.referenceType === 'product' ? 'product' : 'character', description: `${asset.title} ${asset.referenceTarget && asset.referenceTarget !== 'auto' ? `for ${asset.referenceTarget}` : ''}`, sourceAssetIds: [String(asset.id)] })),
+      ];
+      const planned = options.plan
+        ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-argon' }
+        : await planStory(plannerInput, total, durations, activeTemplate, { templateSettings: template.settings, userOverrides: options.userOverrides, inputType: options.inputType, language: options.language, references: planningReferences, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, onWaiting: () => updateWorkspace({ status: 'planning', stageMessage: 'Still planning your story and scene timing...' }) });
+      const { plan, modelUsed } = planned;
+      if (options.planOnly) {
+        const isVerbatimScript = options.inputType === 'verbatim_script';
+        const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
+        const manualDraft = { topic, script: sourceScript, sourceScript, inputType: isVerbatimScript ? 'verbatim_script' : 'topic_or_brief', storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, stage: 'script_ready' };
+        const draftReadyMessage = isVerbatimScript
+          ? 'Script analyzed. Review the dialogue and extracted cast, locations, and props before creating visual references.'
+          : 'Script ready to review. Edit it or add visual references before creating character sheets.';
+        updateWorkspace({ status: 'draft', stageMessage: draftReadyMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, plan, durations, totalDuration: total, script: manualDraft.script, storyArc: manualDraft.storyArc, manualDraft, pendingProduction: null, history: [...(readWorkspace().history || []), { role: 'assistant', text: `${template.name} script draft ready. Review the narration and attach reference images before producing visuals.` }] });
+        if (isVerbatimScript) setManualScriptOpen(false);
+        setBoardTab('Workflow');
+        void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the reviewed draft:', saveFailure.message));
+        return;
+      }
+      const dramaSceneNumbers = plan.scenes.map((scene) => Number(scene.sceneNumber));
+      const orderedDramaGroups = [...new Set(dramaSceneNumbers)];
+      const validDramaGrouping = activeTemplate === 'microDrama' && dramaSceneNumbers.every(Number.isFinite) && orderedDramaGroups.length >= 2 && orderedDramaGroups.length <= 4 && orderedDramaGroups.every((sceneNumber, index) => sceneNumber === index + 1);
+      const fallbackDramaGroupCount = Math.min(4, Math.max(2, Math.floor(plan.scenes.length / 2)));
+      const beats = plan.scenes.map((scene, index) => ({ id: index + 1, storySceneId: scene.storySceneId, locationIds: scene.locationIds || [], characterIds: scene.characterIds || [], spokenLines: scene.spokenLines || [], sceneNumber: activeTemplate === 'microDrama' ? (validDramaGrouping ? Number(scene.sceneNumber) : Math.floor(index * fallbackDramaGroupCount / plan.scenes.length) + 1) : (Number(scene.sceneNumber) || index + 1), text: scene.visual, narration: scene.narration || '', dialogue: scene.dialogue || '', audio: scene.audio || '', cameraMove: scene.cameraMove || 'slow cinematic push-in', label: scene.label || `BEAT ${index + 1}`, duration: durations[index], sourceDuration: durations[index] }));
+      const reusableByName = new Map((workspaceAtPlanning.reusableCharacters || []).map((saved) => [String(saved.character?.name || '').trim().toLocaleLowerCase(), saved]).filter(([name]) => name));
+      const usedReusableCharacterIds = new Set();
+      const characters = Array.isArray(plan.characters) && plan.characters.length ? plan.characters.map((character, index) => {
+        const reusable = reusableByName.get(String(character.name || '').trim().toLocaleLowerCase());
+        const stableReusable = reusable && !usedReusableCharacterIds.has(reusable.characterId) ? reusable : null;
+        if (stableReusable) usedReusableCharacterIds.add(stableReusable.characterId);
+        const stableId = stableReusable?.characterId || character.characterId || character.id || `character-${index + 1}`;
+        const savedIdentity = stableReusable?.character || {};
+        return { ...character, appearance: savedIdentity.appearance || character.appearance, wardrobe: savedIdentity.wardrobe || character.wardrobe, voiceId: savedIdentity.voiceId || character.voiceId, voiceDirection: savedIdentity.voiceDirection || character.voiceDirection, id: stableId, ...(stableReusable ? { characterId: stableId } : {}), description: savedIdentity.description || [character.appearance, character.wardrobe, character.voiceDirection].filter(Boolean).join(' · ') || character.description || 'Consistent character design from the selected template.' };
+      }) : [{ id: 'character-1', name: 'Lead character', description: `${activeTemplate === 'microDrama' ? 'Expressive dramatic protagonist' : activeTemplate === 'productAd' ? 'Natural lead character in a product advertisement' : 'Expressive 3D explainer character'} for ${topic}` }];
+      const locationBible = plan.locationBible || (Array.isArray(plan.locations) && plan.locations.length ? plan.locations.map((location) => `${location.name || location.locationId}: ${location.description}`).join('\n') : `One coherent ${liveAction ? 'cinematic live-action story world' : 'miniature 3D explainer world'} for ${topic}, with stable layout, palette, and lighting.`);
+      updateWorkspace({ plan, durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), plan, modelUsed }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, manualDraft: null, history: [{ role: 'user', text: topic }, { role: 'assistant', text: `${template.name} beat map ready: ${beats.length} beats over ${total} seconds. ${lockContinuity ? 'Cast and world continuity are locked.' : 'Cast and world continuity are unlocked.'}` }] });
+      setBoardTab('Scenes');
+
+      setStage('character', liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...');
+      const imageRequest = async (imagePrompt, refs = [], metadata = {}) => {
+        const { data: { session } = {} } = await supabase.auth.getSession();
+        const response = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'nano-banana-2', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !(data.url || data.imageUrl)) throw new Error(data.error || 'Could not create the visual reference.');
+        return data.url || data.imageUrl;
+      };
+      const characterPrompt = liveAction
+        ? `Create a photoreal production character-continuity sheet for the ${template.name} vertical ${activeTemplate === 'productAd' ? 'product advertisement' : 'micro-drama'} about ${topic}. Show each character in full-body front, side and three-quarter views plus a restrained, natural expression row. Exact character descriptions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. Lock face, age, hairline, eye shape, skin tone, body proportions, wardrobe, jewelry and character-owned props exactly. Render believable natural human skin with fine pores and subtle texture, realistic skin variation and subsurface light; preserve each character's described ethnicity and complexion. Use natural photographic light, realistic hair and fabric, and a neutral background separate from story locations. Avoid beauty filters, plastic/waxy/porcelain skin, airbrushing, glossy CGI, over-sharpening, distorted face/eyes/teeth, duplicate body parts, fused limbs or malformed hands/fingers. Each character has exactly two arms and two hands with five plausible fingers each where visible. Character reference sheet only, no location montage, no labels or watermark.`
+        : `Create the Zack D 3D character and anatomy visual bible sheet for an educational short about ${topic}. Show each character in clear front, side and three-quarter views with matching proportions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. Establish this stable world and layout: ${locationBible}. Signature polished expressive stylized 3D, smooth clay/plastic with subtle subsurface scattering, vibrant controlled palette, dramatic studio key and rim light, cinematic macro depth of field. Add a clear anatomical/mechanical reference only when relevant to the topic. Keep designs reproducible. Clean reference-sheet composition, no words, labels or watermark.`;
+      const storyAssetsAtReferenceStage = readWorkspace().assets || [];
+      const uploadedReferenceAssets = storyAssetsAtReferenceStage.filter((asset) => asset.storyId === storyId && asset.badge === 'UPLOADED' && asset.kind === 'Images');
+      const uploadedImageReferences = uploadedReferenceAssets.map((asset) => asset.url);
+      const characterReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'character');
+      const productReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'product');
+      const targetForCharacter = (character) => characterReferenceAssets.find((asset) => {
+        const target = String(asset.referenceTarget || 'auto').trim().toLocaleLowerCase();
+        return target !== 'auto' && (target === String(character.id).toLocaleLowerCase() || target === String(character.name || '').trim().toLocaleLowerCase());
+      });
+      const matchedCharacterReferences = characters.map(targetForCharacter).filter(Boolean);
+      const fallbackCharacterReference = characterReferenceAssets.find((asset) => !asset.referenceTarget || asset.referenceTarget === 'auto');
+      const characterSheetReferenceAssets = matchedCharacterReferences.length
+        ? [...new Map(matchedCharacterReferences.map((asset) => [asset.url, asset])).values()]
+        : fallbackCharacterReference ? [fallbackCharacterReference] : [];
+      const characterSheetReferenceUrls = characterSheetReferenceAssets.map((asset) => asset.url);
+      const characterReferenceDirections = characterSheetReferenceAssets.map((asset) => `${asset.title} is a character appearance reference${asset.referenceTarget && asset.referenceTarget !== 'auto' ? ` for ${asset.referenceTarget}` : ' for the lead character'}`).join('; ');
+      const characterPromptWithReferences = characterSheetReferenceUrls.length
+        ? `${characterPrompt}\nUse the selected character identity image according to this role: ${characterReferenceDirections}. Match the newest targeted upload for each character; an uploaded replacement overrides older uploads and generated sheets. Follow the selected template and do not show uploaded photos as panels in the sheet.`
+        : characterPrompt;
+      const directedCharacterPrompt = options.visualNotes ? `${characterPromptWithReferences}\nUser visual direction: ${options.visualNotes}` : characterPromptWithReferences;
+      const previousCharacterSheet = options.reuseReferences ? storyAssetsAtReferenceStage.find((asset) => asset.storyId === storyId && asset.title === 'Character + visual bible') : null;
+      const character = previousCharacterSheet?.url || await imageRequest(directedCharacterPrompt, characterSheetReferenceUrls, { assetRole: 'character-bible', assetTitle: 'Character + visual bible' });
+      if (!previousCharacterSheet) addAsset({ kind: 'Images', title: 'Character + visual bible', url: character, prompt: directedCharacterPrompt, assetRole: 'character-bible', badge: 'NANO BANANA' });
+
+      const locationReferences = new Map();
+      if (liveAction) {
+        const locations = Array.isArray(plan.locations) && plan.locations.length ? plan.locations : [{ locationId: 'location-1', description: locationBible }];
+        for (const location of locations) {
+          const locationReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'location' && (!asset.referenceTarget || asset.referenceTarget === 'auto' || asset.referenceTarget === location.locationId));
+          const locationReferenceUrls = locationReferenceAssets.map((asset) => asset.url);
+          const locationReferenceNote = locationReferenceAssets.length ? `Use attached location reference image${locationReferenceAssets.length > 1 ? 's' : ''} (${locationReferenceAssets.map((asset) => asset.title).join(', ')}) to match this set's architecture, layout and lighting; do not reproduce the uploaded image as a frame.` : '';
+          const locationPrompt = `Create a grounded photoreal cinematic location continuity reference for the ${template.name} story "${plan.title || topic}". Location ID: ${location.locationId}. Depict only this exact set, with no characters and no collage: ${location.description}. ${locationReferenceNote} ${options.visualNotes ? `User visual direction: ${options.visualNotes}.` : ''} Preserve fixed architecture, entrances, windows, furniture, prop positions, screen geography, palette, and motivated light direction so Omni Flash can stage multiple shots in this same location consistently. Natural photographic exposure, believable materials and practical lighting; no glossy CGI or over-processed look. Keep the composition clean and stable, vertical 9:16 establishing view, no text, labels, or watermark.`;
+          const previousLocationSheet = options.reuseReferences ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && String(asset.locationId) === String(location.locationId) && asset.assetRole === 'location-reference') : null;
+          const image = previousLocationSheet?.url || await imageRequest(locationPrompt, locationReferenceUrls, { assetRole: 'location-reference', assetTitle: `Location - ${location.locationId}`, locationId: location.locationId });
+          locationReferences.set(String(location.locationId), image);
+          addAsset({ kind: 'Images', title: `Location - ${location.locationId}`, url: image, prompt: locationPrompt, locationId: location.locationId, assetRole: 'location-reference', badge: 'LOCATION REFERENCE · NANO BANANA 2' });
+        }
+      }
+
+      if (options.stopAfterReferences) {
+        const isVerbatimScript = options.inputType === 'verbatim_script';
+        const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
+        const manualDraft = { topic, script: sourceScript, sourceScript, inputType: isVerbatimScript ? 'verbatim_script' : 'topic_or_brief', storyArc: plan.storyArc || '', plan, modelUsed, storyId, templateId: activeTemplate, totalDuration: total, durations, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, visualNotes: '', referenceUrls: uploadedImageReferences, stage: 'references_ready' };
+        updateWorkspace({ status: 'draft', stageMessage: `Character${activeTemplate === 'productAd' ? ', product' : ''} and location references are ready. Review them in Assets, then continue to video generation.`, manualDraft, pendingProduction: null, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, plan, durations, totalDuration: total, beats, script: manualDraft.script, storyArc: manualDraft.storyArc, characters, locationBible });
+        setBoardTab('Workflow');
+        return;
+      }
+
+      const frames = [];
+      if (liveAction) {
+        beats.forEach((beat) => frames.push({ beat, image: null }));
+      } else {
+        setStage('keyframes', 'Preparing the visual guide for each scene...');
+        for (const beat of beats) {
+          const imagePrompt = `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
+          const existingKeyframe = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Images' && Number(asset.beatId) === Number(beat.id) && (asset.assetRole === 'keyframe' || String(asset.badge || '').includes('KEYFRAME'))) : null;
+          const currentAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
+          const locationImageRefs = [...new Set((beat.locationIds || []).map((locationId) => currentAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
+            || currentAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
+            || currentAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload')).filter(Boolean).map((asset) => asset.url))];
+          const imageReferences = [...(lockContinuity ? [character] : []), ...locationImageRefs];
+          const image = existingKeyframe?.url || await imageRequest(imagePrompt, imageReferences, { assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id });
+          frames.push({ beat, image });
+          if (!existingKeyframe) addAsset({ kind: 'Images', title: `Beat ${beat.id} - ${beat.label}`, url: image, prompt: imagePrompt, beatId: beat.id, assetRole: 'keyframe', badge: 'KEYFRAME' });
+        }
+      }
+
+      let voiceReference = readWorkspace().voiceReferenceUrl || null;
+      if (options.voiceoverFile) {
+        if (options.voiceoverFile.size > 20 * 1024 * 1024) throw new Error('Voice reference audio must be 20 MB or smaller.');
+        const savedWorkspace = readWorkspace();
+        if (!voiceReference || savedWorkspace.voiceReferenceFileName !== options.voiceoverFile.name) {
+          voiceReference = await uploadReferenceImage(options.voiceoverFile, { storyId, assetRole: 'voice-reference', assetTitle: `Voice reference - ${options.voiceoverFile.name}` });
+          addAsset({ kind: 'Audio', title: `Voice reference - ${options.voiceoverFile.name}`, url: voiceReference, badge: 'UPLOADED', assetRole: 'voice-reference' });
+          updateWorkspace({ voiceReferenceUrl: voiceReference, voiceReferenceFileName: options.voiceoverFile.name });
+        }
+      }
+      const segments = [];
+      let segment = { frames: [], duration: 0 };
+      for (const frame of frames) {
+        if (segment.duration && segment.duration + frame.beat.duration > 15) { segments.push(segment); segment = { frames: [], duration: 0 }; }
+        segment.frames.push(frame);
+        segment.duration += frame.beat.duration;
+      }
+      if (segment.frames.length) segments.push(segment);
+
+      setStage('motion', `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`}...`);
+      const clips = new Array(segments.length);
+      let generatedVoiceReference = null;
+      for (let index = 0; index < segments.length; index += 1) {
+        const segmentPlan = segments[index];
+        const segmentFrames = segmentPlan.frames;
+        const leadFrame = segmentFrames[0];
+        const segmentBeatIds = segmentFrames.map((item) => String(item.beat.id));
+        const existingSegment = options.resume ? (readWorkspace().assets || []).find((asset) => {
+          if (asset.storyId !== storyId || asset.kind !== 'Videos' || !asset.nativeAudio || asset.finalCut || String(asset.badge || '').includes('FINAL CUT')) return false;
+          const savedBeatIds = (asset.beatIds || [asset.beatId]).filter((id) => id != null).map(String);
+          return savedBeatIds.length === segmentBeatIds.length && savedBeatIds.every((id, savedIndex) => id === segmentBeatIds[savedIndex]);
+        }) : null;
+        if (existingSegment?.url) {
+          clips[index] = existingSegment.url;
+          updateWorkspace({ stageMessage: `Restored saved video section ${index + 1} of ${segments.length}.` });
+          continue;
+        }
+        if (index > 0 && options.voiceEnabled !== false && !voiceReference && !generatedVoiceReference && clips[0]) {
+          updateWorkspace({ stageMessage: 'Keeping the same speaking voice across scenes...' });
+          try {
+            const voiceResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoUrl: clips[0] }) });
+            const voiceData = await voiceResponse.json().catch(() => ({}));
+            if (voiceResponse.ok) generatedVoiceReference = voiceData.audio || null;
+            if (!generatedVoiceReference) console.warn('[Pipeline C] Clip 1 audio could not be used as a voice reference; later clips will use the selected voice direction only.');
+          } catch (voiceError) {
+            console.warn('[Pipeline C] Could not load the voice continuity reference:', voiceError.message);
+          }
+        }
+        const segmentVoiceReference = voiceReference || generatedVoiceReference;
+        let elapsed = 0;
+        const timeline = segmentFrames.map(({ beat }) => {
+          const lineDirections = (beat.spokenLines || []).map((line) => `${line.speakerId} says "${line.text}" with ${line.delivery || 'natural, emotionally truthful delivery'}`).join('; ');
+          const item = `[${elapsed}-${elapsed + beat.duration}s] Scene ${beat.sceneNumber}, ${beat.label}. Visual/action and facial expression: ${beat.text}. Camera: ${beat.cameraMove}. ${lineDirections || (beat.narration ? `Narration: “${beat.narration}”` : '')} ${beat.dialogue ? `Dialogue: ${beat.dialogue}` : ''} ${beat.audio ? `Scene audio: ${beat.audio}` : ''}`;
+          elapsed += beat.duration;
+          return item;
+        }).join('\n');
+        const voiceReferenceDirection = generatedVoiceReference && !voiceReference
+          ? 'An attached audio-only reference is sampled from the first generated clip. Match that same speaker timbre, pitch range, accent, cadence, and vocal texture. Use it only to keep voice identity consistent; ignore its words and do not repeat its dialogue or sound effects.'
+          : voiceReference ? 'An attached audio sample is a voice identity reference only. Match its timbre, pitch range, accent, cadence, and vocal texture; do not repeat its words.' : '';
+        const audioDirection = options.voiceEnabled === false
+          ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
+          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use the selected ${voiceDirection} voice consistently across every line and clip: preserve its vocal identity, accent and pronunciation; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. ${voiceReferenceDirection} Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
+        const visualDirection = activeTemplate === 'microDrama'
+          ? `Grounded photoreal vertical micro-drama, never glossy or airbrushed. Natural skin tones with fine visible skin texture, realistic hair and fabric, and motivated photographic lighting. Follow every beat's explicit dialogue delivery with matching facial expression, eye focus, posture, and gesture; expressions evolve naturally through the line and reaction. Preserve the cast's face, anatomy, exactly two arms/hands and five plausible fingers per visible hand, wardrobe, props, location geography, light direction, and screen direction. Keep hands and prop ownership physically correct. Use stable motion and framing, motivated camera movement, and only motivated cuts. Prevent face/body morphs, extra/duplicated/fused limbs or fingers, distorted eyes/teeth, floating props, flicker, ghosting, texture melting, sudden framing/location jumps, and wardrobe or complexion drift.`
+          : activeTemplate === 'productAd'
+            ? `Cinematic photoreal vertical product advertisement, premium but believable. Keep natural skin texture and lighting, exact product shape/packaging/label/logo/colors and realistic hand contact. Make the character's action visibly demonstrate the supplied product benefit; do not add unsupported features, claims or testimonial language. Use motivated commercial camera coverage and a composed product payoff, while preserving cast, product, wardrobe, location and screen-direction continuity. Avoid glossy AI-slop skin, malformed anatomy, duplicated hands or product, floating objects, flicker, morphing, and unmotivated cuts.`
+          : `Zack D Films vertical 3D educational explainer. Preserve the approved stylized clay/plastic character and world design. Play the beats as a fast, curiosity-driven visual explanation with expressive animation, accurate internal cutaways where relevant, vibrant rim-lit 3D, macro depth of field and clean transitions.`;
+        const omniReferences = [];
+        const currentStoryAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
+        const usedCharacterIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.characterIds || []))];
+        const individualCharacterSheets = usedCharacterIds.map((characterId) => currentStoryAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
+        const lockedCharacterSheets = individualCharacterSheets.length ? individualCharacterSheets : [{ url: character, role: 'cast bible' }];
+        if (liveAction) {
+          if (lockContinuity) for (const sheet of lockedCharacterSheets) {
+            const identity = characters.find((item) => String(item.id) === String(sheet.characterId));
+            omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: identity ? `locked cast ${identity.name}` : 'locked cast' });
+          }
+          const usedLocationIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.locationIds || []))];
+          for (const locationId of usedLocationIds) {
+            const image = locationReferences.get(String(locationId));
+            if (image) omniReferences.push({ url: image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
+          }
+          for (const asset of productReferenceAssets) omniReferences.push({ url: asset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `exact product appearance reference${asset.referenceTarget && asset.referenceTarget !== 'auto' ? ` for ${asset.referenceTarget}` : ''}` });
+        } else {
+          if (lockContinuity) for (const sheet of lockedCharacterSheets) omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: sheet.role || 'character' });
+          const usedLocationIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.locationIds || []))];
+          for (const locationId of usedLocationIds) {
+            const locationAsset = currentStoryAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
+              || currentStoryAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload');
+            if (locationAsset) omniReferences.push({ url: locationAsset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
+          }
+          segmentFrames.slice(1, lockContinuity ? 3 : 4).forEach((frame) => omniReferences.push({ url: frame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, beat: frame.beat }));
+        }
+        const referenceDirection = omniReferences.map((reference) => `${reference.tag} is the locked ${reference.role} reference. Match its identity, design, layout, and visual details.`).join(' ');
+        const priorHandoff = index > 0 ? plan.clips?.[index - 1]?.handoff : null;
+        let continuationFrame = null;
+        if (liveAction && priorHandoff?.type === 'continuation') {
+          updateWorkspace({ stageMessage: `Matching scene ${index + 1} to the end of the previous scene...` });
+          try {
+            const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ videoUrl: clips[index - 1], storyId, clipIndex: index }) });
+            const frameData = await frameResponse.json().catch(() => ({}));
+            if (!frameResponse.ok || !frameData.frame) throw new Error(frameData.error || `Could not prepare the continuation frame for clip ${index + 1}.`);
+            continuationFrame = frameData.frame;
+            addAsset({ kind: 'Images', title: `Clip ${index} ending frame - continuation`, url: continuationFrame, badge: 'CONTINUITY FRAME', assetRole: 'continuity-frame', clipIndex: index });
+          } catch (frameFailure) {
+            console.warn(`[Pipeline C] Ending-frame extraction failed for clip ${index + 1}; continuing from the Argon handoff and cast/location references:`, frameFailure.message);
+            updateWorkspace({ stageMessage: `Continuing scene ${index + 1} from the saved story and cast/location references.` });
+          }
+        }
+        const isLiveActionContinuation = liveAction && Boolean(continuationFrame);
+        const useOpeningKeyframe = !liveAction;
+        const firstAction = liveAction
+          ? isLiveActionContinuation ? 'Start from the supplied actual ending frame of the preceding clip and continue the same uninterrupted action, preserving who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Do not replay the previous action or dialogue.' : priorHandoff?.type === 'continuation' ? 'Continue directly from the preceding clip’s planned ending state: preserve action, prop ownership, blocking, eyelines, screen direction, emotion, wardrobe, product orientation, lighting, and audio perspective. No ending still was available, so use the locked cast/location/product references and this written handoff. Do not replay the previous action or dialogue.' : priorHandoff?.type === 'intentional_cut' ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.' : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.'
+          : 'Use the provided generated keyframe as the exact opening composition and follow any referenced beat keyframes in storyboard order.';
+        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in vertical 9:16. Keep speaker identity and delivery consistent across clips. No captions, on-screen text, logos, or watermark.`;
+        const task = liveAction
+          ? (omniReferences.length || segmentVoiceReference ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
+          : 'image_to_video';
+        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, audio: segmentVoiceReference || undefined, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
+        const data = await response.json().catch(() => ({}));
+        const videoUrl = data.videoUrl || data.url || data.urls?.[0];
+        if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);
+        clips[index] = videoUrl;
+        addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: motionPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segments.length === 1 ? 'FINAL CUT · OMNI AUDIO' : 'OMNI FLASH 1.2 · AUDIO', assetRole: 'omni-segment', clipIndex: index + 1, finalCut: segments.length === 1, duration: segmentPlan.duration, nativeAudio: true });
+        updateWorkspace({ stageMessage: `Created video section ${index + 1} of ${segments.length}.` });
+      }
+
+      const existingFinalAsset = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Videos' && asset.finalCut && /^https:\/\//i.test(asset.url || '')) : null;
+      let finalVideoUrl = existingFinalAsset?.url || clips[0];
+      if (!existingFinalAsset && clips.length > 1) {
+        setStage('voice', `Joining ${clips.length} video sections into one final video...`);
+        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || topic }, sceneVideos: clips, nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not stitch the Omni audiovisual segments.');
+        const finalVideo = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }));
+        finalVideoUrl = finalVideo.url;
+      }
+      const current = readWorkspace();
+      const finalAsset = { id: `${Date.now()}-final`, storyId, kind: 'Videos', title: `${total}s - ${topic}`, url: finalVideoUrl, prompt: plan.voiceover || plan.storyArc, badge: 'FINAL CUT · OMNI AUDIO', assetRole: 'final-cut', finalCut: true, duration: total, nativeAudio: true };
+      updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready with its voice and scene sounds.`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: [finalAsset, ...(current.assets || [])], history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready with its spoken lines and scene sounds${clips.length > 1 ? '. The video sections have been joined into one story.' : '.'}` }] });
+      setSelected(finalAsset);
+      refreshPersistentAssets();
+      void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the finished story:', saveFailure.message));
+      setBoardTab('Scenes');
+    } catch (failure) {
+      setError(failure.message || 'Z3D production failed.');
+      updateWorkspace({ status: 'error', stageMessage: failure.message || 'Pipeline C production failed.', error: failure.message || 'Z3D production failed.' });
+    } finally { busyRef.current = false; }
+  };
+
+  runProductionRef.current = runProduction;
+
+  const handleManualScriptFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!/\.(txt|md|fountain)$/i.test(file.name)) {
+      setError('Upload a .txt, .md, or .fountain script, or paste it into the script box.');
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setError('Script files must be smaller than 1 MB.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (!text.trim()) throw new Error('This script file is empty.');
+      setManualScriptText(text);
+      setManualScriptFileName(file.name);
+      setError('');
+    } catch (failure) {
+      setError(failure.message || 'Could not read this script file.');
+    }
+  };
+
+  const startManualScriptPlan = () => {
+    const script = manualScriptText.trim();
+    if (!script || busyRef.current) return;
+    const declaredTitle = script.match(/^\s*(?:title|story title)\s*:\s*(.+)$/im)?.[1]?.trim();
+    const fileTitle = manualScriptFileName.replace(/\.(txt|md|fountain)$/i, '').replace(/[_-]+/g, ' ').trim();
+    const topic = declaredTitle || fileTitle || 'User supplied script';
+    const totalDuration = Math.max(3, Math.min(55, parseInt(duration, 10) || 10));
+    setError('');
+    changeAutoMode(false);
+    runProduction(topic, {
+      topic,
+      plannerInput: script,
+      inputType: 'verbatim_script',
+      planOnly: true,
+      totalDuration,
+      durations: beatDurationsFor(totalDuration),
+      templateId: selectedTemplate,
+      voice: z3dVoice,
+      voiceEnabled: z3dVoiceEnabled,
+      soundEffectsEnabled,
+      userOverrides: { sourceTopic: topic, userApprovedScript: true, source: 'user_supplied_script' },
+    });
+  };
+
+  const resumeProduction = async () => {
+    if (busyRef.current) return;
+    setError('');
+    await refreshPersistentAssets();
+    const current = readWorkspace();
+    const savedPending = current.pendingProduction || {};
+    const plan = savedPending.plan || current.plan || current.manualDraft?.plan;
+    const planDurations = timedDurationsFromPlan(plan);
+    const planTotal = planDurations.reduce((sum, value) => sum + Number(value || 0), 0);
+    const requestedTotal = Number(savedPending.totalDuration || current.totalDuration) || parseInt(duration, 10) || 10;
+    const savedDurations = savedPending.durations || current.durations || (current.beats || []).map((beat) => Number(beat.sourceDuration || beat.duration));
+    const resumeTotal = plan && isValidBeatSchedule(planDurations, planTotal) ? planTotal : requestedTotal;
+    const resumeDurations = plan && isValidBeatSchedule(planDurations, planTotal)
+      ? planDurations
+      : isValidBeatSchedule(savedDurations, resumeTotal) ? savedDurations.map(Number) : beatDurationsFor(resumeTotal);
+    const resumeOptions = {
+      ...savedPending,
+      topic: savedPending.topic || current.topic || current.manualDraft?.topic || '',
+      plannerInput: savedPending.plannerInput || savedPending.topic || current.topic || '',
+      storyId: savedPending.storyId || current.activeStoryId,
+      totalDuration: resumeTotal,
+      durations: resumeDurations,
+      templateId: savedPending.templateId || current.templateId || selectedTemplate,
+      voice: savedPending.voice || current.voice || z3dVoice,
+      voiceEnabled: savedPending.voiceEnabled ?? current.voiceEnabled,
+      soundEffectsEnabled: savedPending.soundEffectsEnabled ?? current.soundEffectsEnabled,
+      plan: plan || undefined,
+      modelUsed: savedPending.modelUsed || current.plannerModel || 'gemini-4-argon',
+      resume: Boolean(plan),
+      reuseReferences: Boolean(plan),
+    };
+    if (!resumeOptions.topic) {
+      setError('This interrupted project has no saved topic. Start a new prompt to continue.');
+      return;
+    }
+    runProduction(resumeOptions.topic, resumeOptions);
+  };
+
+  const persistProjectSnapshot = async (source) => {
+    if (!source?.activeStoryId) return;
+    const checkpoint = buildPipelineCProjectCheckpoint(source);
+    const serialized = JSON.stringify(checkpoint);
+    const saveTask = projectSaveQueueRef.current.catch(() => {}).then(async () => {
+      if (serialized === lastSavedProjectRef.current) return;
+      const saveIsForActiveStory = readWorkspace().activeStoryId === source.activeStoryId;
+      if (saveIsForActiveStory) {
+        setR2SyncStatus('saving');
+        setR2SyncError('');
+      }
+      try {
+        const { data: { session } = {} } = await supabase.auth.getSession();
+        if (!session?.access_token || session.user?.id !== storageUserId) throw new Error('Sign in again to save this story to your account.');
+        const response = await fetch(getApiUrl('/api/ugc/pipeline-c/project'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ project: checkpoint }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `Could not save this story (HTTP ${response.status}).`);
+        lastSavedProjectRef.current = serialized;
+        lastFailedProjectRef.current = '';
+        if (readWorkspace().activeStoryId === source.activeStoryId) setR2SyncStatus('saved');
+      } catch (failure) {
+        lastFailedProjectRef.current = serialized;
+        if (readWorkspace().activeStoryId === source.activeStoryId) {
+          setR2SyncError(failure.message || 'Could not save this story.');
+          setR2SyncStatus('error');
+        }
+        throw failure;
+      }
+    });
+    projectSaveQueueRef.current = saveTask;
+    await saveTask;
+  };
+
+  const startNewStory = async () => {
+    if (busyRef.current || startingNewStory) return;
+    setStartingNewStory(true);
+    setError('');
+    setSavedStoriesError('');
+    const current = readWorkspace();
+    try {
+      if (current.activeStoryId) await persistProjectSnapshot(current);
+      const nextStoryId = `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const nextWorkspace = {
+        activeStoryId: nextStoryId,
+        topic: '',
+        templateId: selectedTemplate,
+        templateName: TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',
+        status: 'idle',
+        plan: null,
+        storyArc: '',
+        script: '',
+        beats: [],
+        characters: [],
+        locationBible: '',
+        durations: [],
+        totalDuration: parseInt(duration, 10) || 10,
+        voice: z3dVoice,
+        voiceEnabled: z3dVoiceEnabled,
+        soundEffectsEnabled,
+        continuityLocked: true,
+        sceneEdits: {},
+        manualDraft: null,
+        pendingProduction: null,
+        history: [],
+        assets: current.assets || [],
+        reusableCharacters: current.reusableCharacters || [],
+        clientUpdatedAt: Date.now(),
+      };
+      localStorage.setItem(activeWorkspaceStorageKey, JSON.stringify(nextWorkspace));
+      setWorkspace(nextWorkspace);
+      await persistProjectSnapshot(nextWorkspace);
+      await refreshSavedStories();
+      setSelected(null);
+      setBoardTab('Workflow');
+      setManualScriptOpen(false);
+      setManualScriptText('');
+      setManualScriptFileName('');
+      setPrompt('');
+      setZ3dInput('');
+    } catch (failure) {
+      setError(userFacingStoryError(`Your current story could not be saved: ${failure.message || 'Please retry.'}`));
+    } finally {
+      setStartingNewStory(false);
+    }
+  };
+
+  const openSavedStory = async (storyId) => {
+    if (!storyId || busyRef.current || openingStoryId) return;
+    setOpeningStoryId(storyId);
+    setSavedStoriesError('');
+    try {
+      const current = readWorkspace();
+      if (current.activeStoryId && current.activeStoryId !== storyId) {
+        await persistProjectSnapshot(current);
+      }
+      const { data: { session } = {} } = await supabase.auth.getSession();
+      if (!session?.access_token || session.user?.id !== storageUserId) throw new Error('Sign in again to open your saved stories.');
+      const response = await fetch(getApiUrl(`/api/ugc/pipeline-c/project/${encodeURIComponent(storyId)}`), {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.project) throw new Error(data.error || `Could not open this story (HTTP ${response.status}).`);
+      const restored = { ...data.project, activeStoryId: data.project.storyId || data.project.activeStoryId, assets: Array.isArray(data.project.assets) ? data.project.assets : [] };
+      localStorage.setItem(activeWorkspaceStorageKey, JSON.stringify(restored));
+      lastSavedProjectRef.current = '';
+      lastFailedProjectRef.current = '';
+      setWorkspace(restored);
+      setSelectedTemplate(restored.templateId || 'zack3d');
+      localStorage.setItem(TEMPLATE_SELECTION_KEY, restored.templateId || 'zack3d');
+      if (restored.totalDuration) setDuration(`${restored.totalDuration} sec`);
+      if (restored.voice) setZ3dVoice(restored.voice);
+      if (restored.voiceEnabled !== undefined) setZ3dVoiceEnabled(restored.voiceEnabled !== false);
+      if (restored.soundEffectsEnabled !== undefined) setSoundEffectsEnabled(restored.soundEffectsEnabled !== false);
+      setR2SyncStatus('saved');
+      setR2SyncError('');
+      setSelected(null);
+      setBoardTab('Workflow');
+      setManualScriptOpen(false);
+    } catch (failure) {
+      setSavedStoriesError(userFacingStoryError(failure.message || 'Could not open this saved story.'));
+    } finally {
+      setOpeningStoryId('');
+    }
+  };
+
+  useEffect(() => {
+    const sync = (event) => {
+      if (event.key === activeWorkspaceStorageKey) setWorkspace(readWorkspace());
+    };
+    window.addEventListener('storage', sync);
+    const timer = window.setInterval(() => setWorkspace(readWorkspace()), 1500);
+    return () => { window.removeEventListener('storage', sync); window.clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
+    const handleGenerate = (event) => runProductionRef.current?.(event.detail?.topic || '', event.detail || {});
+    window.addEventListener('z3d-generate', handleGenerate);
+    return () => window.removeEventListener('z3d-generate', handleGenerate);
+  }, []);
+
+  const addReference = async (event, referenceOptions = {}) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!files.length) return;
+    setIsUploadingReference(true);
+    setError('');
+    try {
+      for (const file of files) {
+        const isAudio = file.type.startsWith('audio/');
+        const current = readWorkspace();
+        const referenceType = isAudio ? undefined : referenceOptions.referenceType || 'character';
+        const url = await uploadReferenceImage(file, { ...referenceOptions, storyId: current.activeStoryId, referenceType, assetRole: isAudio ? 'voice-reference' : 'reference-upload' });
+        const next = { ...current, clientUpdatedAt: Date.now(), assets: [{ id: `${Date.now()}-${Math.random()}`, storyId: current.activeStoryId || null, kind: isAudio ? 'Audio' : 'Images', title: file.name, url, badge: 'UPLOADED', assetRole: isAudio ? 'voice-reference' : 'reference-upload', ...(isAudio ? {} : { referenceType, referenceTarget: referenceOptions.referenceTarget || 'auto' }) }, ...(current.assets || [])] };
+        localStorage.setItem(activeWorkspaceStorageKey, JSON.stringify(next));
+        setWorkspace(next);
+      }
+    } catch (failure) {
+      setError(failure.message || 'Could not upload this reference.');
+    } finally {
+      setIsUploadingReference(false);
+    }
+  };
+
+  const handleZ3DVoiceoverFile = async (file) => {
+    if (!file) return;
+    if (!file.type.startsWith('audio/')) { setError('Choose an audio file for voiceover.'); return; }
+    setZ3dVoiceoverFile(file);
+    setZ3dVoiceoverName(file.name);
+    const audioUrl = URL.createObjectURL(file);
+    if (voiceoverObjectUrlRef.current) URL.revokeObjectURL(voiceoverObjectUrlRef.current);
+    voiceoverObjectUrlRef.current = audioUrl;
+    setZ3dVoiceoverUrl(audioUrl);
+    updateWorkspace({ voiceoverUrl: null, voiceReferenceFileName: file.name });
+    const audioElement = audioPreviewAudioRef.current;
+    if (audioElement) {
+      audioElement.src = audioUrl;
+      audioElement.onloadedmetadata = () => setZ3dVoiceoverDuration(Number.isFinite(audioElement.duration) ? audioElement.duration : 0);
+    }
+    setIsUploadingReference(true);
+    try {
+      const current = readWorkspace();
+      const url = await uploadReferenceImage(file, { storyId: current.activeStoryId, assetRole: 'voice-reference', assetTitle: `Voice reference - ${file.name}` });
+      const next = readWorkspace();
+      const asset = { id: `voice-${Date.now()}`, storyId: next.activeStoryId || null, kind: 'Audio', title: `Voice reference - ${file.name}`, url, badge: 'UPLOADED', assetRole: 'voice-reference' };
+      updateWorkspace({ voiceReferenceUrl: url, voiceReferenceFileName: file.name, assets: [asset, ...(next.assets || [])] });
+    } catch (failure) {
+      setError(failure.message || 'Could not save the voice reference to R2.');
+    } finally {
+      setIsUploadingReference(false);
+    }
+  };
+
+  const clearZ3DVoiceover = () => {
+    setZ3dVoiceoverFile(null);
+    setZ3dVoiceoverName(null);
+    setZ3dVoiceoverUrl(null);
+    setZ3dVoiceoverDuration(0);
+    setZ3dVoiceoverPlaying(false);
+    if (voiceoverObjectUrlRef.current) URL.revokeObjectURL(voiceoverObjectUrlRef.current);
+    voiceoverObjectUrlRef.current = null;
+    updateWorkspace({ voiceoverUrl: null, voiceReferenceUrl: null, voiceReferenceFileName: null });
+  };
+
+  const toggleVoiceoverPreview = () => {
+    const audio = audioPreviewAudioRef.current;
+    if (!audio || !z3dVoiceoverUrl) return;
+    audio.src = z3dVoiceoverUrl;
+    if (audio.paused) audio.play().then(() => setZ3dVoiceoverPlaying(true)).catch(() => {});
+    else { audio.pause(); setZ3dVoiceoverPlaying(false); }
+  };
+
+  const openRecreateDialog = (beat) => {
+    if (!beat || busyRef.current || recreatingBeatId) return;
+    setPendingRecreateBeat(beat);
+    setRecreateInstructions('');
+  };
+  const confirmRecreateBeat = () => {
+    const beat = pendingRecreateBeat;
+    const instructions = recreateInstructions.trim();
+    if (!beat || !instructions) return;
+    setPendingRecreateBeat(null);
+    setRecreateInstructions('');
+    recreateBeat(beat, instructions);
+  };
+
+  const recreateBeat = async (beat, changeRequest) => {
+    if (!beat || busyRef.current || recreatingBeatId) return;
+    if (!String(changeRequest || '').trim()) return;
+    busyRef.current = true;
+    setRecreatingBeatId(beat.id);
+    const current = readWorkspace();
+    try {
+      const activeTemplate = current.templateId || selectedTemplate;
+      const liveAction = isLiveActionTemplate(activeTemplate);
+      const template = TEMPLATES.find((item) => item.id === activeTemplate) || TEMPLATES[0];
+      const segmentDuration = Number(beat.sourceDuration || beat.duration) || 5;
+      const storyAssets = (current.assets || []).filter((asset) => asset.storyId === current.activeStoryId);
+      const characters = current.characters || [];
+      const castAsset = storyAssets.find((asset) => asset.title === 'Character + visual bible');
+      const beatCastAssets = (beat.characterIds || []).map((characterId) => storyAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
+      if (!beatCastAssets.length && castAsset) beatCastAssets.push(castAsset);
+      const beatKeyframe = storyAssets.find((asset) => asset.kind === 'Images' && asset.beatId === beat.id);
+      let keyframe = null;
+      if (!liveAction) {
+        const imagePrompt = `Recreate the Zack D 3D opening keyframe for beat ${beat.id}. Existing visual: ${beat.text}. Required change from the user: ${changeRequest}. Apply this change only to this beat; preserve unrelated story details. Maintain the curiosity-led educational explainer style: polished expressive stylized 3D, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field. Cast: ${characters.map((item) => `${item.name}: ${item.description}`).join('; ')}. Preserve exact design and world continuity from the cast reference${beatKeyframe ? ' and approved scene keyframe' : ''}. Include accurate internal cutaway only when relevant. No text or watermark.`;
+        const { data: { session } = {} } = await supabase.auth.getSession();
+        const beatLocationAssets = (beat.locationIds || []).map((locationId) => storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
+          || storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
+          || storyAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload')).filter(Boolean);
+        const imageResponse = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'nano-banana-2', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: current.activeStoryId, userId: session?.user?.id, assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id, referenceImages: [...(continuityLocked ? beatCastAssets.map((asset) => asset.url) : []), ...beatLocationAssets.map((asset) => asset.url), ...(beatKeyframe ? [beatKeyframe.url] : [])] }) });
+        const imageData = await imageResponse.json().catch(() => ({}));
+        keyframe = imageData.url || imageData.imageUrl;
+        if (!imageResponse.ok || !keyframe) throw new Error(imageData.error || 'Could not recreate this scene keyframe.');
+        addBeatAsset({ kind: 'Images', title: `Beat ${beat.id} - ${beat.label}`, url: keyframe, prompt: imagePrompt, beatId: beat.id, assetRole: 'keyframe', badge: 'KEYFRAME · UPDATED' });
+      }
+      const lineDirections = (beat.spokenLines || []).map((line) => `${line.speakerId} says "${line.text}" with ${line.delivery || 'natural, emotionally truthful delivery'}`).join('; ');
+      const timeline = `${beat.label}: ${beat.text}. Camera: ${beat.cameraMove || 'motivated cinematic framing'}. ${lineDirections} ${beat.narration ? `Narration: ${beat.narration}.` : ''} ${beat.dialogue ? `Dialogue: ${beat.dialogue}.` : ''} ${beat.audio || ''}`;
+      const voiceOption = VOICE_OPTIONS.find((item) => item.id === (current.voice || z3dVoice));
+      const voiceDirection = voiceOption ? `${voiceOption.characterName}, ${voiceOption.persona}` : (current.voice || z3dVoice);
+      const visualDirection = activeTemplate === 'microDrama'
+        ? 'Grounded photoreal vertical micro-drama, never glossy or airbrushed. Natural human skin tones with fine texture/pores, realistic hair and fabric, motivated photographic light. Match facial expression, eye focus, posture and gesture to each exact dialogue line and delivery, with restrained acting and natural evolving reactions. Preserve exact face, body anatomy, wardrobe, props, location and screen direction; correct hands with five plausible fingers each. Use motivated cinematic framing, over-the-shoulder dialogue coverage and matching reverse angles when blocking supports it. Prevent extra/fused limbs, malformed hands, face/body morphing, flicker, ghosting, texture melting, floating props, distorted eyes/teeth, complexion drift and unmotivated cuts.'
+        : activeTemplate === 'productAd'
+          ? 'Cinematic photoreal vertical product advertisement. Preserve the exact product design, packaging, label/logo/colors and believable hand contact. Show a clear product-relevant benefit through action; do not invent a claim or testimonial. Use motivated over-the-shoulder or POV use, tactile product inserts and a legible payoff. Preserve realistic skin, cast, wardrobe, product and location continuity; avoid malformed anatomy, duplicated product, floating objects and unmotivated cuts.'
+          : 'Zack D Films polished stylized 3D explainer with clay/plastic materials, dramatic rim light, macro depth of field and explanatory cutaways when relevant.';
+      const speechDirection = current.voiceEnabled !== false ? `Generate native synchronized narration/dialogue in the selected ${voiceDirection} voice, with scene-matched ambience and natural sound effects.` : 'Generate native scene ambience and sound effects without speech.';
+      let continuationFrame = null;
+      let dramaRefs = [];
+      if (liveAction) {
+        if (continuityLocked) for (const reference of beatCastAssets) dramaRefs.push({ url: reference.url, slot: dramaRefs.length, tag: `@image${dramaRefs.length + 1}`, role: `locked cast sheet${reference.characterId ? ` for ${reference.characterId}` : ''}` });
+        for (const locationId of beat.locationIds || []) {
+          const locationAsset = storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
+            || storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
+            || storyAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload');
+          if (locationAsset) dramaRefs.push({ url: locationAsset.url, slot: dramaRefs.length, tag: `@image${dramaRefs.length + 1}`, role: `locked location ${locationId}` });
+        }
+        if (activeTemplate === 'productAd') {
+          for (const asset of storyAssets.filter((item) => item.badge === 'UPLOADED' && item.referenceType === 'product')) {
+            dramaRefs.push({ url: asset.url, slot: dramaRefs.length, tag: `@image${dramaRefs.length + 1}`, role: `exact product appearance reference${asset.referenceTarget && asset.referenceTarget !== 'auto' ? ` for ${asset.referenceTarget}` : ''}` });
+          }
+        }
+        const beatIndex = (current.beats || []).findIndex((item) => item.id === beat.id);
+        const previousBeat = beatIndex > 0 ? current.beats[beatIndex - 1] : null;
+        const sharesSceneContinuity = previousBeat && previousBeat.sceneNumber === beat.sceneNumber && (beat.locationIds || []).some((id) => (previousBeat.locationIds || []).includes(id));
+        if (sharesSceneContinuity) {
+          const priorSegment = storyAssets.find((asset) => asset.kind === 'Videos' && (asset.beatIds || [asset.beatId]).includes(previousBeat.id));
+          if (priorSegment) {
+            const ids = priorSegment.beatIds || [priorSegment.beatId];
+            const segmentBeats = (current.beats || []).filter((item) => ids.includes(item.id)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+            const priorIndex = segmentBeats.findIndex((item) => item.id === previousBeat.id);
+            const timestampSec = segmentBeats.slice(0, priorIndex + 1).reduce((sum, item) => sum + Number(item.sourceDuration || item.duration || 0), 0) - 0.08;
+            const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ videoUrl: priorSegment.url, timestampSec: Math.max(0, timestampSec), storyId: current.activeStoryId, clipIndex: beat.sceneNumber || beat.id }) });
+            const frameData = await frameResponse.json().catch(() => ({}));
+            if (frameResponse.ok) continuationFrame = frameData.frame || null;
+          }
+        }
+      }
+      const motionPrompt = liveAction
+        ? `${visualDirection}\nRecreate only dramatic scene ${beat.sceneNumber || beat.id}, beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while retaining all other story facts.\nAct the line delivery precisely through face, eyes, posture and gesture; allow believable anticipation and reaction. Use attached character and location reference sheets strictly as identity and set references; do not show the sheets as an opening frame. ${continuationFrame ? 'Continue from the supplied actual frame of the preceding beat, preserving blocking, prop ownership, eyelines, emotion, wardrobe, and light. Do not repeat prior action or dialogue.' : 'Stage a fresh shot using the locked cast and location references.'}\nKeep body movement anatomically plausible and stable, with correct hands and prop contact. Avoid extra limbs/fingers, malformed hands, face/body morphing, flicker, ghosting, texture melting, floating props, sudden framing/location jumps, and unmotivated cuts. [Audio: ${speechDirection}]\nGenerate exactly ${segmentDuration} seconds in vertical 9:16. No captions, text or watermark.`
+        : `${visualDirection}\nRecreate beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while preserving the rest of the storyboard.\n[Audio: ${speechDirection}]\nAnimate from the supplied opening keyframe, preserve cast and location references, and generate exactly ${segmentDuration} seconds in vertical 9:16. No captions, text or watermark.`;
+      let audioReference = current.voiceReferenceUrl || undefined;
+      if (z3dVoiceoverFile && current.voiceReferenceFileName !== z3dVoiceoverFile.name) {
+        audioReference = await uploadReferenceImage(z3dVoiceoverFile, { storyId: current.activeStoryId, assetRole: 'voice-reference', assetTitle: `Voice reference - ${z3dVoiceoverFile.name}` });
+        updateWorkspace({ voiceReferenceUrl: audioReference, voiceReferenceFileName: z3dVoiceoverFile.name });
+      }
+      if (!audioReference && current.voiceEnabled !== false) {
+        const voiceSource = storyAssets.find((asset) => asset.kind === 'Videos' && asset.nativeAudio && String(asset.badge || '').startsWith('OMNI FLASH'));
+        if (voiceSource) {
+          try {
+            const voiceResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoUrl: voiceSource.url }) });
+            const voiceData = await voiceResponse.json().catch(() => ({}));
+            if (voiceResponse.ok) audioReference = voiceData.audio || undefined;
+          } catch (voiceError) { console.warn('[Pipeline C] Could not reuse the current voice for scene recreation:', voiceError.message); }
+        }
+      }
+      const finalMotionPrompt = audioReference && current.voiceEnabled !== false
+        ? `${motionPrompt}\n[Voice continuity] The attached audio is a voice identity reference only. Match its speaker timbre, pitch range, accent, cadence, and vocal texture, while following the selected ${voiceDirection} direction. Ignore the reference words and sounds; do not repeat them. Generate this scene's speech and effects natively.`
+        : motionPrompt;
+      const dramaReferences = liveAction ? dramaRefs : [];
+      const recreateTask = liveAction
+        ? (dramaReferences.length || audioReference ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
+        : 'image_to_video';
+      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: liveAction ? continuationFrame : keyframe, audio: audioReference, ref_images: liveAction ? dramaRefs : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: liveAction ? dramaRefs.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate}_segment_${beat.id}_${Date.now()}` }) });
+      const videoData = await videoResponse.json().catch(() => ({}));
+      const videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
+      if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
+      const newSegmentAsset = { storyId: current.activeStoryId, kind: 'Videos', title: `${template.name} scene ${beat.id} · ${segmentDuration}s`, url: videoUrl, prompt: finalMotionPrompt, beatId: beat.id, beatIds: [beat.id], badge: 'OMNI FLASH 1.2 · AUDIO · UPDATED', duration: segmentDuration, nativeAudio: true };
+      addBeatAsset(newSegmentAsset);
+      const refreshed = readWorkspace();
+      const refreshedStoryAssets = (refreshed.assets || []).filter((asset) => asset.storyId === refreshed.activeStoryId);
+      const sceneClips = (refreshed.beats || []).map((item) => {
+        const replacement = refreshedStoryAssets.find((asset) => asset.kind === 'Videos' && asset.nativeAudio && String(asset.badge || '').includes('UPDATED') && (asset.beatIds || [asset.beatId]).length === 1 && (asset.beatIds || [asset.beatId]).includes(item.id));
+        if (replacement) return { asset: replacement, trim: { start: 0, end: Number(item.sourceDuration || item.duration) || Number(replacement.duration) }, duration: Number(item.sourceDuration || item.duration) || Number(replacement.duration) };
+        const original = refreshedStoryAssets.find((asset) => asset.kind === 'Videos' && asset.nativeAudio && !String(asset.badge || '').startsWith('FINAL CUT') && !String(asset.badge || '').includes('UPDATED') && (asset.beatIds || [asset.beatId]).includes(item.id));
+        if (!original) return null;
+        const ids = original.beatIds || [original.beatId];
+        const index = ids.indexOf(item.id);
+        const originalBeats = (refreshed.beats || []).filter((candidate) => ids.includes(candidate.id)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+        const start = originalBeats.slice(0, index).reduce((sum, candidate) => sum + Number(candidate.sourceDuration || candidate.duration || 0), 0);
+        const length = Number(item.sourceDuration || item.duration) || 0;
+        return { asset: original, trim: { start, end: start + length }, duration: length };
+      }).filter(Boolean);
+      if (sceneClips.length) {
+        setStageForRecreate('motion', `Reassembling the storyboard with scene ${beat.id} updated...`);
+        const finalDuration = sceneClips.reduce((sum, clip) => sum + clip.duration, 0);
+        let finalVideoUrl = sceneClips.length === 1 && sceneClips[0].trim.start === 0 && sceneClips[0].trim.end >= Number(sceneClips[0].asset.duration || 0) ? sceneClips[0].asset.url : null;
+        if (!finalVideoUrl) {
+          const exportResponse = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: { fullScript: refreshed.script || refreshed.storyArc || beat.text }, sceneVideos: sceneClips.map((clip) => clip.asset.url), sceneTrims: sceneClips.map((clip) => clip.trim), nodeId: `pipeline_c_scene_export_${beat.id}_${Date.now()}`, storyId: refreshed.activeStoryId, duration: finalDuration, nativeAudio: true }) });
+        const exportData = await exportResponse.json().catch(() => ({}));
+          if (!exportResponse.ok || !exportData.taskId) throw new Error(exportData.error || 'Could not assemble the updated audiovisual segments.');
+          const finalVideo = await waitForExport(exportData.taskId, (message) => updateWorkspace({ stageMessage: message }));
+          finalVideoUrl = finalVideo.url;
+        }
+        const finalAsset = { id: `${Date.now()}-final`, storyId: refreshed.activeStoryId, kind: 'Videos', title: `${finalDuration}s - ${refreshed.topic || template.name} · scene ${beat.id} updated`, url: finalVideoUrl, prompt: refreshed.script, badge: 'FINAL CUT · OMNI AUDIO', duration: finalDuration, nativeAudio: true };
+        updateWorkspace({ status: 'complete', stageMessage: `Scene ${beat.id} regenerated and final video is ready.`, voiceoverUrl: null, soundEffectsUrl: null, assets: [finalAsset, ...(readWorkspace().assets || [])] });
+        setSelected(finalAsset);
+        refreshPersistentAssets();
+        setBoardTab('Scenes');
+      } else updateWorkspace({ status: 'complete', stageMessage: `Scene ${beat.id} ${activeTemplate === 'microDrama' ? 'motion' : 'keyframe and motion'} regenerated.` });
+    } catch (failure) {
+      setError(failure.message || 'Could not recreate this scene.');
+      updateWorkspace({ status: 'error', stageMessage: `Scene ${beat.id} recreation failed`, error: failure.message || 'Could not recreate this scene.' });
+    } finally { busyRef.current = false; setRecreatingBeatId(null); }
+  };
+
+  const addBeatAsset = (asset) => { const current = readWorkspace(); updateWorkspace({ assets: [{ id: `${Date.now()}-${Math.random()}`, createdAt: new Date().toISOString(), storyId: current.activeStoryId, ...asset }, ...(current.assets || [])] }); };
+
+  const recreateCharacter = async (character, uploadedFile = null) => {
+    if (!character || busyRef.current || recreatingCharacterId) return;
+    busyRef.current = true;
+    setRecreatingCharacterId(character.id);
+    const current = readWorkspace();
+    const activeTemplate = current.templateId || selectedTemplate;
+    const currentStoryId = current.activeStoryId;
+    const priorStatus = current.status;
+    try {
+      if (!currentStoryId) throw new Error('Create a storyboard before rebuilding a character sheet.');
+      updateWorkspace({ status: 'character', pipelineStage: 'character', stageMessage: `Preparing ${character.name}'s character reference...`, error: '' });
+      const storyAssets = (current.assets || []).filter((asset) => asset.storyId === currentStoryId);
+      const previousSheet = storyAssets.find((asset) => asset.characterId === character.id && asset.assetRole === 'character-sheet')
+        || storyAssets.find((asset) => asset.title === 'Character + visual bible');
+      const savedUploadedReference = uploadedFile ? null : storyAssets.find((asset) => String(asset.characterId) === String(character.id) && asset.referenceType === 'character' && asset.assetRole === 'reference-upload');
+      let uploadedReferenceUrl = savedUploadedReference?.url || null;
+      if (uploadedFile) {
+        uploadedReferenceUrl = await uploadReferenceImage(uploadedFile, {
+          storyId: currentStoryId,
+          assetRole: 'reference-upload',
+          assetTitle: `${character.name} - uploaded identity reference`,
+          referenceType: 'character',
+          referenceTarget: String(character.id),
+          characterId: String(character.id),
+        });
+        addBeatAsset({ kind: 'Images', title: `${character.name} - uploaded identity reference`, url: uploadedReferenceUrl, prompt: `User supplied identity reference for ${character.name}`, badge: 'UPLOADED', referenceType: 'character', referenceTarget: String(character.id), characterId: character.id, assetRole: 'reference-upload' });
+      }
+      const liveAction = isLiveActionTemplate(activeTemplate);
+      const styleDirection = liveAction
+        ? `Grounded photoreal human character reference for ${activeTemplate === 'productAd' ? 'a product advertisement' : 'a short drama'}. Preserve real natural skin tone, fine skin texture and pores, realistic hair and fabric, subtle natural expressions, and motivated photographic lighting. No gloss, airbrush, beauty filter, plastic skin, or AI-slop anatomy.`
+        : 'Zack D Films stylized 3D character reference using tactile clay/plastic materials, expressive but stable proportions, vivid controlled color, warm key light and cool rim light. No accidental realism shift or malformed anatomy.';
+      const identityDirection = uploadedReferenceUrl
+        ? `${uploadedFile ? 'Use only the newly uploaded photo' : 'Use only the saved uploaded identity photo'} as the identity source. It replaces the previous character appearance completely. Preserve this photo’s recognizable face, complexion, hair and distinctive features; adapt them to the selected template style. Ignore any older generated sheet or previously uploaded face.`
+        : 'Use the current approved character sheet as the identity reference. Preserve the character exactly; change only details explicitly requested in the character description.';
+      const promptText = `Recreate one standalone character continuity sheet for ${character.name} in the ${TEMPLATES.find((item) => item.id === activeTemplate)?.name || 'selected'} template. Character description: ${character.description}. ${identityDirection} Show the same character in full-body front, side and three-quarter views plus a compact natural expression row, on a plain neutral background. Keep face, age, hair, skin tone, body proportions, outfit, accessories and character-owned props consistent. ${styleDirection} Correct anatomy with exactly two arms, two hands and plausible fingers. No extra limbs, fused hands, distorted face or eyes, text, labels or watermark.`;
+      const { data: { session } = {} } = await supabase.auth.getSession();
+      const response = await fetch(getApiUrl('/api/generate-image'), {
+        method: 'POST',
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ model: 'nano-banana-2', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id, assetRole: 'character-sheet', assetTitle: `Character - ${character.name}`, characterId: character.id, referenceImages: uploadedReferenceUrl ? [uploadedReferenceUrl] : [previousSheet?.url].filter(Boolean) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      const imageUrl = data.url || data.imageUrl;
+      if (!response.ok || !imageUrl) throw new Error(data.error || `Could not recreate ${character.name}'s character sheet.`);
+      addBeatAsset({ kind: 'Images', title: `Character - ${character.name}`, url: imageUrl, prompt: promptText, characterId: character.id, assetRole: 'character-sheet', badge: 'CHARACTER SHEET - UPDATED' });
+      const hasFinalVideo = (readWorkspace().assets || []).some((asset) => asset.storyId === currentStoryId && asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT'));
+      updateWorkspace({ status: hasFinalVideo ? 'complete' : 'draft', pipelineStage: 'character', stageMessage: `${character.name}'s character sheet is updated and ready for new scene generations.`, error: '' });
+      refreshPersistentAssets();
+      setBoardTab('Cast');
+    } catch (failure) {
+      setError(failure.message || `Could not recreate ${character.name}'s character sheet.`);
+      updateWorkspace({ status: priorStatus === 'complete' ? 'complete' : 'error', pipelineStage: 'character', stageMessage: `Character sheet update failed for ${character.name}.`, error: failure.message || 'Could not recreate this character.' });
+    } finally {
+      busyRef.current = false;
+      setRecreatingCharacterId(null);
+    }
+  };
+
+  const getWorkspaceLocations = (current = readWorkspace()) => {
+    const plannedLocations = current.plan?.locations;
+    if (Array.isArray(plannedLocations) && plannedLocations.length) return plannedLocations;
+    return [{
+      locationId: 'location-1',
+      name: 'Primary location',
+      description: current.locationBible || 'Describe the story location, its layout, materials, lighting, and defining landmarks.',
+    }];
+  };
+
+  const saveLocationPlan = (current, locations, planOverrides = {}) => {
+    const locationBible = locations.map((location) => `${location.name || location.locationId}: ${location.description || ''}`).join('\n');
+    const plan = { ...(current.plan || current.manualDraft?.plan || {}), locations, locationBible, ...planOverrides };
+    const manualDraft = current.manualDraft ? { ...current.manualDraft, plan } : current.manualDraft;
+    const pendingProduction = current.pendingProduction ? { ...current.pendingProduction, plan } : current.pendingProduction;
+    updateWorkspace({ plan, locationBible, ...(manualDraft ? { manualDraft } : {}), ...(pendingProduction ? { pendingProduction } : {}) });
+    return plan;
+  };
+
+  const addStoryLocation = () => {
+    const current = readWorkspace();
+    const locations = getWorkspaceLocations(current);
+    const location = {
+      locationId: `location-${Date.now()}`,
+      name: `New location ${locations.length + 1}`,
+      description: 'Describe this location’s layout, materials, lighting, and defining landmarks.',
+    };
+    saveLocationPlan(current, [...locations, location]);
+    setBoardTab('Cast');
+  };
+
+  const updateStoryLocation = (locationId, change) => {
+    const current = readWorkspace();
+    const patch = typeof change === 'string' ? { description: change } : change || {};
+    const locations = getWorkspaceLocations(current).map((location) => String(location.locationId) === String(locationId) ? { ...location, ...patch } : location);
+    saveLocationPlan(current, locations);
+  };
+
+  const toggleLocationScene = (locationId, beatId, enabled) => {
+    const current = readWorkspace();
+    const beatIndex = (current.beats || []).findIndex((beat) => String(beat.id) === String(beatId));
+    if (beatIndex < 0) return;
+    const nextIds = (ids = []) => {
+      const values = new Set(ids.map(String));
+      if (enabled) values.add(String(locationId));
+      else values.delete(String(locationId));
+      return [...values];
+    };
+    const plan = { ...(current.plan || current.manualDraft?.plan || {}) };
+    for (const key of ['scenes', 'beats']) {
+      if (Array.isArray(plan[key]) && plan[key][beatIndex]) {
+        plan[key] = plan[key].map((scene, index) => index === beatIndex ? { ...scene, locationIds: nextIds(scene.locationIds) } : scene);
+      }
+    }
+    const beats = current.beats.map((beat, index) => index === beatIndex ? { ...beat, locationIds: nextIds(beat.locationIds) } : beat);
+    const manualDraft = current.manualDraft ? { ...current.manualDraft, plan } : current.manualDraft;
+    const pendingProduction = current.pendingProduction ? { ...current.pendingProduction, plan } : current.pendingProduction;
+    updateWorkspace({ plan, beats, ...(manualDraft ? { manualDraft } : {}), ...(pendingProduction ? { pendingProduction } : {}) });
+  };
+
+  const recreateLocation = async (location, uploadedFile = null) => {
+    if (!location?.locationId || busyRef.current || recreatingLocationId) return;
+    busyRef.current = true;
+    setRecreatingLocationId(location.locationId);
+    const current = readWorkspace();
+    const activeTemplate = current.templateId || selectedTemplate;
+    const currentStoryId = current.activeStoryId;
+    const priorStatus = current.status;
+    try {
+      if (!currentStoryId) throw new Error('Create a storyboard before rebuilding a location reference.');
+      updateWorkspace({ status: 'character', pipelineStage: 'character', stageMessage: `Preparing ${location.name || location.locationId} location reference...`, error: '' });
+      const storyAssets = (current.assets || []).filter((asset) => asset.storyId === currentStoryId);
+      const previousLocationSheet = storyAssets.find((asset) => String(asset.locationId) === String(location.locationId) && asset.assetRole === 'location-reference');
+      const savedUploadedReference = uploadedFile ? null : storyAssets.find((asset) => String(asset.locationId) === String(location.locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload');
+      let uploadedReferenceUrl = savedUploadedReference?.url || null;
+      if (uploadedFile) {
+        uploadedReferenceUrl = await uploadReferenceImage(uploadedFile, {
+          storyId: currentStoryId,
+          assetRole: 'reference-upload',
+          assetTitle: `${location.name || location.locationId} - uploaded location reference`,
+          referenceType: 'location',
+          referenceTarget: String(location.locationId),
+          locationId: String(location.locationId),
+        });
+        addBeatAsset({ kind: 'Images', title: `${location.name || location.locationId} - uploaded location reference`, url: uploadedReferenceUrl, prompt: `User supplied location reference for ${location.name || location.locationId}`, badge: 'UPLOADED', referenceType: 'location', referenceTarget: String(location.locationId), locationId: location.locationId, assetRole: 'reference-upload' });
+      }
+      const liveAction = isLiveActionTemplate(activeTemplate);
+      const visualStyle = liveAction
+        ? 'Photoreal cinematic live-action location, natural practical lighting, believable real-world materials and photographic exposure; no glossy CGI or over-processed look.'
+        : 'Zack D Films stylized 3D environment with tactile clay/plastic materials, expressive shapes, controlled color, warm key light, cool rim light, and macro depth of field.';
+      const referenceDirection = uploadedReferenceUrl
+        ? `${uploadedFile ? 'The newly uploaded image' : 'The saved uploaded location image'} is the sole and primary layout reference. Replace the old location design with this place. Match its architecture, layout, fixtures, palette, and defining landmarks; do not use prior generated location images.`
+        : previousLocationSheet?.url
+          ? 'Use the approved location reference as the continuity base. Change only details specified in the location description.'
+          : 'Create the location directly from the supplied description.';
+      const promptText = `Create one standalone location continuity reference for the ${TEMPLATES.find((item) => item.id === activeTemplate)?.name || 'selected'} story. Location: ${location.name || location.locationId}. Description: ${location.description || current.locationBible || ''}. ${referenceDirection} Show the environment only with no characters, no collage, no contact sheet, and no text. Preserve stable architecture, entrances, windows, furniture, prop positions, camera geography, palette, and motivated light direction so multiple scenes can be filmed in the same place. ${visualStyle} Vertical 9:16 establishing view, clean composition, no labels or watermark.`;
+      const { data: { session } = {} } = await supabase.auth.getSession();
+      const response = await fetch(getApiUrl('/api/generate-image'), {
+        method: 'POST',
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          model: 'nano-banana-2', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style',
+          projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id,
+          assetRole: 'location-reference', assetTitle: `Location - ${location.name || location.locationId}`,
+          locationId: location.locationId,
+          referenceImages: uploadedReferenceUrl ? [uploadedReferenceUrl] : [previousLocationSheet?.url].filter(Boolean),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      const imageUrl = data.url || data.imageUrl;
+      if (!response.ok || !imageUrl) throw new Error(data.error || `Could not recreate ${location.name || location.locationId}.`);
+      addBeatAsset({ kind: 'Images', title: `Location - ${location.name || location.locationId}`, url: imageUrl, prompt: promptText, locationId: location.locationId, assetRole: 'location-reference', badge: 'LOCATION REFERENCE - UPDATED' });
+      const hasFinalVideo = (readWorkspace().assets || []).some((asset) => asset.storyId === currentStoryId && asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT'));
+      updateWorkspace({ status: hasFinalVideo ? 'complete' : 'draft', pipelineStage: 'character', stageMessage: `${location.name || location.locationId} location reference is updated and ready for scene generations.`, error: '' });
+      refreshPersistentAssets();
+      setBoardTab('Cast');
+    } catch (failure) {
+      setError(failure.message || `Could not recreate ${location.name || 'this location'}.`);
+      updateWorkspace({ status: priorStatus === 'complete' ? 'complete' : 'error', pipelineStage: 'character', stageMessage: `Location reference update failed for ${location.name || location.locationId}.`, error: failure.message || 'Could not recreate this location.' });
+    } finally {
+      busyRef.current = false;
+      setRecreatingLocationId(null);
+    }
+  };
+
+  const toggleReusableCharacter = (character) => {
+    const current = readWorkspace();
+    const storyAssets = (current.assets || []).filter((asset) => asset.storyId === current.activeStoryId && asset.kind === 'Images');
+    const sheet = storyAssets.find((asset) => asset.characterId === character.id && asset.assetRole === 'character-sheet')
+      || (characters.length === 1 ? storyAssets.find((asset) => asset.title === 'Character + visual bible') : null);
+    if (!sheet?.url) {
+      setError(`Recreate ${character.name}'s individual character sheet first, then save it for new projects.`);
+      setBoardTab('Cast');
+      return;
+    }
+    const saved = current.reusableCharacters || [];
+    const savedIndex = saved.findIndex((item) => (item.characterId === character.id && item.sourceStoryId === current.activeStoryId) || item.character?.name === character.name);
+    const alreadySaved = savedIndex >= 0;
+    const reusableCharacters = alreadySaved
+      ? saved.filter((_, index) => index !== savedIndex)
+      : [...saved, { characterId: character.id, character: { ...character }, url: sheet.url, assetTitle: sheet.title, sourceAssetId: sheet.id, sourceStoryId: current.activeStoryId }];
+    updateWorkspace({ reusableCharacters });
+    setError('');
+  };
+  const setStageForRecreate = (status, stageMessage) => updateWorkspace({ status, pipelineStage: status, stageMessage, error: '' });
+
+  const changeAutoMode = (enabled) => {
+    setAutoMode(enabled);
+    localStorage.setItem(AUTO_MODE_KEY, String(enabled));
+  };
+  const updateManualDraftScript = (script) => {
+    const current = readWorkspace();
+    if (!current.manualDraft) return;
+    updateWorkspace({ manualDraft: { ...current.manualDraft, script }, script });
+  };
+  const applyManualHookSuggestion = (suggestion) => {
+    const draft = readWorkspace().manualDraft;
+    const hook = String(suggestion || '').trim();
+    if (!draft || !hook) return;
+    const lines = String(draft.script || '').split('\n');
+    let openingIndex = lines.findIndex((line) => /^\s*[^:\n]{1,80}:\s+\S/.test(line));
+    if (openingIndex < 0 && draft.inputType === 'verbatim_script') {
+      const cueIndex = lines.findIndex((line) => {
+        const value = line.trim();
+        return /^[A-Z][A-Z0-9 ._'()-]{0,40}$/.test(value) && !/^(?:INT\.|EXT\.|INT\/EXT\.|EST\.|CUT TO|FADE)/.test(value);
+      });
+      if (cueIndex >= 0) openingIndex = lines.findIndex((line, index) => index > cueIndex && line.trim() && !/^\s*[([]/.test(line));
+    }
+    if (openingIndex < 0) openingIndex = lines.findIndex((line) => line.trim() && !/^\s*(?:INT\.|EXT\.|INT\/EXT\.|EST\.|CUT TO:|FADE IN:|FADE OUT\.)/i.test(line) && !/^\s*[([]/.test(line));
+    if (openingIndex < 0) openingIndex = lines.findIndex((line) => line.trim());
+    if (openingIndex < 0) lines.push(hook);
+    else {
+      const line = lines[openingIndex];
+      const speaker = line.match(/^([^:\n]{1,80}:\s*)/);
+      const prefix = speaker?.[0] || '';
+      const body = line.slice(prefix.length);
+      const sentence = body.match(/^(.+?[.!?])(?=\s|$)([\s\S]*)$/);
+      const punctuation = /[.!?…]$/.test(hook) ? '' : '?';
+      const remainder = sentence ? sentence[2].trimStart() : '';
+      lines[openingIndex] = `${prefix}${hook}${punctuation}${remainder ? ` ${remainder}` : ''}`;
+    }
+    updateManualDraftScript(lines.join('\n'));
+  };
+  const updateManualVisualNotes = (visualNotes) => {
+    const current = readWorkspace();
+    if (!current.manualDraft) return;
+    updateWorkspace({ manualDraft: { ...current.manualDraft, visualNotes } });
+  };
+  const reviseManualDraft = (revisionNote) => {
+    const draft = readWorkspace().manualDraft;
+    if (!draft || !revisionNote.trim()) return;
+    const plannerInput = `Original brief: ${draft.topic}\nCurrent script draft:\n${draft.script}\n\nUser revision request:\n${revisionNote.trim()}\n\nRevise the script and timed scene plan to follow the user's request. Keep the same selected template and duration.`;
+    runProduction(draft.topic, { topic: draft.topic, plannerInput, planOnly: true, storyId: draft.storyId, totalDuration: draft.totalDuration, durations: draft.durations, templateId: draft.templateId, voice: draft.voice, voiceEnabled: draft.voiceEnabled, soundEffectsEnabled: draft.soundEffectsEnabled, userOverrides: { sourceTopic: draft.topic, revisionRequest: revisionNote.trim() } });
+  };
+  const prepareManualReferences = () => {
+    const draft = readWorkspace().manualDraft;
+    if (!draft) return;
+    const scriptChanged = draft.script.trim() !== String(draft.sourceScript ?? draft.plan?.voiceover ?? '').trim();
+    const inputType = scriptChanged ? 'verbatim_script' : draft.inputType || 'topic_or_brief';
+    runProduction(draft.topic, {
+      topic: draft.topic,
+      plannerInput: scriptChanged ? draft.script : inputType === 'verbatim_script' ? draft.sourceScript : draft.topic,
+      inputType,
+      userOverrides: scriptChanged ? { sourceTopic: draft.topic, userApprovedScript: true } : {},
+      plan: scriptChanged ? undefined : draft.plan,
+      modelUsed: draft.modelUsed,
+      stopAfterReferences: true,
+      storyId: draft.storyId,
+      totalDuration: draft.totalDuration,
+      durations: draft.durations,
+      templateId: draft.templateId,
+      voice: draft.voice,
+      voiceEnabled: draft.voiceEnabled,
+      soundEffectsEnabled: draft.soundEffectsEnabled,
+      visualNotes: draft.visualNotes || '',
+    });
+  };
+  const generateManualVideo = () => {
+    const draft = readWorkspace().manualDraft;
+    if (!draft) return;
+    const scriptChanged = draft.script.trim() !== String(draft.sourceScript ?? draft.plan?.voiceover ?? '').trim();
+    if (scriptChanged) return prepareManualReferences();
+    runProduction(draft.topic, { topic: draft.topic, plannerInput: draft.topic, plan: draft.plan, modelUsed: draft.modelUsed, reuseReferences: true, storyId: draft.storyId, totalDuration: draft.totalDuration, durations: draft.durations, templateId: draft.templateId, voice: draft.voice, voiceEnabled: draft.voiceEnabled, soundEffectsEnabled: draft.soundEffectsEnabled });
+  };
+
+  useEffect(() => () => { if (voiceoverObjectUrlRef.current) URL.revokeObjectURL(voiceoverObjectUrlRef.current); }, []);
+
+  const manualDraft = workspace.manualDraft || null;
+  const isManualProductAd = manualDraft?.templateId === 'productAd';
+  const manualHookSuggestions = Array.isArray(manualDraft?.hookSuggestions) ? manualDraft.hookSuggestions : Array.isArray(manualDraft?.plan?.hookSuggestions) ? manualDraft.plan.hookSuggestions : [];
+  const manualScriptChanged = Boolean(manualDraft && manualDraft.script.trim() !== String(manualDraft.sourceScript ?? manualDraft.plan?.voiceover ?? '').trim());
+  const manualVisualChange = Boolean(manualDraft?.visualNotes?.trim());
+  const manualNeedsReferenceRefresh = Boolean(manualDraft && (workspace.assets || []).some((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId) && !(manualDraft.referenceUrls || []).includes(asset.url)));
+  const manualAction = manualDraft?.stage === 'references_ready' && !manualScriptChanged && !manualVisualChange && !manualNeedsReferenceRefresh ? generateManualVideo : prepareManualReferences;
+  const manualActionLabel = manualDraft?.stage !== 'references_ready' ? (manualDraft?.inputType === 'verbatim_script' ? 'Create cast & location sheets' : 'Create character sheets') : manualScriptChanged || manualVisualChange || manualNeedsReferenceRefresh ? 'Rebuild character sheets' : 'Generate video';
+  const manualUploadedReferences = manualDraft ? (workspace.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId)) : [];
+
+  const workspaceView = (
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#0a0b0e] text-white lg:flex-row">
+      <aside className="flex max-h-[24vh] w-full shrink-0 flex-col border-b border-white/[.08] bg-[#0e0f11] lg:max-h-none lg:w-[250px] lg:border-b-0 lg:border-r xl:w-[285px]">
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div><div className="text-[11px] font-semibold">Assets</div><div className="mt-0.5 text-[9px] text-white/35">Your saved story assets</div></div><label className={`grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-white/55 hover:text-white ${isUploadingReference ? 'cursor-wait opacity-50' : 'cursor-pointer'}`} title={isUploadingReference ? 'Saving reference...' : 'Upload asset'}><ImagePlus size={14}/><input type="file" accept="image/*,audio/*" multiple className="hidden" disabled={isUploadingReference} onChange={addReference}/></label></div>
+        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/[.06] px-3 py-2">{FILTERS.map((item) => <button key={item} onClick={() => setFilter(item)} className={`shrink-0 rounded-lg px-2 py-1.5 text-[8px] ${filter === item ? 'bg-white/[.09] text-white' : 'text-white/35 hover:text-white/70'}`}>{item}{item === 'All assets' && <span className="ml-1 text-white/35">{galleryAssets.length}</span>}</button>)}</div>
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">{visibleAssets.length ? <div className="grid grid-cols-2 gap-2">{visibleAssets.map((asset) => <button key={asset.id} onClick={() => setSelected(asset)} className="group overflow-hidden rounded-xl border border-white/[.08] bg-[#151619] text-left hover:border-white/20"><div className="relative aspect-[4/5] overflow-hidden bg-black">{asset.kind === 'Videos' ? <video src={asset.url} className="h-full w-full object-cover" muted/> : asset.kind === 'Audio' ? <div className="flex h-full items-center justify-center text-[#d2ff58]"><AudioLines size={24}/></div> : <img src={asset.url} alt={asset.title} className="h-full w-full object-cover"/>}<span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-1 text-[6px] font-bold text-white/80">{userFacingAssetBadge(asset.badge)}</span></div><div className="truncate px-2 py-1.5 text-[8px] text-white/65">{asset.title}</div></button>)}</div> : <div className="grid h-full min-h-[120px] place-items-center rounded-xl border border-dashed border-white/[.09] text-center text-[9px] text-white/35">Your images, scenes, and audio will appear here.</div>}</div>
+        <div className="shrink-0 border-t border-white/[.07] px-3 py-3"><div className="mb-2 text-[8px] uppercase tracking-[.16em] text-white/35">Choose a video template</div><div className="space-y-1.5">{TEMPLATES.map((template) => { const active = selectedTemplate === template.id; return <button key={template.id} type="button" aria-pressed={active} onClick={() => chooseTemplate(template.id)} className={`flex w-full items-center gap-2 rounded-xl border p-2.5 text-left transition ${active ? 'border-[#d2ff58]/50 bg-[#d2ff58]/[.08] text-white shadow-[inset_2px_0_0_#d2ff58]' : 'border-white/[.08] bg-white/[.02] text-white/55 hover:border-white/20 hover:text-white/80'}`}><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${active ? 'bg-[#d2ff58]/15 text-[#d2ff58]' : 'bg-white/[.05] text-white/45'}`}>{template.icon}</span><span className="min-w-0 flex-1"><span className="block text-[9px] font-semibold">{template.name}</span><span className="mt-0.5 block text-[7px] text-white/35">{template.subtitle}</span></span>{active && <Check size={13} className="shrink-0 text-[#d2ff58]"/>}</button>; })}</div><div className="mt-2 text-[7px] text-white/30">Template switches story structure, image prompts, motion and native audio direction.</div></div>
+      </aside>
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={{backgroundImage:'radial-gradient(ellipse 62% 280px at 50% 100%, rgba(213,255,64,0.10), transparent 72%), linear-gradient(rgba(148,158,186,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.035) 1px, transparent 1px)',backgroundSize:'100% 280px, 20px 20px, 20px 20px'}}>
+        <div className="min-h-0 flex-1 overflow-hidden p-2 sm:p-3">
+          {manualScriptOpen && !busy ? <section className="mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.09] bg-[#101114]/95 shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/[.08] px-5 py-4"><div><div className="flex items-center gap-2 text-[8px] font-semibold uppercase tracking-[.18em] text-[#d2ff58]"><FileText size={12}/> Manual script input</div><h2 className="mt-1 text-base font-semibold">Bring your own script</h2><p className="mt-1 text-[9px] text-white/45">{TEMPLATES.find((item) => item.id === selectedTemplate)?.name} · {parseInt(duration, 10) || 10}s · paste dialogue or upload a text script</p></div><button type="button" onClick={() => setManualScriptOpen(false)} className="rounded-lg border border-white/10 px-3 py-1.5 text-[8px] text-white/55 transition hover:border-white/25 hover:text-white">Close</button></div>
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+              <div className="rounded-xl border border-sky-300/10 bg-sky-300/[.04] p-3 text-[9px] leading-relaxed text-white/65">Paste the full script, including character dialogue, scene headings, and action directions, or upload a <span className="text-sky-100">.txt, .md, or .fountain</span> file. The planner will keep the dialogue in order, fit the scenes to your selected length, and identify the characters, places, and props for the selected style.</div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><div className="text-[9px] text-white/45">Dialogue format tips: <span className="text-white/65">MAYA: We have to leave.</span> or use screenplay character cues on their own line.</div><label className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#d2ff58]/25 bg-[#d2ff58]/[.07] px-3 text-[8px] font-semibold text-[#d2ff58] transition hover:bg-[#d2ff58]/[.12]"><Upload size={13}/> Upload script<input type="file" accept=".txt,.md,.fountain,text/plain,text/markdown" className="hidden" onChange={handleManualScriptFile}/></label></div>
+              {manualScriptFileName && <div className="text-[8px] text-white/40">Loaded: <span className="text-white/70">{manualScriptFileName}</span></div>}
+              <label className="block"><span className="mb-2 block text-[9px] font-semibold text-white/65">Script and dialogue <span className="font-normal text-white/35">· editable before planning</span></span><textarea value={manualScriptText} onChange={(event) => { setManualScriptText(event.target.value); if (manualScriptFileName) setManualScriptFileName(''); }} rows={16} maxLength={60000} className="custom-scrollbar min-h-[280px] w-full resize-y rounded-xl border border-white/[.1] bg-[#090a0c] p-4 font-mono text-[11px] leading-6 text-white/85 outline-none transition focus:border-[#d2ff58]/45" placeholder={'INT. KITCHEN - NIGHT\n\nMAYA: Did you hear that?\n\nA glass rolls to the edge of the counter...'} /></label>
+              <div className="flex items-center justify-between text-[8px] text-white/35"><span>Spoken text stays in order; scene directions guide visuals and continuity.</span><span>{manualScriptText.length.toLocaleString()} / 60,000</span></div>
+              {error && <div role="alert" className="rounded-lg border border-rose-300/20 bg-rose-300/[.06] px-3 py-2 text-[9px] text-rose-100/80">{error}</div>}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/[.08] px-5 py-3"><span className="text-[8px] text-white/40">No images or video are generated until you review the extracted plan and continue.</span><button type="button" disabled={busy || !manualScriptText.trim()} onClick={startManualScriptPlan} className="flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"><FileText size={12}/>Analyze script & plan</button></div>
+          </section> : manualDraft && !busy && workspace.status !== 'error' && workspace.status !== 'interrupted' ? <section className="mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.09] bg-[#101114]/95 shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/[.08] px-5 py-4"><div><div className="text-[8px] font-semibold uppercase tracking-[.18em] text-[#d2ff58]">Manual workflow · script review</div><h2 className="mt-1 text-base font-semibold">{manualDraft.stage === 'references_ready' ? 'Review your cast and script' : 'Edit the script before visuals'}</h2><p className="mt-1 text-[9px] text-white/45">{manualDraft.topic} · {manualDraft.totalDuration}s · {TEMPLATES.find((item) => item.id === manualDraft.templateId)?.name}</p></div><span className="rounded-full border border-white/10 px-3 py-1.5 text-[8px] text-white/55">Manual review</span></div>
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+              {manualDraft.storyArc && <div className="rounded-xl border border-sky-300/10 bg-sky-300/[.04] p-3"><div className="text-[8px] font-semibold uppercase tracking-wider text-sky-200/70">Story direction</div><p className="mt-1 text-[10px] leading-relaxed text-white/70">{manualDraft.storyArc}</p></div>}
+              {manualDraft.inputType === 'verbatim_script' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3"><div className="text-[9px] font-semibold text-white/75">Cast and world extracted from your script</div><div className="mt-2 grid gap-3 sm:grid-cols-3"><div><div className="text-[7px] uppercase tracking-wider text-white/35">Characters</div><div className="mt-1 space-y-1 text-[9px] text-white/70">{(manualDraft.plan?.characters || []).length ? manualDraft.plan.characters.map((character) => <div key={character.characterId || character.name}>{character.name}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[7px] uppercase tracking-wider text-white/35">Locations</div><div className="mt-1 space-y-1 text-[9px] text-white/70">{(manualDraft.plan?.locations || []).length ? manualDraft.plan.locations.map((location) => <div key={location.locationId}>{location.name || location.locationId}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[7px] uppercase tracking-wider text-white/35">Story props</div><div className="mt-1 space-y-1 text-[9px] text-white/70">{(manualDraft.plan?.props || []).length ? manualDraft.plan.props.map((prop) => <div key={prop.propId}>{prop.name || prop.propId}</div>) : <div className="text-white/35">None identified</div>}</div></div></div></div>}
+              {manualHookSuggestions.length > 0 && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3"><div className="mb-2 text-[9px] font-semibold text-white/75">Hook suggestions <span className="font-normal text-white/40">· select one to replace the opening line</span></div><div className="grid gap-2">{manualHookSuggestions.slice(0, 3).map((hook, index) => <button key={`${index}-${hook}`} type="button" onClick={() => applyManualHookSuggestion(hook)} className="flex items-start justify-between gap-3 rounded-lg border border-white/[.08] bg-black/20 px-3 py-2 text-left transition hover:border-[#d2ff58]/35"><span className="text-[9px] leading-relaxed text-white/75">{hook}</span><span className="shrink-0 pt-0.5 text-[7px] font-semibold uppercase tracking-wide text-[#d2ff58]">Use</span></button>)}</div></section>}
+              <label className="block"><span className="mb-2 block text-[9px] font-semibold text-white/65">{manualDraft.inputType === 'verbatim_script' ? 'Original script and dialogue' : 'Voiceover and dialogue script'} <span className="font-normal text-white/35">· edit freely</span></span><textarea value={manualDraft.script} onChange={(event) => updateManualDraftScript(event.target.value)} rows={Math.max(8, Math.min(16, manualDraft.script.split('\n').length + 3))} className="custom-scrollbar min-h-[220px] w-full resize-y rounded-xl border border-white/[.1] bg-[#090a0c] p-4 text-[12px] leading-6 text-white/85 outline-none transition focus:border-[#d2ff58]/45" placeholder="Your script appears here for review." /></label>
+              <label className="block"><span className="mb-2 block text-[9px] font-semibold text-white/65">Character and location notes <span className="font-normal text-white/35">· optional, refine between rounds</span></span><textarea value={manualDraft.visualNotes || ''} onChange={(event) => updateManualVisualNotes(event.target.value)} rows={3} className="w-full resize-y rounded-xl border border-white/[.1] bg-[#090a0c] p-3 text-[10px] leading-relaxed text-white/80 outline-none transition focus:border-[#d2ff58]/45" placeholder="Example: Use my uploaded portrait for Kera; keep the short curly hair and denim jacket." /></label>
+              <div className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-[9px] font-semibold text-white/75">Cast, location{isManualProductAd ? ', and product' : ''} references</div><div className="mt-1 text-[8px] text-white/40">Choose what each upload represents so the planner keeps the right visual details.</div></div><label className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#d2ff58]/25 bg-[#d2ff58]/[.07] px-3 text-[8px] font-semibold text-[#d2ff58] hover:bg-[#d2ff58]/[.12] ${isUploadingReference ? 'cursor-wait opacity-50' : 'cursor-pointer'}`}><ImagePlus size={12}/> {isUploadingReference ? 'Saving reference...' : `Add ${manualReferenceKind} image`}<input type="file" accept="image/*" multiple className="hidden" disabled={isUploadingReference} onChange={(event) => addReference(event, { referenceType: manualReferenceKind, referenceTarget: manualReferenceTarget })}/></label></div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2"><label className="text-[8px] text-white/45">Reference type<select value={manualReferenceKind} onChange={(event) => { setManualReferenceKind(event.target.value); setManualReferenceTarget('auto'); }} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[9px] text-white/80 outline-none focus:border-[#d2ff58]/40"><option value="character">Character</option><option value="location">Location</option>{isManualProductAd && <option value="product">Product</option>}</select></label><label className="text-[8px] text-white/45">Apply to<select value={manualReferenceTarget} onChange={(event) => setManualReferenceTarget(event.target.value)} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[9px] text-white/80 outline-none focus:border-[#d2ff58]/40"><option value="auto">{manualReferenceKind === 'character' ? 'Lead character' : manualReferenceKind === 'product' ? 'All product shots' : 'All locations'}</option>{manualReferenceKind === 'character' ? (manualDraft.plan?.characters || []).map((character) => <option key={character.characterId} value={character.characterId}>{character.name}</option>) : manualReferenceKind === 'product' ? null : (manualDraft.plan?.locations || []).map((location) => <option key={location.locationId} value={location.locationId}>{location.name || location.locationId}</option>)}</select></label></div>
+                {manualUploadedReferences.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{manualUploadedReferences.map((asset) => <div key={asset.id} className="flex items-center gap-2 rounded-lg border border-white/[.08] bg-black/20 p-1.5"><img src={asset.url} alt={asset.title} className="h-10 w-8 rounded object-cover"/><span className="max-w-40 truncate text-[8px] text-white/65">{asset.title}</span></div>)}</div>}
+              </div>
+              {manualDraft.stage === 'references_ready' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.04] p-3 text-[9px] leading-relaxed text-white/60">Character and location sheets are in the left Assets library. {manualScriptChanged ? 'Your script has changed, so rebuild the sheets to match it.' : 'Review them, then continue when you are ready.'}</div>}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/[.08] px-5 py-3"><span className="text-[8px] text-white/40">Chat messages revise the script; use the notes field for character or location changes.</span><button type="button" disabled={busy || !manualDraft.script.trim()} onClick={manualAction} className="flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"><Play size={12} fill="currentColor"/>{manualActionLabel}</button></div>
+          </section> : <PipelineCStoryboard
+            workspace={workspace}
+            storageSyncStatus={r2SyncStatus}
+            storageSyncError={r2SyncError}
+            onRetryStorageSync={retryR2ProjectSave}
+            savedStories={savedStories}
+            savedStoriesLoading={savedStoriesLoading}
+            savedStoriesError={savedStoriesError}
+            startingNewStory={startingNewStory}
+            openingStoryId={openingStoryId}
+            onNewStory={startNewStory}
+            onOpenStory={openSavedStory}
+            beats={beats}
+            assets={assets}
+            characters={characters}
+            selectedTemplate={selectedTemplate}
+            selected={selected}
+            setSelected={setSelected}
+            boardTab={boardTab}
+            setBoardTab={setBoardTab}
+            continuityLocked={continuityLocked}
+            toggleContinuity={() => updateWorkspace({ continuityLocked: !continuityLocked })}
+            busy={busy}
+             canResume={Boolean(workspace.pendingProduction || workspace.plan || workspace.topic)}
+             onResume={resumeProduction}
+            recreatingBeatId={recreatingBeatId}
+            onRecreateBeat={openRecreateDialog}
+             recreatingCharacterId={recreatingCharacterId}
+             onRecreateCharacter={recreateCharacter}
+             recreatingLocationId={recreatingLocationId}
+             onRecreateLocation={recreateLocation}
+             onAddLocation={addStoryLocation}
+             onUpdateLocation={updateStoryLocation}
+             onToggleLocationScene={toggleLocationScene}
+             onToggleReusableCharacter={toggleReusableCharacter}
+            sceneEditFor={sceneEditFor}
+            updateSceneEdit={updateSceneEdit}
+            applyStoryboardCuts={applyStoryboardCuts}
+          />}
+        </div>        <div className="shrink-0 border-t border-white/[.08] bg-[#0b0c0e]/95 px-2 pt-1">
+          <div className="flex items-center justify-between px-3 pb-1"><span className="rounded-full border border-sky-300/20 bg-sky-300/[.06] px-2 py-1 text-[7px] font-medium text-sky-200/75">Story assistant</span><span className="text-[7px] text-white/35">{TEMPLATES.find((item) => item.id === selectedTemplate)?.name} · Voice and sound {z3dVoiceEnabled ? 'on' : 'off'}</span></div>
+          <div className="flex items-center justify-between gap-3 px-3 pb-2 pt-1"><div><div className="text-[8px] font-semibold text-white/70">Creation mode</div><div className="mt-0.5 text-[7px] text-white/35">{autoMode ? 'One click: script, references, and video.' : 'Review the script and cast sheets before video generation.'}</div></div><div className="flex rounded-lg border border-white/[.09] bg-black/30 p-0.5"><button type="button" disabled={busy} aria-pressed={autoMode} onClick={() => changeAutoMode(true)} className={`rounded-md px-3 py-1.5 text-[8px] font-semibold transition ${autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/45 hover:text-white/75'}`}>Auto</button><button type="button" disabled={busy} aria-pressed={!autoMode} onClick={() => changeAutoMode(false)} className={`rounded-md px-3 py-1.5 text-[8px] font-semibold transition ${!autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/45 hover:text-white/75'}`}>Manual</button></div></div>
+          <audio ref={audioPreviewAudioRef} className="hidden" onEnded={() => setZ3dVoiceoverPlaying(false)} />
+          <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={null} referenceImageUrl={null} handleClearReferenceImage={() => {}} handleReferenceImageFile={() => {}} referenceImageInputRef={null} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-2"><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-sky-300/20 bg-sky-300/[.06] px-3 text-[9px] font-semibold text-sky-100/80 transition hover:border-sky-300/40 hover:bg-sky-300/[.1]"><FileText size={13}/>Script</button><label title="Output video length" className="relative flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-[#d2ff58]/25 bg-gradient-to-br from-[#d2ff58]/[.12] to-sky-300/[.06] px-3 text-[10px] font-semibold text-white shadow-[0_0_22px_rgba(210,255,88,.08)] transition hover:border-[#d2ff58]/50"><Film size={13} className="text-[#d2ff58]"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-4 text-[10px] font-semibold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={12} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const topic = (embedded ? z3dInput : prompt).trim(); if (!topic || busyRef.current) return; if (embedded) setZ3dInput(""); else setPrompt(""); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
+        </div>
+      </main>
+      <aside className="relative flex h-[42vh] min-h-[320px] w-full shrink-0 flex-col overflow-hidden border-t border-white/[.08] bg-[#0e0f11] lg:h-full lg:w-[390px] lg:border-l lg:border-t-0 xl:w-[420px]">
+        <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-sky-400/[.08] blur-[80px]"/><div className="pointer-events-none absolute -bottom-24 -left-16 h-64 w-64 rounded-full bg-[#d2ff58]/[.07] blur-[80px]"/>
+        <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-[#d2ff58]/20 bg-gradient-to-br from-[#d2ff58]/15 to-sky-300/[.08] text-[#d2ff58]"><Play size={13} fill="currentColor"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[300px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">9:16</span></div>
+        <div className="custom-scrollbar relative min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
+          {(() => { const item = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images'); return <>
+            <div className="relative mx-auto w-full max-w-[360px] rounded-[26px] bg-gradient-to-br from-[#d2ff58]/50 via-sky-300/25 to-violet-400/35 p-px shadow-[0_0_36px_rgba(210,255,88,.09),0_20px_70px_rgba(0,0,0,.45)]">
+              <div className="relative aspect-[9/16] overflow-hidden rounded-[25px] bg-black">
+              {item?.kind === 'Videos' ? <video ref={previewVideoRef} key={item.id} src={item.url} playsInline muted={previewMuted} className="h-full w-full object-contain" onPlay={() => setIsPreviewPlaying(true)} onPause={() => setIsPreviewPlaying(false)} onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { setPreviewDuration(event.currentTarget.duration || Number(item.duration) || 0); setPreviewTime(0); }} onEnded={() => setIsPreviewPlaying(false)} /> : item?.kind === 'Images' ? <img src={item.url} alt={item.title || 'Selected visual'} className="h-full w-full object-contain" /> : <div className="flex h-full flex-col items-center justify-center text-center text-[9px] text-white/35"><span className="grid h-12 w-12 place-items-center rounded-2xl border border-[#d2ff58]/20 bg-[#d2ff58]/[.06] text-[#d2ff58]"><Play size={18}/></span><span className="mt-3">Your final video appears here</span><span className="mt-1 text-[7px] text-white/25">Generate a story to preview it</span></div>}
+              {item?.kind === 'Videos' && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/50 to-transparent"/>}
+              </div>
+            </div>
+            {item?.kind === 'Videos' && <div className="mx-auto mt-3 w-full max-w-[360px] rounded-2xl border border-white/[.09] bg-gradient-to-br from-white/[.07] to-white/[.025] p-3 shadow-[0_12px_40px_rgba(0,0,0,.25)] backdrop-blur-xl">
+              <div className="flex items-center gap-2 text-[8px] text-white/45"><span className="tabular-nums">{formatClock(previewTime)}</span><input aria-label="Seek video" type="range" min="0" max={previewDuration || 0} step="0.05" value={Math.min(previewTime, previewDuration || 0)} onChange={(event) => { const value = Number(event.target.value); setPreviewTime(value); if (previewVideoRef.current) previewVideoRef.current.currentTime = value; }} className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full accent-[#d2ff58]" style={{background:`linear-gradient(to right,#d2ff58 ${previewDuration ? (previewTime / previewDuration) * 100 : 0}%,rgba(255,255,255,.14) 0)`}}/><span className="tabular-nums">{formatClock(previewDuration)}</span></div>
+              <div className="mt-2 flex items-center justify-between"><div className="flex items-center gap-1"><button type="button" title="Back 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.max(0, video.currentTime - 5); }} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white"><RotateCcw size={14}/></button><button type="button" title="Play or pause" onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-[#d2ff58] to-[#a9df3d] text-[#14170b] shadow-[0_0_18px_rgba(210,255,88,.18)] transition hover:brightness-110">{isPreviewPlaying ? <Pause size={15} fill="currentColor"/> : <Play size={15} fill="currentColor"/>}</button><button type="button" title="Forward 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.min(previewDuration || video.duration, video.currentTime + 5); }} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white"><RotateCw size={14}/></button></div><span className="min-w-0 flex-1 truncate px-2 text-center text-[8px] text-white/45">{item.title}</span><div className="flex items-center gap-1"><button type="button" title={previewMuted ? 'Unmute' : 'Mute'} onClick={() => setPreviewMuted((muted) => !muted)} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white">{previewMuted ? <VolumeX size={14}/> : <Volume2 size={14}/>}</button><button type="button" title="Fullscreen" onClick={() => { const video = previewVideoRef.current; if (video?.requestFullscreen) video.requestFullscreen().catch(() => {}); }} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white"><Maximize2 size={14}/></button></div></div>
+            </div>}
+            {workspace.stageMessage && <p className="mx-auto mt-3 max-w-[360px] text-[8px] leading-relaxed text-white/40">{workspace.stageMessage}</p>}
+          </>; })()}
+        </div>
+      </aside>
+      {pendingRecreateBeat && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"><section role="dialog" aria-modal="true" aria-labelledby="recreate-scene-title" className="w-full max-w-lg rounded-2xl border border-white/[.12] bg-[#111215] p-5 shadow-[0_24px_100px_rgba(0,0,0,.7)]"><div className="text-[8px] font-semibold uppercase tracking-[.18em] text-[#d2ff58]">Regenerate one scene</div><h2 id="recreate-scene-title" className="mt-2 text-base font-semibold">What should change?</h2><p className="mt-1 text-[9px] leading-relaxed text-white/45">Only scene {pendingRecreateBeat.id} · {pendingRecreateBeat.duration}s will be regenerated, then the updated scene will be stitched back into the full video.</p><textarea autoFocus value={recreateInstructions} onChange={(event) => setRecreateInstructions(event.target.value)} rows={4} placeholder="Example: Make her look worried, pause before speaking, and keep the camera still." className="mt-4 w-full resize-y rounded-xl border border-white/10 bg-black/30 p-3 text-[10px] leading-relaxed text-white/85 outline-none focus:border-[#d2ff58]/45"/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setPendingRecreateBeat(null)} className="rounded-lg border border-white/10 px-3 py-2 text-[8px] text-white/60 hover:text-white">Cancel</button><button type="button" disabled={!recreateInstructions.trim() || busy} onClick={confirmRecreateBeat} className="rounded-lg bg-[#d2ff58] px-3 py-2 text-[8px] font-bold text-[#15180b] disabled:opacity-40">Regenerate scene</button></div></section></div>}
+    </div>
+  );
+  if (embedded) return workspaceView;
+  return <div className="h-full min-h-0 w-full overflow-hidden bg-[#0b0c0e] text-white">{workspaceView}</div>;
+}

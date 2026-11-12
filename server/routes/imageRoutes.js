@@ -80,6 +80,9 @@ export default function createRouter(deps) {
 
             const { model } = req.body;
             const targetUserId = user ? user.id : req.body.userId;
+            // handleGoogle uses this ID for user-scoped storage and the assets table.
+            // Always take it from the authenticated session, never the request body.
+            req.body.userId = targetUserId;
 
             // Deduct credits based on the model
             let requiredCredits = 1; // Default (Nano Banana 2)

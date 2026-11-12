@@ -21,6 +21,9 @@
         "jsx": "react-jsx",
         "baseUrl": ".",
         "paths": {
+            "@zeroedits/*": [
+                "src/features/ZeroEdits/*"
+            ],
             "@/*": [
                 "src/*"
             ]

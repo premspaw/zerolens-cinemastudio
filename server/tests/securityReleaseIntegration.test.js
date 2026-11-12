@@ -93,7 +93,10 @@ test('configured app API origin is trusted, source storage/CDN domains remain al
 });
 
 test('template UI checks server save status before advertising local success',()=>{
-  const source=fs.readFileSync(new URL('../../src/components/pages/TemplatesPage.jsx',import.meta.url),'utf8');
-  assert.ok(source.indexOf('if (!saveRes.ok)')<source.indexOf("localStorage.setItem('custom_remix_templates'"));
-  assert.match(source,/throw new Error\(saveError\.error/);
+  const modularPath = new URL('../../src/components/templates/hooks/useTemplatesPageState.js',import.meta.url);
+  const templateSource = fs.existsSync(modularPath)
+    ? fs.readFileSync(modularPath, 'utf8')
+    : fs.readFileSync(new URL('../../src/components/pages/TemplatesPage.jsx',import.meta.url),'utf8');
+  assert.ok(templateSource.indexOf('if (!saveRes.ok)')<templateSource.indexOf("localStorage.setItem('custom_remix_templates'"));
+  assert.match(templateSource,/throw new Error\(saveError\.error/);
 });

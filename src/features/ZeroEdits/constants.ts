@@ -1,0 +1,61 @@
+import type { ChatMessageItem } from "./types";
+import { generateBeats } from "./types";
+
+export const SHOWCASE_REELS: ChatMessageItem[] = [
+  {
+    id: "reel-1",
+    role: "assistant",
+    topic: "Now Edit Reels with AI",
+    text: "Zeroedits ready. 6 studio scenes planned with movable paper cards — 9:16, script-locked, ready for export.",
+    beats: generateBeats("Now Edit Reels with AI", "15s"),
+    format: "paperCard",
+    timing: "15s",
+    voice: "EN-IN",
+    generationStatus: "ready",
+  },
+  {
+    id: "reel-procedural-dusk",
+    role: "assistant",
+    topic: "How black holes bend time and light",
+    text: "Procedural Generative World ready. Seeded mathematical orbits, harmonic wave fields, and FBM parallax ridges synchronized at 60fps.",
+    beats: generateBeats("How black holes bend time and light", "15s"),
+    format: "procedural",
+    timing: "15s",
+    voice: "EN-IN",
+    generationStatus: "ready",
+  },
+  {
+    id: "reel-2",
+    role: "assistant",
+    topic: "Why paper cards convert better",
+    text: "Tactile motion hooks viewers in the first 2 seconds. 6 dynamic paper card scenes prepared.",
+    beats: generateBeats("Why paper cards convert better", "15s"),
+    format: "paperCard",
+    timing: "15s",
+    voice: "EN-IN",
+    generationStatus: "ready",
+  },
+  {
+    id: "reel-3",
+    role: "assistant",
+    topic: "how to ride a bicycle in anime style",
+    text: "Anime cel shading, speed lines, and impact frames breaking down cycling fundamentals.",
+    beats: generateBeats("how to ride a bicycle in anime style", "15s"),
+    format: "anime",
+    timing: "15s",
+    voice: "EN-US",
+    generationStatus: "ready",
+  },
+  {
+    id: "reel-4",
+    role: "assistant",
+    topic: "Explain quantum computing in 5s",
+    text: "Black neon glitch and electric blue pulses explaining superposition and qubits in 5 seconds.",
+    beats: generateBeats("Explain quantum computing in 5s", "5s"),
+    format: "blackNeon",
+    timing: "5s",
+    voice: "EN-US",
+    generationStatus: "ready",
+  },
+];
+

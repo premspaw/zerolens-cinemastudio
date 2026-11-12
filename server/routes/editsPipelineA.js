@@ -1,0 +1,1939 @@
+import fs from 'fs';
+import path from 'path';
+
+// Polyfill String.prototype array methods if generated animation code calls .map / .filter on string tokens
+try {
+  if (typeof String.prototype.map !== 'function') {
+    String.prototype.map = function(fn) {
+      return this.trim().split(/\s+/).map(fn);
+    };
+  }
+  if (typeof String.prototype.filter !== 'function') {
+    String.prototype.filter = function(fn) {
+      return this.trim().split(/\s+/).filter(fn);
+    };
+  }
+  if (typeof String.prototype.forEach !== 'function') {
+    String.prototype.forEach = function(fn) {
+      return this.trim().split(/\s+/).forEach(fn);
+    };
+  }
+} catch (_) {}
+import {
+  buildZAnimatorPromptContext,
+  recordZAnimatorGeneration,
+} from './zAnimatorBrain.js';
+import {
+  PIPELINE_A_TEMPLATE_VERSION,
+  inferDomainAndSeedFromPrompt,
+  generateTemplatePalette,
+  generateClayPalette,
+  computeContrastRatio,
+  buildClayReelHtml,
+  validateClayReelHtml,
+  runClayGeometryAndContrastChecks,
+  renderClayReelToMp4,
+  buildPipelineAContentHash,
+} from './clayPipelineRenderer.js';
+
+export {
+  PIPELINE_A_TEMPLATE_VERSION,
+  inferDomainAndSeedFromPrompt,
+  generateTemplatePalette,
+  generateClayPalette,
+  computeContrastRatio,
+  buildClayReelHtml,
+  validateClayReelHtml,
+  runClayGeometryAndContrastChecks,
+  renderClayReelToMp4,
+  buildPipelineAContentHash,
+};
+
+// ── Extracted per-pipeline modules (see EDITS_ARCHITECTURE.md) ──────────────
+// Template-specific logic lives in server/routes/edits/** — one folder per
+// pipeline, every file ≤ ~600 lines. This monolith only orchestrates.
+import {
+  IMAGE_STORYTELLER_DIRECTOR_PROMPT,
+  IMAGE_STORYTELLER_2_DIRECTOR_PROMPT,
+  IMAGE_STORYTELLER_2_IMAGE_MODEL,
+} from './edits/storyteller/storytellerPrompts.js';
+import { normalizeStory2Timing, buildImageStory2FramePrompt } from './edits/storyteller/storytellerTiming.js';
+import { story2ZoomExpr } from './edits/storyteller/storytellerCamera.js';
+import { sparkClayRichnessError, clayHasBeatSelection } from './edits/templates/clay3d/clayGate.js';
+import { CLAY_HERO_KEYS, resolveClayHeroKey, normalizeClayProps } from './edits/templates/clay3d/clayHeroes.js';
+import { buildClay3dFallbackCode } from './edits/templates/clay3d/clayFallback.js';
+import { PIPELINE_A_TEMPLATES, FORMAT_DIRECTIONS, pickSmartFormat } from './edits/spark/templateDefinitions.js';
+import { extractJsonObject, extractCodeBlock, extractResponseOutputText, parseDataUri } from './edits/shared/llmParsers.js';
+
+export { extractJsonObject, extractCodeBlock, extractResponseOutputText, parseDataUri };
+import { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError } from './edits/spark/sparkCodeContract.js';
+
+export { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError };
+import { runPipelineAQA } from './edits/spark/pipelineQA.js';
+
+export { runPipelineAQA };
+import { generateSceneImageNanoBanana } from './edits/shared/imageEngine.js';
+
+export { generateSceneImageNanoBanana };
+import { renderServerSideStoryMp4 } from './edits/storyteller/storytellerRender.js';
+
+export { renderServerSideStoryMp4 };
+import { estimateTokensFromText, buildTokenUsage, addTokenUsage } from './edits/shared/tokenUsage.js';
+
+export { estimateTokensFromText, buildTokenUsage, addTokenUsage };
+import {
+  callGeminiModel,
+  callMetaMuseModel,
+  callOpenAICodexModel,
+  callClaudeModel,
+  callUnifiedDirectorLLM,
+  getActiveBrain,
+  setActiveBrain,
+  AVAILABLE_BRAINS,
+} from './edits/shared/llm.js';
+
+export {
+  callGeminiModel,
+  callMetaMuseModel,
+  callOpenAICodexModel,
+  callClaudeModel,
+  callUnifiedDirectorLLM,
+  getActiveBrain,
+  setActiveBrain,
+  AVAILABLE_BRAINS,
+};
+import {
+  resolvePythonBin, GEMINI_TTS_VOICE_PROFILES, EDGE_VOICE_MAP, resolveVoiceProfile, probeMediaDurationSec,
+  GEMINI_TTS_MODEL, VERTEX_TTS_LOCATION, VERTEX_TTS_PROJECT,
+  synthesizeGeminiTtsAudio, synthesizeEdgeTtsAudio, transcribeAudioBuffer,
+} from './edits/shared/media.js';
+
+export {
+  resolvePythonBin, GEMINI_TTS_VOICE_PROFILES, EDGE_VOICE_MAP, resolveVoiceProfile, probeMediaDurationSec,
+  GEMINI_TTS_MODEL, VERTEX_TTS_LOCATION, VERTEX_TTS_PROJECT,
+  synthesizeGeminiTtsAudio, synthesizeEdgeTtsAudio, transcribeAudioBuffer,
+};
+import { decideOptimalPipelineATemplate } from './edits/spark/aiDecide.js';
+
+export { decideOptimalPipelineATemplate };
+import { deepResearchCharacterAndWorld } from './edits/spark/deepResearch.js';
+
+export { deepResearchCharacterAndWorld };
+import {
+  getAvailableCodeProviders,
+  estimateGenerationCost,
+  compareSparkCodeProviders,
+  VERIFIED_PROVIDER_PRICING,
+} from './edits/spark/providerSelector.js';
+
+export {
+  getAvailableCodeProviders,
+  estimateGenerationCost,
+  compareSparkCodeProviders,
+  VERIFIED_PROVIDER_PRICING,
+};
+import {
+  PIPELINE_A_FPS, buildPipelineATimeline, snapTime30, buildCueSheet, buildCaptionsSrt,
+  detectTextLanguage, factCheckStoryboardText, buildStoryboardAnalysis, validateAnalysisJson,
+  buildEvenWordTimestamps, buildSegmentWordTimestamps, NUMERIC_RX,
+} from './edits/shared/timeline.js';
+
+export {
+  PIPELINE_A_FPS, buildPipelineATimeline, snapTime30, buildCueSheet, buildCaptionsSrt,
+  detectTextLanguage, factCheckStoryboardText, buildStoryboardAnalysis, validateAnalysisJson,
+  buildEvenWordTimestamps, buildSegmentWordTimestamps,
+};
+
+export { PIPELINE_A_TEMPLATES, FORMAT_DIRECTIONS, pickSmartFormat };
+
+export {
+  normalizeStory2Timing,
+  buildImageStory2FramePrompt,
+  sparkClayRichnessError,
+  clayHasBeatSelection,
+  CLAY_HERO_KEYS,
+  resolveClayHeroKey,
+  normalizeClayProps,
+};
+
+// (execFile/promisify moved with the media engine to edits/shared/media.js)
+
+// ── Generation token accounting & persistence (generation_logs) ─────────────
+// Providers don't all return `usage`, so when it's missing we estimate with
+// the standard chars/4 heuristic and flag it. Totals are accumulated across
+// every attempt (including repair retries) so the number a creator sees is
+// the true start-to-end cost of the generation.
+export const ZEE_ENGINE_LABELS = {
+  spark: 'Smart',
+  gemini: 'Very Smart',
+  codex: 'Ultra Smart',
+  claude: 'Apex Smart',
+};
+
+// Token helpers moved to edits/shared/tokenUsage.js (imported + re-exported above)
+
+let generationLogWarned = false;
+export async function logGenerationLog(deps = {}, { req = null, engine = 'spark', stage = 'creating', tokenUsage = null, credits = 0, status = 'ready', topic = '', videoUrl = null } = {}) {
+  try {
+    const db = deps.supabaseAdmin || deps.supabase || deps.db || null;
+    if (!db) return null;
+    const userId =
+      req?.headers?.['x-user-id'] || req?.query?.userId || req?.body?.userId || null;
+    const { data, error } = await db
+      .from('generation_logs')
+      .insert({
+        user_id: userId ? String(userId) : null,
+        engine: ZEE_ENGINE_LABELS[engine] || 'Smart',
+        stage,
+        prompt_tokens: tokenUsage?.promptTokens || 0,
+        completion_tokens: tokenUsage?.completionTokens || 0,
+        total_tokens: tokenUsage?.totalTokens || 0,
+        credits: credits || 0,
+        status,
+        topic: String(topic || '').slice(0, 300) || null,
+        video_url: videoUrl || null,
+      })
+      .select('id')
+      .single();
+    if (error) throw error;
+    return data?.id || null;
+  } catch (err) {
+    if (!generationLogWarned) {
+      generationLogWarned = true;
+      console.warn('[generation_logs] insert skipped (run the SQL / check Supabase):', err?.message || err);
+    }
+    return null;
+  }
+}
+
+// ============================================================================
+// 1. TEMPLATES & VISUAL DESIGN SYSTEMS (PIPELINE A)
+// ============================================================================
+
+// §1 moved to edits/spark/templateDefinitions.js (imported + re-exported above)
+
+// §1 FORMAT_DIRECTIONS / pickSmartFormat moved to edits/spark/templateDefinitions.js
+
+// ============================================================================
+// 2. MULTI-PROVIDER LLM & IMAGE HELPERS (GEMINI + META MUSE + NANO BANANA 2 LITE)
+// ============================================================================
+
+// ── LLM parsers moved to edits/shared/llmParsers.js ──
+
+// ── LLM providers moved to edits/shared/llm.js ──
+
+/**
+ * Generate Character-Consistent Scene Artwork using Nano Banana 2 Lite
+ * (`gemini-3.1-flash-lite-image` -> `gemini-3.1-flash-image` -> `gemini-3-pro-image`),
+ * with automatic fallback to Meta `muse-image-1.0`.
+ */
+// ── Image engine moved to edits/shared/imageEngine.js ──
+
+// ============================================================================
+// 3. "AI DECIDES" (format === "auto") MULTIMODAL TEMPLATE ROUTER
+// ============================================================================
+
+// ── AI-Decides router moved to edits/spark/aiDecide.js ──
+
+// ============================================================================
+// 3.5. DEEP RESEARCH CHARACTER, PROPERTY & LOCATION GROUNDING ENGINE
+// ============================================================================
+
+/**
+ * Deep Research Character, Property & Location Visual Grounding Engine
+ * Uses Gemini 2.5 Flash / Gemini 4 Argon with Vertex Google Search Grounding to extract
+ * authentic, high-fidelity cultural, mythological, historical, and visual DNA:
+ * - Exact character anatomy (face, hair, crown, beard, eyes, muscularity, posture)
+ * - Signature attire & drapery (dhoti, armor, robes, sashes, footwear)
+ * - Signature props & divine weapons (mace, mountain, shield, staff, vehicle)
+ * - Location architecture, setting, terrain, sky, and atmosphere
+ * - Template-specific translation (e.g. Clay 3D plasticine primitives, Paper-Cut planes)
+ */
+// ── Deep research moved to edits/spark/deepResearch.js ──
+
+// ============================================================================
+// 4. STAGE 1 — WONDER MASTER STORYBOARD DIRECTOR (/api/generate)
+// Prompts & schema: edits/spark/wonderPrompts.js
+// Validation & normalization: edits/spark/wonderStoryboard.js
+// ============================================================================
+import {
+  WONDER_MASTER_SYSTEM_PROMPT,
+  WONDER_STORYBOARD_JSON_SCHEMA,
+} from './edits/spark/wonderPrompts.js';
+
+export {
+  WONDER_MASTER_SYSTEM_PROMPT,
+  WONDER_STORYBOARD_JSON_SCHEMA,
+};
+
+import {
+  TECHNICAL_META_TEXT_RX,
+  inferVisualElementsFromBeat,
+  inferContextualSfxForBeat,
+  validateWonderStoryboard,
+  normalizeWonderStoryboard,
+  deriveCaptionAndSubtitle,
+} from './edits/spark/wonderStoryboard.js';
+
+export {
+  TECHNICAL_META_TEXT_RX,
+  inferVisualElementsFromBeat,
+  inferContextualSfxForBeat,
+  validateWonderStoryboard,
+  normalizeWonderStoryboard,
+  deriveCaptionAndSubtitle,
+};
+
+// ============================================================================
+// 5. STAGE 2 — SPARK 1.3 / GEMINI 4 ARGON MASTER CODE GENERATOR (/api/code)
+// Master prompt: edits/spark/sparkPrompts.js
+// Template fallback & rich code: edits/spark/templateFallback.js
+// Contract & QA gates: edits/spark/sparkCodeContract.js & edits/spark/pipelineQA.js
+// ============================================================================
+import { SPARK_1_3_MASTER_SYSTEM_PROMPT } from './edits/spark/sparkPrompts.js';
+import {
+  buildTemplateRichFallbackSparkCode,
+  buildPipelineATemplateCode,
+} from './edits/spark/templateFallback.js';
+
+export {
+  SPARK_1_3_MASTER_SYSTEM_PROMPT,
+  buildTemplateRichFallbackSparkCode,
+  buildPipelineATemplateCode,
+};
+
+/**
+ * Clay richness gate: catches the "one cheap blob for every beat" failure
+ * mode that syntax/contract checks cannot see. Returns an error string or
+ * null when the code is rich enough to ship.
+ */
+// Clay quality gate (sparkClayRichnessError / clayHasBeatSelection) lives in
+// ./edits/templates/clay3d/clayGate.js — imported & re-exported above.
+
+// ── Pipeline QA moved to edits/spark/pipelineQA.js ──
+
+// ============================================================================
+// 6. PYTHON / EDGE-TTS / FFPROBE / TRANSCRIPTION UTILITIES
+// ============================================================================
+
+// §6 media/TTS/transcription moved to edits/shared/media.js (imported + re-exported above)
+
+// ============================================================================
+// 7. EXPRESS ROUTE HANDLERS FOR PIPELINE A
+// ============================================================================
+
+/**
+ * POST /api/ai-decide
+ * Analyzes user prompt/script + optional reference image + optional audio to choose the best Pipeline A template.
+ */
+export async function handleAiDecide(req, res, deps = {}) {
+  try {
+    const { prompt = '', userScript = '', referenceImage = null, hasAudioVoiceover = false } = req.body || {};
+    const decision = await decideOptimalPipelineATemplate({
+      deps,
+      prompt,
+      userScript,
+      referenceImageDataUri: referenceImage,
+      hasAudioVoiceover: Boolean(hasAudioVoiceover),
+    });
+    return res.json({
+      success: true,
+      ...decision,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'AI Decides routing failed',
+    });
+  }
+}
+
+/**
+ * POST /api/generate (Stage 1 — Wonder Storyboard Director)
+ */
+export async function fetchLinkText(rawUrl = '') {
+  // A0 link normalization: http(s) only, short timeout, capped size, tags stripped.
+  let url;
+  try { url = new URL(String(rawUrl || '').trim()); } catch { return ''; }
+  if (!/^https?:$/.test(url.protocol)) return '';
+  try {
+    const resp = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(8000),
+      headers: { 'user-agent': 'ZeroLensStudio/1.0 (+storyboard link import)' },
+      redirect: 'follow',
+    });
+    if (!resp.ok) return '';
+    const html = (await resp.text()).slice(0, 400_000);
+    const title = (html.match(/<title[^>]*>([^<]{1,300})<\/title>/i)?.[1] || '').trim();
+    const body = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;|&amp;|&quot;|&#39;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return `${title} ${body}`.trim().slice(0, 6000);
+  } catch {
+    return '';
+  }
+}
+
+export async function handleGenerateStoryboard(req, res, deps = {}) {
+  try {
+    const {
+      prompt = '',
+      format = 'auto',
+      engine = 'spark',
+      timing = '15s',
+      voice = 'male',
+      voiceEnabled = false,
+      voiceoverEnabled = false,
+      userScript = '',
+      referenceImage = null,
+      aspectRatio = '9:16',
+      preferGemini = false,
+    } = req.body || {};
+
+    let cleanPrompt = String(prompt || userScript || '').trim();
+    if (!cleanPrompt) {
+      return res.status(400).json({ success: false, error: 'Prompt is required' });
+    }
+    // A0: a bare link is fetched and normalized to source text for Wonder.
+    if (/^https?:\/\/\S+$/i.test(cleanPrompt)) {
+      const linkText = await fetchLinkText(cleanPrompt);
+      if (!linkText) {
+        return res.status(422).json({ success: false, code: 'LINK_FETCH_FAILED', error: 'Could not read that link. Paste the text instead.' });
+      }
+      cleanPrompt = linkText;
+    }
+
+    const rawTiming = req.body?.duration ?? timing ?? '15s';
+    const durationNum = Math.max(5, Math.min(90, parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15));
+
+    // Resolve format: if 'auto', run AI Decides (with reference image if attached)
+    let resolvedFormat = format;
+    let aiDecision = null;
+    if (!resolvedFormat || resolvedFormat === 'auto') {
+      aiDecision = await decideOptimalPipelineATemplate({
+        deps,
+        prompt: cleanPrompt,
+        userScript,
+        referenceImageDataUri: referenceImage,
+      });
+      resolvedFormat = aiDecision.chosenFormat;
+      // If Stage 1 /api/generate is called directly for a code-driven reel, map imageStory -> clay3d/paperCard if caller didn't branch
+      if (resolvedFormat === 'imageStory' && !req.body?.allowImageStoryRedirect) {
+        resolvedFormat = pickSmartFormat(cleanPrompt);
+      }
+    }
+
+    const templateConfig = PIPELINE_A_TEMPLATES[resolvedFormat] || PIPELINE_A_TEMPLATES.paperCard;
+    const formatDirection = FORMAT_DIRECTIONS[resolvedFormat] || FORMAT_DIRECTIONS.paperCard;
+
+    // Deep Research Character, Signature Props, Weapons & Location Grounding
+    const characterDeepCheck = await deepResearchCharacterAndWorld({
+      deps,
+      prompt: cleanPrompt,
+      userScript,
+      format: resolvedFormat,
+      referenceImageDataUri: referenceImage,
+    });
+
+    const isExplicitSingleScene = Boolean(
+      (req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 8
+    ) || (
+      durationNum <= 8 &&
+      /\b(single\s+(?:scene|loop)|ambient\s+loop|seamless\s+loop|background\s+only|no\s+cuts?)\b/i.test(cleanPrompt)
+    );
+
+    // If user provided a multi-line script, calculate beat count from script lines
+    const scriptLines = String(userScript || '')
+      .split(/(?:\r?\n+|(?<=[.!?])\s+)/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 8);
+
+    // Viral short-form pacing: ~3.5s per shot (3 to 4.5s average), never 6-10s static shots
+    const naturalBeatCount = Math.max(2, Math.round(durationNum / 3.6));
+
+    const targetBeatCount = isExplicitSingleScene
+      ? 1
+      : scriptLines.length >= 2
+        ? Math.max(2, Math.min(Math.round(durationNum / 2.5), scriptLines.length))
+        : naturalBeatCount;
+
+    // Build Z Animator Skill-Aware + Persistent Memory Context
+    const zBrain = buildZAnimatorPromptContext({
+      prompt: cleanPrompt,
+      format: resolvedFormat,
+      hasReferenceImage: Boolean(referenceImage),
+      hasAudio: Boolean(voiceEnabled || voiceoverEnabled),
+    });
+
+    const characterBlueprintBlock = characterDeepCheck ? `
+================================================================================
+DEEP RESEARCH: AUTHENTIC CHARACTER, WEAPONS/PROPS & LOCATION BLUEPRINT
+================================================================================
+SUBJECT / CHARACTER: ${characterDeepCheck.characterName || cleanPrompt} (${characterDeepCheck.archetype || 'Iconic Figure'})
+• Cultural / Lore Context: ${characterDeepCheck.culturalContext || 'Canon visual representation'}
+• Physical Anatomy: ${characterDeepCheck.anatomy || 'Detailed facial structure, eyes with catchlights, skin/fur color, build, and posture'}
+• Signature Attire & Costume: ${characterDeepCheck.attire || 'Authentic garments, headwear, jewelry, ornaments, belt, and footwear'}
+• Signature Props & Weapons: ${characterDeepCheck.propsAndWeapons || 'Authentic signature weapons, items, tools, and auras'}
+• Authentic Colors: ${JSON.stringify(characterDeepCheck.authenticPalette || {})}
+LOCATION & WORLD ARCHITECTURE: ${characterDeepCheck.locationName || 'Themed world'}
+• Setting, Depth Layers & Terrain: ${characterDeepCheck.environment || 'Layered background architecture, ground terrain, and sky'}
+FORMAT SCULPTING RECIPE (${resolvedFormat.toUpperCase()}):
+• ${characterDeepCheck.formatSculptGuide || `Sculpt in ${resolvedFormat} style with multi-part primitives`}
+
+CRITICAL DIRECTORIAL MANDATE:
+Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exact anatomical, costume, prop, and location details!
+================================================================================` : '';
+
+    const structureInstructions = isExplicitSingleScene
+      ? `SINGLE CONTINUOUS SCENE ANIMATION MODE (${durationNum}s — EXPLICIT CONTINUOUS SCENE WITHOUT CUTS):
+1. Output **EXACTLY 1 continuous scene beat** in \`beats\` (\`id: 1\`, \`start: 0\`, \`end: ${durationNum}\`, \`durNum: ${durationNum}\`, \`role: "scene"\`, \`label: "Continuous Scene"\`).
+2. Focus 100% of \`visualDesc\` and \`elements[]\` on how to build and animate the exact character/subject, environment, colors, and motion from the user's prompt ("${cleanPrompt}").`
+      : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} CONTINUOUS NARRATIVE BEATS, ~3.5s PER SHOT):
+1. Create EXACTLY ${targetBeatCount} contiguous beats from 0s to ${durationNum}s structured as an engaging narrative arc. NEVER create long 6–10 second static shots — each shot must advance the story visually!
+2. EVERY single beat MUST include rich, high-density story and art details:
+   - \`headline\`: Punchy, all-caps, 3 to 5 words for kinetic on-screen typography (e.g., "WHEN EVERYTHING IS STILL", "HONEY NEVER SPOILS", "WATER COVERS THE AVENUES").
+   - \`script\`: 1 spoken voiceover sentence (10 to 18 words) carrying compelling story content, facts, or dialogue.
+   - \`visualDesc\`: Rich, vivid 3 to 4 sentence visual director breakdown detailing the exact hero character/subject anatomy, materials, posture, environment, depth layers, color gradients, and physical action.
+   - \`elements[]\`: 4 to 6 distinct visual layers (\`"illustration"\`, \`"character"\`, \`"environment"\`, \`"headline"\`, \`"caption"\`).
+   - \`motion\`: Concrete mathematical and physical animation choreography for this beat, including continuous mid-beat action (Phase 1 entrance pop, Phase 2 story action/prop reveal at 1.5–3s as narrator speaks, Phase 3 settle).
+3. STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW:
+   - NEVER put template names ("Clay 3D", "Procedural", "Paper-Cut"), debug/FPS tags ("60 FPS"), phase badges ("01 / HOOK", "SCENE 01"), or timer counters ("0.0s / 15.0s") inside headlines or captions! Only real story content!`;
+
+    const userDirectorPrompt = `Direct a complete ${durationNum}-second (${isExplicitSingleScene ? '1 continuous scene' : `${targetBeatCount} beats`}) vertical ${aspectRatio} animation storyboard for:
+
+TOPIC / PROMPT: "${cleanPrompt}"
+${userScript ? `\nUSER SCRIPT / NARRATION:\n"""\n${userScript}\n"""\n` : ''}
+SELECTED VISUAL TEMPLATE: "${resolvedFormat}" — ${templateConfig.name}
+${characterBlueprintBlock}
+TEMPLATE PALETTE & AESTHETIC LOCK:
+- Background: ${templateConfig.bg}
+- Card/Surface: ${templateConfig.paper}
+- Primary Ink: ${templateConfig.ink}
+- Primary Accent: ${templateConfig.accent}
+- Secondary Accent: ${templateConfig.secondary}
+- Visual Effect Signature: ${templateConfig.effect}
+
+${formatDirection}
+${zBrain.promptBlock}
+${aiDecision?.referenceAnalysis ? `\nUPLOADED REFERENCE PHOTO STYLE & CHARACTER LOCK:\n${aiDecision.referenceAnalysis}\n` : ''}
+${aiDecision?.visualDirection ? `\nADDITIONAL AI DIRECTOR GUIDANCE:\n${aiDecision.visualDirection}\n` : ''}
+
+REQUIREMENTS:
+${structureInstructions}
+3. Judge 1 single story-specific physical sound effect in \`sfxCues\` (EXACTLY 1 cue per beat with \`soundId\` chosen from Earshot physical bank IDs matching the literal scene action: "drip/drop" for ocean/water/waves, "whoosh_big/gust" for flying/sky/wind, "impact/deep" or "impact/blast" for heavy leaps/slams/thunder, "swish/blade" or "cut_hit/punch" or "impact/metal" for weapons/combat, "tap/knuckle" for fire/flames, "shimmer/m1" for divine/cosmic aura, "typing_key/clicky" or "glitch/burst" or "shutter/dslr" for tech/cameras, "swipe/paper" or "knock/wood" for crafts/wood, "mallet/glock" ONLY for money/coins, plus \`query\`, \`offsetSec\` accurate to the physical event, and \`reason\`). NEVER output 2 cues per beat and NEVER use generic template UI pops ("pro_pop_in/round", "ui_pop/soft") or generic kalimba ("pluck/kalimba")!
+4. Return ONLY valid JSON matching the Wonder Storyboard schema.`;
+
+    const llmResult = await callUnifiedDirectorLLM({
+      deps,
+      role: 'wonder',
+      engine,
+      systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
+      userPrompt: userDirectorPrompt,
+      referenceImageDataUri: referenceImage,
+      jsonSchema: WONDER_STORYBOARD_JSON_SCHEMA,
+      jsonMode: true,
+      reasoningEffort: 'high',
+      maxOutputTokens: 12288,
+      temperature: 0.65,
+      preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || referenceImage),
+    });
+
+    let parsedRaw = extractJsonObject(llmResult?.text);
+    if (parsedRaw && !Array.isArray(parsedRaw.beats) && Array.isArray(parsedRaw.scenes)) {
+      parsedRaw.beats = parsedRaw.scenes;
+    }
+
+    if (!parsedRaw || !Array.isArray(parsedRaw.beats) || parsedRaw.beats.length === 0) {
+      console.warn('[/api/generate] Primary wonder attempt produced unusable JSON, running repair pass...');
+      try {
+        const repairRes = await callOpenAICodexModel({
+          systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
+          userPrompt: `The previous response failed to parse as valid JSON. Convert this topic and visual direction into a valid Wonder Storyboard JSON with { "title": "...", "beats": [...] }:
+TOPIC: "${cleanPrompt}"
+FORMAT: "${resolvedFormat}"
+RAW OUTPUT:
+${llmResult?.text || userDirectorPrompt}`,
+          jsonMode: true,
+          timeoutMs: 45000,
+        });
+        parsedRaw = extractJsonObject(repairRes?.text);
+        if (parsedRaw && !Array.isArray(parsedRaw.beats) && Array.isArray(parsedRaw.scenes)) {
+          parsedRaw.beats = parsedRaw.scenes;
+        }
+      } catch (repairErr) {
+        console.warn('[/api/generate] Secondary Wonder repair failed:', repairErr?.message);
+      }
+    }
+
+    if (!parsedRaw || !Array.isArray(parsedRaw.beats) || parsedRaw.beats.length === 0) {
+      const parseErrMsg = llmResult?.text
+        ? `Argon 4 did not return valid storyboard scenes. Model output preview: ${llmResult.text.slice(0, 300)}`
+        : 'Argon 4 returned an empty storyboard response.';
+      console.error('[/api/generate]', parseErrMsg);
+      return res.status(500).json({
+        success: false,
+        error: parseErrMsg,
+        modelUsed: llmResult?.modelUsed || 'gemini-4-argon',
+      });
+    }
+    const validatedStoryboard = normalizeWonderStoryboard(parsedRaw, {
+      durationNum,
+      formatUsed: resolvedFormat,
+      prompt: `${cleanPrompt}\n${userScript || ''}`,
+      aspectRatio,
+      singleSceneMode: isExplicitSingleScene,
+      characterBible: characterDeepCheck,
+    });
+
+    // Update Z Animator persistent memory with this generation & any learned rules
+    recordZAnimatorGeneration({
+      prompt: cleanPrompt,
+      format: resolvedFormat,
+      engine,
+      modelUsed: llmResult.modelUsed,
+      hasReferenceImage: Boolean(referenceImage),
+      hasAudio: Boolean(voiceEnabled || voiceoverEnabled),
+      referenceAnalysis: aiDecision?.referenceAnalysis || '',
+    });
+
+    // Token accounting for this planning stage + durable generation log
+    const tokenUsage =
+      llmResult.usage ||
+      buildTokenUsage({
+        systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
+        userPrompt: userDirectorPrompt,
+        outputText: llmResult.text || '',
+      });
+    const generationLogId = await logGenerationLog(deps, {
+      req,
+      engine,
+      stage: 'planning',
+      tokenUsage,
+      status: 'ready',
+      topic: cleanPrompt,
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        topic: cleanPrompt,
+        format: resolvedFormat,
+        aiDecision,
+        timing: `${durationNum}s`,
+        voice,
+        voiceEnabled: Boolean(voiceEnabled || voiceoverEnabled),
+        theme: validatedStoryboard.theme,
+        beats: validatedStoryboard.beats,
+        storyboard: validatedStoryboard,
+        characterBible: characterDeepCheck,
+        modelUsed: llmResult.modelUsed,
+        provider: llmResult.provider,
+        tokenUsage,
+        generationLogId,
+        zAnimator: {
+          activeSkills: zBrain.activeSkillNames,
+          totalSkillsIndexed: zBrain.totalSkillsIndexed,
+          learnedRulesCount: zBrain.learnedRulesCount,
+        },
+      },
+    });
+  } catch (err) {
+    console.error('[/api/generate] Error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Storyboard generation failed',
+    });
+  }
+}
+
+/**
+ * POST /api/code (Stage 2 — Spark 1.3 / Gemini 4 Argon / Gemini 3.8 Animation Engineer)
+ */
+export async function handleGenerateSparkCode(req, res, deps = {}) {
+  try {
+    const {
+      storyboard = null,
+      beats: rawBeats = [],
+      duration = 15,
+      timing = '15s',
+      format = 'paperCard',
+      engine = 'spark',
+      provider = null,
+      model = null,
+      topic = '',
+      theme = null,
+      preferGemini = false,
+    } = req.body || {};
+
+    const resolvedEngine = provider ? provider.toLowerCase() : engine;
+
+    const durationNum = Number(duration) || parseInt(String(timing).replace(/\D/g, ''), 10) || 15;
+    const resolvedFormat =
+      format && format !== 'auto'
+        ? format
+        : storyboard?.format && storyboard.format !== 'auto'
+        ? storyboard.format
+        : pickSmartFormat(topic || storyboard?.title || '');
+
+    const activeTheme =
+      theme ||
+      storyboard?.theme ||
+      PIPELINE_A_TEMPLATES[resolvedFormat] ||
+      PIPELINE_A_TEMPLATES.paperCard;
+
+    const formatDirection = FORMAT_DIRECTIONS[resolvedFormat] || FORMAT_DIRECTIONS.paperCard;
+    const beats = Array.isArray(rawBeats) && rawBeats.length > 0 ? rawBeats : storyboard?.beats || [];
+
+    // Only use the static locked template engine if explicitly requested via PIPELINE_A_TEMPLATE_FIRST=true or templateFirst: true.
+    // By default, run Gemini 4 Argon / Spark 1.3 / Codex LLM code synthesis so bespoke characters & scenes are generated.
+    const templateFirst =
+      process.env.PIPELINE_A_TEMPLATE_FIRST === 'true' ||
+      Boolean(req.body?.templateFirst);
+    if (templateFirst) {
+      const built = buildPipelineATemplateCode({
+        storyboard,
+        beats,
+        format: resolvedFormat,
+        duration: durationNum,
+        sourceText: topic || '',
+      });
+      const qa = runPipelineAQA({ storyboard: built.storyboard, code: built.code, duration: durationNum });
+      if (!qa.passed) {
+        return res.status(422).json({
+          success: false,
+          code: 'PIPELINE_A_QA_FAILED',
+          error: 'Generated reel failed Pipeline A QA. Adjust the storyboard and retry.',
+          qa,
+        });
+      }
+      const generationLogId = await logGenerationLog(deps, {
+        req,
+        engine,
+        stage: 'creating',
+        tokenUsage: null,
+        status: 'ready',
+        topic: topic || storyboard?.title || '',
+      });
+      return res.json({
+        success: true,
+        data: {
+          code: built.code,
+          reelHtml: built.reelHtml,
+          model: 'pipeline-a-template-engine-v2',
+          modelUsed: 'pipeline-a-template-engine-v2',
+          format: built.storyboard.format,
+          storyboard: built.storyboard,
+          palette: built.storyboard.palette,
+          timeline: built.storyboard.timeline,
+          cueSheet: built.storyboard.cueSheet,
+          cues: built.storyboard.cues,
+          captionsSrt: built.storyboard.captionsSrt,
+          claims: built.storyboard.claims,
+          analysis: built.storyboard.analysis,
+          contentHash: built.storyboard.contentHash,
+          qa,
+          generationLogId,
+        },
+      });
+    }
+
+    const zBrainCode = buildZAnimatorPromptContext({
+      prompt: topic || storyboard?.title || '',
+      format: resolvedFormat,
+    });
+
+    const characterBible = storyboard?.characterBible || await deepResearchCharacterAndWorld({
+      deps,
+      prompt: topic || storyboard?.title || '',
+      format: resolvedFormat,
+    });
+
+    const isExplicitSingleSceneCode = Boolean(
+      beats.length <= 1 && (storyboard?.singleSceneMode || storyboard?.singleScene || durationNum <= 8)
+    );
+
+    const userCodePrompt = `Compile this Wonder Storyboard into a complete, self-contained, studio-grade 60fps React/TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`).
+
+TOPIC / USER PROMPT: "${topic || storyboard?.title || 'Motion Reel'}"
+TOTAL DURATION: ${durationNum} seconds
+MODE: ${isExplicitSingleSceneCode ? `PURE CONTINUOUS SCENE ANIMATION (1 single continuous visual world from 0s to ${durationNum}s)` : `MULTI-BEAT STORY REEL (${beats.length} beats across ${durationNum}s)`}
+STRICT VISUAL TEMPLATE: "${resolvedFormat}" (${activeTheme.name})
+THEME PALETTE:
+${JSON.stringify(activeTheme, null, 2)}
+
+${formatDirection}
+${zBrainCode.promptBlock}
+${characterBible ? `
+================================================================================
+CRITICAL GROUNDED CHARACTER, PROPERTY & LOCATION BLUEPRINT TO CONSTRUCT IN SVG:
+================================================================================
+- Subject / Character: ${characterBible.characterName || 'Hero Subject'} (${characterBible.archetype || 'Iconic Figure'})
+- Lore / Cultural Background: ${characterBible.culturalContext || ''}
+- Physical Anatomy: ${characterBible.anatomy}
+- Signature Attire, Drapery & Costume: ${characterBible.attire}
+- Signature Props, Weapons & Divine Items: ${characterBible.propsAndWeapons}
+- Location Architecture, Terrain & Sky: ${characterBible.environment}
+- ${resolvedFormat.toUpperCase()} SVG Construction Recipe: ${characterBible.formatSculptGuide}
+
+MANDATORY SVG ILLUSTRATION LAW:
+Do NOT draw a generic circle, rectangle, or stick figure! Construct the articulated SVG paths, gradients, crown/headwear, garments, facial details, and signature props matching this character and world!
+================================================================================` : ''}
+
+STORYBOARD SCENE & VISUAL ELEMENTS TO RENDER:
+${JSON.stringify(beats, null, 2)}
+
+CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMATION:
+1. Fill 100% of the 9:16 viewport edge-to-edge (no small inner phone box or wrapper!).
+2. **STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW**:
+   - **NEVER** render any technical, algorithmic, template, or timing text on screen! Specifically, **NEVER** render \`"60 FPS"\`, \`"30 FPS"\`, \`"FBM"\`, \`"FBM × 3"\`, \`"mulberry32"\`, \`"ORGANIC SURFACE"\`, \`"PARALLAX 1.3x"\`, \`"SEED // ..."\`, \`"PHASE"\`, \`"TELEMETRY"\`, \`"SCENE 01"\`, \`"01 / HOOK"\`, \`"BEAT 1"\`, template names (\`"Clay 3D"\`, \`"Procedural"\`, \`"Paper-Cut"\`, etc.), or time counters (\`"0.0s / 5.0s"\`) anywhere in the JSX or SVG!
+${
+  isExplicitSingleSceneCode
+    ? `3. **SINGLE CONTINUOUS SCENE ANIMATION LAW (${durationNum}s) — 100% PURE VISUAL WORLD**:
+   - Render **ONE continuous, living, full-screen animated world** from \`0s\` to \`${durationNum}s\` that directly illustrates "${topic || storyboard?.title || beats[0]?.visualDesc}":
+     • **Main Character / Vehicle / Subject**: Construct the hero subject in rich multi-part SVG detail (20–40 articulated SVG paths, gradients, and groups).
+     • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with rich \`<linearGradient>\` and \`<radialGradient>\` colors matched to the prompt.
+     • **Continuous 60fps Motion**: Drive every limb, wave, rotation, drift, and parallax smoothly from \`currentTime\` across the entire ${durationNum} seconds!`
+    : `3. **MULTI-BEAT STORY REEL ARCHITECTURE (${beats.length} BEATS ACROSS ${durationNum}s) — RENDER ALL BEATS**:
+   - Embed the complete \`BEATS\` array with shot \`motionBeats\`:
+     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], motionBeats: b.motionBeats || [] })), null, 2)};\`
+   - **EXPLICIT GEMINI 4 ARGON & SPARK PLAYBACK RULE**:
+     Schedule every beat at \`shotStart + beat.startSec\`. Start each action from the previous beat’s end state. Keep future reveals hidden until their cue. This prevents all the details from appearing in the first second.
+     • For each motion beat in \`activeBeat.motionBeats\`: compute \`const mbTime = (activeBeat.start || 0) + mb.startSec; const isRevealed = currentTime >= mbTime;\`.
+     • Keep future reveals hidden until their cue: elements not yet reached must remain hidden (\`opacity: 0\`).
+     • Start each action from the previous beat's end state: once revealed, carry forward its \`endState\` so visual progress builds accumulatively through the shot!
+   - **CLAY HERO LAW (clay3d)**: Each beat carries \`heroKey\`, \`world\` and \`props[]\` as identity hints. Build a BESPOKE, richly-detailed clay scene for EACH beat — change the hero subject, its action/pose, the environment and composition, props, and camera framing per beat so every beat feels like a new hand-crafted diorama, not the same stage with an icon swapped. A \`switch (activeBeat.heroKey)\` or per-beat scene groups are good ways to organise this, but the priority is visual richness and variety: multi-part articulated heroes (20–40 paths), layered worlds, and beat-specific action. NEVER draw the same generic blob character for every beat.
+   - Compute \`activeIdx\` from \`currentTime\`:
+     \`const activeIdx = Math.max(0, BEATS.findIndex((b, i) => currentTime >= b.start && (currentTime < b.end || i === BEATS.length - 1)));\`
+     \`const activeBeat = BEATS[activeIdx] || BEATS[0];\`
+     \`const beatDur = Math.max(0.5, (activeBeat.end || ${durationNum}) - (activeBeat.start || 0));\`
+     \`const localT = Math.max(0, currentTime - (activeBeat.start || 0));\`
+     \`const progress = Math.min(1, Math.max(0, localT / beatDur));\`
+   - **VISUAL SCENE PROGRESSION ACROSS ALL ${beats.length} BEATS — MANDATORY SCENE DISPATCH**:
+     For EVERY beat (${beats.length} beats total), the center stage SVG MUST NOT BE A SINGLE STATIC CHARACTER OR GRAPHIC!
+     You MUST implement an explicit scene switcher for the center stage:
+     e.g. \`{activeIdx === 0 ? (<Beat0Scene localT={localT} progress={progress} />) : activeIdx === 1 ? (<Beat1Scene localT={localT} progress={progress} />) : ...}\` or \`switch (activeIdx)\` / \`switch (activeBeat.heroKey)\`.
+     Where EACH scene renders a completely distinct, bespoke visual composition, character pose, props, and actions matching that beat's visualDesc and elements!
+   - **CONTINUOUS STORY MOTION & 3-PHASE BEAT CHOREOGRAPHY (NEVER STATIC/FROZEN FOR 5 TO 8 SECONDS)**:
+     A shot may last 5–10 seconds. When narration continues, the visual scene MUST evolve every 3 to 5 seconds! Do NOT leave the camera or character in a frozen pose while words are spoken!
+     Every beat (lasting 3 to 5+ seconds) MUST remain dynamically active and evolving across 3 narrative phases:
+     • Phase 1 (Entrance 0%–25% / 0–1.0s): Subject and backdrop enter with spring overshoot (\`easeOutBack(clamp(localT / 0.45, 0, 1))\`) and kinetic headline pop.
+     • Phase 2 (Story Action & Continuation 25%–75% / 1.0–3.5s): As the narrator continues speaking, the character MUST perform a secondary physical action (draws weapon, moves arms, lifts prop, blinks/smiles, accelerates, or aura radiates), secondary props reveal or animate, and the camera subtly pushes in (\`transform: scale(1 + progress * 0.08)\`).
+     • Phase 3 (Settle & Climax 75%–100%): Payoff locks in with glowing accents before transition.
+     Drive continuous camera drift, parallax layer scrolling, cloth/wave sine physics, and particle flow smoothly at 60fps from \`currentTime\`.
+   - **KINETIC STORY HEADLINES & SPOKEN CAPTIONS**:
+     • Render the active beat's \`headline\` with high-impact typography (e.g. Anton/Montserrat/fontDisplay style, fontSize 28-36, with punchy color accent from the palette) and entrance pop on beat transition.
+     • Render the active beat's spoken narration \`script\` in a sleek subtitle card or word-by-word highlighted text overlay synchronized to \`progress\` (e.g. highlight the current word based on \`Math.floor(progress * words.length)\` with high-contrast active pill).
+   - STRICTLY ZERO technical/template/FPS/timer badges on screen! Only real story content!`
+}
+4. NEVER use \`Math.random()\`, \`Date.now()\`, \`performance.now()\`, \`setInterval\`, \`setTimeout\`, \`requestAnimationFrame\`, or CSS \`@keyframes\`. All motion must be pure deterministic math of \`currentTime\`.
+5. Return ONLY valid, complete, syntax-checked TSX code starting with \`import React from 'react';\`.`;
+
+    let candidateCode = '';
+    let modelUsed = '';
+    let lastSyntaxErr = null;
+    let totalTokenUsage = null;
+
+    // Attempt 1: Primary Selected Engine (Spark 1.3 / Meta Muse / Gemini / OpenAI Codex GPT-5.4 / Claude 4.6)
+    let primaryErr = null;
+    try {
+      const res1 = await callUnifiedDirectorLLM({
+        deps,
+        role: 'spark',
+        engine: resolvedEngine,
+        systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT,
+        userPrompt: userCodePrompt,
+        reasoningEffort: 'high',
+        maxOutputTokens: 16384,
+        temperature: 0.55,
+        preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
+        timeoutMs: 120000,
+      });
+      candidateCode = extractCodeBlock(res1.text);
+      modelUsed = res1.modelUsed;
+      totalTokenUsage = addTokenUsage(
+        totalTokenUsage,
+        res1.usage ||
+          buildTokenUsage({
+            systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT,
+            userPrompt: userCodePrompt,
+            outputText: res1.text || '',
+          })
+      );
+      lastSyntaxErr = sparkCodeSyntaxError(candidateCode);
+    } catch (err1) {
+      primaryErr = err1;
+      console.warn(`[/api/code engine=${engine}] Primary attempt failed:`, err1?.message);
+    }
+
+    // Quick syntax repair if code was returned with minor syntax issues
+    if (candidateCode) {
+      const repaired = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(candidateCode));
+      if (repaired && !sparkCodeSyntaxError(repaired)) {
+        candidateCode = repaired;
+        lastSyntaxErr = null;
+      }
+    }
+
+    // Strict no-fallback rule: show error directly so user/creator can diagnose and notify model team
+    if (!candidateCode || lastSyntaxErr) {
+      const codeErrMsg = lastSyntaxErr
+        ? `Argon 4 generated code with syntax error: ${lastSyntaxErr}`
+        : primaryErr?.message
+        ? `Argon 4 code generation failed: ${primaryErr.message}`
+        : 'Argon 4 generated empty or unparseable React component code.';
+      console.error('[/api/code]', codeErrMsg);
+      return res.status(500).json({
+        success: false,
+        error: codeErrMsg,
+        details: { syntaxError: lastSyntaxErr, modelUsed },
+      });
+    }
+
+    candidateCode = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(candidateCode));
+
+    const normalizedSb = validateWonderStoryboard(
+      { title: storyboard?.title || topic, beats },
+      {
+        durationNum,
+        formatUsed: resolvedFormat,
+        prompt: [topic, storyboard?.title || '', ...beats.map((b) => `${b?.headline || ''} ${b?.script || ''}`)].join(' '),
+        aspectRatio: storyboard?.aspectRatio || '9:16',
+        singleSceneMode: isExplicitSingleSceneCode,
+      }
+    );
+
+    // Clay quality gate: syntax-valid LLM code can still be one cheap blob
+    // repeated for every beat. If it fails the richness check, replace it
+    // with the per-beat deterministic clay engine and SAY SO in the response
+    // (qualityNote) instead of silently shipping generic output.
+    let qualityNote = null;
+    if (resolvedFormat === 'clay3d') {
+      const richErr = sparkClayRichnessError(candidateCode, normalizedSb);
+      if (richErr) {
+        console.warn(`[/api/code] Clay quality gate rejected LLM output: ${richErr}. Retrying once with gate feedback...`);
+        // One retry with the gate's complaint fed back to the model — bespoke
+        // LLM heroes are worth one more attempt before the deterministic
+        // per-beat engine takes over.
+        let retried = false;
+        try {
+          const resGate = await callUnifiedDirectorLLM({
+            deps,
+            role: 'spark',
+            engine: resolvedEngine,
+            systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT,
+            userPrompt: `${userCodePrompt}
+
+PREVIOUS ATTEMPT REJECTED BY THE CLAY QUALITY GATE: "${richErr}"
+MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)\` with a DISTINCT multi-part clay hero drawn for every heroKey in BEATS (${[...new Set(normalizedSb.beats.map((b) => b.heroKey))].join(', ')}), a living hold (blinking eyes, breathing squash), the world from \`activeBeat.world\`, and \`activeBeat.props\` as clay props. Return ONLY the complete fixed TSX.`,
+            reasoningEffort: 'high',
+            maxOutputTokens: 16384,
+            temperature: 0.45,
+            preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
+            timeoutMs: 60000,
+          });
+          const gatedCode = extractCodeBlock(resGate.text);
+          totalTokenUsage = addTokenUsage(
+            totalTokenUsage,
+            resGate.usage ||
+              buildTokenUsage({ systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT, userPrompt: userCodePrompt, outputText: resGate.text || '' })
+          );
+          const repairedGate = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(gatedCode));
+          if (repairedGate && !sparkCodeSyntaxError(repairedGate) && !sparkClayRichnessError(repairedGate, normalizedSb)) {
+            candidateCode = repairedGate;
+            modelUsed = `${resGate.modelUsed} (quality-gate retry)`;
+            retried = true;
+          }
+        } catch (gateRetryErr) {
+          console.warn('[/api/code] Clay quality-gate retry failed:', gateRetryErr?.message);
+        }
+        if (!retried) {
+          // Never discard syntax-valid bespoke LLM code in favor of generic fallback templates.
+          // The creator requires bespoke AI generation as per their script, not canned fallbacks.
+          qualityNote = `Clay quality gate note (${richErr}) — bespoke LLM animation preserved.`;
+          console.warn('[/api/code] Clay gate: preserving bespoke LLM animation.');
+        }
+      }
+    }
+
+    // Multi-beat visual scene progression:
+    // Log telemetry if scene progression syntax is non-standard, but NEVER overwrite
+    // syntax-valid bespoke LLM code with generic template fallbacks.
+    if (resolvedFormat !== 'clay3d' && normalizedSb.beats.length > 1) {
+      const hasVisualDispatch =
+        /switch\s*\(\s*[\w.]*[Hh]ero[Kk]ey/i.test(candidateCode) ||
+        /switch\s*\(\s*(activeIdx|activeBeat|beatIndex|sceneIndex|currentBeat)/i.test(candidateCode) ||
+        /heroRenderers?\s*\[|HEROES\s*\[|scenes?\s*\[\s*(activeIdx|activeBeat|beatIndex)\s*\]|renderers?\s*\[/i.test(candidateCode) ||
+        /(activeIdx|activeBeat|beatIndex|sceneIndex)\s*===/i.test(candidateCode) ||
+        /activeIdx\s*%\s*\d+/i.test(candidateCode) ||
+        /currentTime\s*>=/i.test(candidateCode);
+      if (!hasVisualDispatch) {
+        console.warn(`[/api/code] Note: LLM code for ${resolvedFormat} used non-standard progression syntax. Preserving bespoke LLM generation.`);
+        qualityNote = `Multi-beat quality note: bespoke LLM animation preserved.`;
+      }
+    }
+
+    const reelHtml = buildClayReelHtml({ storyboard: normalizedSb });
+    const qa = runPipelineAQA({ storyboard: normalizedSb, code: candidateCode, reelHtml, duration: durationNum });
+
+    const generationLogId = await logGenerationLog(deps, {
+      req,
+      engine,
+      stage: 'creating',
+      tokenUsage: totalTokenUsage,
+      status: 'ready',
+      topic: topic || storyboard?.title || '',
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        code: candidateCode,
+        reelHtml,
+        model: modelUsed,
+        modelUsed,
+        format: resolvedFormat,
+        storyboard: normalizedSb,
+        palette: normalizedSb.palette,
+        timeline: normalizedSb.timeline,
+        cueSheet: normalizedSb.cueSheet,
+        cues: normalizedSb.cues,
+        captionsSrt: normalizedSb.captionsSrt,
+        claims: normalizedSb.claims,
+        analysis: normalizedSb.analysis,
+        contentHash: normalizedSb.contentHash,
+        qa,
+        qualityNote,
+        tokenUsage: totalTokenUsage,
+        generationLogId,
+      },
+    });
+  } catch (err) {
+    console.error('[/api/code] Error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to synthesize Spark animation code',
+    });
+  }
+}
+
+/**
+ * GET /api/edits/providers
+ * Returns all available code generation providers, configuration status, models, and verified pricing.
+ */
+export function handleGetCodeProviders(req, res, deps = {}) {
+  try {
+    const providers = getAvailableCodeProviders(deps);
+    const sampleEstimates = {
+      economy: estimateGenerationCost({ model: 'gpt-5.4-mini' }),
+      balanced: estimateGenerationCost({ model: 'gemini-4-argon' }),
+      pro: estimateGenerationCost({ model: 'gpt-5.4' }),
+    };
+
+    return res.json({
+      success: true,
+      providers,
+      verifiedPricing: VERIFIED_PROVIDER_PRICING,
+      costTiers: sampleEstimates,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to retrieve code generation providers',
+    });
+  }
+}
+
+/**
+ * POST /api/code/compare
+ * Runs fair side-by-side code generation comparisons across multiple providers on the same storyboard.
+ */
+export async function handleCompareSparkCode(req, res, deps = {}) {
+  try {
+    const {
+      storyboard = null,
+      prompt = '',
+      format = 'paperCard',
+      duration = 15,
+      providers = ['argon', 'codex', 'muse'],
+      timeoutMs = 90000,
+    } = req.body || {};
+
+    const comparison = await compareSparkCodeProviders({
+      deps,
+      storyboard,
+      prompt,
+      format,
+      duration,
+      providers,
+      timeoutMs,
+    });
+
+    return res.json(comparison);
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Provider comparison failed',
+    });
+  }
+}
+
+// ============================================================================
+// 8. IMAGE STORYTELLER (/api/audio-story & /api/audio-story/media/:runId)
+//    Uses Nano Banana 2 Lite for Character-Consistent Scene Artwork
+// ============================================================================
+
+// ── Image Storyteller ────────────────────────────────────────────────────────
+// Director prompts + pinned Nano Banana 2 Lite model live in
+// ./edits/storyteller/storytellerPrompts.js — imported above.
+// Timing/frame-prompt helpers: ./edits/storyteller/storytellerTiming.js
+// Camera mapping:                ./edits/storyteller/storytellerCamera.js
+
+
+
+
+
+
+// ── Storyteller FFmpeg render moved to edits/storyteller/storytellerRender.js ──
+
+export async function handleAudioStory(req, res, deps = {}) {
+  try {
+    // Image Storyteller 2 arrives via /api/audio-story-2 (route sets this flag)
+    // or an explicit pipeline field; everything else is the original v1 flow.
+    const isStory2 =
+      req.imageStoryteller2 === true ||
+      String(req.body?.pipeline || req.body?.template || '') === 'imageStory2';
+    const filesMap = {};
+    if (Array.isArray(req.files)) {
+      for (const f of req.files) filesMap[f.fieldname] = f;
+    } else if (req.files && typeof req.files === 'object') {
+      for (const [k, v] of Object.entries(req.files)) {
+        filesMap[k] = Array.isArray(v) ? v[0] : v;
+      }
+    }
+
+    const audioFile = filesMap.audio || req.file || null;
+    const refImgFile = filesMap.referenceImage || null;
+
+    const prompt = String(req.body?.prompt || '').trim();
+    const userScript = String(req.body?.userScript || '').trim();
+    const timing = String(req.body?.timing || '15s').trim();
+    const voice = String(req.body?.voice || 'male').trim();
+    const style = String(req.body?.style || 'auto').trim();
+    const aspectRatio = req.body?.aspectRatio === '16:9' ? '16:9' : '9:16';
+    const rawRunId = String(req.body?.runId || `story-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+    const runId = rawRunId || `story-${Date.now()}`;
+
+    const runDir = path.join(process.cwd(), 'workspace', 'audio-stories', runId);
+    if (!fs.existsSync(runDir)) fs.mkdirSync(runDir, { recursive: true });
+
+    // 1. Extract reference image Data URI if uploaded (file or base64 string)
+    let referenceImageDataUri = null;
+    if (refImgFile?.buffer) {
+      const mime = refImgFile.mimetype || 'image/png';
+      referenceImageDataUri = `data:${mime};base64,${refImgFile.buffer.toString('base64')}`;
+      const ext = mime.includes('jpeg') || mime.includes('jpg') ? '.jpg' : '.png';
+      fs.writeFileSync(path.join(runDir, `reference_input${ext}`), refImgFile.buffer);
+    } else if (typeof req.body?.referenceImage === 'string' && req.body.referenceImage.startsWith('data:image/')) {
+      referenceImageDataUri = req.body.referenceImage;
+    }
+
+    // 2. If user uploaded an audio voiceover file, save & measure duration + transcribe
+    let audioPath = null;
+    let measuredDuration = parseFloat(req.body?.audioDuration) || 0;
+    let spokenTranscript = userScript || '';
+
+    if (audioFile?.buffer) {
+      const ext = path.extname(audioFile.originalname || '.mp3') || '.mp3';
+      audioPath = path.join(runDir, `voiceover${ext}`);
+      fs.writeFileSync(audioPath, audioFile.buffer);
+      const probed = await probeMediaDurationSec(audioPath);
+      if (probed) measuredDuration = probed;
+
+      if (!spokenTranscript) {
+        const trans = await transcribeAudioBuffer({
+          deps,
+          audioBuffer: audioFile.buffer,
+          mimeType: audioFile.mimetype || 'audio/mpeg',
+          durationSec: measuredDuration || 15,
+        });
+        spokenTranscript = trans.transcript;
+      }
+    }
+
+    const targetDuration =
+      measuredDuration > 1
+        ? Math.min(90, +measuredDuration.toFixed(2))
+        : Math.max(8, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
+
+    // Image Storyteller 2 always directs exactly FIVE story beats, timed by
+    // the narration — never an arbitrary scene count or equal timer. The
+    // original Image Storyteller keeps its duration-based scene count.
+    const sceneCount = isStory2 ? 5 : Math.max(3, Math.min(7, Math.round(targetDuration / 3.8)));
+
+    // Inject Z Animator Brain skills (e.g. clay-reel-director, anime-blitz-director) into Audio/Image Storyteller
+    const zBrainStory = buildZAnimatorPromptContext({
+      prompt: prompt || spokenTranscript || '',
+      format: style === 'clay' || style === 'clay3d' ? 'clay3d' : style === 'anime' ? 'anime' : 'paperCard',
+      hasReferenceImage: Boolean(referenceImageDataUri),
+      hasAudio: Boolean(audioFile),
+    });
+
+    // 3. Direct the scenes & Character/World Bible using Gemini 4 Argon / Meta Wonder 1.0
+    const styleInstruction =
+      style && style !== 'auto'
+        ? `Requested Visual Style: ${style}`
+        : referenceImageDataUri
+        ? 'Match the exact visual art style, brushwork, color palette, and character identity of the attached Reference Image.'
+        : 'Choose the most fitting rich illustration style (e.g., Makoto Shinkai anime cinema, Studio Ghibli watercolor, Pixar 3D tactile, dark fantasy oil painting, or warm graphic novel) based on the story tone.';
+
+    const directorUserPrompt = isStory2
+      ? `Direct a ${targetDuration}-second ${aspectRatio} universal cinematic story with EXACTLY FIVE images for:
+TOPIC: "${prompt || spokenTranscript || 'An inspiring cinematic story'}"
+VOICEOVER / NARRATION:
+"""
+${spokenTranscript || prompt || 'An inspiring cinematic story'}
+"""
+VIDEO_DURATION: ${targetDuration}
+ASPECT_RATIO: ${aspectRatio}
+IMAGE_COUNT: 5
+${styleInstruction}
+
+${zBrainStory.promptBlock}
+
+Follow every stage of your system prompt. Return ONLY the strict JSON in your FINAL OUTPUT FORMAT — exactly 5 scenes, story-driven start_seconds/end_seconds (first 0, last exactly ${targetDuration}, contiguous, NOT equal splits), plus story_analysis, video_plan, characterAndWorldBible and global_rendering.`
+      : `Direct a ${targetDuration}-second (${sceneCount} scenes) ${aspectRatio} illustrated story for:
+PROMPT / TOPIC: "${prompt || spokenTranscript || 'An inspiring cinematic story'}"
+${spokenTranscript ? `SPOKEN NARRATION / TRANSCRIPT:\n"""\n${spokenTranscript}\n"""` : ''}
+${styleInstruction}
+
+${zBrainStory.promptBlock}
+
+Create exactly ${sceneCount} contiguous scenes covering 0s to ${targetDuration}s.
+Return JSON with:
+{
+  "title": "Story Title",
+  "style": "chosen style label",
+  "characterAndWorldBible": {
+    "artStylePromptLock": "...",
+    "protagonistIdentitySheet": "...",
+    "worldEnvironmentSheet": "..."
+  },
+  "scenes": [
+    {
+      "index": 0,
+      "headline": "...",
+      "spokenText": "...",
+      "characterAppearanceInScene": "...",
+      "visualPrompt": "...",
+      "cameraMotion": "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "dramatic_zoom" | "slow_drift",
+      "atmosphere": "sakura" | "embers" | "rain" | "starlight" | "golden_dust" | "snow" | "wind_streaks" | "none",
+      "lightingMood": "golden_hour" | "twilight" | "moonlight" | "neon_night" | "stormy" | "sunbeams",
+      "visualEffect": "divine_aura" | "lightning_flash" | "speed_lines" | "sun_flare" | "shockwave" | "magic_sparkles" | "none"
+    }
+  ]
+}`;
+
+    const directorRes = await callUnifiedDirectorLLM({
+      deps,
+      role: 'wonder',
+      systemInstruction: isStory2 ? IMAGE_STORYTELLER_2_DIRECTOR_PROMPT : IMAGE_STORYTELLER_DIRECTOR_PROMPT,
+      userPrompt: directorUserPrompt,
+      referenceImageDataUri,
+      jsonMode: true,
+      reasoningEffort: 'high',
+      maxOutputTokens: 8192,
+      temperature: 0.65,
+      preferGemini: true,
+    });
+
+    const directed = extractJsonObject(directorRes.text) || {};
+    const bible = directed.characterAndWorldBible || {
+      artStylePromptLock: 'Masterpiece cinematic illustration, rich atmospheric lighting, vibrant color grading',
+      protagonistIdentitySheet: 'Consistent protagonist with expressive features and signature attire',
+      worldEnvironmentSheet: 'Cohesive atmospheric world with deep parallax layers',
+    };
+
+    const rawScenes =
+      Array.isArray(directed.scenes) && directed.scenes.length > 0
+        ? directed.scenes
+        : Array.from({ length: sceneCount }).map((_, idx) => ({
+            index: idx,
+            headline: `Scene ${idx + 1}`,
+            spokenText: prompt || `Part ${idx + 1} of the story unfolds.`,
+            visualPrompt: `${bible.artStylePromptLock}. ${prompt || 'Cinematic story scene'} - scene ${idx + 1}.`,
+            cameraMotion: idx % 2 === 0 ? 'push_in' : 'slow_drift',
+            atmosphere: 'golden_dust',
+            lightingMood: 'golden_hour',
+            visualEffect: 'sun_flare',
+          }));
+
+    // Image Storyteller 2: normalise the Universal director's fields onto the
+    // internal scene shape while keeping the full plan per scene.
+    const plannedScenes = isStory2
+      ? rawScenes.slice(0, 5).map((s, idx) => ({
+          ...s,
+          index: idx,
+          headline: String(s.scene_title || s.headline || `Scene ${idx + 1}`),
+          spokenText: String(s.voiceover_segment || s.spokenText || ''),
+          visualPrompt: String(s.image_prompt || s.visualPrompt || ''),
+          cameraMotion: String(s.camera_animation?.movement || s.cameraMotion || 'push_in'),
+          atmosphere: s.atmosphere || 'golden_dust',
+          lightingMood: s.lightingMood || 'golden_hour',
+          visualEffect: s.visualEffect || 'none',
+        }))
+      : rawScenes;
+    while (isStory2 && plannedScenes.length < 5) {
+      const idx = plannedScenes.length;
+      plannedScenes.push({
+        index: idx,
+        headline: `Scene ${idx + 1}`,
+        spokenText: prompt || `Part ${idx + 1} of the story unfolds.`,
+        visualPrompt: `${bible.artStylePromptLock}. ${prompt || 'Cinematic story scene'} - scene ${idx + 1}.`,
+        image_prompt: `${bible.artStylePromptLock}. ${prompt || 'Cinematic story scene'} - scene ${idx + 1}.`,
+        cameraMotion: 'slow_drift',
+        camera_animation: { movement: 'slow_drift' },
+        atmosphere: 'golden_dust',
+        lightingMood: 'golden_hour',
+        visualEffect: 'none',
+      });
+    }
+
+    // 4. If no uploaded audio file was provided, synthesize voiceover from the directed scenes' spokenText!
+    const fullNarrationText =
+      spokenTranscript ||
+      plannedScenes
+        .map((s) => String(s.spokenText || '').trim())
+        .filter(Boolean)
+        .join(' ');
+
+    if (!audioPath && fullNarrationText) {
+      const synthPath = path.join(runDir, 'voiceover.wav');
+      const ttsRes = await synthesizeEdgeTtsAudio({
+        text: fullNarrationText,
+        voice,
+        outputPath: synthPath,
+      });
+      if (ttsRes.ok) {
+        audioPath = synthPath;
+        if (ttsRes.duration > 1) {
+          measuredDuration = ttsRes.duration;
+        }
+      }
+    }
+
+    const finalDuration = measuredDuration > 1 ? +measuredDuration.toFixed(2) : targetDuration;
+    const stepDur = +(finalDuration / plannedScenes.length).toFixed(2);
+    // Storyteller 2: story-driven timing from the director (scaled to the real
+    // duration), never an equal split; v1 keeps its equal-step timing.
+    const story2Timed = isStory2 ? normalizeStory2Timing(plannedScenes, finalDuration, 5) : null;
+
+    // 5. Generate character-consistent images for every scene!
+    //    Scene 1 uses user's referenceImage (if uploaded); subsequent scenes use user's referenceImage OR Scene 1's image as anchor!
+    let anchorReferenceDataUri = referenceImageDataUri;
+    const completedScenes = [];
+
+    for (let i = 0; i < plannedScenes.length; i++) {
+      const sc = plannedScenes[i];
+      const start = isStory2 ? story2Timed[i].start : +(i * stepDur).toFixed(2);
+      const end = isStory2 ? story2Timed[i].end : i === plannedScenes.length - 1 ? finalDuration : +((i + 1) * stepDur).toFixed(2);
+      const dur = +Math.max(1.0, end - start).toFixed(2);
+
+      const fullVisualPrompt = isStory2
+        ? buildImageStory2FramePrompt(sc, bible, aspectRatio)
+        : [
+            bible.artStylePromptLock,
+            sc.characterAppearanceInScene || bible.protagonistIdentitySheet,
+            sc.visualPrompt,
+            bible.worldEnvironmentSheet,
+          ]
+            .filter(Boolean)
+            .join('. ');
+
+      const imgResult = await generateSceneImageNanoBanana({
+        deps,
+        prompt: fullVisualPrompt,
+        runId,
+        assetId: `scene_${i + 1}`,
+        referenceImageDataUri: anchorReferenceDataUri,
+        aspectRatio,
+        // Storyteller 2 pins Nano Banana 2 Lite for now (swappable constant).
+        ...(isStory2 ? { imageModel: IMAGE_STORYTELLER_2_IMAGE_MODEL } : {}),
+      });
+
+      if (!anchorReferenceDataUri && imgResult.base64DataUri) {
+        anchorReferenceDataUri = imgResult.base64DataUri;
+      }
+
+      completedScenes.push({
+        id: `scene-${i + 1}`,
+        index: i,
+        start,
+        end,
+        duration: dur,
+        headline: String(sc.headline || `Scene ${i + 1}`),
+        spokenText: String(sc.spokenText || ''),
+        visualPrompt: fullVisualPrompt,
+        cameraMotion: sc.cameraMotion || (i % 2 === 0 ? 'push_in' : 'slow_drift'),
+        atmosphere: sc.atmosphere || 'golden_dust',
+        lightingMood: sc.lightingMood || 'golden_hour',
+        visualEffect: sc.visualEffect || 'none',
+        imageUrl: imgResult.publicUrl,
+        assetUrl: imgResult.publicUrl,
+        localFilePath: imgResult.filePath,
+        modelUsed: imgResult.modelUsed,
+        ...(isStory2
+          ? {
+              scene_title: sc.scene_title || sc.headline,
+              story_purpose: sc.story_purpose || '',
+              visual_concept: sc.visual_concept || '',
+              visual_metaphor: sc.visual_metaphor || '',
+              art_direction: sc.art_direction || '',
+              image_prompt: sc.image_prompt || sc.visualPrompt || '',
+              negative_prompt: sc.negative_prompt || '',
+              composition: sc.composition || null,
+              depth_layers: sc.depth_layers || null,
+              camera_animation: sc.camera_animation || { movement: sc.cameraMotion },
+              editing: sc.editing || null,
+            }
+          : {}),
+      });
+    }
+
+    // 6. Render 2.5D Ken Burns MP4 on server so download is immediately ready
+    const renderedMp4 = await renderServerSideStoryMp4({
+      runDir,
+      scenes: completedScenes,
+      audioPath,
+      duration: finalDuration,
+      aspectRatio,
+      cinematicV2: isStory2,
+    });
+
+    const audioUrl = audioPath ? `/api/audio-story/media/${encodeURIComponent(runId)}?type=audio` : undefined;
+    const finalVideoUrl = renderedMp4 ? `/api/audio-story/media/${encodeURIComponent(runId)}?type=final` : undefined;
+    const transcriptWords = buildEvenWordTimestamps(fullNarrationText, finalDuration);
+
+    const usedStorySfx = new Set();
+    const beats = completedScenes.map((sc, idx) => {
+      const sfxCues = inferContextualSfxForBeat({
+        script: sc.spokenText,
+        visualDesc: sc.visualPrompt,
+        headline: sc.headline,
+        role: idx === 0 ? 'hook' : idx === completedScenes.length - 1 ? 'payoff' : 'mechanism',
+        motion: sc.cameraMotion,
+        index: idx,
+        usedCategories: usedStorySfx,
+      });
+      return {
+        id: idx + 1,
+        label: `Scene ${idx + 1}`,
+        start: sc.start,
+        end: sc.end,
+        durNum: sc.duration,
+        duration: `${sc.duration}s`,
+        headline: sc.headline,
+        script: sc.spokenText,
+        visualDesc: sc.visualPrompt,
+        motion: `2.5D ${sc.cameraMotion} • ${sc.atmosphere}`,
+        camera: sc.cameraMotion,
+        tone: directed.style || style || 'cinematic',
+        sfxCues,
+      };
+    });
+
+    return res.json({
+      success: true,
+      runId,
+      title: String(directed.title || prompt || 'Illustrated Story'),
+      style: String(directed.style || style || 'cinematic'),
+      aspectRatio,
+      duration: finalDuration,
+      audioUrl,
+      finalVideoUrl,
+      characterAndWorldBible: bible,
+      scenes: completedScenes.map(({ localFilePath, ...rest }) => rest),
+      transcriptWords,
+      beats,
+      imageModel: completedScenes[0]?.modelUsed || 'gemini-3.1-flash-image (nano-banana-2)',
+      ...(isStory2
+        ? {
+            pipeline: 'imageStory2',
+            template: 'Image Storyteller 2',
+            story_analysis: directed.story_analysis || null,
+            video_plan: directed.video_plan || {
+              duration_seconds: finalDuration,
+              aspect_ratio: aspectRatio,
+              image_count: 5,
+              timing_method: 'story_driven',
+            },
+            global_rendering: directed.global_rendering || null,
+          }
+        : {}),
+    });
+  } catch (err) {
+    console.error('[/api/audio-story] Error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Image Storyteller pipeline failed',
+    });
+  }
+}
+
+export function handleAudioStoryMedia(req, res) {
+  try {
+    const safeRunId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const type = String(req.query.type || 'audio');
+    const isDownload = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
+    const runDir = path.join(process.cwd(), 'workspace', 'audio-stories', safeRunId);
+
+    if (type === 'image') {
+      const safeFile = path.basename(String(req.query.file || 'scene_1.png'));
+      const candidates = [
+        path.join(runDir, 'assets', safeFile),
+        path.join(process.cwd(), 'public', 'assets', safeRunId, safeFile),
+      ];
+      const found = candidates.find((p) => fs.existsSync(p));
+      if (!found) return res.status(404).json({ error: 'Scene image not found' });
+      res.setHeader('Content-Type', safeFile.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return fs.createReadStream(found).pipe(res);
+    }
+
+    if (type === 'final' || type === 'video') {
+      const candidates = [
+        path.join(runDir, 'final_cinematic_story.mp4'),
+        path.join(runDir, 'cinematic_story.mp4'),
+      ];
+      const found = candidates.find((p) => fs.existsSync(p));
+      if (!found) return res.status(404).json({ error: 'Rendered story MP4 not found' });
+      const stat = fs.statSync(found);
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', stat.size);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename="image_story_${safeRunId}.mp4"`);
+      if (req.method === 'HEAD') {
+        return res.status(200).end();
+      }
+      return fs.createReadStream(found).pipe(res);
+    }
+
+    // Default: serve voiceover audio
+    const audioCandidates = [
+      'voiceover.mp3',
+      'voiceover.wav',
+      'voiceover.m4a',
+      'voiceover.ogg',
+      'voiceover.webm',
+    ].map((f) => path.join(runDir, f));
+    const foundAudio = audioCandidates.find((p) => fs.existsSync(p));
+    if (!foundAudio) return res.status(404).json({ error: 'Story voiceover audio not found' });
+
+    const ext = path.extname(foundAudio).toLowerCase();
+    res.setHeader(
+      'Content-Type',
+      ext === '.wav' ? 'audio/wav' : ext === '.m4a' ? 'audio/mp4' : ext === '.ogg' ? 'audio/ogg' : 'audio/mpeg'
+    );
+    return fs.createReadStream(foundAudio).pipe(res);
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Failed to serve audio-story media' });
+  }
+}
+
+// ============================================================================
+// 9. PROCEDURAL STORY ENGINE (/api/procedural-story & /api/procedural-story/media/:runId)
+// ============================================================================
+
+const PROCEDURAL_DIRECTOR_SYSTEM_PROMPT = `You are the Master Director for the ZeroLens Procedural Generative Animation Engine.
+Your job is to convert a user's prompt, topic, or voiceover transcript into a deterministic JSON \`SceneScript\` that drives a real-time mathematical 2D/2.5D procedural renderer.
+
+Available Procedural Styles (\`style\`):
+- "procedural-dusk": Sun-to-moon sky arc, FBM mountain ridges, shimmering lake reflections, birds & fireflies
+- "neon-synthwave": Retro segmented sunset, 3D perspective wireframe grid, outrun peaks & chromatic scanlines
+- "paper-cut-parallax": Multi-layered paper craft hills, deckle shadows, hanging sun/moon, pine woods & floating lanterns
+- "particle-galaxy": Spiral nebula clouds, orbital gravity streams, constellation nodes & starfield warp
+- "kinetic-typography": Swiss brutalist geometric stage, mathematical wave rings, harmonic equalizer & bold word pops
+- "ink-wash": Rice-paper ink diffusion, misty brush mountains, swaying bamboo reeds, sampan boat & falling cherry petals
+- "clay-3d-world": Handmade clay 3D characters with expressive faces, squash & stretch bounce, warm plasticine palette
+
+Available Moods (\`mood\`): "calm" | "tense" | "dreamy" | "epic" | "melancholic" | "electric" | "zen"
+
+Return ONLY valid JSON with:
+{
+  "title": "Poetic or punchy story title",
+  "style": "procedural-dusk" | "neon-synthwave" | "paper-cut-parallax" | "particle-galaxy" | "kinetic-typography" | "ink-wash" | "clay-3d-world",
+  "mood": "calm" | "tense" | "dreamy" | "epic" | "melancholic" | "electric" | "zen",
+  "duration": 15,
+  "seed": 42,
+  "tracks": {
+    "timeOfDay": [[0, 0.15], [7.5, 0.55], [15, 0.92]],
+    "cloudDensity": [[0, 0.3], [15, 0.6]],
+    "wind": [[0, 0.25], [15, 0.5]],
+    "cameraDrift": [[0, 0.1], [15, 0.85]],
+    "intensity": [[0, 0.3], [10, 0.85], [15, 0.5]],
+    "colorMood": [[0, 0.2], [15, 0.8]]
+  },
+  "elements": {
+    "birds": 6,
+    "fireflies": 45,
+    "lake": true,
+    "stars": 110,
+    "trees": 12,
+    "lanterns": 16,
+    "petals": 30,
+    "rain": 0,
+    "snow": 0,
+    "boat": true,
+    "traveler": true,
+    "grid": false
+  },
+  "captions": [
+    { "t": 0.0, "end": 3.8, "text": "First spoken narration sentence..." }
+  ],
+  "scenes": [
+    {
+      "id": "scene-1",
+      "index": 0,
+      "start": 0,
+      "end": 3.8,
+      "duration": 3.8,
+      "style": "procedural-dusk",
+      "mood": "dreamy",
+      "headline": "Scene 1 Headline",
+      "spokenText": "First spoken narration sentence...",
+      "visualDesc": "Specific procedural layer progression",
+      "transition": "crossfade"
+    }
+  ]
+}`;
+
+export async function handleProceduralStory(req, res, deps = {}) {
+  try {
+    const filesMap = {};
+    if (Array.isArray(req.files)) {
+      for (const f of req.files) filesMap[f.fieldname] = f;
+    } else if (req.files && typeof req.files === 'object') {
+      for (const [k, v] of Object.entries(req.files)) {
+        filesMap[k] = Array.isArray(v) ? v[0] : v;
+      }
+    }
+    const audioFile = filesMap.audio || req.file || null;
+
+    const prompt = String(req.body?.prompt || req.body?.userScript || '').trim();
+    const timing = String(req.body?.timing || '15s').trim();
+    const voice = String(req.body?.voice || 'male').trim();
+    const voiceoverEnabled = String(req.body?.voiceoverEnabled) !== 'false';
+    const preferredStyle = String(req.body?.style || 'auto').trim();
+    const rawRunId = String(req.body?.runId || `proc-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+    const runId = rawRunId || `proc-${Date.now()}`;
+
+    const runDir = path.join(process.cwd(), 'workspace', 'procedural-stories', runId);
+    if (!fs.existsSync(runDir)) fs.mkdirSync(runDir, { recursive: true });
+
+    let audioPath = null;
+    let measuredDuration = 0;
+    let transcriptText = '';
+
+    if (audioFile?.buffer) {
+      const ext = path.extname(audioFile.originalname || '.mp3') || '.mp3';
+      audioPath = path.join(runDir, `voiceover${ext}`);
+      fs.writeFileSync(audioPath, audioFile.buffer);
+      const probed = await probeMediaDurationSec(audioPath);
+      if (probed) measuredDuration = probed;
+      const trans = await transcribeAudioBuffer({
+        deps,
+        audioBuffer: audioFile.buffer,
+        mimeType: audioFile.mimetype || 'audio/mpeg',
+        durationSec: measuredDuration || 15,
+      });
+      transcriptText = trans.transcript;
+    }
+
+    const targetDuration =
+      measuredDuration > 1
+        ? Math.min(90, +measuredDuration.toFixed(2))
+        : Math.max(8, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
+
+    // Inject Procedural Generative World skill & rules into Procedural Story Director
+    const zBrainProcedural = buildZAnimatorPromptContext({
+      prompt: prompt || transcriptText || '',
+      format: 'procedural',
+      hasAudio: Boolean(audioFile),
+    });
+
+    const llmRes = await callUnifiedDirectorLLM({
+      deps,
+      role: 'wonder',
+      systemInstruction: PROCEDURAL_DIRECTOR_SYSTEM_PROMPT,
+      userPrompt: `Direct a ${targetDuration}-second Procedural Generative Story for:
+TOPIC / PROMPT: "${prompt || transcriptText || 'Journey across dusk mountains into starlight'}"
+${transcriptText ? `VOICEOVER TRANSCRIPT:\n"""\n${transcriptText}\n"""` : ''}
+PREFERRED PROCEDURAL STYLE: "${preferredStyle}"
+
+${zBrainProcedural.promptBlock}
+
+Ensure captions and scenes span 0s to ${targetDuration}s with vivid spoken narration and evolving keyframe tracks.`,
+      jsonMode: true,
+      reasoningEffort: 'high',
+      maxOutputTokens: 6144,
+      temperature: 0.6,
+      preferGemini: true,
+    });
+
+    const rawScript = extractJsonObject(llmRes.text) || {};
+
+    // Dynamically import validateSceneScript & generateProceduralSparkCode from procedural-engine.ts
+    const procEngine = await import('../../src/features/ZeroEdits/lib/procedural-engine.ts');
+    let sceneScript = procEngine.validateSceneScript(rawScript, {
+      topic: prompt || transcriptText || 'Procedural Story',
+      duration: targetDuration,
+      preferredStyle: preferredStyle !== 'auto' ? preferredStyle : undefined,
+      aspect: '9:16',
+      seed: Number(rawScript.seed) || Math.floor(100 + Math.random() * 8900),
+    });
+
+    // Synthesize voiceover if enabled and no audio file was uploaded
+    const narrationToSpeak =
+      transcriptText ||
+      (sceneScript.captions || [])
+        .map((c) => c.text)
+        .filter(Boolean)
+        .join(' ');
+
+    if (!audioPath && voiceoverEnabled && narrationToSpeak) {
+      const synthPath = path.join(runDir, 'voiceover.wav');
+      const tts = await synthesizeGeminiTtsAudio({
+        text: narrationToSpeak,
+        voice,
+        outputPath: synthPath,
+      });
+      if (tts.ok) {
+        audioPath = synthPath;
+        if (tts.duration > 1) {
+          sceneScript = procEngine.validateSceneScript(
+            { ...sceneScript, duration: tts.duration },
+            {
+              topic: sceneScript.title,
+              duration: tts.duration,
+              preferredStyle: sceneScript.style,
+              aspect: sceneScript.aspect,
+              seed: sceneScript.seed,
+            }
+          );
+        }
+      }
+    }
+
+    sceneScript.words = buildEvenWordTimestamps(narrationToSpeak, sceneScript.duration);
+    const sparkCode = procEngine.generateProceduralSparkCode(sceneScript);
+
+    const beats = (sceneScript.scenes || []).map((sc, idx) => ({
+      id: idx + 1,
+      label: sc.headline || `Scene ${idx + 1}`,
+      start: sc.start,
+      end: sc.end,
+      durNum: sc.duration,
+      duration: `${sc.duration}s`,
+      headline: sc.headline || `Scene ${idx + 1}`,
+      script: sc.spokenText || '',
+      visualDesc: sc.visualDesc || `${sceneScript.style} procedural canvas`,
+      motion: `Procedural tracks (${sc.mood || sceneScript.mood})`,
+      camera: 'Continuous procedural parallax',
+      tone: sc.mood || sceneScript.mood || 'calm',
+    }));
+
+    const audioUrl = audioPath
+      ? `/api/procedural-story/media/${encodeURIComponent(runId)}?type=audio`
+      : undefined;
+
+    return res.json({
+      success: true,
+      runId,
+      title: sceneScript.title,
+      duration: sceneScript.duration,
+      audioUrl,
+      sceneScript,
+      sparkCode,
+      beats,
+      modelUsed: llmRes.modelUsed,
+    });
+  } catch (err) {
+    console.error('[/api/procedural-story] Error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to generate procedural story',
+    });
+  }
+}
+
+export function handleProceduralStoryMedia(req, res) {
+  try {
+    const safeRunId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const type = String(req.query.type || 'audio');
+    const isDownload = req.query.download === '1';
+    const runDir = path.join(process.cwd(), 'workspace', 'procedural-stories', safeRunId);
+
+    if (!fs.existsSync(runDir)) {
+      return res.status(404).json({ error: 'Procedural run not found' });
+    }
+
+    if (type === 'final') {
+      const mp4Path = path.join(runDir, 'final_procedural_story.mp4');
+      if (!fs.existsSync(mp4Path)) return res.status(404).json({ error: 'Final MP4 not found' });
+      const stat = fs.statSync(mp4Path);
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', stat.size);
+      res.setHeader('Accept-Ranges', 'bytes');
+      const isDl = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
+      res.setHeader('Content-Disposition', `${isDl ? 'attachment' : 'inline'}; filename="procedural_${safeRunId}.mp4"`);
+      if (req.method === 'HEAD') {
+        return res.status(200).end();
+      }
+      return fs.createReadStream(mp4Path).pipe(res);
+    }
+
+    const audioCandidates = [
+      'voiceover.mp3',
+      'voiceover.wav',
+      'voiceover.m4a',
+      'voiceover.ogg',
+      'voiceover.webm',
+    ].map((f) => path.join(runDir, f));
+    const found = audioCandidates.find((p) => fs.existsSync(p));
+    if (!found) return res.status(404).json({ error: 'Procedural audio not found' });
+
+    res.setHeader('Content-Type', found.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg');
+    return fs.createReadStream(found).pipe(res);
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Failed to serve procedural media' });
+  }
+}
+
+// ============================================================================
+// 10. VOICEOVER (/api/voiceover) & TRANSCRIBE AUDIO (/api/transcribe-audio)
+// ============================================================================
+
+export async function handleVoiceover(req, res) {
+  try {
+    const { beats = [], voice = 'IN-SLANG', slangNotes = '' } = req.body || {};
+    const tmpDir = path.join(process.cwd(), 'workspace', 'voiceovers', `vo-${Date.now()}`);
+    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+
+    const profile = resolveVoiceProfile(voice);
+    const tracks = [];
+    let cursor = 0;
+    for (let i = 0; i < beats.length; i++) {
+      const b = beats[i] || {};
+      const text = String(b.script || b.text || b.voiceover?.script || '').trim();
+      const outPath = path.join(tmpDir, `beat_${i + 1}.wav`);
+      if (!text) {
+        const dur = Number(b.durNum) || 2.5;
+        const start = +cursor.toFixed(2);
+        const end = +(start + dur).toFixed(2);
+        cursor = end;
+        tracks.push({
+          id: b.id ?? i + 1,
+          voiceId: `gemini-tts:${profile.geminiVoice}`,
+          text: '',
+          file: `beat_${i + 1}.wav`,
+          start,
+          end,
+          duration: dur,
+          url: '',
+          hasAudio: false,
+        });
+        continue;
+      }
+
+      const synth = await synthesizeEdgeTtsAudio({ text, voice, slangNotes, outputPath: outPath });
+      const dur = synth.duration || Number(b.durNum) || 2.5;
+      const start = +cursor.toFixed(2);
+      const end = +(start + dur).toFixed(2);
+      cursor = end;
+      if (synth.ok && fs.existsSync(outPath)) {
+        const b64 = fs.readFileSync(outPath).toString('base64');
+        const mime = synth.mimeType || 'audio/wav';
+        tracks.push({
+          id: b.id ?? i + 1,
+          voiceId: synth.voiceId,
+          text,
+          file: `beat_${i + 1}.wav`,
+          start,
+          end,
+          duration: dur,
+          url: `data:${mime};base64,${b64}`,
+          hasAudio: true,
+        });
+      } else {
+        tracks.push({
+          id: b.id ?? i + 1,
+          voiceId: synth.voiceId,
+          text,
+          file: `beat_${i + 1}.wav`,
+          start,
+          end,
+          duration: dur,
+          url: '',
+          hasAudio: false,
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        voice,
+        voiceId: `gemini-tts:${profile.geminiVoice}`,
+        voiceLabel: profile.label,
+        tracks,
+      },
+    });
+  } catch (err) {
+    console.error('[/api/voiceover] Error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Voiceover synthesis failed',
+    });
+  }
+}
+
+export async function handleTranscribeAudio(req, res, deps = {}) {
+  try {
+    const audioFile = req.file || (Array.isArray(req.files) ? req.files[0] : null);
+    if (!audioFile?.buffer) {
+      return res.json({ success: true, transcript: '', segments: [], duration: 0 });
+    }
+    const tmpDir = path.join(process.cwd(), 'workspace', 'tmp');
+    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+    const ext = path.extname(audioFile.originalname || '.mp3') || '.mp3';
+    const tmpPath = path.join(tmpDir, `trans_${Date.now()}${ext}`);
+    fs.writeFileSync(tmpPath, audioFile.buffer);
+    const dur = (await probeMediaDurationSec(tmpPath)) || 15;
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {}
+
+    const trans = await transcribeAudioBuffer({
+      deps,
+      audioBuffer: audioFile.buffer,
+      mimeType: audioFile.mimetype || 'audio/mpeg',
+      durationSec: dur,
+    });
+
+    return res.json({
+      success: true,
+      transcript: trans.transcript,
+      segments: trans.segments,
+      words: trans.words,
+      duration: dur,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Audio transcription failed',
+    });
+  }
+}

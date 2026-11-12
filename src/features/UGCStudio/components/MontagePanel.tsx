@@ -123,7 +123,7 @@ export const MontagePanel: React.FC = () => {
 
   const getAI = () => {
     const key = getApiKey();
-    if (!key) throw new Error("No API Key detected. Please provide a Gemini API Key in Settings.");
+    if (!key) throw new Error("Video generation is not configured. Check your API settings.");
     return new GoogleGenAI({ apiKey: key });
   };
 
@@ -174,7 +174,7 @@ export const MontagePanel: React.FC = () => {
         imageBase64 = await resizeImage(activeProductImg.file);
       }
 
-      setVideoProgressMsg('✨ Crafting your viral performance video with Omni Flash 1.1...');
+      setVideoProgressMsg('✨ Creator Studio is creating your video...');
       let imageToSend = '';
       if (imageBase64) {
         imageToSend = `data:${imageMime};base64,${imageBase64}`;
@@ -193,7 +193,7 @@ export const MontagePanel: React.FC = () => {
           duration: duration,
           aspectRatio: aspectRatio === '1:1' ? '9:16' : aspectRatio,
           resolution: videoResolution || '720p',
-          model: 'gemini-omni-1.1-flash',
+          model: 'gemini-omni-1.2-flash',
           userId: currentUserId,
           generateAudio: montageAudioEnabled,
           creditReason: 'ugc_video_generation'
@@ -201,8 +201,8 @@ export const MontagePanel: React.FC = () => {
       });
 
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Omni generation failed.');
-      if (!data.videoUrl) throw new Error('Omni returned no video URL.');
+      if (!resp.ok) throw new Error('Creator Studio could not create your video. Please try again.');
+      if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
 
       setMontageGeneratedImg('');
       updateGalleryItem(placeholderMontageVidId, {
@@ -218,7 +218,7 @@ export const MontagePanel: React.FC = () => {
         duration: duration,
         type: 'video'
       });
-      showToast('Montage video generated successfully with Omni Flash 1.1!', 'success');
+      showToast('Your video is ready in Creator Studio.', 'success');
       setIsGeneratingVideo(false);
       setVideoProgressMsg('');
       setShowMontageOptions(false);
@@ -241,10 +241,12 @@ export const MontagePanel: React.FC = () => {
   const currentProductImg = isPodcastMode ? podcastProductImg : productImg;
 
   return (
-    <div className="mt-4">
+    <div className="mt-3 flex flex-col-reverse gap-2">
       <button
         type="button"
         onClick={() => setShowMontageOptions(!showMontageOptions)}
+        aria-expanded={showMontageOptions}
+        aria-controls="ugc-performance-montage-options"
         className={`w-full flex items-center justify-between p-3 rounded-xl border transition-all ${showMontageOptions ? 'bg-[#c8f135]/10 border-[#c8f135]/30' : 'bg-white/5 border-white/10 hover:bg-white/10'} `}
       >
         <div className="flex items-center gap-2.5">
@@ -260,7 +262,7 @@ export const MontagePanel: React.FC = () => {
       </button>
  
       {showMontageOptions && (
-        <div className="mt-2 p-3 bg-black/40 border border-white/5 rounded-xl animate-in slide-in-from-top-2 duration-300">
+        <div id="ugc-performance-montage-options" className="p-3 bg-black/40 border border-white/5 rounded-xl animate-in slide-in-from-bottom-2 duration-300">
           {isGeneratingMontageOptions ? (
             <div className="flex items-center gap-3 animate-pulse">
               <div className="w-4 h-4 rounded-full bg-[#c8f135]/20 animate-ping" />
@@ -277,11 +279,11 @@ export const MontagePanel: React.FC = () => {
                 {/* Video Engine Selector Pill */}
                 <div className="relative shrink-0">
                   <select
-                    value={videoGenMode || 'omni-flash-1.1'}
+                    value={videoGenMode || 'omni-flash-1.2'}
                     onChange={e => setVideoGenMode(e.target.value as any)}
                     className="appearance-none bg-cyan-500/10 border border-cyan-500/30 hover:border-cyan-500/60 rounded-lg pl-6 pr-5 py-1 text-[7.5px] font-mono text-cyan-300 uppercase tracking-wider cursor-pointer transition-all focus:outline-none"
                   >
-                    <option value="omni-flash-1.1" className="bg-[#0c0c0c] text-white">⚡ OMNI FLASH 1.1</option>
+                    <option value="omni-flash-1.2" className="bg-[#0c0c0c] text-white">⚡ OMNI FLASH 1.2</option>
                     <option value="seedance-fast" className="bg-[#0c0c0c] text-white">⚡ SEEDANCE 2.0 FAST (15s)</option>
                     <option value="seedance-2.5" className="bg-[#0c0c0c] text-white">✨ SEEDANCE 2.5 PRO (15s/30s)</option>
                   </select>
@@ -482,7 +484,7 @@ export const MontagePanel: React.FC = () => {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between">
                               <p className="text-[8.5px] font-black uppercase tracking-widest text-[#c8f135]">Generating Performance Video</p>
-                              <span className="text-[7px] font-mono text-cyan-400 uppercase">⚡ Omni Flash 1.1</span>
+                              <span className="text-[7px] font-mono text-cyan-400 uppercase">⚡ Creator Studio</span>
                             </div>
                             <p className="text-[7.5px] font-mono text-white/80 uppercase tracking-tight truncate mt-0.5">{videoProgressMsg || 'Submitting to video generation engine...'}</p>
                           </div>
