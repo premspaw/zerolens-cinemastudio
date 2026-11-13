@@ -1,9 +1,21 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowRight, BookmarkPlus, Check, Plus, Sparkles, Tag, Trash2 } from "lucide-react";
+import { motion } from "framer-motion";
 import {
-  CARD_COLOR_THEMES,
+  ArrowRight,
+  BookmarkPlus,
+  Check,
+  Clapperboard,
+  Film,
+  Flame,
+  Layers,
+  Play,
+  Plus,
+  Tag,
+  Trash2,
+} from "lucide-react";
+import {
   draftText,
   durationLabel,
   type SavedScriptItem,
@@ -11,6 +23,72 @@ import {
   type ScriptLength,
   type SeriesProject,
 } from "../types";
+
+const EPISODE_CARD_PALETTE = [
+  {
+    bg: "#D5FF40",
+    text: "#0A0B0E",
+    subText: "rgba(10,11,14,0.78)",
+    chipBg: "#0A0B0E",
+    chipText: "#D5FF40",
+    divider: "rgba(10,11,14,0.16)",
+    btnBg: "rgba(10,11,14,0.08)",
+    btnHoverBg: "#0A0B0E",
+    btnText: "#0A0B0E",
+  },
+  {
+    bg: "#FF7A2F",
+    text: "#180A02",
+    subText: "rgba(24,10,2,0.82)",
+    chipBg: "#180A02",
+    chipText: "#FFD6BF",
+    divider: "rgba(24,10,2,0.18)",
+    btnBg: "rgba(24,10,2,0.10)",
+    btnHoverBg: "#180A02",
+    btnText: "#180A02",
+  },
+  {
+    bg: "#7B5CFF",
+    text: "#FFFFFF",
+    subText: "rgba(255,255,255,0.88)",
+    chipBg: "#FFFFFF",
+    chipText: "#231259",
+    divider: "rgba(255,255,255,0.22)",
+    btnBg: "rgba(255,255,255,0.16)",
+    btnHoverBg: "#FFFFFF",
+    btnText: "#FFFFFF",
+  },
+  {
+    bg: "#00D676",
+    text: "#032414",
+    subText: "rgba(3,36,20,0.82)",
+    chipBg: "#032414",
+    chipText: "#00FF87",
+    divider: "rgba(3,36,20,0.16)",
+    btnBg: "rgba(3,36,20,0.09)",
+    btnHoverBg: "#032414",
+    btnText: "#032414",
+  },
+  {
+    bg: "#F3EFE4",
+    text: "#141418",
+    subText: "rgba(20,20,24,0.75)",
+    chipBg: "#141418",
+    chipText: "#F3EFE4",
+    divider: "rgba(20,20,24,0.14)",
+    btnBg: "rgba(20,20,24,0.08)",
+    btnHoverBg: "#141418",
+    btnText: "#141418",
+  },
+];
+
+const REEL_CARD_PALETTE = [
+  { banner: "#FF2A7A", badgeBg: "#FFFFFF", badgeText: "#610028", accent: "#FF2A7A" },
+  { banner: "#2563EB", badgeBg: "#D5FF40", badgeText: "#0A0B0E", accent: "#60A5FA" },
+  { banner: "#00E57A", badgeBg: "#042314", badgeText: "#00FF87", accent: "#00FF87" },
+  { banner: "#FF5E2B", badgeBg: "#FFF3EC", badgeText: "#5C1900", accent: "#FF8B60" },
+  { banner: "#A855F7", badgeBg: "#FAF5FF", badgeText: "#3B0764", accent: "#C084FC" },
+];
 
 interface SavedReel {
   id: string;
@@ -300,76 +378,115 @@ export function InspirationRail({
             </div>
           )}
 
-          {/* Saved Scripts & Completed Episodes Cards */}
-          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-0.5 py-0.5">
+          {/* Saved Scripts & Completed Episodes: Tactile Color-Block Episode Pass Cards */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-0.5 py-0.5">
             {allVaultItems.map((item, idx) => {
-              const theme = CARD_COLOR_THEMES[idx % CARD_COLOR_THEMES.length]!;
+              const palette = EPISODE_CARD_PALETTE[idx % EPISODE_CARD_PALETTE.length]!;
               const isTagged = taggedScriptIds.includes(item.id);
               const durSec = (item.targetDurationSec || 45) as ScriptLength;
+              const CardIcon = [Clapperboard, Film, Flame, Layers][idx % 4]!;
 
               return (
-                <article
+                <motion.article
                   key={item.id}
+                  whileHover={{ y: -2, scale: 1.01 }}
+                  transition={{ type: "spring", stiffness: 320, damping: 26 }}
                   style={{
-                    background: isTagged
-                      ? "linear-gradient(155deg, #1E2926 0%, #12171B 100%)"
-                      : "linear-gradient(155deg, #1B1F2E 0%, #12151F 100%)",
-                    borderColor: isTagged ? "#00FF87" : theme.border,
+                    backgroundColor: palette.bg,
+                    color: palette.text,
+                    borderRadius: "18px",
                     boxShadow: isTagged
-                      ? "inset 0 1px 0 rgba(255,255,255,0.2), 0 8px 18px -6px rgba(0,0,0,0.65), 0 0 12px rgba(0, 255, 135, 0.14)"
-                      : "inset 0 1px 0 rgba(255,255,255,0.12), 0 6px 14px -6px rgba(0,0,0,0.6)",
+                      ? "0 0 0 2px #00FF87, 0 12px 24px rgba(0,0,0,0.5)"
+                      : "0 10px 22px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.28)",
                   }}
-                  className="relative flex shrink-0 flex-col justify-between overflow-hidden !rounded-[14px] border p-3 transition"
+                  className="relative flex shrink-0 flex-col justify-between overflow-hidden p-3.5 transition"
                 >
-                  {/* Top Bevel Color Bar */}
-                  <div
-                    className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
-                    style={{
-                      background: isTagged
-                        ? "linear-gradient(90deg, #00FF87, #D5FF40)"
-                        : `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})`,
-                    }}
-                  />
-
+                  {/* Top Strip: Episode Chip + Duration + Card Mark + Delete */}
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5">
                       <span
-                        className="rounded-full px-2 py-0.5 font-mono text-[8px] font-bold uppercase tracking-wider"
+                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[8.5px] font-black uppercase tracking-wider"
                         style={{
-                          backgroundColor: isTagged ? "#00FF87" : theme.badgeBg,
-                          color: isTagged ? "#00210c" : theme.badgeText,
+                          backgroundColor: isTagged ? "#0A0B0E" : palette.chipBg,
+                          color: isTagged ? "#00FF87" : palette.chipText,
                         }}
                       >
-                        {item.episodeNumber ? `EP ${String(item.episodeNumber).padStart(2, "0")}` : "SAVED"}
+                        {isTagged && <Check size={9} strokeWidth={3} />}
+                        <span>
+                          {item.episodeNumber
+                            ? `EP ${String(item.episodeNumber).padStart(2, "0")}`
+                            : "SAVED"}
+                        </span>
                       </span>
-                      <span className="rounded-full border border-[#282D3D] bg-[#0A0B0E] px-1.5 py-0.5 font-mono text-[8px] text-[#949EBA]">
+                      <span
+                        className="rounded-full px-2 py-0.5 font-mono text-[8px] font-bold"
+                        style={{
+                          backgroundColor: palette.btnBg,
+                          color: palette.text,
+                        }}
+                      >
                         {durationLabel(durSec)}
                       </span>
                     </div>
 
-                    {onDeleteSavedScript && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteSavedScript(item.id)}
-                        title="Remove from vault"
-                        className="rounded-full p-1 text-[#949EBA] hover:bg-[#0A0B0E] hover:text-[#ffdada] transition cursor-pointer"
+                    <div className="flex items-center gap-1">
+                      <span
+                        className="grid h-6 w-6 place-items-center rounded-full"
+                        style={{
+                          backgroundColor: palette.btnBg,
+                          color: palette.text,
+                        }}
                       >
-                        <Trash2 size={10} />
-                      </button>
-                    )}
+                        <CardIcon size={12} strokeWidth={2.3} />
+                      </span>
+                      {onDeleteSavedScript && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSavedScript(item.id)}
+                          title="Remove from vault"
+                          style={{ color: palette.text }}
+                          className="rounded-full p-1 opacity-65 hover:bg-black/15 hover:opacity-100 transition cursor-pointer"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="mt-2">
-                    <h3 className="line-clamp-1 font-['Space_Grotesk',sans-serif] text-[12px] font-bold leading-snug text-[#FFFFFF]">
+                  {/* Episode Title & Summary */}
+                  <div className="mt-2.5">
+                    <h3
+                      className="line-clamp-1 font-['Space_Grotesk',sans-serif] text-[13px] font-bold leading-snug"
+                      style={{ color: palette.text }}
+                    >
                       {item.title}
                     </h3>
-                    <p className="mt-1 line-clamp-2 text-[9.5px] leading-relaxed text-[#c5c9ae]">
+                    <p
+                      className="mt-1 line-clamp-2 text-[10px] leading-relaxed"
+                      style={{ color: palette.subText }}
+                    >
                       {item.summary || item.scriptText}
                     </p>
                   </div>
 
-                  {/* Card Actions: @Tag/Recall + Load into Editor */}
-                  <div className="mt-2.5 flex items-center gap-1.5">
+                  {/* Perforated Ticket Seam with Side Notches */}
+                  <div className="relative my-2.5">
+                    <div
+                      className="border-t border-dashed"
+                      style={{ borderColor: palette.divider }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -left-5 -top-1.5 h-3 w-3 rounded-full bg-[#0C140F]"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-5 -top-1.5 h-3 w-3 rounded-full bg-[#0C140F]"
+                    />
+                  </div>
+
+                  {/* Card Actions: @Tag/Recall + Open Pill */}
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
@@ -378,90 +495,106 @@ export function InspirationRail({
                           item.episodeNumber ? `Ep ${item.episodeNumber}` : item.title
                         )
                       }
-                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-full border px-2 py-1 font-mono text-[8.5px] font-bold uppercase transition cursor-pointer ${
+                      style={
                         isTagged
-                          ? "border-[#00FF87] bg-[#00FF87] text-[#00210c] font-black"
-                          : "border-[#282D3D] bg-[#0A0B0E] text-[#FFFFFF] hover:border-[#00FF87] hover:text-[#00FF87]"
-                      }`}
+                          ? { backgroundColor: "#0A0B0E", color: "#00FF87" }
+                          : { backgroundColor: palette.btnBg, color: palette.btnText }
+                      }
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-full px-2.5 py-1.5 font-mono text-[8.5px] font-black uppercase transition hover:brightness-95 cursor-pointer"
                     >
-                      {isTagged ? <Check size={9} /> : <Tag size={9} />}
+                      {isTagged ? <Check size={9} strokeWidth={3} /> : <Tag size={9} />}
                       <span>{isTagged ? "Recalled" : "@ Recall"}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onLoadSavedScript?.(item)}
-                      className="inline-flex items-center justify-center gap-1 rounded-full border border-[#282D3D] bg-[#12141C] px-2.5 py-1 font-mono text-[8.5px] font-bold uppercase text-[#c5c9ae] hover:border-[#D5FF40] hover:text-[#D5FF40] transition cursor-pointer"
+                      style={{
+                        backgroundColor: palette.chipBg,
+                        color: palette.chipText,
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-full px-3 py-1.5 font-mono text-[8.5px] font-black uppercase transition hover:opacity-90 cursor-pointer"
                     >
                       <span>Open</span>
                       <ArrowRight size={9} />
                     </button>
                   </div>
-                </article>
+                </motion.article>
               );
             })}
 
             {!allVaultItems.length && (
-              <div className="rounded-[14px] border border-dashed border-[#282D3D] bg-[#0A0B0E] p-3.5 text-center text-[10px] leading-relaxed text-[#949EBA]">
+              <div className="rounded-[18px] border border-dashed border-[#282D3D] bg-[#0A0B0E] p-3.5 text-center text-[10px] leading-relaxed text-[#949EBA]">
                 Write or lock a script to save it here. Tag <span className="text-[#00FF87] font-bold">@ Recall</span> on Episode 1 when writing Episode 2 so Z remembers everything.
               </div>
             )}
           </div>
         </>
       ) : (
-        /* Saved Reel Format References Tab */
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-0.5">
+        /* Saved Reel Format References Tab: Bold Split-Header Reference Cards */
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-0.5 py-0.5">
           {savedReels.map((reel, index) => {
-            const theme = CARD_COLOR_THEMES[index % CARD_COLOR_THEMES.length]!;
+            const theme = REEL_CARD_PALETTE[index % REEL_CARD_PALETTE.length]!;
             return (
-              <article
+              <motion.article
                 key={reel.id}
+                whileHover={{ y: -2, scale: 1.01 }}
+                transition={{ type: "spring", stiffness: 320, damping: 26 }}
                 style={{
-                  background: "linear-gradient(155deg, #1B1F2E 0%, #12151F 100%)",
-                  borderColor: theme.border,
+                  borderRadius: "18px",
+                  boxShadow: "0 10px 22px rgba(0,0,0,0.48)",
                 }}
-                className="relative flex shrink-0 flex-col justify-between overflow-hidden !rounded-[14px] border p-3 transition"
+                className="relative flex shrink-0 flex-col overflow-hidden border border-white/10 bg-[#131620] transition"
               >
+                {/* Vivid Color Top Banner */}
                 <div
-                  className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
-                  style={{
-                    background: `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})`,
-                  }}
-                />
-                <div>
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span
-                      className="rounded-full px-2 py-0.5 font-mono text-[8px] font-bold uppercase tracking-wide"
-                      style={{
-                        backgroundColor: theme.badgeBg,
-                        color: theme.badgeText,
-                      }}
-                    >
-                      {reel.detectedFormat || "SAVED FORMAT"}
-                    </span>
-                    <span className="font-mono text-[8.5px] font-bold text-[#949EBA]">
-                      REF #{String(index + 1).padStart(2, "0")}
-                    </span>
-                  </div>
-                  <h3 className="mt-1.5 line-clamp-1 font-['Space_Grotesk',sans-serif] text-[12px] font-bold text-[#FFFFFF]">
+                  className="relative flex items-center justify-between gap-2 px-3 py-2.5"
+                  style={{ backgroundColor: theme.banner }}
+                >
+                  <span
+                    className="rounded-full px-2.5 py-0.5 font-mono text-[8px] font-black uppercase tracking-wider shadow-xs"
+                    style={{
+                      backgroundColor: theme.badgeBg,
+                      color: theme.badgeText,
+                    }}
+                  >
+                    {reel.detectedFormat || "SAVED FORMAT"}
+                  </span>
+                  <span className="rounded-full bg-black/25 px-2 py-0.5 font-mono text-[8.5px] font-bold text-white">
+                    REF #{String(index + 1).padStart(2, "0")}
+                  </span>
+
+                  {/* Floating Play Seam Badge */}
+                  <span className="absolute -bottom-3 right-3 grid h-6 w-6 place-items-center rounded-full border-2 border-[#131620] bg-white text-[#111111] shadow-sm">
+                    <Play size={10} fill="#111111" />
+                  </span>
+                </div>
+
+                <div className="p-3 pt-3.5">
+                  <h3 className="line-clamp-1 font-['Space_Grotesk',sans-serif] text-[12.5px] font-bold text-[#FFFFFF]">
                     {reel.creatorStyle || "Creator format"}
                   </h3>
-                  <p className="mt-1 line-clamp-2 text-[9.5px] leading-relaxed text-[#c5c9ae]">
+                  <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-[#c5c9ae]">
                     Hook: {reel.hookPattern}
                   </p>
+                  <button
+                    onClick={() => onReuseReelFormat(reel)}
+                    disabled={!activeMemory || chatLoading}
+                    style={{
+                      backgroundColor: theme.banner,
+                      color: "#FFFFFF",
+                    }}
+                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[8.5px] font-black uppercase shadow-xs transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    <span>ADAPT FORMAT</span>
+                    <ArrowRight size={10} />
+                  </button>
                 </div>
-                <button
-                  onClick={() => onReuseReelFormat(reel)}
-                  disabled={!activeMemory || chatLoading}
-                  className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[#2E3446] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[8.5px] font-bold uppercase text-[#FFFFFF] transition hover:border-[#D5FF40] hover:bg-[#D5FF40] hover:text-[#0A0B0E] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                >
-                  ADAPT FORMAT <ArrowRight size={10} />
-                </button>
-              </article>
+              </motion.article>
             );
           })}
           {!savedReels.length && (
-            <div className="rounded-[14px] border border-dashed border-[#282D3D] bg-[#0A0B0E] p-3.5 text-center text-[10px] leading-relaxed text-[#949EBA]">
+            <div className="rounded-[18px] border border-dashed border-[#282D3D] bg-[#0A0B0E] p-3.5 text-center text-[10px] leading-relaxed text-[#949EBA]">
               No saved Reel references yet.
             </div>
           )}

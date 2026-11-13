@@ -1,14 +1,46 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+/**
+ * Serves /mediapipe/wasm/* raw static JS/WASM assets in Vite dev server before
+ * Vite's transform middleware rejects dynamic imports of files under /public.
+ * Pattern from google-ai-edge/mediapipe-samples-web.
+ */
+function mediapipeWasmPlugin() {
+  return {
+    name: 'mediapipe-wasm-plugin',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url) return next()
+        const urlPath = req.url.split('?')[0]
+        const match = urlPath.match(/^\/mediapipe\/wasm\/([^/]+)$/)
+        if (!match) return next()
+        const fileName = match[1]
+        const filePath = path.resolve(__dirname, 'public', 'mediapipe', 'wasm', fileName)
+        if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+          return next()
+        }
+        if (fileName.endsWith('.wasm')) {
+          res.setHeader('Content-Type', 'application/wasm')
+        } else if (fileName.endsWith('.js') || fileName.endsWith('.mjs')) {
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8')
+        }
+        res.setHeader('Access-Control-Allow-Origin', '*')
+        fs.createReadStream(filePath).pipe(res)
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), mediapipeWasmPlugin()],
   resolve: {
     alias: {
       '@zeroedits': path.resolve(__dirname, './src/features/ZeroEdits'),
@@ -54,14 +86,31 @@ export default defineConfig({
     host: true,
     port: 5173,
     strictPort: false,
+    allowedHosts: true,
     watch: {
-      ignored: ['**/*.zip', '**/output/**', '**/dist/**', '**/.git/**', '**/node_modules/**']
+      ignored: [
+        '**/*.zip',
+        '**/output/**',
+        '**/dist/**',
+        '**/.git/**',
+        '**/node_modules/**',
+        '**/*.task',
+        '**/*.tflite',
+        '**/*.wasm',
+        '**/public/mediapipe/**',
+        '**/public/**/*.task'
+      ]
     },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:3002',
         changeOrigin: true,
         secure: false,
+      },
+      '/ws': {
+        target: 'ws://127.0.0.1:3002',
+        ws: true,
+        changeOrigin: true,
       },
     },
   }

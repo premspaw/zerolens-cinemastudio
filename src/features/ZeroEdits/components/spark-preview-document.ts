@@ -138,6 +138,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
 <script data-spark-runtime="React DOM" src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script data-spark-runtime="Framer Motion" src="https://unpkg.com/framer-motion@11.11.17/dist/framer-motion.js"></script>
 <script data-spark-runtime="Lucide icons" src="https://unpkg.com/lucide-react@0.468.0/dist/umd/lucide-react.min.js"></script>
+<script src="https://unpkg.com/three@0.160.1/build/three.min.js"></script>
 <script data-spark-runtime="the animation compiler" src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
 </head><body style=" background: transparent !important; background-color: transparent !important;"><div id="stage-container"><div id="root"></div></div>
 <script>
@@ -740,6 +741,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
     if (name === 'react-dom' || name === 'react-dom/client') return window.ReactDOM;
     if (name === 'framer-motion' || name === 'motion' || name === 'motion/react') return window.Motion || window.FramerMotion;
     if (name === 'lucide-react') return window.LucideReact;
+    if (name === 'three') return window.THREE;
     if (name === './clay-kit' || name === 'clay-kit' || name.indexOf('clay-kit') !== -1) return window.ClayKit;
     throw new Error('The preview does not support the imported module "' + name + '". Regenerate using the supported animation libraries.');
   }

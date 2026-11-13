@@ -6,16 +6,18 @@ import {
   useMotionValue,
   useSpring,
   useTransform,
+  useReducedMotion,
 } from "framer-motion";
 import {
   User,
   BookOpen,
+  Clapperboard,
   Scissors,
   Share2,
   Sparkles,
 } from "lucide-react";
 
-export type HeaderTab = "z" | "u" | "script" | "edit" | "ai" | "post";
+export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "ai" | "post";
 
 export interface DockTabItem {
   id: HeaderTab;
@@ -69,6 +71,21 @@ export const DOCK_TABS: DockTabItem[] = [
     sublabel: "Story Bank & Beats",
     icon: (isActive) => (
       <BookOpen
+        size={15}
+        strokeWidth={isActive ? 2.2 : 1.8}
+        className={`shrink-0 transition-colors ${
+          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+        }`}
+      />
+    ),
+    accent: "#D5FF40",
+  },
+  {
+    id: "director",
+    label: "Director",
+    sublabel: "Teleprompter & Shoot",
+    icon: (isActive) => (
+      <Clapperboard
         size={15}
         strokeWidth={isActive ? 2.2 : 1.8}
         className={`shrink-0 transition-colors ${
@@ -155,8 +172,9 @@ function DockItem({ item, isActive, onClick, mouseX }: DockItemProps) {
         event.stopPropagation();
         onClick();
       }}
-      style={{ minWidth: 50, minHeight: 48 }}
+      style={{ minWidth: 0, minHeight: 48, flex: 1 }}
       whileTap={{ scale: 0.92 }}
+      aria-current={isActive ? "page" : undefined}
       aria-label={`Open ${item.label} page`}
       title={`Open ${item.label}`}
       className={`pointer-events-auto touch-manipulation relative rounded-[12px] flex flex-col items-center justify-center gap-1 cursor-pointer select-none transition-colors duration-200 ${
@@ -165,11 +183,11 @@ function DockItem({ item, isActive, onClick, mouseX }: DockItemProps) {
           : "text-[#C0C2B8] hover:text-white hover:bg-white/10"
       }`}
     >
-      {/* Translucent Dark Glass Capsule with Neon Lime Glow */}
+      {/* Restrained selection highlight inside the dock row. */}
       {isActive && (
         <motion.div
           layoutId="activeDockGlassCapsule"
-          className="absolute inset-0 rounded-[11px] bg-[#D5FF40]/15 backdrop-blur-xl border border-[#D5FF40]/30 shadow-[0_0_16px_rgba(213,255,64,0.3)] pointer-events-none"
+          className="absolute inset-0 rounded-[11px] bg-[#D5FF40]/10 border border-[#D5FF40]/25 pointer-events-none"
           transition={{ type: "spring", stiffness: 380, damping: 28 }}
         />
       )}
@@ -179,7 +197,9 @@ function DockItem({ item, isActive, onClick, mouseX }: DockItemProps) {
         style={{ scale: iconScale }}
         className="relative z-10 flex items-center justify-center shrink-0"
       >
-        {item.icon(isActive)}
+        <span className="inline-flex items-center justify-center transition-transform duration-200 motion-reduce:transition-none" style={{ transform: isActive ? "scale(1.1)" : "scale(1)" }}>
+          {item.icon(isActive)}
+        </span>
       </motion.div>
       <span className={`relative z-10 text-[9px] font-bold leading-none ${isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"}`}>{item.label}</span>
     </motion.button>
@@ -192,23 +212,65 @@ export default function AppleDockNav({
   className = "",
 }: AppleDockNavProps) {
   const mouseX = useMotionValue(Infinity);
+  const [open, setOpen] = React.useState(false);
+  const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reducedMotion = useReducedMotion();
+  const selected = DOCK_TABS.find((tab) => tab.id === activeTab) || DOCK_TABS[3];
+  const reveal = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    setOpen(true);
+  };
+  const dismiss = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setOpen(false), 220);
+  };
+  React.useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
 
   return (
-    <nav
-      aria-label="Apple Dynamic Dock Navigation"
-      onMouseMove={(e) => mouseX.set(e.clientX)}
-      onMouseLeave={() => mouseX.set(Infinity)}
-      className={`relative inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-[18px] bg-[#14161D]/85 backdrop-blur-2xl backdrop-saturate-150 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.6)] select-none transition-all ${className}`}
+    <motion.div
+      onMouseEnter={reveal}
+      onMouseLeave={dismiss}
+      onFocusCapture={reveal}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) dismiss(); }}
+      onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); (event.target as HTMLElement).blur(); } }}
+      initial={false}
+      animate={{ width: open ? 342 : 40, height: open ? 60 : 32, borderBottomLeftRadius: open ? 18 : 10, borderBottomRightRadius: open ? 18 : 10 }}
+      transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 290, damping: 29, mass: 0.85 }}
+      className={`pointer-events-auto relative max-w-[calc(100vw-16px)] overflow-hidden border-x border-b border-white/15 bg-[#11140F]/95 backdrop-blur-2xl ${className}`}
+      style={{ boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}
     >
-      {DOCK_TABS.map((tab) => (
-        <DockItem
-          key={tab.id}
-          item={tab}
-          isActive={activeTab === tab.id}
-          onClick={() => onTabChange(tab.id)}
-          mouseX={mouseX}
-        />
-      ))}
-    </nav>
+      <motion.button
+        type="button"
+        aria-label={`${selected.label}. Open studio navigation`}
+        aria-expanded={open}
+        aria-controls="studio-hover-dock"
+        onClick={reveal}
+        tabIndex={open ? -1 : 0}
+        initial={false}
+        animate={{ opacity: open ? 0 : 1, scale: open ? 0.85 : 1 }}
+        transition={{ duration: reducedMotion ? 0 : 0.12 }}
+        style={{ pointerEvents: open ? "none" : "auto" }}
+        className="absolute inset-x-0 top-0 z-10 mx-auto flex h-[30px] w-[38px] items-center justify-center text-[#E4FF90] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D5FF40] rounded-b-[10px]"
+      >
+        <span className="inline-flex items-center justify-center" style={{ transform: "scale(1.1)" }}>
+          {selected.icon(true)}
+        </span>
+      </motion.button>
+      <motion.div
+        id="studio-hover-dock"
+        className="absolute inset-x-0 top-0"
+        initial={false}
+        animate={{ opacity: open ? 1 : 0, y: open ? 0 : -12, filter: open ? "blur(0px)" : "blur(4px)" }}
+        transition={{ duration: reducedMotion ? 0 : 0.22 }}
+        style={{ visibility: open ? "visible" : "hidden" }}
+      >
+        <nav aria-label="Studio navigation" onMouseMove={(e) => mouseX.set(e.clientX)} onMouseLeave={() => mouseX.set(Infinity)} className="flex items-center justify-center gap-1 p-[5px]">
+          {DOCK_TABS.map((tab) => (
+            <DockItem key={tab.id} item={tab} isActive={activeTab === tab.id} onClick={() => onTabChange(tab.id)} mouseX={mouseX} />
+          ))}
+        </nav>
+      </motion.div>
+      <motion.span aria-hidden="true" initial={false} animate={{ opacity: open ? 0 : 0.5 }} transition={{ duration: reducedMotion ? 0 : 0.12 }} className="pointer-events-none absolute bottom-[3px] left-1/2 h-px w-2.5 -translate-x-1/2 rounded-full bg-[#D5FF40]" />
+    </motion.div>
   );
 }

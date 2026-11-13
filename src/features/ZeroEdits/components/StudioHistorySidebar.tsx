@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  Plus,
   Lock,
   History,
   Trash2,
@@ -113,15 +112,7 @@ export default function StudioHistorySidebar({
   }, [validMessages, searchQuery]);
 
   return (
-    <aside className="hidden lg:flex w-[310px] shrink-0 border-r border-[#222736] bg-[#0A0B0E] flex-col p-3.5 sticky top-0 h-screen overflow-y-auto scrollbar-thin scrollbar-thumb-[#252A3A] scrollbar-track-transparent">
-      {/* Top: New Studio Reel button */}
-      <button
-        onClick={onNewReel}
-        className="w-full py-2.5 px-3.5 rounded-2xl bg-[#D5FF40] hover:bg-[#C2EC2E] text-[#0A0B0E] text-[13px] font-black flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(213,255,64,0.25)] hover:shadow-[0_0_28px_rgba(213,255,64,0.4)] hover:brightness-105 active:scale-[0.98] transition mb-3 shrink-0 cursor-pointer"
-      >
-        <Plus size={16} className="stroke-[2.5]" />
-        <span>New Studio Reel</span>
-      </button>
+    <aside className="hidden lg:flex w-full min-w-0 shrink-0 border-r border-[#222736] bg-[#0A0B0E] flex-col p-[5px] sticky top-0 h-screen overflow-y-auto scrollbar-thin scrollbar-thumb-[#252A3A] scrollbar-track-transparent">
 
       {/* Active Project / Series Lock Card */}
       {activeProject && (
@@ -191,7 +182,7 @@ export default function StudioHistorySidebar({
       )}
 
       {/* History Header */}
-      <div className="flex items-center justify-between mb-2 px-0.5 shrink-0">
+      <div className="flex items-center justify-between mb-1 px-0.5 shrink-0">
         <div className="flex items-center gap-1.5 mono text-[11px] uppercase tracking-[0.14em] text-white font-bold">
           <History size={13} className="text-[#D5FF40]" />
           <span>Studio History</span>
@@ -205,7 +196,7 @@ export default function StudioHistorySidebar({
 
       {/* Search Input Filter */}
       {validMessages.length > 2 && (
-        <div className="relative mb-2.5 shrink-0">
+        <div className="relative mb-1 shrink-0">
           <Search
             size={12}
             className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#647087] pointer-events-none"
@@ -231,7 +222,7 @@ export default function StudioHistorySidebar({
       )}
 
       {/* Reel Card List */}
-      <div className="space-y-2 flex-1 overflow-y-auto pr-0.5 scrollbar-thin scrollbar-thumb-[#252A3A] scrollbar-track-transparent">
+      <div className="space-y-1 flex-1 overflow-y-auto pr-0.5 scrollbar-thin scrollbar-thumb-[#252A3A] scrollbar-track-transparent">
         {filteredMessages.length === 0 ? (
           <div className="py-10 px-3 text-center flex flex-col items-center justify-center">
             <div className="w-10 h-10 rounded-2xl bg-[#12141C] border border-[#222736] flex items-center justify-center text-[#647087] mb-2.5 shadow-inner">

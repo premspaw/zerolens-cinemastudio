@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, AudioLines, Check, Clapperboard, FileText, Film, FolderOpen, ImagePlus, Images, ListVideo, Loader2, MapPin, Plus, RefreshCw, Scissors, Sparkles, Users, Video, Volume2 } from 'lucide-react';
+import './PipelineCStoryboard.css';
 
 const TABS = [
   ['Workflow', Sparkles],
@@ -51,11 +52,10 @@ export default function PipelineCStoryboard({
   savedStories = [],
   savedStoriesLoading = false,
   savedStoriesError = '',
-  startingNewStory = false,
   openingStoryId = '',
-  onNewStory,
   onOpenStory,
 }) {
+  const [showSavedToast, setShowSavedToast] = useState(false);
   const currentTemplateId = workspace.templateId || selectedTemplate;
   const adStrategy = currentTemplateId === 'productAd' ? workspace.plan?.adStrategy : null;
   const adConcepts = currentTemplateId === 'productAd' && Array.isArray(workspace.plan?.adConcepts) ? workspace.plan.adConcepts : [];
@@ -66,12 +66,14 @@ export default function PipelineCStoryboard({
     : [{ locationId: 'location-1', name: 'Primary location', description: workspace.locationBible || 'Describe this location’s layout, materials, lighting, and defining landmarks.' }];
   const activeStages = ['microDrama', 'productAd'].includes(currentTemplateId) ? STAGES.filter(([key]) => key !== 'keyframes') : STAGES;
   const stageKey = workspace.pipelineStage || workspace.status;
-  const stageIndex = activeStages.findIndex(([key]) => key === stageKey);
+  const matchingStageIndex = activeStages.findIndex(([key]) => key === stageKey);
+  const stageIndex = matchingStageIndex < 0 && busy ? 0 : matchingStageIndex;
   const isComplete = workspace.status === 'complete';
   const progressPercent = isComplete ? 100 : stageIndex > 0 ? stageIndex / (activeStages.length - 1) * 100 : 0;
-  const lineInset = `${50 / activeStages.length}%`;
+  const lineInset = `calc(${50 / activeStages.length}% + 16px)`;
   const errorMessage = workspace.error || (workspace.status === 'error' ? workspace.stageMessage : '');
   const currentStoryIsSaved = savedStories.some((story) => story.storyId === workspace.activeStoryId);
+  const showStorageNotice = storageSyncStatus === 'saving' || storageSyncStatus === 'error' || (storageSyncStatus === 'saved' && showSavedToast);
   const readableStorageError = /r2|cloudflare|bucket|s3|endpoint|http \d+/i.test(storageSyncError)
     ? 'Your story could not be saved to your account. Please retry.'
     : storageSyncError || 'Please retry.';
@@ -79,35 +81,53 @@ export default function PipelineCStoryboard({
     ? 'Could not load or open a saved story. Check your connection and retry.'
     : savedStoriesError;
 
+  useEffect(() => {
+    if (storageSyncStatus !== 'saved') {
+      setShowSavedToast(false);
+      return undefined;
+    }
+    setShowSavedToast(true);
+    const timeout = window.setTimeout(() => setShowSavedToast(false), 3200);
+    return () => window.clearTimeout(timeout);
+  }, [storageSyncStatus, workspace.activeStoryId]);
+
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.08] bg-[#101113]/95 shadow-[0_18px_60px_rgba(0,0,0,.25)]">
       <header className="shrink-0 border-b border-white/[.08] px-3 py-2.5 sm:px-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[#d2ff58]/10 text-[#d2ff58]"><Clapperboard size={15}/></span><div className="min-w-0"><div className="flex items-center gap-2"><h1 className="truncate text-[11px] font-semibold">AI Storyboard</h1><span className="rounded-full border border-[#d2ff58]/25 bg-[#d2ff58]/[.05] px-2 py-0.5 text-[7px] text-[#d2ff58]">{activeTemplate}</span></div><p className="mt-0.5 truncate text-[7px] text-white/40">{workspace.topic || 'Your story workspace is ready for a topic or script'}</p></div></div>
-          <div className="flex shrink-0 items-center gap-2"><button type="button" disabled={busy || startingNewStory} onClick={onNewStory} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d2ff58]/30 bg-[#d2ff58]/[.07] px-2.5 text-[8px] font-semibold text-[#d2ff58] transition hover:bg-[#d2ff58]/[.12] disabled:opacity-40">{startingNewStory ? <Loader2 size={10} className="animate-spin"/> : <Plus size={11}/>}New story</button><div className={`flex max-w-[38%] items-center gap-1.5 text-right text-[8px] leading-snug ${busy ? 'text-[#d2ff58]' : workspace.status === 'error' ? 'text-rose-200' : 'text-white/45'}`}>{busy && <Loader2 size={10} className="shrink-0 animate-spin"/>}<span>{workspace.status === 'error' ? 'Paused · see details below' : workspace.stageMessage || (workspace.topic ? 'Story ready' : 'Ready when you are')}</span></div></div>
-        </div>
-        {workspace.activeStoryId && storageSyncStatus !== 'idle' && <div className={`mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[7px] ${storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/75' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/70' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/65'}`}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account…' : 'This story is saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
-        <div className="relative isolate mt-3 px-1 pb-1">
-          <div aria-hidden="true" className="pointer-events-none absolute top-4 z-0 h-px rounded-full bg-white/[.12]" style={{ left: lineInset, right: lineInset }}>
-            <div className="h-full rounded-full bg-gradient-to-r from-[#b5e943] via-[#d2ff58] to-sky-300 shadow-[0_0_7px_rgba(210,255,88,.35)] transition-[width] duration-700 ease-out" style={{ width: `${progressPercent}%` }} />
+          <div className="flex shrink-0 items-center gap-2">
+            <div className={"flex min-w-0 max-w-[42%] items-center gap-1.5 text-right text-[8px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>{busy && <Loader2 size={10} className="shrink-0 animate-spin"/>}<span className="line-clamp-2">{workspace.status === "error" ? "Paused - see details below" : workspace.stageMessage || (workspace.topic ? "Story ready" : "Ready when you are")}</span></div>
           </div>
-          <div className={`relative z-10 grid gap-1 ${activeStages.length === 4 ? 'grid-cols-4' : 'grid-cols-5'}`}>
+        </div>
+        {workspace.activeStoryId && showStorageNotice && <div role={storageSyncStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={"mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[7px] " + (storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/75' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/70' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/65')}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account...' : 'This story is saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
+
+        <div className="relative isolate mt-3 px-1 pb-1">
+          <div aria-hidden="true" className={"pipeline-c-stage-track pointer-events-none absolute top-[15px] z-0 h-[2px] rounded-full " + (busy ? "is-busy" : isComplete ? "is-complete" : "")} style={{ left: lineInset, right: lineInset }}>
+            <div className="absolute inset-0 rounded-full bg-gradient-to-r from-sky-300/20 via-white/15 to-sky-300/20" />
+            <div className="relative h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: progressPercent + "%" }}>
+              {busy && <div className="absolute -inset-y-[2px] inset-x-0 rounded-full bg-gradient-to-r from-[#d2ff58]/25 to-sky-300/25 opacity-65 blur-[3px]" />}
+              <div className="absolute inset-0 rounded-full bg-gradient-to-r from-[#b7ee48] via-[#d2ff58] to-[#76d9ff] shadow-[0_0_3px_rgba(210,255,88,.45)]" />
+              {busy && progressPercent > 0 && <span className="motion-safe:animate-pulse absolute -right-[3px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[#eaffab] shadow-[0_0_5px_1px_rgba(210,255,88,.55)]" />}
+            </div>
+          </div>
+          <div className={"relative z-10 grid gap-1 " + (activeStages.length === 4 ? "grid-cols-4" : "grid-cols-5")}>
             {activeStages.map(([key, label, Icon], index) => {
               const active = busy && stageIndex === index;
-              const failed = workspace.status === 'error' && stageIndex === index;
-              const reached = isComplete || stageIndex > index || workspace.status === 'draft' && index === 0;
-              return <div key={key} aria-current={active || failed ? 'step' : undefined} className="flex min-w-0 flex-col items-center text-center">
-                <span className={`relative z-20 grid h-8 w-8 place-items-center rounded-full border bg-[#101113] transition-all duration-500 ${failed ? 'border-rose-300/70 bg-rose-400/10 text-rose-200 shadow-[0_0_18px_rgba(251,113,133,.22)]' : active ? 'border-[#d2ff58]/75 text-[#e3ff9a] shadow-[0_0_16px_rgba(210,255,88,.2)]' : reached ? 'border-[#d2ff58]/55 bg-[#d2ff58]/10 text-[#d2ff58]' : 'border-white/10 text-white/30'}`}>
-                  {active && <span aria-hidden="true" className="pointer-events-none absolute -inset-[5px] z-30 animate-spin rounded-full border-2 border-transparent border-t-[#d2ff58] border-r-sky-300/70" style={{ animationDuration: '3s' }} />}
-                  {failed ? <AlertCircle size={14} /> : reached ? <Check size={14} /> : <Icon size={14} className={active ? 'animate-pulse' : ''} />}
+              const failed = workspace.status === "error" && stageIndex === index;
+              const reached = isComplete || stageIndex > index || workspace.status === "draft" && index === 0;
+              const nodeStyle = failed ? "border-rose-300/70 bg-rose-400/10 text-rose-200 shadow-[0_0_18px_rgba(251,113,133,.22)]" : active ? "border-[#d2ff58]/75 text-[#e3ff9a] shadow-[0_0_16px_rgba(210,255,88,.2)]" : reached ? "border-[#d2ff58]/55 bg-[#d2ff58]/10 text-[#d2ff58]" : "border-white/10 text-white/30";
+              const labelStyle = failed ? "text-rose-200" : active ? "font-semibold text-[#d2ff58]" : reached ? "text-white/65" : "text-white/40";
+              return <div key={key} aria-current={active || failed ? "step" : undefined} className="flex min-w-0 flex-col items-center text-center">
+                <span className={"relative z-20 grid h-8 w-8 place-items-center rounded-full border bg-[#101113] transition-all duration-500 " + nodeStyle}>
+                  {active && <span aria-hidden="true" className="pointer-events-none absolute -inset-[5px] z-30 animate-spin rounded-full border-2 border-transparent border-t-[#d2ff58] border-r-sky-300/70" style={{ animationDuration: "3s" }} />}
+                  {failed ? <AlertCircle size={14} /> : reached ? <Check size={14} /> : <Icon size={14} className={active ? "animate-pulse" : ""} />}
                 </span>
-                <span className={`mt-1.5 max-w-full text-[6px] leading-tight sm:text-[7px] ${failed ? 'text-rose-200' : active ? 'font-semibold text-[#d2ff58]' : reached ? 'text-white/65' : 'text-white/35'}`}>{label}</span>
+                <span className={"mt-1.5 max-w-full text-[7px] leading-tight sm:text-[8px] " + labelStyle}>{label}</span>
               </div>;
             })}
           </div>
         </div>
-        {workspace.status === 'error' && errorMessage && <div role="alert" className="mt-2 flex items-start gap-2 rounded-xl border border-rose-300/20 bg-rose-400/[.07] px-3 py-2.5 text-rose-100/85"><AlertCircle size={13} className="mt-0.5 shrink-0 text-rose-300"/><div className="min-w-0"><div className="text-[8px] font-semibold text-rose-200">Production error</div><p className="mt-0.5 break-words text-[8px] leading-relaxed text-rose-100/70">{errorMessage}</p></div></div>}
-        {(workspace.status === 'interrupted' || workspace.status === 'error') && canResume && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/15 bg-amber-100/[.035] px-3 py-2"><p className="text-[8px] text-white/55">Saved plan and finished clips are kept. Resume starts at the first unfinished stage.</p><button type="button" disabled={busy} onClick={onResume} className="inline-flex items-center gap-1.5 rounded-lg bg-[#d2ff58] px-3 py-2 text-[8px] font-bold text-[#14170b] disabled:opacity-40"><RefreshCw size={11}/>Resume saved production</button></div>}
       </header>
 
       <nav aria-label="AI storyboard tabs" className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/[.08] px-2 py-1.5 sm:px-3">

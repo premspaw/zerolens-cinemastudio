@@ -30,11 +30,17 @@ export function extractJsonObject(raw = '') {
 export function extractCodeBlock(raw = '') {
   const text = String(raw || '').trim();
   if (!text) return '';
-  const fenced = text.match(/```(?:tsx|ts|jsx|js|react)?\s*([\s\S]*?)```/i);
+  const fenced = text.match(/```(?:tsx|ts|typescript|jsx|js|javascript|react|html)?\s*([\s\S]*?)```/i);
   let code = fenced ? fenced[1].trim() : text;
+  const doctypeIdx = code.search(/<!doctype\s+html/i);
   const importIdx = code.indexOf('import ');
-  if (importIdx > 0 && importIdx < 400) {
+  const exportIdx = code.indexOf('export default ');
+  if (doctypeIdx > 0 && doctypeIdx < 400 && (importIdx === -1 || doctypeIdx < importIdx)) {
+    code = code.slice(doctypeIdx).trim();
+  } else if (importIdx > 0 && importIdx < 400) {
     code = code.slice(importIdx).trim();
+  } else if (importIdx === -1 && exportIdx > 0 && exportIdx < 400) {
+    code = code.slice(exportIdx).trim();
   }
   code = code.replace(/\bMath\.random\s*\(\s*\)/g, '((Math.sin(currentTime * 12.9898) + 1) * 0.5)');
   return code;

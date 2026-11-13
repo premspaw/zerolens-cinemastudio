@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLink } from "../../mobile-director/phoneLink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZeeBrain, type MemoryBankItem } from "@zeroedits/lib/zee-brain";
 import { useAppStore } from "@/store";
@@ -153,18 +154,7 @@ export function useScriptRoom({
       ? drafts[activeMemory.id] || null
       : null;
 
-  const mobileRecordUrl = useMemo(() => {
-    if (!mobileSessionId || typeof window === "undefined") return "";
-    const hostname = window.location.hostname;
-    const host =
-      (hostname === "localhost" || hostname === "127.0.0.1") && mobileLanIp
-        ? mobileLanIp
-        : hostname;
-    const port = window.location.port ? `:${window.location.port}` : "";
-    return `${window.location.protocol}//${host}${port}/mobile-record?session=${encodeURIComponent(
-      mobileSessionId
-    )}`;
-  }, [mobileLanIp, mobileSessionId]);
+  const mobileRecordUrl = useMemo(() => mobileSessionId ? phoneLink(mobileSessionId) : "", [mobileSessionId]);
 
   const scriptWordCount = draftText(activeDraft).trim().split(/\s+/).filter(Boolean).length;
   const estimateText = activeDraft
@@ -1358,7 +1348,7 @@ export function useScriptRoom({
 
   const openRecording = async () => {
     if (!activeDraft) return;
-    const sessionId = `script-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const sessionId = `script-${Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("")}`;
     mobileUploadHandledRef.current = false;
     setMobileSessionId(sessionId);
     setMobileLanIp("");
@@ -1414,7 +1404,6 @@ export function useScriptRoom({
         if (!session) return;
         setMobileStatus(session.status);
         if (session.status === "completed" && session.hasVideo) {
-          mobileUploadHandledRef.current = true;
           const mediaResponse = await fetch(
             `/api/script-session?sessionId=${encodeURIComponent(mobileSessionId)}&media=1`,
             { cache: "no-store" }
@@ -1427,8 +1416,9 @@ export function useScriptRoom({
           const file = new File(
             [blob],
             session.videoFileName || `phone-take-${Date.now()}.webm`,
-            { type: blob.type || "video/webm" }
+            { type: blob.type || session.videoType || "video/webm" }
           );
+          mobileUploadHandledRef.current = true;
           const fullScript = draftText(activeDraft);
           stopCamera();
           setRecordingOpen(false);
@@ -1437,7 +1427,8 @@ export function useScriptRoom({
             onCompleteRecordingToStudio(
               file,
               fullScript,
-              activeDraft?.title || activeMemory?.title || "Script take"
+              activeDraft?.title || activeMemory?.title || "Script take",
+              session.takeSeconds
             );
           else setToast("Phone take received. It is ready to send to Edit.");
         }

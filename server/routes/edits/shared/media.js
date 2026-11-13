@@ -83,7 +83,8 @@ export async function probeMediaDurationSec(filePath) {
   }
 }
 
-export const GEMINI_TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.1-flash-tts-preview';
+export const GEMINI_TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
+export const GEMINI_TTS_FALLBACK_MODEL = process.env.GEMINI_TTS_FALLBACK_MODEL || 'gemini-3.8-flash-lite-tts';
 
 // ── Google Vertex AI TTS ────────────────────────────────────────────────────
 // Text-to-speech runs on Vertex AI (aiplatform.googleapis.com) with the
@@ -147,52 +148,55 @@ function vertexTtsProjectId() {
   return VERTEX_TTS_PROJECT;
 }
 
-/** Call Gemini 3.1 Flash TTS on Vertex AI; returns the REST JSON or throws. */
+/** Call Gemini 3.8 Flash TTS on Vertex AI with 3.8 Flash-Lite Fallback; returns the REST JSON or throws. */
 async function generateVertexTtsContent({ directorPrompt, geminiVoiceName }) {
   const token = await getVertexTtsAccessToken();
   const projectId = vertexTtsProjectId();
   const locations = [...new Set([VERTEX_TTS_LOCATION, 'global', 'us-central1'])];
+  const models = [...new Set([GEMINI_TTS_MODEL, GEMINI_TTS_FALLBACK_MODEL])];
   let lastError = null;
 
-  for (const location of locations) {
-    const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
-    const url = `https://${host}/v1beta1/projects/${projectId}/locations/${location}/publishers/google/models/${GEMINI_TTS_MODEL}:generateContent`;
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: directorPrompt }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: geminiVoiceName },
+  for (const model of models) {
+    for (const location of locations) {
+      const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+      const url = `https://${host}/v1beta1/projects/${projectId}/locations/${location}/publishers/google/models/${model}:generateContent`;
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: directorPrompt }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: geminiVoiceName },
+                },
               },
             },
-          },
-        }),
-        signal: AbortSignal.timeout(120_000),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || data?.error) {
-        throw new Error(`Vertex TTS (${location}) HTTP ${res.status}: ${data?.error?.message || 'unknown error'}`);
+          }),
+          signal: AbortSignal.timeout(120_000),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || data?.error) {
+          throw new Error(`Vertex TTS (${model} @ ${location}) HTTP ${res.status}: ${data?.error?.message || 'unknown error'}`);
+        }
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        if (!parts.some((p) => p?.inlineData?.data)) {
+          throw new Error(`Vertex TTS (${model} @ ${location}) returned no audio.`);
+        }
+        console.log(`[Vertex AI TTS] ✅ ${model} · project=${projectId} · location=${location} · voice=${geminiVoiceName}`);
+        return { parts, location, projectId, model };
+      } catch (err) {
+        lastError = err;
+        console.warn(`[Vertex AI TTS] ${model} @ ${location} failed:`, err?.message || err);
       }
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      if (!parts.some((p) => p?.inlineData?.data)) {
-        throw new Error(`Vertex TTS (${location}) returned no audio.`);
-      }
-      console.log(`[Vertex AI TTS] ✅ ${GEMINI_TTS_MODEL} · project=${projectId} · location=${location} · voice=${geminiVoiceName}`);
-      return { parts, location, projectId };
-    } catch (err) {
-      lastError = err;
-      console.warn(`[Vertex AI TTS] ${location} failed:`, err?.message || err);
     }
   }
-  throw lastError || new Error('Vertex AI TTS failed in all locations.');
+  throw lastError || new Error('Vertex AI TTS failed in all models and locations.');
 }
 
 export async function synthesizeGeminiTtsAudio({ text = '', voice = 'IN-SLANG', slangNotes = '', outputPath }) {
@@ -316,7 +320,11 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
       jsonMode: true,
       temperature: 0.1,
       maxOutputTokens: 4096,
-      preferredModels: ['gemini-3.8-flash', 'gemini-4-argon'],
+      preferredModels: [
+        process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-3.5-transcribe',
+        'gemini-3.8-flash',
+        'gemini-4-argon'
+      ],
       timeoutMs: 45000,
     });
     const parsed = extractJsonObject(res.text);

@@ -12,10 +12,20 @@ import { GoogleAuth } from 'google-auth-library';
 const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
 
 // Exact Model to Vertex Location Mapping
-// gemini-4-argon is published ONLY under 'global'
+// Gemini 4 Hydrogen, Argon, Carbon, and 3.8 are published under 'global'
 export const VERTEX_MODEL_LOCATIONS = Object.freeze({
+  'gemini-4-hydrogen': 'global',
   'gemini-4-argon': 'global',
+  'gemini-4-carbon': 'global',
   'gemini-3.8-flash': 'global',
+  'gemini-3.8-flash-tts': 'global',
+  'gemini-3.8-flash-lite-tts': 'global',
+  'gemini-3.8-live': 'global',
+  'gemini-3.8-live-extended-thinking': 'global',
+  'gemini-3.5-transcribe-live': 'global',
+  'gemini-3.5-transcribe': 'global',
+  'gemini-3.5-live-translate-preview': 'global',
+  'gemini-live-2.5-flash-native-audio': 'us-central1',
   'gemini-2.5-flash': 'us-central1',
   'gemini-1.5-pro': 'us-central1',
   'gemini-1.5-flash': 'us-central1',
@@ -102,12 +112,12 @@ export async function callVertexGenerateContent({
 }) {
   const { client, location } = await getVertexGenAIClient({ model, timeoutMs });
 
-  const isArgon = /argon/i.test(model);
+  const isGemini4 = /argon|carbon|hydrogen/i.test(model);
   const config = {
     temperature,
     ...(systemInstruction ? { systemInstruction } : {}),
     ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
-    ...(isArgon && thinkingLevel && thinkingLevel !== 'none'
+    ...(isGemini4 && thinkingLevel && thinkingLevel !== 'none'
       ? { thinkingConfig: { thinkingLevel } }
       : {}),
   };

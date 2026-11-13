@@ -1,5 +1,6 @@
 "use client";
 
+import { qrImage } from "../../../mobile-director/phoneLink";
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -232,9 +233,7 @@ export function StoryBankModals({ studio }: { studio: StoryBankStudio }) {
                       <div className="p-3 rounded-[16px] border border-[#EDE8E3] bg-[#14161D] mb-3">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                            mobileRecordUrl
-                          )}`}
+                          src={qrImage(mobileRecordUrl)}
                           alt="Mobile QR Code"
                           className="w-40 h-40 rounded-lg"
                         />

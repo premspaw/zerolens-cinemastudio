@@ -1,5 +1,6 @@
 "use client";
 
+import { qrImage } from "../../../mobile-director/phoneLink";
 import React from "react";
 import { motion } from "framer-motion";
 import {
@@ -133,9 +134,7 @@ export function ScriptTeleprompterModal({
           <div className="my-3 flex shrink-0 items-center gap-3 rounded-[16px] border border-[#2A2E3D] bg-[#0A0B0E] p-2.5">
             {mobileRecordUrl ? (
               <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=116x116&data=${encodeURIComponent(
-                  mobileRecordUrl
-                )}`}
+                src={qrImage(mobileRecordUrl)}
                 alt="Scan to open this script on your phone"
                 className="h-[74px] w-[74px] shrink-0 rounded-[10px] border border-[#2A2E3D] bg-white p-1"
               />

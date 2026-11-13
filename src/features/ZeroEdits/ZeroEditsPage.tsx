@@ -1,12 +1,12 @@
-﻿"use client";
+"use client";
 
 import React from "react";
-import { Menu } from "lucide-react";
 import AppleDockNav from "./components/AppleDockNav";
 import ZeeView from "./views/ZeeView";
 import YouView from "./views/YouView";
 import PostView from "./views/PostView";
 import ScriptRoom from "./views/ScriptRoom";
+import DirectorView from "./views/DirectorView";
 import NewStudioReelModal from "./components/NewStudioReelModal";
 import VideoExportModal from "./components/VideoExportModal";
 import StudioMobileDrawer from "./components/StudioMobileDrawer";
@@ -26,12 +26,56 @@ export default function ZeroEditsPage() {
   const { recordPageActivity } = useZeeBrain();
   const studio = useZeroEditsStudio();
 
+  const [phoneError,setPhoneError]=React.useState("");
+  const openRecordedTake = (videoFile:File, fullScriptText:string, title:string, duration=28) => {
+              studio.editVideoFileRef.current = videoFile;
+              studio.setEditVideoName(videoFile.name);
+              studio.setEditVideoDuration(duration);
+              studio.setEditScript(fullScriptText);
+              studio.setShowEditScript(true);
+              studio.setStudioMode("autoEdit");
+              studio.setInput(title);
+              recordPageActivity(
+                "edit",
+                "Edit • Video Studio",
+                `Received recorded take "${videoFile.name}" from Teleprompter & Mobile Loop`,
+                title
+              );
+              studio.setActiveHeaderTab("edit");
+              };
+  const receive = React.useRef(openRecordedTake);
+  receive.current=openRecordedTake;
+  React.useEffect(()=>{
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("phoneTake") || sessionStorage.getItem("zeroLens.phoneTake");
+    if (!id) return;
+    if (params.has("phoneTake")) {
+      window.history.replaceState({}, "", "/edits");
+    }
+    const controller=new AbortController();
+    async function restore() {
+      const url="/api/script-session?sessionId="+encodeURIComponent(id!);
+      const options={signal:controller.signal, cache:"no-store" as const};
+      const [metadata,media]=await Promise.all([fetch(url,options),fetch(url+"&media=1",options)]);
+      if (!metadata.ok || !media.ok) throw Error("Could not load the phone take. Refresh to retry.");
+      const {session}=await metadata.json();
+      const blob=await media.blob();
+      if (controller.signal.aborted) return;
+      const file=new File([blob],session.videoFileName || "phone-take.webm",{type:blob.type || session.videoType || "video/webm"});
+      receive.current(file,(session.beats || []).map((b:{spokenLine:string})=>b.spokenLine).join("\n"),session.title || "Live Reel Take",session.takeSeconds || 28);
+      sessionStorage.removeItem("zeroLens.phoneTake");
+    }
+    restore().catch(e=>{if (!controller.signal.aborted) setPhoneError(e.message);});
+    return ()=>controller.abort();
+  },[]);
+
   return (
     <div
       suppressHydrationWarning
       className="edits-studio-root min-h-screen w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40]"
       style={{ paddingTop: 0 }}
     >
+      {phoneError && <p role="alert">{phoneError}</p>}
       {/* Mobile Drawer */}
       <StudioMobileDrawer
         isOpen={studio.isMobileDrawerOpen}
@@ -44,31 +88,8 @@ export default function ZeroEditsPage() {
         onSelectHistoryItem={studio.handleSelectHistoryItem}
       />
 
-      {/* Shared Dock Navigation — auto-hides; hover the top-centre edge to reveal */}
-      <div
-        className="group pointer-events-none fixed inset-x-0 top-1.5 z-[9999] flex w-full items-center justify-center px-3"
-        style={{ top: "max(0.35rem, env(safe-area-inset-top, 0.35rem))" }}
-      >
-        {/* Invisible hover bridge across the top-centre + lime reveal indicator */}
-        <div className="pointer-events-auto absolute left-1/2 top-0 h-7 w-[min(560px,86vw)] -translate-x-1/2" aria-hidden="true" />
-        <div className="pointer-events-none absolute left-1/2 top-0 flex -translate-x-1/2 flex-col items-center gap-1 opacity-70 transition-opacity duration-300 lg:group-hover:opacity-0" aria-hidden="true">
-          <span className="h-[3px] w-14 rounded-full bg-[#D5FF40] shadow-[0_0_10px_rgba(213,255,64,0.65)]" />
-        </div>
-        <div className="pointer-events-auto relative flex items-center justify-center gap-2 transition-all duration-300 ease-out lg:-translate-y-[150%] lg:opacity-0 lg:group-hover:translate-y-0 lg:group-hover:opacity-100 lg:focus-within:translate-y-0 lg:focus-within:opacity-100">
-          {/* Mobile drawer trigger */}
-          <button
-            onClick={() => studio.setIsMobileDrawerOpen(true)}
-            aria-label="Open menu"
-            className="lg:hidden shrink-0 w-9 h-9 rounded-[14px] bg-[#14161D]/80 backdrop-blur-2xl border border-[#2A2E3D] grid place-items-center shadow-lg hover:bg-[#1C1F2B] transition active:scale-95 text-white cursor-pointer"
-          >
-            <Menu size={15} />
-          </button>
-
-          <AppleDockNav
-            activeTab={studio.activeHeaderTab}
-            onTabChange={studio.setActiveHeaderTab}
-          />
-        </div>
+      <div className="fixed inset-x-0 top-0 z-[9999] flex justify-center pointer-events-none" style={{ top: "env(safe-area-inset-top, 0px)" }}>
+        <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} />
       </div>
 
       {/* Main Viewport: Z vs U vs Script vs Edit vs Post */}
@@ -142,22 +163,14 @@ export default function ZeroEditsPage() {
               }
               studio.setActiveHeaderTab("edit");
             }}
-            onCompleteRecordingToStudio={(videoFile, fullScriptText, title) => {
-              studio.editVideoFileRef.current = videoFile;
-              studio.setEditVideoName(videoFile.name);
-              studio.setEditVideoDuration(28);
-              studio.setEditScript(fullScriptText);
-              studio.setShowEditScript(true);
-              studio.setStudioMode("autoEdit");
-              studio.setInput(title);
-              recordPageActivity(
-                "edit",
-                "Edit • Video Studio",
-                `Received recorded take "${videoFile.name}" from Teleprompter & Mobile Loop`,
-                title
-              );
-              studio.setActiveHeaderTab("edit");
-            }}
+            onCompleteRecordingToStudio={openRecordedTake}
+          />
+        </div>
+      ) : studio.activeHeaderTab === "director" ? (
+        <div className="w-full min-h-screen">
+          <DirectorView
+            initialScript={studio.editScript || studio.input}
+            onCompleteRecordingToStudio={openRecordedTake}
           />
         </div>
       ) : studio.activeHeaderTab === "ai" ? (
@@ -220,6 +233,7 @@ export default function ZeroEditsPage() {
           {/* Main Studio Viewport (Edit) */}
           <div className="mx-auto max-w-[1600px] w-full flex flex-col lg:flex-row min-h-screen">
             {/* Left History Sidebar */}
+            <div className="w-full shrink-0 lg:w-[180px] xl:w-[204px]">
             <StudioHistorySidebar
               onNewReel={studio.handleNewReel}
               activeProject={studio.activeProject}
@@ -244,10 +258,11 @@ export default function ZeroEditsPage() {
               onSetStudioMode={studio.setStudioMode}
               onSetAutoEditTemplate={studio.setAutoEditTemplate}
             />
+            </div>
 
             {/* Center Chat View — premium editable-canvas backdrop: faint grid + warm lime glow behind the chat bar */}
             <main
-              className="flex-1 flex flex-col min-w-0 relative"
+              className="flex-[1_1_0%] flex flex-col min-w-0 relative"
               style={{
                 backgroundImage:
                   "radial-gradient(ellipse 62% 340px at 50% 100%, rgba(213,255,64,0.12) 0%, rgba(213,255,64,0.04) 45%, transparent 72%), linear-gradient(rgba(148,158,186,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.04) 1px, transparent 1px)",

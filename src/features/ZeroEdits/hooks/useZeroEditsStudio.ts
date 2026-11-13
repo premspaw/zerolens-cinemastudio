@@ -300,6 +300,7 @@ export function useZeroEditsStudio() {
         (targetTab === "z" ||
           targetTab === "u" ||
           targetTab === "script" ||
+          targetTab === "director" ||
           targetTab === "edit" ||
           targetTab === "post")
       ) {
@@ -2014,6 +2015,15 @@ export function useZeroEditsStudio() {
             } catch {}
           }
 
+          const groundingSources = (json.data.grounding?.groundingChunks || [])
+            .map((chunk: any) => chunk?.web)
+            .filter((web: any) => typeof web?.uri === "string" && /^https?:\/\//i.test(web.uri))
+            .filter((web: any, index: number, all: any[]) => all.findIndex((item) => item.uri === web.uri) === index)
+            .slice(0, 8);
+          const groundingNote = groundingSources.length
+            ? `\n\nResearch sources: ${groundingSources.map((web: any) => `${web.title || web.uri} (${web.uri})`).join("; ")}`
+            : "";
+
           updateMessage(typingMessage.id, {
             typing: false,
             generationStatus: "rendering",
@@ -2032,8 +2042,10 @@ export function useZeroEditsStudio() {
               duration: totalReelDuration,
               beats: generatedBeats,
               theme: json.data.theme,
+              grounding: json.data.grounding || null,
+              urlContext: json.data.urlContext || null,
             },
-            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Zee). Now synthesizing 60fps ${lockedFormat} animations...`,
+            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Aragon). Now Hydrogen is synthesizing the 60fps animation...${groundingNote}`,
           });
 
           setGeneratingStep(`Coding 60fps ${lockedFormat} animations...`);
@@ -2085,16 +2097,16 @@ export function useZeroEditsStudio() {
               setCodeModalContent(codeJson.data.code);
               setIsMobilePreviewOpen(true);
             } else {
-              throw new Error(codeJson.error || "Spark did not return animation code.");
+              throw new Error(codeJson.error || "Hydrogen did not return animation code.");
             }
           } catch (codeErr: any) {
-            console.warn("Spark code synthesis error:", codeErr);
+            console.warn("Hydrogen code synthesis error:", codeErr);
             updateMessage(typingMessage.id, {
               generationStatus: "error",
               text: "Your storyboard is saved. Zee needs another try to finish the preview.",
               generationError:
                 codeErr.message ||
-                "Spark could not be reached. Your storyboard is saved below; retry the video.",
+                "Hydrogen could not be reached. Your storyboard is saved below; retry the video.",
             });
           }
         } else {

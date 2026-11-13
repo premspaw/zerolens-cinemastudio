@@ -99,7 +99,7 @@ export default function StudioChatStream({
           );
         } catch {}
       }}
-      className="flex-1 overflow-y-auto px-4 lg:px-10 pt-14 space-y-6 lg:space-y-8 pb-[140px] lg:pb-[160px]"
+      className="flex-1 overflow-y-auto px-[5px] lg:px-2.5 pt-10 space-y-4 lg:space-y-5 pb-[120px] lg:pb-[130px]"
     >
       {/* Active Locked Project / Series Identity Banner */}
       {activeProject && (

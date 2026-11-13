@@ -22,7 +22,7 @@ export default function createRouter(deps) {
     // Gemini 3.1 Flash TTS (Preview) on Vertex AI (aiplatform.googleapis.com)
     // with the service-account OAuth token. Falls back to the Google AI
     // Studio API key only when Vertex auth is unavailable.
-    const VERTEX_TTS_MODEL = 'gemini-3.1-flash-tts-preview';
+    const VERTEX_TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
     async function geminiTtsGenerateContent({ text, voiceName, model = VERTEX_TTS_MODEL, apiKey }) {
         const body = {
             contents: [{ role: 'user', parts: [{ text }] }],
@@ -171,7 +171,7 @@ export default function createRouter(deps) {
                 
             }
 
-            const { prompt, voiceName = 'Kore', model = 'gemini-3.1-flash-tts-preview', userId, style, pace, accent, language } = req.body;
+            const { prompt, voiceName = 'Kore', model = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts', userId, style, pace, accent, language } = req.body;
             if (!prompt) {
                 return res.status(400).json({ error: 'Prompt text is required.' });
             }

@@ -2,9 +2,41 @@
 
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronUp, Sparkles, Wallet } from "lucide-react";
+import {
+  Briefcase,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Compass,
+  Film,
+  Heart,
+  Mic,
+  QrCode,
+  Sparkles,
+  User,
+  Wallet,
+} from "lucide-react";
 import { type MemoryBankItem } from "@zeroedits/lib/zee-brain";
 import { getCardColorTheme, memoryBrainNodes } from "../types";
+
+const STACK_CARD_PALETTE = [
+  { bg: "#1D5CE5", text: "#FFFFFF", subText: "rgba(255,255,255,0.88)", bar: "rgba(255,255,255,0.34)" },
+  { bg: "#FF2414", text: "#FFFFFF", subText: "rgba(255,255,255,0.88)", bar: "rgba(255,255,255,0.32)" },
+  { bg: "#555C5E", text: "#FFFFFF", subText: "rgba(255,255,255,0.86)", bar: "rgba(255,255,255,0.28)" },
+  { bg: "#FF1E70", text: "#FFFFFF", subText: "rgba(255,255,255,0.90)", bar: "rgba(255,255,255,0.34)" },
+  { bg: "#A89CA5", text: "#141418", subText: "rgba(20,20,24,0.82)", bar: "rgba(255,255,255,0.45)" },
+];
+
+function getMemoryBadgeIcon(memory: MemoryBankItem, slotIndex: number) {
+  const cat = String(memory.category || "").toLowerCase();
+  if (cat === "work") return Briefcase;
+  if (cat === "travel") return Compass;
+  if (cat === "family" || cat === "relationships") return Heart;
+  if (cat === "insight") return Sparkles;
+  if (memory.source === "voice_mic" || memory.source === "whatsapp_voice") return Mic;
+  const fallbackIcons = [Film, QrCode, Mic, Sparkles, User];
+  return fallbackIcons[slotIndex % fallbackIcons.length]!;
+}
 
 interface MemoryGalleryRailProps {
   isOpen: boolean;
@@ -123,85 +155,213 @@ export function MemoryGalleryRail({
         </div>
       )}
 
-      {/* Tactile Real-Card Deck List */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-0.5 py-1">
-        {displayedCards.map((memory, index) => {
-          const isSelected = activeMemoryId === memory.id;
-          const theme = getCardColorTheme(memory.category, index);
+      {/* Cascading Solid-Color Memory Card Stack + Deck List */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overflow-x-hidden px-0.5 py-1">
+        {displayedCards.length > 0 ? (() => {
+          const activeIdx = Math.max(
+            0,
+            displayedCards.findIndex((m) => m.id === activeMemoryId)
+          );
+          const stackSize = Math.min(5, displayedCards.length);
+          const stackEntries = Array.from({ length: stackSize }, (_, depth) => {
+            const origIndex = (activeIdx + depth) % displayedCards.length;
+            return {
+              memory: displayedCards[origIndex]!,
+              origIndex,
+              depth,
+            };
+          });
+          const stepX = 7;
+          const stepY = 11;
+          const cardHeight = 148;
+          const stackHeight = cardHeight + (stackSize - 1) * stepY;
+
+          const selectByIndex = (nextIdx: number) => {
+            const normalized =
+              ((nextIdx % displayedCards.length) + displayedCards.length) %
+              displayedCards.length;
+            const target = displayedCards[normalized];
+            if (target) onSelectMemory(target);
+          };
 
           return (
-            <motion.button
-              key={memory.id}
-              onClick={() => onSelectMemory(memory)}
-              whileHover={{ y: -3, scale: 1.01 }}
-              whileTap={{ scale: 0.985 }}
-              aria-pressed={isSelected}
-              style={{
-                background: isSelected
-                  ? "linear-gradient(155deg, #212636 0%, #141824 100%)"
-                  : "linear-gradient(155deg, #1B1F2E 0%, #12151F 100%)",
-                borderColor: isSelected ? "#D5FF40" : theme.border,
-                borderWidth: isSelected ? "1.5px" : "1px",
-                boxShadow: isSelected
-                  ? "inset 0 1px 0 rgba(255,255,255,0.25), 0 10px 24px -6px rgba(0,0,0,0.7), 0 0 16px rgba(213, 255, 64, 0.18)"
-                  : "inset 0 1px 0 rgba(255,255,255,0.14), 0 8px 18px -6px rgba(0,0,0,0.65)",
-              }}
-              className="group relative flex shrink-0 w-full flex-col justify-between overflow-hidden !rounded-[16px] border p-3.5 text-left transition cursor-pointer"
-            >
-              {/* Tactile Top Color Bevel Bar */}
+            <>
+              {/* Diagonal Cascading Card Stack */}
               <div
-                className="pointer-events-none absolute inset-x-0 top-0 h-[3.5px]"
-                style={{
-                  background: isSelected
-                    ? "linear-gradient(90deg, #D5FF40, #00FF87)"
-                    : `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})`,
-                }}
-              />
+                className="relative w-full shrink-0 select-none"
+                style={{ height: `${stackHeight}px` }}
+              >
+                {[...stackEntries].reverse().map(({ memory, origIndex, depth }) => {
+                  const palette = STACK_CARD_PALETTE[origIndex % STACK_CARD_PALETTE.length]!;
+                  const BadgeIcon = getMemoryBadgeIcon(memory, origIndex);
+                  const isFront = depth === 0;
+                  const topOffset = (stackSize - 1 - depth) * stepY;
+                  const leftOffset = 8 + depth * stepX;
+                  const widthReserve = 10 + (stackSize - 1) * stepX;
+                  const slugRaw = (
+                    memory.tags?.[0] ||
+                    memory.variableKey ||
+                    memory.category ||
+                    "memory"
+                  )
+                    .replace(/^[@/#]+/, "")
+                    .trim()
+                    .toLowerCase()
+                    .replace(/\s+/g, "");
+                  const pillLabel = `/${slugRaw || "memory"}`;
 
-              {/* Card Top Row: Category Pill + Clean Monospace Card Number (No Doodle Icons) */}
-              <div className="relative z-10 flex items-center justify-between gap-2">
-                <span
-                  className="rounded-full px-2.5 py-0.5 font-mono text-[8.5px] font-bold uppercase tracking-wider shadow-xs"
-                  style={{
-                    backgroundColor: theme.badgeBg,
-                    color: theme.badgeText,
-                  }}
-                >
-                  {memory.category}
-                </span>
+                  return (
+                    <motion.button
+                      key={memory.id}
+                      type="button"
+                      onClick={() => onSelectMemory(memory)}
+                      aria-pressed={activeMemoryId === memory.id}
+                      aria-label={`Select memory ${memory.title}`}
+                      initial={false}
+                      animate={{
+                        top: topOffset,
+                        left: leftOffset,
+                        scale: 1 - depth * 0.012,
+                      }}
+                      whileHover={isFront ? { y: -2 } : { y: -4 }}
+                      whileTap={{ scale: 0.985 }}
+                      transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                      style={{
+                        position: "absolute",
+                        width: `calc(100% - ${widthReserve}px)`,
+                        height: `${cardHeight}px`,
+                        zIndex: 40 - depth * 5,
+                        backgroundColor: palette.bg,
+                        color: palette.text,
+                        borderRadius: "18px",
+                        boxShadow: isFront
+                          ? "0 14px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25)"
+                          : "0 8px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.18)",
+                      }}
+                      className="flex flex-col justify-between p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                    >
+                      {/* Top Row: Lime Circle Avatar + Two Skeleton Bars + Crisp Corner Icon */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#D5FF40] text-[#0A0B0E] shadow-xs">
+                            <BadgeIcon size={15} strokeWidth={2.3} />
+                          </span>
+                          <div className="flex flex-col gap-1.5 pt-0.5">
+                            <span
+                              className="h-2 w-14 rounded-full"
+                              style={{ backgroundColor: palette.bar }}
+                            />
+                            <span
+                              className="h-2 w-9 rounded-full"
+                              style={{ backgroundColor: palette.bar }}
+                            />
+                          </div>
+                        </div>
 
-                <span
-                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[8.5px] font-bold transition"
-                  style={{
-                    backgroundColor: isSelected ? "#c9f232" : "#0A0B0E",
-                    borderColor: isSelected ? "#D5FF40" : "#282D3D",
-                    color: isSelected ? "#0A0B0E" : "#949EBA",
-                  }}
-                >
-                  {isSelected && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#0A0B0E]" />
-                  )}
-                  <span>#{String(index + 1).padStart(2, "0")}</span>
-                </span>
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/15 text-white">
+                          <BadgeIcon size={13} strokeWidth={2.4} />
+                        </span>
+                      </div>
+
+                      {/* Card Body: Title + Snippet (cleanly framed above bottom edge) */}
+                      <div className={`mt-auto ${isFront ? "pb-6" : "pb-1"}`}>
+                        <p
+                          className="line-clamp-1 font-['Space_Grotesk',sans-serif] text-[12.5px] font-bold leading-snug"
+                          style={{ color: palette.text }}
+                        >
+                          {memory.title}
+                        </p>
+                        {isFront && (
+                          <p
+                            className="mt-0.5 line-clamp-2 text-[10px] leading-snug"
+                            style={{ color: palette.subText }}
+                          >
+                            {memory.story || "A real moment, saved in your own words."}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Floating White Overlapping Left Pill on Front Card */}
+                      {isFront && (
+                        <div
+                          className="pointer-events-none absolute -left-2 bottom-2.5 z-20 inline-flex max-w-[152px] items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[#111111] shadow-[0_6px_16px_rgba(0,0,0,0.38)]"
+                          style={{ borderRadius: "9999px" }}
+                        >
+                          <Sparkles size={11} className="shrink-0 text-[#111111]" />
+                          <span className="truncate font-['Space_Grotesk',sans-serif] text-[10.5px] font-bold tracking-tight">
+                            {pillLabel}
+                          </span>
+                        </div>
+                      )}
+                    </motion.button>
+                  );
+                })}
               </div>
 
-              {/* Card Center: Title + Story Preview */}
-              <div className="relative z-10 mt-2.5">
-                <p className="line-clamp-1 font-['Space_Grotesk',sans-serif] text-[13px] font-bold leading-snug text-[#FFFFFF]">
-                  {memory.title}
-                </p>
-                <p className="mt-1 line-clamp-2 text-[10.5px] leading-relaxed text-[#c5c9ae]">
-                  {memory.story || "A real moment, saved in your own words."}
-                </p>
+              {/* Deck Navigation Row */}
+              {displayedCards.length > 1 && (
+                <div className="flex shrink-0 items-center justify-between gap-1 rounded-full border border-[#282D3D] bg-[#0A0B0E]/85 px-2 py-1">
+                  <button
+                    type="button"
+                    onClick={() => selectByIndex(activeIdx - 1)}
+                    aria-label="Previous memory card"
+                    className="grid h-5 w-5 place-items-center rounded-full bg-[#1A1D28] text-white hover:bg-[#D5FF40] hover:text-[#0A0B0E] transition cursor-pointer"
+                  >
+                    <ChevronLeft size={12} />
+                  </button>
+                  <span className="font-mono text-[9.5px] font-bold tracking-wider text-[#C5C9AE]">
+                    {String(activeIdx + 1).padStart(2, "0")} / {String(displayedCards.length).padStart(2, "0")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectByIndex(activeIdx + 1)}
+                    aria-label="Next memory card"
+                    className="grid h-5 w-5 place-items-center rounded-full bg-[#1A1D28] text-white hover:bg-[#D5FF40] hover:text-[#0A0B0E] transition cursor-pointer"
+                  >
+                    <ChevronRight size={12} />
+                  </button>
+                </div>
+              )}
+
+              {/* Compact Quick-Pick List for Direct Jump */}
+              <div className="flex flex-col gap-1.5 pt-0.5">
+                {displayedCards.map((memory, index) => {
+                  const isSelected = activeMemoryId === memory.id || (!activeMemoryId && index === 0);
+                  const palette = STACK_CARD_PALETTE[index % STACK_CARD_PALETTE.length]!;
+                  return (
+                    <button
+                      key={`quick-${memory.id}`}
+                      type="button"
+                      onClick={() => onSelectMemory(memory)}
+                      aria-pressed={isSelected}
+                      className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition cursor-pointer ${
+                        isSelected
+                          ? "border-[#D5FF40] bg-[#1D2212] text-white"
+                          : "border-[#232734] bg-[#0A0B0E]/75 text-[#C5C9AE] hover:border-[#3A4158] hover:text-white"
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: palette.bg }}
+                      />
+                      <span className="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[10.5px] font-semibold">
+                        {memory.title}
+                      </span>
+                      <span className="shrink-0 font-mono text-[8.5px] opacity-75">
+                        #{String(index + 1).padStart(2, "0")}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            </motion.button>
+            </>
           );
-        })}
-
-        {!displayedCards.length && hydrated && (
-          <div className="shrink-0 !rounded-[16px] border border-dashed border-[#282D3D] bg-[#0A0B0E] p-4 text-center text-xs leading-relaxed text-[#949EBA]">
-            No memories yet.
-          </div>
+        })() : (
+          hydrated && (
+            <div className="shrink-0 !rounded-[16px] border border-dashed border-[#282D3D] bg-[#0A0B0E] p-4 text-center text-xs leading-relaxed text-[#949EBA]">
+              No memories yet.
+            </div>
+          )
         )}
       </div>
 

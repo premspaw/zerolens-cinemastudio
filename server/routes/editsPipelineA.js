@@ -91,6 +91,7 @@ import {
   setActiveBrain,
   AVAILABLE_BRAINS,
 } from './edits/shared/llm.js';
+import { HYDROGEN_PIPELINE_A_SYSTEM_PROMPT } from './edits/spark/hydrogenPrompts.js';
 
 export {
   callGeminiModel,
@@ -398,6 +399,11 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     if (!cleanPrompt) {
       return res.status(400).json({ success: false, error: 'Prompt is required' });
     }
+    const originalInput = `${cleanPrompt}\n${String(userScript || '')}`;
+    const sourceUrls = [...originalInput.matchAll(/https?:\/\/[^\s<>"')]+/gi)]
+      .map((match) => match[0].replace(/[.,!?;:)]+$/, ''))
+      .filter((url, index, all) => all.indexOf(url) === index)
+      .slice(0, 20);
     // A0: a bare link is fetched and normalized to source text for Wonder.
     if (/^https?:\/\/\S+$/i.test(cleanPrompt)) {
       const linkText = await fetchLinkText(cleanPrompt);
@@ -521,6 +527,7 @@ ${formatDirection}
 ${zBrain.promptBlock}
 ${aiDecision?.referenceAnalysis ? `\nUPLOADED REFERENCE PHOTO STYLE & CHARACTER LOCK:\n${aiDecision.referenceAnalysis}\n` : ''}
 ${aiDecision?.visualDirection ? `\nADDITIONAL AI DIRECTOR GUIDANCE:\n${aiDecision.visualDirection}\n` : ''}
+${sourceUrls.length ? `\nSOURCE URLS — READ THESE WITH URL CONTEXT AND USE THEM AS THE PRIMARY SOURCE OF TRUTH:\n${sourceUrls.join('\n')}\nDo not add unsupported facts. If a page cannot be retrieved, say so in the storyboard's claims/notes instead of guessing.\n` : ''}
 
 REQUIREMENTS:
 ${structureInstructions}
@@ -540,6 +547,8 @@ ${structureInstructions}
       maxOutputTokens: 12288,
       temperature: 0.65,
       preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || referenceImage),
+      enableGoogleSearch: true,
+      enableUrlContext: sourceUrls.length > 0,
     });
 
     let parsedRaw = extractJsonObject(llmResult?.text);
@@ -632,6 +641,8 @@ ${llmResult?.text || userDirectorPrompt}`,
         characterBible: characterDeepCheck,
         modelUsed: llmResult.modelUsed,
         provider: llmResult.provider,
+        grounding: llmResult.groundingMetadata || null,
+        urlContext: llmResult.urlContextMetadata || null,
         tokenUsage,
         generationLogId,
         zAnimator: {
@@ -651,7 +662,7 @@ ${llmResult?.text || userDirectorPrompt}`,
 }
 
 /**
- * POST /api/code (Stage 2 — Spark 1.3 / Gemini 4 Argon / Gemini 3.8 Animation Engineer)
+ * POST /api/code (Stage 2 — Gemini 4 Hydrogen Animation Engineer)
  */
 export async function handleGenerateSparkCode(req, res, deps = {}) {
   try {
@@ -689,7 +700,7 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
     const beats = Array.isArray(rawBeats) && rawBeats.length > 0 ? rawBeats : storyboard?.beats || [];
 
     // Only use the static locked template engine if explicitly requested via PIPELINE_A_TEMPLATE_FIRST=true or templateFirst: true.
-    // By default, run Gemini 4 Argon / Spark 1.3 / Codex LLM code synthesis so bespoke characters & scenes are generated.
+    // By default, run Gemini 4 Hydrogen code synthesis so bespoke characters and scenes are generated.
     const templateFirst =
       process.env.PIPELINE_A_TEMPLATE_FIRST === 'true' ||
       Boolean(req.body?.templateFirst);
@@ -756,7 +767,7 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       beats.length <= 1 && (storyboard?.singleSceneMode || storyboard?.singleScene || durationNum <= 8)
     );
 
-    const userCodePrompt = `Compile this Wonder Storyboard into a complete, self-contained, studio-grade 60fps React/TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`).
+    const userCodePrompt = `Compile this Wonder Storyboard into a complete, self-contained, studio-grade 60fps React/TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`). Choose React HTML/CSS, SVG, Canvas, or Three.js as best serves the visual. Three.js is available as the browser global \`window.THREE\`; use it when it meaningfully improves the scene, without importing it. Return TSX only.
 
 TOPIC / USER PROMPT: "${topic || storyboard?.title || 'Motion Reel'}"
 TOTAL DURATION: ${durationNum} seconds
@@ -769,7 +780,7 @@ ${formatDirection}
 ${zBrainCode.promptBlock}
 ${characterBible ? `
 ================================================================================
-CRITICAL GROUNDED CHARACTER, PROPERTY & LOCATION BLUEPRINT TO CONSTRUCT IN SVG:
+CRITICAL GROUNDED CHARACTER, PROPERTY & LOCATION BLUEPRINT TO CONSTRUCT IN SVG, CSS, CANVAS, OR THREE.JS:
 ================================================================================
 - Subject / Character: ${characterBible.characterName || 'Hero Subject'} (${characterBible.archetype || 'Iconic Figure'})
 - Lore / Cultural Background: ${characterBible.culturalContext || ''}
@@ -779,8 +790,8 @@ CRITICAL GROUNDED CHARACTER, PROPERTY & LOCATION BLUEPRINT TO CONSTRUCT IN SVG:
 - Location Architecture, Terrain & Sky: ${characterBible.environment}
 - ${resolvedFormat.toUpperCase()} SVG Construction Recipe: ${characterBible.formatSculptGuide}
 
-MANDATORY SVG ILLUSTRATION LAW:
-Do NOT draw a generic circle, rectangle, or stick figure! Construct the articulated SVG paths, gradients, crown/headwear, garments, facial details, and signature props matching this character and world!
+MANDATORY SUBJECT ILLUSTRATION LAW:
+Do NOT draw a generic circle, rectangle, or stick figure! Construct recognizable, detailed shapes, materials, anatomy, costume, facial details, and signature props matching this character and world. Use the visual medium that best supports the selected format!
 ================================================================================` : ''}
 
 STORYBOARD SCENE & VISUAL ELEMENTS TO RENDER:
@@ -794,13 +805,13 @@ ${
   isExplicitSingleSceneCode
     ? `3. **SINGLE CONTINUOUS SCENE ANIMATION LAW (${durationNum}s) — 100% PURE VISUAL WORLD**:
    - Render **ONE continuous, living, full-screen animated world** from \`0s\` to \`${durationNum}s\` that directly illustrates "${topic || storyboard?.title || beats[0]?.visualDesc}":
-     • **Main Character / Vehicle / Subject**: Construct the hero subject in rich multi-part SVG detail (20–40 articulated SVG paths, gradients, and groups).
-     • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with rich \`<linearGradient>\` and \`<radialGradient>\` colors matched to the prompt.
+     • **Main Character / Vehicle / Subject**: Construct the hero subject in rich, recognizable detail with articulated parts, layered materials, and expressive motion. Choose SVG/CSS/Canvas or Three.js to suit the selected style.
+     • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with gradients, atmospheric perspective, lighting, and color matched to the prompt.
      • **Continuous 60fps Motion**: Drive every limb, wave, rotation, drift, and parallax smoothly from \`currentTime\` across the entire ${durationNum} seconds!`
     : `3. **MULTI-BEAT STORY REEL ARCHITECTURE (${beats.length} BEATS ACROSS ${durationNum}s) — RENDER ALL BEATS**:
    - Embed the complete \`BEATS\` array with shot \`motionBeats\`:
      \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], motionBeats: b.motionBeats || [] })), null, 2)};\`
-   - **EXPLICIT GEMINI 4 ARGON & SPARK PLAYBACK RULE**:
+   - **EXPLICIT HYDROGEN PLAYBACK RULE**:
      Schedule every beat at \`shotStart + beat.startSec\`. Start each action from the previous beat’s end state. Keep future reveals hidden until their cue. This prevents all the details from appearing in the first second.
      • For each motion beat in \`activeBeat.motionBeats\`: compute \`const mbTime = (activeBeat.start || 0) + mb.startSec; const isRevealed = currentTime >= mbTime;\`.
      • Keep future reveals hidden until their cue: elements not yet reached must remain hidden (\`opacity: 0\`).
@@ -813,10 +824,10 @@ ${
      \`const localT = Math.max(0, currentTime - (activeBeat.start || 0));\`
      \`const progress = Math.min(1, Math.max(0, localT / beatDur));\`
    - **VISUAL SCENE PROGRESSION ACROSS ALL ${beats.length} BEATS — MANDATORY SCENE DISPATCH**:
-     For EVERY beat (${beats.length} beats total), the center stage SVG MUST NOT BE A SINGLE STATIC CHARACTER OR GRAPHIC!
+     For EVERY beat (${beats.length} beats total), the center stage MUST NOT BE A SINGLE STATIC CHARACTER OR GRAPHIC!
      You MUST implement an explicit scene switcher for the center stage:
      e.g. \`{activeIdx === 0 ? (<Beat0Scene localT={localT} progress={progress} />) : activeIdx === 1 ? (<Beat1Scene localT={localT} progress={progress} />) : ...}\` or \`switch (activeIdx)\` / \`switch (activeBeat.heroKey)\`.
-     Where EACH scene renders a completely distinct, bespoke visual composition, character pose, props, and actions matching that beat's visualDesc and elements!
+     Where EACH scene renders a completely distinct, bespoke visual composition, character pose, props, and actions matching that beat's visualDesc and elements. Build using the strongest mix of Three.js, SVG, Canvas, and HTML/CSS!
    - **CONTINUOUS STORY MOTION & 3-PHASE BEAT CHOREOGRAPHY (NEVER STATIC/FROZEN FOR 5 TO 8 SECONDS)**:
      A shot may last 5–10 seconds. When narration continues, the visual scene MUST evolve every 3 to 5 seconds! Do NOT leave the camera or character in a frozen pose while words are spoken!
      Every beat (lasting 3 to 5+ seconds) MUST remain dynamically active and evolving across 3 narrative phases:
@@ -837,20 +848,22 @@ ${
     let lastSyntaxErr = null;
     let totalTokenUsage = null;
 
-    // Attempt 1: Primary Selected Engine (Spark 1.3 / Meta Muse / Gemini / OpenAI Codex GPT-5.4 / Claude 4.6)
+    // Attempt 1: Gemini 4 Hydrogen is the Pipeline A code-writing model.
     let primaryErr = null;
     try {
       const res1 = await callUnifiedDirectorLLM({
         deps,
-        role: 'spark',
+        role: 'hydrogen',
         engine: resolvedEngine,
-        systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT,
+        systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
         userPrompt: userCodePrompt,
         reasoningEffort: 'high',
-        maxOutputTokens: 16384,
+        maxOutputTokens: 32768,
         temperature: 0.55,
         preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
-        timeoutMs: 120000,
+        enableGoogleSearch: false,
+        enableUrlContext: false,
+        timeoutMs: 240000,
       });
       candidateCode = extractCodeBlock(res1.text);
       modelUsed = res1.modelUsed;
@@ -858,7 +871,7 @@ ${
         totalTokenUsage,
         res1.usage ||
           buildTokenUsage({
-            systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT,
+            systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
             userPrompt: userCodePrompt,
             outputText: res1.text || '',
           })
@@ -878,13 +891,58 @@ ${
       }
     }
 
+    // One-shot Hydrogen syntax-repair retry if the first attempt had a syntax or contract error
+    if (candidateCode && lastSyntaxErr) {
+      console.warn(`[/api/code] Hydrogen syntax/contract error (${lastSyntaxErr}), running 1-shot repair pass...`);
+      try {
+        const repairRes = await callUnifiedDirectorLLM({
+          deps,
+          role: 'hydrogen',
+          engine: resolvedEngine,
+          systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+          userPrompt: `${userCodePrompt}
+
+PREVIOUS ATTEMPT FAILED VALIDATION WITH ERROR: "${lastSyntaxErr}"
+Fix ONLY the reported error while preserving the full visual richness, storyboard beats, and determinism. Return ONLY the complete, valid TSX starting with \`import React from 'react';\`.
+
+PREVIOUS CODE:
+${candidateCode.slice(0, 24000)}`,
+          reasoningEffort: 'high',
+          maxOutputTokens: 32768,
+          temperature: 0.25,
+          preferGemini: true,
+          timeoutMs: 180000,
+        });
+        const repairedCandidate = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(extractCodeBlock(repairRes.text)));
+        totalTokenUsage = addTokenUsage(
+          totalTokenUsage,
+          repairRes.usage ||
+            buildTokenUsage({
+              systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+              userPrompt: userCodePrompt,
+              outputText: repairRes.text || '',
+            })
+        );
+        const repairErr = sparkCodeSyntaxError(repairedCandidate);
+        if (repairedCandidate && !repairErr) {
+          candidateCode = repairedCandidate;
+          modelUsed = `${repairRes.modelUsed} (syntax-repair)`;
+          lastSyntaxErr = null;
+        } else if (repairErr) {
+          lastSyntaxErr = repairErr;
+        }
+      } catch (repairErr) {
+        console.warn('[/api/code] Hydrogen syntax-repair retry failed:', repairErr?.message);
+      }
+    }
+
     // Strict no-fallback rule: show error directly so user/creator can diagnose and notify model team
     if (!candidateCode || lastSyntaxErr) {
       const codeErrMsg = lastSyntaxErr
-        ? `Argon 4 generated code with syntax error: ${lastSyntaxErr}`
+        ? `Hydrogen generated code with syntax error: ${lastSyntaxErr}`
         : primaryErr?.message
-        ? `Argon 4 code generation failed: ${primaryErr.message}`
-        : 'Argon 4 generated empty or unparseable React component code.';
+        ? `Hydrogen code generation failed: ${primaryErr.message}`
+        : 'Hydrogen generated empty or unparseable React component code.';
       console.error('[/api/code]', codeErrMsg);
       return res.status(500).json({
         success: false,
@@ -922,24 +980,26 @@ ${
         try {
           const resGate = await callUnifiedDirectorLLM({
             deps,
-            role: 'spark',
+            role: 'hydrogen',
             engine: resolvedEngine,
-            systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT,
+            systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
             userPrompt: `${userCodePrompt}
 
 PREVIOUS ATTEMPT REJECTED BY THE CLAY QUALITY GATE: "${richErr}"
 MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)\` with a DISTINCT multi-part clay hero drawn for every heroKey in BEATS (${[...new Set(normalizedSb.beats.map((b) => b.heroKey))].join(', ')}), a living hold (blinking eyes, breathing squash), the world from \`activeBeat.world\`, and \`activeBeat.props\` as clay props. Return ONLY the complete fixed TSX.`,
             reasoningEffort: 'high',
-            maxOutputTokens: 16384,
+            maxOutputTokens: 32768,
             temperature: 0.45,
             preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
-            timeoutMs: 60000,
+            enableGoogleSearch: false,
+            enableUrlContext: false,
+            timeoutMs: 180000,
           });
           const gatedCode = extractCodeBlock(resGate.text);
           totalTokenUsage = addTokenUsage(
             totalTokenUsage,
             resGate.usage ||
-              buildTokenUsage({ systemInstruction: SPARK_1_3_MASTER_SYSTEM_PROMPT, userPrompt: userCodePrompt, outputText: resGate.text || '' })
+              buildTokenUsage({ systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT, userPrompt: userCodePrompt, outputText: resGate.text || '' })
           );
           const repairedGate = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(gatedCode));
           if (repairedGate && !sparkCodeSyntaxError(repairedGate) && !sparkClayRichnessError(repairedGate, normalizedSb)) {

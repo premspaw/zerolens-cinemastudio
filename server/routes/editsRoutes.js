@@ -1,3 +1,4 @@
+import { mountMobileDirector } from './mobileDirector.js';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -547,35 +548,62 @@ export default function createEditsRouter(deps = {}) {
   // ──────────────────────────────────────────────────────────────────────────
   const memorySessions = new Map();
 
+  const readSessions = () => fs.existsSync(SESSIONS_FILE)
+    ? JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')) : {};
+  const getSession = id => memorySessions.get(id) || Object.getOwnPropertyDescriptor(readSessions(), id)?.value;
+  const mobileDirectorProject = deps.VERTEX_PROJECT_ID || process.env.VERTEX_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || process.env.GOOGLE_PROJECT_ID;
+  const mobileDirectorKeyFile = typeof deps.VERTEX_KEY === 'string' ? deps.VERTEX_KEY : undefined;
+  deps.mobileDirectorCtx = {
+    getSession,
+    project: mobileDirectorProject,
+    keyFile: mobileDirectorKeyFile,
+  };
+  const sendTake = mountMobileDirector(router, {
+    root: STORYBANK_DIR, getSession,
+    project: mobileDirectorProject,
+    location: process.env.MOBILE_DIRECTOR_LIVE_REGION || deps.VERTEX_REGION || (deps.VERTEX_LOCATION && deps.VERTEX_LOCATION !== 'global' ? deps.VERTEX_LOCATION : '') || 'us-central1',
+    keyFile: mobileDirectorKeyFile,
+    updateSession(id, changes) {
+      const sessions = readSessions();
+      const session = { ...getSession(id), ...changes, updatedAt: new Date().toISOString() };
+      sessions[id] = session;
+      fs.writeFileSync(SESSIONS_FILE, JSON.stringify(sessions));
+      memorySessions.set(id, session);
+    },
+    analyze: options => callGeminiModel({ deps, ...options }),
+  });
   router.get('/script-session', (req, res) => {
-    try {
-      const { session: sessionId } = req.query;
-      if (sessionId && memorySessions.has(sessionId)) {
-        return res.json({ success: true, session: memorySessions.get(sessionId) });
-      }
-      if (fs.existsSync(SESSIONS_FILE)) {
-        const data = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
-        if (sessionId && data[sessionId]) {
-          return res.json({ success: true, session: data[sessionId] });
-        }
-        return res.json({ success: true, sessions: data });
-      }
-      return res.json({ success: true, session: null });
-    } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
+    const id = req.query.session || req.query.sessionId;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(id)) return res.status(400).json({ error: 'Session required' });
+    const session = getSession(id);
+    if (!session) return res.status(404).json({ error: 'Recording session not found' });
+    if (session.expiresAt && Date.now() > session.expiresAt && !session.hasVideo) {
+      return res.status(410).json({ error: 'This phone link expired. Open a fresh phone link from Script Room.' });
     }
+    res.set('Cache-Control', 'no-store');
+    if (req.query.media === '1') return sendTake(session, res);
+    const { mediaKey, creatorId, ...visible } = session;
+    return res.json({ success: true, session: visible });
   });
 
-  router.post('/script-session', (req, res) => {
+  router.post('/script-session', async (req, res) => {
     try {
       const { sessionId, title, beats, activeBeatIndex, status } = req.body || {};
       const sid = sessionId || 'prem-live-session';
+      if (typeof sid !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(sid) || Object.hasOwn(Object.prototype, sid)) return res.sendStatus(400);
+      const creator = req.headers.authorization && typeof deps.requireAuth === 'function' ? await deps.requireAuth(req) : null;
+      const previous = getSession(sid);
+      if (previous?.creatorId && previous.creatorId !== creator?.id) return res.sendStatus(403);
       const sessionData = {
+        ...previous,
+        creatorId: previous?.creatorId || creator?.id || null,
+        expiresAt: previous?.expiresAt || Date.now() + 24 * 3600000,
+        cloudExpiresAt: previous?.cloudExpiresAt || Date.now() + 3600000,
         sessionId: sid,
         title: title || 'Live Reel Session',
         beats: beats || [],
         activeBeatIndex: activeBeatIndex || 0,
-        status: status || 'ready',
+        status: previous?.hasVideo ? 'completed' : status || previous?.status || 'ready',
         updatedAt: new Date().toISOString(),
       };
       memorySessions.set(sid, sessionData);
@@ -589,9 +617,10 @@ export default function createEditsRouter(deps = {}) {
       diskSessions[sid] = sessionData;
       fs.writeFileSync(SESSIONS_FILE, JSON.stringify(diskSessions, null, 2), 'utf8');
 
-      return res.json({ success: true, session: sessionData });
+      const { mediaKey, creatorId, ...visible } = sessionData;
+      return res.json({ success: true, session: visible });
     } catch (err) {
-      return res.status(500).json({ success: false, error: err.message });
+      return res.status(err?.status || 500).json({ success: false, error: err.message });
     }
   });
 
@@ -1454,6 +1483,7 @@ export default function createEditsRouter(deps = {}) {
       const beats = (Array.isArray(parsed.beats) ? parsed.beats : []).map(b => ({
         phase: String(b.phase || b.label || ''), spokenLine: String(b.spokenLine || b.text || '').trim(),
         deliveryCue: String(b.deliveryCue || ''), visualCutaway: String(b.visualCutaway || ''), durationSec: Number(b.durationSec) || undefined,
+        ...(Array.isArray(b.teleprompterPhrases) ? { teleprompterPhrases: b.teleprompterPhrases } : {}),
       })).filter(b => b.spokenLine);
       if (!beats.length) return null;
       return { ...parsed, beats };
@@ -1815,8 +1845,8 @@ export default function createEditsRouter(deps = {}) {
         body.currentScript ? `\nCURRENT SCRIPT TO REVISE:\n${JSON.stringify(body.currentScript).slice(0, 4000)}` : '',
         `\nTASK: Write a spoken script of ~${targetSeconds} seconds (~${Math.round(targetSeconds * 2.4)} words) about:\n${storyIdea || 'the creator story'}`,
         body.userInstruction ? `Creator instruction: ${body.userInstruction}` : '',
-        `\nJSON shape: {"title":"","directorNote":"1 line on choices","treatment":"","loopPayoff":"","targetDurationSec":${targetSeconds},"hooks":[{"hookText":"","badge":"","whyItWorks":""}],"beats":[{"phase":"Hook","spokenLine":"","deliveryCue":"","visualCutaway":"","durationSec":5}],"whyThisWorks":""}`,
-        'Beats must sum to about the target seconds. Every spokenLine must sound sayable out loud in the creator voice above.',
+        `\nJSON shape: {"title":"","directorNote":"1 line on choices","treatment":"","loopPayoff":"","targetDurationSec":${targetSeconds},"hooks":[{"hookText":"","badge":"","whyItWorks":""}],"beats":[{"phase":"Hook","spokenLine":"","deliveryCue":"","visualCutaway":"","durationSec":5,"teleprompterPhrases":[{"words":"exact 3-6 spoken words","pitch":"pitch up|warm|steady|drop","cue":"eye lock|lean in|0.4s pause","pauseMs":300,"emphasisWords":["key"]}]}],"whyThisWorks":""}`,
+        'Beats must sum to about the target seconds. Every spokenLine must sound sayable out loud in the creator voice above. Break each beat cleanly into teleprompterPhrases (3-6 words per breath line; concatenated words must match spokenLine verbatim, with short bracket-ready pitch/delivery cues).',
       ].filter(Boolean).join('\n');
 
       const llmDraft = parseDraftJson(await callScriptLLM(prompt));

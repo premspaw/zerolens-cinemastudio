@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Check, ChevronDown, FileText, Film, ImagePlus, Loader2, Maximize2, Pause, Play, RotateCcw, RotateCw, Upload, Volume2, VolumeX } from 'lucide-react';
+import { AudioLines, Check, ChevronDown, FileText, Film, FolderOpen, ImagePlus, Loader2, Maximize2, Pause, Play, Plus, RotateCcw, RotateCw, Upload, Volume2, VolumeX } from 'lucide-react';
 import StudioInputConsole from '../ZeroEdits/components/StudioInputConsole';
 import PipelineCStoryboard from './PipelineCStoryboard';
 import { VOICE_OPTIONS } from '../ZeroEdits/types';
@@ -57,6 +57,16 @@ const timedDurationsFromPlan = (plan) => {
   });
 };
 const formatClock = (seconds) => `${Math.floor((Number(seconds) || 0) / 60)}:${String(Math.floor((Number(seconds) || 0) % 60)).padStart(2, '0')}`;
+const formatSavedStoryDate = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Saved story' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+};
+const savedStoryStatusLabel = (status) => {
+  if (status === 'complete' || status === 'completed') return 'Ready';
+  if (status === 'error' || status === 'interrupted') return 'Needs attention';
+  if (status === 'draft' || !status) return 'Draft';
+  return 'In progress';
+};
 const fileAsDataUrl = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(reader.result);
@@ -220,6 +230,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [savedStories, setSavedStories] = useState([]);
   const [savedStoriesLoading, setSavedStoriesLoading] = useState(false);
   const [savedStoriesError, setSavedStoriesError] = useState('');
+  const [savedStoriesMenuOpen, setSavedStoriesMenuOpen] = useState(false);
   const [startingNewStory, setStartingNewStory] = useState(false);
   const [openingStoryId, setOpeningStoryId] = useState('');
   const [storageUserId, setStorageUserId] = useState(null);
@@ -234,6 +245,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const previewVideoRef = useRef(null);
   const audioFileInputRef = useRef(null);
   const audioPreviewAudioRef = useRef(null);
+  const savedStoriesMenuRef = useRef(null);
   const voiceoverObjectUrlRef = useRef(null);
   const projectSaveQueueRef = useRef(Promise.resolve());
   const lastSavedProjectRef = useRef('');
@@ -475,6 +487,22 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     if (storageUserId) void refreshSavedStories();
     else setSavedStories([]);
   }, [storageUserId, refreshSavedStories]);
+
+  useEffect(() => {
+    if (!savedStoriesMenuOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!savedStoriesMenuRef.current?.contains(event.target)) setSavedStoriesMenuOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setSavedStoriesMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', closeOnOutsideClick);
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.removeEventListener('pointerdown', closeOnOutsideClick);
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [savedStoriesMenuOpen]);
 
   useEffect(() => {
     const saved = readWorkspace();
@@ -1149,6 +1177,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
   const openSavedStory = async (storyId) => {
     if (!storyId || busyRef.current || openingStoryId) return;
+    setSavedStoriesMenuOpen(false);
     setOpeningStoryId(storyId);
     setSavedStoriesError('');
     try {
@@ -1183,6 +1212,25 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setSavedStoriesError(userFacingStoryError(failure.message || 'Could not open this saved story.'));
     } finally {
       setOpeningStoryId('');
+    }
+  };
+
+  const openSavedStories = async () => {
+    setSavedStoriesLoading(true);
+    setSavedStoriesError('');
+    try {
+      const current = readWorkspace();
+      if (current.activeStoryId && (current.topic || current.script || current.plan)) {
+        try {
+          lastSavedProjectRef.current = '';
+          await persistProjectSnapshot(current);
+        } catch (failure) {
+          console.warn('[Story workspace] Could not checkpoint the current story before opening the library:', failure.message);
+        }
+      }
+      await refreshSavedStories();
+    } finally {
+      setSavedStoriesLoading(false);
     }
   };
 
@@ -1766,9 +1814,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             savedStories={savedStories}
             savedStoriesLoading={savedStoriesLoading}
             savedStoriesError={savedStoriesError}
-            startingNewStory={startingNewStory}
             openingStoryId={openingStoryId}
-            onNewStory={startNewStory}
             onOpenStory={openSavedStory}
             beats={beats}
             assets={assets}
@@ -1798,8 +1844,40 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             applyStoryboardCuts={applyStoryboardCuts}
           />}
         </div>        <div className="shrink-0 border-t border-white/[.08] bg-[#0b0c0e]/95 px-2 pt-1">
-          <div className="flex items-center justify-between px-3 pb-1"><span className="rounded-full border border-sky-300/20 bg-sky-300/[.06] px-2 py-1 text-[7px] font-medium text-sky-200/75">Story assistant</span><span className="text-[7px] text-white/35">{TEMPLATES.find((item) => item.id === selectedTemplate)?.name} · Voice and sound {z3dVoiceEnabled ? 'on' : 'off'}</span></div>
-          <div className="flex items-center justify-between gap-3 px-3 pb-2 pt-1"><div><div className="text-[8px] font-semibold text-white/70">Creation mode</div><div className="mt-0.5 text-[7px] text-white/35">{autoMode ? 'One click: script, references, and video.' : 'Review the script and cast sheets before video generation.'}</div></div><div className="flex rounded-lg border border-white/[.09] bg-black/30 p-0.5"><button type="button" disabled={busy} aria-pressed={autoMode} onClick={() => changeAutoMode(true)} className={`rounded-md px-3 py-1.5 text-[8px] font-semibold transition ${autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/45 hover:text-white/75'}`}>Auto</button><button type="button" disabled={busy} aria-pressed={!autoMode} onClick={() => changeAutoMode(false)} className={`rounded-md px-3 py-1.5 text-[8px] font-semibold transition ${!autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/45 hover:text-white/75'}`}>Manual</button></div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-3 pb-2 pt-1">
+            <div><div className="text-[8px] font-semibold text-white/70">Creation mode</div><div className="mt-0.5 text-[7px] text-white/35">{autoMode ? 'One click: script, references, and video.' : 'Review the script and cast sheets before video generation.'}</div></div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <div className="relative" ref={savedStoriesMenuRef}>
+                <button type="button" disabled={busy || Boolean(openingStoryId)} title="Choose a saved story to reopen" aria-haspopup="dialog" aria-expanded={savedStoriesMenuOpen} aria-controls="saved-stories-menu" onClick={() => {
+                  const shouldOpen = !savedStoriesMenuOpen;
+                  setSavedStoriesMenuOpen(shouldOpen);
+                  if (shouldOpen && !savedStoriesLoading) void openSavedStories();
+                }} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[.035] px-2.5 text-[8px] font-medium text-white/70 transition hover:border-sky-300/30 hover:bg-sky-300/[.06] hover:text-white disabled:opacity-40">{savedStoriesLoading ? <Loader2 size={11} className="animate-spin"/> : <FolderOpen size={11} className="text-sky-200"/>}<span>Saved stories</span>{savedStories.length > 0 && <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[7px] text-white/60">{savedStories.length}</span>}<ChevronDown size={10} className={`text-white/40 transition-transform ${savedStoriesMenuOpen ? 'rotate-180' : ''}`}/></button>
+                {savedStoriesMenuOpen && <section id="saved-stories-menu" role="dialog" aria-label="Saved stories" className="absolute bottom-full right-0 z-[100] mb-2 flex max-h-[min(60vh,26rem)] w-[22rem] max-w-[calc(100vw_-_1.5rem)] flex-col overflow-hidden rounded-2xl border border-white/[.12] bg-[#111317]/[.98] shadow-[0_20px_70px_rgba(0,0,0,.65)] backdrop-blur-xl">
+                  <header className="flex shrink-0 items-center justify-between border-b border-white/[.08] px-3.5 py-3">
+                    <div><div className="text-[10px] font-semibold text-white/90">Saved stories <span className="ml-1 text-white/40">{savedStories.length}</span></div><p className="mt-0.5 text-[8px] text-white/40">Choose a story to reopen its storyboard.</p></div>
+                    <button type="button" onClick={() => setSavedStoriesMenuOpen(false)} aria-label="Close saved stories" className="rounded-md px-2 py-1 text-[8px] text-white/45 transition hover:bg-white/[.07] hover:text-white">Close</button>
+                  </header>
+                  {savedStoriesError && <p role="alert" className="mx-3 mt-3 rounded-lg border border-rose-300/15 bg-rose-300/[.05] px-2.5 py-2 text-[8px] text-rose-100/80">{savedStoriesError}</p>}
+                  <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+                    {savedStoriesLoading && savedStories.length === 0 ? <div className="flex items-center gap-2 px-3 py-5 text-[9px] text-white/45"><Loader2 size={13} className="animate-spin text-sky-200"/>Loading saved stories…</div>
+                      : savedStories.length === 0 ? <div className="px-3 py-5 text-[9px] leading-relaxed text-white/45">No saved stories yet. Once a story is saved, it will appear here so you can reopen it later.</div>
+                        : <div className="space-y-1">{savedStories.map((story) => {
+                          const isCurrentStory = story.storyId === workspace.activeStoryId;
+                          const isOpening = openingStoryId === story.storyId;
+                          return <button key={story.storyId} type="button" disabled={busy || Boolean(openingStoryId)} onClick={() => void openSavedStory(story.storyId)} className={`block w-full rounded-xl border px-3 py-2.5 text-left transition ${isCurrentStory ? 'border-[#d2ff58]/25 bg-[#d2ff58]/[.06]' : 'border-white/[.06] bg-white/[.025] hover:border-sky-300/25 hover:bg-sky-300/[.045]'} disabled:cursor-wait disabled:opacity-55`}>
+                            <span className="flex items-start justify-between gap-3"><span className="min-w-0 truncate text-[9px] font-semibold text-white/85">{story.topic || 'Untitled story'}</span>{isOpening ? <Loader2 size={11} className="shrink-0 animate-spin text-sky-200"/> : isCurrentStory ? <span className="shrink-0 rounded-full bg-[#d2ff58]/10 px-1.5 py-0.5 text-[7px] font-medium text-[#d2ff58]">Open now</span> : null}</span>
+                            <span className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[7px] text-white/45"><span>{story.templateName || 'Zack D 3D'}</span><span aria-hidden="true">·</span><span>{Number(story.totalDuration) > 0 ? `${story.totalDuration}s` : 'Duration not set'}</span><span aria-hidden="true">·</span><span>{savedStoryStatusLabel(story.status)}</span></span>
+                            <span className="mt-1 block text-[7px] text-white/30">Saved {formatSavedStoryDate(story.updatedAt)}</span>
+                          </button>;
+                        })}</div>}
+                  </div>
+                </section>}
+              </div>
+              <button type="button" disabled={busy || startingNewStory} onClick={startNewStory} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d2ff58]/30 bg-[#d2ff58]/[.06] px-2.5 text-[8px] font-semibold text-[#d2ff58] transition hover:border-sky-300/40 hover:bg-[#d2ff58]/[.1] disabled:opacity-40"><span className="grid h-5 w-5 place-items-center rounded-md bg-gradient-to-br from-[#e2ff79] via-[#b7ee48] to-sky-300 text-[#14170b] shadow-[0_0_9px_rgba(210,255,88,.2)]">{startingNewStory ? <Loader2 size={11} className="animate-spin"/> : <Plus size={12}/>}</span>New story</button>
+              <div className="flex rounded-lg border border-white/[.09] bg-black/30 p-0.5"><button type="button" disabled={busy} aria-pressed={autoMode} onClick={() => changeAutoMode(true)} className={"rounded-md px-3 py-1.5 text-[8px] font-semibold transition " + (autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}>Auto</button><button type="button" disabled={busy} aria-pressed={!autoMode} onClick={() => changeAutoMode(false)} className={"rounded-md px-3 py-1.5 text-[8px] font-semibold transition " + (!autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}>Manual</button></div>
+            </div>
+          </div>
           <audio ref={audioPreviewAudioRef} className="hidden" onEnded={() => setZ3dVoiceoverPlaying(false)} />
           <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={null} referenceImageUrl={null} handleClearReferenceImage={() => {}} handleReferenceImageFile={() => {}} referenceImageInputRef={null} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-2"><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-sky-300/20 bg-sky-300/[.06] px-3 text-[9px] font-semibold text-sky-100/80 transition hover:border-sky-300/40 hover:bg-sky-300/[.1]"><FileText size={13}/>Script</button><label title="Output video length" className="relative flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-[#d2ff58]/25 bg-gradient-to-br from-[#d2ff58]/[.12] to-sky-300/[.06] px-3 text-[10px] font-semibold text-white shadow-[0_0_22px_rgba(210,255,88,.08)] transition hover:border-[#d2ff58]/50"><Film size={13} className="text-[#d2ff58]"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-4 text-[10px] font-semibold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={12} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const topic = (embedded ? z3dInput : prompt).trim(); if (!topic || busyRef.current) return; if (embedded) setZ3dInput(""); else setPrompt(""); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
         </div>

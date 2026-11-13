@@ -18,11 +18,14 @@ export function stripTechnicalHudFromSparkCode(code = '') {
 export function sparkCodeContractError(code = '') {
   const src = String(code || '');
   if (!src.trim()) return 'Empty code returned';
-  if (/^\s*<!doctype\s+html/i.test(src) || /<script\s+id=["']storyboard["']/i.test(src)) {
+  if (/^\s*<!doctype\s+html/i.test(src) || /^\s*<html[\s>]/i.test(src) || /<script\s+id=["']storyboard["']/i.test(src)) {
     const htmlCheck = validateClayReelHtml(src);
     return htmlCheck.passed ? null : htmlCheck.violations[0] || 'Invalid reel.html contract';
   }
-  if (!/export\s+default\s+function\s+GeneratedReel/.test(src)) return 'Code must export default function GeneratedReel';
+  const hasDefaultExport =
+    /\bexport\s+default\s+/.test(src) ||
+    /\bmodule\.exports\s*=/.test(src);
+  if (!hasDefaultExport) return 'Code must export default function GeneratedReel';
   if (!/currentTime/.test(src)) return 'GeneratedReel must be driven by currentTime';
   const banned = [
     [/\bMath\.random\s*\(/, 'Math.random is not deterministic'],
@@ -38,21 +41,34 @@ export function sparkCodeContractError(code = '') {
   ];
   for (const [rx, message] of banned) if (rx.test(src)) return message;
   const imports = [...src.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
-  const allowedImports = new Set(['react', 'lucide-react', 'framer-motion', 'motion', 'motion/react', './clay-kit', 'clay-kit']);
+  const allowedImports = new Set(['react', 'lucide-react', 'framer-motion', 'motion', 'motion/react', 'three', './clay-kit', 'clay-kit']);
   const badImport = imports.find((name) => !allowedImports.has(name));
   if (badImport) return `Unsupported import in render code: ${badImport}`;
   return null;
 }
 
 export function repairSparkCodeSyntax(code = '') {
-  let src = String(code || '');
+  let src = String(code || '').trim();
   if (!src) return src;
+  // Never prepend React imports to standalone HTML documents
+  if (/^\s*<!doctype\s+html/i.test(src) || /^\s*<html[\s>]/i.test(src) || /<script\s+id=["']storyboard["']/i.test(src)) {
+    return src;
+  }
   // Repair unescaped single quotes inside single-quoted strings (e.g. 'HE DOESN'T' -> 'HE DOESN\'T')
   src = src.replace(/([a-zA-Z])'([a-zA-Z])/g, (_m, a, b) => a + "\\'" + b);
   // Repair unescaped JS template literal expressions placed inside string quotes in JSX attributes:
   src = src.replace(/\b([a-zA-Z0-9_-]+)=(['"])((?:(?!\2)[\s\S])*?\$\{[^'"]*?\}(?:(?!\2)[\s\S])*?)\2/g, (_m, attr, _q, val) => `${attr}={\`${val}\`}`);
   // Fix premature .map(...).join(...) on point arrays that are subsequently accessed via .map()
   src = src.replace(/\.map\(\s*p\s*=>\s*p\.join\([^)]+\)\s*\)\.join\([^)]+\);/g, ';');
+  // If GeneratedReel is defined without `export default`, append `export default GeneratedReel;`
+  if (!/\bexport\s+default\s+/.test(src)) {
+    if (/\b(?:function|const|let|var)\s+GeneratedReel\b/.test(src)) {
+      src = `${src}\nexport default GeneratedReel;`;
+    } else if (/\b(?:function|const|let|var)\s+(SparkStoryReel|GeneratedComponent|FullReel)\b/.test(src)) {
+      const m = src.match(/\b(?:function|const|let|var)\s+(SparkStoryReel|GeneratedComponent|FullReel)\b/);
+      if (m?.[1]) src = `${src}\nexport default ${m[1]};`;
+    }
+  }
   // If ClayKit components/helpers are used but not imported or declared, prepend import
   const usesClayKit = /\b(ClayDefs|ClayText|PillCaption|ClayCounter|WaveLayer|GroundShadow)\b/.test(src);
   const hasClayImportOrDecl = /\bfrom\s+['"][^'"]*clay-kit['"]|\bfunction\s+ClayDefs\b|\bconst\s+ClayDefs\b/.test(src);
@@ -69,7 +85,11 @@ export function repairSparkCodeSyntax(code = '') {
 export function sparkCodeSyntaxError(code = '') {
   const trimmed = repairSparkCodeSyntax(String(code || '').trim());
   if (!trimmed) return 'Empty code returned';
-  if (!/export\s+default\s+/m.test(trimmed) && !/function\s+GeneratedReel/m.test(trimmed)) {
+  const isHtmlDoc = /^\s*<!doctype\s+html/i.test(trimmed) || /^\s*<html[\s>]/i.test(trimmed) || /<script\s+id=["']storyboard["']/i.test(trimmed);
+  if (isHtmlDoc) {
+    return sparkCodeContractError(trimmed);
+  }
+  if (!/\bexport\s+default\s+/m.test(trimmed) && !/function\s+GeneratedReel/m.test(trimmed)) {
     return 'Missing export default function GeneratedReel';
   }
   const contractError = sparkCodeContractError(trimmed);

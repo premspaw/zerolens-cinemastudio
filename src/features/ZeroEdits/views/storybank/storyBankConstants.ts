@@ -89,7 +89,8 @@ interface StoryBankViewProps {
   onCompleteRecordingToStudio?: (
     videoFile: File,
     fullScriptText: string,
-    title: string
+    title: string,
+    duration?: number
   ) => void;
   hideHeader?: boolean;
   initialTopicFromYou?: string;

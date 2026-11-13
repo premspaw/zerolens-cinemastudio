@@ -1512,24 +1512,40 @@ Return ONLY valid JSON.`
                 .filter((key) => typeof key === 'string' && key.startsWith(prefix) && /^[A-Za-z0-9_-]+\.json$/.test(key.slice(prefix.length)))
                 .slice(0, 250);
             const projects = [];
+            const toStorySummary = (project) => {
+                const preview = (Array.isArray(project.assets) ? project.assets : []).find((asset) => asset?.finalCut && asset.kind === 'Videos')
+                    || (Array.isArray(project.assets) ? project.assets : []).find((asset) => asset?.kind === 'Videos');
+                return {
+                    storyId: project.storyId || project.activeStoryId,
+                    topic: project.topic || project.plan?.title || 'Untitled story',
+                    templateId: project.templateId || 'zack3d',
+                    templateName: project.templateName || 'Zack D 3D',
+                    status: project.status || 'draft',
+                    totalDuration: Number(project.totalDuration) || 0,
+                    updatedAt: project.updatedAt || new Date(Number(project.clientUpdatedAt) || 0).toISOString(),
+                    previewUrl: preview?.url || null,
+                };
+            };
             for (let offset = 0; offset < keys.length; offset += 10) {
                 const batch = await Promise.allSettled(keys.slice(offset, offset + 10).map(async (key) => {
                     const project = JSON.parse(await deps.storageService.readFromR2(key));
-                    if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || !(project.topic || project.script || project.plan)) return null;
-                    const preview = (Array.isArray(project.assets) ? project.assets : []).find((asset) => asset?.finalCut && asset.kind === 'Videos')
-                        || (Array.isArray(project.assets) ? project.assets : []).find((asset) => asset?.kind === 'Videos');
-                    return {
-                        storyId: project.storyId,
-                        topic: project.topic || 'Untitled story',
-                        templateId: project.templateId || 'zack3d',
-                        templateName: project.templateName || 'Zack D 3D',
-                        status: project.status || 'draft',
-                        totalDuration: Number(project.totalDuration) || 0,
-                        updatedAt: project.updatedAt || new Date(Number(project.clientUpdatedAt) || 0).toISOString(),
-                        previewUrl: preview?.url || null,
-                    };
+                    if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || !(project.storyId || project.activeStoryId)) return null;
+                    return toStorySummary(project);
                 }));
                 for (const result of batch) if (result.status === 'fulfilled' && result.value) projects.push(result.value);
+            }
+
+            // Older workspaces only wrote active.json before per-story archives existed.
+            // Include that saved story so existing work remains visible and reopenable.
+            const activeKey = `users/${user.id}/pipeline-c/active.json`;
+            try {
+                const activeProject = JSON.parse(await deps.storageService.readFromR2(activeKey));
+                const activeStoryId = activeProject?.storyId || activeProject?.activeStoryId;
+                if (activeProject?.ownerUserId === user.id && activeProject?.pipeline === 'pipeline-c' && activeStoryId && !projects.some((project) => project.storyId === activeStoryId)) {
+                    projects.push(toStorySummary(activeProject));
+                }
+            } catch (activeError) {
+                if (!['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(activeError?.name) && activeError?.$metadata?.httpStatusCode !== 404) throw activeError;
             }
             projects.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
             return res.json({ projects: projects.slice(0, 100) });
@@ -1551,7 +1567,16 @@ Return ONLY valid JSON.`
                 if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || project?.storyId !== storyId) return res.status(404).json({ error: 'Saved story not found.' });
                 return res.json({ project });
             } catch (readError) {
-                if (['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(readError?.name) || readError?.$metadata?.httpStatusCode === 404) return res.status(404).json({ error: 'Saved story not found.' });
+                if (['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(readError?.name) || readError?.$metadata?.httpStatusCode === 404) {
+                    const activeKey = `users/${user.id}/pipeline-c/active.json`;
+                    try {
+                        const activeProject = JSON.parse(await deps.storageService.readFromR2(activeKey));
+                        if (activeProject?.ownerUserId === user.id && activeProject?.pipeline === 'pipeline-c' && (activeProject.storyId || activeProject.activeStoryId) === storyId) return res.json({ project: activeProject });
+                    } catch (activeError) {
+                        if (!['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(activeError?.name) && activeError?.$metadata?.httpStatusCode !== 404) throw activeError;
+                    }
+                    return res.status(404).json({ error: 'Saved story not found.' });
+                }
                 throw readError;
             }
         } catch (error) {

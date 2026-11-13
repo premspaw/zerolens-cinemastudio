@@ -228,6 +228,8 @@ function App() {
   }, [activeTab, isAdmin, setActiveTab]);
 
   // 1. Sync URL path -> activeTab on mount (initial load)
+  const hasSyncedInitialUrlRef = React.useRef(false);
+  const initialTargetTabRef = React.useRef(null);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const path = window.location.pathname.toLowerCase();
@@ -241,16 +243,17 @@ function App() {
       tab = path.slice(1);
     }
 
-    if (FULL_HEIGHT_TABS.has(tab)) {
-      setActiveTab(tab);
-    } else {
-      setActiveTab('home');
-    }
+    const resolved = FULL_HEIGHT_TABS.has(tab) ? tab : 'home';
+    hasSyncedInitialUrlRef.current = true;
+    initialTargetTabRef.current = resolved;
+    setActiveTab(resolved);
   }, [setActiveTab]);
 
   // 2. Sync activeTab -> URL path on tab change
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !hasSyncedInitialUrlRef.current) return;
+    if (initialTargetTabRef.current && activeTab !== initialTargetTabRef.current) return;
+    initialTargetTabRef.current = null;
     const currentPath = window.location.pathname.toLowerCase();
     
     let expectedPath = '/';
@@ -567,4 +570,9 @@ function App() {
   )
 }
 
-export default App
+export default function ZeroLensEntry() {
+  if (window.location.pathname.replace(/\/+$/, '') === '/mobile-record') {
+    return <React.Suspense fallback={null}><EditsMobileRecordPage /></React.Suspense>;
+  }
+  return <App />;
+}

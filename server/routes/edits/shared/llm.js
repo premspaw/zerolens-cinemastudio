@@ -23,8 +23,10 @@ export async function getSharedVertexToken(deps = {}) {
   if (typeof deps.getVertexToken === 'function') {
     try {
       const tok = await deps.getVertexToken();
-      if (tok) return tok;
-    } catch (_) {}
+      return tok || null;
+    } catch (_) {
+      return null;
+    }
   }
   const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), 'new-zerolens-api.json');
   if (fs.existsSync(keyPath)) {
@@ -120,13 +122,26 @@ export async function callGeminiModel({
   thinkingLevel = 'low',
   thinkingBudget = undefined,
   preferredModels = [process.env.ARGON_MODEL || 'gemini-4-argon'],
+  enableGoogleSearch = false,
+  enableUrlContext = false,
   timeoutMs = 150000,
 }) {
-  const googleKey =
-    (typeof deps.resolveGoogleApiKey === 'function' ? deps.resolveGoogleApiKey() : '') ||
+  let dependencyGoogleKey = '';
+  if (!process.env.GOOGLE_CLOUD_API_KEY && !process.env.GOOGLE_API_KEY && !process.env.GEMINI_API_KEY) {
+    try {
+      dependencyGoogleKey =
+        (typeof deps.resolveGoogleApiKey === 'function' ? await deps.resolveGoogleApiKey() : '') || '';
+    } catch (_) {}
+  }
+  const resolvedGoogleKey =
+    process.env.GOOGLE_CLOUD_API_KEY ||
+    dependencyGoogleKey ||
     process.env.GOOGLE_API_KEY ||
     process.env.GEMINI_API_KEY ||
     '';
+  // The server resolver uses this sentinel to signal that requests must use
+  // Vertex ADC. It is not a Google API key and must never be sent as one.
+  const googleKey = resolvedGoogleKey === 'VERTEX_AI_CLIENT' ? '' : resolvedGoogleKey;
 
   const parts = [];
   for (const media of inlineMedia || []) {
@@ -144,11 +159,11 @@ export async function callGeminiModel({
   parts.push({ text: userPrompt });
 
   const buildPayload = (modelId = '', includeThinking = true) => {
-    const isThinkingModel = includeThinking && /thinking|argon|carbon|reasoning/i.test(modelId) && !/flash/i.test(modelId);
-    const isLevelOnlyThinking = /argon|carbon/i.test(modelId);
+    const isThinkingModel = includeThinking && /thinking|argon|carbon|hydrogen|reasoning/i.test(modelId) && !/flash/i.test(modelId);
+    const isLevelOnlyThinking = /argon|carbon|hydrogen/i.test(modelId);
     const resolvedThinkingConfig = (() => {
       if (!includeThinking) return undefined;
-      // gemini-4-argon and gemini-4-carbon reject thinkingBudget (HTTP 400) — they only support thinkingLevel.
+      // Gemini 4 models reject thinkingBudget (HTTP 400); they use thinkingLevel.
       if (isLevelOnlyThinking) {
         if (!thinkingLevel || thinkingLevel === 'none' || thinkingLevel === 0) {
           return undefined;
@@ -182,6 +197,14 @@ export async function callGeminiModel({
         ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
         ...(resolvedThinkingConfig ? { thinkingConfig: resolvedThinkingConfig } : {}),
       },
+      ...(enableGoogleSearch || enableUrlContext
+        ? {
+            tools: [
+              ...(enableUrlContext ? [{ url_context: {} }] : []),
+              ...(enableGoogleSearch ? [{ google_search: {} }] : []),
+            ],
+          }
+        : {}),
     };
   };
 
@@ -195,26 +218,30 @@ export async function callGeminiModel({
       const defaultRegion = deps.VERTEX_REGION || process.env.GOOGLE_VERTEX_REGION || 'us-central1';
       for (const modelId of preferredModels) {
         try {
-          // gemini-4-argon is only published under the 'global' Vertex location.
-          const region = /argon/i.test(modelId) ? 'global' : defaultRegion;
+          // Gemini 4 Hydrogen, Carbon, and Argon are published under global.
+          const region = /hydrogen|carbon|argon/i.test(modelId) ? 'global' : defaultRegion;
           const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
-          const url = `https://${host}/v1/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;
-          let res = await fetch(url, {
+          const apiVersion = enableGoogleSearch || enableUrlContext || /hydrogen/i.test(modelId) ? 'v1beta1' : 'v1';
+          const url = `https://${host}/${apiVersion}/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;
+          const authHeaders = { Authorization: `Bearer ${token}` };
+          const request = (headers) => fetch(url, {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${token}`,
+              ...headers,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify(buildPayload(modelId, true)),
             signal: AbortSignal.timeout(timeoutMs || 90000),
           });
+          const activeAuthHeaders = authHeaders;
+          let res = await request(activeAuthHeaders);
           if (res.status === 400) {
             const err400 = await res.text().catch(() => '');
             if (/thinking/i.test(err400)) {
               res = await fetch(url, {
                 method: 'POST',
                 headers: {
-                  Authorization: `Bearer ${token}`,
+                  ...activeAuthHeaders,
                   'Content-Type': 'application/json',
                 },
                 body: JSON.stringify(buildPayload(modelId, false)),
@@ -229,13 +256,21 @@ export async function callGeminiModel({
             throw new Error(`Vertex Gemini (${modelId}) HTTP ${res.status}: ${errText.slice(0, 240)}`);
           }
           const data = await res.json();
-          const text = (data?.candidates?.[0]?.content?.parts || [])
+          const candidate = data?.candidates?.[0];
+          const text = (candidate?.content?.parts || [])
             .map((p) => p?.text || '')
             .join('')
             .trim();
           if (text) {
-            return { text, modelUsed: modelId, provider: 'vertex-gemini' };
+            return {
+              text,
+              modelUsed: modelId,
+              provider: 'vertex-gemini',
+              groundingMetadata: candidate?.groundingMetadata || null,
+              urlContextMetadata: candidate?.urlContextMetadata || null,
+            };
           }
+          throw new Error(`Vertex Gemini (${modelId}) returned empty text (finishReason: ${candidate?.finishReason || 'unknown'})`);
         } catch (err) {
           lastErr = err;
           console.warn(`[PipelineA Vertex Gemini] ${modelId} failed:`, err?.message || err);
@@ -610,17 +645,13 @@ export async function callClaudeModel({
 }
 
 /**
- * Unified Multi-Engine High-Tier LLM caller:
- * Routes directly to the user's selected chat-bar engine:
- * - "spark"  -> Meta Muse (`muse-wonder-1.0` / `muse-spark-1.3`)
- * - "gemini" -> Google Gemini 4 Argon / 3.8 Flash (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`)
- * - "codex"  -> OpenAI Codex (`gpt-5.4`, `gpt-5`, `o3`)
- * - "claude" -> Anthropic Claude (`claude-sonnet-4-6` / fallback bridge)
- * Never falls back to legacy 2.5 models.
+ * Unified director/code-generation LLM caller. Aragon remains the Pipeline A
+ * storyboard director; Pipeline A's legacy "spark" code-generation role is
+ * implemented by Gemini 4 Hydrogen.
  */
 export async function callUnifiedDirectorLLM({
   deps = {},
-  role = 'wonder', // 'wonder' | 'spark' | 'router'
+  role = 'wonder', // 'wonder' | 'hydrogen' | legacy 'spark' | 'router'
   engine = 'spark', // 'spark' | 'gemini' | 'codex' | 'claude'
   systemInstruction = '',
   userPrompt = '',
@@ -632,6 +663,8 @@ export async function callUnifiedDirectorLLM({
   maxOutputTokens = 16384,
   temperature = 0.7,
   preferGemini = false,
+  enableGoogleSearch = false,
+  enableUrlContext = false,
   timeoutMs = 150000,
 }) {
   const allMedia = [
@@ -645,7 +678,9 @@ export async function callUnifiedDirectorLLM({
       : process.env.META_WONDER_MODEL || 'muse-wonder-1.0';
 
   const argonModel = process.env.ARGON_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-argon';
-  const geminiModels = [argonModel];
+  const hydrogenModel = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
+  const isPipelineACodegen = role === 'hydrogen' || role === 'spark';
+  const geminiModels = [isPipelineACodegen ? hydrogenModel : argonModel];
 
   const tryGemini = async () =>
     callGeminiModel({
@@ -656,9 +691,11 @@ export async function callUnifiedDirectorLLM({
       jsonMode,
       temperature,
       maxOutputTokens,
-      thinkingLevel: 'none',
-      thinkingBudget: 0,
+      thinkingLevel: isPipelineACodegen ? 'high' : 'none',
+      thinkingBudget: isPipelineACodegen ? undefined : 0,
       preferredModels: geminiModels,
+      enableGoogleSearch,
+      enableUrlContext,
       timeoutMs,
     });
 
@@ -696,7 +733,7 @@ export async function callUnifiedDirectorLLM({
     return result;
   };
 
-  // Brain-based Execution Routing: Argon 4 (gemini-4-argon) as primary director & coder.
+  // Brain-based engine selection; Pipeline A codegen retains its explicit Hydrogen model.
   // Meta model is disabled per user directive. Fail-fast on model errors with no random fallbacks.
   const currentBrainKey = getActiveBrain().id;
   const normalizedEngine = normalizeBrainKey(engine);
@@ -705,7 +742,7 @@ export async function callUnifiedDirectorLLM({
       ? normalizedEngine
       : currentBrainKey;
 
-  // Build the prioritized model execution plan for this request (Argon 4 only for argon/gemini/muse/spark)
+  // Build the provider plan for this request.
   const enginePriorityMap = {
     argon: [tryGemini],
     gemini: [tryGemini],
@@ -715,7 +752,10 @@ export async function callUnifiedDirectorLLM({
     claude: [tryClaude],
   };
 
-  const plan = enginePriorityMap[effectiveEngine] || enginePriorityMap.argon;
+  // Pipeline A Stage 2 is intentionally pinned to Hydrogen. The UI's selected
+  // brain controls other workflows but must not switch this coding stage back
+  // to Aragon, Codex, or Claude.
+  const plan = isPipelineACodegen ? [tryGemini] : enginePriorityMap[effectiveEngine] || enginePriorityMap.argon;
   let lastBrainErr = null;
 
   for (const fn of plan) {
@@ -727,5 +767,5 @@ export async function callUnifiedDirectorLLM({
     }
   }
 
-  throw lastBrainErr || new Error(`[UnifiedLLM ${role}] Argon 4 execution failed.`);
+  throw lastBrainErr || new Error(`[UnifiedLLM ${role}] ${isPipelineACodegen ? 'Hydrogen' : 'Argon 4'} execution failed.`);
 }

@@ -191,7 +191,7 @@ export type ChatLine = { role: "z" | "you"; text: string };
 
 export interface ScriptRoomProps {
   onSwitchToStudio?: (fullScriptText?: string, title?: string) => void;
-  onCompleteRecordingToStudio?: (videoFile: File, fullScriptText: string, title: string) => void;
+  onCompleteRecordingToStudio?: (videoFile: File, fullScriptText: string, title: string, duration?: number) => void;
   initialTopicFromYou?: string;
 }
 

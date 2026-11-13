@@ -88,8 +88,15 @@ const isOriginAllowed = (origin) => {
         if (parsed.hostname.endsWith('.railway.app') || parsed.hostname.endsWith('.up.railway.app')) return true;
         // Allow ZeroLens domains
         if (parsed.hostname === 'zerolens.in' || parsed.hostname.endsWith('.zerolens.in')) return true;
-        // Allow localhost in non-production
-        if (process.env.NODE_ENV !== 'production' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) return true;
+        // Allow localhost & ngrok dev tunnels in non-production
+        if (
+            process.env.NODE_ENV !== 'production' &&
+            (parsed.hostname === 'localhost' ||
+                parsed.hostname === '127.0.0.1' ||
+                parsed.hostname.endsWith('.ngrok-free.dev') ||
+                parsed.hostname.endsWith('.ngrok-free.app') ||
+                parsed.hostname.endsWith('.ngrok.io'))
+        ) return true;
     } catch (_) {}
     return false;
 };
@@ -2231,7 +2238,28 @@ function broadcastComplete(taskId, resultData = null) {
 }
 
 import { WebSocketServer } from 'ws';
-const wss = new WebSocketServer({server:httpServer,maxPayload:16384});
+import { attachMobileDirectorLiveWs } from './server/agents/mobileDirectorLiveWs.js';
+
+const wss = new WebSocketServer({noServer:true,maxPayload:16384});
+const directorWss = new WebSocketServer({noServer:true,maxPayload:2 * 1024 * 1024});
+
+httpServer.on('upgrade', (req, socket, head) => {
+    const pathname = (req.url || '').split('?')[0];
+    if (pathname === '/ws/mobile-director') {
+        directorWss.handleUpgrade(req, socket, head, (ws) => {
+            directorWss.emit('connection', ws, req);
+        });
+    } else {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+            wss.emit('connection', ws, req);
+        });
+    }
+});
+
+directorWss.on('connection', (ws, req) => {
+    if (!deps.mobileDirectorCtx) return ws.close(1011, 'Mobile director not ready');
+    attachMobileDirectorLiveWs({ ws, req, ...deps.mobileDirectorCtx });
+});
 wss.on('connection',(ws,req)=>{
     if(wss.clients.size>100 || !isOriginAllowed(req.headers.origin))return ws.close(1008,'Connection refused');
     let user=null,busy=false,messages=0;
@@ -2631,7 +2659,8 @@ app.get(/^\/(?!api).*/, (req, res) => {
         const envScript = `<script>window.__ENV__=${JSON.stringify({
             VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
             VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
-            VITE_API_URL: process.env.VITE_API_URL || ''
+            VITE_API_URL: process.env.VITE_API_URL || '',
+            VITE_MOBILE_RECORD_ORIGIN: process.env.VITE_MOBILE_RECORD_ORIGIN || ''
         })};</script>`;
         html = html.replace('</head>', `${envScript}</head>`);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');

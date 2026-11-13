@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLink } from "../../../mobile-director/phoneLink";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   useZeeBrain,
@@ -339,7 +340,7 @@ export function useStoryBankStudio({
   // Teleprompter & Mobile QR Recording Stage State
   const [isRecordStageOpen, setIsRecordStageOpen] = useState(false);
   const [sessionId] = useState(
-    () => `prem-script-${Math.random().toString(36).slice(2, 8)}`
+    () => `prem-script-${Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("")}`
   );
   const [lanIp, setLanIp] = useState<string | null>(null);
   const [teleprompterBeatIndex, setTeleprompterBeatIndex] = useState(0);
@@ -758,12 +759,12 @@ export function useStoryBankStudio({
             const file = new File(
               [blob],
               sess.videoFileName || `prem-mobile-take-${Date.now()}.webm`,
-              { type: blob.type || "video/webm" }
+              { type: blob.type || sess.videoType || "video/webm" }
             );
             const fullScript = activeBeats.map((b) => b.text).join("\n\n");
             setIsRecordStageOpen(false);
             if (onCompleteRecordingToStudio) {
-              onCompleteRecordingToStudio(file, fullScript, activeMemory.title);
+              onCompleteRecordingToStudio(file, fullScript, activeMemory.title, sess.takeSeconds);
             } else if (onSwitchToStudio) {
               onSwitchToStudio();
             }
@@ -846,15 +847,7 @@ export function useStoryBankStudio({
     } catch {}
   };
 
-  const mobileRecordUrl = useMemo(() => {
-    if (typeof window === "undefined") return "";
-    const port = window.location.port ? `:${window.location.port}` : "";
-    const host = lanIp || window.location.hostname;
-    const protocol = window.location.protocol;
-    return `${protocol}//${host}${port}/mobile-record?session=${encodeURIComponent(
-      sessionId
-    )}`;
-  }, [lanIp, sessionId]);
+  const mobileRecordUrl = useMemo(() => sessionId ? phoneLink(sessionId) : "", [sessionId]);
 
 
   return {
