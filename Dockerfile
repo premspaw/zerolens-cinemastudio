@@ -57,6 +57,7 @@ COPY --from=builder /app/src/config ./src/config
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/models_list.json ./models_list.json
 COPY --from=builder /app/cors.json ./cors.json
+COPY --from=builder /app/HYDROGEN_PIPELINE_A_SYSTEM_PROMPT.md ./HYDROGEN_PIPELINE_A_SYSTEM_PROMPT.md
 
 # Set Environment Variables
 ENV NODE_ENV=production
