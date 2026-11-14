@@ -72,7 +72,13 @@ export default function ZeroEditsPage() {
   return (
     <div
       suppressHydrationWarning
-      className="edits-studio-root min-h-screen w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40]"
+      className={`edits-studio-root w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40] ${
+        studio.activeHeaderTab === "edit"
+          ? "h-[calc(100dvh-5rem)] md:h-[100dvh] overflow-hidden flex flex-col"
+          : studio.activeHeaderTab === "director"
+          ? "h-dvh overflow-hidden flex flex-col"
+          : "min-h-screen"
+      }`}
       style={{ paddingTop: 0 }}
     >
       {phoneError && <p role="alert">{phoneError}</p>}
@@ -167,10 +173,11 @@ export default function ZeroEditsPage() {
           />
         </div>
       ) : studio.activeHeaderTab === "director" ? (
-        <div className="w-full min-h-screen">
+        <div className="pt-0 w-full flex-1 min-h-0 overflow-hidden flex flex-col">
           <DirectorView
             initialScript={studio.editScript || studio.input}
             onCompleteRecordingToStudio={openRecordedTake}
+            onSwitchToTab={studio.setActiveHeaderTab}
           />
         </div>
       ) : studio.activeHeaderTab === "ai" ? (
@@ -231,9 +238,9 @@ export default function ZeroEditsPage() {
       ) : (
         <>
           {/* Main Studio Viewport (Edit) */}
-          <div className="mx-auto max-w-[1600px] w-full flex flex-col lg:flex-row min-h-screen">
+          <div className="mx-auto max-w-[1600px] w-full flex-1 min-h-0 h-full flex flex-col lg:flex-row overflow-hidden">
             {/* Left History Sidebar */}
-            <div className="w-full shrink-0 lg:w-[180px] xl:w-[204px]">
+            <div className="hidden lg:block w-full shrink-0 lg:w-[180px] xl:w-[204px] h-full">
             <StudioHistorySidebar
               onNewReel={studio.handleNewReel}
               activeProject={studio.activeProject}
@@ -262,7 +269,7 @@ export default function ZeroEditsPage() {
 
             {/* Center Chat View — premium editable-canvas backdrop: faint grid + warm lime glow behind the chat bar */}
             <main
-              className="flex-[1_1_0%] flex flex-col min-w-0 relative"
+              className="flex-[1_1_0%] flex flex-col min-w-0 min-h-0 h-full relative"
               style={{
                 backgroundImage:
                   "radial-gradient(ellipse 62% 340px at 50% 100%, rgba(213,255,64,0.12) 0%, rgba(213,255,64,0.04) 45%, transparent 72%), linear-gradient(rgba(148,158,186,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.04) 1px, transparent 1px)",

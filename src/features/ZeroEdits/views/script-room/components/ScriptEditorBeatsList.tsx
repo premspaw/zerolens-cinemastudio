@@ -1,5 +1,6 @@
 import React from "react";
-import { AudioLines, Clapperboard, Clock, Eye, Mic, Play, RefreshCw, VolumeX } from "lucide-react";
+import { AudioLines, Clock, Eye, Mic, Play, RefreshCw, VolumeX } from "lucide-react";
+import { Icon3DClapper } from "@zeroedits/components/SketchDirectorIcons";
 import { CARD_COLOR_THEMES, type ScriptDraft, type ScriptLength } from "../types";
 import type { SceneSoundCue } from "../lib/sceneSoundDesign";
 
@@ -35,14 +36,14 @@ export default function ScriptEditorBeatsList({
   return (
     <div className="space-y-3 font-['Geist',sans-serif]">
       {/* Storyboard Deck Header (Obsidian Kinetic Studio Level 2 Module) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#2E3446] bg-[#1A1D28] px-3.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-[#1A1D28] px-3.5 py-2">
         <div className="flex items-center gap-2">
-          <span className="grid h-6 w-6 place-items-center rounded bg-[#D5FF40] text-[#0A0B0E]">
-            <Clapperboard size={13} />
+          <span className="grid h-6 w-6 place-items-center rounded-lg border border-sky-400/30 bg-sky-500/15">
+            <Icon3DClapper className="w-3.5 h-3.5" />
           </span>
           <div>
             <p className="font-['Space_Grotesk',sans-serif] text-[12px] font-bold uppercase tracking-[0.06em] text-[#FFFFFF]">
-              Scene Architect · Storyboard Blocks
+              Storyboard Blocks
             </p>
             <p className="font-mono text-[9px] text-[#949EBA]">
               {activeDraft.beats.length} SCENE BLOCKS · TARGET{" "}

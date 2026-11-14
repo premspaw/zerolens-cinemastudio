@@ -1,8 +1,19 @@
 import QRCode from "./qrEncoder.js";
 
+/**
+ * Builds the public mobile-record URL for a Director / Script Room session.
+ * Priority:
+ *  1. Runtime window.__ENV__.VITE_MOBILE_RECORD_ORIGIN (injected by server.js on Railway/production)
+ *  2. Build-time import.meta.env.VITE_MOBILE_RECORD_ORIGIN
+ *  3. Production fallback https://www.zerolens.in when running on a non-local host without explicit env
+ *  4. window.location.origin (local dev)
+ */
 export function phoneLink(id: string) {
-  const runtimeOrigin = typeof window !== "undefined" ? (window as any).__ENV__?.VITE_MOBILE_RECORD_ORIGIN : "";
-  const origin = runtimeOrigin || import.meta.env.VITE_MOBILE_RECORD_ORIGIN || window.location.origin;
+  const runtimeOrigin =
+    typeof window !== "undefined" ? (window as any).__ENV__?.VITE_MOBILE_RECORD_ORIGIN : "";
+  const buildOrigin = import.meta.env.VITE_MOBILE_RECORD_ORIGIN || "";
+  const browserOrigin = typeof window !== "undefined" ? window.location.origin : "https://www.zerolens.in";
+  const origin = runtimeOrigin || buildOrigin || browserOrigin;
   const url = new URL("/mobile-record", origin);
   url.searchParams.set("session", id);
   return url.href;

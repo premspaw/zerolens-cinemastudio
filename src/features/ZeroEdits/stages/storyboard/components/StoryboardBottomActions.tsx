@@ -1,5 +1,6 @@
 import React from "react";
-import { Loader2, RefreshCw, Scissors, Play } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { Icon3DScissors, Icon3DPlay } from "../../../components/SketchDirectorIcons";
 
 interface StoryboardBottomActionsProps {
   status?: "storyboarding" | "rendering" | "ready" | "error";
@@ -42,10 +43,9 @@ export default function StoryboardBottomActions({
           <span className="inline-flex items-center gap-1.5 text-[#D5FF40] font-medium">
             <Loader2 size={12} className="animate-spin text-[#D5FF40]" aria-hidden="true" />
             {isBuilding
-              ? "Zee is creating your video…"
-              : "Zee is reviewing speech boundaries & candidate cuts..."}
+              ? "Finishing your video..."
+              : "Reviewing speech & pauses..."}
           </span>
-          <span className="mono text-[9px] text-[#C0C2B8]">Bounded AI Workflow</span>
         </div>
       )}
 
@@ -80,9 +80,9 @@ export default function StoryboardBottomActions({
             type="button"
             onClick={onApproveCuts}
             disabled={disabled}
-            className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#2A2E3D] bg-[#D5FF40] hover:bg-[#C0EC2B] px-3.5 py-1.5 text-[11px] font-bold text-[#0A0B0E] shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition hover:translate-x-[-1px] hover:translate-y-[-1px] active:translate-x-[1px] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/50 bg-gradient-to-r from-rose-500 to-orange-500 hover:brightness-110 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-[0_4px_16px_rgba(244,63,94,0.25)] transition hover:translate-x-[-1px] hover:translate-y-[-1px] active:translate-x-[1px] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
-            <Scissors size={12} />
+            <Icon3DScissors className="size-3.5" />
             <span>Apply Cuts &amp; Generate Reel</span>
           </button>
         </div>
@@ -101,9 +101,9 @@ export default function StoryboardBottomActions({
             type="button"
             onClick={onPlay}
             disabled={disabled}
-            className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#2A2E3D] bg-[#D5FF40] hover:bg-[#C0EC2B] px-3.5 py-1.5 text-[11px] font-bold text-[#0A0B0E] shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition hover:translate-x-[-1px] hover:translate-y-[-1px] active:translate-x-[1px] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-400 hover:bg-emerald-300 px-3.5 py-1.5 text-[11px] font-bold text-[#0A0B0E] shadow-[0_4px_16px_rgba(16,185,129,0.22)] transition hover:translate-x-[-1px] hover:translate-y-[-1px] active:translate-x-[1px] active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
-            <Play size={11} fill="currentColor" aria-hidden="true" />
+            <Icon3DPlay className="size-3.5" />
             <span>{isSample ? "Generate video" : `Watch ${timing || "video"}`}</span>
           </button>
         </div>

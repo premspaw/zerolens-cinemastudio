@@ -1,5 +1,5 @@
 import React from "react";
-import { ShieldCheck } from "lucide-react";
+import { Icon3DShield } from "../../../components/SketchDirectorIcons";
 
 interface StoryboardProtectedTabProps {
   protectedRanges: any[];
@@ -8,46 +8,38 @@ interface StoryboardProtectedTabProps {
 export default function StoryboardProtectedTab({ protectedRanges }: StoryboardProtectedTabProps) {
   return (
     <div className="p-3 sm:p-3.5 space-y-2 bg-[#0A0B0E] font-['Poppins',sans-serif]">
-      <div className="rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2.5 text-[11px] text-[#C0C2B8] shadow-2xs">
-        <div className="flex items-center gap-1.5 font-bold text-[#D5FF40] mb-0.5">
-          <ShieldCheck size={13} />
-          <span>Protected Speech Shield</span>
-        </div>
-        <p className="leading-relaxed text-[#A1A1AA]">
-          Zee AI actively shields core rhetorical delivery, key arguments, and intentional pauses from accidental cutting.
-        </p>
+      <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-200/90 flex items-center gap-2">
+        <Icon3DShield className="size-4 shrink-0" />
+        <span>Key spoken lines and intentional pauses kept untouched in your final reel.</span>
       </div>
 
       {protectedRanges.length === 0 ? (
-        <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] p-4 text-center shadow-2xs">
-          <ShieldCheck size={24} className="mx-auto text-[#D5FF40] mb-1.5" />
-          <h5 className="font-semibold text-[12px] text-white">Full Speech Protected</h5>
-          <p className="text-[10.5px] text-[#C0C2B8] mt-0.5 max-w-md mx-auto">
-            All spoken delivery intervals are currently active.
+        <div className="rounded-xl border border-emerald-500/25 bg-[#14161D] p-4 text-center">
+          <Icon3DShield className="size-6 mx-auto mb-1.5" />
+          <h5 className="font-semibold text-[12.5px] text-white">All speech kept</h5>
+          <p className="text-[11px] text-[#9CA3AF] mt-0.5 max-w-md mx-auto">
+            Your entire spoken delivery is active in the final edit.
           </p>
         </div>
       ) : (
         <div className="space-y-1.5">
-          <p className="mono text-[8.5px] font-bold uppercase tracking-widest text-[#9CA3AF] px-1">
-            Shielded Intervals ({protectedRanges.length})
-          </p>
           {protectedRanges.map((range: any, idx: number) => (
             <div
               key={idx}
-              className="rounded-lg border border-[#2A2E3D]/50 bg-[#12141A] p-2 hover:border-emerald-500/30 transition flex flex-wrap items-center justify-between gap-1.5"
+              className="rounded-lg border border-emerald-500/20 border-l-2 border-l-emerald-400 bg-[#12141A] px-2.5 py-2 flex flex-wrap items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <span className="mono text-[9px] font-bold bg-emerald-950/40 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30 shrink-0">
-                  {Number(range.start).toFixed(2)}s – {Number(range.end).toFixed(2)}s
+                <span className="mono text-[10px] text-emerald-300/80 shrink-0">
+                  {Number(range.start).toFixed(1)}s–{Number(range.end).toFixed(1)}s
                 </span>
                 {range.protectedWords && (
-                  <span className="text-[11px] font-medium text-white truncate max-w-[200px] sm:max-w-[280px]">
+                  <span className="text-[11.5px] font-medium text-white/95 truncate max-w-[220px] sm:max-w-[320px]">
                     &ldquo;{range.protectedWords}&rdquo;
                   </span>
                 )}
               </div>
-              <span className="mono text-[8.5px] uppercase font-bold text-emerald-400 shrink-0">
-                Shielded
+              <span className="mono text-[9px] font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full shrink-0">
+                Kept
               </span>
             </div>
           ))}

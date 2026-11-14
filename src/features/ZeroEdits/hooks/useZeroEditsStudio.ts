@@ -156,6 +156,7 @@ export function buildBeatsFromEditPlan(editPlan: any): Beat[] {
 export function useZeroEditsStudio() {
   const shortsData = useShorts();
   const spend = shortsData?.spend || (async () => ({ success: true }));
+  const refund = shortsData?.refund || (async () => {});
   const canAfford = shortsData?.canAfford || (() => true);
   const { recordPageActivity, lockStudioProject, brain } = useZeeBrain();
   // App-wide logged-in user (same source every other studio uses). Reels are
@@ -285,6 +286,9 @@ export function useZeroEditsStudio() {
   const hasHydratedHistoryRef = useRef(false);
   const skipNextMessageScrollRef = useRef(false);
   const restoreChatScrollRef = useRef<number | null>(null);
+  const cloudHydratedRef = useRef(false);
+  const userScrolledChatRef = useRef(false);
+  const didInitialStoryboardScrollRef = useRef(false);
   const skipSelectedPersistRef = useRef(true);
   const autoUpgradedHistoryIdsRef = useRef<Set<string>>(new Set());
 
@@ -317,8 +321,10 @@ export function useZeroEditsStudio() {
     try {
       const saved = localStorage.getItem("paper_studio_reels_v4");
       const savedSelectedId = localStorage.getItem("paper_studio_selected_reel_v1");
-      const savedScroll = Number(sessionStorage.getItem("paper_studio_chat_scroll_v1"));
-      restoreChatScrollRef.current = Number.isFinite(savedScroll) ? savedScroll : null;
+      const rawSavedScroll = sessionStorage.getItem("paper_studio_chat_scroll_v1");
+      const savedScroll = rawSavedScroll !== null ? Number(rawSavedScroll) : NaN;
+      restoreChatScrollRef.current =
+        Number.isFinite(savedScroll) && savedScroll >= 0 ? savedScroll : null;
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -533,7 +539,19 @@ export function useZeroEditsStudio() {
           );
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        cloudHydratedRef.current = true;
+        if (restoreChatScrollRef.current !== null && !userScrolledChatRef.current && chatContainerRef.current) {
+          const targetTop = restoreChatScrollRef.current;
+          requestAnimationFrame(() => {
+            if (chatContainerRef.current && !userScrolledChatRef.current) {
+              chatContainerRef.current.scrollTop = targetTop;
+            }
+            restoreChatScrollRef.current = null;
+          });
+        }
+      });
   }, [effectiveUserId]);
 
   // Debounced save of the whole library to server disk + R2 whenever reels change.
@@ -868,14 +886,46 @@ export function useZeroEditsStudio() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    const savedTop = restoreChatScrollRef.current;
-    if (savedTop === null || !chatContainerRef.current) return;
-    const frame = requestAnimationFrame(() => {
-      if (chatContainerRef.current) chatContainerRef.current.scrollTop = savedTop;
+    const el = chatContainerRef.current;
+    if (!el) return;
+    const markUserScroll = () => {
+      userScrolledChatRef.current = true;
       restoreChatScrollRef.current = null;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [messages]);
+    };
+    el.addEventListener("wheel", markUserScroll, { passive: true });
+    el.addEventListener("touchmove", markUserScroll, { passive: true });
+    return () => {
+      el.removeEventListener("wheel", markUserScroll);
+      el.removeEventListener("touchmove", markUserScroll);
+    };
+  }, [activeHeaderTab]);
+
+  useEffect(() => {
+    if (!hasHydratedHistoryRef.current || userScrolledChatRef.current || !chatContainerRef.current) {
+      return;
+    }
+    const savedTop = restoreChatScrollRef.current;
+    if (savedTop !== null) {
+      const frame = requestAnimationFrame(() => {
+        if (chatContainerRef.current && !userScrolledChatRef.current) {
+          chatContainerRef.current.scrollTop = savedTop;
+        }
+        if (cloudHydratedRef.current) {
+          restoreChatScrollRef.current = null;
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!didInitialStoryboardScrollRef.current && selectedMessageId && selectedMessageId !== "reel-1") {
+      const cardEl = document.getElementById(`msg-${selectedMessageId}`);
+      if (cardEl) {
+        didInitialStoryboardScrollRef.current = true;
+        requestAnimationFrame(() => {
+          cardEl.scrollIntoView({ behavior: "auto", block: "start" });
+        });
+      }
+    }
+  }, [messages, selectedMessageId]);
 
   const activeMessage = useMemo(() => {
     if (selectedMessageId) {
@@ -1578,11 +1628,38 @@ export function useZeroEditsStudio() {
           : `Directing ${activeFormat} storyboard...`
       );
 
-      // Spend credits non-blockingly so network/auth hiccups never freeze the pipeline
-      if (spend) {
-        (spend as any)("zeroedits_script_gen", reelShorts).catch((e: any) =>
-          console.warn("[ZeroEdits spend warning]:", e)
-        );
+      // Check affordability & deduct Shorts credits before running the AI pipeline
+      if (!canAfford("zeroedits_script_gen", reelShorts)) {
+        setMessages((prev) => [
+          ...prev,
+          initialUserMsg,
+          {
+            ...initialBotMsg,
+            typing: false,
+            generationStatus: "error",
+            text: `⚠️ Insufficient Shorts credits (${reelShorts}⚡ required). Please top up Shorts to generate this reel.`,
+          },
+        ]);
+        setSelectedMessageId(botMsgId);
+        setIsGenerating(false);
+        return;
+      }
+
+      const spendResult = await (spend as any)("zeroedits_script_gen", reelShorts);
+      if (!spendResult?.success) {
+        setMessages((prev) => [
+          ...prev,
+          initialUserMsg,
+          {
+            ...initialBotMsg,
+            typing: false,
+            generationStatus: "error",
+            text: "⚠️ Could not deduct Shorts credits. Please sign in or top up your balance.",
+          },
+        ]);
+        setSelectedMessageId(botMsgId);
+        setIsGenerating(false);
+        return;
       }
 
       // Convert optional reference image to Data URI so AI Decides & Wonder can inspect it
@@ -2113,8 +2190,9 @@ export function useZeroEditsStudio() {
           throw new Error(json.error || "Failed to generate beats");
         }
       } catch (err: any) {
+        await (refund as any)("zeroedits_script_gen", reelShorts);
         const message =
-          err.message || "Zee could not create the storyboard. Please submit your prompt again.";
+          err.message || "Zee could not create the storyboard. Shorts credits refunded.";
         updateMessage(typingMessage.id, {
           typing: false,
           text: message,
@@ -2137,6 +2215,33 @@ export function useZeroEditsStudio() {
       const videoFile = editVideoFileRef.current;
       if (!videoFile) {
         editFileInputRef.current?.click();
+        return;
+      }
+
+      if (!canAfford("zeroedits_story_render")) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-${Date.now()}`,
+            role: "assistant",
+            text: "⚠️ Insufficient Shorts credits (5⚡ required for Auto-Edit). Please top up Shorts to continue.",
+            generationStatus: "error",
+          },
+        ]);
+        return;
+      }
+
+      const autoEditSpend = await (spend as any)("zeroedits_story_render");
+      if (!autoEditSpend?.success) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-${Date.now()}`,
+            role: "assistant",
+            text: "⚠️ Could not deduct Shorts credits. Please sign in or top up your balance.",
+            generationStatus: "error",
+          },
+        ]);
         return;
       }
 
@@ -2288,7 +2393,8 @@ export function useZeroEditsStudio() {
                 curStage === "PREVIEW_READY";
 
               if (curStage === "QUEUED" || curStage === "WAITING_IN_QUEUE") {
-                setGeneratingStep("Queued for processing...");
+                const pos = statusData?.queuePosition;
+                setGeneratingStep(pos ? `Queued (#${pos} in line)...` : "Queued for processing...");
               } else if (curStage === "MEDIA_PROBING") {
                 setGeneratingStep("Checking media metadata & audio tracks...");
               } else if (curStage === "ARGON_ANALYZING") {
@@ -2406,10 +2512,11 @@ export function useZeroEditsStudio() {
         setIsMobilePreviewOpen(true);
       } catch (err: any) {
         if (pollTimer) clearInterval(pollTimer);
+        await (refund as any)("zeroedits_story_render");
         updateMessage(botMsgId, {
           generationStatus: "error",
           generationError: err.message,
-          text: `❌ Pipeline B error: ${err.message}`,
+          text: `❌ Pipeline B error: ${err.message} (Shorts refunded)`,
         });
       } finally {
         if (pollTimer) clearInterval(pollTimer);

@@ -1,5 +1,5 @@
 import React from "react";
-import { CheckCircle2 } from "lucide-react";
+import { Icon3DShield, Icon3DScissors } from "../../../components/SketchDirectorIcons";
 
 interface CutsSummaryStatsProps {
   editPlan?: any;
@@ -17,39 +17,33 @@ export default function CutsSummaryStats({
   protectedRangesCount,
 }: CutsSummaryStatsProps) {
   return (
-    <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] p-3 shadow-2xs font-['Poppins',sans-serif]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A2E3D] pb-2 text-[11px]">
-        <span className="mono font-semibold uppercase tracking-wider text-[#C0C2B8]">
-          Timeline Reduction Report
-        </span>
-        <span className="mono text-[9.5px] text-[#D5FF40] font-bold inline-flex items-center gap-1">
-          <CheckCircle2 size={11} /> Verified against spoken words &amp; FFmpeg
-        </span>
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2.5">
-        <div className="rounded-lg bg-[#0C0C0E] p-2 border border-[#2A2E3D]">
-          <p className="mono text-[8.5px] uppercase tracking-wider text-[#C0C2B8]">Clean Duration</p>
-          <p className="text-[17px] font-extrabold text-white">
+    <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] px-3 py-2 font-['Poppins',sans-serif] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="flex flex-wrap items-center gap-3">
+        <div>
+          <span className="text-[#9CA3AF] mr-1">Final</span>
+          <span className="font-bold text-white">
             {editPlan?.cleanDuration ? `${editPlan.cleanDuration}s` : timing || "15.0s"}
-          </p>
+          </span>
         </div>
-        <div className="rounded-lg bg-[#0C0C0E] p-2 border border-[#2A2E3D]">
-          <p className="mono text-[8.5px] uppercase tracking-wider text-[#C0C2B8]">Total Reduced</p>
-          <p className="text-[17px] font-extrabold text-[#D5FF40]">
-            -{Number(totalCutDuration).toFixed(2)}s
-          </p>
+        <span className="text-[#2A2E3D]">•</span>
+        <div className="inline-flex items-center gap-1">
+          <Icon3DScissors className="size-3.5 shrink-0" />
+          <span className="text-[#9CA3AF]">Trimmed</span>
+          <span className="font-bold text-rose-300">
+            -{Number(totalCutDuration).toFixed(1)}s
+          </span>
+          <span className="mono text-[9.5px] text-rose-300/80">({cutsCount})</span>
         </div>
-        <div className="rounded-lg bg-[#0C0C0E] p-2 border border-[#2A2E3D]">
-          <p className="mono text-[8.5px] uppercase tracking-wider text-[#C0C2B8]">Approved Cuts</p>
-          <p className="text-[17px] font-extrabold text-white">{cutsCount}</p>
-        </div>
-        <div className="rounded-lg bg-[#0C0C0E] p-2 border border-[#2A2E3D]">
-          <p className="mono text-[8.5px] uppercase tracking-wider text-[#C0C2B8]">Speech Protected</p>
-          <p className="text-[17px] font-extrabold text-[#D5FF40]">
-            {protectedRangesCount} ranges
-          </p>
+        <span className="text-[#2A2E3D]">•</span>
+        <div className="inline-flex items-center gap-1">
+          <Icon3DShield className="size-3.5 shrink-0" />
+          <span className="text-[#9CA3AF]">Kept</span>
+          <span className="font-bold text-emerald-300">{protectedRangesCount}</span>
         </div>
       </div>
+      <span className="mono text-[9.5px] text-emerald-300 inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5">
+        <Icon3DShield className="size-3" /> Speech-safe
+      </span>
     </div>
   );
 }

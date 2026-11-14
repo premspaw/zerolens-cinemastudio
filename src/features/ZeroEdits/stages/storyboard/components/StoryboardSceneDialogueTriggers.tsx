@@ -1,5 +1,5 @@
 import React from "react";
-import { Sparkles } from "lucide-react";
+import { Icon3DClapper } from "../../../components/SketchDirectorIcons";
 import { buildSceneDialoguePlan, type WordItem } from "@zeroedits/stages/TalkingHeadExplainerStage";
 import { inferStoryVisualArchetype } from "@zeroedits/lib/pipeline-b/explainer-canvas-renderer";
 import { StoryboardBeat } from "../storyboardTypes";
@@ -66,17 +66,17 @@ export default function StoryboardSceneDialogueTriggers({
       activeIndex % 2 === 1);
 
   return (
-    <div className="mt-3 rounded-xl bg-[#0C0C0E] border border-[#2A2E3D] p-3 space-y-2.5 font-['Poppins',sans-serif]">
+    <div className="mt-3 rounded-xl bg-[#0C0C0E] border border-sky-400/25 p-3 space-y-2.5 font-['Poppins',sans-serif]">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <span className="mono text-[8.5px] font-bold uppercase tracking-wider text-[#D5FF40] flex items-center gap-1.5">
-          <Sparkles size={11} className="text-[#D5FF40]" />
+        <span className="mono text-[8.5px] font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+          <Icon3DClapper className="w-3.5 h-3.5 shrink-0" />
           <span>
             {isCutaway
               ? "100% Full-Screen Story Visual Animation"
               : "A-Roll Speaker + Story Pop-Up Motion Graphic"}
           </span>
         </span>
-        <span className="mono text-[8px] px-2 py-0.5 rounded-full bg-[#14161D] border border-[#2A2E3D] text-[#D5FF40] font-bold">
+        <span className="mono text-[8px] px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 font-bold">
           {storyArch.replace(/_/g, " ").toUpperCase()}
         </span>
       </div>
@@ -112,12 +112,12 @@ export default function StoryboardSceneDialogueTriggers({
                 })
               );
             }}
-            className="text-left rounded-xl bg-[#D5FF40]/15 border border-[#D5FF40] p-2.5 transition cursor-pointer"
+            className="text-left rounded-xl bg-sky-500/15 border border-sky-400/50 p-2.5 transition cursor-pointer"
           >
-            <div className="mono text-[8px] text-[#D5FF40] font-bold uppercase">
+            <div className="mono text-[8px] text-sky-300 font-bold uppercase">
               {syncPlan.contrast.partBTime.toFixed(2)}s • {syncPlan.contrast.partBLabel} ⚡
             </div>
-            <div className="serif text-[15px] font-bold text-[#D5FF40]">
+            <div className="serif text-[15px] font-bold text-sky-200">
               {syncPlan.contrast.partBMetric}
             </div>
           </button>
@@ -137,10 +137,10 @@ export default function StoryboardSceneDialogueTriggers({
                     })
                   );
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#14161D] border border-[#2A2E3D] hover:border-[#D5FF40] px-2.5 py-1 text-[10.5px] font-bold text-white transition cursor-pointer shadow-xs"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#14161D] border border-[#2A2E3D] hover:border-sky-400/50 px-2.5 py-1 text-[10.5px] font-bold text-white transition cursor-pointer shadow-xs"
                 title={`Click to seek video to ${item.triggerTime.toFixed(2)}s`}
               >
-                <span className="mono text-[8.5px] px-1.5 py-0.2 rounded bg-[#D5FF40]/20 text-[#D5FF40] font-bold">
+                <span className="mono text-[8.5px] px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 font-bold">
                   {Number(item.triggerTime).toFixed(2)}s
                 </span>
                 <span>{item.label || item.title}</span>

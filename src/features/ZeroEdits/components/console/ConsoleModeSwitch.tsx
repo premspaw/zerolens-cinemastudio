@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Clapperboard, Scissors, Brain, Sparkles, Plus, Check, RefreshCw } from "lucide-react";
+import { Plus, Check, RefreshCw } from "lucide-react";
+import {
+  Icon3DClapper,
+  Icon3DScissors,
+  Icon3DSparkles,
+} from "../SketchDirectorIcons";
 
 interface ConsoleModeSwitchProps {
   studioMode: "create" | "autoEdit";
@@ -110,11 +115,11 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
             title="Z Animator — skill-aware animation & SFX agent"
             className={`h-full px-3 sm:px-4 flex items-center gap-1.5 mono text-[11px] sm:text-[12px] font-bold transition active:scale-95 cursor-pointer ${
               studioMode === "create"
-                ? "bg-[#D5FF40] text-[#0A0B0E]"
-                : "text-white hover:bg-[#0A0B0E]"
+                ? "bg-sky-500/20 text-sky-200 border-r border-sky-400/40"
+                : "text-[#C0C2B8] hover:text-white hover:bg-[#0A0B0E]"
             }`}
           >
-            <Clapperboard size={12} />
+            <Icon3DClapper className="size-3.5 shrink-0" />
             <span>Z Animator</span>
           </button>
           <button
@@ -129,11 +134,11 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
             title="Z Editor — raw video to edited reel"
             className={`h-full px-3 sm:px-4 flex items-center gap-1.5 mono text-[11px] sm:text-[12px] font-bold transition active:scale-95 cursor-pointer ${
               studioMode === "autoEdit"
-                ? "bg-[#D5FF40] text-[#0A0B0E]"
-                : "text-white hover:bg-[#0A0B0E]"
+                ? "bg-rose-500/20 text-rose-200 border-l border-rose-400/40"
+                : "text-[#C0C2B8] hover:text-white hover:bg-[#0A0B0E]"
             }`}
           >
-            <Scissors size={12} />
+            <Icon3DScissors className="size-3.5 shrink-0" />
             <span>Z Editor</span>
           </button>
         </div>
@@ -148,11 +153,11 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
             title="Inspect Z Animator Memory & Auto-Loaded Skills"
             className={`h-7 px-2.5 rounded-full border mono text-[10px] font-medium flex items-center gap-1.5 transition cursor-pointer ${
               isBrainOpen
-                ? "bg-[#D5FF40]/15 border-[#D5FF40] text-[#D5FF40]"
-                : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8] hover:text-white hover:border-[#3A3F52]"
+                ? "bg-violet-500/20 border-violet-400/50 text-violet-200"
+                : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8] hover:text-white hover:border-violet-400/40"
             }`}
           >
-            <Brain size={11} className="text-[#D5FF40] shrink-0" />
+            <Icon3DSparkles className="size-3.5 shrink-0" />
             <span>
               {brainStatus
                 ? `${brainStatus.skillCount ?? brainStatus.totalSkills ?? 0} Skills`
@@ -167,8 +172,8 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
         <div className="absolute bottom-full left-0 mb-2 w-[320px] sm:w-[370px] rounded-2xl border border-[#2A2E3D] bg-[#11131A]/98 backdrop-blur-xl p-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] z-50 text-left">
           <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[#232736]">
             <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-lg bg-[#D5FF40]/15 border border-[#D5FF40]/40 flex items-center justify-center">
-                <Brain size={13} className="text-[#D5FF40]" />
+              <div className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-400/40 flex items-center justify-center">
+                <Icon3DSparkles className="size-3.5" />
               </div>
               <div>
                 <div className="mono text-[11px] font-bold text-white flex items-center gap-1.5">
@@ -250,7 +255,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
                   title={sk.description}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#181B24] border border-[#262B3A] mono text-[9px] text-[#D0D3DC]"
                 >
-                  <Sparkles size={8} className="text-[#D5FF40]" />
+                  <Icon3DSparkles className="size-2.5" />
                   {sk.id}
                 </span>
               ))}

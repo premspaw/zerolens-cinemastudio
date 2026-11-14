@@ -1,20 +1,23 @@
 import React from "react";
 import {
   Lock,
-  History,
   Trash2,
   Play,
-  Film,
   X,
   FolderOpen,
-  Upload,
   Search,
-  Sparkles,
-  Layers,
+  Plus,
 } from "lucide-react";
 import type { StudioProject } from "../lib/studio-projects";
 import { TEMPLATES, type ChatMessageItem } from "../types";
 import type { GalleryClipItem } from "../lib/pipeline-b/explainer-canvas-renderer";
+import {
+  Icon3DClapper,
+  Icon3DClock,
+  Icon3DLayers,
+  Icon3DSparkles,
+  Icon3DUpload,
+} from "./SketchDirectorIcons";
 
 function formatShortHistoryTitle(message: ChatMessageItem): string {
   const explicitTitle =
@@ -112,7 +115,7 @@ export default function StudioHistorySidebar({
   }, [validMessages, searchQuery]);
 
   return (
-    <aside className="hidden lg:flex w-full min-w-0 shrink-0 border-r border-[#222736] bg-[#0A0B0E] flex-col p-[5px] sticky top-0 h-screen overflow-y-auto scrollbar-thin scrollbar-thumb-[#252A3A] scrollbar-track-transparent">
+    <aside className="hidden lg:flex w-full min-w-0 shrink-0 border-r border-[#222736] bg-[#0A0B0E] flex-col p-[5px] h-full overflow-y-auto scrollbar-thin scrollbar-thumb-[#252A3A] scrollbar-track-transparent">
 
       {/* Active Project / Series Lock Card */}
       {activeProject && (
@@ -181,22 +184,9 @@ export default function StudioHistorySidebar({
         </div>
       )}
 
-      {/* History Header */}
-      <div className="flex items-center justify-between mb-1 px-0.5 shrink-0">
-        <div className="flex items-center gap-1.5 mono text-[11px] uppercase tracking-[0.14em] text-white font-bold">
-          <History size={13} className="text-[#D5FF40]" />
-          <span>Studio History</span>
-        </div>
-        <span className="mono text-[9.5px] px-2 py-0.5 rounded-full border border-[#242938] bg-[#14161D] text-[#A7B2CD] font-bold">
-          {searchQuery
-            ? `${filteredMessages.length} of ${validMessages.length}`
-            : `${validMessages.length} reel${validMessages.length !== 1 ? "s" : ""}`}
-        </span>
-      </div>
-
-      {/* Search Input Filter */}
+      {/* Search Input Filter (Studio History & Reel Count Header Removed) */}
       {validMessages.length > 2 && (
-        <div className="relative mb-1 shrink-0">
+        <div className="relative mb-1.5 shrink-0">
           <Search
             size={12}
             className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#647087] pointer-events-none"
@@ -205,7 +195,7 @@ export default function StudioHistorySidebar({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search reels or script..."
+            placeholder="Search reels or script"
             className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-[#12141C] border border-[#242938] text-[11px] text-white placeholder-[#5A637A] focus:outline-none focus:border-[#D5FF40]/70 focus:ring-1 focus:ring-[#D5FF40]/30 transition"
           />
           {searchQuery && (
@@ -225,8 +215,8 @@ export default function StudioHistorySidebar({
       <div className="space-y-1 flex-1 overflow-y-auto pr-0.5 scrollbar-thin scrollbar-thumb-[#252A3A] scrollbar-track-transparent">
         {filteredMessages.length === 0 ? (
           <div className="py-10 px-3 text-center flex flex-col items-center justify-center">
-            <div className="w-10 h-10 rounded-2xl bg-[#12141C] border border-[#222736] flex items-center justify-center text-[#647087] mb-2.5 shadow-inner">
-              <History size={16} />
+            <div className="w-10 h-10 rounded-2xl bg-[#12141C] border border-[#222736] flex items-center justify-center mb-2.5 shadow-inner">
+              <Icon3DClock className="w-4 h-4" />
             </div>
             <p className="text-[12px] font-bold text-white">
               {searchQuery ? "No reels found" : "No history reels yet"}
@@ -487,10 +477,7 @@ export default function StudioHistorySidebar({
                                 <div className="h-[2px] w-5 rounded-full bg-[#D5FF40] mx-auto mt-1" />
                               </div>
                             ) : (
-                              <Sparkles
-                                size={14}
-                                className="text-[#D5FF40] mx-auto opacity-80"
-                              />
+                              <Icon3DSparkles className="w-4 h-4 mx-auto" />
                             )}
                           </div>
 
@@ -567,8 +554,8 @@ export default function StudioHistorySidebar({
                             {fmtBadgeLabel}
                           </span>
                           {beatCount > 0 && (
-                            <span className="text-[#647087] font-medium flex items-center gap-0.5">
-                              <Layers size={9} />
+                            <span className="text-[#647087] font-medium flex items-center gap-1">
+                              <Icon3DLayers className="w-2.5 h-2.5 shrink-0" />
                               <span>{beatCount}</span>
                             </span>
                           )}
@@ -604,7 +591,7 @@ export default function StudioHistorySidebar({
           <div className="p-2.5 rounded-2xl bg-[#0A0B0E] border border-[#2A2E3D]">
             <div className="flex items-center justify-between gap-1">
               <div className="flex items-center gap-1.5 mono text-[10px] font-bold text-white uppercase tracking-wider">
-                <Film size={11} className="text-[#D5FF40]" />
+                <Icon3DClapper className="size-3.5" />
                 <span>Connect Gallery</span>
               </div>
               {galleryClips.length > 0 && (
@@ -630,7 +617,7 @@ export default function StudioHistorySidebar({
                         className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-[#14161D] border border-[#2A2E3D] text-[10px]"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <Film size={10} className="text-[#D5FF40] shrink-0" />
+                          <Icon3DClapper className="w-3 h-3 shrink-0" />
                           <span className="font-semibold text-white truncate">
                             {clip.name}
                           </span>
@@ -684,7 +671,7 @@ export default function StudioHistorySidebar({
                     className="py-1.5 px-2 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[9.5px] font-bold flex items-center justify-center gap-1 transition active:scale-95 cursor-pointer"
                     title="Upload talking-head video to edit with this gallery"
                   >
-                    <Upload size={11} />
+                    <Icon3DUpload className="size-3" />
                     <span>Video</span>
                   </button>
                 </div>

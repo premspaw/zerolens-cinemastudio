@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { AudioLines, Download, Loader2, Play, RefreshCw, Volume2, VolumeX } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import {
+  Icon3DDownload,
+  Icon3DMute,
+  Icon3DPlay,
+  Icon3DSoundWave,
+  Icon3DSwap,
+} from "./SketchDirectorIcons";
 import type { Beat, ChatMessageItem } from "../types";
 import { fmtTime, planStudioSoundDesign, type StudioSoundCue } from "../lib/studioSoundDesign";
 import {
@@ -10,22 +17,23 @@ import {
 } from "../views/script-room/lib/sceneSoundDesign";
 
 interface StudioSoundDesignPanelProps {
-  beats: Beat[];
+  beats: any[];
   activeBeat: number;
   isGenerating: boolean;
   generatingStep?: string;
-  soundEffectsTrack?: ChatMessageItem["soundEffectsTrack"];
+  soundEffectsTrack?: ChatMessageItem["soundEffectsTrack"] | { url?: string; count?: number; cues?: any[] };
   onSelectBeat?: (index: number) => void;
   onSoundTrackGenerated?: (track: NonNullable<ChatMessageItem["soundEffectsTrack"]>) => void;
+  isPipelineB?: boolean;
+  format?: string;
+  embedded?: boolean;
 }
 
 /**
- * Sound Design in the Studio Edit page — visible *while the video is
- * generating*. As soon as the storyboard beats land, every scene gets a
- * sound decided from its own story (script / visual / motion / the AI's
- * judged cues), shown with its timing and reason. The creator can hear,
- * swap or mute each one, then render/re-render the full mixed SFX track
- * — which PreviewCard plays in sync with the video.
+ * Sound Design inside the Storyboard — visible *while the video is
+ * generating*. Uses zerolens-sfx-director rules:
+ * - Z-Editor (talkingHead): sparse UI/graphic SFX from wyzowl/sfx-kit ducked under speech
+ * - Animator (animation): Openverse CC0 environment + action foley + sfx-kit moments
  */
 export default function StudioSoundDesignPanel({
   beats,
@@ -35,6 +43,9 @@ export default function StudioSoundDesignPanel({
   soundEffectsTrack,
   onSelectBeat,
   onSoundTrackGenerated,
+  isPipelineB = false,
+  format,
+  embedded = false,
 }: StudioSoundDesignPanelProps) {
   const [overrides, setOverrides] = useState<Record<number, SceneSoundKind>>({});
   const [muted, setMuted] = useState<Set<number>>(new Set());
@@ -76,10 +87,19 @@ export default function StudioSoundDesignPanel({
             : [],
         };
       });
+      const resolvedMode = isPipelineB ? "talkingHead" : "animation";
+      const resolvedFormat = isPipelineB ? "talkingHead" : (format || "paperCard");
       const res = await fetch("/api/create-sound-effects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ duration: Math.max(1, totalSec || beats.length * 3), beats: payloadBeats, format: "studioEdit", plan: false, force: true }),
+        body: JSON.stringify({
+          duration: Math.max(1, totalSec || beats.length * 3),
+          beats: payloadBeats,
+          format: resolvedFormat,
+          mode: resolvedMode,
+          plan: false,
+          force: true,
+        }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || "Sound track render failed.");
@@ -97,28 +117,41 @@ export default function StudioSoundDesignPanel({
   };
 
   return (
-    <section className="mt-3 w-full rounded-2xl border border-[#00FF87]/30 bg-[#101319] p-3 text-left">
-      <div className="flex items-center gap-2">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded bg-[#00FF87] text-[#0A0B0E]">
-          <AudioLines size={14} />
-        </span>
-        <div className="min-w-0">
-          <p className="font-['Space_Grotesk',sans-serif] text-[11.5px] font-bold uppercase tracking-[0.06em] text-white">
-            Sound Design · Per Scene
-          </p>
-          <p className="truncate font-mono text-[8.5px] text-[#949EBA]">
-            {beats.length ? `${activeCues.length} CUES DECIDED FROM EACH SCENE'S STORY` : "SOUNDS ARE DECIDED SCENE-BY-SCENE FROM YOUR STORY"}
-          </p>
+    <section
+      className={
+        embedded
+          ? "w-full bg-[#0A0B0E] p-3 sm:p-3.5 text-left font-['Poppins',sans-serif]"
+          : "mt-3 w-full rounded-2xl border border-[#2A2E3D] bg-[#14161D] p-3 text-left"
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-teal-400/25 bg-teal-500/10">
+            <Icon3DSoundWave className="size-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-['Space_Grotesk',sans-serif] text-xs font-bold text-white">
+              Sound Effects
+            </p>
+            <p className="truncate font-mono text-[9.5px] text-[#C0C2B8]">
+              {beats.length ? `${activeCues.length} scene-synced audio cues` : "Audio cues match each scene automatically"}
+            </p>
+          </div>
         </div>
-        {isGenerating && <Loader2 size={13} className="ml-auto shrink-0 animate-spin text-[#D5FF40]" />}
+
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-full border border-teal-400/30 bg-teal-500/10 px-2 py-0.5 font-mono text-[8.5px] font-semibold text-teal-200">
+            {isPipelineB ? "Voice-Led · sfx-kit CC0" : "Picture-Led · Openverse CC0 + sfx-kit"}
+          </span>
+          {isGenerating && <Loader2 size={13} className="shrink-0 animate-spin text-teal-300" />}
+        </div>
       </div>
 
       {/* While generating, before beats exist */}
       {isGenerating && !beats.length && (
         <div className="mt-2.5 space-y-1.5" aria-live="polite">
-          <p className="text-[10.5px] leading-relaxed text-[#C0C2B8]">
-            {generatingStep || "Generating your video…"} Once the storyboard lands, Zee decides a sound for
-            every scene — from its action, visual and emotion — and lists them here.
+          <p className="text-[11px] leading-relaxed text-[#C0C2B8]">
+            {generatingStep || "Generating video"} — sound cues will appear once scenes are ready.
           </p>
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-9 animate-pulse rounded-lg bg-[#1A1D28]" style={{ animationDelay: `${i * 180}ms` }} />
@@ -149,10 +182,10 @@ export default function StudioSoundDesignPanel({
                 key={cue.beatIndex}
                 onClick={() => onSelectBeat?.(cue.beatIndex)}
                 className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 transition ${
-                  isActive ? "border-[#D5FF40]/60 bg-[#1A1D28]" : "border-[#282D3D] bg-[#0A0B0E] hover:border-[#00FF87]/40"
+                  isActive ? "border-teal-400/60 bg-teal-500/10" : "border-[#282D3D] bg-[#12141A] hover:border-teal-400/40"
                 } ${isMuted ? "opacity-50" : ""}`}
               >
-                <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded font-mono text-[8.5px] font-bold ${isActive ? "bg-[#D5FF40] text-black" : "bg-[#1A1D28] text-[#949EBA]"}`}>
+                <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded font-mono text-[8.5px] font-bold ${isActive ? "bg-teal-400 text-[#0A0B0E]" : "bg-[#1A1D28] text-[#949EBA]"}`}>
                   {String(cue.beatIndex + 1).padStart(2, "0")}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -166,14 +199,43 @@ export default function StudioSoundDesignPanel({
                   {!isMuted && <p className="mt-0.5 line-clamp-2 text-[9.5px] italic leading-snug text-[#949EBA]">Why: {cue.reason}</p>}
                 </div>
                 <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" title="Hear this sound" onClick={() => playSceneSound(cue.kind, cue.intensity)} className="grid h-6 w-6 place-items-center rounded-full bg-[#00FF87] text-black transition hover:bg-[#D5FF40]">
-                    <Play size={11} />
+                  <button
+                    type="button"
+                    title="Hear this sound"
+                    aria-label="Hear this sound"
+                    onClick={() => playSceneSound(cue.kind, cue.intensity)}
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#14161D] transition hover:border-[#00FF87] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  >
+                    <Icon3DPlay className="size-4" />
                   </button>
-                  <button type="button" title="Swap sound" onClick={() => { const next = nextSoundKind(cue.kind, cue.beatIndex); setOverrides((p) => ({ ...p, [cue.beatIndex]: next })); playSceneSound(next, cue.intensity); }} className="grid h-6 w-6 place-items-center rounded-full border border-[#2E3446] text-[#e1e1ed] transition hover:border-[#D5FF40] hover:text-[#D5FF40]">
-                    <RefreshCw size={11} />
+                  <button
+                    type="button"
+                    title="Swap sound"
+                    aria-label="Swap sound"
+                    onClick={() => {
+                      const next = nextSoundKind(cue.kind, cue.beatIndex);
+                      setOverrides((p) => ({ ...p, [cue.beatIndex]: next }));
+                      playSceneSound(next, cue.intensity);
+                    }}
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#14161D] transition hover:border-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  >
+                    <Icon3DSwap className="size-3.5" />
                   </button>
-                  <button type="button" title={isMuted ? "Unmute" : "Mute"} onClick={() => setMuted((p) => { const n = new Set(p); if (n.has(cue.beatIndex)) n.delete(cue.beatIndex); else n.add(cue.beatIndex); return n; })} className="grid h-6 w-6 place-items-center rounded-full border border-[#2E3446] text-[#e1e1ed] transition hover:border-[#FF3B5C] hover:text-[#FF3B5C]">
-                    <VolumeX size={11} />
+                  <button
+                    type="button"
+                    title={isMuted ? "Unmute" : "Mute"}
+                    aria-label={isMuted ? "Unmute" : "Mute"}
+                    onClick={() =>
+                      setMuted((p) => {
+                        const n = new Set(p);
+                        if (n.has(cue.beatIndex)) n.delete(cue.beatIndex);
+                        else n.add(cue.beatIndex);
+                        return n;
+                      })
+                    }
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#14161D] transition hover:border-[#FF3B5C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  >
+                    <Icon3DMute className="size-3.5" />
                   </button>
                 </div>
               </div>
@@ -189,20 +251,31 @@ export default function StudioSoundDesignPanel({
             type="button"
             onClick={renderFullTrack}
             disabled={rendering || !activeCues.length}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#D5FF40] px-3 py-2 text-[10.5px] font-black text-black transition hover:bg-[#c3ef35] disabled:opacity-40"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-400/50 bg-teal-400 px-3 py-2 text-xs font-bold text-[#0A0B0E] transition hover:bg-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40 cursor-pointer"
           >
-            {rendering ? <Loader2 size={12} className="animate-spin" /> : <Volume2 size={12} />}
-            {rendering ? "Rendering sound track…" : soundEffectsTrack?.url ? "Re-render full SFX track" : "Generate full SFX track"}
+            {rendering ? <Loader2 size={13} className="animate-spin" /> : <Icon3DSoundWave className="size-4" />}
+            <span>
+              {rendering
+                ? "Rendering sound track..."
+                : soundEffectsTrack?.url
+                  ? "Recreate full SFX track"
+                  : "Generate full SFX track"}
+            </span>
           </button>
           {error && <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[9.5px] text-red-300">{error}</p>}
           {soundEffectsTrack?.url && (
-            <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#282D3D] bg-[#0A0B0E] px-2.5 py-1.5">
-              <span className="shrink-0 font-mono text-[7.5px] font-bold uppercase tracking-wider text-[#00FF87]">
-                SFX track{soundEffectsTrack.count ? ` · ${soundEffectsTrack.count} cues` : ""} · plays in sync in preview
+            <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-1.5">
+              <span className="shrink-0 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#00FF87]">
+                SFX{soundEffectsTrack.count ? ` · ${soundEffectsTrack.count} cues` : ""}
               </span>
               <audio controls src={soundEffectsTrack.url} className="h-7 min-w-0 flex-1" />
-              <a href={soundEffectsTrack.url} download="zeroedits-sound-effects.wav" title="Download SFX track" className="shrink-0 text-[#949EBA] hover:text-[#D5FF40]">
-                <Download size={13} />
+              <a
+                href={soundEffectsTrack.url}
+                download="zeroedits-sound-effects.wav"
+                title="Download SFX track"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[#2A2E3D] bg-[#14161D] transition hover:border-[#D5FF40]"
+              >
+                <Icon3DDownload className="size-3.5" />
               </a>
             </div>
           )}

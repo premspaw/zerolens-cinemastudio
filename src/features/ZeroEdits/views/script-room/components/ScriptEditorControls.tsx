@@ -1,4 +1,10 @@
 import React from "react";
+import {
+  Icon3DClapper,
+  Icon3DClock,
+  Icon3DScript,
+  Icon3DSwap,
+} from "@zeroedits/components/SketchDirectorIcons";
 import { 
   type AgentTemplate,
   type ScriptDraft, 
@@ -36,62 +42,49 @@ export default function ScriptEditorControls({
   loadingScript,
   agentTemplate = "creator-voice",
 }: ScriptEditorControlsProps) {
-  const showFilmTab = agentTemplate === "film-writer" || Boolean(activeDraft?.scenes?.length);
   return (
     <div className="relative mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2 font-['Poppins',sans-serif]">
-      {/* View Switcher Pills */}
+      {/* View Switcher Pills: Storyboard & Complete Script */}
       <div
-        className="inline-flex rounded-full border border-[#2A2E3D] bg-[#0A0B0E] p-0.5"
+        className="inline-flex rounded-full border border-[#2A2E3D] bg-[#0A0B0E] p-0.5 gap-0.5"
         role="tablist"
         aria-label="Script view"
       >
-        {showFilmTab && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={draftView === "film"}
-            onClick={() => onSetDraftView("film")}
-            className={`rounded-full px-3.5 py-1 text-[9.5px] font-bold transition cursor-pointer ${
-              draftView === "film"
-                ? "bg-[#D5FF40] text-[#0A0B0E] shadow-sm font-black"
-                : "text-[#C0C2B8] hover:text-white"
-            }`}
-          >
-            Film / Series Deck
-          </button>
-        )}
         <button
           type="button"
           role="tab"
           aria-selected={draftView === "storyboard"}
           onClick={() => onSetDraftView("storyboard")}
-          className={`rounded-full px-3.5 py-1 text-[9.5px] font-bold transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[10px] font-bold transition cursor-pointer ${
             draftView === "storyboard"
-              ? "bg-[#D5FF40] text-[#0A0B0E] shadow-sm font-black"
-              : "text-[#C0C2B8] hover:text-white"
+              ? "bg-sky-500/20 text-sky-200 border border-sky-400/40 shadow-sm"
+              : "text-[#C0C2B8] border border-transparent hover:text-white"
           }`}
         >
-          Storyboard
+          <Icon3DClapper className="w-3.5 h-3.5 shrink-0" />
+          <span>Storyboard</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={draftView === "complete"}
           onClick={() => onSetDraftView("complete")}
-          className={`rounded-full px-3.5 py-1 text-[9.5px] font-bold transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[10px] font-bold transition cursor-pointer ${
             draftView === "complete"
-              ? "bg-[#D5FF40] text-[#0A0B0E] shadow-sm font-black"
-              : "text-[#C0C2B8] hover:text-white"
+              ? "bg-amber-500/20 text-amber-200 border border-amber-400/40 shadow-sm"
+              : "text-[#C0C2B8] border border-transparent hover:text-white"
           }`}
         >
-          Complete Script
+          <Icon3DScript className="w-3.5 h-3.5 shrink-0" />
+          <span>Complete Script</span>
         </button>
       </div>
 
       {/* Target Length Selector (Compact 30s/45s/60s + Dropdown + Suggested Fit) */}
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[8.5px] font-bold uppercase tracking-wider text-[#949EBA]">
-          Duration
+        <span className="inline-flex items-center gap-1 text-[8.5px] font-bold uppercase tracking-wider text-amber-300/80">
+          <Icon3DClock className="w-3 h-3 shrink-0" />
+          <span>Duration</span>
         </span>
 
         {/* Quick 30s / 45s (Default) / 60s pills */}
@@ -104,8 +97,8 @@ export default function ScriptEditorControls({
             title={`Target ${durationLabel(seconds)}`}
             className={`rounded-full border px-2.5 py-0.5 font-mono text-[9px] font-bold transition cursor-pointer ${
               scriptLength === seconds
-                ? "border-[#D5FF40] bg-[#D5FF40] text-[#0A0B0E] font-black shadow-xs"
-                : "border-[#282D3D] bg-[#0A0B0E] text-[#c5c9ae] hover:border-[#D5FF40]/60 hover:text-white"
+                ? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-xs"
+                : "border-[#282D3D] bg-[#0A0B0E] text-[#c5c9ae] hover:border-amber-400/40 hover:text-white"
             }`}
           >
             {durationLabel(seconds)}
@@ -160,9 +153,10 @@ export default function ScriptEditorControls({
         type="button"
         onClick={onCompleteRewrite}
         disabled={!activeDraft || chatLoading || loadingScript}
-        className="rounded-full border border-[#2A2E3D] bg-[#0A0B0E] px-3 py-1 text-[8.5px] font-bold text-[#C0C2B8] transition hover:border-[#D5FF40] hover:text-white disabled:opacity-40 cursor-pointer"
+        className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-3 py-1 text-[9px] font-bold text-violet-200 transition hover:border-violet-400/60 hover:bg-violet-500/20 hover:text-white disabled:opacity-40 cursor-pointer"
       >
-        Full Rewrite
+        <Icon3DSwap className="w-3 h-3 shrink-0" />
+        <span>Full Rewrite</span>
       </button>
     </div>
   );

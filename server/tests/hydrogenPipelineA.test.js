@@ -53,3 +53,42 @@ test('Vertex API-key sentinel is not mistaken for an API key when ADC is unavail
     globalThis.fetch = originalFetch;
   }
 });
+
+test('Pipeline A Hydrogen codegen falls back to Argon 4 when Hydrogen returns HTTP 429', async () => {
+  const originalFetch = globalThis.fetch;
+  const calledUrls = [];
+  try {
+    globalThis.fetch = async (url) => {
+      calledUrls.push(String(url));
+      if (String(url).includes('gemini-4-hydrogen')) {
+        return {
+          ok: false,
+          status: 429,
+          text: async () => JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED' } }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: 'export default function GeneratedReel() { return null; }' }] } }],
+        }),
+      };
+    };
+
+    const result = await callUnifiedDirectorLLM({
+      role: 'hydrogen',
+      engine: 'very_smart',
+      systemInstruction: 'Hydrogen instructions',
+      userPrompt: 'Write a reel',
+      deps: { getVertexToken: async () => 'vertex-token', VERTEX_PROJECT_ID: 'test-project' },
+    });
+
+    assert.equal(calledUrls.length, 2);
+    assert.match(calledUrls[0], /gemini-4-hydrogen:generateContent$/);
+    assert.match(calledUrls[1], /gemini-4-argon:generateContent$/);
+    assert.equal(result.modelUsed, 'gemini-4-argon');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

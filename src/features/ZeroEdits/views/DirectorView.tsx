@@ -1,18 +1,57 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowRight,
+  BookOpen,
   Camera,
   Check,
-  Clapperboard,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Compass,
   Copy,
-  Film,
+  Eye,
+  FileText,
+  Flame,
+  Layers,
   Link2,
   Loader2,
+  Maximize2,
+  Pause,
   Play,
+  Plus,
+  QrCode,
+  RotateCcw,
+  Smartphone,
   Sparkles,
+  Trash2,
   Upload,
-  Wand2,
+  X,
 } from "lucide-react";
+import Pip from "../components/Pip";
+import {
+  Icon3DBeats,
+  Icon3DBook,
+  Icon3DCamera,
+  Icon3DClock,
+  Icon3DEye,
+  Icon3DFlame,
+  Icon3DScript,
+  Icon3DSparkles,
+  Icon3DUpload,
+  SketchBlockingFrame,
+  SketchCameraAngle,
+  SketchHookMotion,
+  SketchLightingDepth,
+  SketchStyleIcon,
+} from "../components/SketchDirectorIcons";
+import type { HeaderTab } from "../components/AppleDockNav";
 import { formatBeatForTeleprompter } from "../mobile-director/teleprompterFormatter";
+import { phoneLink, qrImage } from "../mobile-director/phoneLink";
+import { cn } from "../../../lib/utils";
+import { useShorts } from "../../../hooks/useShorts";
+import { supabase } from "../../../lib/supabase";
+import { getApiUrl } from "../../../config/apiConfig";
 
 export type DirectorTemplateId =
   | "talking_head"
@@ -23,53 +62,58 @@ export type DirectorTemplateId =
 type DirectorTemplate = {
   id: DirectorTemplateId;
   label: string;
-  badge: string;
-  description: string;
+  shortLabel: string;
+  hint: string;
   defaultCue: string;
   demoTitle: string;
   demoScript: string;
+  suggestedPacingWpm: number;
 };
 
 const DIRECTOR_TEMPLATES: DirectorTemplate[] = [
   {
     id: "talking_head",
     label: "Talking Head",
-    badge: "Teleprompter",
-    description: "Voice-synced breath lines with live camera & eye-line cues.",
+    shortLabel: "Talking Head",
+    hint: "Voice-synced lines with eye-line pause cues",
     defaultCue: "Eye lock on lens, natural conversational cadence",
     demoTitle: "ZeroLens Talking-Head Hook",
     demoScript:
       "You record yourself talking. One take, pauses, mistakes, everything.\nOur AI listens to every word and trims the dead air, frame-perfect.\nDrop it into ZeroLens and ship your reel in seconds.",
+    suggestedPacingWpm: 140,
   },
   {
     id: "reference_clone",
-    label: "Reference Clone",
-    badge: "IG / Video AI",
-    description: "Learn framing, energy & movement from any Instagram Reel or video.",
+    label: "Clone Reference Reel",
+    shortLabel: "Clone Reel",
+    hint: "Copy framing, lighting, and pacing from any clip",
     defaultCue: "Match reference energy, framing, and hook motion",
     demoTitle: "Reference Style Remake",
     demoScript:
-      "Stop scrolling for one second—watch how this exact setup changes your retention.\nKeep your camera at eye level with soft front lighting.\nDeliver the turn with a sharp lean-in right before the final line.",
+      "Stop scrolling for one second, watch how this exact setup changes your retention.\nKeep your camera at eye level with soft front lighting.\nDeliver the turn with a sharp lean-in right before the final line.",
+    suggestedPacingWpm: 150,
   },
   {
     id: "transition_reel",
-    label: "Transition Reel",
-    badge: "Action & Cuts",
-    description: "Whip-pans, lens-cover snaps, and beat-locked physical transitions.",
+    label: "Snap Transitions",
+    shortLabel: "Snap Cuts",
+    hint: "Palm-cover snaps, whip-pans, and beat cuts",
     defaultCue: "Snap motion at the end of the line for clean match cut",
     demoTitle: "Snap Transition Shoot",
     demoScript:
       "Start with your palm covering the lens, then pull back cleanly on the hook.\nHold steady for two beats, then whip-pan right toward the new scene.\nLand centered with a crisp final line.",
+    suggestedPacingWpm: 155,
   },
   {
     id: "travel_vlog",
-    label: "Travel / Vlog",
-    badge: "POV & Scene",
-    description: "Scene-by-scene movement, walk-in framing, and voiceover beats.",
+    label: "Travel POV Vlog",
+    shortLabel: "Travel POV",
+    hint: "Walk-in framing and scenic voiceover beats",
     defaultCue: "Walk slowly into frame, wide background visible",
     demoTitle: "Travel Story Beat Sheet",
     demoScript:
       "This is the one spot nobody tells you about until you arrive at sunrise.\nPan slowly across the street while keeping the subject in the left third.\nWrap with a direct to-camera recommendation before the cut.",
+    suggestedPacingWpm: 130,
   },
 ];
 
@@ -103,9 +147,10 @@ interface DirectorViewProps {
     title: string,
     takeSeconds?: number
   ) => void;
+  onSwitchToTab?: (tab: HeaderTab) => void;
 }
 
-function splitScriptToBeats(rawScript: string, defaultCue: string): SessionBeat[] {
+function getBeatLines(rawScript: string): string[] {
   const cleaned = String(rawScript || "").trim();
   if (!cleaned) return [];
 
@@ -114,13 +159,21 @@ function splitScriptToBeats(rawScript: string, defaultCue: string): SessionBeat[
     .map((line) => line.trim())
     .filter(Boolean);
 
-  const rawLines =
-    blocks.length > 1
-      ? blocks
-      : cleaned
-          .split(/(?<=[.!?])\s+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
+  if (blocks.length > 1) return blocks;
+
+  return cleaned
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function splitScriptToBeats(
+  rawScript: string,
+  defaultCue: string,
+  customCues: Record<number, string> = {}
+): SessionBeat[] {
+  const rawLines = getBeatLines(rawScript);
+  if (!rawLines.length) return [];
 
   const phases = ["Hook", "Setup", "Turn", "Proof", "Payoff"];
 
@@ -129,7 +182,7 @@ function splitScriptToBeats(rawScript: string, defaultCue: string): SessionBeat[
     return {
       phase: phases[idx] || `Beat ${idx + 1}`,
       spokenLine,
-      deliveryCue: defaultCue,
+      deliveryCue: customCues[idx]?.trim() || defaultCue,
       durationSec: Math.max(3, Math.round(wordCount / 2.3)),
     };
   });
@@ -138,7 +191,9 @@ function splitScriptToBeats(rawScript: string, defaultCue: string): SessionBeat[
 export default function DirectorView({
   initialScript,
   onCompleteRecordingToStudio,
+  onSwitchToTab,
 }: DirectorViewProps) {
+  const { canAfford, spend, refund } = useShorts();
   const [templateId, setTemplateId] = useState<DirectorTemplateId>("talking_head");
   const activeTemplate =
     DIRECTOR_TEMPLATES.find((t) => t.id === templateId) || DIRECTOR_TEMPLATES[0];
@@ -147,10 +202,14 @@ export default function DirectorView({
   const [scriptText, setScriptText] = useState(() =>
     initialScript?.trim() ? initialScript.trim() : activeTemplate.demoScript
   );
+  const [customCues, setCustomCues] = useState<Record<number, string>>({});
+  const [scriptViewMode, setScriptViewMode] = useState<"cards" | "text">("text");
+  const [mobilePane, setMobilePane] = useState<"script" | "preview">("script");
 
   const [sessionId, setSessionId] = useState(
     () => `dir-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
   );
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const [referenceUrl, setReferenceUrl] = useState("");
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [analyzingRef, setAnalyzingRef] = useState(false);
@@ -160,11 +219,20 @@ export default function DirectorView({
   const [learnedCues, setLearnedCues] = useState<LearnedCue[]>([]);
   const [copiedPhoneLink, setCopiedPhoneLink] = useState(false);
   const [waitingForPhone, setWaitingForPhone] = useState(false);
+  const [sessionSynced, setSessionSynced] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [showFramingTips, setShowFramingTips] = useState(false);
+
+  const [simActiveIndex, setSimActiveIndex] = useState(0);
+  const [isSimPlaying, setIsSimPlaying] = useState(false);
+  const [showSafeZones, setShowSafeZones] = useState(true);
+
   const handledTakeRef = useRef(false);
+  const cloneUrlInputRef = useRef<HTMLInputElement | null>(null);
 
   const beats = useMemo(
-    () => splitScriptToBeats(scriptText, activeTemplate.defaultCue),
-    [scriptText, activeTemplate.defaultCue]
+    () => splitScriptToBeats(scriptText, activeTemplate.defaultCue, customCues),
+    [scriptText, activeTemplate.defaultCue, customCues]
   );
 
   const totalSec = useMemo(
@@ -172,14 +240,88 @@ export default function DirectorView({
     [beats]
   );
 
-  async function ensureSessionSaved(sid = sessionId): Promise<SessionBeat[]> {
-    const built = splitScriptToBeats(scriptText, activeTemplate.defaultCue);
-    if (!built.length) {
-      throw new Error("Enter at least one line in your script before launching.");
+  const totalWords = useMemo(
+    () => scriptText.split(/\s+/).filter(Boolean).length,
+    [scriptText]
+  );
+
+  const speakingSpeedWpm = useMemo(() => {
+    if (!totalSec || !totalWords) return activeTemplate.suggestedPacingWpm;
+    return Math.round((totalWords / totalSec) * 60);
+  }, [totalWords, totalSec, activeTemplate.suggestedPacingWpm]);
+
+  useEffect(() => {
+    if (beats.length === 0) {
+      setSimActiveIndex(0);
+      setIsSimPlaying(false);
+    } else if (simActiveIndex >= beats.length) {
+      setSimActiveIndex(beats.length - 1);
     }
-    const res = await fetch("/api/script-session", {
+  }, [beats.length, simActiveIndex]);
+
+  useEffect(() => {
+    if (!isSimPlaying || beats.length <= 1) return;
+    const ms = Math.max(2400, (beats[simActiveIndex]?.durationSec || 3) * 1000);
+    const timer = window.setTimeout(() => {
+      setSimActiveIndex((prev) => (prev + 1) % beats.length);
+    }, ms);
+    return () => clearTimeout(timer);
+  }, [isSimPlaying, beats, simActiveIndex]);
+
+  async function getAuthHeaders(): Promise<Record<string, string>> {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        return { Authorization: `Bearer ${session.access_token}` };
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+    return {};
+  }
+
+  useEffect(() => {
+    if (!beats.length) {
+      setSessionSynced(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const authHeaders = await getAuthHeaders();
+        const res = await fetch(getApiUrl("/api/script-session"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders },
+          body: JSON.stringify({
+            sessionId,
+            title: title.trim() || activeTemplate.demoTitle,
+            beats,
+            activeBeatIndex: 0,
+            status: "ready",
+          }),
+        });
+        if (!cancelled && res.ok) {
+          setSessionSynced(true);
+        }
+      } catch {
+        // Non-blocking background sync
+      }
+    }, 600);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [sessionId, title, beats, activeTemplate.demoTitle]);
+
+  async function ensureSessionSaved(sid = sessionId): Promise<SessionBeat[]> {
+    const built = splitScriptToBeats(scriptText, activeTemplate.defaultCue, customCues);
+    if (!built.length) {
+      throw new Error("Add at least one spoken line before launching.");
+    }
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(getApiUrl("/api/script-session"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
         sessionId: sid,
         title: title.trim() || activeTemplate.demoTitle,
@@ -192,28 +334,39 @@ export default function DirectorView({
     if (!res.ok || !data?.success) {
       throw new Error(data?.error || "Could not prepare director session.");
     }
+    setSessionSynced(true);
     return built;
   }
 
   async function handleAnalyzeReference() {
     setStatusError("");
     if (!referenceFile && !referenceUrl.trim()) {
-      setStatusError("Paste an Instagram Reel / video link or upload a reference video first.");
+      setStatusError("Paste a video URL or upload an MP4 or MOV clip first.");
+      return;
+    }
+    if (!canAfford("director_reference_clone")) {
+      setStatusError("Insufficient Shorts credits (2⚡ required for Reference Style Clone).");
+      return;
+    }
+    const spendRes = await spend("director_reference_clone");
+    if (!spendRes?.success) {
+      setStatusError("Could not deduct Shorts credits. Please sign in or top up.");
       return;
     }
     setAnalyzingRef(true);
     try {
       await ensureSessionSaved(sessionId);
-      const endpoint = `/api/mobile-director/reference?session=${encodeURIComponent(sessionId)}`;
+      const authHeaders = await getAuthHeaders();
+      const endpoint = getApiUrl(`/api/mobile-director/reference?session=${encodeURIComponent(sessionId)}`);
       let res: Response;
       if (referenceFile) {
         const form = new FormData();
         form.append("video", referenceFile);
-        res = await fetch(endpoint, { method: "POST", body: form });
+        res = await fetch(endpoint, { method: "POST", headers: authHeaders, body: form });
       } else {
         res = await fetch(endpoint, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders },
           body: JSON.stringify({ url: referenceUrl.trim() }),
         });
       }
@@ -224,7 +377,8 @@ export default function DirectorView({
       if (data.styleBlueprint) setStyleBlueprint(data.styleBlueprint);
       if (Array.isArray(data.cues)) setLearnedCues(data.cues);
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : "Reference analysis failed.");
+      await refund("director_reference_clone");
+      setStatusError(err instanceof Error ? err.message : "Reference analysis failed. Credits refunded.");
     } finally {
       setAnalyzingRef(false);
     }
@@ -242,11 +396,22 @@ export default function DirectorView({
     }
   }
 
+  async function handleOpenQrModal() {
+    setStatusError("");
+    try {
+      await ensureSessionSaved(sessionId);
+      setShowQrModal(true);
+      setWaitingForPhone(true);
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : "Could not prepare phone QR code.");
+    }
+  }
+
   async function handleCopyPhoneLink() {
     setStatusError("");
     try {
       await ensureSessionSaved(sessionId);
-      const url = `${window.location.origin}/mobile-record?session=${encodeURIComponent(sessionId)}`;
+      const url = phoneLink(sessionId);
       await navigator.clipboard.writeText(url);
       setCopiedPhoneLink(true);
       setWaitingForPhone(true);
@@ -257,7 +422,8 @@ export default function DirectorView({
   }
 
   useEffect(() => {
-    if (!waitingForPhone || !sessionId || handledTakeRef.current) return;
+    if ((!waitingForPhone && !sessionSynced) || !sessionId || handledTakeRef.current) return;
+    const intervalMs = waitingForPhone ? 1500 : 3000;
     const timer = setInterval(async () => {
       if (handledTakeRef.current) return;
       try {
@@ -283,6 +449,7 @@ export default function DirectorView({
             { type: blob.type || sess.videoType || "video/webm" }
           );
           setWaitingForPhone(false);
+          setShowQrModal(false);
           onCompleteRecordingToStudio?.(
             file,
             scriptText,
@@ -290,11 +457,14 @@ export default function DirectorView({
             sess.takeSeconds || 28
           );
         }
-      } catch {}
-    }, 1500);
+      } catch {
+        // Ignore transient polling failures
+      }
+    }, intervalMs);
     return () => clearInterval(timer);
   }, [
     waitingForPhone,
+    sessionSynced,
     sessionId,
     scriptText,
     title,
@@ -302,96 +472,135 @@ export default function DirectorView({
     onCompleteRecordingToStudio,
   ]);
 
+  const qrUrl = useMemo(() => phoneLink(sessionId), [sessionId]);
+  const qrSvgDataUri = useMemo(() => qrImage(qrUrl), [qrUrl]);
+
+  const handleSelectTemplate = (tpl: DirectorTemplate) => {
+    setTemplateId(tpl.id);
+    setReferenceOpen(tpl.id === "reference_clone");
+    setCustomCues({});
+    setSimActiveIndex(0);
+    setIsSimPlaying(false);
+    if (!initialScript?.trim()) {
+      setTitle(tpl.demoTitle);
+      setScriptText(tpl.demoScript);
+    }
+    setSessionSynced(false);
+    handledTakeRef.current = false;
+    setSessionId(
+      `dir-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    );
+  };
+
+  const handleUpdateBeatLine = (index: number, nextLine: string) => {
+    const lines = getBeatLines(scriptText);
+    lines[index] = nextLine.replace(/\n+/g, " ");
+    setScriptText(lines.join("\n"));
+  };
+
+  const handleUpdateBeatCue = (index: number, nextCue: string) => {
+    setCustomCues((prev) => ({ ...prev, [index]: nextCue }));
+  };
+
+  const handleAddBeat = () => {
+    const lines = getBeatLines(scriptText);
+    lines.push("Deliver your next spoken line straight to camera.");
+    setScriptText(lines.join("\n"));
+    setSimActiveIndex(lines.length - 1);
+  };
+
+  const handleRemoveBeat = (index: number) => {
+    const lines = getBeatLines(scriptText);
+    if (lines.length <= 1) return;
+    lines.splice(index, 1);
+    setScriptText(lines.join("\n"));
+    setCustomCues((prev) => {
+      const next: Record<number, string> = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        const ki = Number(k);
+        if (ki < index) next[ki] = v;
+        else if (ki > index) next[ki - 1] = v;
+      });
+      return next;
+    });
+  };
+
+  const handleApplyScriptPreset = (type: "punchy" | "eyeline" | "shorten") => {
+    const lines = getBeatLines(scriptText);
+    if (!lines.length) return;
+    if (type === "punchy") {
+      lines[0] = "Stop scrolling. Here is the one change that transforms your next video.";
+      setScriptText(lines.join("\n"));
+      setSimActiveIndex(0);
+    } else if (type === "eyeline") {
+      const nextCues: Record<number, string> = {};
+      lines.forEach((_, idx) => {
+        nextCues[idx] =
+          idx === 0
+            ? "Eye lock on lens · slight lean-in hook"
+            : idx === lines.length - 1
+            ? "Steady eye contact · crisp ending beat"
+            : "Look into lens · open palm gesture";
+      });
+      setCustomCues(nextCues);
+    } else if (type === "shorten") {
+      setScriptText(lines.slice(0, 3).join("\n"));
+    }
+  };
+
+  const activeBeat = beats[simActiveIndex] || beats[0];
+  const activeLearnedCue = learnedCues[simActiveIndex];
+  const activePhrases = useMemo(() => {
+    if (!activeBeat) return [];
+    return formatBeatForTeleprompter({
+      spokenLine: activeBeat.spokenLine,
+      beatIndex: simActiveIndex,
+      deliveryCue: activeLearnedCue?.instruction || activeBeat.deliveryCue,
+      activeInstruction: activeLearnedCue?.instruction,
+      activeDelivery: activeLearnedCue?.delivery,
+      activeFraming: activeLearnedCue?.framing,
+      teleprompterPhrases: activeLearnedCue?.teleprompterPhrases,
+    });
+  }, [activeBeat, simActiveIndex, activeLearnedCue]);
+
+  const showReferencePanel = referenceOpen || templateId === "reference_clone";
+
   return (
-    <div className="oks-dotted-stage relative h-dvh min-h-[620px] w-full overflow-y-auto lg:overflow-hidden bg-[#0A0B0E] text-white">
-      <div className="mx-auto flex h-full max-w-[1560px] flex-col gap-2.5 px-3 pt-9 pb-3 sm:px-4">
-        {/* Top Control Strip: Single-Row Shoot Templates + Launch Controls */}
-        <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#11141C]/90 px-3 py-2 backdrop-blur-md">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span className="mr-1 inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#D5FF40]">
-              <Clapperboard size={13} />
-              <span>Director</span>
-            </span>
-            {DIRECTOR_TEMPLATES.map((tpl) => {
-              const active = tpl.id === templateId;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => {
-                    setTemplateId(tpl.id);
-                    if (!initialScript?.trim()) {
-                      setTitle(tpl.demoTitle);
-                      setScriptText(tpl.demoScript);
-                    }
-                    setSessionId(
-                      `dir-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-                    );
-                  }}
-                  title={tpl.badge}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition cursor-pointer ${
-                    active
-                      ? "bg-[#D5FF40] font-bold text-[#0A0B0E] shadow-sm shadow-[#D5FF40]/20"
-                      : "bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <span>{tpl.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyPhoneLink}
-              disabled={!beats.length}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 font-mono text-[11px] font-semibold text-zinc-200 transition hover:border-[#D5FF40]/50 hover:text-white disabled:opacity-40 cursor-pointer"
-            >
-              {copiedPhoneLink ? (
-                <Check size={13} className="text-[#D5FF40]" />
-              ) : (
-                <Copy size={13} />
-              )}
-              <span>{copiedPhoneLink ? "Copied Link" : "Phone Link"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLaunchTeleprompter}
-              disabled={launching || !beats.length}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#D5FF40] px-4 py-1.5 font-mono text-[11px] font-black uppercase tracking-wide text-[#0A0B0E] shadow-md shadow-[#D5FF40]/20 transition hover:bg-[#C3ED2C] active:scale-95 disabled:opacity-40 cursor-pointer"
-            >
-              {launching ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <Camera size={13} />
-              )}
-              <span>Open Teleprompter</span>
-            </button>
-          </div>
-        </div>
-
+    <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#0A0B0E] text-white">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-2.5 pt-9 lg:pt-2.5 sm:px-4 sm:pb-3">
+        {/* STATUS ALERTS (ONLY WHEN ACTIVE) */}
         {(statusError || waitingForPhone) && (
-          <div className="flex flex-col gap-1.5">
+          <div className="shrink-0 space-y-1.5">
             {statusError && (
               <div
                 role="alert"
-                className="rounded-xl border border-red-500/40 bg-red-950/60 px-3 py-2 text-xs text-red-200"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#FF3B5C]/40 bg-[#FF3B5C]/10 px-3 py-1.5 text-xs text-white"
               >
-                {statusError}
+                <span className="truncate">{statusError}</span>
+                <button
+                  type="button"
+                  onClick={() => setStatusError("")}
+                  aria-label="Dismiss error"
+                  className="text-[#FF3B5C] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
               </div>
             )}
+
             {waitingForPhone && (
-              <div className="flex items-center justify-between rounded-xl border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-3 py-2 text-xs text-[#E8FF8E]">
-                <span className="flex items-center gap-2 font-medium">
-                  <Loader2 size={13} className="animate-spin text-[#D5FF40]" />
-                  Waiting for your phone take… Press Send on mobile and it opens right in Edit.
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#00FF87]/35 bg-[#00FF87]/10 px-3 py-1.5 text-xs text-white">
+                <span className="flex items-center gap-2 truncate">
+                  <Loader2 size={13} className="shrink-0 animate-spin text-[#00FF87]" />
+                  <span className="truncate">
+                    <strong className="text-[#00FF87]">Listening for Phone Take</strong>. Tap{" "}
+                    <strong>Send</strong> on mobile to open straight in Edit.
+                  </span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setWaitingForPhone(false)}
-                  className="font-mono text-[10px] uppercase text-zinc-300 hover:text-white cursor-pointer"
+                  className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-[#C0C2B8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -400,251 +609,657 @@ export default function DirectorView({
           </div>
         )}
 
-        {/* 3-Column Studio Cockpit: [1. Reference Learner] [2. Script Writer] [3. Teleprompter Monitor] */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
-          {/* Column 1 (3 cols): Reference Video / IG Link Learner */}
-          <aside className="flex min-h-0 flex-col gap-3 rounded-2xl border border-white/10 bg-[#11141C]/90 p-3.5 lg:col-span-3 lg:overflow-y-auto">
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  1 · Reference Style
-                </span>
-                <Sparkles size={13} className="text-[#D5FF40]" />
-              </div>
-              <p className="text-xs leading-relaxed text-zinc-400">
-                {activeTemplate.description}
-              </p>
-            </div>
+        {/* MOBILE ONLY (< lg): ZERO-SCROLL SINGLE-FRAME SWITCHER + QUICK RECORD */}
+        <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+          <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl border border-[#2A2E3D] bg-[#14161D] p-1">
+            <button
+              type="button"
+              onClick={() => setMobilePane("script")}
+              aria-pressed={mobilePane === "script"}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                mobilePane === "script"
+                  ? "bg-[#D5FF40] text-[#0A0B0E]"
+                  : "text-[#C0C2B8] hover:text-white"
+              )}
+            >
+              <Icon3DScript className="size-3.5" />
+              <span>Script</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("preview")}
+              aria-pressed={mobilePane === "preview"}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                mobilePane === "preview"
+                  ? "bg-[#D5FF40] text-[#0A0B0E]"
+                  : "text-[#C0C2B8] hover:text-white"
+              )}
+            >
+              <Icon3DSparkles className="size-3.5" />
+              <span>AI Guide &amp; QR</span>
+            </button>
+          </div>
 
-            <div className="flex flex-col gap-2.5 border-t border-white/10 pt-3">
-              <div>
-                <label className="mb-1 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                  <Link2 size={11} />
-                  <span>Instagram / Video Link</span>
-                </label>
-                <input
-                  type="url"
-                  value={referenceUrl}
-                  onChange={(e) => setReferenceUrl(e.target.value)}
-                  placeholder="https://www.instagram.com/reel/..."
-                  className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#D5FF40]/60 focus:outline-none"
-                />
-              </div>
+          <button
+            type="button"
+            onClick={handleLaunchTeleprompter}
+            disabled={launching || !beats.length}
+            aria-label="Open Teleprompter and Record"
+            className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
+          >
+            {launching ? <Loader2 size={13} className="animate-spin" /> : <Icon3DCamera className="size-3.5" />}
+            <span>Record</span>
+          </button>
+        </div>
 
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-dashed border-white/20 bg-black/35 px-3 py-2.5 text-xs text-zinc-300 transition hover:border-[#D5FF40]/60">
-                <span className="flex items-center gap-2 truncate">
-                  <Upload size={13} className="shrink-0 text-[#D5FF40]" />
-                  <span className="truncate">
-                    {referenceFile ? referenceFile.name : "Upload reference clip (MP4/MOV)"}
-                  </span>
-                </span>
-                <input
-                  type="file"
-                  accept="video/*"
-                  className="hidden"
-                  onChange={(e) => setReferenceFile(e.target.files?.[0] || null)}
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={handleAnalyzeReference}
-                disabled={analyzingRef || (!referenceFile && !referenceUrl.trim())}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#D5FF40]/40 bg-[#D5FF40]/15 py-2 font-mono text-[11px] font-bold uppercase text-[#D5FF40] transition hover:bg-[#D5FF40]/25 disabled:opacity-40 cursor-pointer"
-              >
-                {analyzingRef ? (
-                  <>
-                    <Loader2 size={13} className="animate-spin" />
-                    <span>Learning Style…</span>
-                  </>
-                ) : (
-                  <>
-                    <Film size={13} />
-                    <span>Analyze &amp; Learn Style</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {styleBlueprint && (
-              <div className="flex flex-col gap-2 rounded-xl border border-[#D5FF40]/30 bg-[#121710] p-3">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#D5FF40]">
-                  <Play size={10} />
-                  <span>Learned Blueprint</span>
-                </div>
-                {styleBlueprint.summary && (
-                  <p className="text-[11px] leading-snug text-zinc-200">
-                    {styleBlueprint.summary}
-                  </p>
-                )}
-                <div className="grid grid-cols-1 gap-1.5 text-[11px]">
-                  {styleBlueprint.camera && (
-                    <div className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5">
-                      <span className="block font-mono text-[9px] uppercase text-zinc-400">
-                        Camera
-                      </span>
-                      <span className="text-white">
-                        {styleBlueprint.camera.shotSize} · {styleBlueprint.camera.movement}
-                      </span>
-                    </div>
-                  )}
-                  {styleBlueprint.lighting && (
-                    <div className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5">
-                      <span className="block font-mono text-[9px] uppercase text-zinc-400">
-                        Lighting
-                      </span>
-                      <span className="text-white">
-                        {styleBlueprint.lighting.keyDirection}
-                      </span>
-                    </div>
-                  )}
-                </div>
-                {Array.isArray(styleBlueprint.phase1SetupSteps) &&
-                  styleBlueprint.phase1SetupSteps.length > 0 && (
-                    <ul className="mt-1 flex flex-col gap-1 text-[11px] text-zinc-300">
-                      {styleBlueprint.phase1SetupSteps.map((step: string, i: number) => (
-                        <li key={i} className="flex items-start gap-1.5">
-                          <span className="text-[#D5FF40]">•</span>
-                          <span>{step}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-              </div>
+        {/* FULL-HEIGHT 12-COLUMN SPLIT COCKPIT FROM TOP EDGE */}
+        <section className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden lg:grid-cols-12 sm:gap-3">
+          {/* LEFT PANEL (7 cols): TITLE, UNIFIED STYLE BAR & SCRIPT EDITOR */}
+          <div
+            className={cn(
+              "min-h-0 flex-col rounded-2xl border border-[#2A2E3D] bg-[#14161D] p-2.5 sm:p-3 lg:col-span-7 lg:flex",
+              mobilePane === "script" ? "flex flex-1" : "hidden"
             )}
-          </aside>
+          >
+            {/* Row A: Shoot Title + Script Room Link */}
+            <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className="hidden shrink-0 sm:block">
+                  <Pip
+                    mood={analyzingRef ? "reading" : waitingForPhone ? "listening" : "happy"}
+                    size={28}
+                    interactive
+                    showDialogue={false}
+                  />
+                </div>
 
-          {/* Column 2 (5 cols): Main Script Writing Stage */}
-          <section className="flex min-h-0 flex-col rounded-2xl border border-white/10 bg-[#11141C]/90 p-4 lg:col-span-5">
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  2 · Write Script
-                </span>
-                <span className="rounded-full bg-white/5 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
-                  {beats.length} {beats.length === 1 ? "beat" : "beats"} · ~{totalSec}s
-                </span>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  aria-label="Shoot title"
+                  placeholder="Untitled Shoot"
+                  className="h-8 min-w-0 flex-1 max-w-[320px] rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 font-serif text-sm text-white placeholder-[#7E828E] outline-none transition-colors focus:border-[#D5FF40]"
+                />
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setTitle(activeTemplate.demoTitle);
-                  setScriptText(activeTemplate.demoScript);
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[10px] text-zinc-300 transition hover:text-white cursor-pointer"
-              >
-                <Wand2 size={11} />
-                <span>Load Demo</span>
-              </button>
-            </div>
-
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Shoot title (e.g. Morning Hook Take)"
-              className="mb-2.5 w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-sm font-semibold text-white placeholder:text-zinc-500 focus:border-[#D5FF40]/60 focus:outline-none"
-            />
-
-            <textarea
-              value={scriptText}
-              onChange={(e) => setScriptText(e.target.value)}
-              placeholder="Paste or type your spoken script here. Put each beat on a new line, or write natural sentences..."
-              className="min-h-[220px] w-full flex-1 resize-none rounded-xl border border-white/10 bg-black/55 p-3.5 text-sm leading-relaxed text-white placeholder:text-zinc-500 focus:border-[#D5FF40]/60 focus:outline-none"
-            />
-          </section>
-
-          {/* Column 3 (4 cols): Teleprompter Live Prompt Monitor */}
-          <aside className="flex min-h-0 flex-col rounded-2xl border border-white/10 bg-[#0D1017] p-3.5 lg:col-span-4">
-            <div className="mb-2.5 flex items-center justify-between gap-2 whitespace-nowrap">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#D5FF40]">
-                3 · Cue Sheet Preview
-              </span>
-              <span className="font-mono text-[10px] text-zinc-400">
-                Auto-advances on voice
-              </span>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-              {beats.length === 0 ? (
-                <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-zinc-500">
-                  Type or paste your script in Step 2 to generate breathable teleprompter lines &amp; delivery cues.
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2.5">
-                  {beats.map((b, bIdx) => {
-                    const cue = learnedCues[bIdx];
-                    const phrases = formatBeatForTeleprompter({
-                      spokenLine: b.spokenLine,
-                      beatIndex: bIdx,
-                      deliveryCue: cue?.instruction || b.deliveryCue,
-                      activeInstruction: cue?.instruction,
-                      activeDelivery: cue?.delivery,
-                      activeFraming: cue?.framing,
-                      teleprompterPhrases: cue?.teleprompterPhrases,
-                    });
-
-                    return (
-                      <div
-                        key={bIdx}
-                        className="rounded-xl border border-white/10 bg-black/55 p-3"
-                      >
-                        <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] text-zinc-400">
-                          <span className="font-bold uppercase text-[#D5FF40]">
-                            Beat {bIdx + 1} · {b.phase}
-                          </span>
-                          <span>~{b.durationSec}s</span>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                          {phrases.map((phrase, pIdx) => (
-                            <div key={pIdx}>
-                              <p className="font-['Space_Grotesk',sans-serif] text-[15px] font-bold leading-snug text-white">
-                                {phrase.words.map((w) => w.word).join(" ")}
-                              </p>
-                              {phrase.bracketCue && (
-                                <p className="font-mono text-[10px] text-[#D5FF40]/85">
-                                  [{phrase.bracketCue}]
-                                </p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-
-                        {cue && (
-                          <div className="mt-2 rounded-lg border border-cyan-400/25 bg-cyan-950/35 px-2.5 py-1.5 text-[11px] text-cyan-100">
-                            <span className="font-mono text-[9.5px] uppercase text-cyan-300">
-                              Action:{" "}
-                            </span>
-                            {cue.instruction} ({cue.framing})
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+              {onSwitchToTab && (
+                <button
+                  type="button"
+                  onClick={() => onSwitchToTab("script")}
+                  title="Open Script Room"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 text-[11px] font-semibold text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                >
+                  <Icon3DBook className="size-3.5" />
+                  <span className="hidden sm:inline">Script Room</span>
+                </button>
               )}
             </div>
 
-            <div className="mt-3 border-t border-white/10 pt-2.5">
+            {/* Row B: Unified Shoot Styles (Single Scrollable Row on Mobile) */}
+            <div className="flex shrink-0 items-center border-t border-[#2A2E3D] pt-2 pb-1.5">
+              <div className="flex w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-0.5 sm:inline-flex sm:w-auto">
+                {DIRECTOR_TEMPLATES.map((tpl) => {
+                  const active = tpl.id === templateId;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        handleSelectTemplate(tpl);
+                        if (tpl.id === "reference_clone") {
+                          if (window.innerWidth < 1024) setMobilePane("preview");
+                          setTimeout(() => cloneUrlInputRef.current?.focus(), 60);
+                        }
+                      }}
+                      aria-pressed={active}
+                      title={tpl.hint}
+                      className={cn(
+                        "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-center text-[11px] font-semibold transition-[background-color,color,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] sm:flex-none sm:py-1 cursor-pointer",
+                        active
+                          ? "bg-[#D5FF40] text-[#0A0B0E]"
+                          : "text-[#C0C2B8] hover:text-white"
+                      )}
+                    >
+                      <SketchStyleIcon styleId={tpl.id} className="size-3.5 shrink-0" />
+                      <span>{tpl.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Row C: Script / Beats Tab + Single-Line Polish Chips */}
+            <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-[#2A2E3D] pb-2">
+              <div className="inline-flex shrink-0 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setScriptViewMode("text")}
+                  aria-pressed={scriptViewMode === "text"}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-[10px] px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer",
+                    scriptViewMode === "text"
+                      ? "bg-[#D5FF40] text-[#0A0B0E]"
+                      : "text-[#C0C2B8] hover:text-white"
+                  )}
+                >
+                  <Icon3DScript className="size-3.5" />
+                  <span>Script</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScriptViewMode("cards")}
+                  aria-pressed={scriptViewMode === "cards"}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-[10px] px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer",
+                    scriptViewMode === "cards"
+                      ? "bg-[#D5FF40] text-[#0A0B0E]"
+                      : "text-[#C0C2B8] hover:text-white"
+                  )}
+                >
+                  <Icon3DBeats className="size-3.5" />
+                  <span>Beats</span>
+                </button>
+              </div>
+
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-1 overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => handleApplyScriptPreset("punchy")}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                >
+                  <Icon3DFlame className="size-3.5" />
+                  <span>Punchier</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyScriptPreset("eyeline")}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                >
+                  <Icon3DEye className="size-3.5" />
+                  <span>Eye Cues</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyScriptPreset("shorten")}
+                  className="hidden sm:inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                >
+                  <Icon3DClock className="size-3.5" />
+                  <span>Trim 3</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitle(activeTemplate.demoTitle);
+                    setScriptText(activeTemplate.demoScript);
+                    setCustomCues({});
+                    setSimActiveIndex(0);
+                  }}
+                  aria-label="Reset sample script"
+                  title="Reset Sample"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 font-mono text-[10px] font-semibold text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                >
+                  <RotateCcw size={10} />
+                  <span className="hidden sm:inline">Reset</span>
+                </button>
+                {scriptViewMode === "cards" && (
+                  <button
+                    type="button"
+                    onClick={handleAddBeat}
+                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#D5FF40]/40 bg-[#D5FF40]/15 px-2.5 text-[11px] font-bold text-[#D5FF40] transition-colors hover:bg-[#D5FF40] hover:text-[#0A0B0E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    <span>Add</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Script or Beats View (Internal Scroll Only, Zero Outer Height Growth) */}
+            {scriptViewMode === "text" ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-1.5 pt-2">
+                <textarea
+                  value={scriptText}
+                  onChange={(e) => setScriptText(e.target.value)}
+                  placeholder="Write your script here. Start a new line for each sentence or camera cue."
+                  aria-label="Full spoken script"
+                  className="min-h-0 w-full flex-1 resize-none rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-3.5 text-sm leading-relaxed text-white placeholder-[#7E828E] outline-none focus:border-[#D5FF40] sm:text-[15px]"
+                />
+                <p className="shrink-0 font-mono text-[10px] text-[#7E828E]">
+                  Write naturally. Every line flows into your teleprompter automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-2 pr-1">
+                {beats.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-[#2A2E3D] bg-[#0A0B0E] p-6 text-center">
+                    <p className="text-sm font-semibold text-white">No Beats Yet</p>
+                    <p className="mt-1 max-w-xs text-xs text-[#C0C2B8]">
+                      Add a beat or switch to Script to write your lines.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleAddBeat}
+                      className="mt-3 inline-flex items-center gap-1 rounded-xl bg-[#D5FF40] px-3.5 py-1.5 text-xs font-bold text-[#0A0B0E] hover:bg-[#C0EC2B] cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>Add Beat</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {beats.map((b, idx) => {
+                      const isSelected = simActiveIndex === idx;
+                      const learned = learnedCues[idx];
+                      return (
+                        <div
+                          key={idx}
+                          onClick={() => setSimActiveIndex(idx)}
+                          className={cn(
+                            "rounded-xl border p-2.5 transition-[border-color,background-color] cursor-pointer",
+                            isSelected
+                              ? "border-[#D5FF40] bg-[#181C26]"
+                              : "border-[#2A2E3D] bg-[#0A0B0E] hover:border-[#D5FF40]/50"
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={cn(
+                                "shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase",
+                                isSelected
+                                  ? "bg-[#D5FF40] text-[#0A0B0E]"
+                                  : "border border-[#2A2E3D] bg-[#14161D] text-[#D5FF40]"
+                              )}
+                            >
+                              {idx + 1} · {b.phase}
+                            </span>
+
+                            <div className="flex min-w-[140px] flex-1 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 py-0.5">
+                              <span className="shrink-0 font-mono text-[9.5px] uppercase text-[#7E828E]">
+                                Cue
+                              </span>
+                              <input
+                                type="text"
+                                value={customCues[idx] ?? (learned?.instruction || b.deliveryCue)}
+                                onClick={(e) => e.stopPropagation()}
+                                onFocus={() => setSimActiveIndex(idx)}
+                                onChange={(e) => handleUpdateBeatCue(idx, e.target.value)}
+                                aria-label={`Beat ${idx + 1} delivery cue`}
+                                className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-[#D5FF40] outline-none"
+                              />
+                            </div>
+
+                            {beats.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRemoveBeat(idx);
+                                }}
+                                aria-label={`Remove beat ${idx + 1}`}
+                                title="Remove Beat"
+                                className="grid size-6 shrink-0 place-items-center rounded-md text-[#7E828E] transition-colors hover:bg-[#FF3B5C]/15 hover:text-[#FF3B5C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
+
+                          <textarea
+                            value={b.spokenLine}
+                            onClick={(e) => e.stopPropagation()}
+                            onFocus={() => setSimActiveIndex(idx)}
+                            onChange={(e) => handleUpdateBeatLine(idx, e.target.value)}
+                            rows={2}
+                            aria-label={`Beat ${idx + 1} spoken line`}
+                            className="mt-1.5 w-full resize-none rounded-lg border border-[#2A2E3D]/70 bg-[#14161D]/80 px-2.5 py-1.5 text-xs leading-snug text-white outline-none transition-colors focus:border-[#D5FF40] sm:text-[13px]"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT PANEL (5 cols): PHONE QR / WEB LAUNCH + AI REEL CHOREOGRAPHER SKILL */}
+          <div
+            className={cn(
+              "min-h-0 flex-col gap-2.5 rounded-2xl border border-[#2A2E3D] bg-[#14161D] p-2.5 sm:p-3 lg:col-span-5 lg:flex",
+              mobilePane === "preview" ? "flex flex-1" : "hidden"
+            )}
+          >
+            {/* Compact Shoot Launch Dock: QR + Copy Link + One-Click Open in Web */}
+            <div className="flex shrink-0 items-center gap-2.5 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-2">
               <button
                 type="button"
-                onClick={handleLaunchTeleprompter}
-                disabled={launching || !beats.length}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#D5FF40] py-2.5 font-mono text-xs font-black uppercase tracking-wide text-[#0A0B0E] shadow-lg shadow-[#D5FF40]/15 transition hover:bg-[#C3ED2C] active:scale-98 disabled:opacity-40 cursor-pointer"
+                onClick={handleOpenQrModal}
+                disabled={!beats.length}
+                aria-label="Enlarge phone teleprompter QR code"
+                title="Tap to enlarge QR for phone"
+                className="shrink-0 rounded-lg bg-white p-1 outline outline-1 outline-white/10 transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
               >
-                {launching ? (
-                  <Loader2 size={14} className="animate-spin" />
+                <img
+                  src={qrSvgDataUri}
+                  alt="Scan to open teleprompter on phone"
+                  className="size-11 rounded-sm"
+                />
+              </button>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-xs font-bold text-white">Shoot Anywhere</span>
+                  {waitingForPhone && (
+                    <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold text-[#00FF87]">
+                      <span className="size-1.5 animate-pulse rounded-full bg-[#00FF87]" />
+                      Listening
+                    </span>
+                  )}
+                </div>
+                <p className="truncate text-[10.5px] text-[#C0C2B8]">
+                  Scan QR on phone or open live AI camera in browser
+                </p>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleCopyPhoneLink}
+                  disabled={!beats.length}
+                  title="Copy Phone Link"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 font-mono text-[10px] font-semibold text-white transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
+                >
+                  {copiedPhoneLink ? (
+                    <Check size={11} className="text-[#00FF87]" />
+                  ) : (
+                    <Copy size={11} />
+                  )}
+                  <span className="hidden sm:inline">{copiedPhoneLink ? "Copied" : "Link"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleLaunchTeleprompter}
+                  disabled={launching || !beats.length}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#D5FF40] px-2.5 text-[11px] font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
+                >
+                  {launching ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Icon3DCamera className="size-3.5" />
+                  )}
+                  <span>Open Web</span>
+                </button>
+              </div>
+            </div>
+
+            {/* AI Reel Choreographer & Guiding Skill Panel */}
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-2.5">
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Icon3DSparkles className="size-4" />
+                  <span className="text-xs font-bold text-white">
+                    {styleBlueprint ? "Cloned Reel Guiding Skill" : "AI Reel Choreographer"}
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold",
+                    styleBlueprint
+                      ? "border-[#00FF87]/40 bg-[#00FF87]/10 text-[#00FF87]"
+                      : "border-[#D5FF40]/35 bg-[#D5FF40]/10 text-[#D5FF40]"
+                  )}
+                >
+                  {styleBlueprint
+                    ? `Reel Cloned · ${learnedCues.length || beats.length} beats`
+                    : `${activeTemplate.label} Skill`}
+                </span>
+              </div>
+
+              {/* Single Clone Reel Bar: Paste Instagram/TikTok Link OR Upload MP4 (Mobile-Stacked cleanly) */}
+              <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row sm:items-center">
+                <div className="relative min-w-0 flex-1">
+                  <Link2
+                    size={12}
+                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#7E828E]"
+                  />
+                  <input
+                    ref={cloneUrlInputRef}
+                    type="url"
+                    value={referenceUrl}
+                    onChange={(e) => setReferenceUrl(e.target.value)}
+                    placeholder="Paste Instagram / TikTok reel link or .mp4"
+                    aria-label="Instagram or TikTok reel link"
+                    className="h-8 w-full rounded-lg border border-[#2A2E3D] bg-[#14161D] pl-7 pr-2.5 text-[11px] text-white placeholder-[#7E828E] outline-none focus:border-[#D5FF40]"
+                  />
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <label
+                    title="Upload MP4/MOV if link is private"
+                    className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-[#2A2E3D] bg-[#14161D] px-2.5 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-white sm:flex-none"
+                  >
+                    <Icon3DUpload className="size-3.5" />
+                    <span className="max-w-[90px] truncate">
+                      {referenceFile ? referenceFile.name : "Upload"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      className="hidden"
+                      onChange={(e) => setReferenceFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleAnalyzeReference}
+                    disabled={analyzingRef || (!referenceFile && !referenceUrl.trim())}
+                    className="inline-flex h-8 flex-1 shrink-0 items-center justify-center gap-1 rounded-lg bg-[#D5FF40] px-2.5 text-[11px] font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] disabled:opacity-40 sm:flex-none cursor-pointer"
+                  >
+                    {analyzingRef ? (
+                      <Loader2 size={11} className="animate-spin" />
+                    ) : (
+                      <Icon3DSparkles className="size-3.5" />
+                    )}
+                    <span>{analyzingRef ? "Analyzing" : "Clone Skill"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Extracted or Default Guiding Skill Matrix with Hand-Drawn Visual Diagrams */}
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[9px] font-bold uppercase text-[#D5FF40]">
+                      Camera &amp; Angle
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-white">
+                      {styleBlueprint?.camera?.shotSize ||
+                        (templateId === "travel_vlog"
+                          ? "Wide POV / Dynamic"
+                          : templateId === "transition_reel"
+                            ? "Medium Tight (Chest Up)"
+                            : "Medium Close-Up (Eye Level)")}
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                      {styleBlueprint?.camera?.angle
+                        ? `${styleBlueprint.camera.angle} · ${styleBlueprint.camera.distanceHint || "4-6 ft"}`
+                        : templateId === "travel_vlog"
+                          ? "Keep horizon level · wide 0.5x/1x"
+                          : "Lens at eye height · 1x/2x portrait"}
+                    </p>
+                  </div>
+                  <SketchCameraAngle className="h-11 w-14 shrink-0" />
+                </div>
+
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[9px] font-bold uppercase text-[#00FF87]">
+                      Lighting &amp; Depth
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-white">
+                      {styleBlueprint?.lighting?.keyDirection || "45° Soft Key Light"}
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                      {styleBlueprint?.lighting?.backgroundDepth ||
+                        "Face window/key light · 3+ ft off wall"}
+                    </p>
+                  </div>
+                  <SketchLightingDepth className="h-11 w-14 shrink-0" />
+                </div>
+
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[9px] font-bold uppercase text-[#D5FF40]">
+                      0-2s Hook Action
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-white">
+                      {styleBlueprint?.hookAction?.type ||
+                        (templateId === "transition_reel"
+                          ? "Snap-In + Pattern Interrupt"
+                          : templateId === "travel_vlog"
+                            ? "Motion Reveal + Walk-In"
+                            : "Lean-In + Eye Lock")}
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                      {styleBlueprint?.hookAction?.executionCue ||
+                        "Start mid-motion on beat 1 with expressive hands"}
+                    </p>
+                  </div>
+                  <SketchHookMotion className="h-11 w-14 shrink-0" />
+                </div>
+
+                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[9px] font-bold uppercase text-[#00FF87]">
+                      Blocking &amp; Energy
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-white">
+                      {styleBlueprint?.blocking?.primaryZone || "Upper-Third Eye Line"}
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                      {styleBlueprint?.gestureProfile?.dominantGestures?.length
+                        ? styleBlueprint.gestureProfile.dominantGestures.slice(0, 2).join(" · ")
+                        : "Keep hands in chest box · 10% headroom"}
+                    </p>
+                  </div>
+                  <SketchBlockingFrame className="h-11 w-14 shrink-0" />
+                </div>
+              </div>
+
+              {/* Phase 1 Live Director Coaching & Hands-Free Voice Commands */}
+              <div className="rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[9px] font-bold uppercase text-[#C0C2B8]">
+                    Live Gemini 3.8 Camera Director
+                  </span>
+                  <span className="font-mono text-[9px] text-[#00FF87]">
+                    Hands-Free Voice Ready
+                  </span>
+                </div>
+
+                {styleBlueprint?.phase1SetupSteps?.length ? (
+                  <ul className="mt-1 space-y-0.5 text-[10.5px] leading-snug text-[#C0C2B8]">
+                    {styleBlueprint.phase1SetupSteps.slice(0, 3).map((step: string, i: number) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <span className="font-mono text-[9.5px] font-bold text-[#D5FF40]">
+                          0{i + 1}
+                        </span>
+                        <span className="line-clamp-1">{step}</span>
+                      </li>
+                    ))}
+                  </ul>
                 ) : (
-                  <Camera size={14} />
+                  <p className="mt-1 text-[10.5px] leading-snug text-[#C0C2B8]">
+                    Checks lighting, angle, headroom, and hook pose live. Tap Skip anytime to jump straight to the teleprompter.
+                  </p>
                 )}
-                <span>Open Teleprompter &amp; Record</span>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-[#2A2E3D] pt-1.5 font-mono text-[9.5px]">
+                  <span className="rounded bg-[#0A0B0E] px-1.5 py-0.5 text-[#D5FF40]">
+                    Say &quot;Okay shoot&quot; → 3-2-1 Record
+                  </span>
+                  <span className="rounded bg-[#0A0B0E] px-1.5 py-0.5 text-[#00FF87]">
+                    Say &quot;Skip framing&quot; → Teleprompter
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* ENLARGED QR CODE MODAL */}
+      {showQrModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shoot on Your Phone QR"
+          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-[#0A0B0E]/85 p-4 backdrop-blur-md"
+        >
+          <div className="relative w-full max-w-sm rounded-3xl border border-[#2A2E3D] bg-[#14161D] p-5 text-center shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setShowQrModal(false)}
+              aria-label="Close QR modal"
+              className="absolute right-4 top-4 grid size-8 place-items-center rounded-full border border-[#2A2E3D] text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+
+            <div className="mx-auto grid size-10 place-items-center rounded-2xl border border-[#D5FF40]/35 bg-[#D5FF40]/10 text-[#D5FF40]">
+              <QrCode size={20} />
+            </div>
+
+            <h3 className="mt-2.5 font-serif text-xl text-white text-balance">
+              Shoot on Your Phone
+            </h3>
+            <p className="mt-1 text-xs text-[#C0C2B8] text-pretty">
+              Scan with your phone camera to launch the synced 9:16 teleprompter.
+            </p>
+
+            <div className="mt-3 inline-block rounded-2xl border border-[#2A2E3D] bg-white p-3 outline outline-1 outline-white/10">
+              <img
+                src={qrSvgDataUri}
+                alt="Scan QR to record on phone"
+                className="mx-auto size-44"
+              />
+            </div>
+
+            <div className="mt-3 rounded-xl border border-[#00FF87]/35 bg-[#0A0B0E] p-2.5 text-xs">
+              <div className="flex items-center justify-center gap-2 font-mono text-[11px] font-semibold text-[#00FF87]">
+                <span className="size-2 animate-ping rounded-full bg-[#00FF87]" />
+                <span>Waiting for Phone Take</span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-[#C0C2B8]">
+                Tap <strong>Send</strong> after recording to open straight in Edit.
+              </p>
+            </div>
+
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                value={qrUrl}
+                aria-label="Mobile teleprompter URL"
+                className="min-w-0 flex-1 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[11px] text-[#C0C2B8] outline-none focus:border-[#D5FF40]"
+              />
+              <button
+                type="button"
+                onClick={handleCopyPhoneLink}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#D5FF40] px-3 py-1.5 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] cursor-pointer"
+              >
+                {copiedPhoneLink ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copiedPhoneLink ? "Copied" : "Copy"}</span>
               </button>
             </div>
-          </aside>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

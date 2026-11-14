@@ -1,5 +1,6 @@
 import React from "react";
-import { RefreshCw, Zap, Sparkles, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { Icon3DFlame, Icon3DSparkles, Icon3DSwap } from "../../../components/SketchDirectorIcons";
 import { StoryboardBeat, sceneTiming } from "../storyboardTypes";
 
 interface StoryboardSceneRecreateComposerProps {
@@ -91,11 +92,11 @@ export default function StoryboardSceneRecreateComposer({
   };
 
   return (
-    <div className="mt-2.5 mb-2 rounded-xl border-2 border-[#D5FF40]/60 bg-[#0C0C0E] p-3 space-y-2.5 shadow-lg font-['Poppins',sans-serif]">
+    <div className="mt-2.5 mb-2 rounded-xl border-2 border-violet-400/50 bg-[#0C0C0E] p-3 space-y-2.5 shadow-lg font-['Poppins',sans-serif]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <RefreshCw size={12} className="text-[#D5FF40]" />
-          <span className="mono text-[10px] font-bold uppercase tracking-wider text-white">
+          <Icon3DSparkles className="w-3.5 h-3.5 shrink-0" />
+          <span className="mono text-[10px] font-bold uppercase tracking-wider text-violet-200">
             Recreate Scene {activeIndex + 1} ({sceneTiming(activeScene)})
           </span>
         </div>
@@ -136,14 +137,14 @@ export default function StoryboardSceneRecreateComposer({
               aria-pressed={fastPacedEdit}
               disabled={disabled || isRecreatingScene}
               onClick={() => setFastPacedEdit((value) => !value)}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 mono text-[9px] font-bold transition disabled:opacity-50 cursor-pointer ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 mono text-[9px] font-bold transition disabled:opacity-50 cursor-pointer ${
                 fastPacedEdit
-                  ? "border-[#D5FF40] bg-[#D5FF40] text-[#0A0B0E]"
-                  : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-[#D5FF40] hover:text-white"
+                  ? "border-amber-400/70 bg-amber-500/20 text-amber-200"
+                  : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-amber-400/50 hover:text-white"
               }`}
               title="Add rapid punch-in and pull-out cuts for this scene"
             >
-              <Zap size={11} />
+              <Icon3DFlame className="w-3.5 h-3.5 shrink-0" />
               {fastPacedEdit ? "Fast-paced edit ON" : "Fast-paced edit"}
             </button>
           )}
@@ -152,9 +153,9 @@ export default function StoryboardSceneRecreateComposer({
           type="button"
           disabled={disabled || isLoadingSuggestions || isRecreatingScene}
           onClick={handleFetchSuggestions}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#2A2E3D] bg-[#14161D] px-2.5 py-1 mono text-[9px] font-bold text-white hover:bg-[#D5FF40] hover:text-[#0A0B0E] disabled:opacity-50 cursor-pointer transition"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-2.5 py-1 mono text-[9px] font-bold text-violet-200 hover:border-violet-400/60 hover:bg-violet-500/20 hover:text-white disabled:opacity-50 cursor-pointer transition"
         >
-          {isLoadingSuggestions ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
+          {isLoadingSuggestions ? <Loader2 size={11} className="animate-spin" /> : <Icon3DSparkles className="w-3.5 h-3.5 shrink-0" />}
           {isLoadingSuggestions ? "Thinking…" : "Get AI suggestions"}
         </button>
       </div>
@@ -173,11 +174,11 @@ export default function StoryboardSceneRecreateComposer({
               title="Generate this animation and update the scene preview"
               className={`rounded-lg border px-2.5 py-2 text-left text-[10px] leading-snug transition cursor-pointer ${
                 recreatePrompt === suggestion
-                  ? "border-[#D5FF40] bg-[#D5FF40]/20 text-[#D5FF40]"
-                  : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-[#D5FF40] hover:text-white"
+                  ? "border-violet-400/60 bg-violet-500/15 text-violet-200"
+                  : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-violet-400/40 hover:text-white"
               }`}
             >
-              <span className="mr-1 font-black text-[#D5FF40]">{suggestionIndex + 1}.</span>
+              <span className="mr-1 font-black text-violet-300">{suggestionIndex + 1}.</span>
               {suggestion}
             </button>
           ))}
@@ -196,7 +197,7 @@ export default function StoryboardSceneRecreateComposer({
             }
           }}
           placeholder={`What should Zee change or recreate in Scene ${activeIndex + 1} (${sceneTiming(activeScene)})?`}
-          className="flex-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2.5 py-1.5 text-[12px] text-white placeholder:text-[#C0C2B8]/60 focus:border-[#D5FF40] focus:outline-none transition"
+          className="flex-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2.5 py-1.5 text-[12px] text-white placeholder:text-[#C0C2B8]/60 focus:border-violet-400/60 focus:outline-none transition"
         />
         <button
           type="button"
@@ -208,7 +209,7 @@ export default function StoryboardSceneRecreateComposer({
               onEdit(activeIndex + 1);
             }
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#2A2E3D] bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] px-3 py-1.5 text-[11px] font-bold shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:from-violet-400 hover:to-fuchsia-400 text-white px-3 py-1.5 text-[11px] font-bold shadow-[0_4px_16px_rgba(139,92,246,0.3)] transition active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
         >
           {isRecreatingScene ? (
             <>
@@ -217,7 +218,7 @@ export default function StoryboardSceneRecreateComposer({
             </>
           ) : (
             <>
-              <RefreshCw size={12} />
+              <Icon3DSwap className="w-3.5 h-3.5 shrink-0" />
               <span>Recreate Scene {activeIndex + 1}</span>
             </>
           )}

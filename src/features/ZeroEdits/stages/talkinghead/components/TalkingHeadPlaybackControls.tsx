@@ -48,7 +48,7 @@ export default function TalkingHeadPlaybackControls({
   if (isDownloading) return null;
 
   return (
-    <div className="absolute bottom-3 inset-x-3 z-40 bg-[#0C0C0E]/90 backdrop-blur-md border border-[#2A2E3D] rounded-full px-3 py-1.5 flex items-center justify-between text-white shadow-2xl pointer-events-auto font-['Poppins',sans-serif]">
+    <div className="w-full bg-[#12141A] border border-[#2A2E3D] rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-white shadow-[0_10px_28px_rgba(0,0,0,0.45)] pointer-events-auto font-['Poppins',sans-serif]">
       <div className="flex items-center gap-1.5">
         {/* 1. Play / Pause Button */}
         <button

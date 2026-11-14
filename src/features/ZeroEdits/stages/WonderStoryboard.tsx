@@ -9,6 +9,7 @@ import StoryboardProtectedTab from "./storyboard/components/StoryboardProtectedT
 import StoryboardTranscriptTab from "./storyboard/components/StoryboardTranscriptTab";
 import StoryboardScenesTab from "./storyboard/components/StoryboardScenesTab";
 import StoryboardBottomActions from "./storyboard/components/StoryboardBottomActions";
+import StudioSoundDesignPanel from "../components/StudioSoundDesignPanel";
 
 export default function WonderStoryboard(props: WonderStoryboardProps) {
   const studio = useWonderStoryboardStudio(props);
@@ -51,6 +52,7 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
         shortsCharged={props.shortsCharged}
         voiceEnabled={props.voiceEnabled}
         voiceTracks={props.voiceTracks}
+        soundEffectsTrack={props.soundEffectsTrack}
       />
 
       {/* TAB 1: APPROVED CUTS & REDUCTIONS BOARD */}
@@ -145,6 +147,30 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
           pipelineBRunId={props.pipelineBRunId}
           storyboard={props.storyboard}
           onSeekTime={props.onSeekTime}
+        />
+      )}
+
+      {/* TAB 5: SOUND EFFECTS & FOLEY DIRECTOR (zerolens-sfx-director) */}
+      {studio.activeBoardTab === "sfx" && (
+        <StudioSoundDesignPanel
+          embedded
+          beats={props.beats}
+          activeBeat={props.activeBeat ?? studio.activeIndex}
+          isGenerating={Boolean(props.isGenerating)}
+          generatingStep={props.generatingStep}
+          soundEffectsTrack={props.soundEffectsTrack}
+          isPipelineB={studio.isPipelineB}
+          format={props.format}
+          onSelectBeat={(idx) => {
+            studio.setSelectedScene(idx);
+            studio.setCycling(false);
+            props.onSelectBeat?.(idx);
+            const beat = props.beats[idx];
+            if (beat && typeof beat.start === "number" && props.onSeekTime) {
+              props.onSeekTime(beat.start);
+            }
+          }}
+          onSoundTrackGenerated={props.onSoundTrackGenerated}
         />
       )}
 

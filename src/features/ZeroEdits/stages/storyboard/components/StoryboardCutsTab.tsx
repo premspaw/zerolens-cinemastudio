@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import CutsSummaryStats from "./CutsSummaryStats";
 import CutItemCard from "./CutItemCard";
+import { Icon3DShield } from "../../../components/SketchDirectorIcons";
 
 interface StoryboardCutsTabProps {
   editPlan?: any;
@@ -119,73 +120,39 @@ export default function StoryboardCutsTab({
         protectedRangesCount={protectedRanges.length}
       />
 
-      {/* Smart Filter & Batch Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-        {/* Category Filter Pills */}
+      {/* Smart Filter & Batch Bar — semantic color-coded pills */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
         <div className="flex items-center gap-1 overflow-x-auto scrollbar-none py-0.5">
-          <button
-            type="button"
-            onClick={() => setFilterType("all")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
-              filterType === "all"
-                ? "bg-[#D5FF40] text-[#0A0B0E] shadow-2xs font-bold"
-                : "bg-[#14161D] text-[#C0C2B8] hover:text-white border border-[#2A2E3D]"
-            }`}
-          >
-            <Layers size={10} />
-            <span>All Reductions</span>
-            <span className="mono text-[8.5px] px-1 rounded-full bg-[#0A0B0E] text-white">
-              {activeCuts.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterType("silence")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
-              filterType === "silence"
-                ? "bg-sky-400 text-sky-950 font-bold"
-                : "bg-[#14161D] text-[#C0C2B8] hover:text-white border border-[#2A2E3D]"
-            }`}
-          >
-            <Pause size={10} />
-            <span>Silences</span>
-            <span className="mono text-[8.5px] px-1 rounded-full bg-[#0A0B0E] text-sky-300">
-              {silencesCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterType("filler")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
-              filterType === "filler"
-                ? "bg-amber-400 text-amber-950 font-bold"
-                : "bg-[#14161D] text-[#C0C2B8] hover:text-white border border-[#2A2E3D]"
-            }`}
-          >
-            <FastForward size={10} />
-            <span>Fillers</span>
-            <span className="mono text-[8.5px] px-1 rounded-full bg-[#0A0B0E] text-amber-300">
-              {fillersCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterType("stutter")}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
-              filterType === "stutter"
-                ? "bg-purple-400 text-purple-950 font-bold"
-                : "bg-[#14161D] text-[#C0C2B8] hover:text-white border border-[#2A2E3D]"
-            }`}
-          >
-            <Repeat size={10} />
-            <span>Stutters &amp; Retakes</span>
-            <span className="mono text-[8.5px] px-1 rounded-full bg-[#0A0B0E] text-purple-300">
-              {stuttersCount}
-            </span>
-          </button>
+          {[
+            { id: "all" as const, label: "All", count: activeCuts.length, Icon: Layers, activeCls: "bg-rose-500/20 text-rose-200 border-rose-400/50", badgeCls: "bg-rose-500/30 text-rose-100" },
+            { id: "silence" as const, label: "Pauses", count: silencesCount, Icon: Pause, activeCls: "bg-sky-500/20 text-sky-200 border-sky-400/50", badgeCls: "bg-sky-500/30 text-sky-100" },
+            { id: "filler" as const, label: "Fillers", count: fillersCount, Icon: FastForward, activeCls: "bg-amber-500/20 text-amber-200 border-amber-400/50", badgeCls: "bg-amber-500/30 text-amber-100" },
+            { id: "stutter" as const, label: "Retakes", count: stuttersCount, Icon: Repeat, activeCls: "bg-violet-500/20 text-violet-200 border-violet-400/50", badgeCls: "bg-violet-500/30 text-violet-100" },
+          ].map(({ id, label, count, Icon, activeCls, badgeCls }) => {
+            const active = filterType === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setFilterType(id)}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition cursor-pointer shrink-0 border ${
+                  active
+                    ? activeCls
+                    : "bg-[#14161D] text-[#C0C2B8] hover:text-white border-[#2A2E3D]"
+                }`}
+              >
+                <Icon size={10} />
+                <span>{label}</span>
+                <span
+                  className={`mono text-[8.5px] px-1 rounded-full ${
+                    active ? `${badgeCls} font-bold` : "bg-[#0A0B0E] text-[#9CA3AF]"
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Quick Batch Restore Speech Option */}
@@ -194,35 +161,30 @@ export default function StoryboardCutsTab({
             type="button"
             onClick={handleRestoreAllSpeech}
             disabled={isRebuilding}
-            title="Restore all cuts and play raw footage"
-            className="inline-flex items-center gap-1 text-[10px] mono text-[#9CA3AF] hover:text-emerald-400 transition cursor-pointer"
+            title="Restore all cuts and keep original footage"
+            className="inline-flex items-center gap-1 text-[10px] text-emerald-300/80 hover:text-emerald-200 transition cursor-pointer"
           >
             <Undo2 size={10} />
-            <span>Restore All</span>
+            <span>Restore all</span>
           </button>
         )}
       </div>
 
-      {/* Smart, Compact Reductions List */}
+      {/* Compact Reductions List */}
       {activeCuts.length === 0 ? (
-        <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] p-4 text-center">
-          <CheckCircle2 size={24} className="mx-auto text-[#D5FF40] mb-1.5" />
-          <h5 className="font-semibold text-[13px] text-white">100% Speech Integrity Preserved</h5>
-          <p className="text-[11px] text-[#C0C2B8] mt-1 max-w-md mx-auto">
-            Zee Editorial Director analyzed candidate speech boundaries and preserved all spoken delivery.
+        <div className="rounded-xl border border-emerald-500/25 bg-[#14161D] p-4 text-center">
+          <Icon3DShield className="size-6 mx-auto mb-1.5" />
+          <h5 className="font-semibold text-[12.5px] text-white">No cuts applied</h5>
+          <p className="text-[11px] text-[#9CA3AF] mt-1 max-w-md mx-auto">
+            All spoken lines and pauses are kept intact.
           </p>
         </div>
       ) : filteredCutsWithIdx.length === 0 ? (
-        <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] p-3 text-center text-[11px] text-[#A1A1AA]">
-          No cuts in this filter category.
+        <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] p-3 text-center text-[11px] text-[#9CA3AF]">
+          No cuts in this filter.
         </div>
       ) : (
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between px-1 text-[9px] mono font-bold uppercase tracking-widest text-[#9CA3AF]">
-            <span>Zee AI Reductions ({filteredCutsWithIdx.length})</span>
-            <span>Click &ldquo;Adjust&rdquo; to fine-tune</span>
-          </div>
-
           {filteredCutsWithIdx.map(({ cut, idx }: any) => (
             <CutItemCard
               key={cut.id || idx}
@@ -246,34 +208,20 @@ export default function StoryboardCutsTab({
         </div>
       )}
 
-      {/* Strategic Editorial Notes */}
+      {/* Optional Editor Notes — collapsed by default so it doesn't clutter */}
       {editPlan?.notes && (
-        <div className="rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2.5 text-[11px] text-[#C0C2B8]">
-          <div className="flex items-center gap-1.5 font-bold text-white mb-1">
-            <Info size={12} className="text-[#D5FF40]" />
-            <span>Zee Editorial Strategy &amp; Rhetorical Notes</span>
-          </div>
-          <p className="leading-relaxed whitespace-pre-wrap">{editPlan.notes}</p>
-        </div>
-      )}
-
-      {/* Action Bar: Approve Cuts & Generate Reel */}
-      {onApproveCuts && (
-        <div className="pt-1.5 flex flex-wrap items-center justify-between gap-2 bg-[#14161D] p-2.5 rounded-lg border border-[#2A2E3D] shadow-2xs">
-          <div className="text-[10.5px] text-[#C0C2B8]">
-            <span className="font-semibold text-white">Human Approval: </span>
-            <span>Apply cuts to clean video, motion graphics, and audio mix.</span>
-          </div>
-          <button
-            type="button"
-            onClick={onApproveCuts}
-            disabled={disabled || isBuilding}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#2A2E3D] bg-[#D5FF40] hover:bg-[#C0EC2B] px-3.5 py-1.5 text-[11px] font-bold text-[#0A0B0E] shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            <Scissors size={12} />
-            <span>Apply Cuts &amp; Generate Reel</span>
-          </button>
-        </div>
+        <details className="rounded-lg border border-[#2A2E3D] bg-[#14161D] text-[11px] text-[#C0C2B8]">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 font-semibold text-white hover:bg-[#1A1D27] rounded-lg transition">
+            <span className="inline-flex items-center gap-1.5">
+              <Info size={12} className="text-[#D5FF40]" />
+              <span>Editor notes</span>
+            </span>
+            <span className="mono text-[9px] text-[#9CA3AF]">View</span>
+          </summary>
+          <p className="px-3 pb-2.5 leading-relaxed whitespace-pre-wrap text-[#9CA3AF]">
+            {editPlan.notes}
+          </p>
+        </details>
       )}
     </div>
   );

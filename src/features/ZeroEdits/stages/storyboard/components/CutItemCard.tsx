@@ -91,70 +91,37 @@ export default function CutItemCard({
     }
   };
 
-  // Visual styling mapped to cut classification
   const badgeConfig = {
-    silence: {
-      bg: "bg-sky-950/40",
-      text: "text-sky-300",
-      border: "border-sky-500/30",
-      icon: <Pause size={10} className="text-sky-300" />,
-      label: "SILENCE",
-    },
-    stutter: {
-      bg: "bg-purple-950/40",
-      text: "text-purple-300",
-      border: "border-purple-500/30",
-      icon: <Repeat size={10} className="text-purple-300" />,
-      label: "STUTTER",
-    },
-    repetition: {
-      bg: "bg-pink-950/40",
-      text: "text-pink-300",
-      border: "border-pink-500/30",
-      icon: <Repeat size={10} className="text-pink-300" />,
-      label: "RETAKE",
-    },
-    filler: {
-      bg: "bg-amber-950/40",
-      text: "text-amber-300",
-      border: "border-amber-500/30",
-      icon: <FastForward size={10} className="text-amber-300" />,
-      label: "FILLER",
-    },
-  }[cutType] || {
-    bg: "bg-rose-950/40",
-    text: "text-rose-300",
-    border: "border-rose-500/30",
-    icon: <Scissors size={10} className="text-rose-300" />,
-    label: "CUT",
-  };
+    silence: { dot: "bg-sky-400", borderL: "border-l-sky-400/75", text: "text-sky-300", label: "Pause" },
+    stutter: { dot: "bg-violet-400", borderL: "border-l-violet-400/75", text: "text-violet-300", label: "Stutter" },
+    repetition: { dot: "bg-pink-400", borderL: "border-l-pink-400/75", text: "text-pink-300", label: "Retake" },
+    filler: { dot: "bg-amber-400", borderL: "border-l-amber-400/75", text: "text-amber-300", label: "Filler" },
+  }[cutType] || { dot: "bg-rose-400", borderL: "border-l-rose-400/75", text: "text-rose-300", label: "Cut" };
 
   return (
-    <div className="rounded-lg border border-[#2A2E3D]/50 bg-[#12141A] hover:border-[#D5FF40]/30 transition p-2.5 font-['Poppins',sans-serif]">
+    <div className={`rounded-lg border border-[#2A2E3D]/60 border-l-2 ${badgeConfig.borderL} bg-[#12141A] hover:border-[#2A2E3D] transition px-2.5 py-2 font-['Poppins',sans-serif]`}>
       {/* Sleek Row Header */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        {/* Left: Type Badge + Time Range + Cut Clip Tag */}
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span
-            className={`mono text-[8.5px] font-bold uppercase inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${badgeConfig.bg} ${badgeConfig.text} ${badgeConfig.border}`}
-          >
-            {badgeConfig.icon}
+        {/* Left: Subtle Type Pill + Time Range + Cut Text */}
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#0A0B0E] border border-[#2A2E3D] text-[10px] font-medium ${badgeConfig.text} shrink-0`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${badgeConfig.dot}`} />
             <span>{badgeConfig.label}</span>
           </span>
 
-          <span className="mono text-[9.5px] font-bold text-[#E2E8F0] bg-[#0A0B0E] border border-[#2A2E3D] px-2 py-0.5 rounded">
-            {Number(cut.start).toFixed(2)}s – {Number(cut.end).toFixed(2)}s
+          <span className="mono text-[10px] text-[#9CA3AF] shrink-0">
+            {Number(cut.start).toFixed(1)}s–{Number(cut.end).toFixed(1)}s
           </span>
 
-          <span className="text-[11px] font-medium text-white/90 truncate max-w-[160px] sm:max-w-[220px]">
+          <span className="text-[11.5px] font-medium text-white/90 truncate max-w-[160px] sm:max-w-[240px]">
             &ldquo;{cutWord}&rdquo;
           </span>
         </div>
 
         {/* Right: Reduction Savings + Action Buttons */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="mono text-[10.5px] font-extrabold text-[#D5FF40]">
-            -{cutDur.toFixed(2)}s
+          <span className="mono text-[9.5px] font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 px-1.5 py-0.5 rounded-full">
+            -{cutDur.toFixed(1)}s
           </span>
 
           {/* Quick Undo / Keep Speech Button */}
@@ -162,9 +129,9 @@ export default function CutItemCard({
             type="button"
             onClick={handleUndoCut}
             title="Restore this clip (undo cut)"
-            className="inline-flex items-center gap-1 rounded border border-[#2A2E3D] bg-[#0C0C0E] hover:bg-emerald-950/60 hover:text-emerald-300 hover:border-emerald-500/40 px-2 py-0.5 mono text-[9px] font-bold text-[#C0C2B8] transition cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-[#2A2E3D] bg-[#0C0C0E] hover:bg-emerald-500/15 hover:border-emerald-400/40 hover:text-emerald-200 px-2 py-0.5 text-[10px] font-medium text-emerald-300/90 transition cursor-pointer"
           >
-            <Undo2 size={9} />
+            <Undo2 size={10} />
             <span className="hidden sm:inline">Keep</span>
           </button>
 
@@ -181,31 +148,23 @@ export default function CutItemCard({
               }
             }}
             title="Adjust cut start/end points"
-            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 mono text-[9px] font-bold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition cursor-pointer ${
               isEditingThisCut
-                ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
-                : "border-[#2A2E3D] bg-[#0C0C0E] hover:bg-[#1E222D] text-white"
+                ? "bg-sky-500/20 text-sky-200 border-sky-400/50 font-semibold"
+                : "border-[#2A2E3D] bg-[#0C0C0E] hover:bg-[#1C1F2B] text-[#C0C2B8] hover:text-white"
             }`}
           >
-            <SlidersHorizontal size={9} />
+            <SlidersHorizontal size={10} />
             <span>{isEditingThisCut ? "Done" : "Adjust"}</span>
           </button>
         </div>
       </div>
 
-      {/* Smart, Compact Single-Line Rationale (No verbose repeated Pip box) */}
-      {cut.reason && (
-        <p className="mt-1 text-[10px] text-[#9CA3AF] flex items-center gap-1 truncate pl-0.5">
-          <span className="text-[#D5FF40]/70 font-mono">↳</span>
-          <span className="truncate">{cut.reason}</span>
-        </p>
-      )}
-
       {/* Inline Time Adjuster Form (Shown only when user clicks Adjust) */}
       {isEditingThisCut && (
-        <div className="mt-2 rounded border border-[#D5FF40]/40 bg-[#090A0E] p-2 space-y-1.5 animate-fadeIn">
-          <div className="flex items-center justify-between text-[9px] mono font-bold text-[#D5FF40]">
-            <span>Fine-Tune Reduction #{idx + 1}</span>
+        <div className="mt-2 rounded border border-sky-400/35 bg-[#090A0E] p-2 space-y-1.5 animate-fadeIn">
+          <div className="flex items-center justify-between text-[9px] mono font-bold text-sky-300">
+            <span>Fine-Tune Cut #{idx + 1}</span>
             <button
               type="button"
               onClick={handleUndoCut}

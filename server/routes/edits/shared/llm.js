@@ -680,7 +680,9 @@ export async function callUnifiedDirectorLLM({
   const argonModel = process.env.ARGON_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-argon';
   const hydrogenModel = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
   const isPipelineACodegen = role === 'hydrogen' || role === 'spark';
-  const geminiModels = [isPipelineACodegen ? hydrogenModel : argonModel];
+  const geminiModels = isPipelineACodegen
+    ? [...new Set([hydrogenModel, argonModel].filter(Boolean))]
+    : [argonModel];
 
   const tryGemini = async () =>
     callGeminiModel({

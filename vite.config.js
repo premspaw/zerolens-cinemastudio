@@ -15,6 +15,22 @@ const __dirname = path.dirname(__filename)
 function mediapipeWasmPlugin() {
   return {
     name: 'mediapipe-wasm-plugin',
+    resolveId(id) {
+      if (id.startsWith('/mediapipe/wasm/')) {
+        return '\0' + id
+      }
+    },
+    load(id) {
+      if (id.startsWith('\0/mediapipe/wasm/')) {
+        const fileName = id.replace('\0/mediapipe/wasm/', '').split('?')[0]
+        const filePath = path.resolve(__dirname, 'public', 'mediapipe', 'wasm', fileName)
+        if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+          if (fileName.endsWith('.js') || fileName.endsWith('.mjs')) {
+            return fs.readFileSync(filePath, 'utf8')
+          }
+        }
+      }
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (!req.url) return next()
@@ -41,6 +57,9 @@ function mediapipeWasmPlugin() {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), mediapipeWasmPlugin()],
+  optimizeDeps: {
+    exclude: ['@mediapipe/tasks-vision'],
+  },
   resolve: {
     alias: {
       '@zeroedits': path.resolve(__dirname, './src/features/ZeroEdits'),

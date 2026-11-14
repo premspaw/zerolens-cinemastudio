@@ -79,6 +79,7 @@ const TemplatesPage = lazyWithRetry(() => import('./components/pages/TemplatesPa
 const StylesPage = lazyWithRetry(() => import('./features/Styles/StylesPage'));
 const EditsPage = lazyWithRetry(() => import('./features/ZeroEdits'));
 const EditsMobileRecordPage = lazyWithRetry(() => import('./features/ZeroEdits/MobileRecordPage'));
+const ScriptWriterPage = lazyWithRetry(() => import('./components/pages/ScriptWriterPage'));
 
 
 
@@ -458,6 +459,9 @@ function App() {
         return <McpConnectionPage />;
       case 'storyboard':
         return <StoryboardStudio />;
+      case 'script-writer':
+      case 'scriptwriter':
+        return <ScriptWriterPage onSendToStudio={() => setActiveTab('edits')} />;
       case 'templates':
         return <TemplatesPage />;
       case 'styles':

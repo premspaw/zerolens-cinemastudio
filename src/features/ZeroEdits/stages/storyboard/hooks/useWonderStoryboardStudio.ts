@@ -20,7 +20,7 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   const transcriptSegments = editPlan?.transcript || [];
 
   // Pipeline B defaults to Editorial Cuts ("cuts") so user sees what was cut & can review decision board; Pipeline A defaults to "scenes"
-  const [activeBoardTab, setActiveBoardTab] = useState<"cuts" | "protected" | "transcript" | "scenes">(
+  const [activeBoardTab, setActiveBoardTab] = useState<"cuts" | "protected" | "transcript" | "scenes" | "sfx">(
     isPipelineB ? "cuts" : "scenes"
   );
 

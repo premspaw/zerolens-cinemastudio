@@ -18,6 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import LiveRehearsal from "./mobile-director/LiveRehearsal";
+import { SketchCameraCue } from "./components/SketchDirectorIcons";
 import {
   analyzeFullBody,
   drawFullBodySkeleton,
@@ -720,12 +721,30 @@ export default function MobileRecordPage() {
     }
   }
 
-  // Web Speech API: Instant client-side word tracking during recording + voice commands in review
+  function skipFramingToTeleprompter() {
+    voiceDirector.stop();
+    readyConfirmedRef.current = true;
+    setDirectorPhase("ready");
+    directorPhaseRef.current = "ready";
+    setLiveCoachingCue('Teleprompter ready. Say "Okay shoot" or tap Record.');
+    if (liveWsRef.current && liveWsRef.current.readyState === WebSocket.OPEN) {
+      liveWsRef.current.send(
+        JSON.stringify({
+          type: "phase_change",
+          phase: "ready",
+          cameraSessionId: cameraSessionIdRef.current,
+          beatIndex: lineIndex.current,
+        })
+      );
+    }
+  }
+
+  // Web Speech API: Hands-free "Okay shoot" trigger before recording, word tracking during recording, & voice commands in review
   useEffect(() => {
     const api =
       (window as any).SpeechRecognition ||
       (window as any).webkitSpeechRecognition;
-    if (!api || (!recording && !take)) return;
+    if (!api || (!camera && !recording && !take) || sent) return;
 
     let recognition: any = null;
     let isDisposed = false;
@@ -806,6 +825,38 @@ export default function MobileRecordPage() {
           }
         }
 
+        // Pre-take hands-free voice commands ("Okay shoot", "Shoot now", "Action", "Skip framing")
+        if (camera && !recording && !take && countdown === null) {
+          if (voiceDirector.isPcmPlaying() || voiceDirector.getIsSpeaking()) {
+            return;
+          }
+          const cmd = (interimStr || fullCurrentTranscript)
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+          if (
+            /\b(okay shoot|ok shoot|shoot now|start shoot|start recording|record now|roll camera|action)\b/.test(
+              cmd
+            )
+          ) {
+            accumulatedFinal = "";
+            if (directorPhaseRef.current === "framing_check") {
+              skipFramingToTeleprompter();
+            }
+            setCountdown(3);
+            return;
+          }
+          if (
+            directorPhaseRef.current === "framing_check" &&
+            /\b(skip framing|skip to teleprompter|show teleprompter|skip guide)\b/.test(cmd)
+          ) {
+            accumulatedFinal = "";
+            skipFramingToTeleprompter();
+            return;
+          }
+        }
+
         // Review screen voice commands ("Send", "Keep", "Retake")
         if (take && !recording) {
           const lower = fullCurrentTranscript.toLowerCase();
@@ -826,7 +877,7 @@ export default function MobileRecordPage() {
       };
 
       recognition.onend = () => {
-        if (!isDisposed && alive.current && (recordingRef.current || Boolean(take))) {
+        if (!isDisposed && alive.current && (camera || recordingRef.current || Boolean(take)) && !sent) {
           try {
             recognition.start();
           } catch {
@@ -851,7 +902,7 @@ export default function MobileRecordPage() {
         }
       }
     };
-  }, [recording, paused, take, language]);
+  }, [camera, recording, paused, take, sent, countdown, language]);
 
   // MediaPipe Web Worker Loop (~9 fps, off-main-thread, raw unflipped video)
   useEffect(() => {
@@ -1656,13 +1707,29 @@ export default function MobileRecordPage() {
                     );
                   })()}
 
-                  {/* Pre-Take Framing Cue Only (Before Recording Starts) */}
-                  {!recording && liveCoachingCue && directorPhase === "framing_check" && (
-                    <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-cyan-400/30 bg-cyan-950/55 px-2.5 py-1 text-left">
-                      <span className="shrink-0 text-[10px]">🎥</span>
-                      <p className="font-sans text-[10.5px] font-medium leading-tight text-cyan-100">
-                        {liveCoachingCue}
-                      </p>
+                  {/* Pre-Take Framing Cue + Direct Skip to Teleprompter + Hands-Free Voice Hint */}
+                  {camera && !recording && directorPhase === "framing_check" && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-cyan-400/35 bg-cyan-950/65 px-2.5 py-1.5 text-left">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <SketchCameraCue className="size-3.5 shrink-0 text-cyan-300" />
+                        <p className="truncate font-sans text-[10.5px] font-medium leading-tight text-cyan-100">
+                          {liveCoachingCue || "Checking framing, lighting, and angle…"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={skipFramingToTeleprompter}
+                        className="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-white transition hover:border-[#D5FF40] hover:text-[#D5FF40] cursor-pointer"
+                      >
+                        Skip
+                      </button>
+                    </div>
+                  )}
+
+                  {camera && !recording && countdown === null && directorPhase !== "framing_check" && (
+                    <div className="mt-1.5 flex items-center justify-center gap-1.5 font-mono text-[9.5px] text-[#D5FF40]/90">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#00FF87]" />
+                      <span>Hands-free: say &ldquo;Okay shoot&rdquo; to start 3-2-1</span>
                     </div>
                   )}
                 </div>

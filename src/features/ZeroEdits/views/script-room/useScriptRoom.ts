@@ -4,6 +4,9 @@ import { phoneLink } from "../../mobile-director/phoneLink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZeeBrain, type MemoryBankItem } from "@zeroedits/lib/zee-brain";
 import { useAppStore } from "@/store";
+import { useShorts } from "../../../../hooks/useShorts";
+import { supabase } from "../../../../lib/supabase";
+import { getApiUrl } from "../../../../config/apiConfig";
 import {
   type AgentTemplate,
   type FilmDeliverable,
@@ -32,6 +35,7 @@ export function useScriptRoom({
   onCompleteRecordingToStudio,
   initialTopicFromYou = "",
 }: ScriptRoomProps) {
+  const { canAfford, spend, refund } = useShorts();
   const { brain, hydrated, addSpokenOrTypedMemory } = useZeeBrain();
   // Logged-in Supabase user ID (same pattern as Editing Studio useZeroEditsStudio.ts)
   const userId =
@@ -78,7 +82,7 @@ export function useScriptRoom({
     (next: AgentTemplate) => {
       setAgentTemplateState(next);
       if (next === "film-writer") {
-        setDraftView("film");
+        setDraftView("storyboard");
       } else {
         setDraftView((prev) => (prev === "film" ? "storyboard" : prev));
       }
@@ -276,7 +280,7 @@ export function useScriptRoom({
           const s = ws.settings;
           if (s.agentTemplate === "film-writer" || s.agentTemplate === "creator-voice") {
             setAgentTemplateState(s.agentTemplate);
-            if (s.agentTemplate === "film-writer") setDraftView("film");
+            if (s.agentTemplate === "film-writer") setDraftView("storyboard");
           }
           if (s.filmFormat) setFilmFormat(s.filmFormat);
           if (s.filmDelivery) setFilmDelivery(s.filmDelivery);
@@ -571,7 +575,7 @@ export function useScriptRoom({
       }
       if (item.seriesId) setActiveSeriesId(item.seriesId);
       if (item.seriesTitle) setSeriesTitle(item.seriesTitle);
-      if (parsed.scenes?.length) setDraftView("film");
+      if (parsed.scenes?.length) setDraftView("storyboard");
       setToast(`Loaded "${item.title}" into the Script Board.`);
       setTimeout(() => setToast(""), 2400);
     },
@@ -650,6 +654,18 @@ export function useScriptRoom({
       directStory = ""
     ) => {
       setScriptError("");
+      if (!canAfford("script_brain_gen")) {
+        const msg = "Insufficient Shorts credits (1⚡ required to generate a script).";
+        setScriptError(msg);
+        throw new Error(msg);
+      }
+      const spendRes = await spend("script_brain_gen");
+      if (!spendRes?.success) {
+        const msg = "Could not deduct Shorts credits. Please sign in or top up.";
+        setScriptError(msg);
+        throw new Error(msg);
+      }
+
       const controller = new AbortController();
       scriptAbortRef.current = controller;
       let timedOut = false;
@@ -659,9 +675,13 @@ export function useScriptRoom({
       }, 140_000);
       let response: Response;
       try {
-        response = await fetch(`/api/script-brain?userId=${encodeURIComponent(userId)}`, {
+        const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        const authHeaders: Record<string, string> = session?.access_token
+          ? { Authorization: `Bearer ${session.access_token}` }
+          : {};
+        response = await fetch(getApiUrl(`/api/script-brain?userId=${encodeURIComponent(userId)}`), {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-user-id": userId },
+          headers: { "Content-Type": "application/json", "x-user-id": userId, ...authHeaders },
           signal: controller.signal,
           body: JSON.stringify({
             userId,
@@ -734,6 +754,7 @@ export function useScriptRoom({
           }),
         });
       } catch (error: any) {
+        await refund("script_brain_gen");
         if (controller.signal.aborted)
           throw new Error(
             timedOut
@@ -747,6 +768,7 @@ export function useScriptRoom({
       }
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.success) {
+        await refund("script_brain_gen");
         throw new Error(
           payload?.error || "Z could not create the script. Check the model API setup and retry."
         );
@@ -761,7 +783,7 @@ export function useScriptRoom({
       const next = readDraft(payload.data, memory?.title || seriesTitle || "A story from today", scriptLength);
       if (!next) throw new Error("Z returned an empty script. Try generating again.");
       if (agentTemplate === "film-writer" && next.scenes?.length) {
-        setDraftView("film");
+        setDraftView("storyboard");
       }
       // Auto-save generated episode/script to the Right Rail Vault so it is immediately available for recall
       upsertSavedScript(next, {
@@ -1355,9 +1377,13 @@ export function useScriptRoom({
     setMobileStatus("waiting_for_mobile");
     setRecordingOpen(true);
     try {
-      const response = await fetch("/api/script-session", {
+      const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      const authHeaders: Record<string, string> = session?.access_token
+        ? { Authorization: `Bearer ${session.access_token}` }
+        : {};
+      const response = await fetch(getApiUrl("/api/script-session"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           sessionId,
           userName: brain.virtualYou.userName,

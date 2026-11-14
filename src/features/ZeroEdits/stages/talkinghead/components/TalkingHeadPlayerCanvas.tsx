@@ -111,11 +111,12 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
       />
 
       {/* =====================================================================
-          PURE CLEAN 9:16 PREVIEW SCREEN (Unobstructed Canvas Video View)
+          PURE CLEAN 9:16 PREVIEW SCREEN (Sized to fit single viewport + controls)
          ===================================================================== */}
       <div
         ref={containerRef}
-        className={`aspect-[9/16] w-full rounded-[22px] border-2 border-[#2A2E3D] shadow-[0_18px_50px_-22px_rgba(0,0,0,0.8)] overflow-hidden relative bg-[#0B0C10] select-none flex flex-col items-center justify-center font-['Poppins',sans-serif] ${
+        style={{ width: "min(100%, calc((100vh - 165px) * 9 / 16))" }}
+        className={`aspect-[9/16] mx-auto rounded-[20px] border-2 border-[#2A2E3D] shadow-[0_18px_50px_-22px_rgba(0,0,0,0.8)] overflow-hidden relative bg-[#0B0C10] select-none flex flex-col items-center justify-center font-['Poppins',sans-serif] ${
           isDraggingCaptions || isDraggingCutout ? "cursor-grabbing" : ""
         }`}
       >
@@ -271,31 +272,31 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
           </div>
         )}
 
-        {/* Minimal Playback Controls (Upon the Preview) */}
-        <TalkingHeadPlaybackControls
-          isDownloading={isDownloading}
-          togglePlay={togglePlay}
-          isPlaying={isPlaying}
-          palette={palette}
-          handleRestart={handleRestart}
-          toggleMute={toggleMute}
-          isMuted={isMuted}
-          currentTime={currentTime}
-          duration={duration}
-          showCCStudio={showCCStudio}
-          setShowCCStudio={setShowCCStudio}
-          handleDownloadMp3={handleDownloadMp3}
-          isDownloadingMp3={isDownloadingMp3}
-          handleDownloadMp4={handleDownloadMp4}
-          downloadProgress={downloadProgress}
-        />
-
         {/* Export Progress & Download Success/Error Modal */}
         <TalkingHeadDownloadModal
           downloadModal={downloadModal}
           setDownloadModal={setDownloadModal}
         />
       </div>
+
+      {/* External Docked Playback Controls — strictly below the 9:16 frame, zero overlap */}
+      <TalkingHeadPlaybackControls
+        isDownloading={isDownloading}
+        togglePlay={togglePlay}
+        isPlaying={isPlaying}
+        palette={palette}
+        handleRestart={handleRestart}
+        toggleMute={toggleMute}
+        isMuted={isMuted}
+        currentTime={currentTime}
+        duration={duration}
+        showCCStudio={showCCStudio}
+        setShowCCStudio={setShowCCStudio}
+        handleDownloadMp3={handleDownloadMp3}
+        isDownloadingMp3={isDownloadingMp3}
+        handleDownloadMp4={handleDownloadMp4}
+        downloadProgress={downloadProgress}
+      />
     </>
   );
 }

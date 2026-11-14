@@ -31,6 +31,8 @@ const FULL_BLEED_TABS = new Set([
     'yourvoice',
     'mcp-connection',
     'storyboard',
+    'script-writer',
+    'scriptwriter',
     'templates',
     'styles',
     'remix',

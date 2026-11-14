@@ -9,13 +9,14 @@ import {
   useReducedMotion,
 } from "framer-motion";
 import {
-  User,
-  BookOpen,
-  Clapperboard,
-  Scissors,
-  Share2,
-  Sparkles,
-} from "lucide-react";
+  Icon3DBook,
+  Icon3DClapper,
+  Icon3DScissors,
+  Icon3DShare,
+  Icon3DSparkles,
+  Icon3DUser,
+  Icon3DZee,
+} from "./SketchDirectorIcons";
 
 export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "ai" | "post";
 
@@ -40,13 +41,13 @@ export const DOCK_TABS: DockTabItem[] = [
     label: "Zee",
     sublabel: "AI Creative Director",
     icon: (isActive) => (
-      <span
-        className={`serif font-bold text-[13px] tracking-tight leading-none select-none transition-colors ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+      <Icon3DZee
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(213,255,64,0.45)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
-      >
-        Z
-      </span>
+      />
     ),
     accent: "#D5FF40",
   },
@@ -55,11 +56,11 @@ export const DOCK_TABS: DockTabItem[] = [
     label: "You",
     sublabel: "Personal Studio Space",
     icon: (isActive) => (
-      <User
-        size={15}
-        strokeWidth={isActive ? 2.2 : 1.8}
-        className={`shrink-0 transition-colors ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+      <Icon3DUser
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(56,189,248,0.45)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -70,11 +71,11 @@ export const DOCK_TABS: DockTabItem[] = [
     label: "Script",
     sublabel: "Story Bank & Beats",
     icon: (isActive) => (
-      <BookOpen
-        size={15}
-        strokeWidth={isActive ? 2.2 : 1.8}
-        className={`shrink-0 transition-colors ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+      <Icon3DBook
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(56,189,248,0.45)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -85,11 +86,11 @@ export const DOCK_TABS: DockTabItem[] = [
     label: "Director",
     sublabel: "Teleprompter & Shoot",
     icon: (isActive) => (
-      <Clapperboard
-        size={15}
-        strokeWidth={isActive ? 2.2 : 1.8}
-        className={`shrink-0 transition-colors ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+      <Icon3DClapper
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(213,255,64,0.45)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -100,11 +101,11 @@ export const DOCK_TABS: DockTabItem[] = [
     label: "Edit",
     sublabel: "Video Studio & Stage",
     icon: (isActive) => (
-      <Scissors
-        size={15}
-        strokeWidth={isActive ? 2.2 : 1.8}
-        className={`shrink-0 transition-colors ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+      <Icon3DScissors
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(244,63,94,0.45)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -116,11 +117,11 @@ export const DOCK_TABS: DockTabItem[] = [
     sublabel: "Z3D video production",
     badge: "Z3D",
     icon: (isActive) => (
-      <Sparkles
-        size={15}
-        strokeWidth={isActive ? 2.2 : 1.8}
-        className={`shrink-0 transition-colors ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+      <Icon3DSparkles
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(213,255,64,0.45)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -131,11 +132,11 @@ export const DOCK_TABS: DockTabItem[] = [
     label: "Post",
     sublabel: "Publish & Export Hub",
     icon: (isActive) => (
-      <Share2
-        size={15}
-        strokeWidth={isActive ? 2.2 : 1.8}
-        className={`shrink-0 transition-colors ${
-          isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
+      <Icon3DShare
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(0,255,135,0.45)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -212,29 +213,17 @@ export default function AppleDockNav({
   className = "",
 }: AppleDockNavProps) {
   const mouseX = useMotionValue(Infinity);
-  const [open, setOpen] = React.useState(false);
-  const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [open, setOpen] = React.useState(true);
   const reducedMotion = useReducedMotion();
   const selected = DOCK_TABS.find((tab) => tab.id === activeTab) || DOCK_TABS[3];
-  const reveal = () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    setOpen(true);
-  };
-  const dismiss = () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setOpen(false), 220);
-  };
-  React.useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
+  const reveal = () => setOpen(true);
+  const hide = () => setOpen(false);
 
   return (
     <motion.div
-      onMouseEnter={reveal}
-      onMouseLeave={dismiss}
-      onFocusCapture={reveal}
-      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) dismiss(); }}
       onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); (event.target as HTMLElement).blur(); } }}
       initial={false}
-      animate={{ width: open ? 342 : 40, height: open ? 60 : 32, borderBottomLeftRadius: open ? 18 : 10, borderBottomRightRadius: open ? 18 : 10 }}
+      animate={{ width: open ? 366 : 40, height: open ? 60 : 32, borderBottomLeftRadius: open ? 18 : 10, borderBottomRightRadius: open ? 18 : 10 }}
       transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 290, damping: 29, mass: 0.85 }}
       className={`pointer-events-auto relative max-w-[calc(100vw-16px)] overflow-hidden border-x border-b border-white/15 bg-[#11140F]/95 backdrop-blur-2xl ${className}`}
       style={{ boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}
@@ -268,6 +257,19 @@ export default function AppleDockNav({
           {DOCK_TABS.map((tab) => (
             <DockItem key={tab.id} item={tab} isActive={activeTab === tab.id} onClick={() => onTabChange(tab.id)} mouseX={mouseX} />
           ))}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              hide();
+            }}
+            title="Hide navigation"
+            aria-label="Hide studio navigation"
+            className="ml-0.5 flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-[#C0C2B8]/70 hover:bg-white/10 hover:text-white transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-current" />
+          </button>
         </nav>
       </motion.div>
       <motion.span aria-hidden="true" initial={false} animate={{ opacity: open ? 0 : 0.5 }} transition={{ duration: reducedMotion ? 0 : 0.12 }} className="pointer-events-none absolute bottom-[3px] left-1/2 h-px w-2.5 -translate-x-1/2 rounded-full bg-[#D5FF40]" />

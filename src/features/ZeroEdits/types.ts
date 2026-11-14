@@ -15,7 +15,7 @@ export type FormatType =
   | "glass"
   | "clay3d";
 
-export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s";
+export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
 
 export type EngineType = "spark" | "gemini" | "codex" | "claude";
 
@@ -27,6 +27,12 @@ export interface EngineOption {
   status: "connected" | "ready";
   badgeColor: string;
   desc: string;
+  /** Simplified creator-facing labels & availability for non-admin users */
+  userLabel?: string;
+  userBadge?: string;
+  userDesc?: string;
+  comingSoon?: boolean;
+  isDefault?: boolean;
 }
 
 export const ENGINE_OPTIONS: EngineOption[] = [
@@ -38,6 +44,10 @@ export const ENGINE_OPTIONS: EngineOption[] = [
     status: "connected",
     badgeColor: "#38BDF8",
     desc: "Aragon directs the storyboard; Gemini 4 Hydrogen writes the animation code",
+    userLabel: "Very Smart",
+    userBadge: "Default",
+    userDesc: "Best all-around story direction and scene animation.",
+    isDefault: true,
   },
   {
     id: "spark",
@@ -47,15 +57,9 @@ export const ENGINE_OPTIONS: EngineOption[] = [
     status: "connected",
     badgeColor: "#D5FF40",
     desc: "Gemini 4 Hydrogen writes Aragon-directed Pipeline A animation code",
-  },
-  {
-    id: "codex",
-    label: "Ultra Smart",
-    subLabel: "- precision engine",
-    modelTag: "Zee Ultra Smart • connected",
-    status: "connected",
-    badgeColor: "#10B981",
-    desc: "Zee Ultra Smart — precision graphics & physics motion",
+    userLabel: "Hydrogen",
+    userBadge: "Fast",
+    userDesc: "Quick, snappy motion coding for fast scene builds.",
   },
   {
     id: "claude",
@@ -65,6 +69,23 @@ export const ENGINE_OPTIONS: EngineOption[] = [
     status: "connected",
     badgeColor: "#F97316",
     desc: "Claude Sonnet 5 on Google Cloud Vertex AI — deep reasoning & multi-phase direction",
+    userLabel: "Deep Smart",
+    userBadge: "Coming soon",
+    userDesc: "Sonnet deep-reasoning direction — arriving soon.",
+    comingSoon: true,
+  },
+  {
+    id: "codex",
+    label: "Ultra Smart",
+    subLabel: "- precision engine",
+    modelTag: "Zee Ultra Smart • connected",
+    status: "connected",
+    badgeColor: "#10B981",
+    desc: "Zee Ultra Smart — precision graphics & physics motion",
+    userLabel: "Ultra Smart",
+    userBadge: "Coming soon",
+    userDesc: "OpenAI precision graphics & physics — arriving soon.",
+    comingSoon: true,
   },
 ];
 
@@ -530,6 +551,8 @@ export const TIMING_OPTIONS: {
   { id: "15s", label: "15s", words: "42 words", count: 6, desc: "Detailed, 6 beats" },
   { id: "20s", label: "20s", words: "56 words", count: 8, desc: "Storytelling, 8 beats" },
   { id: "30s", label: "30s", words: "84 words", count: 8, desc: "Extended cut, 8 beats" },
+  { id: "45s", label: "45s", words: "125 words", count: 10, desc: "Deep dive, 10 beats" },
+  { id: "60s", label: "60s", words: "165 words", count: 12, desc: "Full 1 min, 12 beats" },
 ];
 
 export interface VoiceLanguageItem {
@@ -727,7 +750,17 @@ export function generateBeats(topic: string, timing: TimingType): Beat[] {
   const cleanTopic = topic.trim().replace(/[.!?]+$/, "");
   const durationNum = parseInt(timing.replace("s", ""), 10) || 10;
   const count =
-    durationNum <= 7 ? 2 : durationNum <= 10 ? 4 : durationNum <= 15 ? 6 : 8;
+    durationNum <= 7
+      ? 2
+      : durationNum <= 10
+      ? 4
+      : durationNum <= 15
+      ? 6
+      : durationNum <= 30
+      ? 8
+      : durationNum <= 45
+      ? 10
+      : 12;
 
   const beatTemplates = [
     { label: "Hook", tone: "tension" },

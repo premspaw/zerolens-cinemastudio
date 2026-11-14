@@ -1,5 +1,10 @@
 import React from "react";
-import { Check, Copy, LockKeyhole, UnlockKeyhole, Video, ArrowRight } from "lucide-react";
+import { Check, Copy } from "lucide-react";
+import {
+  Icon3DCamera,
+  Icon3DScissors,
+  Icon3DShield,
+} from "@zeroedits/components/SketchDirectorIcons";
 import { type ScriptDraft, draftText } from "../types";
 
 interface ScriptEditorActionBarProps {
@@ -53,11 +58,11 @@ export default function ScriptEditorActionBar({
           onClick={onToggleScriptLock}
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[9.5px] font-bold transition cursor-pointer ${
             scriptLocked
-              ? "border-[#D5FF40] bg-[#D5FF40]/20 text-[#D5FF40]"
-              : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-[#D5FF40] hover:text-white"
+              ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
+              : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-amber-400/50 hover:text-amber-200"
           }`}
         >
-          {scriptLocked ? <UnlockKeyhole size={11} /> : <LockKeyhole size={11} />}
+          <Icon3DShield className="w-3.5 h-3.5 shrink-0" />
           <span>{scriptLocked ? "Unlock" : "Lock Script"}</span>
         </button>
 
@@ -65,9 +70,9 @@ export default function ScriptEditorActionBar({
           type="button"
           onClick={onOpenRecording}
           disabled={!scriptLocked}
-          className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#2A2E3D] bg-[#D5FF40] hover:bg-[#C0EC2B] px-3.5 py-1 text-[9.5px] font-black text-[#0A0B0E] transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer shadow-xs"
+          className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-3.5 py-1 text-[9.5px] font-bold text-sky-100 transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer shadow-xs"
         >
-          <Video size={11} />
+          <Icon3DCamera className="w-3.5 h-3.5 shrink-0" />
           <span>Teleprompter</span>
         </button>
 
@@ -75,10 +80,10 @@ export default function ScriptEditorActionBar({
           <button
             type="button"
             onClick={() => onSwitchToStudio(draftText(activeDraft), activeDraft.title)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#D5FF40] bg-[#0C0C0E] px-3.5 py-1 text-[9.5px] font-bold text-[#D5FF40] transition hover:bg-[#D5FF40] hover:text-[#0A0B0E] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/40 bg-violet-500/15 px-3.5 py-1 text-[9.5px] font-bold text-violet-200 transition hover:bg-violet-500/25 hover:text-white cursor-pointer"
           >
+            <Icon3DScissors className="w-3.5 h-3.5 shrink-0" />
             <span>Edit</span>
-            <ArrowRight size={11} />
           </button>
         )}
       </div>

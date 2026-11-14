@@ -40,6 +40,7 @@ import {
 } from './zAnimatorBrain.js';
 import { EDITS_PIPELINES, getEditsPipeline } from './edits/pipelineRegistry.js';
 import createPipelineBRouter from '../pipeline-b/pipelineBRouter.js';
+import { editsRenderQueue } from '../lib/editsQueue.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 
@@ -3260,10 +3261,28 @@ ${motionVars}${clayVars}  return (
         return res.status(400).json({ success: false, error: 'No video payload received' });
       }
 
+      // Check & deduct Shorts credits BEFORE running FFmpeg remux (claims client spend if already paid)
+      let verifiedUserId = req.headers['x-user-id'] || req.query.userId || null;
+      if (req.headers.authorization && typeof deps.requireAuth === 'function') {
+        try {
+          const authUser = await deps.requireAuth(req);
+          if (authUser?.id) verifiedUserId = authUser.id;
+        } catch (_) {}
+      }
+      const creditFn = deps.claimOrCreateSpend || consumeCredits;
+      if (verifiedUserId && creditFn) {
+        try {
+          await creditFn(verifiedUserId, 5, 'zeroedits_story_render');
+        } catch (credErr) {
+          const status = credErr?.status || (String(credErr?.message || '').includes('Insufficient') ? 402 : 400);
+          return res.status(status).json({ success: false, error: credErr.message });
+        }
+      }
+
       console.log(`[EDITS-API] Remuxing video (${videoBuffer.length} bytes)...`);
       let finalBuffer = videoBuffer;
       try {
-        finalBuffer = await remuxToH264Mp4(videoBuffer);
+        finalBuffer = await editsRenderQueue.run('remux-mp4', () => remuxToH264Mp4(videoBuffer));
         console.log(`[EDITS-API] ✅ FFmpeg remux complete (${finalBuffer.length} bytes)`);
       } catch (remuxErr) {
         console.warn('[EDITS-API] FFmpeg remux fallback, using raw buffer:', remuxErr.message);
@@ -3287,23 +3306,12 @@ ${motionVars}${clayVars}  return (
         console.warn('[EDITS-API] Optional R2 upload failed (continuing stream):', r2Err.message);
       }
 
-      // Deduct Shorts credits if user is authenticated (5 credits for video export)
-      const userId = req.headers['x-user-id'] || req.query.userId;
-      if (userId && consumeCredits) {
-        try {
-          await consumeCredits(userId, 5, 'zeroedits_story_render');
-          console.log(`[EDITS-API] Deducted 5 Shorts credits for user: ${userId}`);
-        } catch (credErr) {
-          console.warn('[EDITS-API] Shorts credit deduction warning:', credErr.message);
-        }
-      }
-
       // Durable generation log: the finished video's R2 URL + export credits
       await logGenerationLog(deps, {
         req,
         engine: 'spark',
         stage: 'export',
-        credits: userId ? 5 : 0,
+        credits: verifiedUserId ? 5 : 0,
         status: 'ready',
         videoUrl: exportR2Url,
       });

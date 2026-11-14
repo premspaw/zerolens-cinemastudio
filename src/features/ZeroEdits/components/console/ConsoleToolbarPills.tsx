@@ -1,16 +1,14 @@
 import React, { useState, useRef, useEffect } from "react";
+import { Check, ChevronUp } from "lucide-react";
 import {
-  Clock,
-  Mic,
-  Volume2,
-  VolumeX,
-  Upload,
-  Check,
-  FileText,
-  ChevronUp,
-  Smartphone,
-  Monitor,
-} from "lucide-react";
+  Icon3DClock,
+  Icon3DSoundWave,
+  Icon3DMute,
+  Icon3DUpload,
+  Icon3DScript,
+  Icon3DCamera,
+} from "../SketchDirectorIcons";
+import { useAppStore } from "../../../../store";
 import {
   type EngineType,
   ENGINE_OPTIONS,
@@ -95,7 +93,11 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   editScript,
 }) => {
   const [isRatioOpen, setIsRatioOpen] = useState(false);
+  const [ratioPos, setRatioPos] = useState<{ left: number; bottom: number }>({ left: 0, bottom: 0 });
   const ratioDropdownRef = useRef<HTMLDivElement>(null);
+  const isAdmin = useAppStore(
+    (state: any) => Boolean(state?.isAdmin) || state?.userProfile?.role === "admin"
+  );
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -120,8 +122,10 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
     }
   }, [activePopover]);
 
-  const currentEngine =
+  const rawEngine =
     ENGINE_OPTIONS.find((e) => e.id === engine) || ENGINE_OPTIONS[0];
+  const currentEngine =
+    !isAdmin && rawEngine.comingSoon ? ENGINE_OPTIONS[0] : rawEngine;
   const currentVoiceObj =
     VOICE_OPTIONS.find((v) => v.id === voice) || VOICE_OPTIONS[0];
   const currentLangObj =
@@ -133,28 +137,23 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
     <div ref={ratioDropdownRef} className="relative shrink-0">
       <button
         type="button"
-        onClick={() => {
+        onClick={(e) => {
           setActivePopover(null);
+          const rect = e.currentTarget.getBoundingClientRect();
+          setRatioPos({
+            left: Math.max(8, Math.min(rect.left, window.innerWidth - 150)),
+            bottom: window.innerHeight - rect.top + 8,
+          });
           setIsRatioOpen((prev) => !prev);
         }}
         title={`Ratio: ${aspectRatio} (Click to change)`}
         className={`h-6.5 sm:h-7 px-2 rounded-full border flex items-center gap-1 mono text-[10px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
           isRatioOpen
-            ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
-            : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-[#D5FF40]/40"
+            ? "bg-violet-500/20 text-violet-200 border-violet-400/50"
+            : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-violet-400/40"
         }`}
       >
-        {aspectRatio === "16:9" ? (
-          <Monitor
-            size={11}
-            className={isRatioOpen ? "text-[#0A0B0E]" : "text-[#D5FF40]"}
-          />
-        ) : (
-          <Smartphone
-            size={11}
-            className={isRatioOpen ? "text-[#0A0B0E]" : "text-[#D5FF40]"}
-          />
-        )}
+        <Icon3DCamera className="size-3.5 shrink-0" />
         <span>{aspectRatio}</span>
         <ChevronUp
           size={10}
@@ -165,7 +164,10 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
       </button>
 
       {isRatioOpen && (
-        <div className="absolute bottom-full mb-1.5 left-0 z-50 min-w-[130px] rounded-[12px] border border-[#2A2E3D] bg-[#14161D]/95 backdrop-blur-md p-1 shadow-2xl flex flex-col gap-0.5">
+        <div
+          style={{ left: `${ratioPos.left}px`, bottom: `${ratioPos.bottom}px` }}
+          className="fixed z-[90] min-w-[140px] rounded-[14px] border border-[#3D4663] bg-[#191E2C] p-1 shadow-[0_24px_60px_rgba(0,0,0,0.92),0_0_0_1px_rgba(213,255,64,0.14)] flex flex-col gap-0.5"
+        >
           <button
             type="button"
             onClick={() => {
@@ -174,15 +176,15 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }}
             className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[8px] mono text-[10px] font-bold transition text-left cursor-pointer ${
               aspectRatio === "9:16"
-                ? "bg-[#D5FF40] text-[#0A0B0E]"
+                ? "bg-violet-500/20 text-violet-200 border border-violet-400/40"
                 : "text-white hover:bg-[#1C1F2B]"
             }`}
           >
             <span className="flex items-center gap-1.5">
-              <Smartphone size={11} />
+              <Icon3DCamera className="size-3.5" />
               <span>9:16 Vertical</span>
             </span>
-            {aspectRatio === "9:16" && <Check size={11} />}
+            {aspectRatio === "9:16" && <Check size={11} className="text-violet-300" />}
           </button>
           <button
             type="button"
@@ -192,15 +194,15 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }}
             className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[8px] mono text-[10px] font-bold transition text-left cursor-pointer ${
               aspectRatio === "16:9"
-                ? "bg-[#D5FF40] text-[#0A0B0E]"
+                ? "bg-violet-500/20 text-violet-200 border border-violet-400/40"
                 : "text-white hover:bg-[#1C1F2B]"
             }`}
           >
             <span className="flex items-center gap-1.5">
-              <Monitor size={11} />
+              <Icon3DCamera className="size-3.5" />
               <span>16:9 Wide</span>
             </span>
-            {aspectRatio === "16:9" && <Check size={11} />}
+            {aspectRatio === "16:9" && <Check size={11} className="text-violet-300" />}
           </button>
         </div>
       )}
@@ -269,14 +271,14 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }
             className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
               editVideoName
-                ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-[#D5FF40]/40"
+                ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/50"
+                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-emerald-400/40"
             }`}
           >
             {editVideoName ? (
-              <Check size={11} className="text-[#0A0B0E]" />
+              <Check size={11} className="text-emerald-300" />
             ) : (
-              <Upload size={11} className="text-[#D5FF40]" />
+              <Icon3DUpload className="size-3.5 shrink-0" />
             )}
             <span>
               {editVideoName
@@ -297,7 +299,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }}
           />
 
-          {/* 3. Script Pill â€” immediately next to Upload Video */}
+          {/* 3. Script Pill — immediately next to Upload Video */}
           <button
             type="button"
             onClick={() => {
@@ -307,21 +309,14 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             title="Paste the running script for speech alignment"
             className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
               showEditScript || editScript.trim()
-                ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-[#D5FF40]/40"
+                ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
+                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
             }`}
           >
-            <FileText
-              size={11}
-              className={
-                showEditScript || editScript.trim()
-                  ? "text-[#0A0B0E]"
-                  : "text-[#D5FF40]"
-              }
-            />
+            <Icon3DScript className="size-3.5 shrink-0" />
             <span>Script</span>
             {editScript.trim() && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             )}
           </button>
 
@@ -330,7 +325,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         </>
       )}
 
-      {/* AI Engine Selector Pill â€” compact in chat bar */}
+      {/* AI Engine Selector Pill — compact in chat bar */}
       {!hideEnginePill && <button
         type="button"
         data-console-pill="engine"
@@ -338,14 +333,22 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           setIsRatioOpen(false);
           setActivePopover((prev) => (prev === "engine" ? null : "engine"));
         }}
-        title={`AI Engine: ${currentEngine.label} (${currentEngine.modelTag})`}
+        title={
+          isAdmin
+            ? `AI Engine: ${currentEngine.label} (${currentEngine.modelTag})`
+            : `AI Mode: ${currentEngine.userLabel || currentEngine.label}`
+        }
         className={`h-6.5 sm:h-7 px-2 rounded-full border flex items-center gap-0.5 mono text-[10px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
-          activePopover === "engine" || engine !== "spark"
+          activePopover === "engine" || currentEngine.id !== "gemini"
             ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
             : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-[#D5FF40]/40"
         }`}
       >
-        <span>{currentEngine.label}</span>
+        <span>
+          {isAdmin
+            ? currentEngine.label
+            : currentEngine.userLabel || currentEngine.label}
+        </span>
         <ChevronUp
           size={10}
           className={`transition-transform duration-200 opacity-60 ${
@@ -372,11 +375,11 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           }}
           className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             activePopover === "timing"
-              ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
-              : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-[#D5FF40]/40"
+              ? "bg-amber-500/20 text-amber-200 border-amber-400/50"
+              : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-amber-400/40"
           }`}
         >
-          <Clock size={11} className="text-[#D5FF40]" />
+          <Icon3DClock className="size-3.5 shrink-0" />
           <span>{timing}</span>
           <ChevronUp
             size={10}
@@ -387,7 +390,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         </button>
       )}
 
-      {/* Voice Selector Pill â€” Create Mode */}
+      {/* Voice Selector Pill — Create Mode */}
       {studioMode === "create" && !audioVoiceoverName && (
         <button
           type="button"
@@ -403,16 +406,13 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           }
           className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border hidden sm:flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             activePopover === "voice"
-              ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
+              ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/60"
               : voiceEnabled
-              ? "bg-[rgba(213,255,64,0.15)] border-[#D5FF40]/40 text-[#D5FF40]"
-              : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8] hover:border-[#D5FF40]/40"
+              ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
+              : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8] hover:border-emerald-400/40"
           }`}
         >
-          <Mic
-            size={11}
-            className={voiceEnabled ? "text-[#D5FF40]" : "text-[#C0C2B8]"}
-          />
+          <Icon3DSoundWave className="size-3.5 shrink-0" />
           <span>
             {voiceEnabled
               ? `${currentLangObj.flag} ${currentVoiceObj.characterName}`
@@ -440,20 +440,20 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           }
           className={`h-6.5 sm:h-7 px-2 rounded-full border flex items-center gap-1 mono text-[10px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             soundEffectsEnabled
-              ? "bg-[rgba(213,255,64,0.12)] border-[#D5FF40]/40 text-[#D5FF40] hover:bg-[rgba(213,255,64,0.2)]"
-              : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8]/70 hover:border-red-400/50 hover:text-white"
+              ? "bg-teal-500/15 border-teal-400/45 text-teal-200 hover:bg-teal-500/25"
+              : "bg-[#14161D] border-[#2A2E3D] text-rose-300/80 hover:border-rose-400/50 hover:text-rose-200"
           }`}
         >
           {soundEffectsEnabled ? (
-            <Volume2 size={11} className="text-[#D5FF40]" />
+            <Icon3DSoundWave className="size-3.5 shrink-0" />
           ) : (
-            <VolumeX size={11} className="text-red-400" />
+            <Icon3DMute className="size-3.5 shrink-0" />
           )}
           <span>{soundEffectsEnabled ? "SFX" : "SFX OFF"}</span>
         </button>
       )}
 
-      {/* Voiceover Audio & Reference Image Upload Pills â€” Create Mode */}
+      {/* Voiceover Audio & Reference Image Upload Pills — Create Mode */}
       {studioMode === "create" && (
         <>
           <button
@@ -469,19 +469,16 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }
             className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
               audioVoiceoverName
-                ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-[#D5FF40]/40"
+                ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
+                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
             }`}
           >
-            <Volume2
-              size={11}
-              className={audioVoiceoverName ? "text-[#0A0B0E]" : "text-[#D5FF40]"}
-            />
+            <Icon3DSoundWave className="size-3.5 shrink-0" />
             <span>
               {audioVoiceoverName
                 ? `Audio ready${
                     audioVoiceoverDuration
-                      ? ` â€¢ ${Math.round(audioVoiceoverDuration)}s`
+                      ? ` • ${Math.round(audioVoiceoverDuration)}s`
                       : ""
                   }`
                 : "Audio"}
@@ -513,15 +510,12 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }
             className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
               referenceImageName
-                ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-[#D5FF40]/40"
+                ? "bg-violet-500/20 text-violet-200 border-violet-400/50"
+                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-violet-400/40"
             }`}
           >
-            <Upload
-              size={11}
-              className={referenceImageName ? "text-[#0A0B0E]" : "text-[#D5FF40]"}
-            />
-            <span>{referenceImageName ? "Ref Image âœ“" : "Ref Image"}</span>
+            <Icon3DUpload className="size-3.5 shrink-0" />
+            <span>{referenceImageName ? "Ref Image ✓" : "Ref Image"}</span>
           </button>
           <input
             ref={referenceImageInputRef as React.RefObject<HTMLInputElement>}

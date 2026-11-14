@@ -1,70 +1,159 @@
 // server/pipeline-b/queue/jobQueue.js — Concurrency Controlled Job Queue for 100+ Users with Redis / BullMQ Support
-// Upgraded: When REDIS_URL is provided (e.g. Railway Redis), uses distributed Redis persistence and state sharing.
+// Upgraded: When REDIS_URL / REDISHOST is provided (e.g. Railway Redis), uses BullMQ Queue + Worker
+// for distributed, crash-safe FIFO queuing across 100+ concurrent users.
 // Fallback: Gracefully falls back to concurrency-capped in-memory queue with atomic state.json persistence.
 // Strict ZeroLens Law: File must remain <= 600 lines.
 
 import fs from 'fs';
 import path from 'path';
-
-let redisClient = null;
-let isRedisConnected = false;
-
-// Initialize Redis if REDIS_URL is configured (e.g., Railway Redis)
-const REDIS_URL = process.env.REDIS_URL || process.env.REDISHOST ? (
-  process.env.REDIS_URL || `redis://${process.env.REDISUSER || 'default'}:${process.env.REDISPASSWORD || ''}@${process.env.REDISHOST}:${process.env.REDISPORT || 6379}`
-) : null;
-
-if (REDIS_URL) {
-  import('ioredis').then(({ default: Redis }) => {
-    try {
-      redisClient = new Redis(REDIS_URL, {
-        maxRetriesPerRequest: null,
-        enableReadyCheck: false,
-        retryStrategy(times) {
-          return Math.min(times * 500, 3000);
-        },
-      });
-      redisClient.on('connect', () => {
-        isRedisConnected = true;
-        console.log('[PIPELINE-B-REDIS] ✅ Connected to Redis queue storage on Railway.');
-      });
-      redisClient.on('error', (err) => {
-        console.warn('[PIPELINE-B-REDIS] Redis notice:', err.message);
-      });
-    } catch (e) {
-      console.warn('[PIPELINE-B-REDIS] Could not init Redis:', e.message);
-    }
-  }).catch(() => {});
-}
+import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from '../../lib/redisConfig.js';
+import { executePipelineBRun } from '../pipelineBOrchestrator.js';
 
 export class PipelineBJobQueue {
   constructor(options = {}) {
-    this.maxConcurrent = options.maxConcurrent || 4;
-    this.activeJobs = new Map(); // runId -> JobContext
-    this.waitingQueue = [];      // Array of JobContext
+    this.maxConcurrent = Math.max(1, parseInt(process.env.PIPELINE_B_CONCURRENCY || String(options.maxConcurrent || 4), 10));
+    this.activeJobs = new Map(); // runId -> JobContext (in-memory fallback)
+    this.waitingQueue = [];      // Array of JobContext (in-memory fallback)
     this.completedJobs = new Map(); // runId -> JobSummary
     this.runsDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs');
 
     if (!fs.existsSync(this.runsDir)) {
       fs.mkdirSync(this.runsDir, { recursive: true });
     }
+
+    this.redisClient = null;
+    this.bullQueue = null;
+    this.bullWorker = null;
+    this.isBullActive = false;
+    this._localRunnerMap = new Map(); // runId -> runnerFn (for custom runners in same process)
+
+    this._initPromise = this._initBullMQ();
+  }
+
+  async _initBullMQ() {
+    const redisUrl = resolveRedisUrl({ allowLocalDefault: false });
+    if (!redisUrl) {
+      console.log('[PIPELINE-B-QUEUE] No REDIS_URL/REDISHOST set — using in-memory concurrency queue.');
+      return;
+    }
+
+    const reachable = await isRedisReachable(redisUrl, 3000);
+    if (!reachable) {
+      console.warn('[PIPELINE-B-QUEUE] Redis unreachable — falling back to in-memory concurrency queue.');
+      return;
+    }
+
+    try {
+      const { Queue, Worker } = await import('bullmq');
+      this.redisClient = await createBullRedisConnection(redisUrl);
+      this.redisClient.on('error', (err) => {
+        console.warn('[PIPELINE-B-REDIS] Redis notice:', err.message);
+      });
+
+      this.bullQueue = new Queue('pipeline-b-jobs', {
+        connection: this.redisClient,
+        defaultJobOptions: {
+          attempts: 2,
+          backoff: { type: 'exponential', delay: 3000 },
+          removeOnComplete: { age: 86400, count: 500 },
+          removeOnFail: { age: 86400, count: 500 },
+        },
+      });
+
+      this.bullWorker = new Worker(
+        'pipeline-b-jobs',
+        async (job) => {
+          const { runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer' } = job.data || {};
+          const jobCtx = {
+            runId,
+            videoPath,
+            userScript,
+            templateId,
+            status: 'PROCESSING',
+            currentStage: 'ANALYSIS_STARTED',
+            progress: 10,
+            startedAt: new Date().toISOString(),
+            extra: {},
+          };
+
+          this.activeJobs.set(runId, jobCtx);
+          await this.saveState(jobCtx);
+          await job.updateProgress(10);
+
+          const onProgress = (stage, progress, extra = {}) => {
+            jobCtx.currentStage = stage;
+            jobCtx.progress = progress;
+            jobCtx.extra = { ...jobCtx.extra, ...extra };
+            void this.saveState(jobCtx);
+            void job.updateProgress(progress).catch(() => {});
+          };
+
+          try {
+            const customRunner = this._localRunnerMap.get(runId);
+            const result = customRunner
+              ? await customRunner(onProgress)
+              : await executePipelineBRun({
+                  runId,
+                  videoPath,
+                  cloudVideoUrl,
+                  userScript,
+                  templateId,
+                  onProgress,
+                });
+
+            jobCtx.status = 'COMPLETED';
+            jobCtx.currentStage = 'PREVIEW_READY';
+            jobCtx.progress = 100;
+            jobCtx.completedAt = new Date().toISOString();
+            jobCtx.result = result;
+            this.completedJobs.set(runId, jobCtx);
+            await this.saveState(jobCtx);
+            return result;
+          } catch (err) {
+            jobCtx.status = 'FAILED';
+            jobCtx.error = err.message || 'Processing failed';
+            jobCtx.completedAt = new Date().toISOString();
+            this.completedJobs.set(runId, jobCtx);
+            await this.saveState(jobCtx);
+            throw err;
+          } finally {
+            this.activeJobs.delete(runId);
+            this._localRunnerMap.delete(runId);
+          }
+        },
+        {
+          connection: this.redisClient,
+          concurrency: this.maxConcurrent,
+        }
+      );
+
+      this.bullWorker.on('error', (err) => {
+        console.warn('[PIPELINE-B-WORKER] Worker notice:', err.message);
+      });
+
+      this.isBullActive = true;
+      console.log(`[PIPELINE-B-QUEUE] ✅ BullMQ + Redis active (concurrency: ${this.maxConcurrent})`);
+    } catch (err) {
+      console.warn('[PIPELINE-B-QUEUE] Could not init BullMQ, using in-memory fallback:', err.message);
+    }
   }
 
   /**
    * Registers or enqueues a new video processing job.
    */
-  enqueueJob({ runId, videoPath, userScript = '', templateId = 'storyExplainer', runnerFn }) {
+  async enqueueJob({ runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer', runnerFn }) {
     if (!runId) throw new Error('runId is required to enqueue a job');
+    await this._initPromise;
 
-    const job = {
+    const initialJob = {
       runId,
       videoPath,
+      cloudVideoUrl,
       userScript,
       templateId,
-      runnerFn,
       status: 'QUEUED',
-      currentStage: 'QUEUED',
-      progress: 0,
+      currentStage: 'WAITING_IN_QUEUE',
+      progress: 5,
       createdAt: new Date().toISOString(),
       startedAt: null,
       completedAt: null,
@@ -72,14 +161,29 @@ export class PipelineBJobQueue {
       result: null,
     };
 
+    if (this.isBullActive && this.bullQueue) {
+      if (typeof runnerFn === 'function') {
+        this._localRunnerMap.set(runId, runnerFn);
+      }
+      await this.saveState(initialJob);
+      await this.bullQueue.add(
+        'process-video',
+        { runId, videoPath, cloudVideoUrl, userScript, templateId },
+        { jobId: runId }
+      );
+      return await this.getJobStatus(runId);
+    }
+
+    // In-memory fallback
+    const job = { ...initialJob, runnerFn };
     this.waitingQueue.push(job);
-    this.saveState(job);
+    await this.saveState(job);
     this.processNext();
-    return this.getJobStatus(runId);
+    return await this.getJobStatus(runId);
   }
 
   /**
-   * Dispatches the next available job if below max concurrency.
+   * Dispatches the next available job if below max concurrency (in-memory fallback).
    */
   async processNext() {
     if (this.activeJobs.size >= this.maxConcurrent || this.waitingQueue.length === 0) {
@@ -94,16 +198,26 @@ export class PipelineBJobQueue {
     job.currentStage = 'ANALYSIS_STARTED';
     job.startedAt = new Date().toISOString();
     job.progress = 10;
-    this.saveState(job);
+    await this.saveState(job);
 
     try {
       console.log(`[JOB-QUEUE] Starting Run ${job.runId} (${this.activeJobs.size}/${this.maxConcurrent} active)`);
-      const result = await job.runnerFn((stage, progress, extra = {}) => {
+      const onProgress = (stage, progress, extra = {}) => {
         job.currentStage = stage;
         job.progress = progress;
         job.extra = { ...job.extra, ...extra };
-        this.saveState(job);
-      });
+        void this.saveState(job);
+      };
+      const result = typeof job.runnerFn === 'function'
+        ? await job.runnerFn(onProgress)
+        : await executePipelineBRun({
+            runId: job.runId,
+            videoPath: job.videoPath,
+            cloudVideoUrl: job.cloudVideoUrl,
+            userScript: job.userScript,
+            templateId: job.templateId,
+            onProgress,
+          });
 
       job.status = 'COMPLETED';
       job.currentStage = 'PREVIEW_READY';
@@ -119,8 +233,7 @@ export class PipelineBJobQueue {
       this.completedJobs.set(job.runId, job);
     } finally {
       this.activeJobs.delete(job.runId);
-      this.saveState(job);
-      // Process next job in line
+      await this.saveState(job);
       setImmediate(() => this.processNext());
     }
   }
@@ -128,7 +241,7 @@ export class PipelineBJobQueue {
   /**
    * Retrieves the current real-time status of a job.
    */
-  getJobStatus(runId) {
+  async getJobStatus(runId) {
     if (this.activeJobs.has(runId)) {
       const job = this.activeJobs.get(runId);
       return {
@@ -142,9 +255,49 @@ export class PipelineBJobQueue {
       };
     }
 
+    if (this.isBullActive && this.bullQueue) {
+      try {
+        const bullJob = await this.bullQueue.getJob(runId);
+        if (bullJob) {
+          const state = await bullJob.getState();
+          if (state === 'waiting' || state === 'delayed') {
+            const waiting = await this.bullQueue.getWaiting(0, 200);
+            const idx = waiting.findIndex((j) => j.id === runId);
+            const pos = idx !== -1 ? idx + 1 : waiting.length + 1;
+            return {
+              runId,
+              status: 'QUEUED',
+              currentStage: 'WAITING_IN_QUEUE',
+              progress: 5,
+              isActive: false,
+              queuePosition: pos,
+              estimatedWaitSec: pos * 12,
+            };
+          }
+        }
+      } catch (_) {}
+
+      if (this.redisClient) {
+        try {
+          const raw = await this.redisClient.get(`pipeline-b:job:${runId}`);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            return {
+              runId,
+              status: parsed.status || 'PROCESSING',
+              currentStage: parsed.currentStage || 'PROCESSING',
+              progress: parsed.progress ?? 10,
+              error: parsed.error || null,
+              result: parsed.editPlan || null,
+              state: parsed,
+            };
+          }
+        } catch (_) {}
+      }
+    }
+
     const waitIdx = this.waitingQueue.findIndex((j) => j.runId === runId);
     if (waitIdx !== -1) {
-      const job = this.waitingQueue[waitIdx];
       return {
         runId,
         status: 'QUEUED',
@@ -191,9 +344,37 @@ export class PipelineBJobQueue {
   }
 
   /**
+   * Returns live queue metrics (BullMQ/Redis when active, otherwise in-memory).
+   */
+  async getQueueMetrics() {
+    if (this.isBullActive && this.bullQueue) {
+      try {
+        const counts = await this.bullQueue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed');
+        return {
+          mode: 'bullmq-redis',
+          maxConcurrent: this.maxConcurrent,
+          activeCount: counts.active || 0,
+          waitingCount: (counts.waiting || 0) + (counts.delayed || 0),
+          completedCount: counts.completed || 0,
+          failedCount: counts.failed || 0,
+        };
+      } catch (_) {}
+    }
+
+    return {
+      mode: 'in-memory',
+      maxConcurrent: this.maxConcurrent,
+      activeCount: this.activeJobs.size,
+      waitingCount: this.waitingQueue.length,
+      completedCount: this.completedJobs.size,
+      failedCount: 0,
+    };
+  }
+
+  /**
    * Saves state to disk and Redis (if connected).
    */
-  saveState(job) {
+  async saveState(job) {
     const payload = {
       runId: job.runId,
       status: job.status,
@@ -206,14 +387,12 @@ export class PipelineBJobQueue {
       updatedAt: new Date().toISOString(),
     };
 
-    // 1. Sync to Redis for multi-instance / Railway scaling
-    if (redisClient && isRedisConnected) {
+    if (this.redisClient) {
       try {
-        redisClient.set(`pipeline-b:job:${job.runId}`, JSON.stringify(payload), 'EX', 86400); // 24h retention
+        await this.redisClient.set(`pipeline-b:job:${job.runId}`, JSON.stringify(payload), 'EX', 86400);
       } catch (_) {}
     }
 
-    // 2. Persist to disk for local recovery
     try {
       const runFolder = path.join(this.runsDir, job.runId);
       if (!fs.existsSync(runFolder)) fs.mkdirSync(runFolder, { recursive: true });
@@ -234,5 +413,5 @@ export class PipelineBJobQueue {
   }
 }
 
-// Global singleton instance for the server (concurrency capped at 4 heavy jobs)
+// Global singleton instance for the server
 export const globalPipelineBQueue = new PipelineBJobQueue({ maxConcurrent: 4 });

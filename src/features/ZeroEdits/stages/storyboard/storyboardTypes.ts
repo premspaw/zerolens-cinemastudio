@@ -50,6 +50,13 @@ export interface WonderStoryboardProps {
     visualStyle?: string
   ) => Promise<any> | any;
   unifiedMode?: boolean;
+  format?: string;
+  activeBeat?: number;
+  isGenerating?: boolean;
+  generatingStep?: string;
+  soundEffectsTrack?: { url: string; count?: number; cues?: any[] };
+  onSelectBeat?: (index: number) => void;
+  onSoundTrackGenerated?: (track: { url: string; count?: number; cues?: any[] }) => void;
 }
 
 export function suppliedText(value: unknown): string {

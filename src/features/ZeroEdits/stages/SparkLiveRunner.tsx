@@ -355,120 +355,40 @@ export default function SparkLiveRunner({
   return (
     <div
       ref={containerRef}
-      className={`group relative w-full h-full flex flex-col overflow-hidden rounded-[22px] ${
+      className={`group relative w-full flex flex-col gap-2 ${
         transparent
-          ? "bg-transparent border-0 shadow-none"
-          : "bg-[#0B0C10]"
+          ? "h-full bg-transparent border-0 shadow-none"
+          : ""
       } text-white ${className}`}
-      style={{ aspectRatio }}
     >
-      {showControls && (
-        <>
-          {/* Normal Mode Controls: Clean, Unobtrusive (No Spark 1.3 · Live badge) */}
-          {!isLayerEditMode && (
-            <div className="absolute top-3 inset-x-3 z-30 flex items-center justify-between pointer-events-none">
-              <div className="pointer-events-auto">
-                {visibleError && (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[9.5px] font-mono backdrop-blur-md">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                    <span>Attention needed</span>
-                  </div>
-                )}
-              </div>
-              <div className="pointer-events-auto flex items-center gap-1.5">
-                {code && !isGenerating && !visibleError && (
-                  <button
-                    type="button"
-                    onClick={toggleLayerEditMode}
-                    aria-pressed={false}
-                    aria-label="Edit preview layers"
-                    title="Click to select, move, or delete words and layers"
-                    className="h-8 px-3 rounded-full flex items-center gap-1.5 bg-black/60 hover:bg-black/85 text-white border border-white/15 text-[11px] font-semibold backdrop-blur-md transition shadow-sm hover:border-[#D5FF40]/60 active:scale-95"
-                  >
-                    <Pencil size={12} className="text-[#D5FF40]" /> Edit layers
-                  </button>
-                )}
-                <button
-                  onClick={handleFullscreen}
-                  aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen preview"}
-                  className="w-8 h-8 rounded-full grid place-items-center bg-black/60 hover:bg-black/85 backdrop-blur-md text-white border border-white/15 transition shadow-sm active:scale-95"
-                >
-                  {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Expandable Upper Motion Editor Panel: Smoothly expands with zero overlap */}
-          {isLayerEditMode && isLoaded && !visibleError && (
-            <div className="absolute top-0 inset-x-0 z-40 bg-gradient-to-b from-[#0B0C10]/98 via-[#0B0C10]/95 to-[#0B0C10]/85 px-3 pt-3 pb-3 backdrop-blur-xl border-b border-white/15 shadow-2xl transition-all animate-in slide-in-from-top-3 duration-200">
-              {/* Row 1: Header & Primary Actions */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30 text-[10.5px] font-bold tracking-wide shrink-0">
-                    <Pencil size={11} /> Layer Editor
-                  </span>
-                  {hasModifications && (
-                    <button
-                      type="button"
-                      onClick={handleResetLayers}
-                      title="Reset moved positions and restore deleted items"
-                      className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white border border-white/15 text-[9.5px] font-medium flex items-center gap-1 transition shrink-0"
-                    >
-                      <RotateCcw size={10} /> Reset
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={toggleLayerEditMode}
-                    className="h-7 px-3.5 rounded-full flex items-center gap-1.5 bg-[#D5FF40] hover:bg-[#C0EC2B] text-black text-[11px] font-bold shadow-md transition active:scale-95"
-                  >
-                    <Check size={12} /> Done
-                  </button>
-                  <button
-                    onClick={handleFullscreen}
-                    aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen preview"}
-                    className="w-7 h-7 rounded-full grid place-items-center bg-white/10 hover:bg-white/20 text-white border border-white/15 transition active:scale-95"
-                  >
-                    {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Row 2: Selected Item & Delete Action */}
-              <div className="mt-2 pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
-                {selectedLayerKey ? (
-                  <div className="flex items-center justify-between w-full gap-2">
-                    <div className="flex items-center gap-1.5 text-white/90 truncate min-w-0">
-                      <span className="text-[#00F0FF] font-semibold text-[10px] uppercase tracking-wider shrink-0">Selected:</span>
-                      <span className="font-mono text-[11px] text-white truncate max-w-[140px] bg-white/10 px-2 py-0.5 rounded border border-white/15">
-                        "{selectedLayerText || "item"}"
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleDeleteSelected}
-                      className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 border border-rose-500/50 text-[11px] font-semibold flex items-center gap-1.5 transition active:scale-95 shadow-sm"
-                      title="Delete selected item (or press Delete / Backspace key on keyboard)"
-                    >
-                      <Trash2 size={12} /> Delete <span className="text-[9px] opacity-80 bg-rose-950/80 px-1 py-0.5 rounded border border-rose-500/40 font-mono">Del</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-white/70 text-[10px] font-medium leading-tight">
-                    <Move size={11} className="text-[#D5FF40] shrink-0" />
-                    <span>Click any word, text or item to select & delete · Drag to move</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
-      <div ref={videoAreaRef} className="absolute inset-0 w-full h-full overflow-hidden">
+      {/* Pure, Unobstructed 9:16 Video Viewport — sized to fit one screen with bottom controls */}
+      <div
+        ref={videoAreaRef}
+        className={
+          transparent
+            ? "relative w-full h-full overflow-hidden"
+            : "relative mx-auto overflow-hidden rounded-[20px] border-2 border-[#1E2028] bg-[#0B0C10] shadow-[0_18px_50px_-22px_rgba(0,0,0,0.6)]"
+        }
+        style={
+          transparent
+            ? undefined
+            : {
+                aspectRatio,
+                width: "min(100%, calc((100vh - 165px) * 9 / 16))",
+              }
+        }
+      >
+        {showControls && !transparent && (
+          <button
+            type="button"
+            onClick={handleFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Expand preview"}
+            title={isFullscreen ? "Exit fullscreen" : "Expand preview"}
+            className="absolute top-2.5 right-2.5 z-30 w-7 h-7 rounded-full grid place-items-center bg-black/55 hover:bg-black/80 backdrop-blur-md text-white/90 hover:text-white border border-white/15 transition active:scale-95 cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+          </button>
+        )}
         {!visibleError && code && !isGenerating && (
           <iframe
             key={previewId}
@@ -566,36 +486,128 @@ export default function SparkLiveRunner({
       </div>
 
       {showControls && (
-        <div className="absolute bottom-0 inset-x-0 z-30 bg-gradient-to-t from-black/90 via-black/70 to-transparent pt-6 pb-2.5 px-3 flex flex-col gap-1.5">
-          <input type="range" min={0} max={totalVideoDuration} step={0.05} value={currentTime} onChange={(event) => handleSeek(Number(event.target.value))} disabled={!isLoaded || !!visibleError} className="w-full h-1.5 accent-[#D5FF40] disabled:opacity-40 cursor-pointer" aria-label="Seek animation" />
-          <div className="flex items-center justify-between gap-2">
+        <div className="w-full rounded-2xl border border-[#2A2E3D] bg-[#12141A] p-2.5 flex flex-col gap-2 shadow-[0_10px_28px_rgba(0,0,0,0.45)] font-['Poppins',sans-serif]">
+          {/* Seek Bar */}
+          <input
+            type="range"
+            min={0}
+            max={totalVideoDuration}
+            step={0.05}
+            value={currentTime}
+            onChange={(event) => handleSeek(Number(event.target.value))}
+            disabled={!isLoaded || !!visibleError}
+            className="w-full h-1.5 accent-[#D5FF40] disabled:opacity-40 cursor-pointer"
+            aria-label="Seek animation"
+          />
+
+          {/* Primary Controls Row — strictly below 9:16 preview */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1.5">
-              <button onClick={handleTogglePlay} disabled={!isLoaded || !!visibleError} aria-label={isPlaying ? "Pause" : "Play"} className="w-8 h-8 rounded-full bg-[#14161D]/20 text-white grid place-items-center disabled:opacity-40">
-                {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+              <button
+                onClick={handleTogglePlay}
+                disabled={!isLoaded || !!visibleError}
+                aria-label={isPlaying ? "Pause" : "Play"}
+                className="w-7 h-7 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] grid place-items-center transition active:scale-95 disabled:opacity-40 cursor-pointer shadow-sm"
+              >
+                {isPlaying ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" className="ml-0.5" />}
               </button>
-              <button onClick={handleReplay} disabled={!isLoaded || !!visibleError} aria-label="Replay from start" className="w-8 h-8 rounded-full bg-[#14161D]/10 text-white grid place-items-center disabled:opacity-40">
-                <RotateCcw size={13} />
+              <button
+                onClick={handleReplay}
+                disabled={!isLoaded || !!visibleError}
+                aria-label="Replay from start"
+                className="w-6 h-6 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-white grid place-items-center transition active:scale-95 disabled:opacity-40 cursor-pointer"
+              >
+                <RotateCcw size={11} />
               </button>
-              <span className="mono text-[10px] text-white/90 tabular-nums">{currentTime.toFixed(1)} / {totalVideoDuration.toFixed(1)}s</span>
-              <div className="ml-1.5 shrink-0" title={isPlaying ? "Zee is watching" : "Paused"}>
-                <Pip mood={isPlaying ? "happy" : "idle"} size={22} interactive={false} />
+              <span className="mono text-[9.5px] font-semibold text-[#C0C2B8] tabular-nums">
+                {currentTime.toFixed(1)} / {totalVideoDuration.toFixed(1)}s
+              </span>
+              <div className="shrink-0" title={isPlaying ? "Zee is watching" : "Paused"}>
+                <Pip mood={isPlaying ? "happy" : "idle"} size={20} interactive={false} />
               </div>
             </div>
-            {onExportMP4 ? (
-              <button
-                onClick={onExportMP4}
-                disabled={!isLoaded || !!visibleError}
-                className="px-2.5 py-1 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[9.5px] font-semibold flex items-center gap-1 transition shadow-xs active:scale-95 disabled:opacity-40"
-                title="Download 1080x1920 60fps MP4 Reel"
-              >
-                <Download size={11} /> Download MP4
-              </button>
-            ) : (
-              <button disabled className="text-[9px] text-white/40 flex items-center gap-1 cursor-not-allowed" title="Video export is not available yet">
-                <Download size={12} /> MP4 soon
-              </button>
-            )}
+
+            <div className="flex items-center gap-1">
+              {code && !isGenerating && !visibleError && (
+                <button
+                  type="button"
+                  onClick={toggleLayerEditMode}
+                  aria-pressed={isLayerEditMode}
+                  aria-label={isLayerEditMode ? "Done editing layers" : "Edit preview layers"}
+                  title="Select, move, or delete words and layers"
+                  className={`h-7 px-2.5 rounded-full flex items-center gap-1 text-[10px] font-semibold border transition active:scale-95 cursor-pointer ${
+                    isLayerEditMode
+                      ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
+                      : "bg-[#14161D] hover:bg-[#1C1F2B] text-[#C0C2B8] hover:text-white border-[#2A2E3D]"
+                  }`}
+                >
+                  {isLayerEditMode ? <Check size={11} className="text-sky-300" /> : <Pencil size={11} className="text-sky-300" />}
+                  <span>{isLayerEditMode ? "Done" : "Edit"}</span>
+                </button>
+              )}
+
+              {onExportMP4 ? (
+                <button
+                  type="button"
+                  onClick={onExportMP4}
+                  disabled={!isLoaded || !!visibleError}
+                  className="h-7 px-2.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[9.5px] font-bold flex items-center gap-1 transition shadow-xs active:scale-95 disabled:opacity-40 cursor-pointer"
+                  title="Download 1080x1920 60fps MP4 Reel"
+                >
+                  <Download size={11} /> MP4
+                </button>
+              ) : (
+                <button disabled className="text-[9px] text-white/40 flex items-center gap-1 cursor-not-allowed px-1.5" title="Video export is not available yet">
+                  <Download size={11} /> Soon
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Docked Layer Editor Panel — opens BELOW the 9:16 video so the full frame stays 100% visible */}
+          {isLayerEditMode && isLoaded && !visibleError && (
+            <div className="pt-2 border-t border-[#2A2E3D] flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30 text-[9.5px] font-bold tracking-wide shrink-0">
+                    <Move size={10} /> Layer Editor
+                  </span>
+                  {selectedLayerKey ? (
+                    <span className="font-mono text-[10px] text-white truncate max-w-[140px] bg-[#0A0B0E] px-2 py-0.5 rounded border border-[#2A2E3D]">
+                      &ldquo;{selectedLayerText || "item"}&rdquo;
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-[#9CA3AF] truncate">
+                      Click any word or layer on video to select · Drag to move
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {hasModifications && (
+                    <button
+                      type="button"
+                      onClick={handleResetLayers}
+                      title="Reset moved positions and restore deleted items"
+                      className="px-2 py-0.5 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] text-[#C0C2B8] hover:text-white border border-[#2A2E3D] text-[9.5px] font-medium flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <RotateCcw size={10} /> Reset
+                    </button>
+                  )}
+                  {selectedLayerKey && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteSelected}
+                      className="px-2 py-0.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-500/45 text-[9.5px] font-semibold flex items-center gap-1 transition active:scale-95 cursor-pointer"
+                      title="Delete selected item (or press Delete / Backspace)"
+                    >
+                      <Trash2 size={10} /> Delete
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

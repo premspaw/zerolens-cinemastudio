@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown, Loader2, Mic, MicOff, Send, Tag, X } from "lucide-react";
+import { Icon3DBook, Icon3DSparkles } from "@zeroedits/components/SketchDirectorIcons";
 import Pip from "@zeroedits/components/Pip";
 import { type ChatLine, type SavedScriptItem, type ScriptDraft } from "../types";
 
@@ -76,9 +77,9 @@ export function ScriptChatBar({
         {/* Mode selector + Active Recalled Episode/Script Tags */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex items-center rounded-full border border-[#2A2E3D] bg-[#14161D] p-0.5" role="group" aria-label="Choose story source">
-              <button type="button" onClick={() => onSetStoryMode("memory")} disabled={!memoriesCount} aria-pressed={storyMode === "memory"} className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold transition ${storyMode === "memory" ? "bg-[#D5FF40] text-black" : "text-zinc-400 hover:text-white"}`}>Use a memory</button>
-              <button type="button" onClick={() => onSetStoryMode("direct")} aria-pressed={storyMode === "direct"} className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold transition ${storyMode === "direct" ? "bg-[#D5FF40] text-black" : "text-zinc-400 hover:text-white"}`}>Start with my story</button>
+            <div className="inline-flex items-center gap-1 rounded-full border border-[#2A2E3D] bg-[#14161D] p-0.5" role="group" aria-label="Choose story source">
+              <button type="button" onClick={() => onSetStoryMode("memory")} disabled={!memoriesCount} aria-pressed={storyMode === "memory"} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-bold transition cursor-pointer disabled:opacity-40 ${storyMode === "memory" ? "border border-emerald-400/50 bg-emerald-500/20 text-emerald-200" : "border border-transparent text-zinc-400 hover:text-white"}`}><Icon3DBook className="w-3 h-3 shrink-0" /><span>Use a memory</span></button>
+              <button type="button" onClick={() => onSetStoryMode("direct")} aria-pressed={storyMode === "direct"} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-bold transition cursor-pointer ${storyMode === "direct" ? "border border-violet-400/50 bg-violet-500/20 text-violet-200" : "border border-transparent text-zinc-400 hover:text-white"}`}><Icon3DSparkles className="w-3 h-3 shrink-0" /><span>Start with my story</span></button>
             </div>
 
             {recalledScripts.map((rs) => (

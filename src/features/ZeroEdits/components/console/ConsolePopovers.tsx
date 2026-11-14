@@ -1,5 +1,6 @@
 import React from "react";
 import { Check, Clock, Cpu, Mic, Languages, UserCheck, ChevronDown, Search, X } from "lucide-react";
+import { useAppStore } from "../../../../store";
 import {
   type EngineType,
   type FormatType,
@@ -15,6 +16,7 @@ import {
 } from "../../types";
 
 interface ConsolePopoversProps {
+  anchorContainerRef?: React.RefObject<HTMLDivElement | null>;
   activePopover: "format" | "engine" | "timing" | "voice" | null;
   setActivePopover: (v: "format" | "engine" | "timing" | "voice" | null) => void;
   studioMode: "create" | "autoEdit";
@@ -386,12 +388,13 @@ const VoicePopContent: React.FC<{
 };
 
 export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
+  anchorContainerRef,
   activePopover,
   setActivePopover,
   studioMode,
   autoEditTemplate,
   setAutoEditTemplate,
-  engine = "spark",
+  engine = "gemini",
   setEngine,
   format,
   setFormat,
@@ -403,6 +406,38 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
   setVoiceEnabled,
 }) => {
   const popoverRef = React.useRef<HTMLDivElement>(null);
+  const [pos, setPos] = React.useState<{ left: number; arrowLeft: number; ready: boolean }>({
+    left: 0,
+    arrowLeft: 24,
+    ready: false,
+  });
+  const isAdmin = useAppStore(
+    (state: any) => Boolean(state?.isAdmin) || state?.userProfile?.role === "admin"
+  );
+
+  React.useLayoutEffect(() => {
+    if (!activePopover) {
+      setPos((p) => (p.ready ? { left: 0, arrowLeft: 24, ready: false } : p));
+      return;
+    }
+    const container = anchorContainerRef?.current;
+    const pill =
+      (container?.querySelector(`[data-console-pill="${activePopover}"]`) as HTMLElement | null) ||
+      (document.querySelector(`[data-console-pill="${activePopover}"]`) as HTMLElement | null);
+    if (!container || !pill) {
+      setPos({ left: 0, arrowLeft: 24, ready: true });
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const pillRect = pill.getBoundingClientRect();
+    const popWidth = popoverRef.current?.offsetWidth || Math.min(335, containerRect.width);
+    const pillLeft = pillRect.left - containerRect.left;
+    const pillCenter = pillLeft + pillRect.width / 2;
+    const maxLeft = Math.max(0, containerRect.width - popWidth);
+    const clampedLeft = Math.max(0, Math.min(pillLeft, maxLeft));
+    const arrowLeft = Math.max(16, Math.min(popWidth - 16, pillCenter - clampedLeft));
+    setPos({ left: clampedLeft, arrowLeft, ready: true });
+  }, [activePopover, anchorContainerRef]);
 
   React.useEffect(() => {
     if (!activePopover) return;
@@ -430,11 +465,25 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
   if (!activePopover) return null;
 
   return (
-    <div className="absolute bottom-full mb-2 left-0 right-0 flex justify-start z-30">
+    <div
+      className="absolute bottom-full mb-2.5 z-30"
+      style={{
+        left: `${pos.left}px`,
+        opacity: pos.ready ? 1 : 0,
+      }}
+    >
       <div
         ref={popoverRef}
-        className="rounded-[20px] bg-[#14161D] border border-[#2A2E3D] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.5)] p-2 w-[335px] max-w-[92vw] max-h-[min(72dvh,540px)] overflow-y-auto overscroll-contain animate-popover"
+        className="relative rounded-[20px] bg-[#191E2C] border border-[#3D4663] shadow-[0_24px_70px_-8px_rgba(0,0,0,0.92),0_0_0_1px_rgba(213,255,64,0.14)] w-[335px] max-w-[92vw] animate-popover"
       >
+        <div className="rounded-[20px] overflow-hidden">
+          <div
+            className="h-[2px] w-full"
+            style={{
+              background: "linear-gradient(90deg, #D5FF40 0%, #00FF87 55%, #ffdada 100%)",
+            }}
+          />
+          <div className="p-2 max-h-[min(72dvh,540px)] overflow-y-auto overscroll-contain">
         {activePopover === "format" && (
           <div className="space-y-1">
             <div className="px-3 py-2 mono text-[11px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
@@ -520,81 +569,125 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
         )}
 
         {activePopover === "engine" && (
-          <div className="space-y-1.5">
-            <div className="px-3 py-2 mono text-[11px] uppercase tracking-widest text-[#C0C2B8] font-semibold flex items-center justify-between">
-              <span>AI Engine • Route & Compare</span>
-              <span className="text-[9.5px] lowercase text-[#D5FF40]">live routing</span>
+          <div className="space-y-1">
+            <div className="px-3 py-1.5 mono text-[10.5px] uppercase tracking-widest text-[#C0C2B8] font-semibold flex items-center justify-between">
+              <span>{isAdmin ? "AI Engine • Route & Compare" : "AI Mode"}</span>
+              {isAdmin && (
+                <span className="text-[9.5px] lowercase text-[#D5FF40]">live routing</span>
+              )}
             </div>
             {ENGINE_OPTIONS.map((eng) => {
-              const isSelected = engine === eng.id;
+              const selectedOpt =
+                !isAdmin && ENGINE_OPTIONS.find((e) => e.id === engine)?.comingSoon
+                  ? "gemini"
+                  : engine;
+              const isSelected = selectedOpt === eng.id;
+              const isUnavailable = !isAdmin && Boolean(eng.comingSoon);
+
               return (
                 <button
                   key={eng.id}
                   type="button"
+                  disabled={isUnavailable}
                   onClick={() => {
+                    if (isUnavailable) return;
                     if (setEngine) setEngine(eng.id);
                     setActivePopover(null);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-[14px] text-left transition cursor-pointer ${
-                    isSelected
-                      ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs font-bold"
-                      : "hover:bg-[#1C1F2B] text-white"
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-left transition ${
+                    isUnavailable
+                      ? "opacity-55 cursor-not-allowed text-[#C0C2B8]"
+                      : isSelected
+                      ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs font-bold cursor-pointer"
+                      : "hover:bg-[#1C1F2B] text-white cursor-pointer"
                   }`}
                 >
                   <span
-                    className={`w-7 h-7 rounded-full grid place-items-center shrink-0 border ${
+                    className={`w-6.5 h-6.5 rounded-full grid place-items-center shrink-0 border ${
                       isSelected
                         ? "bg-[#0A0B0E]/15 border-[#0A0B0E]/20"
                         : "bg-[#0A0B0E] border-[#2A2E3D]"
                     }`}
                   >
                     <Cpu
-                      size={13}
+                      size={12}
                       style={{
                         color: isSelected ? "#0A0B0E" : eng.badgeColor,
                       }}
                     />
                   </span>
                   <span className="flex-1 min-w-0">
-                    <span className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[13px] font-bold">{eng.label}</span>
-                      <span
-                        className={`mono text-[10px] lowercase font-medium ${
-                          isSelected ? "text-[#0A0B0E]/80" : "text-[#D5FF40]"
-                        }`}
-                      >
-                        {eng.subLabel}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full mono text-[8.5px] lowercase ${
-                          isSelected
-                            ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
-                            : eng.status === "connected"
-                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                            : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                        }`}
-                      >
+                    {isAdmin ? (
+                      <>
+                        <span className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[13px] font-bold">{eng.label}</span>
+                          <span
+                            className={`mono text-[10px] lowercase font-medium ${
+                              isSelected ? "text-[#0A0B0E]/80" : "text-[#D5FF40]"
+                            }`}
+                          >
+                            {eng.subLabel}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full mono text-[8.5px] lowercase ${
+                              isSelected
+                                ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
+                                : eng.status === "connected"
+                                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                                : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                eng.status === "connected"
+                                  ? isSelected
+                                    ? "bg-[#0A0B0E]"
+                                    : "bg-emerald-400"
+                                  : "bg-amber-400"
+                              }`}
+                            />
+                            {eng.status === "connected" ? "connected" : "fallback ready"}
+                          </span>
+                        </span>
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            eng.status === "connected"
-                              ? isSelected
-                                ? "bg-[#0A0B0E]"
-                                : "bg-emerald-400"
-                              : "bg-amber-400"
+                          className={`block mono text-[9.5px] mt-0.5 leading-snug ${
+                            isSelected ? "text-[#0A0B0E]/75" : "text-[#C0C2B8]"
                           }`}
-                        />
-                        {eng.status === "connected" ? "connected" : "fallback ready"}
-                      </span>
-                    </span>
-                    <span
-                      className={`block mono text-[9.5px] mt-0.5 leading-snug ${
-                        isSelected ? "text-[#0A0B0E]/75" : "text-[#C0C2B8]"
-                      }`}
-                    >
-                      {eng.desc}
-                    </span>
+                        >
+                          {eng.desc}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="flex items-center gap-1.5">
+                          <span className="text-[12.5px] font-bold">
+                            {eng.userLabel || eng.label}
+                          </span>
+                          {eng.userBadge && (
+                            <span
+                              className={`px-1.5 py-0.2 rounded-full mono text-[8.5px] font-semibold ${
+                                isSelected
+                                  ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
+                                  : eng.comingSoon
+                                  ? "bg-[#1C1F2B] text-[#9CA3AF] border border-[#2A2E3D]"
+                                  : "bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30"
+                              }`}
+                            >
+                              {eng.userBadge}
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className={`block text-[10.5px] mt-0.5 leading-snug truncate ${
+                            isSelected ? "text-[#0A0B0E]/80 font-medium" : "text-[#9CA3AF]"
+                          }`}
+                        >
+                          {eng.userDesc || eng.desc}
+                        </span>
+                      </>
+                    )}
                   </span>
-                  {isSelected && <Check size={16} className="text-[#0A0B0E] shrink-0" />}
+                  {isSelected && <Check size={15} className="text-[#0A0B0E] shrink-0" />}
                 </button>
               );
             })}
@@ -660,6 +753,14 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
             onClose={() => setActivePopover(null)}
           />
         )}
+          </div>
+        </div>
+        {/* Pointer caret anchored directly to the clicked pill */}
+        <div
+          aria-hidden="true"
+          className="absolute -bottom-1.5 w-3 h-3 rotate-45 bg-[#191E2C] border-r border-b border-[#3D4663]"
+          style={{ left: `${pos.arrowLeft - 6}px` }}
+        />
       </div>
     </div>
   );

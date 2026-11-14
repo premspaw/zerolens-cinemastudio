@@ -1,5 +1,6 @@
 import React from "react";
-import { Mic2, Eye, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import { Icon3DSoundWave, Icon3DClapper } from "../../../components/SketchDirectorIcons";
 
 interface StoryboardSceneInspectCardProps {
   activeIndex: number;
@@ -30,7 +31,7 @@ export default function StoryboardSceneInspectCard({
             <span className="mono text-[8.5px] font-black uppercase tracking-widest text-[#949EBA]">
               Voiceover &amp; what you’ll see
             </span>
-            <span className="inline-flex items-center gap-1 mono text-[8.5px] font-bold uppercase tracking-wider text-[#D5FF40]">
+            <span className="inline-flex items-center gap-1 mono text-[8.5px] font-bold uppercase tracking-wider text-sky-300">
               {detailsOpen ? "Close" : "Expand"}
               <ChevronDown
                 size={12}
@@ -42,10 +43,10 @@ export default function StoryboardSceneInspectCard({
           {detailsOpen && (
             <div className="space-y-2.5 px-3.5 pb-2.5 sm:px-4">
           {voiceover && (
-            <div className="flex items-start gap-2">
-              <Mic2 size={13} className="mt-0.5 shrink-0 text-[#D5FF40]" aria-hidden="true" />
+            <div className="flex items-start gap-2 rounded-lg border border-amber-400/20 bg-amber-500/5 p-2">
+              <Icon3DSoundWave className="size-4 mt-0.5 shrink-0" />
               <div className="min-w-0">
-                <p className="mono text-[8.5px] font-black uppercase tracking-widest text-white">
+                <p className="mono text-[8.5px] font-black uppercase tracking-widest text-amber-300">
                   Voiceover
                 </p>
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-[#E6E8F0]">
@@ -55,10 +56,10 @@ export default function StoryboardSceneInspectCard({
             </div>
           )}
           {visual && (
-            <div className="flex items-start gap-2">
-              <Eye size={13} className="mt-0.5 shrink-0 text-[#D5FF40]" aria-hidden="true" />
+            <div className="flex items-start gap-2 rounded-lg border border-sky-400/20 bg-sky-500/5 p-2">
+              <Icon3DClapper className="size-4 mt-0.5 shrink-0" />
               <div className="min-w-0">
-                <p className="mono text-[8.5px] font-black uppercase tracking-widest text-white">
+                <p className="mono text-[8.5px] font-black uppercase tracking-widest text-sky-300">
                   What you’ll see
                 </p>
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-[#E6E8F0]">
@@ -74,11 +75,11 @@ export default function StoryboardSceneInspectCard({
 
       {sceneDetails.length > 0 && (
         <details key={activeIndex} className="group border-t border-[#2A2E3D]">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 text-[10.5px] font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D5FF40] sm:px-4 bg-[#14161D] hover:bg-[#1A1D27] transition">
-            <span>Explore motion &amp; sound</span>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 text-[10.5px] font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400 sm:px-4 bg-[#14161D] hover:bg-[#1A1D27] transition">
+            <span className="text-violet-200">Explore motion &amp; sound</span>
             <ChevronDown
               size={13}
-              className="text-[#D5FF40] transition-transform group-open:rotate-180"
+              className="text-violet-300 transition-transform group-open:rotate-180"
               aria-hidden="true"
             />
           </summary>

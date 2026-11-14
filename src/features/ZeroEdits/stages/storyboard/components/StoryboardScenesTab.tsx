@@ -119,12 +119,12 @@ export default function StoryboardScenesTab({
 
       <div className="px-3 pt-2 pb-3 sm:px-3.5 sm:pb-3.5">
         {/* Play/Pause, View Mode, and Recreate Header Controls */}
-        <div className="flex items-center justify-between pb-2 text-[10.5px] font-semibold text-[#D5FF40]">
+        <div className="flex items-center justify-between pb-2 text-[10.5px] font-semibold">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setCycling(!cycling)}
-              className="hover:underline cursor-pointer"
+              className="text-sky-300 hover:text-sky-200 hover:underline cursor-pointer"
             >
               {cycling ? "Pause scenes" : "Play scenes"}
             </button>
@@ -137,7 +137,7 @@ export default function StoryboardScenesTab({
                 title="Single Scene Card View"
                 className={`px-1.5 py-0.5 rounded text-[9.5px] flex items-center gap-1 cursor-pointer transition ${
                   viewMode === "card"
-                    ? "bg-[#D5FF40] text-[#0A0B0E] font-bold"
+                    ? "bg-sky-500/20 text-sky-200 border border-sky-400/40 font-bold"
                     : "text-[#C0C2B8] hover:text-white"
                 }`}
               >
@@ -150,7 +150,7 @@ export default function StoryboardScenesTab({
                 title="All Scenes Overview View"
                 className={`px-1.5 py-0.5 rounded text-[9.5px] flex items-center gap-1 cursor-pointer transition ${
                   viewMode === "overview"
-                    ? "bg-[#D5FF40] text-[#0A0B0E] font-bold"
+                    ? "bg-sky-500/20 text-sky-200 border border-sky-400/40 font-bold"
                     : "text-[#C0C2B8] hover:text-white"
                 }`}
               >
@@ -165,7 +165,7 @@ export default function StoryboardScenesTab({
               type="button"
               disabled={disabled || isRecreatingScene}
               onClick={toggleRecreate}
-              className="inline-flex items-center gap-1 rounded-full border border-[#2A2E3D] bg-[#D5FF40] text-[#0A0B0E] px-2.5 py-0.5 text-[10px] font-bold hover:bg-[#C0EC2B] transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full border border-violet-400/45 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 px-2.5 py-0.5 text-[10px] font-bold transition cursor-pointer disabled:opacity-50"
             >
               <RefreshCw size={10} className={isRecreatingScene ? "animate-spin" : ""} />
               <span>
@@ -200,15 +200,15 @@ export default function StoryboardScenesTab({
                   }}
                   className={`rounded-lg border p-2 transition cursor-pointer flex items-center justify-between gap-2 ${
                     isSelected
-                      ? "border-[#D5FF40] bg-[#181C26] shadow-2xs"
-                      : "border-[#2A2E3D]/50 bg-[#12141A] hover:border-[#D5FF40]/40"
+                      ? "border-sky-400/60 bg-sky-500/10 shadow-2xs"
+                      : "border-[#2A2E3D]/50 bg-[#12141A] hover:border-sky-400/35"
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <span
                       className={`mono text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
                         isSelected
-                          ? "bg-[#D5FF40] text-[#0A0B0E]"
+                          ? "bg-sky-400 text-[#0A0B0E]"
                           : "bg-[#0A0B0E] text-[#9CA3AF] border border-[#2A2E3D]"
                       }`}
                     >
@@ -219,7 +219,7 @@ export default function StoryboardScenesTab({
                         <span className="text-[11px] font-bold text-white truncate">
                           {beat.label}
                         </span>
-                        <span className="mono text-[8.5px] text-[#D5FF40]/90 font-medium shrink-0">
+                        <span className="mono text-[8.5px] text-sky-300/90 font-medium shrink-0">
                           {sceneTiming(beat)}
                         </span>
                       </div>
@@ -231,7 +231,7 @@ export default function StoryboardScenesTab({
                     </div>
                   </div>
 
-                  <span className="mono text-[9px] font-bold text-[#D5FF40] shrink-0">
+                  <span className={`mono text-[9px] font-bold shrink-0 ${isSelected ? "text-emerald-300" : "text-sky-300/80"}`}>
                     {isSelected ? "Active" : "Jump"}
                   </span>
                 </div>
@@ -251,7 +251,7 @@ export default function StoryboardScenesTab({
             <div className="px-3.5 py-3 sm:px-4">
               {/* Meta status bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 mono text-[8.5px] uppercase tracking-[0.12em] text-[#C0C2B8]">
-                <span>
+                <span className="text-sky-300 font-semibold">
                   Scene {String(activeIndex + 1).padStart(2, "0")} /{" "}
                   {String(beats.length).padStart(2, "0")}
                 </span>
@@ -260,16 +260,7 @@ export default function StoryboardScenesTab({
                     <Pip mood={sceneMood} size={15} interactive={false} />
                     <span>Zee: {PIP_MOOD_META[sceneMood]?.label}</span>
                   </span>
-                  <span>{sceneTiming(activeScene)}</span>
-                  <button
-                    type="button"
-                    disabled={disabled || isRecreatingScene}
-                    onClick={toggleRecreate}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#2A2E3D] bg-[#0C0C0E] hover:bg-[#D5FF40] hover:text-[#0A0B0E] px-2 py-0.5 mono text-[8.5px] font-bold text-white transition cursor-pointer"
-                  >
-                    <RefreshCw size={9} />
-                    <span>Recreate</span>
-                  </button>
+                  <span className="text-[#9CA3AF]">{sceneTiming(activeScene)}</span>
                 </div>
               </div>
 
@@ -306,11 +297,11 @@ export default function StoryboardScenesTab({
               )}
 
               {/* Scene Header & Spoken Dialogue */}
-              <h4 className="mt-2 text-[10px] font-black uppercase tracking-widest text-[#D5FF40]">
+              <h4 className="mt-2 text-[10px] font-black uppercase tracking-widest text-sky-300">
                 {activeScene.label}
               </h4>
-              <div className="mt-1.5 border-l-2 border-[#D5FF40] pl-2.5">
-                <p className="mb-0.5 mono text-[8px] uppercase tracking-widest text-[#C0C2B8]">
+              <div className="mt-1.5 border-l-2 border-amber-400/80 pl-2.5">
+                <p className="mb-0.5 mono text-[8px] uppercase tracking-widest text-amber-300/90">
                   {script ? "Spoken Dialogue (Synced)" : "Visual storytelling"}
                 </p>
                 <p

@@ -141,10 +141,11 @@ export default function createPipelineBRouter(deps = {}) {
       const userScript = String(req.body?.script || req.body?.userScript || '').trim();
       const templateId = String(req.body?.templateId || 'storyExplainer').trim();
 
-      // Enqueue the job immediately into our concurrency controller
-      const queueStatus = globalPipelineBQueue.enqueueJob({
+      // Enqueue the job immediately into our BullMQ / concurrency controller
+      const queueStatus = await globalPipelineBQueue.enqueueJob({
         runId,
         videoPath: rawVideoPath,
+        cloudVideoUrl: publicUrl,
         userScript,
         templateId,
         runnerFn: async (onProgress) => {
@@ -182,10 +183,10 @@ export default function createPipelineBRouter(deps = {}) {
   /**
    * GET /api/pipeline-b/status/:runId
    */
-  router.get('/status/:runId', (req, res) => {
+  router.get('/status/:runId', async (req, res) => {
     try {
       const { runId } = req.params;
-      const status = globalPipelineBQueue.getJobStatus(runId);
+      const status = await globalPipelineBQueue.getJobStatus(runId);
       const state = status.state || status.result || {
         runId,
         status: status.status === 'COMPLETED' ? 'completed' : 'processing',
@@ -216,10 +217,10 @@ export default function createPipelineBRouter(deps = {}) {
   /**
    * GET /api/pipeline-b/preview/:runId
    */
-  router.get('/preview/:runId', (req, res) => {
+  router.get('/preview/:runId', async (req, res) => {
     try {
       const { runId } = req.params;
-      const status = globalPipelineBQueue.getJobStatus(runId);
+      const status = await globalPipelineBQueue.getJobStatus(runId);
       const state = status.result || status;
       const runFolder = path.join(runsRoot, runId);
       const reelTsxPath = path.join(runFolder, 'TalkingHeadReel.tsx');
@@ -537,13 +538,9 @@ export default function createPipelineBRouter(deps = {}) {
   /**
    * GET /api/pipeline-b/jobs (Queue diagnostic dashboard)
    */
-  router.get('/jobs', (req, res) => {
-    res.json({
-      activeCount: globalPipelineBQueue.activeJobs.size,
-      waitingCount: globalPipelineBQueue.waitingQueue.length,
-      maxConcurrent: globalPipelineBQueue.maxConcurrent,
-      completedCount: globalPipelineBQueue.completedJobs.size,
-    });
+  router.get('/jobs', async (req, res) => {
+    const metrics = await globalPipelineBQueue.getQueueMetrics();
+    res.json(metrics);
   });
 
   return router;

@@ -91,6 +91,12 @@ export const SHORTS_COST = {
     zeroedits_story_render: 5,
     zeroedits_scene_regen: 1,
     zeroedits_spark_code: 3,
+
+    // Director & Script Room
+    director_reference_clone: 2,
+    director_beat_eval: 0.5,
+    script_brain_gen: 1,
+    script_transcribe: 1,
 };
 
 /**

@@ -94,7 +94,7 @@ export default function StudioInputConsole({
   setStudioMode,
   autoEditTemplate,
   setAutoEditTemplate,
-  engine = "spark",
+  engine = "gemini",
   setEngine,
   format,
   setFormat,
@@ -144,12 +144,15 @@ export default function StudioInputConsole({
   isInternetEnabled,
   audioStyle,
 }: StudioInputConsoleProps) {
+  const consoleContainerRef = React.useRef<HTMLDivElement>(null);
+
   return (
-    <div className="sticky bottom-0 z-20 px-3 lg:px-8 pb-[calc(14px+var(--safe-area-inset-bottom,0px))] pt-2 bg-gradient-to-t from-[#0A0B0E] via-[#0A0B0E]/95 to-transparent">
+    <div className="shrink-0 relative z-20 px-3 lg:px-8 pb-[calc(12px+var(--safe-area-inset-bottom,0px))] pt-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/35">
       <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} max-w-[780px]`}>
-        <div className="relative">
+        <div ref={consoleContainerRef} className="relative">
           {/* Popovers (Format, Engine, Timing, Voice) */}
           <ConsolePopovers
+            anchorContainerRef={consoleContainerRef}
             activePopover={activePopover}
             setActivePopover={setActivePopover}
             studioMode={studioMode}

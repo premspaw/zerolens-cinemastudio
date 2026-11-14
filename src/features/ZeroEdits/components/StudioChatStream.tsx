@@ -99,7 +99,7 @@ export default function StudioChatStream({
           );
         } catch {}
       }}
-      className="flex-1 overflow-y-auto px-[5px] lg:px-2.5 pt-10 space-y-4 lg:space-y-5 pb-[120px] lg:pb-[130px]"
+      className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-[5px] lg:px-2.5 pt-14 space-y-4 lg:space-y-5 pb-6"
     >
       {/* Active Locked Project / Series Identity Banner */}
       {activeProject && (
@@ -421,6 +421,14 @@ export default function StudioChatStream({
                           shortsCharged={message.shortsCharged}
                           voiceEnabled={message.voiceEnabled}
                           voiceTracks={message.voiceTracks}
+                          format={message.format}
+                          activeBeat={activeBeat}
+                          isGenerating={isGenerating || isGeneratingCode}
+                          generatingStep={generatingStep}
+                          soundEffectsTrack={message.soundEffectsTrack}
+                          onSoundTrackGenerated={(track) =>
+                            updateMessage(message.id, { soundEffectsTrack: track })
+                          }
                           onEdit={(scene) => {
                             setSelectedMessageId(message.id);
                             setInput(`Recreate scene ${scene}: `);

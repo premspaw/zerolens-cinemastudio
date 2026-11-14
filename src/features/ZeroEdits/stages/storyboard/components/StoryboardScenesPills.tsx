@@ -30,17 +30,17 @@ export default function StoryboardScenesPills({
               setSelectedScene(sceneIndex);
               setCycling(false);
             }}
-            className={`shrink-0 rounded-full border px-3 py-1 inline-flex items-center gap-1.5 transition-all duration-200 text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D5FF40] cursor-pointer ${
+            className={`shrink-0 rounded-full border px-3 py-1 inline-flex items-center gap-1.5 transition-all duration-200 text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 cursor-pointer ${
               isSelected
-                ? "border-2 border-[#2A2E3D] bg-[#D5FF40] text-[#0A0B0E] shadow-[0_4px_16px_rgba(0,0,0,0.5)] font-bold scale-[1.02]"
-                : "border border-[#2A2E3D] bg-[#14161D] text-white hover:border-[#D5FF40]/60 hover:bg-[#1A1D27]"
+                ? "border-sky-400/60 bg-sky-500/20 text-white shadow-[0_4px_14px_rgba(56,189,248,0.18)] font-bold scale-[1.02]"
+                : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-sky-400/40 hover:text-white hover:bg-[#1A1D27]"
             }`}
           >
             <span
               className={`mono text-[9px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded-full ${
                 isSelected
-                  ? "bg-[#0A0B0E] text-[#D5FF40]"
-                  : "bg-[#0C0C0E] border border-[#2A2E3D] text-[#C0C2B8]"
+                  ? "bg-sky-400 text-[#0A0B0E]"
+                  : "bg-[#0C0C0E] border border-[#2A2E3D] text-[#9CA3AF]"
               }`}
             >
               0{sceneIndex + 1}
@@ -48,7 +48,7 @@ export default function StoryboardScenesPills({
             <span className="font-semibold whitespace-nowrap">{beat.label}</span>
             <span
               className={`mono text-[8.5px] whitespace-nowrap font-medium ${
-                isSelected ? "text-[#0A0B0E]/80 font-bold" : "text-[#C0C2B8]"
+                isSelected ? "text-sky-200 font-bold" : "text-[#9CA3AF]"
               }`}
             >
               · {sceneTiming(beat)}

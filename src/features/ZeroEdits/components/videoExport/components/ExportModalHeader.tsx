@@ -30,7 +30,7 @@ export const ExportModalHeader: React.FC<ExportModalHeaderProps> = ({
             </span>
           </div>
           <div className="text-[10px] text-[#C0C2B8] font-medium">
-            Meta Hackathon Ready • Ready for Reels, Shorts & TikTok
+            Ready for Reels, Shorts & TikTok
           </div>
         </div>
       </div>

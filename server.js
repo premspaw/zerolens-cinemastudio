@@ -485,9 +485,14 @@ if (!globalThis.File) {
 // -------------------------------------------------------------
 // REDIS / BULLMQ QUEUE SETUP (Optional - graceful no-op fallback)
 // -------------------------------------------------------------
-const REDIS_URL = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
+import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from './server/lib/redisConfig.js';
+import { editsRenderQueue } from './server/lib/editsQueue.js';
+import { globalPipelineBQueue } from './server/pipeline-b/queue/jobQueue.js';
+
+const REDIS_URL = resolveRedisUrl({ allowLocalDefault: process.env.NODE_ENV !== 'production' });
 let imageQueue = null;
 let videoQueue = null;
+let isRedisConnected = false;
 const inMemoryJobStatus = new Map();
 
 let updateJobStatus = async (jobId, state, data = null, error = null) => {
@@ -500,28 +505,11 @@ let updateJobStatus = async (jobId, state, data = null, error = null) => {
 
 let getJobStatus = async (jobId) => inMemoryJobStatus.get(jobId) || null;
 
-const isRedisAvailable = () => new Promise((resolve) => {
-    try {
-        const url = new URL(REDIS_URL);
-        const host = url.hostname || '127.0.0.1';
-        const port = parseInt(url.port) || 6379;
-        const s = net.createConnection({ host, port: port });
-        s.setTimeout(5000);
-        s.on('connect', () => { s.destroy(); resolve(true); });
-        s.on('error', () => { s.destroy(); resolve(false); });
-        s.on('timeout', () => { s.destroy(); resolve(false); });
-    } catch (e) {
-        console.warn('[REDIS] Invalid URL:', REDIS_URL);
-        resolve(false);
-    }
-});
-
-if (await isRedisAvailable()) {
+if (REDIS_URL && await isRedisReachable(REDIS_URL, 3000)) {
     try {
         const { Queue, Worker } = await import('bullmq');
-        const { default: Redis } = await import('ioredis');
-
-        const redisConn = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
+        const redisConn = await createBullRedisConnection(REDIS_URL);
+        isRedisConnected = true;
         redisConn.on('error', (err) => {
             console.warn('[REDIS] Error:', err.message);
         });
@@ -2618,6 +2606,39 @@ app.use('/api/pipeline-b', createPipelineBRouter(deps));
 // ── EDITS Studio (ZeroEdits / Paper Studio Engine) ───────────────────────────
 app.use('/api', createEditsRouter(deps));
 
+// ── Health & Queue Diagnostics (Railway + 100-User Monitoring) ───────────────
+app.get('/api/health', (req, res) => {
+    res.json({
+        ok: true,
+        env: process.env.NODE_ENV || 'development',
+        redisConnected: isRedisConnected,
+        appOrigin: APP_ORIGIN,
+        uptimeSec: Math.round(process.uptime())
+    });
+});
+
+app.get('/api/queue/health', async (req, res) => {
+    try {
+        const [imgCounts, vidCounts, pipelineBMetrics] = await Promise.all([
+            imageQueue ? imageQueue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed') : null,
+            videoQueue ? videoQueue.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed') : null,
+            globalPipelineBQueue.getQueueMetrics()
+        ]);
+        res.json({
+            ok: true,
+            redisConnected: isRedisConnected,
+            queues: {
+                imageGeneration: imgCounts ? { mode: 'bullmq-redis', ...imgCounts } : { mode: 'direct-fallback' },
+                videoGeneration: vidCounts ? { mode: 'bullmq-redis', ...vidCounts } : { mode: 'direct-fallback' },
+                pipelineB: pipelineBMetrics,
+                editsRender: editsRenderQueue.getStats()
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ ok: false, error: err.message });
+    }
+});
+
 // Explicit JSON 404 handler for any unhandled /api requests so they never return HTML
 app.use('/api', (req, res) => {
     res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
@@ -2633,13 +2654,13 @@ app.get(/^\/(?!api).*/, (req, res) => {
     // Only known client-side app routes should receive the SPA shell. Returning the
     // shell for every unknown URL makes nonexistent pages look like successful 200s.
     const appRoutes = new Set([
-        '/', '/edits', '/mobile-record', '/playground', '/avatar',
+        '/', '/edits', '/reels', '/mobile-record', '/playground', '/avatar',
         '/avatar-studio', '/avatarstudio', '/living-avatar', '/directors-cut',
         '/marketing', '/ads-studio', '/carousel', '/ugc', '/motion-control', '/assets',
         '/admin', '/auth', '/settings', '/pricing', '/brand-voice', '/agent',
         '/cinematic-studio', '/studio', '/yourvoice', '/mcp-connection', '/storyboard',
-        '/templates', '/design', '/remix', '/object-swap', '/ai-influencer',
-        '/creator-influencer', '/remixnfluencer'
+        '/templates', '/styles', '/ai-create', '/pipeline-c', '/design', '/remix',
+        '/object-swap', '/ai-influencer', '/creator-influencer', '/remixnfluencer'
     ]);
     const routePath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
     if (!appRoutes.has(routePath)) {
@@ -2660,7 +2681,7 @@ app.get(/^\/(?!api).*/, (req, res) => {
             VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
             VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
             VITE_API_URL: process.env.VITE_API_URL || '',
-            VITE_MOBILE_RECORD_ORIGIN: process.env.VITE_MOBILE_RECORD_ORIGIN || ''
+            VITE_MOBILE_RECORD_ORIGIN: process.env.VITE_MOBILE_RECORD_ORIGIN || (process.env.NODE_ENV === 'production' ? APP_ORIGIN : '')
         })};</script>`;
         html = html.replace('</head>', `${envScript}</head>`);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');

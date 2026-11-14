@@ -1,7 +1,6 @@
 import React from "react";
 import { SkipBack, SkipForward } from "lucide-react";
 import PreviewCard from "../stages/PreviewCard";
-import StudioSoundDesignPanel from "./StudioSoundDesignPanel";
 import type { ChatMessageItem, Beat, VoiceType, ThemeConfig, VideoAspectRatio, FormatType, TimingType } from "../types";
 import type { GalleryClipItem } from "../lib/pipeline-b/explainer-canvas-renderer";
 
@@ -70,10 +69,10 @@ export default function StudioPreviewSidebar({
   handleRecreateSingleScene,
 }: StudioPreviewSidebarProps) {
   return (
-    <aside className="hidden lg:flex w-[400px] shrink-0 border-l border-[#2A2E3D] bg-gradient-to-b from-[#0E1015] via-[#14161D] to-[#0A0B0E] flex-col items-center sticky top-0 h-screen overflow-y-auto scrollbar-none shadow-[-4px_0_24px_-12px_rgba(0,0,0,0.5)] z-30">
-      <div className="py-3 px-2 w-full max-w-[365px] flex flex-col">
-        <div className="flex items-center justify-between mb-3 px-1">
-          <div className="flex items-center gap-1.5 mono text-[11px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
+    <aside className="hidden lg:flex w-[396px] shrink-0 border-l border-[#2A2E3D] bg-gradient-to-b from-[#0E1015] via-[#14161D] to-[#0A0B0E] flex-col items-center h-full overflow-y-auto scrollbar-none shadow-[-4px_0_24px_-12px_rgba(0,0,0,0.5)] z-30">
+      <div className="py-1.5 px-2.5 w-full max-w-[372px] flex flex-col">
+        <div className="flex items-center justify-between mb-1.5 px-0.5">
+          <div className="flex items-center gap-1.5 mono text-[10px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
             <span className="w-1.5 h-1.5 rounded-full bg-[#D5FF40] animate-pulse" />
             <span>
               Live Preview |{" "}
@@ -83,18 +82,18 @@ export default function StudioPreviewSidebar({
             </span>
           </div>
           {!(activeMessage?.videoUrl || activeMessage?.finalDownloadUrl) && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <button
                 onClick={() => setActiveBeat((prev) => Math.max(0, prev - 1))}
                 disabled={activeBeat <= 0}
                 aria-label="Previous scene"
                 title="Previous scene"
-                className="w-8 h-8 rounded-full bg-[#14161D] border border-[#2A2E3D] grid place-items-center hover:bg-[#1C1F2B] hover:border-[#D5FF40]/40 transition active:scale-95 shadow-xs cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                className="w-6 h-6 rounded-full bg-[#14161D] border border-[#2A2E3D] grid place-items-center hover:bg-[#1C1F2B] hover:border-[#D5FF40]/40 transition active:scale-95 shadow-xs cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
-                <SkipBack size={13} className="text-white" />
+                <SkipBack size={11} className="text-white" />
               </button>
               {currentBeats.length > 0 && (
-                <span className="mono text-[10px] text-[#A2A8B4] px-1 font-medium select-none">
+                <span className="mono text-[9.5px] text-[#A2A8B4] px-1 font-medium select-none">
                   {activeBeat + 1}/{currentBeats.length}
                 </span>
               )}
@@ -110,9 +109,9 @@ export default function StudioPreviewSidebar({
                 }
                 aria-label="Next scene"
                 title="Next scene"
-                className="w-8 h-8 rounded-full bg-[#14161D] border border-[#2A2E3D] grid place-items-center hover:bg-[#1C1F2B] hover:border-[#D5FF40]/40 transition active:scale-95 shadow-xs cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                className="w-6 h-6 rounded-full bg-[#14161D] border border-[#2A2E3D] grid place-items-center hover:bg-[#1C1F2B] hover:border-[#D5FF40]/40 transition active:scale-95 shadow-xs cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
-                <SkipForward size={13} className="text-white" />
+                <SkipForward size={11} className="text-white" />
               </button>
             </div>
           )}
@@ -172,19 +171,6 @@ export default function StudioPreviewSidebar({
                 )
               : Promise.resolve()
           }
-        />
-
-        {/* Sound Design — per-scene sounds, visible while the video generates */}
-        <StudioSoundDesignPanel
-          beats={currentBeats}
-          activeBeat={activeBeat}
-          isGenerating={isGenerating || isGeneratingCode}
-          generatingStep={generatingStep}
-          soundEffectsTrack={activeMessage?.soundEffectsTrack}
-          onSelectBeat={(idx) => {
-            setActiveBeat(idx);
-          }}
-          onSoundTrackGenerated={onSoundTrackGenerated}
         />
       </div>
     </aside>
