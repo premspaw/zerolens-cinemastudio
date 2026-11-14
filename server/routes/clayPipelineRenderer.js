@@ -649,8 +649,8 @@ export async function renderClayReelToMp4({
     ffArgs.push(
       '-i', mixWavPath,
       '-c:v', 'libx264',
-      '-crf', '18',
-      '-preset', 'veryfast',
+      '-crf', '19',
+      '-preset', 'ultrafast',
       '-threads', '0',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
@@ -662,8 +662,8 @@ export async function renderClayReelToMp4({
   } else {
     ffArgs.push(
       '-c:v', 'libx264',
-      '-crf', '18',
-      '-preset', 'veryfast',
+      '-crf', '19',
+      '-preset', 'ultrafast',
       '-threads', '0',
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',
@@ -696,47 +696,74 @@ export async function renderClayReelToMp4({
   const networkRequests = [];
 
   try {
-    const page = await context.newPage();
-
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
-    });
-    page.on('pageerror', (err) => {
-      consoleErrors.push(err.message || String(err));
-    });
-    await page.route('**/*', (route) => {
-      const url = route.request().url();
-      if (url.startsWith('file://') || url.startsWith('data:') || url.includes('unpkg.com') || url.includes('googleapis.com') || url.includes('gstatic.com') || url.includes('cdnjs.cloudflare.com')) {
-        return route.continue();
-      }
-      networkRequests.push(url);
-      return route.abort();
-    });
-
     const fileUrl = `file:///${reelHtmlPath.replace(/\\/g, '/')}?render=1`;
-    await page.goto(fileUrl, { waitUntil: 'load', timeout: 20000 });
+    const workerCount = Math.min(4, Math.max(1, Math.ceil(totalFrames / 30)));
+    const frames = new Array(totalFrames);
 
-    try {
-      await page.waitForFunction(() => typeof window.renderFrame === 'function', { timeout: 15000 });
-    } catch (waitErr) {
-      console.warn('[renderClayReelToMp4] window.renderFrame not detected within 15s:', waitErr.message);
+    // Warm up the shared context cache with the first page, then fan out across parallel tabs
+    const setupPage = async () => {
+      const p = await context.newPage();
+      p.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
+      p.on('pageerror', (err) => {
+        consoleErrors.push(err.message || String(err));
+      });
+      await p.route('**/*', (route) => {
+        const url = route.request().url();
+        if (
+          url.startsWith('file://') ||
+          url.startsWith('data:') ||
+          url.includes('unpkg.com') ||
+          url.includes('googleapis.com') ||
+          url.includes('gstatic.com') ||
+          url.includes('cdnjs.cloudflare.com')
+        ) {
+          return route.continue();
+        }
+        networkRequests.push(url);
+        return route.abort();
+      });
+      await p.goto(fileUrl, { waitUntil: 'load', timeout: 20000 });
+      try {
+        await p.waitForFunction(() => typeof window.renderFrame === 'function', { timeout: 15000 });
+      } catch (waitErr) {
+        console.warn('[renderClayReelToMp4] window.renderFrame not detected within 15s:', waitErr.message);
+      }
+      return p;
+    };
+
+    const pages = await Promise.all(Array.from({ length: workerCount }, () => setupPage()));
+    const chunkSize = Math.ceil(totalFrames / workerCount);
+
+    await Promise.all(
+      pages.map(async (p, wIdx) => {
+        const start = wIdx * chunkSize;
+        const end = Math.min(totalFrames, start + chunkSize);
+        for (let i = start; i < end; i++) {
+          const t = +(i / fps).toFixed(4);
+          await p.evaluate((timeSec) => {
+            /* global window */
+            if (typeof window.renderFrame === 'function') {
+              window.renderFrame(timeSec);
+            }
+          }, t);
+          frames[i] = await p.screenshot({ type: 'jpeg', quality: 88 });
+        }
+      })
+    );
+
+    if (frames[thumbIdx]) {
+      try { fs.writeFileSync(thumbnailPath, frames[thumbIdx]); } catch (_) {}
     }
 
     for (let i = 0; i < totalFrames; i++) {
-      const t = +(i / fps).toFixed(4);
-      await page.evaluate((timeSec) => {
-        /* global window */
-        if (typeof window.renderFrame === 'function') {
-          window.renderFrame(timeSec);
-        }
-      }, t);
-      const buf = await page.screenshot({ type: 'jpeg', quality: 92 });
-      if (i === thumbIdx) {
-        try { fs.writeFileSync(thumbnailPath, buf); } catch (_) {}
-      }
+      const buf = frames[i];
+      if (!buf) continue;
       if (!ffProc.stdin.write(buf)) {
         await new Promise((res) => ffProc.stdin.once('drain', res));
       }
+      frames[i] = null; // Free memory immediately as it streams to FFmpeg
     }
     ffProc.stdin.end();
   } catch (err) {
