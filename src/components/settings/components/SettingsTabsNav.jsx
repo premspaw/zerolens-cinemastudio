@@ -3,7 +3,10 @@ import { cn } from '../../../lib/utils';
 
 export default function SettingsTabsNav({ tabs, activeTab, setActiveTab }) {
   return (
-    <div className="flex items-center overflow-x-auto no-scrollbar gap-1.5 p-1.5 bg-white/[0.03] border border-white/[0.08] rounded-2xl shrink-0 font-['Poppins',sans-serif]">
+    <nav
+      aria-label="Settings sections"
+      className="flex items-center overflow-x-auto no-scrollbar gap-1.5 p-1.5 bg-[#11131A] border border-white/10 rounded-xl shrink-0"
+    >
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isSelected = activeTab === tab.id;
@@ -13,26 +16,29 @@ export default function SettingsTabsNav({ tabs, activeTab, setActiveTab }) {
             type="button"
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-black uppercase tracking-wider transition-all cursor-pointer select-none active:scale-95 shrink-0 whitespace-nowrap",
+              "flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer select-none shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]",
               isSelected
-                ? "bg-[#D5FF40] text-black shadow-[0_0_20px_rgba(213,255,64,0.3)] font-black"
-                : "text-[#C0C2B8] hover:text-white hover:bg-white/5"
+                ? "bg-[#D5FF40] text-black"
+                : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
             )}
           >
-            <Icon size={13} className={isSelected ? "text-black" : "text-[#C0C2B8]"} />
+            <Icon className={cn("size-3.5 shrink-0", isSelected ? "text-black" : "text-zinc-400")} />
             <span>{tab.label}</span>
             {tab.badge && (
-              <span className={cn(
-                "text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.2 rounded-md hidden sm:inline-block",
-                isSelected ? "bg-black/20 text-black font-extrabold" : "bg-white/10 text-[#D5FF40]"
-              )}>
+              <span
+                className={cn(
+                  "text-[10px] font-mono font-bold px-1.5 py-0.5 rounded tabular-nums",
+                  isSelected
+                    ? "bg-black/15 text-black"
+                    : "bg-white/[0.07] text-[#D5FF40]"
+                )}
+              >
                 {tab.badge}
               </span>
             )}
           </button>
         );
       })}
-    </div>
+    </nav>
   );
 }
-

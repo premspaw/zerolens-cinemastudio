@@ -13,18 +13,17 @@ import SettingsSecurityTab from '../settings/components/SettingsSecurityTab';
 import SettingsNotificationsTab from '../settings/components/SettingsNotificationsTab';
 import { UserCreditAuditModal } from '../admin/UserCreditAuditModal';
 import { AssetsLibrary } from '../panels/AssetsLibrary';
-import { PromoCarousel } from '../common/PromoCarousel';
 
 export default function SettingsPage() {
   const studio = useSettingsStudio();
 
   if (studio.loading) {
     return (
-      <div className="h-full w-full flex items-center justify-center bg-[#07070b]">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-10 h-10 text-[#D5FF40] animate-spin" />
-          <p className="text-zinc-500 text-xs font-mono font-bold uppercase tracking-widest">
-            Loading Account Settings...
+      <div className="h-full w-full flex items-center justify-center bg-[#090A0F]">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="size-8 text-[#D5FF40] animate-spin" />
+          <p className="text-zinc-400 text-xs font-medium">
+            Loading account settings
           </p>
         </div>
       </div>
@@ -32,15 +31,9 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-[#050508] text-white relative select-none font-['Poppins',sans-serif]">
-      {/* Ambient Background Neon Glows */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute top-0 left-1/4 w-[600px] max-w-full h-[350px] bg-gradient-to-b from-[#D5FF40]/10 via-emerald-500/5 to-transparent blur-[140px]" />
-        <div className="absolute bottom-10 right-0 w-[400px] max-w-full h-[400px] bg-purple-600/10 blur-[130px]" />
-      </div>
-
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-24 relative z-10 space-y-4 sm:space-y-6">
-        {/* 1. TOP HERO PROFILE & CREDIT STATUS BANNER */}
+    <div className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-[#090A0F] text-white font-['Poppins',sans-serif]">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-24 space-y-4 sm:space-y-5">
+        {/* 1. Account & Shorts Balance Header */}
         <SettingsHeroBanner
           profile={studio.profile}
           authUser={studio.authUser}
@@ -56,57 +49,42 @@ export default function SettingsPage() {
           handleTopUpRenew={studio.handleTopUpRenew}
         />
 
-        {/* 2. PROMO CAROUSEL */}
-        <div id="topup-carousel" className="space-y-1.5">
-          <PromoCarousel onSelectPack={studio.handlePurchasePack} />
-        </div>
-
-        {/* 3. NAVIGATION SEGMENTED TABS */}
+        {/* 2. Navigation Tabs */}
         <SettingsTabsNav
           tabs={studio.tabs}
           activeTab={studio.activeTab}
           setActiveTab={studio.setActiveTab}
         />
 
-        {/* 4. ACTIVE TAB CONTENT VIEW */}
-        <div className="space-y-4 sm:space-y-6">
-          {/* TAB 1: SHORTS & SUBSCRIPTION PACKS */}
+        {/* 3. Active Tab Content */}
+        <div className="space-y-4 sm:space-y-5">
           {studio.activeTab === 'credits' && (
             <SettingsCreditsTab
               currentTier={studio.currentTier}
               setActiveTab={studio.setActiveTab}
-              setActiveTabGlobal={studio.setActiveTabGlobal}
               showProductionRates={studio.showProductionRates}
               setShowProductionRates={studio.setShowProductionRates}
-              expandedPacks={studio.expandedPacks}
-              togglePack={studio.togglePack}
               handlePurchasePack={studio.handlePurchasePack}
               billingHistory={studio.billingHistory}
             />
           )}
 
-          {/* TAB 2: ASSETS & MEDIA LIBRARY */}
           {studio.activeTab === 'assets' && (
-            <div className="p-3 sm:p-6 rounded-2xl sm:rounded-3xl bg-black/40 border border-white/[0.08] backdrop-blur-xl space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+            <div className="p-3 sm:p-5 rounded-2xl bg-[#11131A] border border-white/10 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[10px] font-mono text-[#D5FF40] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded-full bg-[#D5FF40]/10 border border-[#D5FF40]/30">
-                      Vault
-                    </span>
-                    <span className="text-[10px] font-mono text-cyan-400 bg-cyan-500/10 border border-cyan-500/30 px-2 py-0.5 rounded-full font-bold">
-                      Cloud Synced
-                    </span>
-                  </div>
-                  <h3 className="text-base sm:text-xl font-black uppercase text-white tracking-tight flex items-center gap-2">
-                    <span>Studio Assets &amp; Generation History</span>
+                  <h3 className="text-base sm:text-lg font-bold text-white">
+                    Studio Assets &amp; Generation History
                   </h3>
-                  <p className="text-xs text-[#C0C2B8] mt-1 max-w-2xl leading-relaxed">
-                    Browse your media library, character references, videos, audio, and generation history.
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Browse your media library, character references, videos, and audio.
                   </p>
                 </div>
+                <span className="text-[11px] font-semibold text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-0.5 rounded-full self-start sm:self-auto">
+                  Cloud Synced
+                </span>
               </div>
-              <div className="min-h-[550px] rounded-2xl border border-white/10 bg-[#08080c] overflow-hidden p-2 sm:p-4">
+              <div className="min-h-[550px] rounded-xl border border-white/10 bg-[#090A0F] overflow-hidden p-2 sm:p-4">
                 <AssetsLibrary
                   setActiveTab={studio.setActiveTabGlobal}
                   onSelectReference={() => studio.setActiveTabGlobal('studio')}
@@ -115,7 +93,6 @@ export default function SettingsPage() {
             </div>
           )}
 
-          {/* TAB 3: USAGE & TRANSACTIONS */}
           {studio.activeTab === 'history' && (
             <SettingsHistoryTab
               fetchUserTransactions={studio.fetchUserTransactions}
@@ -124,14 +101,12 @@ export default function SettingsPage() {
             />
           )}
 
-          {/* TAB 4: ADMIN AUDIT */}
           {studio.activeTab === 'admin-audit' && (
             <SettingsAdminAuditTab
               setShowAuditModal={studio.setShowAuditModal}
             />
           )}
 
-          {/* TAB 5: MCP & CHATGPT CONNECTORS */}
           {studio.activeTab === 'mcp' && (
             <SettingsMcpTab
               handleCopyMcp={studio.handleCopyMcp}
@@ -139,7 +114,6 @@ export default function SettingsPage() {
             />
           )}
 
-          {/* TAB 6: ACCOUNT PROFILE */}
           {studio.activeTab === 'profile' && (
             <SettingsProfileTab
               fullName={studio.fullName}
@@ -151,7 +125,6 @@ export default function SettingsPage() {
             />
           )}
 
-          {/* TAB 7: STUDIO & AI PREFERENCES */}
           {studio.activeTab === 'preferences' && (
             <SettingsPreferencesTab
               defaultEngine={studio.defaultEngine}
@@ -166,7 +139,6 @@ export default function SettingsPage() {
             />
           )}
 
-          {/* TAB 8: SECURITY & API KEYS */}
           {studio.activeTab === 'security' && (
             <SettingsSecurityTab
               displayEmail={studio.displayEmail}
@@ -184,7 +156,6 @@ export default function SettingsPage() {
             />
           )}
 
-          {/* TAB 9: NOTIFICATIONS & ALERTS */}
           {studio.activeTab === 'notifications' && (
             <SettingsNotificationsTab
               securityAlerts={studio.securityAlerts}

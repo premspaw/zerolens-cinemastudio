@@ -558,8 +558,9 @@ export function useZeroEditsStudio() {
   // Save the whole library to server disk + R2 whenever reels change (fast save when a reel finishes).
   useEffect(() => {
     if (cloudReelsReadyForRef.current !== effectiveUserId) return;
-    const reels = slimReelsForStorage(messages).filter(isRealReel);
-    const payload = JSON.stringify(reels);
+    // Send full reels (including voiceTracks/SFX data: URIs) to the server so R2 persists permanent CDN audio URLs.
+    const reels = messages.filter(isRealReel);
+    const payload = JSON.stringify(slimReelsForStorage(reels));
     if (payload === cloudReelsJsonRef.current) return;
     if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
     const hasReadyReel = reels.some((r: any) => r.generationStatus === "ready" || r.sparkCode);
@@ -571,7 +572,29 @@ export function useZeroEditsStudio() {
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((json) => {
-          if (json?.success) cloudReelsJsonRef.current = payload;
+          if (json?.success) {
+            cloudReelsJsonRef.current = payload;
+            if (Array.isArray(json.reels) && json.reels.length > 0) {
+              const byId = new Map<string, any>(json.reels.map((item: any) => [item.id, item]));
+              setMessages((prev) => {
+                let changed = false;
+                const next = prev.map((m) => {
+                  const saved = byId.get(m.id);
+                  if (!saved) return m;
+                  const hadDataVoice = Array.isArray(m.voiceTracks) && m.voiceTracks.some((vt: any) => typeof vt?.url === "string" && vt.url.startsWith("data:"));
+                  const hadDataSfx = typeof m.soundEffectsTrack?.url === "string" && m.soundEffectsTrack.url.startsWith("data:");
+                  if (!hadDataVoice && !hadDataSfx) return m;
+                  changed = true;
+                  return {
+                    ...m,
+                    voiceTracks: saved.voiceTracks || m.voiceTracks,
+                    soundEffectsTrack: saved.soundEffectsTrack || m.soundEffectsTrack,
+                  };
+                });
+                return changed ? next : prev;
+              });
+            }
+          }
         })
         .catch(() => {});
     }, hasReadyReel ? 150 : 600);

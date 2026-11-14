@@ -475,6 +475,42 @@ export default function DirectorView({
   const qrUrl = useMemo(() => phoneLink(sessionId), [sessionId]);
   const qrSvgDataUri = useMemo(() => qrImage(qrUrl), [qrUrl]);
 
+  // Keep the phone session synced automatically whenever beats are ready so
+  // scanning the inline QR code or opening the shareable link works immediately.
+  useEffect(() => {
+    if (!beats.length || !sessionId || sessionSynced) return;
+    const timer = setTimeout(() => {
+      void ensureSessionSaved(sessionId).catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beats.length, sessionId, sessionSynced]);
+
+  async function handleSharePhoneLink() {
+    setStatusError("");
+    try {
+      await ensureSessionSaved(sessionId);
+      const url = phoneLink(sessionId);
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({
+          title: topic || "ZeroLens Mobile Teleprompter",
+          text: "Open this link on your phone to shoot with the synced AI teleprompter:",
+          url,
+        });
+        setWaitingForPhone(true);
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopiedPhoneLink(true);
+      setWaitingForPhone(true);
+      setTimeout(() => setCopiedPhoneLink(false), 2500);
+    } catch (err) {
+      if ((err as any)?.name !== "AbortError") {
+        setStatusError(err instanceof Error ? err.message : "Could not share phone link.");
+      }
+    }
+  }
+
   const handleSelectTemplate = (tpl: DirectorTemplate) => {
     setTemplateId(tpl.id);
     setReferenceOpen(tpl.id === "reference_clone");
@@ -932,67 +968,106 @@ export default function DirectorView({
               mobilePane === "preview" ? "flex flex-1" : "hidden"
             )}
           >
-            {/* Compact Shoot Launch Dock: QR + Copy Link + One-Click Open in Web */}
-            <div className="flex shrink-0 items-center gap-2.5 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-2">
-              <button
-                type="button"
-                onClick={handleOpenQrModal}
-                disabled={!beats.length}
-                aria-label="Enlarge phone teleprompter QR code"
-                title="Tap to enlarge QR for phone"
-                className="shrink-0 rounded-lg bg-white p-1 outline outline-1 outline-white/10 transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
-              >
-                <img
-                  src={qrSvgDataUri}
-                  alt="Scan to open teleprompter on phone"
-                  className="size-11 rounded-sm"
-                />
-              </button>
+            {/* Shoot Anywhere Dock: Scannable QR + Shareable Phone Link + Open on Phone / Web */}
+            <div className="flex shrink-0 flex-col gap-2 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-2.5">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleOpenQrModal}
+                  disabled={!beats.length}
+                  aria-label="Enlarge phone teleprompter QR code"
+                  title="Tap to enlarge QR for phone"
+                  className="shrink-0 rounded-xl bg-white p-1.5 shadow-sm outline outline-1 outline-white/15 transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
+                >
+                  <img
+                    src={qrSvgDataUri}
+                    alt="Scan to open teleprompter on phone"
+                    className="size-20 rounded-sm"
+                  />
+                </button>
 
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate text-xs font-bold text-white">Shoot Anywhere</span>
-                  {waitingForPhone && (
-                    <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold text-[#00FF87]">
-                      <span className="size-1.5 animate-pulse rounded-full bg-[#00FF87]" />
-                      Listening
-                    </span>
-                  )}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate text-xs font-bold text-white">Shoot Anywhere</span>
+                      {waitingForPhone && (
+                        <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold text-[#00FF87]">
+                          <span className="size-1.5 animate-pulse rounded-full bg-[#00FF87]" />
+                          Listening
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenQrModal}
+                      disabled={!beats.length}
+                      className="text-[10px] font-mono font-semibold text-[#D5FF40] hover:underline disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      Enlarge QR
+                    </button>
+                  </div>
+
+                  <p className="text-[10.5px] text-[#C0C2B8] leading-snug">
+                    Scan QR with phone camera, share the link, or open directly on your phone/browser.
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyPhoneLink}
+                      disabled={!beats.length}
+                      title="Copy Phone Link"
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 font-mono text-[10px] font-semibold text-white transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] disabled:opacity-40 cursor-pointer"
+                    >
+                      {copiedPhoneLink ? (
+                        <Check size={11} className="text-[#00FF87]" />
+                      ) : (
+                        <Copy size={11} />
+                      )}
+                      <span>{copiedPhoneLink ? "Copied" : "Copy Link"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSharePhoneLink}
+                      disabled={!beats.length}
+                      title="Share Phone Link"
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 font-mono text-[10px] font-semibold text-white transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] disabled:opacity-40 cursor-pointer"
+                    >
+                      <Smartphone size={11} />
+                      <span>Share</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleLaunchTeleprompter}
+                      disabled={launching || !beats.length}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-[#D5FF40] px-2.5 text-[10.5px] font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
+                    >
+                      {launching ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Icon3DCamera className="size-3.5" />
+                      )}
+                      <span>Open Camera</span>
+                    </button>
+                  </div>
                 </div>
-                <p className="truncate text-[10.5px] text-[#C0C2B8]">
-                  Scan QR on phone or open live AI camera in browser
-                </p>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleCopyPhoneLink}
-                  disabled={!beats.length}
-                  title="Copy Phone Link"
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 font-mono text-[10px] font-semibold text-white transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
-                >
-                  {copiedPhoneLink ? (
-                    <Check size={11} className="text-[#00FF87]" />
-                  ) : (
-                    <Copy size={11} />
-                  )}
-                  <span className="hidden sm:inline">{copiedPhoneLink ? "Copied" : "Link"}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleLaunchTeleprompter}
-                  disabled={launching || !beats.length}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#D5FF40] px-2.5 text-[11px] font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
-                >
-                  {launching ? (
-                    <Loader2 size={12} className="animate-spin" />
-                  ) : (
-                    <Icon3DCamera className="size-3.5" />
-                  )}
-                  <span>Open Web</span>
-                </button>
+              {/* Visible Shareable Phone URL */}
+              <div className="flex items-center gap-1.5 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 py-1">
+                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#D5FF40] shrink-0">
+                  Phone Link
+                </span>
+                <input
+                  type="text"
+                  readOnly
+                  value={qrUrl}
+                  onClick={(e) => (e.target as HTMLInputElement).select()}
+                  aria-label="Shareable phone teleprompter link"
+                  className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-[#C0C2B8] outline-none truncate"
+                />
               </div>
             </div>
 
@@ -1222,11 +1297,11 @@ export default function DirectorView({
               Scan with your phone camera to launch the synced 9:16 teleprompter.
             </p>
 
-            <div className="mt-3 inline-block rounded-2xl border border-[#2A2E3D] bg-white p-3 outline outline-1 outline-white/10">
+            <div className="mt-3 inline-block rounded-2xl border border-[#2A2E3D] bg-white p-4 shadow-lg outline outline-1 outline-white/10">
               <img
                 src={qrSvgDataUri}
                 alt="Scan QR to record on phone"
-                className="mx-auto size-44"
+                className="mx-auto size-64"
               />
             </div>
 

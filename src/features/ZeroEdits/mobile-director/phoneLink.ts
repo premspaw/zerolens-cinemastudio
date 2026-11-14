@@ -30,6 +30,6 @@ export function qrImage(link: string) {
       if (code.isDark(y, x)) rows.push("M" + (x+4) + " " + (y+4) + "h1v1h-1z");
     }
   }
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+(size+8)+' '+(size+8)+'" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path d="'+rows.join("")+'"/></svg>';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+(size+8)+' '+(size+8)+'" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path fill="#000000" d="'+rows.join("")+'"/></svg>';
   return "data:image/svg+xml," + encodeURIComponent(svg);
 }

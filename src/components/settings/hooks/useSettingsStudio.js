@@ -36,7 +36,7 @@ export function useSettingsStudio() {
       setActiveTab('credits');
     }
     setTimeout(() => {
-      const target = document.getElementById('topup-carousel') || document.getElementById('topup-packs');
+      const target = document.getElementById('topup-packs') || document.getElementById('topup-carousel');
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -269,15 +269,15 @@ export function useSettingsStudio() {
   const currentTier = profile?.tier || 'PRO';
 
   const tabs = [
-    { id: 'credits', label: 'Shorts & Subscription', icon: Coins, badge: `${userCredits}⚡` },
-    { id: 'assets', label: 'Assets & History Library', icon: FolderOpen, badge: 'Media' },
-    { id: 'history', label: 'Usage & Transactions', icon: Clock },
-    ...(isAdmin ? [{ id: 'admin-audit', label: 'Admin User & Credit Audit', icon: Shield, badge: 'Admin' }] : []),
-    { id: 'mcp', label: 'MCP & ChatGPT Connectors', icon: Cpu, badge: 'Live' },
-    { id: 'profile', label: 'Account & Identity', icon: User },
-    { id: 'preferences', label: 'Studio & AI Preferences', icon: Sliders },
-    { id: 'security', label: 'Security & API Keys', icon: ShieldCheck },
-    { id: 'notifications', label: 'Alerts & Webhooks', icon: Bell }
+    { id: 'credits', label: 'Credits & Plans', icon: Coins, badge: `${userCredits}⚡` },
+    { id: 'history', label: 'Usage', icon: Clock },
+    { id: 'assets', label: 'Assets', icon: FolderOpen },
+    { id: 'profile', label: 'Profile', icon: User },
+    { id: 'preferences', label: 'Preferences', icon: Sliders },
+    { id: 'security', label: 'Security', icon: ShieldCheck },
+    { id: 'notifications', label: 'Alerts', icon: Bell },
+    { id: 'mcp', label: 'Connectors', icon: Cpu, badge: 'Live' },
+    ...(isAdmin ? [{ id: 'admin-audit', label: 'Admin Audit', icon: Shield, badge: 'Admin' }] : [])
   ];
 
   return {

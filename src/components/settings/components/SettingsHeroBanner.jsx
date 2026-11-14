@@ -15,106 +15,99 @@ export default function SettingsHeroBanner({
   setShowAuditModal,
   handleTopUpRenew
 }) {
+  const shortId = (profile?.id || authUser?.id || '').slice(0, 10);
+
   return (
-    <div className="relative rounded-2xl sm:rounded-3xl bg-gradient-to-br from-white/[0.05] via-[#0C0C0E] to-black border border-white/10 p-4 sm:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden font-['Poppins',sans-serif]">
-      <div className="absolute top-0 right-0 w-96 h-full bg-gradient-to-l from-[#D5FF40]/10 to-transparent pointer-events-none" />
-      
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6 relative z-10">
-        {/* LEFT CATEGORY: User Identity & Account Info */}
-        <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
-          <div className="relative shrink-0">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl bg-gradient-to-br from-[#D5FF40] via-emerald-500 to-teal-600 p-[2px] shadow-[0_0_20px_rgba(213,255,64,0.25)]">
-              <div className="w-full h-full rounded-[10px] sm:rounded-[14px] bg-[#0c0c14] flex items-center justify-center overflow-hidden">
-                {profile?.avatar_url ? (
-                  <img src={profile.avatar_url} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <span className="text-xl sm:text-2xl font-black text-[#D5FF40] uppercase">
-                    {firstWord.charAt(0)}
-                  </span>
-                )}
-              </div>
-            </div>
-            <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#D5FF40] border-2 border-black animate-pulse" />
+    <section className="rounded-2xl bg-[#11131A] border border-white/10 p-4 sm:p-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        {/* User Identity */}
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="size-12 sm:size-14 rounded-xl bg-[#181C26] border border-[#D5FF40]/40 flex items-center justify-center overflow-hidden shrink-0">
+            {profile?.avatar_url ? (
+              <img src={profile.avatar_url} alt={displayName || 'Creator'} className="size-full object-cover" />
+            ) : (
+              <span className="text-lg sm:text-xl font-bold text-[#D5FF40] uppercase">
+                {firstWord.charAt(0)}
+              </span>
+            )}
           </div>
 
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <h1 className="text-base sm:text-xl font-black text-white tracking-tight uppercase truncate">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-base sm:text-xl font-bold text-white tracking-tight text-balance truncate">
                 {displayName || 'ZeroLens Creator'}
               </h1>
-              <span className="text-[9px] sm:text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-full bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30">
-                {currentTier} PLAN
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                {currentTier} Plan
               </span>
               {isAdmin && (
-                <span className="text-[9px] sm:text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-500/40 flex items-center gap-1 shadow-[0_0_12px_rgba(239,68,68,0.25)]">
-                  <Shield size={10} className="text-red-400" />
-                  ADMIN
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30 inline-flex items-center gap-1">
+                  <Shield className="size-3" />
+                  Admin
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#C0C2B8] font-mono truncate">{displayEmail}</p>
-            
-            <div className="flex items-center gap-2 pt-0.5 text-[10px] text-zinc-400 font-mono">
-              <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded-md text-zinc-300">
-                ID: {(profile?.id || authUser?.id || '').slice(0, 10)}...
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyUserId}
-                className="text-zinc-400 hover:text-[#D5FF40] flex items-center gap-1 cursor-pointer transition-colors py-0.5 px-2 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 active:scale-95"
-                title="Copy full User ID"
-              >
-                {copiedId ? <Check size={11} className="text-[#D5FF40]" /> : <Copy size={11} />}
-                <span>{copiedId ? 'Copied' : 'Copy'}</span>
-              </button>
+
+            <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-400">
+              {displayEmail && <span className="truncate">{displayEmail}</span>}
+              {shortId && (
+                <button
+                  type="button"
+                  onClick={handleCopyUserId}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-zinc-300 hover:text-[#D5FF40] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                  title="Copy full User ID"
+                >
+                  <span>ID: {shortId}</span>
+                  {copiedId ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
+                </button>
+              )}
             </div>
           </div>
         </div>
 
-        {/* RIGHT CATEGORY: Shorts Balance & Quick Actions */}
-        <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 bg-white/[0.03] border border-white/10 p-3 sm:p-3.5 rounded-2xl shrink-0">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#D5FF40]/12 border border-[#D5FF40]/25 flex items-center justify-center text-[#D5FF40] shrink-0">
-              <Coins className="w-5 h-5 text-[#D5FF40]" />
+        {/* Shorts Balance & Primary Action */}
+        <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 bg-[#0B0D13] border border-white/10 p-3 sm:px-4 sm:py-3 rounded-xl shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="size-10 rounded-lg bg-[#D5FF40]/12 border border-[#D5FF40]/25 flex items-center justify-center text-[#D5FF40] shrink-0">
+              <Coins className="size-5" />
             </div>
             <div>
-              <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-400 block">
+              <span className="text-[11px] font-medium text-zinc-400 block">
                 Shorts Balance
               </span>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl sm:text-3xl font-black text-[#D5FF40] tracking-tight tabular-nums">{userCredits}</span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-zinc-300">
-                  <Zap className="w-3 h-3 text-[#D5FF40]" />
+                <span className="text-2xl font-bold text-[#D5FF40] tabular-nums leading-none">
+                  {Number(userCredits).toLocaleString('en-IN')}
+                </span>
+                <span className="text-[11px] font-medium text-zinc-400">
                   Available
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 border-l border-white/10 pl-3 sm:pl-4">
+          <div className="flex items-center gap-2 border-l border-white/10 pl-3">
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => setShowAuditModal(true)}
-                className="px-2.5 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1 active:scale-95"
-                title="User Audit"
+                className="px-2.5 py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
               >
-                <Shield size={12} />
+                <Shield className="size-3.5" />
                 <span>Audit</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleTopUpRenew}
-              className="px-4 py-2.5 rounded-xl bg-[#D5FF40] hover:bg-[#e4ff70] text-black font-black text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(213,255,64,0.35)] active:scale-95 cursor-pointer flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-lg bg-[#D5FF40] hover:bg-[#e4ff70] text-black font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
-              <Zap size={13} className="fill-black text-black" />
-              <span>Top Up ⚡</span>
+              <Zap className="size-3.5 fill-black" />
+              <span>Buy Shorts</span>
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
-

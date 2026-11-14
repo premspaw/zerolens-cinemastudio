@@ -148,13 +148,65 @@ export default function createEditsRouter(deps = {}) {
     return res.json({ success: true, data: reels, userId, storage: r2JsonReady() ? 'r2+disk' : 'disk' });
   });
 
+  const persistAudioDataUri = async (rawUrl, userId) => {
+    const val = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!val || !val.startsWith('data:')) return val;
+    const match = val.match(/^data:([^;]+);base64,(.+)$/i);
+    if (!match) return val;
+    const mime = match[1] || 'audio/wav';
+    const ext = mime.includes('mpeg') || mime.includes('mp3') ? 'mp3' : mime.includes('ogg') ? 'ogg' : mime.includes('webm') ? 'webm' : 'wav';
+    const buf = Buffer.from(match[2], 'base64');
+    if (!buf.length) return '';
+    const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20);
+    if (storage && typeof storage.uploadToGCS === 'function') {
+      try {
+        const key = `users/${userId}/zeroedits/audio/${hash}.${ext}`;
+        const cdnUrl = await storage.uploadToGCS(buf, key, mime);
+        if (cdnUrl) return cdnUrl;
+      } catch (err) {
+        console.warn('[EDITS-API] R2 audio upload failed, falling back to local public:', err?.message);
+      }
+    }
+    try {
+      const localDir = path.join(process.cwd(), 'public', 'audio', 'voiceovers');
+      if (!fs.existsSync(localDir)) fs.mkdirSync(localDir, { recursive: true });
+      const fileName = `${hash}.${ext}`;
+      const localPath = path.join(localDir, fileName);
+      if (!fs.existsSync(localPath)) fs.writeFileSync(localPath, buf);
+      return `/audio/voiceovers/${fileName}`;
+    } catch (_) {
+      return val;
+    }
+  };
+
   router.put('/zeroedits/reels', async (req, res) => {
     try {
       const userId = reelsUserId(req);
       if (!Array.isArray(req.body?.reels)) {
         return res.status(400).json({ success: false, error: 'reels array is required' });
       }
-      const incoming = req.body.reels.filter((r) => r && r.id);
+      const rawIncoming = req.body.reels.filter((r) => r && r.id);
+      const incoming = await Promise.all(
+        rawIncoming.map(async (r) => {
+          const next = { ...r };
+          if (Array.isArray(next.voiceTracks)) {
+            next.voiceTracks = await Promise.all(
+              next.voiceTracks.map(async (vt) =>
+                vt && typeof vt.url === 'string' && vt.url.startsWith('data:')
+                  ? { ...vt, url: await persistAudioDataUri(vt.url, userId) }
+                  : vt
+              )
+            );
+          }
+          if (next.soundEffectsTrack && typeof next.soundEffectsTrack.url === 'string' && next.soundEffectsTrack.url.startsWith('data:')) {
+            next.soundEffectsTrack = {
+              ...next.soundEffectsTrack,
+              url: await persistAudioDataUri(next.soundEffectsTrack.url, userId),
+            };
+          }
+          return next;
+        })
+      );
       const existing = await readUserReels(userId);
       const mergedMap = new Map();
       for (const r of existing) {
@@ -162,6 +214,20 @@ export default function createEditsRouter(deps = {}) {
       }
       for (const r of incoming) {
         const prev = mergedMap.get(r.id);
+        const mergedVoiceTracks = Array.isArray(r.voiceTracks) && r.voiceTracks.length > 0
+          ? r.voiceTracks.map((vt, idx) => {
+              if (vt && !vt.url && Array.isArray(prev?.voiceTracks) && prev.voiceTracks[idx]?.url) {
+                return { ...vt, url: prev.voiceTracks[idx].url };
+              }
+              return vt;
+            })
+          : prev?.voiceTracks;
+        const mergedSfx =
+          r.soundEffectsTrack?.url
+            ? r.soundEffectsTrack
+            : prev?.soundEffectsTrack?.url
+            ? prev.soundEffectsTrack
+            : r.soundEffectsTrack;
         mergedMap.set(
           r.id,
           prev
@@ -174,6 +240,8 @@ export default function createEditsRouter(deps = {}) {
                   Array.isArray(r.beats) && r.beats.length > 0
                     ? r.beats
                     : prev.beats,
+                voiceTracks: mergedVoiceTracks,
+                soundEffectsTrack: mergedSfx,
                 videoUrl: r.videoUrl || prev.videoUrl,
                 finalDownloadUrl: r.finalDownloadUrl || prev.finalDownloadUrl,
               }
@@ -183,7 +251,7 @@ export default function createEditsRouter(deps = {}) {
       const reels = Array.from(mergedMap.values()).slice(-100);
       await writeUserJson(userId, 'zeroedits-reels', reels);
       console.log(`[EDITS-API] 💾 Saved ${reels.length} reels (disk${r2JsonReady() ? '+R2' : ''}) for user ${userId}`);
-      return res.json({ success: true, userId, count: reels.length, path: reelsDbPath(userId) });
+      return res.json({ success: true, userId, count: reels.length, path: reelsDbPath(userId), reels });
     } catch (err) {
       console.error('[EDITS-API] PUT /zeroedits/reels failed:', err.message);
       return res.status(500).json({ success: false, error: err.message });
