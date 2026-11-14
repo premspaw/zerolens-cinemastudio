@@ -240,7 +240,7 @@ function DockItem({
                   }
             }
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-            className="pointer-events-none absolute left-1/2 top-[4px] h-8 w-8 -translate-x-1/2 rounded-full blur-[7px]"
+            className="pointer-events-none absolute inset-x-0 top-[4px] mx-auto h-8 w-8 rounded-full blur-[7px]"
             style={{
               background:
                 "radial-gradient(circle, rgba(213,255,64,0.42) 0%, rgba(213,255,64,0.14) 55%, transparent 80%)",
@@ -248,7 +248,7 @@ function DockItem({
           />
           <motion.div
             layoutId="activeDockGlassCapsule"
-            className="pointer-events-none absolute bottom-[2px] left-1/2 h-[2px] w-3.5 -translate-x-1/2 rounded-full bg-[#D5FF40]"
+            className="pointer-events-none absolute inset-x-0 bottom-[2px] mx-auto h-[2px] w-3.5 rounded-full bg-[#D5FF40]"
             style={{ boxShadow: "0 0 8px rgba(213,255,64,0.85)" }}
             transition={{ type: "spring", stiffness: 380, damping: 28 }}
           />
