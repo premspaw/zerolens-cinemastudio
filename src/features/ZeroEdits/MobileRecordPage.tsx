@@ -25,7 +25,7 @@ import {
   type FullBodyAnalysis,
 } from "./mobile-director/poseTracker";
 import { framingCue, computeFaceAndFrameLuma } from "./mobile-director/framingCue";
-import { matchBeatProgress } from "./mobile-director/clientBeatTracker";
+import { matchBeatProgress, tokenizeBeatText } from "./mobile-director/clientBeatTracker";
 import {
   formatBeatForTeleprompter,
   type TeleprompterPhraseInput,
@@ -119,13 +119,25 @@ export default function MobileRecordPage() {
   const [activeWordIndex, setActiveWordIndex] = useState(0);
   const activeWordIndexRef = useRef(0);
   const recordingRef = useRef(recording);
+  const pausedRef = useRef(paused);
+  const takeRef = useRef(take);
   const countdownRef = useRef(countdown);
   const facingModeRef = useRef(facingMode);
+  const handsFreeAutoStartRef = useRef(handsFreeAutoStart);
+  const manualSkipFramingRef = useRef(false);
+  const lastLiveAudioAtRef = useRef(0);
+  const latestVisionCueRef = useRef<{ key: string; say: string }>({
+    key: "noface",
+    say: "I can't see you. Hold the phone at eye level.",
+  });
   const [size, setSize] = useState(21);
 
   recordingRef.current = recording;
+  pausedRef.current = paused;
+  takeRef.current = take;
   countdownRef.current = countdown;
   facingModeRef.current = facingMode;
+  handsFreeAutoStartRef.current = handsFreeAutoStart;
 
   useEffect(() => {
     activeWordIndexRef.current = 0;
@@ -414,6 +426,8 @@ export default function MobileRecordPage() {
               mirrored: facingMode === "user",
               shotIntent: title || "9:16 creator shot",
               beatIndex: lineIndex.current,
+              visionKey: latestVisionCueRef.current.key,
+              visionSay: latestVisionCueRef.current.say,
               data: b64,
             }));
           }
@@ -491,6 +505,7 @@ export default function MobileRecordPage() {
         // Only play Live Director audio during framing_check (never during ready or recording)
         if (directorPhaseRef.current === "framing_check") {
           lastLiveAudioAt = Date.now();
+          lastLiveAudioAtRef.current = lastLiveAudioAt;
           voiceDirector.enqueuePcmChunk(msg.data, 24000);
         }
       } else if (msg.type === "interrupted") {
@@ -509,17 +524,21 @@ export default function MobileRecordPage() {
               voiceEnabled &&
               directorPhaseRef.current === "framing_check" &&
               !voiceDirector.isPcmPlaying() &&
-              Date.now() - lastLiveAudioAt > 1200
+              Date.now() - lastLiveAudioAt > 2500
             ) {
               voiceDirector.speakInstantCue(cueText, "advice");
             }
-          }, 650);
+          }, 800);
         }
       } else if (msg.type === "beat" && Number.isInteger(msg.beat)) {
         const list = beatsRef.current;
         const targetBeat = msg.beatDone ? Math.min(list.length - 1, msg.beat + 1) : msg.beat;
         if (directorPhaseRef.current === "recording" && targetBeat < list.length) {
           if (targetBeat > lineIndex.current) {
+            if (speechSilenceTimerRef.current) {
+              clearTimeout(speechSilenceTimerRef.current);
+              speechSilenceTimerRef.current = null;
+            }
             lineIndex.current = targetBeat;
             setIndex(targetBeat);
             activeWordIndexRef.current = 0;
@@ -555,6 +574,10 @@ export default function MobileRecordPage() {
             if (adv) {
               if (adv.beatDone) {
                 if (curBeatIdx < beatsRef.current.length - 1) {
+                  if (speechSilenceTimerRef.current) {
+                    clearTimeout(speechSilenceTimerRef.current);
+                    speechSilenceTimerRef.current = null;
+                  }
                   const nextIdx = curBeatIdx + 1;
                   lineIndex.current = nextIdx;
                   activeWordIndexRef.current = 0;
@@ -580,12 +603,17 @@ export default function MobileRecordPage() {
           }
         }
       } else if (msg.type === "framing_ready") {
-        // Accept ready only for current camera session & framing_check, show "Everything is set" once!
-        if (msg.cameraSessionId !== cameraSessionIdRef.current || directorPhaseRef.current !== "framing_check") {
+        // Accept ready only when current camera session is in framing_check AND local MediaPipe sensor agrees face/framing is ok!
+        if (
+          msg.cameraSessionId !== cameraSessionIdRef.current ||
+          directorPhaseRef.current !== "framing_check" ||
+          latestVisionCueRef.current.key !== "ok"
+        ) {
           return;
         }
         if (!readyConfirmedRef.current) {
           readyConfirmedRef.current = true;
+          manualSkipFramingRef.current = false;
           setLiveFramingStatus("ready");
           setDirectorPhase("ready");
           directorPhaseRef.current = "ready";
@@ -723,6 +751,7 @@ export default function MobileRecordPage() {
 
   function skipFramingToTeleprompter() {
     voiceDirector.stop();
+    manualSkipFramingRef.current = true;
     readyConfirmedRef.current = true;
     setDirectorPhase("ready");
     directorPhaseRef.current = "ready";
@@ -740,16 +769,45 @@ export default function MobileRecordPage() {
   }
 
   // Web Speech API: Hands-free "Okay shoot" trigger before recording, word tracking during recording, & voice commands in review
+  // Keep SpeechRecognition continuously alive across framing_check -> countdown -> recording so countdown ticks never abort mic!
   useEffect(() => {
     const api =
       (window as any).SpeechRecognition ||
       (window as any).webkitSpeechRecognition;
-    if (!api || (!camera && !recording && !take) || sent) return;
+    if (!api || (!camera && !take) || sent) return;
 
     let recognition: any = null;
     let isDisposed = false;
-    let accumulatedFinal = "";
     let trackedBeatIdx = lineIndex.current;
+    let consumedTokenCount = 0;
+
+    const advanceToNextBeat = (curBeatIdx: number, totalTokensNow: number) => {
+      if (speechSilenceTimerRef.current) {
+        clearTimeout(speechSilenceTimerRef.current);
+        speechSilenceTimerRef.current = null;
+      }
+      if (curBeatIdx < beatsRef.current.length - 1) {
+        const nextIdx = curBeatIdx + 1;
+        lineIndex.current = nextIdx;
+        trackedBeatIdx = nextIdx;
+        consumedTokenCount = totalTokensNow;
+        spokenTranscriptRef.current = "";
+        setPerformerSpoken("");
+        activeWordIndexRef.current = 0;
+        setActiveWordIndex(0);
+        setIndex(nextIdx);
+        if (liveWsRef.current?.readyState === WebSocket.OPEN) {
+          liveWsRef.current.send(
+            JSON.stringify({ type: "beat_context", beatIndex: nextIdx })
+          );
+        }
+      } else {
+        const currentBeatObj = beatsRef.current[curBeatIdx];
+        const totalWords = (currentBeatObj?.spokenLine || "").trim().split(/\s+/).filter(Boolean).length;
+        activeWordIndexRef.current = totalWords;
+        setActiveWordIndex(totalWords);
+      }
+    };
 
     try {
       recognition = new api();
@@ -758,79 +816,120 @@ export default function MobileRecordPage() {
       recognition.interimResults = true;
 
       recognition.onresult = (event: any) => {
-        let interimStr = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const piece = event.results[i][0]?.transcript || "";
-          if (event.results[i].isFinal) {
-            accumulatedFinal += piece + " ";
-          } else {
-            interimStr += piece;
+        let fullRaw = "";
+        let latestPiece = "";
+        for (let i = 0; i < event.results.length; i++) {
+          const piece = event.results[i]?.[0]?.transcript || "";
+          fullRaw += piece + " ";
+          if (i >= event.resultIndex) {
+            latestPiece += piece + " ";
           }
         }
-        const fullCurrentTranscript = (accumulatedFinal + interimStr).trim();
-        if (!fullCurrentTranscript) return;
+        const allTokens = tokenizeBeatText(fullRaw);
+        if (allTokens.length < consumedTokenCount) {
+          consumedTokenCount = 0;
+        }
 
-        if (recording && !paused) {
-          spokenTranscriptRef.current = fullCurrentTranscript;
-          setPerformerSpoken(fullCurrentTranscript);
+        const isRec = recordingRef.current && !pausedRef.current;
+        const currentTake = takeRef.current;
+        const currentCountdown = countdownRef.current;
 
+        if (isRec) {
           const curBeatIdx = lineIndex.current;
           if (curBeatIdx !== trackedBeatIdx) {
             trackedBeatIdx = curBeatIdx;
-            accumulatedFinal = interimStr ? "" : "";
+            consumedTokenCount = Math.max(0, allTokens.length - tokenizeBeatText(latestPiece).length);
           }
+
+          const beatTokens = allTokens.slice(consumedTokenCount);
+          const beatTranscript = beatTokens.join(" ").trim();
+          if (!beatTranscript) return;
+
+          spokenTranscriptRef.current = beatTranscript;
+          setPerformerSpoken(beatTranscript);
 
           const currentBeatObj = beatsRef.current[curBeatIdx];
           if (currentBeatObj) {
-            const matchText = (interimStr || fullCurrentTranscript).trim();
+            const expectedWords = tokenizeBeatText(currentBeatObj.spokenLine);
+            const lastWordIdx = Math.max(0, expectedWords.length - 1);
+
             const adv = matchBeatProgress(
-              matchText,
+              beatTranscript,
               currentBeatObj.spokenLine,
               curBeatIdx,
               activeWordIndexRef.current
             );
+
             if (adv) {
               if (adv.beatDone) {
-                if (curBeatIdx < beatsRef.current.length - 1) {
-                  const nextIdx = curBeatIdx + 1;
-                  lineIndex.current = nextIdx;
-                  trackedBeatIdx = nextIdx;
-                  accumulatedFinal = "";
-                  spokenTranscriptRef.current = "";
-                  setPerformerSpoken("");
-                  activeWordIndexRef.current = 0;
-                  setActiveWordIndex(0);
-                  setIndex(nextIdx);
-                  if (liveWsRef.current?.readyState === WebSocket.OPEN) {
-                    liveWsRef.current.send(
-                      JSON.stringify({ type: "beat_context", beatIndex: nextIdx })
-                    );
-                  }
-                } else {
-                  const totalWords = currentBeatObj.spokenLine.trim().split(/\s+/).filter(Boolean).length;
-                  activeWordIndexRef.current = totalWords;
-                  setActiveWordIndex(totalWords);
-                }
+                advanceToNextBeat(curBeatIdx, allTokens.length);
+                return;
               } else if (adv.beatWordIndex > activeWordIndexRef.current) {
                 activeWordIndexRef.current = adv.beatWordIndex;
                 setActiveWordIndex(adv.beatWordIndex);
               }
             }
+
+            // Lookahead: if we are past 50% of the current beat and the speaker already started saying the next beat's opening words
+            const nextBeatObj = beatsRef.current[curBeatIdx + 1];
+            if (
+              nextBeatObj &&
+              activeWordIndexRef.current >= Math.floor(expectedWords.length * 0.5)
+            ) {
+              const nextWords = tokenizeBeatText(nextBeatObj.spokenLine);
+              const tail2 = beatTokens.slice(-2);
+              if (
+                nextWords.length >= 2 &&
+                tail2.length === 2 &&
+                tail2[0] === nextWords[0] &&
+                tail2[1] === nextWords[1]
+              ) {
+                advanceToNextBeat(curBeatIdx, Math.max(0, allTokens.length - 2));
+                activeWordIndexRef.current = 1;
+                setActiveWordIndex(1);
+                return;
+              }
+            }
+
+            // Pause-at-end auto-advance: if speaker reached the last 1-2 words (>=75% of beat) and pauses briefly (600ms), auto-advance!
+            if (speechSilenceTimerRef.current) {
+              clearTimeout(speechSilenceTimerRef.current);
+              speechSilenceTimerRef.current = null;
+            }
+            const nearEndThreshold = Math.max(
+              0,
+              Math.min(lastWordIdx - 1, Math.floor(lastWordIdx * 0.75))
+            );
+            if (
+              curBeatIdx < beatsRef.current.length - 1 &&
+              activeWordIndexRef.current >= nearEndThreshold &&
+              beatTokens.length >= Math.max(1, Math.floor(expectedWords.length * 0.6))
+            ) {
+              speechSilenceTimerRef.current = setTimeout(() => {
+                if (recordingRef.current && !pausedRef.current && lineIndex.current === curBeatIdx) {
+                  advanceToNextBeat(curBeatIdx, allTokens.length);
+                }
+              }, 600);
+            }
           }
 
           // Optional explicit voice trigger to review a beat
-          const lower = fullCurrentTranscript.toLowerCase();
+          const lower = beatTranscript.toLowerCase();
           if (lower.endsWith("check beat") || lower.endsWith("skip beat")) {
             void evaluateCurrentBeatWithAragon();
           }
+          return;
         }
 
+        const cmdTranscript = (latestPiece || fullRaw).trim();
+        if (!cmdTranscript) return;
+
         // Pre-take hands-free voice commands ("Okay shoot", "Shoot now", "Action", "Skip framing")
-        if (camera && !recording && !take && countdown === null) {
+        if (camera && !recordingRef.current && !currentTake && currentCountdown === null) {
           if (voiceDirector.isPcmPlaying() || voiceDirector.getIsSpeaking()) {
             return;
           }
-          const cmd = (interimStr || fullCurrentTranscript)
+          const cmd = cmdTranscript
             .toLowerCase()
             .replace(/[^a-z0-9\s]/g, " ")
             .replace(/\s+/g, " ")
@@ -840,7 +939,7 @@ export default function MobileRecordPage() {
               cmd
             )
           ) {
-            accumulatedFinal = "";
+            consumedTokenCount = allTokens.length;
             if (directorPhaseRef.current === "framing_check") {
               skipFramingToTeleprompter();
             }
@@ -851,15 +950,15 @@ export default function MobileRecordPage() {
             directorPhaseRef.current === "framing_check" &&
             /\b(skip framing|skip to teleprompter|show teleprompter|skip guide)\b/.test(cmd)
           ) {
-            accumulatedFinal = "";
+            consumedTokenCount = allTokens.length;
             skipFramingToTeleprompter();
             return;
           }
         }
 
         // Review screen voice commands ("Send", "Keep", "Retake")
-        if (take && !recording) {
-          const lower = fullCurrentTranscript.toLowerCase();
+        if (currentTake && !recordingRef.current) {
+          const lower = cmdTranscript.toLowerCase();
           if (lower.includes("send") || lower.includes("keep") || lower.includes("save")) {
             void sendTakeToEdit();
           } else if (lower.includes("retake") || lower.includes("again") || lower.includes("redo")) {
@@ -877,7 +976,7 @@ export default function MobileRecordPage() {
       };
 
       recognition.onend = () => {
-        if (!isDisposed && alive.current && (camera || recordingRef.current || Boolean(take)) && !sent) {
+        if (!isDisposed && alive.current && (camera || recordingRef.current || Boolean(takeRef.current)) && !sent) {
           try {
             recognition.start();
           } catch {
@@ -902,7 +1001,7 @@ export default function MobileRecordPage() {
         }
       }
     };
-  }, [camera, recording, paused, take, sent, countdown, language]);
+  }, [camera, Boolean(take), sent, language]);
 
   // MediaPipe Web Worker Loop (~9 fps, off-main-thread, raw unflipped video)
   useEffect(() => {
@@ -915,6 +1014,7 @@ export default function MobileRecordPage() {
     let lastSendTime = 0;
     let lastTimestampMs = -1;
     let okHoldStart: number | null = null;
+    let badHoldStart: number | null = null;
 
     const lumaCanvas = document.createElement("canvas");
     const lumaCtx = lumaCanvas.getContext("2d", { willReadFrequently: true });
@@ -982,10 +1082,9 @@ export default function MobileRecordPage() {
         lastSendTime = now;
         waitingForWorker = true;
 
-        const runFace =
-          directorPhaseRef.current === "framing_check" &&
-          !recordingRef.current &&
-          countdownRef.current === null;
+        // Keep FaceLandmarker active in both framing_check and ready (until recording starts)
+        // so stepping out of frame automatically re-triggers framing guidance!
+        const runFace = !recordingRef.current;
 
         worker.postMessage(
           {
@@ -1036,11 +1135,7 @@ export default function MobileRecordPage() {
         const v = video.current;
         const c = canvas.current;
 
-        if (
-          directorPhaseRef.current === "framing_check" &&
-          !recordingRef.current &&
-          countdownRef.current === null
-        ) {
+        if (!recordingRef.current) {
           let luma = { face: 120, frame: 120 };
           if (lumaCtx && lumaCanvas.width > 0 && lumaCanvas.height > 0) {
             luma = computeFaceAndFrameLuma(
@@ -1055,34 +1150,89 @@ export default function MobileRecordPage() {
             facialMatrix: msg.facialMatrix,
             faceBlendshapes: msg.faceBlendshapes,
           });
+          latestVisionCueRef.current = { key: cue.key, say: cue.say };
 
-          if (cue.key === "ok") {
-            if (okHoldStart === null) okHoldStart = ts;
-            if (ts - okHoldStart >= 1000 && !readyConfirmedRef.current) {
-              readyConfirmedRef.current = true;
-              setLiveFramingStatus("ready");
-              setDirectorPhase("ready");
-              directorPhaseRef.current = "ready";
-              setLiveCoachingCue("Everything is set");
-              voiceDirector.speakInstantCue("Everything is set", "immediate");
-              if (liveWsRef.current?.readyState === WebSocket.OPEN) {
-                liveWsRef.current.send(
-                  JSON.stringify({
-                    type: "phase_change",
-                    phase: "ready",
-                    cameraSessionId: cameraSessionIdRef.current,
-                  })
-                );
+          if (directorPhaseRef.current === "framing_check" && countdownRef.current === null) {
+            badHoldStart = null;
+            if (cue.key === "ok") {
+              if (okHoldStart === null) okHoldStart = ts;
+              if (ts - okHoldStart >= 1200 && !readyConfirmedRef.current) {
+                readyConfirmedRef.current = true;
+                manualSkipFramingRef.current = false;
+                setLiveFramingStatus("ready");
+                setDirectorPhase("ready");
+                directorPhaseRef.current = "ready";
+                setLiveCoachingCue("Everything is set");
+                voiceDirector.speakInstantCue("Everything is set", "immediate");
+                if (liveWsRef.current?.readyState === WebSocket.OPEN) {
+                  liveWsRef.current.send(
+                    JSON.stringify({
+                      type: "phase_change",
+                      phase: "ready",
+                      cameraSessionId: cameraSessionIdRef.current,
+                    })
+                  );
+                }
+                if (handsFreeAutoStartRef.current && autoRecordArmedRef.current) {
+                  setTimeout(() => {
+                    if (
+                      !cancelled &&
+                      directorPhaseRef.current === "ready" &&
+                      !recordingRef.current &&
+                      countdownRef.current === null &&
+                      latestVisionCueRef.current.key === "ok"
+                    ) {
+                      setCountdown(3);
+                    }
+                  }, 1700);
+                }
+              }
+            } else {
+              okHoldStart = null;
+              setLiveFramingStatus(cue.key === "noface" ? "view_unavailable" : "adjust");
+              setLiveCoachingCue(cue.say);
+              if (Date.now() - lastLiveAudioAtRef.current > 2800) {
+                voiceDirector.speakInstantCue(cue.say, "advice");
               }
             }
-          } else {
-            okHoldStart = null;
-            setLiveFramingStatus("adjust");
-            setLiveCoachingCue(cue.say);
-            voiceDirector.speakInstantCue(cue.say, "advice");
+          } else if (
+            directorPhaseRef.current === "ready" &&
+            !manualSkipFramingRef.current
+          ) {
+            // Continuous framing guard: if creator leaves the frame or loses framing before recording starts,
+            // cancel any countdown and return to framing_check so the director guides them back!
+            if (cue.key !== "ok") {
+              okHoldStart = null;
+              if (badHoldStart === null) badHoldStart = ts;
+              const revertDelay = cue.key === "noface" ? 850 : 1400;
+              if (ts - badHoldStart >= revertDelay) {
+                badHoldStart = null;
+                readyConfirmedRef.current = false;
+                if (countdownRef.current !== null) {
+                  setCountdown(null);
+                }
+                setDirectorPhase("framing_check");
+                directorPhaseRef.current = "framing_check";
+                setLiveFramingStatus(cue.key === "noface" ? "view_unavailable" : "adjust");
+                setLiveCoachingCue(cue.say);
+                voiceDirector.speakInstantCue(cue.say, "advice");
+                if (liveWsRef.current?.readyState === WebSocket.OPEN) {
+                  liveWsRef.current.send(
+                    JSON.stringify({
+                      type: "reset_framing",
+                      phase: "framing_check",
+                      cameraSessionId: cameraSessionIdRef.current,
+                    })
+                  );
+                }
+              }
+            } else {
+              badHoldStart = null;
+            }
           }
         } else {
           okHoldStart = null;
+          badHoldStart = null;
         }
 
         if (v && c) {
@@ -1156,6 +1306,11 @@ export default function MobileRecordPage() {
     // Increment camera session ID & reset framing check on every camera open or switch
     cameraSessionIdRef.current += 1;
     readyConfirmedRef.current = false;
+    manualSkipFramingRef.current = false;
+    latestVisionCueRef.current = {
+      key: "noface",
+      say: "I can't see you. Hold the phone at eye level.",
+    };
     setDirectorPhase("framing_check");
     directorPhaseRef.current = "framing_check";
     setLiveFramingStatus("adjust");
@@ -1325,13 +1480,21 @@ export default function MobileRecordPage() {
 
   async function sendTakeToEdit() {
     if (!take) return;
+    if (!take.size) {
+      setError("Recording is empty. Please retake.");
+      return;
+    }
     const form = new FormData();
     form.append("duration", String(Math.max(1, seconds)));
-    form.append(
-      "video",
-      take,
-      take.type.includes("mp4") ? "take.mp4" : "take.webm"
-    );
+    const mime = (take.type || "").toLowerCase();
+    const fileName = mime.includes("mp4")
+      ? "take.mp4"
+      : mime.includes("quicktime")
+        ? "take.mov"
+        : mime.includes("matroska")
+          ? "take.mkv"
+          : "take.webm";
+    form.append("video", take, fileName);
     await request("/api/mobile-director/take", { method: "POST", body: form });
     try {
       sessionStorage.setItem("zeroLens.phoneTake", session);

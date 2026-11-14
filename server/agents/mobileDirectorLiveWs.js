@@ -241,6 +241,32 @@ export function attachMobileDirectorLiveWs({
                     continue;
                   }
 
+                  // Ground truth check: if on-device MediaPipe sensor sees noface or an active framing error, reject premature ready!
+                  if (meta.visionKey && meta.visionKey !== 'ok') {
+                    readyFrameIds.clear();
+                    const fallbackCue = meta.visionSay || cue || 'Step into the center of the frame at eye level.';
+                    if (cueGate.shouldEmit(`adjust:${fallbackCue}`)) {
+                      sendJson({
+                        type: 'framing_cue',
+                        status: meta.visionKey === 'noface' ? 'view_unavailable' : 'adjust',
+                        cue: fallbackCue,
+                        frameId,
+                        cameraSessionId: currentCameraSessionId,
+                      });
+                    }
+                    responses.push({
+                      id: call.id,
+                      name: call.name,
+                      response: {
+                        result: 'rejected_ready_sensor_sees_issue',
+                        sensor_issue: meta.visionKey,
+                        required_direction: fallbackCue,
+                        instruction: `The on-device face/pose sensor reports "${fallbackCue}". Speak this correction briefly instead of marking ready.`,
+                      },
+                    });
+                    continue;
+                  }
+
                   readyFrameIds.add(frameId);
                   if (readyFrameIds.size >= 2) {
                     currentPhase = 'ready';
@@ -528,10 +554,15 @@ export function attachMobileDirectorLiveWs({
       if (typeof msg.mirrored === 'boolean') currentMirrored = msg.mirrored;
       if (Number.isInteger(msg.beatIndex)) currentBeatIndex = msg.beatIndex;
 
+      const visionKey = typeof msg.visionKey === 'string' ? msg.visionKey : '';
+      const visionSay = typeof msg.visionSay === 'string' ? msg.visionSay : '';
+
       frameRegistry.set(frameId, {
         cameraSessionId: camId,
         phase,
         captureTime,
+        visionKey,
+        visionSay,
       });
       if (frameRegistry.size > 40) {
         const firstKey = frameRegistry.keys().next().value;
@@ -545,15 +576,30 @@ export function attachMobileDirectorLiveWs({
           });
 
           const now = Date.now();
-          if (!awaitingPromptTurn && now - lastPromptSentAt >= 3500) {
+          // Unlock awaitingPromptTurn if a previous turn timed out (>6s) without turnComplete
+          if (awaitingPromptTurn && now - lastPromptSentAt >= 6000) {
+            awaitingPromptTurn = false;
+          }
+
+          if (!awaitingPromptTurn && now - lastPromptSentAt >= 3200) {
             awaitingPromptTurn = true;
             lastPromptSentAt = now;
             const styleNote = session.styleBlueprint
               ? `Match reference style (${session.styleBlueprint.summary || ''}; hook setup: ${session.styleBlueprint.hookAction?.setupInstruction || ''}). `
               : '';
-            directorSession.sendRealtimeInput({
-              text: `Frame ${frameId} (${currentOrientation}, mirrored=${currentMirrored}). ${styleNote}Assess what is actually visible right now: if framing/lighting/angle needs one adjustment, call report_framing(status="adjust", frame_id="${frameId}") and speak one short instruction. If the shot looks usable across 2 fresh frames, call report_framing(status="ready", frame_id="${frameId}"). Do not repeat an instruction you already gave unless the user asks.`,
-            });
+            const sensorNote = visionKey
+              ? `On-device MediaPipe sensor reports status="${visionKey}"${visionSay ? ` ("${visionSay}")` : ''}. `
+              : '';
+            const promptText = `Frame ${frameId} (${currentOrientation}, mirrored=${currentMirrored}). ${sensorNote}${styleNote}Assess what is actually visible right now: if the creator is missing from the frame or framing/lighting/angle needs one adjustment, call report_framing(status="adjust", frame_id="${frameId}") and speak one short instruction. Only if the creator is clearly visible and well-framed across 2 fresh frames (and sensor status is "ok"), call report_framing(status="ready", frame_id="${frameId}").`;
+
+            try {
+              directorSession.sendClientContent({
+                turns: [{ role: 'user', parts: [{ text: promptText }] }],
+                turnComplete: true,
+              });
+            } catch {
+              directorSession.sendRealtimeInput({ text: promptText });
+            }
           }
         } catch {}
       }
@@ -563,13 +609,20 @@ export function attachMobileDirectorLiveWs({
       if (currentPhase === 'framing_check' && directorSession) {
         try { directorSession.sendRealtimeInput({ audio: audioChunk }); } catch {}
       }
-      // Stream mic audio to ASR / Translate during recording
+      // Stream mic audio to ASR / Translate during recording (with fallback to directorSession inputAudioTranscription)
       if (currentPhase === 'recording') {
         try { translateSession?.sendRealtimeInput({ audio: audioChunk }); } catch {}
-        try { transcribeSession?.sendRealtimeInput({ audio: audioChunk }); } catch {}
+        if (transcribeSession) {
+          try { transcribeSession.sendRealtimeInput({ audio: audioChunk }); } catch {}
+        } else if (directorSession) {
+          try { directorSession.sendRealtimeInput({ audio: audioChunk }); } catch {}
+        }
       }
     } else if (msg.type === 'beat_context') {
-      if (Number.isInteger(msg.beatIndex)) currentBeatIndex = msg.beatIndex;
+      if (Number.isInteger(msg.beatIndex)) {
+        currentBeatIndex = msg.beatIndex;
+        beatTracker.setBeat?.(msg.beatIndex);
+      }
     }
   });
 }

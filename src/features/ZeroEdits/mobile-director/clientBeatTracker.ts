@@ -4,20 +4,25 @@
  * stays instant (<150ms) on mobile while server transcripts act as backup.
  */
 
-function tokenize(s: string): string[] {
+export function tokenizeBeatText(s: string): string[] {
   return String(s || "")
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .split(/\s+/)
     .filter(Boolean);
 }
+
+const tokenize = tokenizeBeatText;
 
 function similarity(a: string, b: string): number {
   if (a === b) return 1;
   const m = a.length;
   const n = b.length;
   if (!m || !n) return 0;
+  if (m >= 4 && n >= 4 && (a.startsWith(b) || b.startsWith(a))) {
+    return Math.min(m, n) / Math.max(m, n) >= 0.65 ? 0.82 : 0.7;
+  }
   let prev = Array.from({ length: n + 1 }, (_, j) => j);
   for (let i = 1; i <= m; i++) {
     const cur = [i];
@@ -50,55 +55,105 @@ export function matchBeatProgress(
   fromWordIndex = 0
 ): ClientBeatProgress | null {
   const expectedWords = tokenize(expectedLine);
-  const spokenTokens = tokenize(spokenText).slice(-8);
+  const spokenTokens = tokenize(spokenText).slice(-12);
   if (expectedWords.length === 0 || spokenTokens.length === 0) return null;
 
-  // Single-word match allowed for very short beats or the very first word
-  const tail = spokenTokens.length >= 2 ? spokenTokens.slice(-3) : spokenTokens.slice(-1);
+  const lastWordIdx = expectedWords.length - 1;
   const lo = Math.max(0, fromWordIndex);
-  const hi = Math.min(expectedWords.length, fromWordIndex + 10);
+  const hi = expectedWords.length;
 
+  // 1. Check if the end of the beat was spoken in the recent tail
+  const recentTail = spokenTokens.slice(-5);
+  const lastExpected = expectedWords[lastWordIdx];
+  const prevExpected = lastWordIdx >= 1 ? expectedWords[lastWordIdx - 1] : null;
+
+  // Check if the last two expected words were spoken in order in recentTail
+  if (prevExpected && recentTail.length >= 2) {
+    for (let t = 0; t < recentTail.length - 1; t++) {
+      if (
+        similarity(prevExpected, recentTail[t]) >= 0.72 &&
+        (similarity(lastExpected, recentTail[t + 1]) >= 0.72 ||
+          similarity(lastExpected, `${recentTail[t]}${recentTail[t + 1]}`) >= 0.78)
+      ) {
+        return {
+          beat: beatIndex,
+          beatWordIndex: lastWordIdx,
+          beatDone: true,
+        };
+      }
+    }
+  }
+
+  // Check single/compound final word match when we are at least 40% into the beat (or beat is short)
+  const nearEndEligible =
+    expectedWords.length <= 4 ||
+    fromWordIndex >= Math.max(1, Math.floor(lastWordIdx * 0.4)) ||
+    spokenTokens.length >= Math.max(2, Math.floor(expectedWords.length * 0.55));
+
+  if (nearEndEligible) {
+    const tailCheck = spokenTokens.slice(-3);
+    for (let t = 0; t < tailCheck.length; t++) {
+      const tok = tailCheck[t];
+      const joined = t > 0 ? `${tailCheck[t - 1]}${tok}` : tok;
+      if (
+        similarity(lastExpected, tok) >= 0.76 ||
+        similarity(lastExpected, joined) >= 0.8
+      ) {
+        return {
+          beat: beatIndex,
+          beatWordIndex: lastWordIdx,
+          beatDone: true,
+        };
+      }
+    }
+  }
+
+  // 2. Evaluate n-gram alignment (window sizes 3, 2, and 1) across remaining words [lo..hi)
   let bestScore = 0;
   let bestIdx = -1;
 
-  for (let i = lo; i < hi; i++) {
-    let hit = 0;
-    for (let k = 0; k < tail.length; k++) {
-      const ew = expectedWords[i - k];
-      if (ew && similarity(ew, tail[tail.length - 1 - k]) >= 0.72) {
-        hit++;
+  const maxWin = Math.min(3, spokenTokens.length);
+  for (let win = maxWin; win >= 1; win--) {
+    const tail = spokenTokens.slice(-win);
+    const minScore = win === 1 ? 0.82 : win === 2 ? 0.7 : 0.64;
+
+    for (let i = lo; i < hi; i++) {
+      // For single-word matches, don't jump more than 4 words ahead at once to avoid false leaps on common words
+      if (win === 1 && i > lo + 4) break;
+
+      let hit = 0;
+      for (let k = 0; k < tail.length; k++) {
+        const ew = expectedWords[i - k];
+        const sw = tail[tail.length - 1 - k];
+        if (ew && sw && similarity(ew, sw) >= 0.72) {
+          hit++;
+        }
+      }
+      const score = hit / tail.length;
+      if (score >= minScore && (score > bestScore || (score === bestScore && i > bestIdx))) {
+        bestScore = score;
+        bestIdx = i;
       }
     }
-    const score = hit / tail.length;
-    if (score > bestScore || (score === bestScore && i > bestIdx)) {
-      bestScore = score;
-      bestIdx = i;
+    if (bestIdx >= lo) break;
+  }
+
+  // 3. Also scan all recent spoken tokens sequentially to advance word-by-word when speech arrives in a batch
+  let seqCursor = lo;
+  for (const tok of spokenTokens) {
+    for (let j = seqCursor; j < Math.min(hi, seqCursor + 3); j++) {
+      if (similarity(expectedWords[j], tok) >= 0.76) {
+        seqCursor = j;
+        break;
+      }
     }
   }
-
-  const minThreshold = tail.length === 1 ? 0.85 : 0.65;
-  const lastWordIdx = expectedWords.length - 1;
-  const lastToken = spokenTokens[spokenTokens.length - 1] || "";
-  const joinedLastTwo =
-    spokenTokens.length >= 2
-      ? `${spokenTokens[spokenTokens.length - 2]}${lastToken}`
-      : lastToken;
-
-  // Catch compound last words (e.g. "ZeroLens" -> "zero lens") or clean last-word finish
-  const hitFinalWord =
-    fromWordIndex >= Math.max(0, lastWordIdx - 2) &&
-    (similarity(expectedWords[lastWordIdx], lastToken) >= 0.72 ||
-      similarity(expectedWords[lastWordIdx], joinedLastTwo) >= 0.78);
-
-  if (hitFinalWord) {
-    return {
-      beat: beatIndex,
-      beatWordIndex: lastWordIdx,
-      beatDone: true,
-    };
+  if (seqCursor > bestIdx && seqCursor >= lo && similarity(expectedWords[seqCursor], spokenTokens[spokenTokens.length - 1] || "") >= 0.74) {
+    bestIdx = seqCursor;
+    bestScore = Math.max(bestScore, 0.8);
   }
 
-  if (bestScore < minThreshold || bestIdx < fromWordIndex) return null;
+  if (bestIdx < fromWordIndex || bestIdx < 0) return null;
 
   const beatDone = bestIdx >= lastWordIdx;
   return {

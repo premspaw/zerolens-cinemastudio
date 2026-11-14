@@ -23,6 +23,7 @@ class VoiceDirectorService {
   private activePcmSources = new Set<AudioBufferSourceNode>();
   private nextPcmTime = 0;
   private lastPcmEnqueuedAt = 0;
+  private ttsReqId = 0;
 
   constructor() {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -161,6 +162,7 @@ class VoiceDirectorService {
    * Enforces strict single-flight audio channel so two voices NEVER overlap!
    */
   public stop() {
+    this.ttsReqId += 1;
     if (this.currentAudio) {
       try {
         this.currentAudio.pause();
@@ -202,6 +204,7 @@ class VoiceDirectorService {
     const ctx = this.initAudioContext();
     if (!ctx) return;
     this.lastPcmEnqueuedAt = Date.now();
+    this.ttsReqId += 1;
 
     // Cancel any legacy SpeechSynthesis or HTML5 Audio so voices never overlap
     if (this.currentAudio) {
@@ -441,23 +444,38 @@ class VoiceDirectorService {
   public async speakVertex(
     text: string,
     session?: string,
-    voiceName = "Kore"
+    voiceName = "Kore",
+    allowInterrupt = true
   ): Promise<boolean> {
     if (this.isMuted || !text.trim()) return false;
+    if (
+      !allowInterrupt &&
+      (this.isPcmPlaying() ||
+        this.speaking ||
+        Boolean(this.currentAudio) ||
+        Date.now() - this.lastPcmEnqueuedAt < 2800)
+    ) {
+      return false;
+    }
+
     const targetSession = session || this.sessionId;
     if (!targetSession) {
-      this.speak(text, "immediate");
+      this.speak(text, allowInterrupt ? "immediate" : "advice");
       return false;
     }
 
     const cleanText = text.trim();
-    this.stop(); // Stop any currently playing audio immediately!
+    if (allowInterrupt) {
+      this.stop(); // Stop any currently playing audio immediately for high-priority speech
+    }
+    const reqId = ++this.ttsReqId;
 
     // Check in-memory audio cache
     const cacheKey = `${voiceName}:${cleanText}`;
     const cachedUrl = this.audioCache.get(cacheKey);
     if (cachedUrl) {
       try {
+        if (allowInterrupt) this.stop();
         const audio = new Audio(cachedUrl);
         this.currentAudio = audio;
         this.notify(true);
@@ -477,7 +495,6 @@ class VoiceDirectorService {
     }
 
     try {
-      this.notify(true);
       const res = await fetch(`/api/mobile-director/tts?session=${encodeURIComponent(targetSession)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -488,10 +505,26 @@ class VoiceDirectorService {
       if (!data?.audioUrl) throw new Error("No audio URL returned");
 
       this.audioCache.set(cacheKey, data.audioUrl);
-      this.stop(); // Ensure channel is clean before playback
+
+      // If another voice or Gemini Live PCM started while the HTTP request was in flight, do not cut it off!
+      if (
+        reqId !== this.ttsReqId ||
+        (!allowInterrupt &&
+          (this.isPcmPlaying() ||
+            this.speaking ||
+            Boolean(this.currentAudio) ||
+            Date.now() - this.lastPcmEnqueuedAt < 2800))
+      ) {
+        return false;
+      }
+
+      if (allowInterrupt) {
+        this.stop();
+      }
 
       const audio = new Audio(data.audioUrl);
       this.currentAudio = audio;
+      this.notify(true);
       audio.onended = () => {
         this.currentAudio = null;
         this.notify(false);
@@ -503,8 +536,10 @@ class VoiceDirectorService {
       await audio.play();
       return true;
     } catch {
-      this.notify(false);
-      this.speak(cleanText, "immediate");
+      if (reqId === this.ttsReqId) {
+        this.notify(false);
+        this.speak(cleanText, allowInterrupt ? "immediate" : "advice");
+      }
       return false;
     }
   }
@@ -584,11 +619,16 @@ class VoiceDirectorService {
     const now = Date.now();
     if (priority === "advice") {
       // Never cut off an active or recently-streaming studio voice
-      if (this.isPcmPlaying() || this.speaking || now - this.lastPcmEnqueuedAt < 1800) {
+      if (
+        this.isPcmPlaying() ||
+        this.speaking ||
+        Boolean(this.currentAudio) ||
+        now - this.lastPcmEnqueuedAt < 2800
+      ) {
         return;
       }
-      if (now - this.lastSpokenTime < 3500) return;
-      if (cleanText === this.lastSpokenText && now - this.lastSpokenTime < 8000) return;
+      if (now - this.lastSpokenTime < 4200) return;
+      if (cleanText === this.lastSpokenText && now - this.lastSpokenTime < 9000) return;
     }
 
     const buf = this.decodedBufferCache.get(cleanText);
@@ -622,10 +662,10 @@ class VoiceDirectorService {
       }
     }
 
-    // Cache still warming: use studio Kore TTS (not robotic SpeechSynthesis)
+    // Cache still warming: use non-interrupting studio Kore TTS for advice, or immediate for ready
     this.lastSpokenText = cleanText;
     this.lastSpokenTime = now;
-    void this.speakVertex(cleanText, undefined, "Kore");
+    void this.speakVertex(cleanText, undefined, "Kore", priority === "immediate");
   }
 }
 

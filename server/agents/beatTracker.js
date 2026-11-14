@@ -46,26 +46,46 @@ export function createBeatTracker(beats = []) {
       cursor = 0;
       tail = [];
     },
+    setBeat(beatIdx) {
+      if (Number.isInteger(beatIdx) && beatIdx >= 0 && beatIdx < beatStart.length) {
+        const start = beatStart[beatIdx];
+        if (start >= 0) {
+          cursor = start;
+          tail = [];
+        }
+      }
+    },
     push(text) {
       if (!words.length) return null;
-      tail = tail.concat(tokens(text)).slice(-8);
-      const spoken = tail.slice(-5);
-      if (spoken.length < 2) return null;
+      const incoming = tokens(text);
+      if (!incoming.length) return null;
+      tail = tail.concat(incoming).slice(-10);
 
       let best = { score: 0, i: -1 };
-      const lo = Math.max(0, cursor - 2);
-      const hi = Math.min(words.length, cursor + 14);
-      for (let i = lo; i < hi; i++) {
-        let hit = 0;
-        for (let k = 0; k < spoken.length; k++) {
-          const sw = words[i - k];
-          if (sw && sim(sw.w, spoken[spoken.length - 1 - k]) >= 0.75) hit++;
+      const lo = Math.max(0, cursor - 1);
+      const hi = Math.min(words.length, cursor + 16);
+
+      // Check 3-gram, 2-gram, and 1-gram matches
+      const maxWin = Math.min(4, tail.length);
+      for (let win = maxWin; win >= 1; win--) {
+        const spoken = tail.slice(-win);
+        const minScore = win === 1 ? 0.85 : 0.6;
+        for (let i = lo; i < hi; i++) {
+          if (win === 1 && i > cursor + 3) break;
+          let hit = 0;
+          for (let k = 0; k < spoken.length; k++) {
+            const sw = words[i - k];
+            if (sw && sim(sw.w, spoken[spoken.length - 1 - k]) >= 0.74) hit++;
+          }
+          const score = hit / spoken.length;
+          if (score >= minScore && (score > best.score || (score === best.score && i > best.i))) {
+            best = { score, i };
+          }
         }
-        const score = hit / spoken.length;
-        if (score > best.score) best = { score, i };
+        if (best.i >= cursor) break;
       }
 
-      if (best.score < 0.6 || best.i + 1 <= cursor) return null;
+      if (best.i < cursor || best.i < 0) return null;
       cursor = best.i + 1;
       const beat = words[best.i].bi;
       return {

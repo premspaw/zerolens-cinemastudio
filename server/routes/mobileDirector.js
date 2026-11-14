@@ -71,13 +71,30 @@ export function mountMobileDirector(router, { root, getSession, updateSession, a
     const id = req.recordSession;
     try {
       if (getSession(id).hasVideo) { fs.unlinkSync(req.file.path); return res.json({ success: true }); }
-      const type = req.file.mimetype.split(';')[0];
-      if (!req.file.size || !['video/webm','video/mp4'].includes(type)) {
+      if (!req.file.size) {
         fs.unlinkSync(req.file.path);
-        return res.status(415).json({ error: 'Use an MP4 or WebM recording.' });
+        return res.status(400).json({ error: 'Empty recording received. Please retake.' });
+      }
+      const rawType = (req.file.mimetype || '').split(';')[0].trim().toLowerCase();
+      const extFromName = path.extname(req.file.originalname || '').toLowerCase();
+      const type =
+        rawType === 'application/octet-stream' && extFromName === '.mp4' ? 'video/mp4'
+          : rawType === 'application/octet-stream' && extFromName === '.webm' ? 'video/webm'
+          : rawType;
+      const extByMime = {
+        'video/webm': 'webm',
+        'video/mp4': 'mp4',
+        'video/x-matroska': 'mkv',
+        'video/quicktime': 'mov',
+        'video/3gpp': '3gp',
+      };
+      const ext = extByMime[type];
+      if (!ext) {
+        fs.unlinkSync(req.file.path);
+        return res.status(415).json({ error: `Unsupported recording format (${type || 'unknown'}). Use MP4 or WebM.` });
       }
       updateSession(id, { hasVideo: true, status: 'completed', mediaKey: req.file.filename, takeSeconds: Math.min(3600, Math.max(1,Number(req.body?.duration) || 1)),
-        videoFileName: 'phone-take.' + (type === 'video/mp4' ? 'mp4' : 'webm'), videoType: type });
+        videoFileName: `phone-take.${ext}`, videoType: type });
       res.json({ success: true });
     } catch (err) { fs.rmSync(req.file.path, { force: true }); throw err; }
   });
