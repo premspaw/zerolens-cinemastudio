@@ -1,4 +1,4 @@
-export function buildSparkRenderHtml({ sparkCode = '', duration = 15, background = '#0B0C10', ink = '#FFFFFF' } = {}) {
+export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, background = '#0B0C10', ink = '#FFFFFF' } = {}) {
   const safeCode = JSON.stringify(sparkCode || '');
   return `<!doctype html>
 <html>
@@ -200,7 +200,7 @@ export function buildSparkRenderHtml({ sparkCode = '', duration = 15, background
             currentTime: safeTime,
             time: safeTime,
             duration: TOTAL_DURATION,
-            fps: 30,
+            fps: ${Number(fps) || 30},
             width: 1080,
             height: 1920,
             isPlaying: false

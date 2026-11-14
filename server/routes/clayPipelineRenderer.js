@@ -639,18 +639,19 @@ export async function renderClayReelToMp4({
   width = 720,
   height = 1280,
   fps = 30,
+  duration: explicitDuration = null,
   onProgress = null,
 } = {}) {
   const workDir = outDir || fs.mkdtempSync(path.join(os.tmpdir(), 'zerolens-clay-a6-'));
   const framesDir = path.join(workDir, 'frames');
   fs.mkdirSync(framesDir, { recursive: true });
 
-  const duration = Math.max(2, Math.min(90, Number(storyboard?.duration) || 10));
+  const duration = Math.max(2, Math.min(90, Number(explicitDuration) || Number(storyboard?.duration) || 10));
   const isRawHtmlSpark = typeof sparkCode === 'string' && /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(sparkCode);
   const htmlContent = html || (isRawHtmlSpark
     ? sparkCode
     : (sparkCode && sparkCode.trim().length > 30
-      ? buildSparkRenderHtml({ sparkCode, duration, background: storyboard?.theme?.bg || '#0B0C10', ink: storyboard?.theme?.ink || '#FFFFFF' })
+      ? buildSparkRenderHtml({ sparkCode, duration, fps, background: storyboard?.theme?.bg || '#0B0C10', ink: storyboard?.theme?.ink || '#FFFFFF' })
       : buildClayReelHtml({ storyboard })));
 
   const reelHtmlPath = path.join(workDir, 'reel.html');
@@ -672,6 +673,9 @@ export async function renderClayReelToMp4({
   if (mixWavPath && fs.existsSync(mixWavPath)) {
     ffArgs.push(
       '-i', mixWavPath,
+      '-filter_complex', '[1:a]apad[aout]',
+      '-map', '0:v',
+      '-map', '[aout]',
       '-c:v', 'libx264',
       '-crf', '19',
       '-preset', 'ultrafast',
@@ -679,7 +683,7 @@ export async function renderClayReelToMp4({
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
       '-b:a', '160k',
-      '-shortest',
+      '-t', String(duration),
       '-movflags', '+faststart',
       outMp4Path
     );
@@ -778,11 +782,12 @@ export async function renderClayReelToMp4({
         const end = Math.min(totalFrames, start + chunkSize);
         for (let i = start; i < end; i++) {
           const t = +(i / fps).toFixed(4);
-          await p.evaluate((timeSec) => {
-            /* global window */
+          await p.evaluate(async (timeSec) => {
+            /* global window, requestAnimationFrame */
             if (typeof window.renderFrame === 'function') {
               window.renderFrame(timeSec);
             }
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           }, t);
           frames[i] = await p.screenshot({ type: 'jpeg', quality: 82 });
           completedFrames++;

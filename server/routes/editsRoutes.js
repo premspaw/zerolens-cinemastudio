@@ -3511,19 +3511,30 @@ ${motionVars}${clayVars}  return (
         duration = 15,
         fps = 30,
         aspectRatio = '9:16',
+        audioTracks = [],
+        soundEffectsUrl = '',
+        soundEffectsEnabled = true,
       } = req.body || {};
 
       if (!sparkCode && !reelHtml && !storyboard && (!Array.isArray(beats) || beats.length === 0)) {
         return res.status(400).json({ success: false, error: 'sparkCode, reelHtml, or storyboard is required' });
       }
 
-      const durNum = Number(storyboard?.duration || duration) || 10;
-      const effectiveStoryboard = storyboard || {
-        duration: durNum,
-        beats: Array.isArray(beats) && beats.length > 0 ? beats : [],
-        format: format || 'clay3d',
-        world: world || 'studio',
-      };
+      const durNum = Math.max(Number(duration) || 0, Number(storyboard?.duration) || 0) || 10;
+      const effectiveStoryboard = storyboard
+        ? { ...storyboard, duration: durNum }
+        : {
+            duration: durNum,
+            beats: Array.isArray(beats) && beats.length > 0 ? beats : [],
+            format: format || 'clay3d',
+            world: world || 'studio',
+          };
+
+      const normalizedAudioTracks = Array.isArray(audioTracks)
+        ? audioTracks
+            .filter((t) => t && t.url)
+            .map((t) => ({ url: String(t.url), start: Number(t.start) || 0 }))
+        : [];
 
       const renderHash = crypto
         .createHash('sha256')
@@ -3537,6 +3548,9 @@ ${motionVars}${clayVars}  return (
             duration: durNum,
             fps: Number(fps) || 30,
             aspectRatio,
+            audioTracks: normalizedAudioTracks,
+            soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
+            soundEffectsEnabled: Boolean(soundEffectsEnabled),
           })
         )
         .digest('hex')
@@ -3567,14 +3581,43 @@ ${motionVars}${clayVars}  return (
       };
       emitProgress(0.02);
 
+      const resolveAudioToTempFile = async (srcUrl, tempDir, tag) => {
+        const raw = String(srcUrl || '').trim();
+        if (!raw) return null;
+        const outFile = path.join(tempDir, `rv-audio-${tag}.bin`);
+        if (raw.startsWith('data:')) {
+          const commaIdx = raw.indexOf(',');
+          if (commaIdx < 0) return null;
+          fs.writeFileSync(outFile, Buffer.from(raw.slice(commaIdx + 1), 'base64'));
+          return outFile;
+        }
+        if (raw.startsWith('/')) {
+          const localPublic = path.join(process.cwd(), 'public', raw.replace(/^\/+/, ''));
+          if (fs.existsSync(localPublic)) return localPublic;
+          const localUrl = `http://127.0.0.1:${process.env.PORT || 3002}${raw}`;
+          const r = await fetch(localUrl);
+          if (!r.ok) return null;
+          fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
+          return outFile;
+        }
+        if (/^https?:\/\//i.test(raw)) {
+          const r = await fetch(raw);
+          if (!r.ok) return null;
+          fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
+          return outFile;
+        }
+        if (fs.existsSync(raw)) return raw;
+        return null;
+      };
+
       const mp4Buf = await editsRenderQueue.run('render-video', async () => {
         if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
           return fs.readFileSync(cachedMp4Path);
         }
 
         const shouldRunEarshot =
-          req.body?.soundEffectsEnabled !== false &&
-          !req.body?.soundEffectsUrl &&
+          soundEffectsEnabled !== false &&
+          !soundEffectsUrl &&
           !req.body?.skipEarshot;
 
         const earshotOut = shouldRunEarshot
@@ -3593,23 +3636,121 @@ ${motionVars}${clayVars}  return (
 
         const mixWavPath = earshotOut?.file && fs.existsSync(earshotOut.file) ? earshotOut.file : null;
         const isLandscape = aspectRatio === '16:9';
+        const hasExternalAudio = normalizedAudioTracks.length > 0 || (soundEffectsEnabled && Boolean(soundEffectsUrl));
 
         const rendered = await renderClayReelToMp4({
           html: reelHtml || undefined,
           sparkCode: sparkCode || undefined,
           storyboard: effectiveStoryboard,
-          mixWavPath,
+          mixWavPath: hasExternalAudio ? null : mixWavPath,
           width: isLandscape ? 1280 : 720,
           height: isLandscape ? 720 : 1280,
           fps: Number(fps) || 30,
-          onProgress: emitProgress,
+          duration: durNum,
+          onProgress: (p) => emitProgress(hasExternalAudio ? p * 0.92 : p),
         });
 
         if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
           throw new Error('Renderer did not produce an MP4 output file.');
         }
 
-        const buf = fs.readFileSync(rendered.outMp4Path);
+        let finalMp4Path = rendered.outMp4Path;
+        const tempAudioFiles = [];
+        let muxedOutPath = null;
+
+        if (hasExternalAudio) {
+          try {
+            const tempDir = path.dirname(rendered.outMp4Path);
+            const resolvedInputs = [];
+
+            for (let i = 0; i < normalizedAudioTracks.length; i++) {
+              const t = normalizedAudioTracks[i];
+              const f = await resolveAudioToTempFile(t.url, tempDir, `v-${i}`).catch(() => null);
+              if (f && fs.existsSync(f)) {
+                if (f.startsWith(tempDir)) tempAudioFiles.push(f);
+                resolvedInputs.push({ path: f, start: t.start, kind: 'voice' });
+              }
+            }
+
+            if (soundEffectsEnabled && soundEffectsUrl) {
+              const sf = await resolveAudioToTempFile(soundEffectsUrl, tempDir, 'sfx').catch(() => null);
+              if (sf && fs.existsSync(sf)) {
+                if (sf.startsWith(tempDir)) tempAudioFiles.push(sf);
+                resolvedInputs.push({ path: sf, start: 0, kind: 'sfx' });
+              }
+            } else if (mixWavPath) {
+              resolvedInputs.push({ path: mixWavPath, start: 0, kind: 'sfx' });
+            }
+
+            if (resolvedInputs.length > 0) {
+              muxedOutPath = path.join(tempDir, 'out_muxed.mp4');
+              const filters = [];
+              const voiceLabels = [];
+              const sfxLabels = [];
+              resolvedInputs.forEach((item, i) => {
+                const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
+                const isSfx = item.kind === 'sfx';
+                const gain = isSfx ? 0.7 : 1.0;
+                filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
+                (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
+              });
+
+              let mixLabel = null;
+              if (voiceLabels.length && sfxLabels.length) {
+                const voiceMix = voiceLabels.length > 1 ? `${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:duration=longest:normalize=0[voice]` : null;
+                if (voiceMix) filters.push(voiceMix);
+                const voiceLabel = voiceMix ? '[voice]' : voiceLabels[0];
+                const sfxMix = sfxLabels.length > 1 ? `${sfxLabels.join('')}amix=inputs=${sfxLabels.length}:duration=longest:normalize=0[sfxraw]` : null;
+                if (sfxMix) filters.push(sfxMix);
+                const sfxLabel = sfxMix ? '[sfxraw]' : sfxLabels[0];
+                filters.push(`${voiceLabel}asplit=2[voiceMix][voiceKey]`);
+                filters.push(`${sfxLabel}[voiceKey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[sfxduck]`);
+                filters.push(`[voiceMix][sfxduck]amix=inputs=2:duration=longest:normalize=0[mixed]`);
+                mixLabel = '[mixed]';
+              } else {
+                const only = voiceLabels.length ? voiceLabels : sfxLabels;
+                if (only.length > 1) {
+                  filters.push(`${only.join('')}amix=inputs=${only.length}:duration=longest:normalize=0[mixed]`);
+                  mixLabel = '[mixed]';
+                } else {
+                  mixLabel = only[0];
+                }
+              }
+              filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
+
+              const ffMuxArgs = ['-y', '-i', rendered.outMp4Path];
+              resolvedInputs.forEach((item) => ffMuxArgs.push('-i', item.path));
+              ffMuxArgs.push(
+                '-filter_complex', filters.join(';'),
+                '-map', '0:v', '-map', '[aout]',
+                '-c:v', 'copy',
+                '-c:a', 'aac', '-b:a', '192k',
+                '-t', String(durNum),
+                '-movflags', '+faststart',
+                muxedOutPath
+              );
+
+              await new Promise((resolve, reject) => {
+                const proc = spawn('ffmpeg', ffMuxArgs);
+                let stderr = '';
+                proc.stderr.on('data', (d) => { stderr += d.toString(); });
+                proc.on('close', (code) => {
+                  if (code === 0 && fs.existsSync(muxedOutPath) && fs.statSync(muxedOutPath).size > 1000) resolve();
+                  else reject(new Error(`FFmpeg render-video mux failed (${code}): ${stderr.slice(-300)}`));
+                });
+                proc.on('error', reject);
+              });
+
+              finalMp4Path = muxedOutPath;
+            }
+          } catch (muxErr) {
+            console.warn('[/api/render-video] Audio mux warning (returning video):', muxErr?.message);
+          } finally {
+            tempAudioFiles.forEach((f) => { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} });
+          }
+        }
+
+        const buf = fs.readFileSync(finalMp4Path);
         try {
           if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
           fs.writeFileSync(cachedMp4Path, buf);
