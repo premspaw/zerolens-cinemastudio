@@ -72,18 +72,21 @@ export default function SettingsHeroBanner({
         </div>
 
         {/* RIGHT CATEGORY: Shorts Balance & Quick Actions */}
-        <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 bg-gradient-to-br from-zinc-950 via-[#0a1205] to-black border border-[#D5FF40]/30 p-3 sm:p-3.5 rounded-2xl shadow-[0_0_25px_rgba(213,255,64,0.1)] shrink-0">
+        <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 bg-white/[0.03] border border-white/10 p-3 sm:p-3.5 rounded-2xl shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#D5FF40]/15 border border-[#D5FF40]/40 flex items-center justify-center text-[#D5FF40] shadow-[0_0_15px_rgba(213,255,64,0.25)] shrink-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#D5FF40]/12 border border-[#D5FF40]/25 flex items-center justify-center text-[#D5FF40] shrink-0">
               <Coins className="w-5 h-5 text-[#D5FF40]" />
             </div>
             <div>
-              <span className="text-[9px] font-black uppercase tracking-widest text-[#C0C2B8] block">
+              <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-400 block">
                 Shorts Balance
               </span>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl sm:text-3xl font-black text-[#D5FF40] tracking-tight">{userCredits}</span>
-                <span className="text-[10px] font-mono font-bold text-zinc-300">⚡ Available</span>
+                <span className="text-2xl sm:text-3xl font-black text-[#D5FF40] tracking-tight tabular-nums">{userCredits}</span>
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-zinc-300">
+                  <Zap className="w-3 h-3 text-[#D5FF40]" />
+                  Available
+                </span>
               </div>
             </div>
           </div>

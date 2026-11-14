@@ -3,7 +3,7 @@ import { cn } from '../../../lib/utils';
 
 export default function SettingsTabsNav({ tabs, activeTab, setActiveTab }) {
   return (
-    <div className="flex items-center overflow-x-auto no-scrollbar gap-1.5 p-1 sm:p-1.5 bg-[#0a0a12]/90 border border-white/[0.08] rounded-xl sm:rounded-2xl shrink-0 font-['Poppins',sans-serif]">
+    <div className="flex items-center overflow-x-auto no-scrollbar gap-1.5 p-1.5 bg-white/[0.03] border border-white/[0.08] rounded-2xl shrink-0 font-['Poppins',sans-serif]">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isSelected = activeTab === tab.id;

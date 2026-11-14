@@ -128,16 +128,13 @@ export default function PreviewCard({
     // SFX sit UNDER the voice in preview too (was 0.85 — near voice level).
     audio.volume = 0.38;
     soundEffectsAudioRef.current = audio;
-    if (isPlaying && !compact) {
-      void audio.play().catch(() => {});
-    }
     return () => {
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
       if (soundEffectsAudioRef.current === audio) soundEffectsAudioRef.current = null;
     };
-  }, [soundEffectsUrl, isPlaying, compact]);
+  }, [soundEffectsUrl, compact]);
 
   const syncSoundEffects = useCallback((time: number, playing: boolean) => {
     const audio = soundEffectsAudioRef.current;
@@ -184,12 +181,28 @@ export default function PreviewCard({
     }
   }, [uploadedNarration]);
 
-  const stopVoice = useCallback(() => {
+  const stopVoice = useCallback((destroy = false) => {
     voicedBeatRef.current = -1;
     const a = beatAudioRef.current;
     if (a) {
       try {
         a.pause();
+        if (destroy) {
+          a.removeAttribute("src");
+          a.load();
+          beatAudioRef.current = null;
+        }
+      } catch {}
+    }
+    const sfx = soundEffectsAudioRef.current;
+    if (sfx) {
+      try {
+        sfx.pause();
+        if (destroy) {
+          sfx.removeAttribute("src");
+          sfx.load();
+          soundEffectsAudioRef.current = null;
+        }
       } catch {}
     }
   }, []);
@@ -294,7 +307,7 @@ export default function PreviewCard({
     wasPlayingRef.current = true;
   }, [sparkCode, beats.length, stopVoice]);
 
-  useEffect(() => () => stopVoice(), [stopVoice]);
+  useEffect(() => () => stopVoice(true), [stopVoice]);
 
   const activeVideoUrl = showCleanCut ? (videoUrl || finalDownloadUrl) : (finalDownloadUrl || videoUrl);
 

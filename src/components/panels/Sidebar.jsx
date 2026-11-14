@@ -1,4 +1,4 @@
-import { Robot, FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, Users, ShieldCheck, VideoCamera, Coins, SquaresFour, Aperture, Megaphone, UserFocus, MicrophoneStage, UsersThree, ChatCircle, Microphone, Palette, Cpu, Kanban, ArrowsClockwise, MagicWand, Sparkle, Scissors, NotePencil, MagnifyingGlass, X } from '@phosphor-icons/react'
+import { Robot, FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, ShieldCheck, VideoCamera, Coins, SquaresFour, Megaphone, UserFocus, MicrophoneStage, UsersThree, ChatCircle, Microphone, Palette, Cpu, Kanban, ArrowsClockwise, MagicWand, Sparkle, Scissors, Lightning } from '@phosphor-icons/react'
 
 import logo from '../../assets/acs-icon.svg'
 import BrandLogo from '../common/BrandLogo'
@@ -97,10 +97,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
     );
     const isAdmin = userProfile?.email === 'premspaw@gmail.com' || isLocalhost;
 
-    // Search and auto-collapse state (auto-collapses after 5 seconds of inactivity)
-    const [searchQuery, setSearchQuery] = useState('');
-    const [isSearchFocused, setIsSearchFocused] = useState(false);
-    const searchInputRef = useRef(null);
+    // Auto-collapse state (auto-collapses after 5 seconds of inactivity)
     const autoCollapseTimerRef = useRef(null);
 
     const collapseSidebar = () => {
@@ -132,7 +129,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
 
     const scheduleAutoCollapse = (delay = 5000) => {
         clearAutoCollapse();
-        if (isCollapsed || isSearchFocused) return;
+        if (isCollapsed) return;
         autoCollapseTimerRef.current = setTimeout(() => {
             collapseSidebar();
         }, delay);
@@ -144,14 +141,13 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
             scheduleAutoCollapse(5000);
         } else {
             clearAutoCollapse();
-            setSearchQuery('');
         }
         return () => clearAutoCollapse();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isCollapsed, isSearchFocused]);
+    }, [isCollapsed]);
 
     const handleActivity = () => {
-        if (!isCollapsed && !isSearchFocused) {
+        if (!isCollapsed) {
             scheduleAutoCollapse(5000);
         }
     };
@@ -161,25 +157,23 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
     }, [checkRuntimeMode]);
 
     const navItems = [
+        { id: 'edits', label: 'AI Reel Editor', icon: Scissors, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.35)]' },
         { id: 'ugc', label: 'UGC Engine', icon: UsersThree, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.1)]' },
-        { id: 'edits', label: 'EDITS', icon: NotePencil, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.45)]' },
         { id: 'avatar', label: 'Avatar Studio', icon: UserFocus, color: 'text-emerald-400', bgColor: 'bg-emerald-400', hoverColor: 'group-hover/navitem:text-emerald-400', glow: 'shadow-[0_0_15px_rgba(52,211,153,0.1)]' },
         { id: 'living-avatar', label: 'Living Avatar', icon: ChatCircle, color: 'text-[#00FFFF]', bgColor: 'bg-[#00FFFF]', hoverColor: 'group-hover/navitem:text-[#00FFFF]', glow: 'shadow-[0_0_15px_rgba(0,255,255,0.15)]' },
         { id: 'cinematic-studio', label: 'Cinema Studio', icon: FilmSlate, color: 'text-fuchsia-400', bgColor: 'bg-fuchsia-400', hoverColor: 'group-hover/navitem:text-fuchsia-400', glow: 'shadow-[0_0_15px_rgba(232,121,249,0.15)]' },
         { id: 'studio', label: 'Studio Generator', icon: VideoCamera, color: 'text-violet-400', bgColor: 'bg-violet-400', hoverColor: 'group-hover/navitem:text-violet-400', glow: 'shadow-[0_0_15px_rgba(167,139,250,0.25)]' },
         { id: 'marketing', label: 'Marketing', icon: Megaphone, color: 'text-rose-400', bgColor: 'bg-rose-400', hoverColor: 'group-hover/navitem:text-rose-400', glow: 'shadow-[0_0_15px_rgba(251,113,133,0.1)]' },
-        { id: 'templates', label: '9:16 Templates', icon: MagicWand, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)]' },
+        { id: 'templates', label: '9:16 Templates', icon: Sparkle, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)]' },
         { id: 'remix', label: 'Remix Studio', icon: ArrowsClockwise, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_15px_rgba(212,255,0,0.25)]' },
         { id: 'carousel', label: 'Carousel Studio', icon: SquaresFour, color: 'text-pink-400', bgColor: 'bg-pink-400', hoverColor: 'group-hover/navitem:text-pink-400', glow: 'shadow-[0_0_15px_rgba(236,72,153,0.15)]' },
-        { id: 'script-writer', label: 'Script Writer', icon: NotePencil, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.2)]' },
-        { id: 'storyboard', label: 'Storyboard', icon: Kanban, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.25)]' },
+        { id: 'storyboard', label: 'Storyboard', icon: MagicWand, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.25)]' },
         { id: 'mcp-connection', label: 'MCP Connection', icon: Cpu, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.25)]' },
         { id: 'brand-voice', label: 'Brand Voice', icon: MicrophoneStage, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_15px_rgba(212,255,0,0.15)]' },
         { id: 'yourvoice', label: 'Your Voice', icon: Microphone, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)] sidebar-glow-pulse' },
         { id: 'project-box', label: 'Project Box', icon: Kanban, color: 'text-cyan-400', bgColor: 'bg-cyan-400', hoverColor: 'group-hover/navitem:text-cyan-400', glow: 'shadow-[0_0_15px_rgba(6,182,212,0.25)]', onClick: () => useAppStore.getState().openProjectVault() },
         { id: 'assets', label: 'Assets Library', icon: FolderOpen, color: 'text-[#AADD00]', bgColor: 'bg-[#AADD00]', hoverColor: 'group-hover/navitem:text-[#AADD00]', glow: 'shadow-[0_0_15px_rgba(96,165,250,0.1)]' },
         { id: 'styles', label: 'Styles', icon: Palette, color: 'text-purple-400', bgColor: 'bg-purple-400', hoverColor: 'group-hover/navitem:text-purple-400', glow: 'shadow-[0_0_15px_rgba(192,132,252,0.25)]' },
-        { id: 'pipeline-c', label: 'AI Studio', icon: MagicWand, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_15px_rgba(213,255,64,0.25)]' },
         { id: 'agent', label: 'Director Agent', icon: Robot, color: 'text-violet-400', bgColor: 'bg-violet-400', hoverColor: 'group-hover/navitem:text-violet-400', glow: 'shadow-[0_0_15px_rgba(167,139,250,0.2)]' },
         { id: 'admin', label: 'Admin', icon: ShieldCheck, color: 'text-red-500', bgColor: 'bg-red-500', hoverColor: 'group-hover/navitem:text-red-500', glow: 'shadow-[0_0_15px_rgba(248,113,113,0.1)]' },
     ]
@@ -202,6 +196,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
     const filteredNavItems = navItems.filter(item => {
         if (!isAdmin) {
             const allowedForRegular = new Set([
+                'edits',
                 'ugc',
                 'avatar',
                 'cinematic-studio',
@@ -209,18 +204,13 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                 'marketing',
                 'templates',
                 'styles',
-                'ai-create',
-                'pipeline-c',
                 'remix',
-                'script-writer',
                 'brand-voice',
                 'yourvoice'
             ]);
             if (!allowedForRegular.has(item.id)) return false;
         }
-        if (!searchQuery.trim()) return true;
-        const q = searchQuery.toLowerCase().trim();
-        return item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q);
+        return true;
     });
 
     return (
@@ -264,74 +254,9 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                 </button>
             </div>
 
-            {/* Search the sidebar: Quick filter input (auto-collapses after 5s inactivity) */}
-            {!isCollapsed ? (
-                <div className="px-2 pt-1 pb-1.5 shrink-0">
-                    <div className="relative flex items-center">
-                        <MagnifyingGlass
-                            weight="bold"
-                            className="w-3.5 h-3.5 text-zinc-400 absolute left-2 pointer-events-none"
-                        />
-                        <input
-                            ref={searchInputRef}
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => {
-                                setSearchQuery(e.target.value);
-                                scheduleAutoCollapse(7000);
-                            }}
-                            onFocus={() => {
-                                setIsSearchFocused(true);
-                                clearAutoCollapse();
-                            }}
-                            onBlur={() => {
-                                setIsSearchFocused(false);
-                                scheduleAutoCollapse(5000);
-                            }}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
-                                    setSearchQuery('');
-                                    searchInputRef.current?.blur();
-                                    collapseSidebar();
-                                }
-                            }}
-                            placeholder="Search studios..."
-                            className="w-full pl-7 pr-6 py-1.5 text-[10px] rounded-lg bg-white/5 border border-white/10 text-white placeholder-zinc-500 focus:outline-none focus:border-[#c8f135]/60 focus:bg-white/10 transition-colors"
-                        />
-                        {searchQuery && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setSearchQuery('');
-                                    searchInputRef.current?.focus();
-                                }}
-                                className="absolute right-2 text-zinc-400 hover:text-white cursor-pointer"
-                                title="Clear search"
-                            >
-                                <X weight="bold" className="w-3 h-3" />
-                            </button>
-                        )}
-                    </div>
-                </div>
-            ) : (
-                <div className="px-1.5 pt-1 pb-1 shrink-0 flex justify-center">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            expandSidebar();
-                            setTimeout(() => searchInputRef.current?.focus(), 150);
-                        }}
-                        className="w-8 h-7 rounded-lg text-zinc-400 hover:text-[#c8f135] hover:bg-white/5 flex items-center justify-center transition-all cursor-pointer"
-                        title="Search Navigation"
-                    >
-                        <MagnifyingGlass weight="bold" className="w-3.5 h-3.5" />
-                    </button>
-                </div>
-            )}
-
             {/* Nav — flex-1 + min-h-0 lets it scroll when content overflows */}
             <nav
-                className="flex-1 min-h-0 px-2 space-y-2 relative overflow-y-auto overflow-x-hidden custom-scrollbar"
+                className="flex-1 min-h-0 px-2 pt-1.5 space-y-1.5 relative overflow-y-auto overflow-x-hidden custom-scrollbar"
                 onMouseLeave={() => mouseY.set(Infinity)}
             >
                 {filteredNavItems.map((item) => (
@@ -345,138 +270,58 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                         onItemClick={collapseSidebar}
                     />
                 ))}
-                {filteredNavItems.length === 0 && (
-                    <div className="py-4 text-center px-2">
-                        <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">No matches</p>
-                        <button
-                            type="button"
-                            onClick={() => setSearchQuery('')}
-                            className="mt-1 text-[9px] text-[#c8f135] hover:underline cursor-pointer"
-                        >
-                            Clear search
-                        </button>
-                    </div>
-                )}
             </nav>
 
-            {/* Footer — Profile Card, Shorts Balance & Collapse Button */}
-            <div className={cn("border-t border-white/[0.08] space-y-2 shrink-0 bg-[#06060a]/90 backdrop-blur-xl", isCollapsed ? "p-1.5" : "p-2.5")}>
-                {/* Collapse Toggle */}
-                <button
-                    onClick={toggleCollapse}
-                    className={cn(
-                        "w-full relative flex items-center gap-2 px-2.5 py-2 text-[10px] text-zinc-400 hover:text-white hover:bg-white/5 rounded-xl transition-colors justify-center min-h-[36px] cursor-pointer",
-                        isCollapsed && "sidebar-glow-pulse border border-[#c8f135]/40 text-[#c8f135]"
-                    )}
-                >
-                    <CaretRight weight="bold" className={cn(
-                        "w-4.5 h-4.5 absolute transition-all duration-300",
-                        isCollapsed ? "opacity-100 scale-100 rotate-0" : "opacity-0 scale-0 rotate-180"
-                    )} />
-
-                    <div className={cn(
-                        "flex items-center gap-1.5 overflow-hidden transition-all",
-                        isCollapsed
-                            ? "opacity-0 w-0 -translate-x-2 duration-150 delay-0"
-                            : "opacity-100 w-full translate-x-0 duration-200 delay-[220ms]"
-                    )}>
-                        <CaretLeft weight="bold" className="w-4.5 h-4.5 shrink-0" />
-                        <span className="font-black uppercase tracking-widest whitespace-nowrap text-[9.5px]">Collapse</span>
-                    </div>
-                </button>
-
-                {/* Profile Card & Shorts Widget */}
+            {/* Footer — Clean Account, Settings & Shorts Dock */}
+            <div className={cn("border-t border-white/[0.08] shrink-0 bg-[#07070b]/95 backdrop-blur-xl", isCollapsed ? "p-1.5 space-y-1.5" : "p-2.5 space-y-2")}>
                 {isCollapsed ? (
-                    <div className="flex flex-col items-center gap-1.5 py-1">
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('settings')}
-                            className={cn(
-                                "relative w-8 h-8 rounded-xl bg-gradient-to-br from-[#c8f135] via-emerald-500 to-teal-600 p-[1px] transition-transform hover:scale-105 active:scale-95 cursor-pointer shadow-md",
-                                activeTab === 'settings' && "ring-2 ring-[#c8f135] shadow-[0_0_15px_rgba(200,241,53,0.4)]"
-                            )}
-                            title={`${userProfile?.full_name || userProfile?.name || 'Account'} (${userProfile?.tier || 'FREE'}) - Open Settings`}
-                        >
-                            <div className="w-full h-full rounded-[11px] bg-black flex items-center justify-center overflow-hidden">
-                                {userProfile?.avatar_url ? (
-                                    <img src={userProfile.avatar_url} alt="" className="w-full h-full object-cover" />
-                                ) : (
-                                    <span className="text-[11px] font-black text-[#c8f135] uppercase">
-                                        {(userProfile?.full_name || userProfile?.name || userProfile?.email || 'U').charAt(0).toUpperCase()}
-                                    </span>
-                                )}
-                            </div>
-                            <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#c8f135] border border-black animate-pulse" />
-                        </button>
-
+                    <div className="flex flex-col items-center gap-1.5">
                         <button
                             type="button"
                             onClick={() => setActiveTab('pricing')}
-                            className="w-8 h-7 rounded-lg bg-[#D4FF00]/10 hover:bg-[#D4FF00]/20 border border-[#D4FF00]/30 text-[#D4FF00] flex items-center justify-center transition-all cursor-pointer"
-                            title={`${shorts} Shorts - Click to Top Up`}
+                            className="w-8 h-8 rounded-xl bg-[#D5FF40]/10 hover:bg-[#D5FF40]/20 border border-[#D5FF40]/25 text-[#D5FF40] flex items-center justify-center transition-all cursor-pointer"
+                            title={`${shorts} Shorts — Top Up`}
                         >
-                            <Coins weight="duotone" className="w-3.5 h-3.5" />
+                            <Lightning weight="duotone" className="w-4 h-4" />
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('settings')}
+                            className={cn(
+                                "relative w-8 h-8 rounded-xl border transition-all cursor-pointer flex items-center justify-center overflow-hidden",
+                                activeTab === 'settings'
+                                    ? "border-[#D5FF40] bg-[#D5FF40]/15 shadow-[0_0_12px_rgba(213,255,64,0.3)]"
+                                    : "border-white/15 bg-white/[0.04] hover:border-white/30"
+                            )}
+                            title="Account & Settings"
+                        >
+                            {userProfile?.avatar_url ? (
+                                <img src={userProfile.avatar_url} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                                <span className="text-[11px] font-black text-[#D5FF40] uppercase">
+                                    {(userProfile?.full_name || userProfile?.name || userProfile?.email || 'U').charAt(0).toUpperCase()}
+                                </span>
+                            )}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={toggleCollapse}
+                            className="w-8 h-7 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
+                            title="Expand Sidebar"
+                        >
+                            <CaretRight weight="bold" className="w-4 h-4" />
                         </button>
                     </div>
                 ) : (
-                    <div className="space-y-1.5">
-                        {/* Interactive Profile Card */}
-                        <div
-                            onClick={() => setActiveTab('settings')}
-                            className={cn(
-                                "w-full flex items-center justify-between p-2 rounded-xl border transition-all cursor-pointer group/prof select-none",
-                                activeTab === 'settings'
-                                    ? "bg-[#c8f135]/10 border-[#c8f135]/40 shadow-[0_0_15px_rgba(200,241,53,0.15)]"
-                                    : "bg-white/[0.02] hover:bg-white/[0.06] border-white/[0.06] hover:border-white/15"
-                            )}
-                            title="Open Account & Settings"
-                        >
-                            <div className="flex items-center gap-2 min-w-0">
-                                <div className="relative shrink-0">
-                                    <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#c8f135] via-emerald-500 to-teal-600 p-[1px] shadow-sm">
-                                        <div className="w-full h-full rounded-[7px] bg-black flex items-center justify-center overflow-hidden">
-                                            {userProfile?.avatar_url ? (
-                                                <img src={userProfile.avatar_url} alt="" className="w-full h-full object-cover" />
-                                            ) : (
-                                                <span className="text-[10px] font-black text-[#c8f135] uppercase">
-                                                    {(userProfile?.full_name || userProfile?.name || userProfile?.email || 'U').charAt(0).toUpperCase()}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-[#c8f135] border border-black animate-pulse" />
-                                </div>
-                                
-                                <div className="flex flex-col min-w-0">
-                                    <div className="flex items-center gap-1">
-                                        <span className="text-[10.5px] font-black text-white truncate max-w-[72px] group-hover/prof:text-[#c8f135] transition-colors">
-                                            {userProfile?.full_name || userProfile?.name || (userProfile?.email ? userProfile.email.split('@')[0] : 'Creator')}
-                                        </span>
-                                        <span className="text-[7px] font-mono font-extrabold px-1 py-0.2 rounded bg-white/10 text-[#c8f135] border border-white/10 shrink-0">
-                                            {userProfile?.tier || 'PRO'}
-                                        </span>
-                                    </div>
-                                    <span className="text-[8px] text-zinc-400 font-mono truncate">
-                                        {userProfile?.email || 'Settings & Profile'}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <GearSix
-                                weight="duotone"
-                                className={cn(
-                                    "w-3.5 h-3.5 text-zinc-500 group-hover/prof:text-white group-hover/prof:rotate-45 transition-all shrink-0",
-                                    activeTab === 'settings' && "text-[#c8f135]"
-                                )}
-                            />
-                        </div>
-
-                        {/* Shorts Credit Capsule */}
-                        <div className="flex items-center justify-between bg-gradient-to-r from-[#D4FF00]/15 via-[#D4FF00]/10 to-transparent border border-[#D4FF00]/25 rounded-xl h-7.5 px-2.5">
-                            <div className="flex items-center gap-1.5 shrink-0">
-                                <Coins weight="duotone" className="w-3.5 h-3.5 text-[#D4FF00]" />
-                                <span className="text-[11px] font-black text-[#D4FF00]">{shorts}</span>
-                                <span className="text-[7.5px] text-zinc-400 font-bold tracking-wider">SHORTS</span>
+                    <>
+                        {/* Clean Shorts Balance Row */}
+                        <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                                <Lightning weight="duotone" className="w-3.5 h-3.5 text-[#D5FF40] shrink-0" />
+                                <span className="text-[11px] font-extrabold text-white tabular-nums">{shorts}</span>
+                                <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">Shorts</span>
                             </div>
                             <button
                                 type="button"
@@ -484,12 +329,68 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                                     e.stopPropagation();
                                     setActiveTab('pricing');
                                 }}
-                                className="text-[7.5px] font-black text-black bg-[#D4FF00] hover:bg-[#e0ff33] px-1.5 py-0.5 rounded-md transition-all active:scale-95 cursor-pointer shadow-[0_0_8px_rgba(212,255,0,0.3)] uppercase tracking-wider"
+                                className="text-[9px] font-bold text-black bg-[#D5FF40] hover:bg-[#e2ff66] px-2 py-0.5 rounded-md transition-colors cursor-pointer shrink-0"
                             >
-                                + TOP UP
+                                Top Up
                             </button>
                         </div>
-                    </div>
+
+                        {/* Clean Account & Settings Row */}
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('settings')}
+                            className={cn(
+                                "w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl border transition-all cursor-pointer group/prof text-left",
+                                activeTab === 'settings'
+                                    ? "bg-[#D5FF40]/10 border-[#D5FF40]/40"
+                                    : "bg-white/[0.02] hover:bg-white/[0.06] border-white/[0.07] hover:border-white/15"
+                            )}
+                            title="Open Settings & Profile"
+                        >
+                            <div className="flex items-center gap-2 min-w-0">
+                                <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/15 flex items-center justify-center overflow-hidden shrink-0">
+                                    {userProfile?.avatar_url ? (
+                                        <img src={userProfile.avatar_url} alt="" className="w-full h-full object-cover" />
+                                    ) : (
+                                        <span className="text-[11px] font-black text-[#D5FF40] uppercase">
+                                            {(userProfile?.full_name || userProfile?.name || userProfile?.email || 'U').charAt(0).toUpperCase()}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="flex flex-col min-w-0">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="text-[11px] font-bold text-white truncate group-hover/prof:text-[#D5FF40] transition-colors">
+                                            {userProfile?.full_name || userProfile?.name || (userProfile?.email ? userProfile.email.split('@')[0] : 'Account')}
+                                        </span>
+                                        <span className="text-[8px] font-mono font-bold px-1.5 py-0.2 rounded bg-white/[0.08] text-zinc-300 shrink-0 uppercase">
+                                            {isAdmin ? 'Admin' : (userProfile?.tier || 'Free')}
+                                        </span>
+                                    </div>
+                                    <span className="text-[9px] text-zinc-500 truncate">
+                                        Settings &amp; Billing
+                                    </span>
+                                </div>
+                            </div>
+
+                            <GearSix
+                                weight="duotone"
+                                className={cn(
+                                    "w-4 h-4 text-zinc-400 group-hover/prof:text-white group-hover/prof:rotate-45 transition-all shrink-0",
+                                    activeTab === 'settings' && "text-[#D5FF40]"
+                                )}
+                            />
+                        </button>
+
+                        {/* Collapse Toggle */}
+                        <button
+                            type="button"
+                            onClick={toggleCollapse}
+                            className="w-full flex items-center justify-center gap-1.5 py-1.5 text-[10px] text-zinc-500 hover:text-white hover:bg-white/[0.04] rounded-lg transition-colors cursor-pointer"
+                        >
+                            <CaretLeft weight="bold" className="w-3.5 h-3.5" />
+                            <span className="font-semibold uppercase tracking-wider">Collapse</span>
+                        </button>
+                    </>
                 )}
             </div>
         </aside>

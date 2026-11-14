@@ -260,32 +260,9 @@ export const useVideoExportState = ({
       return;
     }
 
-    let effectsUrlForExport = soundEffectsEnabled ? soundEffectsUrl : undefined;
-    if (soundEffectsEnabled && !pipelineBVideoUrl && !effectsUrlForExport && activeBeatsList.length > 0) {
-      try {
-        setPhase("composing");
-        const response = await fetch("/api/create-sound-effects", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ beats: activeBeatsList, duration: totalDuration }),
-          signal: abortController.signal,
-        });
-        const result = await response.json();
-        if (!response.ok || !result?.success) throw new Error(result?.error || "Sound effects generation failed.");
-        effectsUrlForExport = result?.data?.url || undefined;
-      } catch (error: any) {
-        // SFX are an enhancement, never a reason to kill the whole export —
-        // the reel must still ship (with voice) if the effects bed fails.
-        if (abortController.signal.aborted) {
-          setExportError("Export cancelled.");
-          setIsExporting(false);
-          exportAbortControllerRef.current = null;
-          return;
-        }
-        console.warn("[export] sound effects unavailable, exporting without them:", error);
-        effectsUrlForExport = undefined;
-      }
-    }
+    // Only export the sound effects track that is actually attached to the preview/reel;
+    // never invent new random SFX during download.
+    const effectsUrlForExport = soundEffectsEnabled ? soundEffectsUrl : undefined;
 
     let codeToRender = effectiveSparkCode;
     if (!hasSparkCode) {

@@ -3615,26 +3615,7 @@ ${motionVars}${clayVars}  return (
           return fs.readFileSync(cachedMp4Path);
         }
 
-        const shouldRunEarshot =
-          soundEffectsEnabled !== false &&
-          !soundEffectsUrl &&
-          !req.body?.skipEarshot;
-
-        const earshotOut = shouldRunEarshot
-          ? await runEarshotPython({
-              action: 'soundtrack',
-              duration: durNum,
-              beats: effectiveStoryboard?.beats || [],
-              cues: effectiveStoryboard?.cues || [],
-              format: effectiveStoryboard?.format || format || 'clay3d',
-              world: effectiveStoryboard?.world || world || 'studio',
-            }).catch((earshotErr) => {
-              console.warn('[/api/render-video] Earshot audio generation notice:', earshotErr?.message);
-              return null;
-            })
-          : null;
-
-        const mixWavPath = earshotOut?.file && fs.existsSync(earshotOut.file) ? earshotOut.file : null;
+        const mixWavPath = null;
         const isLandscape = aspectRatio === '16:9';
         const hasExternalAudio = normalizedAudioTracks.length > 0 || (soundEffectsEnabled && Boolean(soundEffectsUrl));
 

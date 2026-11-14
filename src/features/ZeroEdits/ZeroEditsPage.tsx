@@ -429,7 +429,7 @@ export default function ZeroEditsPage() {
               currentBeats={studio.currentBeats}
               activeBeat={studio.activeBeat}
               setActiveBeat={studio.setActiveBeat}
-              isPlaying={studio.isPlaying}
+              isPlaying={studio.isPlaying && !studio.isCodeModalOpen && !studio.isExportModalOpen && !studio.isMobilePreviewOpen}
               setIsPlaying={studio.setIsPlaying}
               format={studio.format}
               voice={studio.voice}
@@ -466,7 +466,7 @@ export default function ZeroEditsPage() {
             aspectRatio={studio.aspectRatio}
             timing={studio.timing}
             voice={studio.voice}
-            isPlaying={studio.isPlaying}
+            isPlaying={studio.isPlaying && !studio.isCodeModalOpen && !studio.isExportModalOpen}
             setIsPlaying={studio.setIsPlaying}
             format={studio.format}
             currentBeats={studio.currentBeats}

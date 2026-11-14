@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useId } from "react";
 
 export type PipMood =
   | "idle"
@@ -267,7 +267,7 @@ export default function Pip({
       return;
     }
 
-    const microActions: PipActionType[] = ["spin-up", "spin-right", "tilt-right", "bounce", "wave"];
+    const microActions: PipActionType[] = ["tilt-right", "bounce", "wave", "float"];
     
     const triggerMicroAction = () => {
       const chosen = microActions[Math.floor(Math.random() * microActions.length)];
@@ -380,16 +380,132 @@ export default function Pip({
 
   const pixelSize = typeof size === "number" ? size : SIZE_MAP[size] || 80;
   const isMinimal = pixelSize <= 36;
+  const uid = useId().replace(/:/g, "");
   const isSpinning = activeAction === "spin-up" || activeAction === "spin-right";
+  const [spinState, setSpinState] = useState<{ rad: number; hopY: number; sx: number; sy: number }>({
+    rad: 0,
+    hopY: 0,
+    sx: 1,
+    sy: 1,
+  });
+  const totalSpinRad = activeAction === "spin-up" ? Math.PI * 4 : Math.PI * 2;
+  const isActivelySpinning =
+    isSpinning &&
+    spinState.rad > 0.04 &&
+    (spin ? true : spinState.rad < totalSpinRad - 0.12);
+
+  useEffect(() => {
+    if (!isSpinning) {
+      setSpinState({ rad: 0, hopY: 0, sx: 1, sy: 1 });
+      return;
+    }
+    let rafId = 0;
+    const durationMs = 1150;
+    const totalRad = activeAction === "spin-up" ? Math.PI * 4 : Math.PI * 2;
+    let startTs = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - startTs;
+      let t = elapsed / durationMs;
+      if (t >= 1) {
+        if (spin) {
+          startTs = now;
+          t = 0;
+        } else {
+          setSpinState({ rad: 0, hopY: 0, sx: 1, sy: 1 });
+          return;
+        }
+      }
+      const eased = 1 - Math.pow(1 - t, 3);
+      const rad = totalRad * eased;
+      const hopY = -Math.sin(t * Math.PI) * 18;
+      const stretch = Math.sin(t * Math.PI) * 0.05;
+      setSpinState({
+        rad,
+        hopY,
+        sx: 1 - stretch * 0.6,
+        sy: 1 + stretch,
+      });
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isSpinning, activeAction, spin]);
+
   const rawText = question || dialogue;
   const displayDialogue = isWakingUp
     ? "Hey! I’m awake — what are we making?"
     : cleanZeeDialogue(rawText, currentMood, isAutoEdit);
 
-  // SVG Palette from Zee character sheet
+  // SVG Palette from Zee character sheet (with 3D spherical shading)
   const I = "#1A1A1D"; // Ink
   const B = "#F2542D"; // Zee Orange
   const P = "#E4E1DB"; // Paper
+  const sphereGradId = `pip-sphere-${uid}`;
+  const pawGradId = `pip-paw-${uid}`;
+  const rimGradId = `pip-rim-${uid}`;
+
+  // 3D spherical projection values for Y-axis Genie spin
+  const cosA = isSpinning ? Math.cos(spinState.rad) : 1;
+  const sinA = isSpinning ? Math.sin(spinState.rad) : 0;
+  const leftPawPhi = spinState.rad - Math.PI / 2;
+  const rightPawPhi = spinState.rad + Math.PI / 2;
+  const leftPawX = isSpinning ? 105 + Math.sin(leftPawPhi) * 67 : 38;
+  const leftPawZ = isSpinning ? Math.cos(leftPawPhi) : 0.2;
+  const leftPawScaleX = isSpinning ? 0.55 + Math.abs(Math.cos(leftPawPhi)) * 0.45 : 1;
+  const rightPawX = isSpinning ? 105 + Math.sin(rightPawPhi) * 67 : 172;
+  const rightPawZ = isSpinning ? Math.cos(rightPawPhi) : 0.2;
+  const rightPawScaleX = isSpinning ? 0.55 + Math.abs(Math.cos(rightPawPhi)) * 0.45 : 1;
+  const tailPhi = spinState.rad - 0.55;
+  const tailZ = isSpinning ? Math.cos(tailPhi) : 1;
+  const tailOffsetX = isSpinning ? Math.sin(tailPhi) * 32 + 20 : 0;
+  const tailScaleX = isSpinning ? (Math.cos(tailPhi) >= 0 ? 1 : -1) * Math.max(0.45, Math.abs(Math.cos(tailPhi))) : 1;
+  const faceVisible = !isSpinning || cosA > -0.05;
+  const faceOpacity = isSpinning ? Math.max(0, Math.min(1, (cosA + 0.05) * 4)) : 1;
+  const backVisible = isSpinning && cosA < 0.05;
+  const backOpacity = isSpinning ? Math.max(0, Math.min(1, (-cosA + 0.05) * 3.5)) : 0;
+
+  const renderTail = (
+    <g
+      transform={
+        isSpinning
+          ? `translate(${66 + tailOffsetX} 168) scale(${tailScaleX}, 1) translate(-66 -168)`
+          : undefined
+      }
+    >
+      <path d="M64 150Q58 182 36 192Q76 192 96 168Z" fill={`url(#${sphereGradId})`} />
+    </g>
+  );
+
+  const renderLeftPaw = (
+    <g transform={isSpinning ? `translate(${leftPawX} 122) scale(${leftPawScaleX}, 1) translate(-38 -122)` : undefined}>
+      <ellipse
+        className="pip-paw pip-paw-left"
+        cx="38"
+        cy="122"
+        rx="10.5"
+        ry="7.5"
+        fill={`url(#${pawGradId})`}
+        stroke={I}
+        strokeWidth="2.5"
+      />
+    </g>
+  );
+
+  const renderRightPaw = (
+    <g transform={isSpinning ? `translate(${rightPawX} 122) scale(${rightPawScaleX}, 1) translate(-172 -122)` : undefined}>
+      <ellipse
+        className="pip-paw pip-paw-right"
+        cx="172"
+        cy="122"
+        rx="10.5"
+        ry="7.5"
+        fill={`url(#${pawGradId})`}
+        stroke={I}
+        strokeWidth="2.5"
+      />
+    </g>
+  );
 
   const svgContent = (
     <div
@@ -403,6 +519,24 @@ export default function Pip({
         role="img"
         aria-label={`Zee, ${currentMood}`}
       >
+        <defs>
+          <radialGradient id={sphereGradId} cx="35%" cy="30%" r="70%" fx="30%" fy="25%">
+            <stop offset="0%" stopColor="#FF8A65" />
+            <stop offset="32%" stopColor="#F2542D" />
+            <stop offset="76%" stopColor="#D9411E" />
+            <stop offset="100%" stopColor="#9E280E" />
+          </radialGradient>
+          <radialGradient id={pawGradId} cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#FF8A65" />
+            <stop offset="60%" stopColor="#F2542D" />
+            <stop offset="100%" stopColor="#B83214" />
+          </radialGradient>
+          <linearGradient id={rimGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFD2C2" stopOpacity="0.55" />
+            <stop offset="50%" stopColor="#F2542D" stopOpacity="0" />
+            <stop offset="100%" stopColor="#FFB094" stopOpacity="0.28" />
+          </linearGradient>
+        </defs>
         {/* Ground Shadow */}
         {!isMinimal && (
           <ellipse
@@ -416,40 +550,66 @@ export default function Pip({
           />
         )}
 
-        {/* Mood Props */}
+        {/* App-Matched Interactive Corner Mood Props */}
         {currentMood === "listening" && (
           <>
             <circle className="pip-ring" cx="105" cy="100" r="72" />
             <circle className="pip-ring r2" cx="105" cy="100" r="72" />
+            {/* Corner Audio Equalizer */}
+            <g transform="translate(178 26)">
+              <rect x="0" y="0" width="46" height="30" rx="10" fill={I} stroke={P} strokeWidth="2" opacity="0.92" />
+              <rect className="pip-eq eq1" x="10" y="10" width="4" height="12" rx="2" fill="#38BDF8" />
+              <rect className="pip-eq eq2" x="18" y="6" width="4" height="18" rx="2" fill="#D5FF40" />
+              <rect className="pip-eq eq3" x="26" y="8" width="4" height="15" rx="2" fill={B} />
+              <rect className="pip-eq eq4" x="34" y="11" width="4" height="10" rx="2" fill="#38BDF8" />
+            </g>
           </>
         )}
 
         {currentMood === "thinking" && (
-          <>
-            <circle className="pip-dot" cx="186" cy="62" r="5" />
-            <circle className="pip-dot d2" cx="202" cy="46" r="6.5" />
-            <circle className="pip-dot d3" cx="222" cy="34" r="8" />
-          </>
+          <g>
+            {/* Corner Thought Cloud */}
+            <circle className="pip-dot" cx="174" cy="72" r="4.5" />
+            <circle className="pip-dot d2" cx="186" cy="58" r="6" />
+            <g className="pip-cloud">
+              <path
+                d="M188 44 C180 44 175 38 177 31 C174 24 181 17 189 19 C194 12 208 12 213 19 C222 17 229 25 225 32 C228 39 221 45 213 44 Z"
+                fill={P}
+                stroke={I}
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+              />
+              <circle className="pip-dot" cx="192" cy="31" r="2.6" fill={I} />
+              <circle className="pip-dot d2" cx="202" cy="31" r="2.6" fill={I} />
+              <circle className="pip-dot d3" cx="212" cy="31" r="2.6" fill={I} />
+            </g>
+          </g>
         )}
 
         {currentMood === "writing" && (
-          <>
-            <rect x="172" y="92" width="62" height="82" rx="8" fill={P} />
-            <rect className="pip-ln" x="182" y="108" width="42" height="5" rx="2.5" fill={I} />
-            <rect className="pip-ln l2" x="182" y="124" width="34" height="5" rx="2.5" fill={I} />
-            <rect className="pip-ln l3" x="182" y="140" width="40" height="5" rx="2.5" fill={I} />
-            <rect className="pip-cur" x="182" y="154" width="5" height="10" rx="1" />
-          </>
+          <g>
+            {/* Corner Script / Code Paper with Moving Stylus */}
+            <rect x="172" y="88" width="60" height="78" rx="8" fill={P} stroke={I} strokeWidth="2.5" />
+            <rect className="pip-ln" x="181" y="103" width="40" height="5" rx="2.5" fill={I} />
+            <rect className="pip-ln l2" x="181" y="118" width="32" height="5" rx="2.5" fill={I} />
+            <rect className="pip-ln l3" x="181" y="133" width="38" height="5" rx="2.5" fill={I} />
+            <rect className="pip-cur" x="181" y="147" width="5" height="9" rx="1.5" />
+            <g className="pip-pen">
+              <path d="M216 96 L232 80 L237 85 L221 101 L214 103 Z" fill={B} stroke={I} strokeWidth="2" strokeLinejoin="round" />
+            </g>
+          </g>
         )}
 
         {currentMood === "reading" && (
-          <>
-            <rect x="168" y="98" width="58" height="74" rx="6" fill={P} />
-            <line x1="176" y1="112" x2="218" y2="112" stroke={I} strokeWidth="3" strokeLinecap="round" opacity="0.6" />
-            <line x1="176" y1="124" x2="214" y2="124" stroke={I} strokeWidth="3" strokeLinecap="round" opacity="0.6" />
-            <line x1="176" y1="136" x2="210" y2="136" stroke={I} strokeWidth="3" strokeLinecap="round" opacity="0.6" />
-            <line x1="176" y1="148" x2="202" y2="148" stroke={B} strokeWidth="3.5" strokeLinecap="round" />
-          </>
+          <g>
+            {/* Corner Storyboard / Video Frame with Active Scan Beam */}
+            <rect x="170" y="92" width="58" height="74" rx="8" fill={P} stroke={I} strokeWidth="2.5" />
+            <rect x="178" y="102" width="42" height="18" rx="4" fill={I} opacity="0.16" />
+            <line x1="178" y1="130" x2="218" y2="130" stroke={I} strokeWidth="3" strokeLinecap="round" opacity="0.65" />
+            <line x1="178" y1="142" x2="212" y2="142" stroke={I} strokeWidth="3" strokeLinecap="round" opacity="0.65" />
+            <line x1="178" y1="154" x2="204" y2="154" stroke={B} strokeWidth="3.5" strokeLinecap="round" />
+            <rect className="pip-scanbeam" x="173" y="98" width="52" height="3" rx="1.5" fill={B} />
+          </g>
         )}
 
         {currentMood === "happy" && (
@@ -460,11 +620,16 @@ export default function Pip({
         )}
 
         {currentMood === "idea" && (
-          <>
-            <line className="pip-spark" x1="105" y1="14" x2="105" y2="0" />
-            <line className="pip-spark s2" x1="78" y1="24" x2="68" y2="12" />
-            <line className="pip-spark s3" x1="132" y1="24" x2="142" y2="12" />
-          </>
+          <g>
+            {/* Corner Glowing Lightbulb */}
+            <g transform="translate(184 18)">
+              <circle cx="20" cy="20" r="12" fill="#FDE047" stroke={I} strokeWidth="2.5" />
+              <rect x="15" y="31" width="10" height="6" rx="2" fill={P} stroke={I} strokeWidth="2" />
+              <line className="pip-spark" x1="20" y1="3" x2="20" y2="-4" />
+              <line className="pip-spark s2" x1="5" y1="10" x2="-1" y2="5" />
+              <line className="pip-spark s3" x1="35" y1="10" x2="41" y2="5" />
+            </g>
+          </g>
         )}
 
         {currentMood === "sleeping" && (
@@ -494,8 +659,8 @@ export default function Pip({
           </>
         )}
 
-        {/* Swirling Genie Air / Wind Force when spinning */}
-        {isSpinning && (
+        {/* Swirling Genie Air / Wind Force — ONLY visible while actively spinning */}
+        {isActivelySpinning && (
           <g className="pip-wind-group" fill="none" strokeLinecap="round">
             <ellipse
               className="pip-wind-base"
@@ -535,36 +700,75 @@ export default function Pip({
           </g>
         )}
 
-        {/* Main Body & Tail */}
-        <g className="pip-bod">
-          {/* Speech bubble tail */}
-          <path
-            d="M64 150Q58 182 36 192Q76 192 96 168Z"
-            fill={B}
-          />
-          {/* Round silhouette body */}
-          <circle cx="105" cy="100" r="72" fill={B} />
-          {/* Soft highlight */}
+        {/* Main 3D Volumetric Body & Tail */}
+        <g
+          className="pip-bod"
+          transform={
+            isSpinning
+              ? `translate(105 ${100 + spinState.hopY}) scale(${spinState.sx}, ${spinState.sy}) translate(-105 -100)`
+              : undefined
+          }
+        >
+          {/* Back-depth limbs & tail when rotated behind the 3D sphere */}
+          {tailZ < 0 && renderTail}
+          {leftPawZ < 0 && renderLeftPaw}
+          {rightPawZ < 0 && renderRightPaw}
+
+          {/* Full 3D Sphere Body (remains perfectly spherical from all 360° angles) */}
+          <circle cx="105" cy="100" r="72" fill={`url(#${sphereGradId})`} />
+          <circle cx="105" cy="100" r="71" fill="none" stroke={`url(#${rimGradId})`} strokeWidth="2.5" />
+          {/* 3D Specular Highlight */}
           <ellipse
-            cx="70"
-            cy="60"
-            rx="16"
-            ry="9"
-            transform="rotate(-35 70 60)"
-            fill={P}
-            opacity="0.22"
+            cx="72"
+            cy="58"
+            rx="18"
+            ry="10"
+            transform="rotate(-32 72 58)"
+            fill="#FFFFFF"
+            opacity="0.26"
           />
+          <circle cx="58" cy="72" r="4.5" fill="#FFFFFF" opacity="0.2" />
 
-          {/* Cute Little Paws / Hands */}
-          <ellipse className="pip-paw pip-paw-left" cx="38" cy="122" rx="10" ry="7" fill={B} stroke={I} strokeWidth="2.5" />
-          <ellipse className="pip-paw pip-paw-right" cx="172" cy="122" rx="10" ry="7" fill={B} stroke={I} strokeWidth="2.5" />
+          {/* Back of 3D Sphere: wrapped Z emblem when facing away */}
+          {backVisible && (
+            <g
+              opacity={backOpacity}
+              transform={`translate(${105 - sinA * 42} 100) scale(${Math.max(0.08, -cosA)}, 1) translate(-105 -100)`}
+            >
+              <circle cx="105" cy="100" r="30" fill="#1A1A1D" fillOpacity="0.18" />
+              <path
+                d="M88 82 H122 L88 118 H122"
+                fill="none"
+                stroke="#FFF6EE"
+                strokeWidth="9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.92"
+              />
+            </g>
+          )}
 
-          {/* Soft Cheeks */}
-          <ellipse cx="64" cy="116" rx="9" ry="5" fill="#FB7185" opacity="0.32" />
-          <ellipse cx="146" cy="116" rx="9" ry="5" fill="#FB7185" opacity="0.32" />
+          {/* Front-depth tail & limbs */}
+          {tailZ >= 0 && renderTail}
+          {leftPawZ >= 0 && renderLeftPaw}
+          {rightPawZ >= 0 && renderRightPaw}
 
-          {/* Eyes */}
-          <g ref={lookRef} className="pip-look">
+          {/* Front Hemisphere Facial Features (3D spherical projection) */}
+          {faceVisible && (
+            <g
+              opacity={faceOpacity}
+              transform={
+                isSpinning
+                  ? `translate(${105 + sinA * 44} 100) scale(${Math.max(0.08, cosA)}, 1) translate(-105 -100)`
+                  : undefined
+              }
+            >
+              {/* Soft Cheeks */}
+              <ellipse cx="64" cy="116" rx="9" ry="5" fill="#FB7185" opacity="0.32" />
+              <ellipse cx="146" cy="116" rx="9" ry="5" fill="#FB7185" opacity="0.32" />
+
+              {/* Eyes */}
+              <g ref={lookRef} className="pip-look">
             {currentMood === "happy" ? (
               <>
                 <path d="M74 98Q84 83 94 98" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
@@ -646,6 +850,8 @@ export default function Pip({
           )}
           {currentMood === "sleeping" && (
             <path d="M98 124Q105 128 112 124" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
+          )}
+            </g>
           )}
         </g>
       </svg>
@@ -753,16 +959,23 @@ export default function Pip({
           50% { transform: scale(0.48); opacity: 0.1; }
         }
 
-        .pip-action-spin-up .pip-bod { animation: pip-spin-up 1.15s cubic-bezier(0.22, 1, 0.36, 1) !important; transform-origin: 105px 100px; }
         .pip-action-spin-up .pip-sh { animation: pip-shadow-hop 1.15s ease-in-out !important; }
-
-        .pip-action-spin-right .pip-bod { animation: pip-spin-right 1.15s cubic-bezier(0.22, 1, 0.36, 1) !important; transform-origin: 105px 100px; }
         .pip-action-spin-right .pip-sh { animation: pip-shadow-hop 1.15s ease-in-out !important; }
 
-        .pip-wind-base { transform-origin: 105px 192px; animation: pip-wind-base 1.15s ease-out infinite; }
-        .pip-wind-arc { transform-origin: 105px 105px; animation: pip-wind-swirl 0.9s linear infinite; }
-        .pip-wind-arc.w2 { animation-delay: 0.12s; }
-        .pip-wind-arc.w3 { animation-delay: 0.24s; }
+        .pip-wind-base { transform-origin: 105px 192px; animation: pip-wind-base 1.15s ease-out forwards; }
+        .pip-wind-arc { transform-origin: 105px 105px; animation: pip-wind-swirl 1.05s ease-out forwards; }
+        .pip-wind-arc.w2 { animation-delay: 0.08s; }
+        .pip-wind-arc.w3 { animation-delay: 0.16s; }
+        .pip-cloud { animation: pip-bob 2.2s ease-in-out infinite; transform-origin: 202px 32px; }
+        .pip-pen { animation: pip-pen-write 1.3s ease-in-out infinite; transform-origin: 216px 96px; }
+        .pip-scanbeam { animation: pip-scan-beam 1.8s ease-in-out infinite; }
+        .pip-eq { transform-origin: center bottom; animation: pip-eq-bar 0.7s ease-in-out infinite; }
+        .pip-eq.eq2 { animation-delay: 0.15s; }
+        .pip-eq.eq3 { animation-delay: 0.3s; }
+        .pip-eq.eq4 { animation-delay: 0.45s; }
+        @keyframes pip-pen-write { 0%, 100% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(-10px, 14px) rotate(-8deg); } }
+        @keyframes pip-scan-beam { 0%, 100% { transform: translateY(0); opacity: 0.85; } 50% { transform: translateY(58px); opacity: 1; } }
+        @keyframes pip-eq-bar { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
 
         .pip-action-tilt-right .pip-bod { animation: pip-tilt-right 1.2s ease-in-out !important; transform-origin: 105px 160px; }
 
