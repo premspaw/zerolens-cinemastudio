@@ -154,7 +154,33 @@ export default function createEditsRouter(deps = {}) {
       if (!Array.isArray(req.body?.reels)) {
         return res.status(400).json({ success: false, error: 'reels array is required' });
       }
-      const reels = req.body.reels.slice(0, 100);
+      const incoming = req.body.reels.filter((r) => r && r.id);
+      const existing = await readUserReels(userId);
+      const mergedMap = new Map();
+      for (const r of existing) {
+        if (r?.id) mergedMap.set(r.id, r);
+      }
+      for (const r of incoming) {
+        const prev = mergedMap.get(r.id);
+        mergedMap.set(
+          r.id,
+          prev
+            ? {
+                ...prev,
+                ...r,
+                sparkCode: r.sparkCode || prev.sparkCode || '',
+                storyboard: r.storyboard || prev.storyboard,
+                beats:
+                  Array.isArray(r.beats) && r.beats.length > 0
+                    ? r.beats
+                    : prev.beats,
+                videoUrl: r.videoUrl || prev.videoUrl,
+                finalDownloadUrl: r.finalDownloadUrl || prev.finalDownloadUrl,
+              }
+            : r
+        );
+      }
+      const reels = Array.from(mergedMap.values()).slice(-100);
       await writeUserJson(userId, 'zeroedits-reels', reels);
       console.log(`[EDITS-API] 💾 Saved ${reels.length} reels (disk${r2JsonReady() ? '+R2' : ''}) for user ${userId}`);
       return res.json({ success: true, userId, count: reels.length, path: reelsDbPath(userId) });

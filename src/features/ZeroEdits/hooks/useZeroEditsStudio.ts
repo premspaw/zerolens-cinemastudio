@@ -534,9 +534,10 @@ export function useZeroEditsStudio() {
           });
           const lastCloudReal = [...cleaned].reverse().find(isRealReel);
           const fallbackCloudId = lastCloudReal?.id || cleaned[cleaned.length - 1]?.id;
-          setSelectedMessageId((prev) =>
-            cleaned.some((m: any) => m.id === prev) ? prev : fallbackCloudId || prev
-          );
+          setSelectedMessageId((prev) => {
+            if (!prev) return fallbackCloudId || prev;
+            return prev;
+          });
         }
       })
       .catch(() => {})
@@ -554,13 +555,14 @@ export function useZeroEditsStudio() {
       });
   }, [effectiveUserId]);
 
-  // Debounced save of the whole library to server disk + R2 whenever reels change.
+  // Save the whole library to server disk + R2 whenever reels change (fast save when a reel finishes).
   useEffect(() => {
     if (cloudReelsReadyForRef.current !== effectiveUserId) return;
     const reels = slimReelsForStorage(messages).filter(isRealReel);
     const payload = JSON.stringify(reels);
     if (payload === cloudReelsJsonRef.current) return;
     if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
+    const hasReadyReel = reels.some((r: any) => r.generationStatus === "ready" || r.sparkCode);
     cloudSaveTimerRef.current = setTimeout(() => {
       fetch("/api/zeroedits/reels", {
         method: "PUT",
@@ -572,7 +574,7 @@ export function useZeroEditsStudio() {
           if (json?.success) cloudReelsJsonRef.current = payload;
         })
         .catch(() => {});
-    }, 800);
+    }, hasReadyReel ? 150 : 600);
     return () => {
       if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
     };
@@ -740,6 +742,7 @@ export function useZeroEditsStudio() {
         setVoice(target.voice as VoiceType);
       }
       setAspectRatio(target.aspectRatio || target.audioStory?.aspectRatio || "9:16");
+      setCodeModalContent(target.sparkCode || "");
     }
     setActiveBeat(0);
     setIsPlaying(true);
@@ -951,77 +954,9 @@ export function useZeroEditsStudio() {
     );
   };
 
-  // Auto-upgrade any selected History item that only has text beats (no sparkCode)
-  // into a real playing Spark animation preview and save it to History.
-  useEffect(() => {
-    if (!activeMessage || isGenerating) return;
-    if (
-      activeMessage.pipeline === "pipeline-b" ||
-      activeMessage.sparkCode ||
-      activeMessage.audioStory ||
-      activeMessage.videoUrl ||
-      activeMessage.finalDownloadUrl ||
-      activeMessage.typing ||
-      activeMessage.generationStatus === "storyboarding" ||
-      activeMessage.generationStatus === "error" ||
-      Boolean(activeMessage.generationError) ||
-      !Array.isArray(activeMessage.beats) ||
-      activeMessage.beats.length === 0
-    ) {
-      return;
-    }
-    if (autoUpgradedHistoryIdsRef.current.has(activeMessage.id)) return;
-    autoUpgradedHistoryIdsRef.current.add(activeMessage.id);
-
-    const targetId = activeMessage.id;
-    const targetFormat = (activeMessage.format && activeMessage.format !== "auto"
-      ? activeMessage.format
-      : "paperCard") as FormatType;
-    const targetDur =
-      activeMessage.beats.reduce((m, b) => Math.max(m, Number(b.end) || 0), 0) ||
-      Number(String(activeMessage.timing || "15s").replace("s", "")) ||
-      15;
-    const targetTheme = activeMessage.theme || TEMPLATES[targetFormat] || TEMPLATES.paperCard;
-
-    fetch("/api/code", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-user-id": effectiveUserId },
-      body: JSON.stringify({
-        preferFast: true,
-        storyboard: {
-          ...(activeMessage.storyboard || {}),
-          title: activeMessage.topic || "Studio Reel",
-          duration: targetDur,
-          beats: activeMessage.beats,
-          format: targetFormat,
-          theme: targetTheme,
-        },
-        beats: activeMessage.beats,
-        duration: targetDur,
-        timing: `${Math.round(targetDur)}s`,
-        format: targetFormat,
-        engine: activeMessage.engine || "spark",
-        theme: targetTheme,
-        topic: activeMessage.topic || activeMessage.text || "Studio Reel",
-      }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((codeJson) => {
-        if (codeJson?.success && codeJson.data?.code) {
-          updateMessage(targetId, {
-            sparkCode: codeJson.data.code,
-            storyboard: codeJson.data.storyboard || activeMessage.storyboard,
-            timeline: codeJson.data.timeline || codeJson.data.storyboard?.timeline,
-            cueSheet: codeJson.data.cueSheet || codeJson.data.storyboard?.cueSheet,
-            captionsSrt: codeJson.data.captionsSrt || codeJson.data.storyboard?.captionsSrt,
-            qualityNote: codeJson.data.qualityNote || undefined,
-            generationStatus: "ready",
-            generationError: undefined,
-          });
-        }
-      })
-      .catch(() => {});
-  }, [activeMessage, isGenerating, effectiveUserId]);
+  // Once a reel is generated, it stays locked in History & R2 without auto-regenerating on click.
+  // Users can explicitly retake the full animation from the Preview Panel (handleRetrySpark(true))
+  // or recreate an individual scene from the Storyboard.
 
   const handlePreviewReady = () => {
     if (activeMessage?.generationStatus !== "rendering" || !activeMessage.sparkCode) return;
@@ -1160,14 +1095,38 @@ export function useZeroEditsStudio() {
     }
 
     if (!sb) return handleOpenFullReel({ ...targetMessage, sparkCode: targetMessage.sparkCode || "" });
+    const durationNum =
+      sb.duration || Number((targetMessage.timing || timing).replace("s", "")) || 10;
+    const retakeEngine = targetMessage.engine || engine;
+    const retakeShorts = forceRegenerate
+      ? calcReelShorts(retakeEngine, durationNum, false)
+      : 0;
+    let chargedRetake = false;
+    if (forceRegenerate && retakeShorts > 0) {
+      if (canAfford && !(canAfford as any)("zeroedits_script_gen", retakeShorts)) {
+        updateMessage(targetMessage.id, {
+          generationError: `Not enough Shorts credits (${retakeShorts}⚡ required to retake).`,
+        });
+        return;
+      }
+      if (spend) {
+        const spendRes = await (spend as any)("zeroedits_script_gen", retakeShorts);
+        if (!spendRes?.success) {
+          updateMessage(targetMessage.id, {
+            generationError: spendRes?.error || "Could not deduct Shorts credits for retake.",
+          });
+          return;
+        }
+        chargedRetake = true;
+      }
+    }
+
     setIsGeneratingCode(true);
     updateMessage(targetMessage.id, {
       generationStatus: "rendering",
       generationError: undefined,
     });
     try {
-      const durationNum =
-        sb.duration || Number((targetMessage.timing || timing).replace("s", "")) || 10;
       const res = await fetch("/api/code", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
@@ -1177,7 +1136,7 @@ export function useZeroEditsStudio() {
           duration: durationNum,
           timing: targetMessage.timing,
           format: targetMessage.format,
-          engine: targetMessage.engine || engine,
+          engine: retakeEngine,
         }),
       });
       const codeJson = await readGenerationResponse(res, "Zee");
@@ -1194,6 +1153,11 @@ export function useZeroEditsStudio() {
         throw new Error(codeJson.error || "Zee animation creation failed");
       }
     } catch (err: any) {
+      if (chargedRetake && refund) {
+        try {
+          await (refund as any)("zeroedits_script_gen", retakeShorts);
+        } catch {}
+      }
       const msg = err.message || "Network error connecting to Zee";
       updateMessage(targetMessage.id, {
         generationStatus: targetMessage.sparkCode ? "ready" : "error",

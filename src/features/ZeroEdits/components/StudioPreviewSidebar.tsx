@@ -1,5 +1,5 @@
 import React from "react";
-import { SkipBack, SkipForward } from "lucide-react";
+import { RefreshCw, SkipBack, SkipForward } from "lucide-react";
 import PreviewCard from "../stages/PreviewCard";
 import type { ChatMessageItem, Beat, VoiceType, ThemeConfig, VideoAspectRatio, FormatType, TimingType } from "../types";
 import type { GalleryClipItem } from "../lib/pipeline-b/explainer-canvas-renderer";
@@ -23,7 +23,7 @@ export interface StudioPreviewSidebarProps {
   currentStoryboard?: any;
   input: string;
   sparkError?: string;
-  handleRetrySpark: () => void;
+  handleRetrySpark: (forceRegenerate?: boolean) => void;
   handlePreviewReady?: () => void;
   handlePreviewError?: (err: string) => void;
   setIsExportModalOpen: (open: boolean) => void;
@@ -83,6 +83,20 @@ export default function StudioPreviewSidebar({
           </div>
           {!(activeMessage?.videoUrl || activeMessage?.finalDownloadUrl) && (
             <div className="flex items-center gap-1">
+              {Boolean(activeMessage?.sparkCode || activeMessage?.storyboard) &&
+                activeMessage?.pipeline !== "pipeline-b" && (
+                  <button
+                    type="button"
+                    onClick={() => handleRetrySpark(true)}
+                    disabled={isGenerating || isGeneratingCode}
+                    aria-label="Retake full animation"
+                    title="Retake full animation (uses Shorts credits)"
+                    className="h-6 px-2 rounded-full bg-[#14161D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-[#D5FF40] hover:border-[#D5FF40]/40 text-[9.5px] font-semibold inline-flex items-center gap-1 transition active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed mr-0.5"
+                  >
+                    <RefreshCw size={10} className={isGeneratingCode ? "animate-spin" : ""} />
+                    <span>Retake</span>
+                  </button>
+                )}
               <button
                 onClick={() => setActiveBeat((prev) => Math.max(0, prev - 1))}
                 disabled={activeBeat <= 0}
