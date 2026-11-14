@@ -380,6 +380,7 @@ export default function Pip({
 
   const pixelSize = typeof size === "number" ? size : SIZE_MAP[size] || 80;
   const isMinimal = pixelSize <= 36;
+  const isSpinning = activeAction === "spin-up" || activeAction === "spin-right";
   const rawText = question || dialogue;
   const displayDialogue = isWakingUp
     ? "Hey! I’m awake — what are we making?"
@@ -491,6 +492,47 @@ export default function Pip({
             <circle className="pip-confetti c1" cx="46" cy="20" r="4" />
             <circle className="pip-confetti c2" cx="166" cy="18" r="4.5" />
           </>
+        )}
+
+        {/* Swirling Genie Air / Wind Force when spinning */}
+        {isSpinning && (
+          <g className="pip-wind-group" fill="none" strokeLinecap="round">
+            <ellipse
+              className="pip-wind-base"
+              cx="105"
+              cy="192"
+              rx="66"
+              ry="13"
+              stroke={P}
+              strokeWidth="3"
+              strokeDasharray="28 16 14 18"
+              opacity="0.7"
+            />
+            <path
+              className="pip-wind-arc w1"
+              d="M22 138 C46 156, 164 156, 188 134"
+              stroke={P}
+              strokeWidth="4"
+              strokeDasharray="46 22"
+              opacity="0.85"
+            />
+            <path
+              className="pip-wind-arc w2"
+              d="M16 102 C48 122, 162 122, 194 98"
+              stroke="#D5FF40"
+              strokeWidth="3.5"
+              strokeDasharray="38 24"
+              opacity="0.8"
+            />
+            <path
+              className="pip-wind-arc w3"
+              d="M30 66 C60 82, 150 82, 180 62"
+              stroke={P}
+              strokeWidth="3"
+              strokeDasharray="30 20"
+              opacity="0.7"
+            />
+          </g>
         )}
 
         {/* Main Body & Tail */}
@@ -650,22 +692,33 @@ export default function Pip({
         @keyframes pip-stretch { 0%, 100% { transform: scale(1, 1); } 35% { transform: scale(1.08, 0.92); } 65% { transform: scale(0.94, 1.06); } }
         @keyframes pip-drip { 0%, 100% { transform: translateY(0); opacity: 0.85; } 50% { transform: translateY(5px); opacity: 1; } }
 
-        /* Real Character Actions: Spin-up, Spin-right, Tilt-right, Bounce, Wave, Float */
+        /* Real Character Actions: Genie Y-Axis Spin with Air Force, Tilt-right, Bounce, Wave, Float */
         @keyframes pip-spin-up {
-          0% { transform: translateY(0) rotate(0deg) scale(1); }
-          15% { transform: translateY(6px) scale(1.12, 0.88); }
-          50% { transform: translateY(-26px) rotate(360deg) scale(0.92, 1.08); }
-          75% { transform: translateY(3px) scale(1.06, 0.94); }
-          90% { transform: translateY(-3px) scale(0.98, 1.02); }
-          100% { transform: translateY(0) rotate(360deg) scale(1); }
+          0% { transform: perspective(420px) translateY(0) rotateY(0deg) scale(1); }
+          14% { transform: perspective(420px) translateY(4px) rotateY(45deg) scale(1.06, 0.94); }
+          48% { transform: perspective(420px) translateY(-18px) rotateY(360deg) scale(0.95, 1.05); }
+          78% { transform: perspective(420px) translateY(-6px) rotateY(690deg) scale(1.02, 0.98); }
+          100% { transform: perspective(420px) translateY(0) rotateY(720deg) scale(1); }
         }
 
         @keyframes pip-spin-right {
-          0% { transform: translate(0, 0) rotate(0deg); }
-          25% { transform: translate(12px, -16px) rotate(120deg) scale(0.94); }
-          60% { transform: translate(18px, -6px) rotate(280deg) scale(1.04); }
-          85% { transform: translate(2px, 2px) rotate(365deg); }
-          100% { transform: translate(0, 0) rotate(360deg) scale(1); }
+          0% { transform: perspective(420px) translate(0, 0) rotateY(0deg) scale(1); }
+          25% { transform: perspective(420px) translate(8px, -10px) rotateY(150deg) scale(0.96, 1.04); }
+          60% { transform: perspective(420px) translate(12px, -6px) rotateY(320deg) scale(1.03, 0.97); }
+          100% { transform: perspective(420px) translate(0, 0) rotateY(360deg) scale(1); }
+        }
+
+        @keyframes pip-wind-swirl {
+          0% { stroke-dashoffset: 140; opacity: 0; transform: scaleX(0.75); }
+          25% { opacity: 0.92; transform: scaleX(1.06); }
+          75% { opacity: 0.78; transform: scaleX(1.02); }
+          100% { stroke-dashoffset: -140; opacity: 0; transform: scaleX(0.82); }
+        }
+
+        @keyframes pip-wind-base {
+          0% { stroke-dashoffset: 120; opacity: 0; transform: scale(0.7); }
+          30% { opacity: 0.75; transform: scale(1.08); }
+          100% { stroke-dashoffset: -120; opacity: 0; transform: scale(1.22); }
         }
 
         @keyframes pip-tilt-right {
@@ -700,11 +753,16 @@ export default function Pip({
           50% { transform: scale(0.48); opacity: 0.1; }
         }
 
-        .pip-action-spin-up .pip-bod { animation: pip-spin-up 1.15s cubic-bezier(0.34, 1.56, 0.64, 1) !important; transform-origin: 105px 100px; }
+        .pip-action-spin-up .pip-bod { animation: pip-spin-up 1.15s cubic-bezier(0.22, 1, 0.36, 1) !important; transform-origin: 105px 100px; }
         .pip-action-spin-up .pip-sh { animation: pip-shadow-hop 1.15s ease-in-out !important; }
 
-        .pip-action-spin-right .pip-bod { animation: pip-spin-right 1.25s cubic-bezier(0.34, 1.2, 0.64, 1) !important; transform-origin: 105px 100px; }
-        .pip-action-spin-right .pip-sh { animation: pip-shadow-hop 1.25s ease-in-out !important; }
+        .pip-action-spin-right .pip-bod { animation: pip-spin-right 1.15s cubic-bezier(0.22, 1, 0.36, 1) !important; transform-origin: 105px 100px; }
+        .pip-action-spin-right .pip-sh { animation: pip-shadow-hop 1.15s ease-in-out !important; }
+
+        .pip-wind-base { transform-origin: 105px 192px; animation: pip-wind-base 1.15s ease-out infinite; }
+        .pip-wind-arc { transform-origin: 105px 105px; animation: pip-wind-swirl 0.9s linear infinite; }
+        .pip-wind-arc.w2 { animation-delay: 0.12s; }
+        .pip-wind-arc.w3 { animation-delay: 0.24s; }
 
         .pip-action-tilt-right .pip-bod { animation: pip-tilt-right 1.2s ease-in-out !important; transform-origin: 105px 160px; }
 
