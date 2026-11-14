@@ -226,7 +226,7 @@ function DockItem({
           : "text-[#C0C2B8] hover:text-white hover:bg-white/10"
       }`}
     >
-      {/* Animated high-visibility glow light on the selected tab */}
+      {/* Soft circular radial glow light on the selected tab (no square box) */}
       {isActive && (
         <>
           <motion.div
@@ -235,28 +235,22 @@ function DockItem({
               reducedMotion
                 ? undefined
                 : {
-                    opacity: [0.45, 0.9, 0.45],
-                    scale: [0.96, 1.06, 0.96],
+                    opacity: [0.55, 0.95, 0.55],
+                    scale: [0.9, 1.15, 0.9],
                   }
             }
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-            className="pointer-events-none absolute -inset-[2px] rounded-[13px] bg-[#D5FF40]/20 blur-[7px]"
+            className="pointer-events-none absolute left-1/2 top-[4px] h-8 w-8 -translate-x-1/2 rounded-full blur-[7px]"
+            style={{
+              background:
+                "radial-gradient(circle, rgba(213,255,64,0.42) 0%, rgba(213,255,64,0.14) 55%, transparent 80%)",
+            }}
           />
           <motion.div
             layoutId="activeDockGlassCapsule"
-            animate={
-              reducedMotion
-                ? undefined
-                : {
-                    boxShadow: [
-                      "0 0 10px rgba(213,255,64,0.32), inset 0 0 8px rgba(213,255,64,0.16)",
-                      "0 0 18px rgba(213,255,64,0.62), inset 0 0 14px rgba(213,255,64,0.28)",
-                      "0 0 10px rgba(213,255,64,0.32), inset 0 0 8px rgba(213,255,64,0.16)",
-                    ],
-                  }
-            }
-            transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-            className="absolute inset-0 rounded-[11px] bg-[#161B12]/90 border border-[#D5FF40]/55 pointer-events-none"
+            className="pointer-events-none absolute bottom-[2px] left-1/2 h-[2px] w-3.5 -translate-x-1/2 rounded-full bg-[#D5FF40]"
+            style={{ boxShadow: "0 0 8px rgba(213,255,64,0.85)" }}
+            transition={{ type: "spring", stiffness: 380, damping: 28 }}
           />
         </>
       )}
