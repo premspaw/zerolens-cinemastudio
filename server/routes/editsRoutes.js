@@ -3552,6 +3552,21 @@ ${motionVars}${clayVars}  return (
         return res.status(200).send(cachedBuf);
       }
 
+      // Stream live progress events followed by --VIDEO--\n + binary MP4
+      // (consumed natively by useVideoExportState.ts)
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('X-Accel-Buffering', 'no');
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+      const emitProgress = (p) => {
+        if (res.writableEnded || res.destroyed) return;
+        try {
+          res.write(`${JSON.stringify({ type: 'progress', progress: Math.min(0.99, Math.max(0, Number(p) || 0)) })}\n`);
+        } catch (_) {}
+      };
+      emitProgress(0.02);
+
       const mp4Buf = await editsRenderQueue.run(async () => {
         if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
           return fs.readFileSync(cachedMp4Path);
@@ -3587,6 +3602,7 @@ ${motionVars}${clayVars}  return (
           width: isLandscape ? 1280 : 720,
           height: isLandscape ? 720 : 1280,
           fps: Number(fps) || 30,
+          onProgress: emitProgress,
         });
 
         if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
@@ -3601,12 +3617,19 @@ ${motionVars}${clayVars}  return (
         return buf;
       });
 
-      res.setHeader('Content-Type', 'video/mp4');
-      res.setHeader('Content-Length', mp4Buf.length);
-      res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
-      return res.status(200).send(mp4Buf);
+      emitProgress(1);
+      res.write('--VIDEO--\n');
+      res.end(mp4Buf);
+      return;
     } catch (err) {
       console.error('[/api/render-video] Render error:', err);
+      if (res.headersSent) {
+        try {
+          res.write(`${JSON.stringify({ type: 'error', error: err.message })}\n`);
+          res.end();
+        } catch (_) {}
+        return;
+      }
       return res.status(500).json({ success: false, error: err.message });
     }
   });

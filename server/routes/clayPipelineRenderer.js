@@ -594,6 +594,8 @@ export function runClayGeometryAndContrastChecks(storyboard) {
 }
 
 let _sharedRenderBrowser = null;
+const _cdnAssetCache = new Map();
+
 async function getSharedRenderBrowser() {
   if (_sharedRenderBrowser && _sharedRenderBrowser.isConnected()) {
     return _sharedRenderBrowser;
@@ -606,9 +608,27 @@ async function getSharedRenderBrowser() {
   return _sharedRenderBrowser;
 }
 
+async function fetchCdnCached(url) {
+  if (_cdnAssetCache.has(url)) return _cdnAssetCache.get(url);
+  const promise = (async () => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const contentType = res.headers.get('content-type') || 'application/octet-stream';
+    const body = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, contentType, body };
+  })();
+  _cdnAssetCache.set(url, promise);
+  try {
+    return await promise;
+  } catch (err) {
+    _cdnAssetCache.delete(url);
+    throw err;
+  }
+}
+
 /**
  * Stage A6 + A8 Server-Side Deterministic Renderer (Playwright Chromium -> FFmpeg Pipe)
- * Streams JPEG frames directly into FFmpeg stdin with `-preset veryfast` for ~5-8x faster MP4 export.
+ * Streams JPEG frames directly into FFmpeg stdin with `-preset ultrafast` for ~5-8x faster MP4 export.
  */
 export async function renderClayReelToMp4({
   html,
@@ -619,6 +639,7 @@ export async function renderClayReelToMp4({
   width = 720,
   height = 1280,
   fps = 30,
+  onProgress = null,
 } = {}) {
   const workDir = outDir || fs.mkdtempSync(path.join(os.tmpdir(), 'zerolens-clay-a6-'));
   const framesDir = path.join(workDir, 'frames');
@@ -709,17 +730,27 @@ export async function renderClayReelToMp4({
       p.on('pageerror', (err) => {
         consoleErrors.push(err.message || String(err));
       });
-      await p.route('**/*', (route) => {
+      await p.route('**/*', async (route) => {
         const url = route.request().url();
+        if (url.startsWith('file://') || url.startsWith('data:')) {
+          return route.continue();
+        }
         if (
-          url.startsWith('file://') ||
-          url.startsWith('data:') ||
           url.includes('unpkg.com') ||
           url.includes('googleapis.com') ||
           url.includes('gstatic.com') ||
           url.includes('cdnjs.cloudflare.com')
         ) {
-          return route.continue();
+          try {
+            const cached = await fetchCdnCached(url);
+            return route.fulfill({
+              status: cached.status,
+              contentType: cached.contentType,
+              body: cached.body,
+            });
+          } catch (_) {
+            return route.continue();
+          }
         }
         networkRequests.push(url);
         return route.abort();
@@ -733,8 +764,10 @@ export async function renderClayReelToMp4({
       return p;
     };
 
+    if (typeof onProgress === 'function') onProgress(0.05);
     const pages = await Promise.all(Array.from({ length: workerCount }, () => setupPage()));
     const chunkSize = Math.ceil(totalFrames / workerCount);
+    let completedFrames = 0;
 
     await Promise.all(
       pages.map(async (p, wIdx) => {
@@ -748,10 +781,16 @@ export async function renderClayReelToMp4({
               window.renderFrame(timeSec);
             }
           }, t);
-          frames[i] = await p.screenshot({ type: 'jpeg', quality: 88 });
+          frames[i] = await p.screenshot({ type: 'jpeg', quality: 82 });
+          completedFrames++;
+          if (typeof onProgress === 'function' && (completedFrames % 8 === 0 || completedFrames === totalFrames)) {
+            onProgress(0.05 + (completedFrames / totalFrames) * 0.85);
+          }
         }
       })
     );
+
+    if (typeof onProgress === 'function') onProgress(0.92);
 
     if (frames[thumbIdx]) {
       try { fs.writeFileSync(thumbnailPath, frames[thumbIdx]); } catch (_) {}
