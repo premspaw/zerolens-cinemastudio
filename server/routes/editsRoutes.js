@@ -3567,7 +3567,7 @@ ${motionVars}${clayVars}  return (
       };
       emitProgress(0.02);
 
-      const mp4Buf = await editsRenderQueue.run(async () => {
+      const mp4Buf = await editsRenderQueue.run('render-video', async () => {
         if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
           return fs.readFileSync(cachedMp4Path);
         }

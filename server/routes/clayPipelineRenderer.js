@@ -646,9 +646,12 @@ export async function renderClayReelToMp4({
   fs.mkdirSync(framesDir, { recursive: true });
 
   const duration = Math.max(2, Math.min(90, Number(storyboard?.duration) || 10));
-  const htmlContent = html || (sparkCode && sparkCode.trim().length > 30
-    ? buildSparkRenderHtml({ sparkCode, duration, background: storyboard?.theme?.bg || '#0B0C10', ink: storyboard?.theme?.ink || '#FFFFFF' })
-    : buildClayReelHtml({ storyboard }));
+  const isRawHtmlSpark = typeof sparkCode === 'string' && /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(sparkCode);
+  const htmlContent = html || (isRawHtmlSpark
+    ? sparkCode
+    : (sparkCode && sparkCode.trim().length > 30
+      ? buildSparkRenderHtml({ sparkCode, duration, background: storyboard?.theme?.bg || '#0B0C10', ink: storyboard?.theme?.ink || '#FFFFFF' })
+      : buildClayReelHtml({ storyboard })));
 
   const reelHtmlPath = path.join(workDir, 'reel.html');
   fs.writeFileSync(reelHtmlPath, htmlContent, 'utf8');

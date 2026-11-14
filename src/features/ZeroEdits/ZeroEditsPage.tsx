@@ -569,12 +569,9 @@ export default function ZeroEditsPage() {
         format={studio.activeMessage?.format || studio.format}
         storyboard={studio.currentStoryboard || studio.activeMessage?.storyboard}
         sparkCode={
-          studio.regeneratedSceneCode
-            ? studio.activeMessage?.sparkCode || studio.currentSparkCode || ""
-            : studio.codeModalContent ||
-              studio.currentSparkCode ||
-              studio.activeMessage?.sparkCode ||
-              ""
+          studio.currentSparkCode ||
+          studio.activeMessage?.sparkCode ||
+          ""
         }
         voiceTracks={studio.activeMessage?.voiceTracks}
         soundEffectsUrl={studio.soundEffectsEnabled ? studio.activeMessage?.soundEffectsTrack?.url : undefined}
