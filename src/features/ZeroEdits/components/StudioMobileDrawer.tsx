@@ -12,6 +12,7 @@ export interface StudioMobileDrawerProps {
   messages: ChatMessageItem[];
   activeMessage: ChatMessageItem | null;
   onSelectHistoryItem: (id: string) => void;
+  isAdmin?: boolean;
 }
 
 export default function StudioMobileDrawer({
@@ -23,8 +24,13 @@ export default function StudioMobileDrawer({
   messages,
   activeMessage,
   onSelectHistoryItem,
+  isAdmin = false,
 }: StudioMobileDrawerProps) {
   if (!isOpen) return null;
+
+  const visibleTabs = isAdmin
+    ? DOCK_TABS
+    : DOCK_TABS.filter((tab) => tab.id !== "u" && tab.id !== "script");
 
   return (
     <div className="fixed inset-0 z-50 lg:hidden">
@@ -51,8 +57,12 @@ export default function StudioMobileDrawer({
         </div>
 
         {/* Mobile Navigation Tabs */}
-        <div className="grid grid-cols-6 gap-1 p-1 mb-4 rounded-2xl bg-[#0A0B0E] border border-[#2A2E3D] shrink-0">
-          {DOCK_TABS.map((tab) => (
+        <div
+          className={`grid gap-1 p-1 mb-4 rounded-2xl bg-[#0A0B0E] border border-[#2A2E3D] shrink-0 ${
+            isAdmin ? "grid-cols-7" : "grid-cols-5"
+          }`}
+        >
+          {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -60,7 +70,7 @@ export default function StudioMobileDrawer({
                 onSelectTab(tab.id);
                 onClose();
               }}
-              className={`py-2 px-1 rounded-xl mono text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
+              className={`relative py-2 px-1 rounded-xl mono text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition active:scale-95 ${
                 activeHeaderTab === tab.id
                   ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs"
                   : "text-[#C0C2B8] hover:text-white"
@@ -70,6 +80,11 @@ export default function StudioMobileDrawer({
                 {typeof tab.icon === "function" ? tab.icon(activeHeaderTab === tab.id) : tab.icon}
               </span>
               <span className="text-[10px] tracking-tight">{tab.label}</span>
+              {!isAdmin && tab.id === "post" && (
+                <span className="text-[7px] uppercase tracking-wider text-[#D5FF40] leading-none">
+                  Soon
+                </span>
+              )}
             </button>
           ))}
         </div>

@@ -21,10 +21,24 @@ import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
 import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
 import { useZeeBrain } from "./lib/zee-brain";
 import StylesPage from "../Styles/StylesPage";
+import { useAppStore } from "../../store";
 
 export default function ZeroEditsPage() {
   const { recordPageActivity } = useZeeBrain();
   const studio = useZeroEditsStudio();
+  const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
+  const userProfile = useAppStore((s: any) => s.userProfile);
+  const isAdmin = Boolean(
+    storeIsAdmin ||
+      userProfile?.role === "admin" ||
+      userProfile?.email === "premspaw@gmail.com"
+  );
+
+  React.useEffect(() => {
+    if (!isAdmin && (studio.activeHeaderTab === "u" || studio.activeHeaderTab === "script")) {
+      studio.setActiveHeaderTab("director");
+    }
+  }, [isAdmin, studio.activeHeaderTab, studio.setActiveHeaderTab]);
 
   const [phoneError,setPhoneError]=React.useState("");
   const openRecordedTake = (videoFile:File, fullScriptText:string, title:string, duration=28) => {
@@ -92,16 +106,18 @@ export default function ZeroEditsPage() {
         messages={studio.messages}
         activeMessage={studio.activeMessage || null}
         onSelectHistoryItem={studio.handleSelectHistoryItem}
+        isAdmin={isAdmin}
       />
 
       <div className="fixed inset-x-0 top-0 z-[9999] flex justify-center pointer-events-none" style={{ top: "env(safe-area-inset-top, 0px)" }}>
-        <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} />
+        <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} isAdmin={isAdmin} />
       </div>
 
       {/* Main Viewport: Z vs U vs Script vs Edit vs Post */}
       {studio.activeHeaderTab === "z" ? (
         <div className="pt-12">
           <ZeeView
+            isAdmin={isAdmin}
             onSwitchToTab={(tab) => {
               studio.setActiveHeaderTab(tab);
               recordPageActivity(
@@ -123,7 +139,7 @@ export default function ZeroEditsPage() {
             }
           />
         </div>
-      ) : studio.activeHeaderTab === "u" ? (
+      ) : isAdmin && studio.activeHeaderTab === "u" ? (
         <div className="pt-12">
           <YouView
             onSwitchToTab={(tab) => {
@@ -149,7 +165,7 @@ export default function ZeroEditsPage() {
             }}
           />
         </div>
-      ) : studio.activeHeaderTab === "script" ? (
+      ) : isAdmin && studio.activeHeaderTab === "script" ? (
         <div className="w-full max-w-[1600px] mx-auto px-0 pt-0 pb-0">
           <ScriptRoom
             initialTopicFromYou={studio.input}
@@ -183,6 +199,43 @@ export default function ZeroEditsPage() {
       ) : studio.activeHeaderTab === "ai" ? (
         <div className="h-screen w-full">
           <StylesPage layoutMode="template-studio" />
+        </div>
+      ) : studio.activeHeaderTab === "post" && !isAdmin ? (
+        <div className="flex min-h-[calc(100dvh-2rem)] w-full items-center justify-center px-4 pt-16 pb-10">
+          <div className="w-full max-w-lg rounded-[28px] border border-[#2A2E3D] bg-[#14161D]/95 p-8 text-center shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[#D5FF40]">
+              Coming Soon
+            </span>
+            <h2 className="mt-4 font-serif text-3xl font-semibold tracking-tight text-white">
+              Post &amp; Publish Hub
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-[#C0C2B8]">
+              Direct multi-platform publishing, scheduled drops, and automated export presets are currently being polished and will be available soon.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => studio.setActiveHeaderTab("director")}
+                className="rounded-xl bg-[#D5FF40] px-4 py-2.5 text-xs font-bold text-[#0A0B0E] transition hover:brightness-110"
+              >
+                Open Director
+              </button>
+              <button
+                type="button"
+                onClick={() => studio.setActiveHeaderTab("edit")}
+                className="rounded-xl border border-[#2A2E3D] bg-[#191E2C] px-4 py-2.5 text-xs font-semibold text-white transition hover:border-[#D5FF40]/50"
+              >
+                Open Edit Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => studio.setActiveHeaderTab("ai")}
+                className="rounded-xl border border-[#2A2E3D] bg-[#191E2C] px-4 py-2.5 text-xs font-semibold text-white transition hover:border-[#D5FF40]/50"
+              >
+                Open AI Studio
+              </button>
+            </div>
+          </div>
         </div>
       ) : studio.activeHeaderTab === "post" ? (
         <div className="pt-12">

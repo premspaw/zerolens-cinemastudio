@@ -22,6 +22,7 @@ interface ZeeViewProps {
   onNewReel?: () => void;
   recentTopic?: string;
   totalReelsCount?: number;
+  isAdmin?: boolean;
 }
 
 const FORMAT_OPTIONS = [
@@ -41,6 +42,7 @@ export default function ZeeView({
   onSwitchToTab,
   recentTopic,
   totalReelsCount = 0,
+  isAdmin = false,
 }: ZeeViewProps) {
   const { brain, updateBrain } = useZeeBrain();
   const userName = brain.virtualYou.userName.trim();
@@ -63,44 +65,83 @@ export default function ZeeView({
     action: string;
     icon: React.ReactNode;
     color: string;
-  }[] = [
-    {
-      id: "u",
-      step: "01 · UNDERSTAND",
-      title: "Give Zee the story",
-      description: "Talk or type. Zee saves the moment, reflects it back, and asks what it needs to understand better.",
-      action: "Open living memory",
-      icon: <Mic size={18} />,
-      color: "#D5FF40",
-    },
-    {
-      id: "script",
-      step: "02 · WRITE",
-      title: "Shape it into a script",
-      description: "Turn a real memory or fresh idea into a spoken script, a series, or a documentary outline.",
-      action: "Open Script",
-      icon: <BookOpen size={18} />,
-      color: "#B7791F",
-    },
-    {
-      id: "edit",
-      step: "03 · MAKE",
-      title: "Build the video",
-      description: "Bring in your footage, review the transcript, and shape the edit, captions, visuals, and sound.",
-      action: "Open Video Studio",
-      icon: <Scissors size={18} />,
-      color: "#3467A8",
-    },
-    {
-      id: "post",
-      step: "04 · SHARE",
-      title: "Prepare to publish",
-      description: "Review the finished video and its export details before you share it.",
-      action: "Open publishing",
-      icon: <Video size={18} />,
-      color: "#39816A",
-    },
-  ];
+  }[] = isAdmin
+    ? [
+        {
+          id: "u",
+          step: "01 · UNDERSTAND",
+          title: "Give Zee the story",
+          description: "Talk or type. Zee saves the moment, reflects it back, and asks what it needs to understand better.",
+          action: "Open living memory",
+          icon: <Mic size={18} />,
+          color: "#D5FF40",
+        },
+        {
+          id: "script",
+          step: "02 · WRITE",
+          title: "Shape it into a script",
+          description: "Turn a real memory or fresh idea into a spoken script, a series, or a documentary outline.",
+          action: "Open Script",
+          icon: <BookOpen size={18} />,
+          color: "#B7791F",
+        },
+        {
+          id: "edit",
+          step: "03 · MAKE",
+          title: "Build the video",
+          description: "Bring in your footage, review the transcript, and shape the edit, captions, visuals, and sound.",
+          action: "Open Video Studio",
+          icon: <Scissors size={18} />,
+          color: "#3467A8",
+        },
+        {
+          id: "post",
+          step: "04 · SHARE",
+          title: "Prepare to publish",
+          description: "Review the finished video and its export details before you share it.",
+          action: "Open publishing",
+          icon: <Video size={18} />,
+          color: "#39816A",
+        },
+      ]
+    : [
+        {
+          id: "director",
+          step: "01 · DIRECT",
+          title: "Film with live AI direction",
+          description: "Follow real-time teleprompter pacing, framing cues, and shot-by-shot coaching to capture clean takes.",
+          action: "Open Director",
+          icon: <Video size={18} />,
+          color: "#D5FF40",
+        },
+        {
+          id: "edit",
+          step: "02 · EDIT",
+          title: "Shape the video automatically",
+          description: "Turn raw takes or prompts into tight cuts, kinetic captions, motion graphics, and sound design.",
+          action: "Open Video Studio",
+          icon: <Scissors size={18} />,
+          color: "#3467A8",
+        },
+        {
+          id: "ai",
+          step: "03 · AI STUDIO",
+          title: "Generate Z3D & stylized reels",
+          description: "Pick a visual style and generate full multi-scene AI video productions from a single idea.",
+          action: "Open AI Studio",
+          icon: <Sparkles size={18} />,
+          color: "#B7791F",
+        },
+        {
+          id: "post",
+          step: "04 · COMING SOON",
+          title: "Publish & export hub",
+          description: "Scheduled publishing, platform presets, and one-click export workflows are arriving soon.",
+          action: "View status",
+          icon: <Video size={18} />,
+          color: "#39816A",
+        },
+      ];
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-3 pb-10 pt-2 sm:px-6 animate-fade-in">
@@ -116,12 +157,25 @@ export default function ZeeView({
             Start with your own story or an idea. Zee helps you understand it, write it in your voice, shape the video, and prepare the finished piece. You can review and adjust each step.
           </p>
           <div className="mt-5 flex flex-wrap gap-2.5">
-            <button type="button" onClick={() => onSwitchToTab("u")} className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-3 text-sm font-semibold text-[#0A0B0E] shadow-sm transition hover:bg-[#C0EC2B]">
-              <Mic size={16} /> Talk to Zee <ArrowRight size={15} />
-            </button>
-            <button type="button" onClick={() => onSwitchToTab("script")} className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#D5FF40]">
-              <BookOpen size={16} /> Start a script
-            </button>
+            {isAdmin ? (
+              <>
+                <button type="button" onClick={() => onSwitchToTab("u")} className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-3 text-sm font-semibold text-[#0A0B0E] shadow-sm transition hover:bg-[#C0EC2B]">
+                  <Mic size={16} /> Talk to Zee <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => onSwitchToTab("script")} className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#D5FF40]">
+                  <BookOpen size={16} /> Start a script
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => onSwitchToTab("director")} className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-3 text-sm font-semibold text-[#0A0B0E] shadow-sm transition hover:bg-[#C0EC2B]">
+                  <Video size={16} /> Open Director <ArrowRight size={15} />
+                </button>
+                <button type="button" onClick={() => onSwitchToTab("edit")} className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#D5FF40]">
+                  <Scissors size={16} /> Open Video Studio
+                </button>
+              </>
+            )}
           </div>
         </div>
 

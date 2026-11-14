@@ -32,6 +32,7 @@ export interface DockTabItem {
 interface AppleDockNavProps {
   activeTab: HeaderTab;
   onTabChange: (tab: HeaderTab) => void;
+  isAdmin?: boolean;
   className?: string;
 }
 
@@ -147,9 +148,11 @@ export const DOCK_TABS: DockTabItem[] = [
 interface DockItemProps {
   item: DockTabItem;
   index: number;
+  totalCount: number;
   activeIndex: number;
   isOpen: boolean;
   isActive: boolean;
+  isComingSoon?: boolean;
   onClick: () => void;
   mouseX: any;
   reducedMotion: boolean | null;
@@ -158,9 +161,11 @@ interface DockItemProps {
 function DockItem({
   item,
   index,
+  totalCount,
   activeIndex,
   isOpen,
   isActive,
+  isComingSoon = false,
   onClick,
   mouseX,
   reducedMotion,
@@ -179,7 +184,7 @@ function DockItem({
 
   const offset = index - activeIndex;
   const dist = Math.abs(offset);
-  const spreadX = (index - (DOCK_TABS.length - 1) / 2) * 48;
+  const spreadX = (index - (totalCount - 1) / 2) * 48;
   const stackedX = isActive ? 0 : Math.sign(offset) * Math.min(dist, 3) * 3.5;
 
   return (
@@ -274,6 +279,11 @@ function DockItem({
       >
         {item.label}
       </span>
+      {isComingSoon && isOpen && (
+        <span className="pointer-events-none absolute -top-1 right-0 z-20 rounded-full bg-[#D5FF40]/20 border border-[#D5FF40]/45 px-1 py-[1px] text-[6.5px] font-bold uppercase tracking-wider text-[#D5FF40] leading-none">
+          Soon
+        </span>
+      )}
     </motion.button>
   );
 }
@@ -281,15 +291,20 @@ function DockItem({
 export default function AppleDockNav({
   activeTab,
   onTabChange,
+  isAdmin = false,
   className = "",
 }: AppleDockNavProps) {
   const mouseX = useMotionValue(Infinity);
   const [open, setOpen] = React.useState(false);
   const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotion = useReducedMotion();
+  const visibleTabs = React.useMemo(
+    () => (isAdmin ? DOCK_TABS : DOCK_TABS.filter((tab) => tab.id !== "u" && tab.id !== "script")),
+    [isAdmin]
+  );
   const activeIndex = Math.max(
     0,
-    DOCK_TABS.findIndex((tab) => tab.id === activeTab)
+    visibleTabs.findIndex((tab) => tab.id === activeTab)
   );
 
   const reveal = () => {
@@ -325,7 +340,7 @@ export default function AppleDockNav({
       }}
       initial={false}
       animate={{
-        width: open ? 348 : 66,
+        width: open ? visibleTabs.length * 48 + 12 : 66,
         height: 58,
         borderBottomLeftRadius: open ? 18 : 15,
         borderBottomRightRadius: open ? 18 : 15,
@@ -351,14 +366,16 @@ export default function AppleDockNav({
         onMouseLeave={() => mouseX.set(Infinity)}
         className="relative h-full w-full"
       >
-        {DOCK_TABS.map((tab, idx) => (
+        {visibleTabs.map((tab, idx) => (
           <DockItem
             key={tab.id}
             item={tab}
             index={idx}
+            totalCount={visibleTabs.length}
             activeIndex={activeIndex}
             isOpen={open}
             isActive={activeTab === tab.id}
+            isComingSoon={!isAdmin && tab.id === "post"}
             onClick={() => onTabChange(tab.id)}
             mouseX={mouseX}
             reducedMotion={reducedMotion}
