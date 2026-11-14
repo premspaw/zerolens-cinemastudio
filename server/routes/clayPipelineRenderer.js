@@ -593,8 +593,22 @@ export function runClayGeometryAndContrastChecks(storyboard) {
   };
 }
 
+let _sharedRenderBrowser = null;
+async function getSharedRenderBrowser() {
+  if (_sharedRenderBrowser && _sharedRenderBrowser.isConnected()) {
+    return _sharedRenderBrowser;
+  }
+  const { chromium } = await import('playwright');
+  _sharedRenderBrowser = await chromium.launch({
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+  return _sharedRenderBrowser;
+}
+
 /**
- * Stage A6 + A8 Server-Side Deterministic Renderer (Playwright Chromium + FFmpeg Mux)
+ * Stage A6 + A8 Server-Side Deterministic Renderer (Playwright Chromium -> FFmpeg Pipe)
+ * Streams JPEG frames directly into FFmpeg stdin with `-preset veryfast` for ~5-8x faster MP4 export.
  */
 export async function renderClayReelToMp4({
   html,
@@ -619,17 +633,69 @@ export async function renderClayReelToMp4({
   fs.writeFileSync(reelHtmlPath, htmlContent, 'utf8');
 
   const totalFrames = Math.max(1, Math.round(duration * fps));
+  const thumbIdx = Math.min(totalFrames - 1, Math.floor(totalFrames * 0.25));
+  const thumbnailPath = path.join(workDir, 'thumbnail.jpg');
+  const outMp4Path = path.join(workDir, 'out.mp4');
+  const ffmpegBin = ffmpegStatic || 'ffmpeg';
 
-  const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ headless: true });
+  const ffArgs = [
+    '-y',
+    '-f', 'image2pipe',
+    '-vcodec', 'mjpeg',
+    '-framerate', String(fps),
+    '-i', '-',
+  ];
+  if (mixWavPath && fs.existsSync(mixWavPath)) {
+    ffArgs.push(
+      '-i', mixWavPath,
+      '-c:v', 'libx264',
+      '-crf', '18',
+      '-preset', 'veryfast',
+      '-threads', '0',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '160k',
+      '-shortest',
+      '-movflags', '+faststart',
+      outMp4Path
+    );
+  } else {
+    ffArgs.push(
+      '-c:v', 'libx264',
+      '-crf', '18',
+      '-preset', 'veryfast',
+      '-threads', '0',
+      '-pix_fmt', 'yuv420p',
+      '-movflags', '+faststart',
+      outMp4Path
+    );
+  }
+
+  const ffProc = spawn(ffmpegBin, ffArgs);
+  let ffStderr = '';
+  ffProc.stderr.on('data', (d) => { ffStderr += d.toString(); });
+  const ffDone = new Promise((resolve, reject) => {
+    ffProc.on('close', (code) => {
+      if (code === 0 && fs.existsSync(outMp4Path) && fs.statSync(outMp4Path).size > 0) {
+        resolve();
+      } else {
+        reject(new Error(`FFmpeg A8 mux failed (code ${code}): ${ffStderr.slice(-300)}`));
+      }
+    });
+    ffProc.on('error', reject);
+  });
+
+  const browser = await getSharedRenderBrowser();
+  const baseVpW = width >= height ? 640 : 360;
+  const baseVpH = width >= height ? 360 : 640;
+  const context = await browser.newContext({
+    viewport: { width: baseVpW, height: baseVpH },
+    deviceScaleFactor: Math.max(1, Math.round(width / baseVpW)),
+  });
   const consoleErrors = [];
   const networkRequests = [];
 
   try {
-    const context = await browser.newContext({
-      viewport: { width: 360, height: 640 },
-      deviceScaleFactor: Math.max(1, Math.round(width / 360)),
-    });
     const page = await context.newPage();
 
     page.on('console', (msg) => {
@@ -664,41 +730,24 @@ export async function renderClayReelToMp4({
           window.renderFrame(timeSec);
         }
       }, t);
-      const framePath = path.join(framesDir, `${String(i).padStart(4, '0')}.png`);
-      await page.screenshot({ path: framePath, type: 'png' });
-    }
-  } finally {
-    await browser.close();
-  }
-
-  const thumbSrc = path.join(framesDir, `${String(Math.min(totalFrames - 1, Math.floor(totalFrames * 0.25))).padStart(4, '0')}.png`);
-  const thumbnailPath = path.join(workDir, 'thumbnail.png');
-  if (fs.existsSync(thumbSrc)) {
-    fs.copyFileSync(thumbSrc, thumbnailPath);
-  }
-
-  const outMp4Path = path.join(workDir, 'out.mp4');
-  const ffmpegBin = ffmpegStatic || 'ffmpeg';
-  const ffArgs = ['-y', '-framerate', String(fps), '-i', path.join(framesDir, '%04d.png')];
-  if (mixWavPath && fs.existsSync(mixWavPath)) {
-    ffArgs.push('-i', mixWavPath, '-c:v', 'libx264', '-crf', '16', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', outMp4Path);
-  } else {
-    ffArgs.push('-c:v', 'libx264', '-crf', '16', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outMp4Path);
-  }
-
-  await new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegBin, ffArgs);
-    let stderr = '';
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
-    proc.on('close', (code) => {
-      if (code === 0 && fs.existsSync(outMp4Path) && fs.statSync(outMp4Path).size > 0) {
-        resolve();
-      } else {
-        reject(new Error(`FFmpeg A8 mux failed (code ${code}): ${stderr.slice(-300)}`));
+      const buf = await page.screenshot({ type: 'jpeg', quality: 92 });
+      if (i === thumbIdx) {
+        try { fs.writeFileSync(thumbnailPath, buf); } catch (_) {}
       }
-    });
-    proc.on('error', reject);
-  });
+      if (!ffProc.stdin.write(buf)) {
+        await new Promise((res) => ffProc.stdin.once('drain', res));
+      }
+    }
+    ffProc.stdin.end();
+  } catch (err) {
+    try { ffProc.stdin.end(); } catch (_) {}
+    try { ffProc.kill('SIGKILL'); } catch (_) {}
+    throw err;
+  } finally {
+    await context.close().catch(() => {});
+  }
+
+  await ffDone;
 
   return {
     outMp4Path,

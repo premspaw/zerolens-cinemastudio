@@ -3510,6 +3510,7 @@ ${motionVars}${clayVars}  return (
         world = 'studio',
         duration = 15,
         fps = 30,
+        aspectRatio = '9:16',
       } = req.body || {};
 
       if (!sparkCode && !reelHtml && !storyboard && (!Array.isArray(beats) || beats.length === 0)) {
@@ -3524,33 +3525,75 @@ ${motionVars}${clayVars}  return (
         world: world || 'studio',
       };
 
-      const earshotOut = await runEarshotPython({
-        action: 'soundtrack',
-        duration: durNum,
-        beats: effectiveStoryboard?.beats || [],
-        cues: effectiveStoryboard?.cues || [],
-        format: effectiveStoryboard?.format || format || 'clay3d',
-        world: effectiveStoryboard?.world || world || 'studio',
-      }).catch((earshotErr) => {
-        console.warn('[/api/render-video] Earshot audio generation notice:', earshotErr?.message);
-        return null;
-      });
+      const renderHash = crypto
+        .createHash('sha256')
+        .update(
+          JSON.stringify({
+            sparkCode: sparkCode || '',
+            reelHtml: reelHtml || '',
+            storyboard: effectiveStoryboard,
+            format,
+            world,
+            duration: durNum,
+            fps: Number(fps) || 30,
+            aspectRatio,
+          })
+        )
+        .digest('hex')
+        .slice(0, 24);
+      const cacheDir = path.join(STORYBANK_DIR, 'renders');
+      const cachedMp4Path = path.join(cacheDir, `${renderHash}.mp4`);
 
-      const mixWavPath = earshotOut?.file && fs.existsSync(earshotOut.file) ? earshotOut.file : null;
-
-      const rendered = await renderClayReelToMp4({
-        html: reelHtml || undefined,
-        sparkCode: sparkCode || undefined,
-        storyboard: effectiveStoryboard,
-        mixWavPath,
-        fps: Number(fps) || 30,
-      });
-
-      if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
-        throw new Error('Renderer did not produce an MP4 output file.');
+      if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+        const cachedBuf = fs.readFileSync(cachedMp4Path);
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', cachedBuf.length);
+        res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
+        return res.status(200).send(cachedBuf);
       }
 
-      const mp4Buf = fs.readFileSync(rendered.outMp4Path);
+      const mp4Buf = await editsRenderQueue.run(async () => {
+        if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+          return fs.readFileSync(cachedMp4Path);
+        }
+
+        const earshotOut = await runEarshotPython({
+          action: 'soundtrack',
+          duration: durNum,
+          beats: effectiveStoryboard?.beats || [],
+          cues: effectiveStoryboard?.cues || [],
+          format: effectiveStoryboard?.format || format || 'clay3d',
+          world: effectiveStoryboard?.world || world || 'studio',
+        }).catch((earshotErr) => {
+          console.warn('[/api/render-video] Earshot audio generation notice:', earshotErr?.message);
+          return null;
+        });
+
+        const mixWavPath = earshotOut?.file && fs.existsSync(earshotOut.file) ? earshotOut.file : null;
+        const isLandscape = aspectRatio === '16:9';
+
+        const rendered = await renderClayReelToMp4({
+          html: reelHtml || undefined,
+          sparkCode: sparkCode || undefined,
+          storyboard: effectiveStoryboard,
+          mixWavPath,
+          width: isLandscape ? 1280 : 720,
+          height: isLandscape ? 720 : 1280,
+          fps: Number(fps) || 30,
+        });
+
+        if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
+          throw new Error('Renderer did not produce an MP4 output file.');
+        }
+
+        const buf = fs.readFileSync(rendered.outMp4Path);
+        try {
+          if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+          fs.writeFileSync(cachedMp4Path, buf);
+        } catch (_) {}
+        return buf;
+      });
+
       res.setHeader('Content-Type', 'video/mp4');
       res.setHeader('Content-Length', mp4Buf.length);
       res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
