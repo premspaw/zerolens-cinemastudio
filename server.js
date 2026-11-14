@@ -654,7 +654,6 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
 app.use(compression({
     filter: (req, res) => {
         const url = req.originalUrl || req.url || '';
