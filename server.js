@@ -642,7 +642,7 @@ const port = process.env.PORT || 3002;
 // Storage Base URL for GCS Assets
 const storageBase = `https://storage.googleapis.com/${process.env.GCS_BUCKET_NAME || 'zerolensbucket_1'}`;
 
-app.use(cors({
+const corsOptions = {
     origin(origin, callback) {
         if (!origin || isOriginAllowed(origin)) {
             return callback(null, true);
@@ -651,7 +651,10 @@ app.use(cors({
         return callback(null, false);
     },
     credentials: true
-}));
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(compression({
     filter: (req, res) => {
         const url = req.originalUrl || req.url || '';

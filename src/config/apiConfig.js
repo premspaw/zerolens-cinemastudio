@@ -46,10 +46,26 @@ export const getApiUrl = (endpoint = '') => {
     if (!endpoint) return API_BASE_URL;
     const path = String(endpoint).startsWith('/') ? endpoint : `/${endpoint}`;
 
-    // When running in the browser on local dev (localhost / 127.0.0.1), use relative paths
-    // so Vite's dev proxy forwards /api cleanly without cross-origin port refusal or loopback issues
-    if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-        return path;
+    if (typeof window !== 'undefined') {
+        const host = window.location.hostname;
+        // Local dev: use relative path so Vite's dev proxy forwards /api cleanly
+        if (host === 'localhost' || host === '127.0.0.1') {
+            return path;
+        }
+        // Production same-site (e.g. zerolens.in <-> www.zerolens.in):
+        // Avoid cross-origin preflight failures when frontend & backend share the same domain
+        if (API_BASE_URL) {
+            try {
+                const apiHost = new URL(API_BASE_URL).hostname;
+                const rootHost = host.replace(/^www\./i, '');
+                const rootApiHost = apiHost.replace(/^www\./i, '');
+                if (rootHost && rootHost === rootApiHost) {
+                    return path;
+                }
+            } catch (_) {
+                // Ignore malformed URL
+            }
+        }
     }
 
     return `${API_BASE_URL}${path}`;

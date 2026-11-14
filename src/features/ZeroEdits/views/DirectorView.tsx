@@ -717,7 +717,7 @@ export default function DirectorView({
                   onChange={(e) => setTitle(e.target.value)}
                   aria-label="Shoot title"
                   placeholder="Untitled Shoot"
-                  className="h-8 min-w-0 flex-1 max-w-[320px] rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 font-serif text-sm text-white placeholder-[#7E828E] outline-none transition-colors focus:border-[#D5FF40]"
+                  className="h-8 min-w-0 flex-1 max-w-[320px] rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 font-serif text-base md:text-sm text-white placeholder-[#7E828E] outline-none transition-colors focus:border-[#D5FF40]"
                 />
               </div>
 
@@ -746,8 +746,11 @@ export default function DirectorView({
                       onClick={() => {
                         handleSelectTemplate(tpl);
                         if (tpl.id === "reference_clone") {
-                          if (window.innerWidth < 1024) setMobilePane("preview");
-                          setTimeout(() => cloneUrlInputRef.current?.focus(), 60);
+                          if (window.innerWidth < 1024) {
+                            setMobilePane("preview");
+                          } else {
+                            setTimeout(() => cloneUrlInputRef.current?.focus(), 60);
+                          }
                         }
                       }}
                       aria-pressed={active}
@@ -861,7 +864,8 @@ export default function DirectorView({
                   onChange={(e) => setScriptText(e.target.value)}
                   placeholder="Write your script here. Start a new line for each sentence or camera cue."
                   aria-label="Full spoken script"
-                  className="min-h-0 w-full flex-1 resize-none rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-3.5 text-sm leading-relaxed text-white placeholder-[#7E828E] outline-none focus:border-[#D5FF40] sm:text-[15px]"
+                  enterKeyHint="enter"
+                  className="min-h-0 w-full flex-1 resize-none rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-3.5 text-base leading-relaxed text-white placeholder-[#7E828E] outline-none focus:border-[#D5FF40] md:text-[15px]"
                 />
                 <p className="shrink-0 font-mono text-[10px] text-[#7E828E]">
                   Write naturally. Every line flows into your teleprompter automatically.
@@ -1055,20 +1059,23 @@ export default function DirectorView({
                 </div>
               </div>
 
-              {/* Visible Shareable Phone URL */}
-              <div className="flex items-center gap-1.5 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 py-1">
+              {/* Visible Shareable Phone URL (tap-to-copy, never opens mobile keyboard) */}
+              <button
+                type="button"
+                onClick={handleCopyPhoneLink}
+                aria-label="Copy shareable phone teleprompter link"
+                className="flex w-full items-center gap-1.5 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2.5 py-1.5 text-left transition-colors hover:border-[#D5FF40]/60 cursor-pointer"
+              >
                 <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#D5FF40] shrink-0">
                   Phone Link
                 </span>
-                <input
-                  type="text"
-                  readOnly
-                  value={qrUrl}
-                  onClick={(e) => (e.target as HTMLInputElement).select()}
-                  aria-label="Shareable phone teleprompter link"
-                  className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-[#C0C2B8] outline-none truncate"
-                />
-              </div>
+                <span className="min-w-0 flex-1 font-mono text-[10px] text-[#C0C2B8] truncate">
+                  {qrUrl}
+                </span>
+                <span className="text-[9.5px] font-semibold text-[#D5FF40] shrink-0">
+                  {copiedPhoneLink ? "Copied" : "Copy"}
+                </span>
+              </button>
             </div>
 
             {/* AI Reel Choreographer & Guiding Skill Panel */}
@@ -1316,17 +1323,16 @@ export default function DirectorView({
             </div>
 
             <div className="mt-2.5 flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={qrUrl}
+              <div
                 aria-label="Mobile teleprompter URL"
-                className="min-w-0 flex-1 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[11px] text-[#C0C2B8] outline-none focus:border-[#D5FF40]"
-              />
+                className="min-w-0 flex-1 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-2 font-mono text-[11px] text-[#C0C2B8] truncate select-all"
+              >
+                {qrUrl}
+              </div>
               <button
                 type="button"
                 onClick={handleCopyPhoneLink}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#D5FF40] px-3 py-1.5 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#D5FF40] px-3 py-2 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] cursor-pointer"
               >
                 {copiedPhoneLink ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copiedPhoneLink ? "Copied" : "Copy"}</span>

@@ -86,12 +86,12 @@ export default function ZeroEditsPage() {
   return (
     <div
       suppressHydrationWarning
-      className={`edits-studio-root w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40] ${
+      className={`edits-studio-root w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip pb-[env(safe-area-inset-bottom)] selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40] ${
         studio.activeHeaderTab === "edit"
           ? "h-[calc(100dvh-5rem)] md:h-[100dvh] overflow-hidden flex flex-col"
           : studio.activeHeaderTab === "director"
           ? "h-dvh overflow-hidden flex flex-col"
-          : "min-h-screen"
+          : "min-h-dvh"
       }`}
       style={{ paddingTop: 0 }}
     >

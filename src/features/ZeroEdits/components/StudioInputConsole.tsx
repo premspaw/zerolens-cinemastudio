@@ -295,14 +295,17 @@ export default function StudioInputConsole({
                     : "Hey, I’m Zee! Tell me what video to create, then choose a template for its look."
                 )}
                 rows={1}
-                className="w-full resize-none bg-transparent outline-none border-none text-[14px] sm:text-[15px] leading-[1.4] text-white placeholder:text-[#C0C2B8]/60 min-h-[36px] max-h-[104px] py-1 font-sans"
+                enterKeyHint="send"
+                className="w-full resize-none bg-transparent outline-none border-none text-base sm:text-[15px] leading-[1.4] text-white placeholder:text-[#C0C2B8]/60 min-h-[36px] max-h-[104px] py-1 font-sans"
               />
               {input.trim().length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
                     setInput("");
-                    textareaRef.current?.focus();
+                    if (typeof window !== "undefined" && window.innerWidth >= 768) {
+                      textareaRef.current?.focus();
+                    }
                   }}
                   title="Clear input"
                   className="shrink-0 p-1.5 rounded-full text-[#C0C2B8] hover:text-white hover:bg-[#1C1F2B] transition active:scale-95 mt-0.5 cursor-pointer"
@@ -314,7 +317,8 @@ export default function StudioInputConsole({
 
             {/* Bottom Toolbar */}
             <div className="px-3 py-1.5 bg-[#0A0B0E] border-t border-[#2A2E3D] flex items-center justify-between gap-2 flex-nowrap">
-              <ConsoleToolbarPills
+              <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar">
+                <ConsoleToolbarPills
                 hideTimingPill={hideTimingPill}
                 hideFormatPill={hideFormatPill}
                 hideEnginePill={hideEnginePill}
@@ -348,6 +352,7 @@ export default function StudioInputConsole({
                 setShowEditScript={setShowEditScript}
                 editScript={editScript}
               />
+              </div>
 
               {/* Right: Vibrant Generate Button */}
               <button
