@@ -43,7 +43,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy package.json and install production dependencies
 COPY package*.json ./
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npm ci --omit=dev
+
+# Headless Chromium + its system libraries + fonts for the server-side
+# exact-preview MP4 renderer (/api/render-video). Without these, chromium.launch()
+# fails and the client falls back to the "Simplified renderer".
+RUN npx playwright install --with-deps chromium \
+    && apt-get update && apt-get install -y --no-install-recommends \
+       fonts-noto-color-emoji \
+       fonts-liberation \
+       fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy the built dist folder, server.js, services, earshot, and necessary src files
 COPY --from=builder /app/dist ./dist

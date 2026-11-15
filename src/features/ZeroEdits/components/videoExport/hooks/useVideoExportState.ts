@@ -325,7 +325,10 @@ export const useVideoExportState = ({
           signal: abortController.signal,
         });
 
-        if (!resp.ok) throw new Error(`Server render failed (HTTP ${resp.status})`);
+        if (!resp.ok) {
+          const errBody = await resp.json().catch(() => null);
+          throw new Error(`Server render failed (HTTP ${resp.status})${errBody?.error ? `: ${errBody.error}` : ""}`);
+        }
         const contentType = resp.headers.get("content-type") || "";
 
         if (contentType.includes("video/mp4")) {
@@ -466,9 +469,9 @@ export const useVideoExportState = ({
           exportAbortControllerRef.current = null;
           return;
         }
-        // The server render path returns 501 by design in this deployment to delegate
-        // to the client GPU canvas renderer with FFmpeg server H.264 MP4 remuxing.
-        console.info("[export] server rendering delegated to client canvas + audio mux");
+        // Server exact-preview render failed — log the real reason, then fall back
+        // to the client canvas renderer (may differ from the live preview).
+        console.warn("[export] exact server render failed, using simplified renderer:", renderMessage);
         setUsedFallback(true);
       }
 
