@@ -75,6 +75,7 @@ export default function SparkLiveRunner({
   const [selectedLayerKey, setSelectedLayerKey] = useState<string | null>(null);
   const [selectedLayerText, setSelectedLayerText] = useState<string>("");
   const [hasModifications, setHasModifications] = useState(false);
+  const [hideCaptions, setHideCaptions] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const totalVideoDuration = Number.isFinite(duration) && duration > 0 ? duration : 10;
   const background = transparent ? "transparent" : String(theme?.bg || storyboard?.theme?.bg || "#0B0C10");
@@ -327,10 +328,18 @@ export default function SparkLiveRunner({
     layerPositionsRef.current = {};
     deletedLayersRef.current = {};
     setHasModifications(false);
+    setHideCaptions(false);
     setSelectedLayerKey(null);
     setSelectedLayerText("");
     try { sessionStorage.removeItem(layerEditKey); } catch {}
     iframeRef.current?.contentWindow?.postMessage({ type: "RESTORE_ALL_LAYERS", previewId }, "*");
+  };
+
+  const handleToggleHideCaptions = () => {
+    const next = !hideCaptions;
+    setHideCaptions(next);
+    if (next) setHasModifications(true);
+    iframeRef.current?.contentWindow?.postMessage({ type: "SET_HIDE_CAPTIONS", previewId, hide: next }, "*");
   };
 
   useEffect(() => {
@@ -584,6 +593,18 @@ export default function SparkLiveRunner({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleHideCaptions}
+                    title={hideCaptions ? "Show captions on this animation" : "Remove captions from this animation"}
+                    className={`px-2 py-0.5 rounded-full border text-[9.5px] font-semibold flex items-center gap-1 transition active:scale-95 cursor-pointer ${
+                      hideCaptions
+                        ? "bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-emerald-500/45"
+                        : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-500/40"
+                    }`}
+                  >
+                    <Trash2 size={10} /> {hideCaptions ? "Show Captions" : "Remove Captions"}
+                  </button>
                   {hasModifications && (
                     <button
                       type="button"

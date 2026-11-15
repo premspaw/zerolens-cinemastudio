@@ -320,6 +320,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
   let layerEditMode = false;
   let layerOffsets = {};
   let deletedLayers = {};
+  let hideCaptions = false;
   let selectedLayerKey = null;
   let activeLayerDrag = null;
   let wasPlayingBeforeLayerEdit = false;
@@ -400,6 +401,35 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
         if (node) hideLayerNode(node);
       }
     });
+
+    // 2b. Hide all caption / subtitle / headline overlays when hideCaptions is enabled
+    if (hideCaptions) {
+      const stageRect = rootEl.getBoundingClientRect();
+      rootEl.querySelectorAll('div, p, h1, h2, h3, h4, h5, h6, span, text').forEach(function(node) {
+        if (!node || !node.parentElement) return;
+        const tag = (node.tagName || '').toUpperCase();
+        if (tag === 'TEXT') {
+          const txt = (node.textContent || '').trim();
+          if (txt.split(/\s+/).length >= 3 || (node.getAttribute('class') || '').match(/caption|subtitle|headline/i)) {
+            hideLayerNode(node);
+          }
+          return;
+        }
+        // Only hide pure text/caption overlay containers (never containers holding <svg>, <canvas>, <img>, <video>)
+        if (node.querySelector('svg, canvas, img, video')) return;
+        const txt = (node.innerText || node.textContent || '').trim();
+        if (!txt) return;
+        const cls = String(node.className || '');
+        const hasCaptionAttr = node.hasAttribute('data-caption') || node.hasAttribute('data-subtitle') || /caption|subtitle|headline|lyrics/i.test(cls);
+        const cs = window.getComputedStyle ? window.getComputedStyle(node) : null;
+        const isOverlayPos = cs && (cs.position === 'absolute' || cs.position === 'fixed');
+        const rect = node.getBoundingClientRect();
+        const isBottomOrTopBand = stageRect.height > 0 && (rect.top > stageRect.top + stageRect.height * 0.58 || rect.bottom < stageRect.top + stageRect.height * 0.25);
+        if (hasCaptionAttr || (isOverlayPos && isBottomOrTopBand && txt.length >= 4)) {
+          hideLayerNode(node);
+        }
+      });
+    }
 
     // 3. Selection outline
     if (layerEditMode && selectedLayerKey && !deletedLayers[selectedLayerKey]) {
@@ -609,9 +639,16 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
         selectedLayerKey = null;
         sendPreviewMessage('SPARK_LAYER_SELECTED', { key: null, text: '' });
       }
+    } else if (event.data.type === 'SET_HIDE_CAPTIONS') {
+      hideCaptions = Boolean(event.data.hide);
+      if (!hideCaptions) {
+        rootEl.querySelectorAll('*').forEach(showLayerNode);
+      }
+      applyLayerOffsets();
     } else if (event.data.type === 'RESTORE_ALL_LAYERS') {
       deletedLayers = {};
       layerOffsets = {};
+      hideCaptions = false;
       selectedLayerKey = null;
       rootEl.querySelectorAll('*').forEach(showLayerNode);
       applyLayerOffsets();

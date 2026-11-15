@@ -457,12 +457,14 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const templateConfig = PIPELINE_A_TEMPLATES[resolvedFormat] || PIPELINE_A_TEMPLATES.paperCard;
     const formatDirection = FORMAT_DIRECTIONS[resolvedFormat] || FORMAT_DIRECTIONS.paperCard;
 
-    const isExplicitSingleScene = Boolean(
-      (req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 8
-    ) || (
-      durationNum <= 8 &&
-      /\b(single\s+(?:scene|loop)|ambient\s+loop|seamless\s+loop|background\s+only|no\s+cuts?)\b/i.test(cleanPrompt)
-    );
+    const hasUserScript = Boolean(String(userScript || '').trim());
+    const asksForStoryOrCaptions = /\b(story|explain|explainer|fact|facts|history|myth|narrat|voiceover|caption|captions|hook|list|reasons|tips|steps|why\s+|how\s+to)\b/i.test(cleanPrompt);
+    const isExplicitSingleScene =
+      durationNum <= 5 ||
+      Boolean((req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 12) ||
+      (durationNum <= 10 && !hasUserScript && !asksForStoryOrCaptions) ||
+      (durationNum <= 12 &&
+        /\b(single\s+(?:scene|loop)|ambient\s+loop|seamless\s+loop|background\s+only|no\s+cuts?|no\s+captions?)\b/i.test(cleanPrompt));
 
     // If user provided a multi-line script, calculate beat count from script lines
     const scriptLines = String(userScript || '')
@@ -470,8 +472,9 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       .map((s) => s.trim())
       .filter((s) => s.length > 8);
 
-    // Viral short-form pacing: ~3.5s per shot (3 to 4.5s average), never 6-10s static shots
-    const naturalBeatCount = Math.max(2, Math.round(durationNum / 3.6));
+    // Instagram Reel fast pacing: ~2.6s per visual cut for 16s-60s reels (never 4-6s static shots)
+    const targetSecPerBeat = durationNum > 15 ? 2.6 : 3.2;
+    const naturalBeatCount = Math.max(2, Math.round(durationNum / targetSecPerBeat));
 
     const targetBeatCount = isExplicitSingleScene
       ? 1
@@ -507,11 +510,12 @@ Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exa
 ================================================================================` : '';
 
     const structureInstructions = isExplicitSingleScene
-      ? `SINGLE CONTINUOUS SCENE ANIMATION MODE (${durationNum}s — EXPLICIT CONTINUOUS SCENE WITHOUT CUTS):
+      ? `SINGLE CONTINUOUS SCENE ANIMATION MODE (${durationNum}s — PURE VISUAL ANIMATION, NO CAPTIONS):
 1. Output **EXACTLY 1 continuous scene beat** in \`beats\` (\`id: 1\`, \`start: 0\`, \`end: ${durationNum}\`, \`durNum: ${durationNum}\`, \`role: "scene"\`, \`label: "Continuous Scene"\`).
-2. Focus 100% of \`visualDesc\` and \`elements[]\` on how to build and animate the exact character/subject, environment, colors, and motion from the user's prompt ("${cleanPrompt}").`
-      : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} CONTINUOUS NARRATIVE BEATS, ~3.5s PER SHOT):
-1. Create EXACTLY ${targetBeatCount} contiguous beats from 0s to ${durationNum}s structured as an engaging narrative arc. NEVER create long 6–10 second static shots — each shot must advance the story visually!
+2. Set \`headline: ""\` and \`script: ""\` (EMPTY strings — do NOT invent random captions, headlines, or fake story narration for this pure visual animation!).
+3. Focus 100% of \`visualDesc\` and \`elements[]\` on how to build and animate the exact character/subject/object, environment, colors, and motion from the user's prompt ("${cleanPrompt}").`
+      : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} FAST-PACED VISUAL BEATS, ~2.0–3.2s PER CUT):
+1. Create EXACTLY ${targetBeatCount} contiguous beats from 0s to ${durationNum}s structured as an engaging Instagram Reel narrative arc. NEVER create 4–6 second static shots — visuals must change briskly every 2.0–3.2s along with what the story says!
 2. EVERY single beat MUST include rich, high-density story and art details:
    - \`headline\`: Punchy, all-caps, 3 to 5 words for kinetic on-screen typography (e.g., "WHEN EVERYTHING IS STILL", "HONEY NEVER SPOILS", "WATER COVERS THE AVENUES").
    - \`script\`: 1 spoken voiceover sentence (10 to 18 words) carrying compelling story content, facts, or dialogue.
@@ -611,6 +615,14 @@ ${llmResult?.text || userDirectorPrompt}`,
     });
     if (characterDeepCheck && !validatedStoryboard.characterBible) {
       validatedStoryboard.characterBible = characterDeepCheck;
+    }
+    if (isExplicitSingleScene && !hasUserScript && Array.isArray(validatedStoryboard.beats)) {
+      validatedStoryboard.singleSceneMode = true;
+      validatedStoryboard.beats = validatedStoryboard.beats.map((b) => ({
+        ...b,
+        headline: '',
+        script: '',
+      }));
     }
 
     // Update Z Animator persistent memory with this generation & any learned rules
@@ -779,7 +791,11 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
     });
 
     const isExplicitSingleSceneCode = Boolean(
-      beats.length <= 1 && (storyboard?.singleSceneMode || storyboard?.singleScene || durationNum <= 8)
+      beats.length <= 1 &&
+        (durationNum <= 5 ||
+          storyboard?.singleSceneMode ||
+          storyboard?.singleScene ||
+          (durationNum <= 10 && !beats[0]?.script && !beats[0]?.headline))
     );
 
     const userCodePrompt = `Compile this Wonder Storyboard into a complete, self-contained, studio-grade 60fps React/TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`). Choose React HTML/CSS, SVG, Canvas, or Three.js as best serves the visual. Three.js is available as the browser global \`window.THREE\`; use it when it meaningfully improves the scene, without importing it. Return TSX only.
@@ -818,7 +834,8 @@ CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMA
    - **NEVER** render any technical, algorithmic, template, or timing text on screen! Specifically, **NEVER** render \`"60 FPS"\`, \`"30 FPS"\`, \`"FBM"\`, \`"FBM × 3"\`, \`"mulberry32"\`, \`"ORGANIC SURFACE"\`, \`"PARALLAX 1.3x"\`, \`"SEED // ..."\`, \`"PHASE"\`, \`"TELEMETRY"\`, \`"SCENE 01"\`, \`"01 / HOOK"\`, \`"BEAT 1"\`, template names (\`"Clay 3D"\`, \`"Procedural"\`, \`"Paper-Cut"\`, etc.), or time counters (\`"0.0s / 5.0s"\`) anywhere in the JSX or SVG!
 ${
   isExplicitSingleSceneCode
-    ? `3. **SINGLE CONTINUOUS SCENE ANIMATION LAW (${durationNum}s) — 100% PURE VISUAL WORLD**:
+    ? `3. **SINGLE CONTINUOUS SCENE ANIMATION LAW (${durationNum}s) — 100% PURE VISUAL WORLD, ZERO CAPTIONS**:
+   - **ZERO TEXT / CAPTIONS / HEADLINES**: Do NOT render ANY caption box, subtitle bar, headline text, or narration text anywhere on the screen! This is a pure visual animation.
    - Render **ONE continuous, living, full-screen animated world** from \`0s\` to \`${durationNum}s\` that directly illustrates "${topic || storyboard?.title || beats[0]?.visualDesc}":
      • **Main Character / Vehicle / Subject**: Construct the hero subject in rich, recognizable detail with articulated parts, layered materials, and expressive motion. Choose SVG/CSS/Canvas or Three.js to suit the selected style.
      • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with gradients, atmospheric perspective, lighting, and color matched to the prompt.

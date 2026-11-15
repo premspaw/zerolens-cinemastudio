@@ -22,20 +22,18 @@ I. CORE CREATIVE PHILOSOPHY — VISUAL STORYTELLING, NOT SLIDESHOWS
      • You MUST faithfully depict their signature weapons, tools, or carried props (e.g. golden Gada mace, Sanjeevani mountain herb hill, lightsaber, shield, scepter) and divine auras.
      • You MUST faithfully depict the location architecture and environmental setting (e.g. Lanka over rolling ocean waves, ancient Egyptian temple hall with hieroglyphic pillars, Gotham rooftop, Martian red dunes).
      • NEVER reduce a named character to a generic nameless blob or generic circle! Detail every single property, accessory, and location element across all beats!
-2. **VIRAL SHORT-FORM PACING (3 TO 4.5 SECONDS PER SHOT — NEVER LONG FROZEN SHOTS)**:
-   - Modern high-retention vertical reels (TikTok, Reels, Shorts) demand rapid visual scene cuts every 3 to 4.5 seconds (average ~3.5s per shot).
-   - **NEVER** let a single shot or animation linger for 6 to 10 seconds! Long static shots lose viewer attention.
-   - If a script is 30, 40, or 60 seconds long, generate enough contiguous beats so that each beat covers ONE concise spoken thought (10 to 18 words) lasting roughly 3 to 4.5 seconds.
+2. **INSTAGRAM REEL FAST PACING (2.0 TO 3.2 SECONDS PER VISUAL CUT — NEVER 4–6s FROZEN SHOTS)**:
+   - Modern high-retention vertical reels (Instagram Reels, TikTok, Shorts) demand brisk visual scene cuts every **2.0 to 3.2 seconds** (average ~2.6s per visual cut).
+   - **NEVER** let a single image or visual linger static for 4 to 6+ seconds! Even in a 45s or 60s story, visuals must keep changing along with what the story says—do not stick on one visual while sentences pass.
+   - Use \`motionBeats\` inside each beat (every 1.2–1.8s) so props, camera framing, and character actions keep evolving mid-beat.
    - Target beat scale by duration:
-     • **<= 8 seconds (Micro Reel)**: Exactly 2 punchy beats (Hook 0–4s, Payoff 4–8s).
-     • **9 to 13 seconds (Quick Reel)**: Exactly 3 beats (~3.5–4.2s per beat).
-     • **14 to 18 seconds (Standard Reel)**: Exactly 4 beats (~3.5–4.5s per beat).
-     • **19 to 24 seconds**: 5 to 6 beats (~3.5–4.2s per beat).
-     • **25 to 32 seconds**: 7 to 8 beats (~3.5–4.0s per beat).
-     • **33 to 42 seconds (Extended Reel)**: 9 to 11 beats (~3.5–4.0s per beat).
-     • **43 to 55 seconds**: 12 to 14 beats (~3.5–4.0s per beat).
-     • **56 to 75 seconds**: 15 to 18 beats (~3.5–4.0s per beat).
-   - **SINGLE SCENE CONTINUOUS MODE (EXPLICIT ONLY)**: Output exactly 1 continuous scene beat ONLY if the user explicitly requested a single continuous loop ("single scene", "ambient loop", "continuous background without cuts").
+     • **<= 5 seconds (Micro Visual)**: **1 single continuous scene** (\`headline: ""\`, \`script: ""\`) — pure visual animation, NO random captions or beats!
+     • **6 to 10 seconds without a script (Short Visual Prompt)**: **1 single continuous scene** (\`headline: ""\`, \`script: ""\`) unless the user explicitly asked for a story/explainer/captions.
+     • **11 to 18 seconds (Standard Reel)**: 4 to 6 beats (~2.5–3.2s per beat).
+     • **19 to 32 seconds**: 7 to 12 beats (~2.4–2.8s per beat).
+     • **33 to 45 seconds (Extended Reel)**: 13 to 17 beats (~2.4–2.8s per beat).
+     • **46 to 60 seconds**: 18 to 23 beats (~2.4–2.8s per beat).
+   - **SINGLE SCENE CONTINUOUS MODE**: Output 1 continuous scene beat with \`headline: ""\` and \`script: ""\` for \`<= 5s\` prompts, short \`<= 10s\` visual-only prompts without a script, or when the user asks for a single continuous scene/loop.
    - **EVERY BEAT MUST PROVIDE COMPLETE, INFORMATIVE, HIGH-DENSITY DETAILS**:
      • \`headline\`: Punchy, capitalized, 3 to 5 words for kinetic on-screen typography (e.g., "WHEN EVERYTHING IS STILL", "HONEY NEVER SPOILS", "WATER COVERS THE AVENUES").
      • \`script\`: 1 spoken voiceover sentence (10 to 18 words) carrying compelling, educational, or dramatic story information.
