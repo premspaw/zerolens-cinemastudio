@@ -175,7 +175,7 @@ export function framingCue(
   if (faceH > 0.32) {
     return { key: "near", say: "Move back a little.", metrics };
   }
-  if (Math.abs(cx - 0.5) > 0.07) {
+  if (Math.abs(cx - 0.5) > 0.1) {
     const side = cx > 0.5 ? "right" : "left"; // raw frame: face on image-right means move to YOUR right
     return { key: `move-${side}`, say: `Move a little to your ${side}.`, metrics };
   }

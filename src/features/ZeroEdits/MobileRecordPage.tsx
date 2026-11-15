@@ -943,6 +943,7 @@ export default function MobileRecordPage() {
     let lastTimestampMs = -1;
     let okHoldStart: number | null = null;
     let badHoldStart: number | null = null;
+    let cpuRetryDone = false;
 
     const lumaCanvas = document.createElement("canvas");
     const lumaCtx = lumaCanvas.getContext("2d", { willReadFrequently: true });
@@ -965,7 +966,17 @@ export default function MobileRecordPage() {
     };
 
     async function pumpFrame() {
-      if (cancelled || !workerReady || waitingForWorker) return;
+      if (cancelled || !workerReady) return;
+      if (waitingForWorker) {
+        // Watchdog: if a worker reply was lost (e.g. during a GPU->CPU re-init),
+        // never let the tracking loop stall forever.
+        if (performance.now() - lastSendTime > 1500) {
+          waitingForWorker = false;
+        } else {
+          scheduleNext(110);
+          return;
+        }
+      }
       const v = video.current;
       if (!v || v.readyState < 2 || v.videoWidth <= 0 || v.paused || v.ended) {
         scheduleNext(110);
@@ -983,9 +994,9 @@ export default function MobileRecordPage() {
       }
 
       try {
-        // Downscale to <=320px wide on a 2D canvas so mobile WebGL/CPU workers never choke on 1080p bitmaps
-        // and createImageBitmap avoids MediaStream-video element quirks on iOS/Android.
-        const vw = Math.min(320, v.videoWidth);
+        // Downscale to <=480px wide: small enough for mobile WebGL/CPU workers, but large
+        // enough that the face detector still finds a face when the creator stands back.
+        const vw = Math.min(480, v.videoWidth);
         const vh = Math.max(180, Math.round((vw * v.videoHeight) / v.videoWidth));
         if (visionCanvas.width !== vw || visionCanvas.height !== vh) {
           visionCanvas.width = vw;
@@ -1036,11 +1047,25 @@ export default function MobileRecordPage() {
 
       if (msg.type === "ERROR") {
         console.warn("MediaPipe worker init error:", msg.error);
+        if (!cpuRetryDone) {
+          // GPU init failed outright — retry once on the CPU delegate.
+          cpuRetryDone = true;
+          worker.postMessage({ type: "INIT", delegate: "CPU" });
+        } else {
+          setLiveCoachingCue("Auto framing is unavailable on this device. Frame yourself and tap record.");
+        }
+        return;
+      }
+
+      if (msg.type === "DELEGATE_FALLBACK") {
+        console.info("[MediaPipe] switched to CPU delegate:", msg.reason);
+        waitingForWorker = false;
         return;
       }
 
       if (msg.type === "INIT_DONE") {
         workerReady = true;
+        waitingForWorker = false;
         setTrackingReady(true);
         scheduleNext(50);
         return;
@@ -1058,6 +1083,12 @@ export default function MobileRecordPage() {
         const v = video.current;
         const c = canvas.current;
 
+        // Landmarks come from the RAW (unflipped) frame, so never invert left/right here —
+        // the CSS mirror on the preview is visual only.
+        const poseAnalysis = msg.poseLandmarks
+          ? analyzeFullBody(msg.poseLandmarks, false)
+          : null;
+
         if (!recordingRef.current) {
           let luma = { face: 120, frame: 120 };
           if (lumaCtx && lumaCanvas.width > 0 && lumaCanvas.height > 0) {
@@ -1069,10 +1100,18 @@ export default function MobileRecordPage() {
             );
           }
 
-          const cue = framingCue(msg.faceLandmarks ?? null, luma, {
+          let cue = framingCue(msg.faceLandmarks ?? null, luma, {
             facialMatrix: msg.facialMatrix,
             faceBlendshapes: msg.faceBlendshapes,
           });
+          // FaceLandmarker is short-range: when the creator stands back (or the face is
+          // small), it reports "noface"/"far" even though PoseLandmarker sees the person.
+          // Fall back to the body-pose framing so standing / full-body shots still work.
+          if ((cue.key === "noface" || cue.key === "far") && poseAnalysis?.detected) {
+            cue = poseAnalysis.isReadyToRecord
+              ? { key: "ok", say: "" }
+              : { key: `pose-${poseAnalysis.horizontal}-${poseAnalysis.distance}-${poseAnalysis.headRoom}`, say: poseAnalysis.voiceCue };
+          }
           latestVisionCueRef.current = { key: cue.key, say: cue.say };
 
           if (directorPhaseRef.current === "framing_check" && countdownRef.current === null) {
@@ -1164,11 +1203,8 @@ export default function MobileRecordPage() {
             c.height = v.videoHeight;
           }
           const ctx = c.getContext("2d");
-          if (msg.poseLandmarks) {
-            const analysis = analyzeFullBody(
-              msg.poseLandmarks,
-              facingModeRef.current === "user"
-            );
+          if (msg.poseLandmarks && poseAnalysis) {
+            const analysis = poseAnalysis;
             setFullBodyInfo(analysis);
 
             if (
