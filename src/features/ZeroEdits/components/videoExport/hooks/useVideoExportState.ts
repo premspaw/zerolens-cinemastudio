@@ -293,6 +293,7 @@ export const useVideoExportState = ({
       try {
         setPhase("rendering");
         setProgress(0);
+        const mobileFriendly = typeof window !== "undefined" && window.innerWidth < 1024;
         const resp = await fetch("/api/render-video", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -303,6 +304,7 @@ export const useVideoExportState = ({
             format,
             theme,
             serverRender: true,
+            mobileFriendly,
             sceneOverlayCode: regeneratedSceneCode || undefined,
             sceneOverlayStart: regeneratedSceneCode ? regeneratedSceneStart : undefined,
             sceneOverlayDuration: regeneratedSceneCode ? regeneratedSceneDuration : undefined,

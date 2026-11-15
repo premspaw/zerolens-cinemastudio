@@ -640,6 +640,7 @@ export async function renderClayReelToMp4({
   height = 1280,
   fps = 30,
   duration: explicitDuration = null,
+  mobileFriendly = false,
   onProgress = null,
 } = {}) {
   const workDir = outDir || fs.mkdtempSync(path.join(os.tmpdir(), 'zerolens-clay-a6-'));
@@ -670,32 +671,27 @@ export async function renderClayReelToMp4({
     '-framerate', String(fps),
     '-i', '-',
   ];
+  const videoEncodeArgs = mobileFriendly
+    ? ['-c:v', 'libx264', '-profile:v', 'high', '-crf', '24', '-preset', 'veryfast', '-threads', '0', '-pix_fmt', 'yuv420p']
+    : ['-c:v', 'libx264', '-crf', '19', '-preset', 'ultrafast', '-threads', '0', '-pix_fmt', 'yuv420p'];
+  const audioBitrate = mobileFriendly ? '128k' : '160k';
+
   if (mixWavPath && fs.existsSync(mixWavPath)) {
     ffArgs.push(
       '-i', mixWavPath,
       '-filter_complex', '[1:a]apad[aout]',
       '-map', '0:v',
       '-map', '[aout]',
-      '-c:v', 'libx264',
-      '-profile:v', 'high',
-      '-crf', '24',
-      '-preset', 'veryfast',
-      '-threads', '0',
-      '-pix_fmt', 'yuv420p',
+      ...videoEncodeArgs,
       '-c:a', 'aac',
-      '-b:a', '128k',
+      '-b:a', audioBitrate,
       '-t', String(duration),
       '-movflags', '+faststart',
       outMp4Path
     );
   } else {
     ffArgs.push(
-      '-c:v', 'libx264',
-      '-profile:v', 'high',
-      '-crf', '24',
-      '-preset', 'veryfast',
-      '-threads', '0',
-      '-pix_fmt', 'yuv420p',
+      ...videoEncodeArgs,
       '-movflags', '+faststart',
       outMp4Path
     );

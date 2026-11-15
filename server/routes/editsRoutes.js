@@ -3757,6 +3757,7 @@ ${motionVars}${clayVars}  return (
         audioTracks = [],
         soundEffectsUrl = '',
         soundEffectsEnabled = true,
+        mobileFriendly = false,
       } = req.body || {};
 
       if (!sparkCode && !reelHtml && !storyboard && (!Array.isArray(beats) || beats.length === 0)) {
@@ -3794,6 +3795,7 @@ ${motionVars}${clayVars}  return (
             audioTracks: normalizedAudioTracks,
             soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
             soundEffectsEnabled: Boolean(soundEffectsEnabled),
+            mobileFriendly: Boolean(mobileFriendly),
           })
         )
         .digest('hex')
@@ -3871,6 +3873,7 @@ ${motionVars}${clayVars}  return (
           height: isLandscape ? 720 : 1280,
           fps: Number(fps) || 30,
           duration: durNum,
+          mobileFriendly: Boolean(mobileFriendly),
           onProgress: (p) => emitProgress(hasExternalAudio ? p * 0.92 : p),
         });
 
@@ -3948,7 +3951,7 @@ ${motionVars}${clayVars}  return (
                 '-filter_complex', filters.join(';'),
                 '-map', '0:v', '-map', '[aout]',
                 '-c:v', 'copy',
-                '-c:a', 'aac', '-b:a', '128k',
+                '-c:a', 'aac', '-b:a', mobileFriendly ? '128k' : '192k',
                 '-t', String(durNum),
                 '-movflags', '+faststart',
                 muxedOutPath
