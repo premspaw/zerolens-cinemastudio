@@ -667,6 +667,77 @@ test('17. Safe-zone box math, MasterReel stage isolation, overlayCompositor expo
   assert.ok(!codexBlock.includes('"connected"'), 'Ultra Smart must not be marked connected');
 });
 
+test('18. Content-Aware Speaker Framing & Non-Template Placement: Positions overlays above head, below chin, or fullscreen', async () => {
+  const { analyzeSpeakerFraming, resolveScenePlacement } = await import('../server/pipeline-b/media/framingAnalyzer.js');
+  const { computePostZoomSafeBox } = await import('../server/pipeline-b/media/motionDirector.js');
+  const { generateCraftSvgSceneCode } = await import('../server/pipeline-b/media/svgSceneLibrary.js');
+
+  // 1. Framing Analyzer (fallback & coordinate derivation)
+  const framing = await analyzeSpeakerFraming({ referenceFrame: null, duration: 15 });
+  assert.ok(framing.headTopY > 100 && framing.headTopY < 600, 'headTopY must be in portrait range');
+  assert.ok(framing.chinY > 500 && framing.chinY < 1200, 'chinY must be in portrait range');
+  assert.ok(framing.safeBoxes.above_head, 'above_head box must exist');
+  assert.ok(framing.safeBoxes.below_chin, 'below_chin box must exist');
+  assert.ok(framing.safeBoxes.fullscreen, 'fullscreen box must exist');
+
+  // 2. Intelligent placement: Fullscreen for comparison/matrix diagram
+  const sceneComparison = {
+    scene: 2,
+    start: 3,
+    end: 8,
+    headline: 'AI VS MANUAL EDITING',
+    spokenDialogue: 'The matrix difference is 10x faster workflow',
+    motionIntent: 'Full breakdown comparison matrix',
+  };
+  const placementFullscreen = resolveScenePlacement({ sc: sceneComparison, framing, idx: 1, totalScenes: 3 });
+  assert.equal(placementFullscreen.placement, 'fullscreen', 'High-impact comparison should resolve to fullscreen');
+  assert.equal(placementFullscreen.local, false, 'Fullscreen placement must have local: false');
+  assert.equal(placementFullscreen.box.width, 1080);
+  assert.equal(placementFullscreen.box.height, 1920);
+
+  // 3. Intelligent placement: Below chin for lower stat card / price tag
+  const sceneStat = {
+    scene: 3,
+    start: 8,
+    end: 12,
+    headline: 'SAVE $1000',
+    spokenDialogue: 'This cuts your monthly cost dramatically',
+  };
+  const placementBelowChin = resolveScenePlacement({ sc: sceneStat, framing, idx: 2, totalScenes: 3 });
+  assert.equal(placementBelowChin.placement, 'below_chin', 'Cost/stat card should resolve to below_chin');
+  assert.equal(placementBelowChin.local, true);
+  assert.ok(placementBelowChin.box.y >= 880, 'below_chin box must sit below speaker chin');
+
+  // 4. Intelligent placement: Above head for floating insight
+  const sceneHook = {
+    scene: 1,
+    start: 0,
+    end: 3,
+    headline: 'THE HIDDEN TRUTH',
+    spokenDialogue: 'Nobody talks about this secret',
+  };
+  const placementAboveHead = resolveScenePlacement({ sc: sceneHook, framing, idx: 0, totalScenes: 3 });
+  assert.equal(placementAboveHead.placement, 'above_head', 'Insight hook should resolve to above_head');
+  assert.equal(placementAboveHead.local, true);
+  assert.ok(placementAboveHead.box.y <= 200, 'above_head box must sit in negative space above head');
+
+  // 5. svgSceneLibrary local canvas compliance: No double offset
+  const sampleBox = { x: 310, y: 140, width: 460, height: 310, zone: 'above-head' };
+  const svgCode = generateCraftSvgSceneCode({ scene: 1, headline: 'RETENTION SECRET' }, 0, sampleBox);
+  assert.ok(svgCode.includes('position: "relative"'), 'SVG scenes must use local position: relative');
+  assert.ok(!svgCode.includes('left: 310'), 'SVG scenes must not hardcode host offset to prevent double-offsetting out of frame');
+
+  // 6. Safe Box zone overrides
+  const aboveBox = computePostZoomSafeBox(0, 1.12, 1080, 1920, 'above-head');
+  assert.equal(aboveBox.zone, 'above-head');
+  const belowBox = computePostZoomSafeBox(0, 1.12, 1080, 1920, 'below-chin');
+  assert.equal(belowBox.zone, 'below-chin');
+  const fullBox = computePostZoomSafeBox(0, 1.0, 1080, 1920, 'fullscreen');
+  assert.equal(fullBox.zone, 'fullscreen');
+  assert.equal(fullBox.width, 1080);
+  assert.equal(fullBox.height, 1920);
+});
+
 
 
 

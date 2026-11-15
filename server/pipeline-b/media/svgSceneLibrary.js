@@ -56,11 +56,9 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
   const cutX = -120 + cutProgress * 240;
   return (
     <div style={{
-      position: "absolute",
-      left: ${boxX},
-      top: ${boxY},
-      width: ${boxWidth},
-      height: ${boxHeight},
+      position: "relative",
+      width: "100%",
+      height: "100%",
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
@@ -141,11 +139,9 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
   const cursorBlink = Math.sin(t * 7.0) > 0 ? 1 : 0;
   return (
     <div style={{
-      position: "absolute",
-      left: ${boxX},
-      top: ${boxY},
-      width: ${boxWidth},
-      height: ${boxHeight},
+      position: "relative",
+      width: "100%",
+      height: "100%",
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
@@ -225,11 +221,9 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
   const counterVal = Math.round(100 + climb * 180);
   return (
     <div style={{
-      position: "absolute",
-      left: ${boxX},
-      top: ${boxY},
-      width: ${boxWidth},
-      height: ${boxHeight},
+      position: "relative",
+      width: "100%",
+      height: "100%",
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
@@ -303,11 +297,9 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
   const needleRot = (t * 220) % 360;
   return (
     <div style={{
-      position: "absolute",
-      left: ${boxX},
-      top: ${boxY},
-      width: ${boxWidth},
-      height: ${boxHeight},
+      position: "relative",
+      width: "100%",
+      height: "100%",
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
@@ -358,11 +350,9 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
   const floatY = Math.sin(t * 3.0) * 4;
   return (
     <div style={{
-      position: "absolute",
-      left: ${boxX},
-      top: ${boxY},
-      width: ${boxWidth},
-      height: ${boxHeight},
+      position: "relative",
+      width: "100%",
+      height: "100%",
       display: "flex",
       flexDirection: "column",
       alignItems: "center",

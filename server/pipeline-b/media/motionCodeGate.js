@@ -97,6 +97,7 @@ export function smokeTestSceneMath(code = '', duration = 4.0) {
  * Checks for bounds violations where elements attempt to draw outside 0..W x 0..H.
  */
 export function checkBoundingBoxCompliance(code = '', box = { width: 480, height: 320 }) {
+  if (box.width >= 1080 || box.zone === 'fullscreen') return { valid: true };
   // Flag hardcoded stage coordinates (e.g. left: 800, top: 1200) inside local box component
   const hardcodedXMatch = code.match(/(?:left|x|cx):\s*([0-9]{3,4})/g);
   if (hardcodedXMatch) {

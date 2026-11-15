@@ -7,6 +7,7 @@ import { callUnifiedDirectorLLM } from '../../routes/edits/shared/llm.js';
 import { generateCraftSvgSceneCode, detectVisualMetaphor } from './svgSceneLibrary.js';
 import { validateSceneCode, smokeTestSceneMath, checkBoundingBoxCompliance } from './motionCodeGate.js';
 import { computeHeroHash, getCachedHeroScene, saveCachedHeroScene } from './heroCache.js';
+import { analyzeSpeakerFraming, resolveScenePlacement } from './framingAnalyzer.js';
 
 export const HYDROGEN_MODEL = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
 
@@ -49,12 +50,24 @@ export async function extractThreeBeatSampleFrames(videoPath, start, end) {
 /**
  * Computes a collision-free safe box in speaker negative space AFTER camera punch-in
  * zoom (1.0x to 1.20x) is applied, preventing overlays from overlapping the speaker's face.
+ * Supports content-aware zones: above-head, below-chin, fullscreen, and shoulder offsets.
  */
-export function computePostZoomSafeBox(idx = 0, zoom = 1.0, width = 1080, height = 1920) {
+export function computePostZoomSafeBox(idx = 0, zoom = 1.0, width = 1080, height = 1920, zone = null) {
   const z = Math.max(1.0, Math.min(1.25, Number(zoom) || 1.0));
   const marginX = 56;
   const clampX = (x, w) => Math.max(marginX, Math.min(width - w - marginX, Math.round(x)));
-  const clampY = (y, h) => Math.max(120, Math.min(height - h - 420, Math.round(y)));
+  const clampY = (y, h) => Math.max(100, Math.min(height - h - 380, Math.round(y)));
+
+  if (zone === 'above-head' || zone === 'above_head') {
+    return { x: clampX((width - 480) / 2, 480), y: clampY(z > 1.12 ? 110 : 140, 310), width: 480, height: 310, zone: 'above-head' };
+  }
+  if (zone === 'below-chin' || zone === 'below_chin') {
+    return { x: clampX((width - 620) / 2, 620), y: clampY(920, 330), width: 620, height: 330, zone: 'below-chin' };
+  }
+  if (zone === 'fullscreen') {
+    return { x: 0, y: 0, width, height, zone: 'fullscreen' };
+  }
+
   const posKind = idx % 5;
   if (posKind === 0) return { x: clampX((width - 460) / 2, 460), y: clampY(z > 1.12 ? 120 : 140, 310), width: 460, height: 310, zone: 'top-center' };
   if (posKind === 1) return { x: clampX(520 + 48 * z, 440), y: clampY(320, 320), width: 440, height: 320, zone: 'shoulder-right' };
@@ -98,56 +111,22 @@ export function deriveMicroCalloutData(sc, idx = 0) {
   const text = `${sc.headline || ''} ${sc.spokenDialogue || ''} ${sc.supportingText || ''}`;
   const accent = sc.accentColor || ['#8b2cf5', '#10b981', '#f59e0b', '#06b6d4', '#ec4899'][idx % 5];
   const numMatch = text.match(/\b\d+(\.\d+)?%?\b/);
-
   if (/\b(dollar|cost|price|\$|usd|inr|sale|spend)\b/i.test(text) || /\$\d+/.test(text)) {
-    return {
-      type: 'price_tag',
-      value: numMatch ? numMatch[0] : '$99',
-      label: (sc.headline || 'PRICE').slice(0, 24),
-      accentColor: '#10b981',
-      icon: 'dollar',
-    };
-  } else if (/\b(percent|%|stat|retention|double|growth|speed|metric|ratio)\b/i.test(text) || text.includes('%')) {
-    return {
-      type: 'stat_counter',
-      value: numMatch ? numMatch[0] : '100%',
-      label: (sc.headline || 'GROWTH').slice(0, 24),
-      accentColor: '#38bdf8',
-      icon: 'trending_up',
-    };
-  } else if (/\b(stop|don't|mistake|wrong|danger|alert|problem|struggle|never)\b/i.test(text)) {
-    return {
-      type: 'badge_alert',
-      value: 'ALERT',
-      label: (sc.headline || 'CRITICAL MISTAKE').slice(0, 28),
-      accentColor: '#ef4444',
-      icon: 'alert_triangle',
-    };
-  } else if (/\b(check|proven|correct|true|win|success|done)\b/i.test(text)) {
-    return {
-      type: 'check_cross',
-      value: 'VERIFIED',
-      label: (sc.headline || 'PROVEN METHOD').slice(0, 28),
-      accentColor: '#10b981',
-      icon: 'check',
-    };
-  } else if (/\b(time|hour|minute|fast|second|clock|drain)\b/i.test(text)) {
-    return {
-      type: 'timer_chip',
-      value: '05:00',
-      label: (sc.headline || 'TIME DRAIN').slice(0, 24),
-      accentColor: '#f59e0b',
-      icon: 'clock',
-    };
+    return { type: 'price_tag', value: numMatch ? numMatch[0] : '$99', label: (sc.headline || 'PRICE').slice(0, 24), accentColor: '#10b981', icon: 'dollar' };
   }
-
-  return {
-    type: 'headline_strap',
-    value: '',
-    label: (sc.headline || `KEY POINT ${idx + 1}`).slice(0, 32),
-    accentColor: accent,
-    icon: 'zap',
-  };
+  if (/\b(percent|%|stat|retention|double|growth|speed|metric|ratio)\b/i.test(text) || text.includes('%')) {
+    return { type: 'stat_counter', value: numMatch ? numMatch[0] : '100%', label: (sc.headline || 'GROWTH').slice(0, 24), accentColor: '#38bdf8', icon: 'trending_up' };
+  }
+  if (/\b(stop|don't|mistake|wrong|danger|alert|problem|struggle|never)\b/i.test(text)) {
+    return { type: 'badge_alert', value: 'ALERT', label: (sc.headline || 'CRITICAL MISTAKE').slice(0, 28), accentColor: '#ef4444', icon: 'alert_triangle' };
+  }
+  if (/\b(check|proven|correct|true|win|success|done)\b/i.test(text)) {
+    return { type: 'check_cross', value: 'VERIFIED', label: (sc.headline || 'PROVEN METHOD').slice(0, 28), accentColor: '#10b981', icon: 'check' };
+  }
+  if (/\b(time|hour|minute|fast|second|clock|drain)\b/i.test(text)) {
+    return { type: 'timer_chip', value: '05:00', label: (sc.headline || 'TIME DRAIN').slice(0, 24), accentColor: '#f59e0b', icon: 'clock' };
+  }
+  return { type: 'headline_strap', value: '', label: (sc.headline || `KEY POINT ${idx + 1}`).slice(0, 32), accentColor: accent, icon: 'zap' };
 }
 
 /**
@@ -181,6 +160,7 @@ export async function invokeHydrogenSceneCoder({
 }) {
   const dur = Math.max(0.3, (sc.end || 0) - (sc.start || 0));
   const box = safeBox || computePostZoomSafeBox((sc.scene || 1) - 1, sc.zoom || 1.15);
+  const isFullScreen = sc.local === false || box.zone === 'fullscreen';
   const wordCues = (sc.words || [])
     .map((w) => `  t=${Math.max(0, w.start - sc.start).toFixed(2)}s "${w.word}"`)
     .join('\n');
@@ -191,9 +171,13 @@ export async function invokeHydrogenSceneCoder({
     `Stage 2 (you, Gemini 4 Hydrogen) must write ONE bespoke, ultra-clean 60fps illustrated React/SVG animation component for that beat.`,
   ].join(' ');
 
+  const canvasRule = isFullScreen
+    ? `4. FULL-SCREEN CANVAS CONTRACT: Render ONE 1080x1920 full-stage animated visual scene. Root: <div style={{ position: "relative", width: 1080, height: 1920, overflow: "hidden" }}>. Rich dark backgrounds, floating particles, diagrams, and kinetic illustrations are allowed.`
+    : `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): Your component renders inside a ${box.width}x${box.height}px negative-space box (${box.zone}). Root: <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}>. Host places box at left:${box.x}, top:${box.y} and clips overflow. Keep artwork strictly within local 0..${box.width} x 0..${box.height} to protect speaker face.`;
+
   const scenePrompt = [
     `Build ONE bespoke illustrated 60fps SVG animation for this Hero Beat:`,
-    `- SCENE: ${sc.scene}   DURATION: ${dur.toFixed(2)}s`,
+    `- SCENE: ${sc.scene}   DURATION: ${dur.toFixed(2)}s   MODE: ${isFullScreen ? 'FULL-SCREEN' : `LOCAL (${box.zone})`}`,
     `- SPOKEN WORDS: "${sc.spokenDialogue || ''}"`,
     `- HEADLINE: ${sc.headline || ''}   ACCENT: ${sc.accentColor || '#38bdf8'}`,
     `- VISUAL METAPHOR DIRECTIVE (from Argon): ${sc.motionIntent || 'Dramatize spoken concept'}`,
@@ -204,8 +188,9 @@ export async function invokeHydrogenSceneCoder({
     `1. Write ONE pure deterministic function: function Scene${sc.scene}({ t, p, W, H }) { ... } where t = local seconds (0..${dur.toFixed(2)}), p = 0..1 progress.`,
     `2. ALL motion computed mathematically from t and p (easeOutBack entrances, word-synced reveals, smooth float/settle; NO framer-motion hooks, NO useEffect/useState/useRef, NO Math.random, NO timers).`,
     `3. DO NOT output a boring plain text badge or a canned icon. Read SPOKEN WORDS and work out the real visual situation (who/what/where/what happens), then draw rich multi-part layered SVG artwork whose elements animate in sync with WORD TIMINGS.`,
-    `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): your component renders inside a pre-positioned ${box.width}x${box.height}px box; the host places that box at left:${box.x}, top:${box.y} and CLIPS everything outside it. Draw strictly in LOCAL coordinates 0..${box.width} x 0..${box.height}. Root element must be <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}> (or <svg viewBox="0 0 ${box.width} ${box.height}">). Transparent background; crisp dark/editorial glass containers are allowed only as part of the prop.`,
-    `5. Stage is 1080x1920 (9:16). Clean JS/JSX inline SVG only (no TypeScript parameter type annotations).`,
+    canvasRule,
+    `5. DWELL & NATURAL PACING: Never rush animations out early. Let the visual dwell, animate with word timings, and develop smoothly across the entire ${dur.toFixed(2)}s duration.`,
+    `6. Stage is 1080x1920 (9:16). Clean JS/JSX inline SVG only (no TypeScript parameter type annotations).`,
     `Return ONLY the function code.`,
   ].filter(Boolean).join('\n');
 
@@ -439,7 +424,20 @@ export async function generateHydrogenVisualOverlay({
   const transcriptSegs = editPlan?.transcript || [];
   const manifestScenes = manifest?.scenes || [];
 
-  // 1. Build Scene Plan & Compute Post-Zoom Safe Boxes per Beat
+  // 1. Reference Speaker Frame for Negative-Space & Framing Awareness
+  let referenceFrame = null;
+  try {
+    const sampleTimestamp = Math.min(1.2, Math.max(0.2, duration * 0.15));
+    referenceFrame = await extractSpeakerReferenceFrame(cleanVideoPath, sampleTimestamp);
+    if (referenceFrame) onLog('SPEAKER_FRAME_SAMPLED', { bytes: referenceFrame.length, sampleTimestamp });
+  } catch (sampleErr) {
+    onLog('SPEAKER_FRAME_SAMPLE_WARNING', { error: sampleErr.message });
+  }
+
+  // 2. Multimodal AI Framing Analysis (Face, Chin, Head Top, Free Space)
+  const framing = await analyzeSpeakerFraming({ referenceFrame, duration, onLog });
+
+  // 3. Build Scene Plan & Compute Content-Aware Placements per Beat (No Static Modulo Default!)
   let scenes = rawScenes.map((scene, idx) => {
     const s0 = Number(scene.start !== undefined ? scene.start : (scene.editStart || 0));
     const s1 = Number(scene.end !== undefined ? scene.end : (scene.editEnd || duration));
@@ -447,14 +445,12 @@ export async function generateHydrogenVisualOverlay({
       transcriptSegs.filter((t) => t.end > s0 && t.start < s1).map((t) => t.text).join(' ').trim();
     const ms = manifestScenes[idx] || {};
     const zoom = Number(scene.zoom || ms.zoom || 1.12);
-    const safeBox = computePostZoomSafeBox(idx, zoom);
 
-    return {
+    const baseScene = {
       scene: idx + 1,
       start: s0,
       end: s1,
       zoom,
-      safeBox,
       headline: scene.headlineText || scene.title || ms.title || `BEAT ${idx + 1}`,
       spokenDialogue: spoken,
       words: Array.isArray(scene.words) && scene.words.length
@@ -462,13 +458,23 @@ export async function generateHydrogenVisualOverlay({
         : (editPlan?.editWords || []).filter((w) => w.start >= s0 - 0.05 && w.start < s1),
       supportingText: ms.subtitle || '',
       accentColor: scene.accentColor || ms.accentColor || '',
-      motionIntent: scene.motionIntent || `Dramatize spoken concept: "${spoken || scene.title || ''}" in negative space`,
+      motionIntent: scene.motionIntent || `Dramatize spoken concept: "${spoken || scene.title || ''}"`,
       tier: scene.tier || ms.tier || null,
       microCallout: scene.microCallout || ms.microCallout || null,
+      layout: scene.layout || ms.layout || null,
+      isFullScreen: Boolean(scene.isFullScreen || ms.isFullScreen),
+    };
+
+    const placement = resolveScenePlacement({ sc: baseScene, framing, idx, totalScenes: rawScenes.length });
+    return {
+      ...baseScene,
+      safeBox: placement.box,
+      local: placement.local,
+      placement: placement.placement,
     };
   });
 
-  // 2. Classify Beats into 3 Tiers (70% Rhythm, 15% Micro-Callout, 15% Hero)
+  // 4. Classify Beats into 3 Tiers (70% Rhythm, 15% Micro-Callout, 15% Hero)
   scenes = classifyBeatTiers(scenes, editPlan?.templateId || 'yappingStory');
   const heroScenes = scenes.filter((s) => s.tier === 'tier3_hero');
   onLog('BEAT_TIERS_CLASSIFIED', {
@@ -479,24 +485,18 @@ export async function generateHydrogenVisualOverlay({
     model: modelName,
   });
 
-  // 3. Reference Speaker Frame for Negative-Space Awareness
-  let referenceFrame = null;
-  try {
-    const sampleTimestamp = Math.min(1.2, Math.max(0.2, duration * 0.15));
-    referenceFrame = await extractSpeakerReferenceFrame(cleanVideoPath, sampleTimestamp);
-    if (referenceFrame) onLog('SPEAKER_FRAME_SAMPLED', { bytes: referenceFrame.length, sampleTimestamp });
-  } catch (sampleErr) {
-    onLog('SPEAKER_FRAME_SAMPLE_WARNING', { error: sampleErr.message });
-  }
-
-  // 4. Gemini 4 Hydrogen Generation for Tier 3 Hero Beats (Tier 2 = instant SVG, Tier 1 = clean speaker rhythm)
+  // 5. Code Generation: Tier 2 (Instant SVG), Tier 3 (Gemini 4 Hydrogen LLM), Tier 1 (Clean speaker cadence)
   const generatedCodes = new Array(scenes.length).fill(null);
 
   scenes.forEach((sc, i) => {
     if (sc.tier === 'tier2_callout') {
       generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
     } else if (sc.tier === 'tier1_rhythm') {
-      generatedCodes[i] = `function Scene${sc.scene}({ t, p }) { return null; }`;
+      if (sc.headline && !/^BEAT\s+\d+$/i.test(sc.headline)) {
+        generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
+      } else {
+        generatedCodes[i] = `function Scene${sc.scene}({ t, p }) { return null; }`;
+      }
     }
   });
 
@@ -531,7 +531,7 @@ export async function generateHydrogenVisualOverlay({
         const cached = coderClient ? null : getCachedHeroScene(hash);
         if (cached) {
           onLog('HERO_CACHE_HIT', { scene: sc.scene, hash });
-          sc.local = true;
+          sc.local = sc.local !== false;
           generatedCodes[idx] = cached;
           return;
         }
@@ -546,7 +546,7 @@ export async function generateHydrogenVisualOverlay({
         });
 
         if (heroCode) {
-          sc.local = true;
+          sc.local = sc.local !== false;
           if (!coderClient) saveCachedHeroScene(hash, heroCode);
           generatedCodes[idx] = heroCode;
         } else {
