@@ -3284,12 +3284,34 @@ ${motionVars}${clayVars}  return (
     return res.json(out);
   });
 
-  router.get('/sfx/:filename', (req, res) => {
+  const persistSfxToR2 = async (localPath, filename, contentType) => {
+    try {
+      if (!storage?.isR2Configured?.() || !fs.existsSync(localPath)) return;
+      const buf = fs.readFileSync(localPath);
+      await storage.uploadToGCS(buf, `sfx/${filename}`, contentType);
+    } catch (err) {
+      console.warn('[SFX-R2] Persist warning:', err?.message);
+    }
+  };
+
+  router.get('/sfx/:filename', async (req, res) => {
     const safeName = path.basename(String(req.params.filename || '')).replace(/[^a-zA-Z0-9._-]/g, '');
     if (!safeName) return res.status(400).end();
-    const sfxPath = path.join(process.cwd(), 'public', 'sfx', safeName);
-    if (!fs.existsSync(sfxPath)) return res.status(404).end();
+    const sfxDir = path.join(process.cwd(), 'public', 'sfx');
+    const sfxPath = path.join(sfxDir, safeName);
     const ct = safeName.endsWith('.m4a') || safeName.endsWith('.mp4') ? 'audio/mp4' : 'audio/wav';
+    if (!fs.existsSync(sfxPath) && storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+      try {
+        const r2Url = storage.getPublicUrl(`sfx/${safeName}`);
+        const r2Res = await fetch(r2Url);
+        if (r2Res.ok) {
+          const buf = Buffer.from(await r2Res.arrayBuffer());
+          fs.mkdirSync(sfxDir, { recursive: true });
+          fs.writeFileSync(sfxPath, buf);
+        }
+      } catch (_) {}
+    }
+    if (!fs.existsSync(sfxPath)) return res.status(404).end();
     return streamFileWithRange(sfxPath, req, res, ct);
   });
 
@@ -3366,6 +3388,9 @@ ${motionVars}${clayVars}  return (
             fs.writeFileSync(wavDest, rawBuf);
             publicSfxUrl = `/api/sfx/${wavFilename}`;
           }
+          if (fs.existsSync(wavDest)) {
+            await persistSfxToR2(wavDest, wavFilename, 'audio/wav');
+          }
         } catch (_) {}
         console.log(`[EARSHOT-SFX] Rendered ${earshotRes.cues?.length || 0} cues (${earshotRes.preset} palette, ${duration}s) via ${earshotRes.engine}`);
         return res.json({
@@ -3396,11 +3421,13 @@ ${motionVars}${clayVars}  return (
         proc.on('close', (code) => resolve(code === 0 && fs.existsSync(m4aPath) && fs.statSync(m4aPath).size > 0));
       });
       if (transcoded && fs.existsSync(m4aPath)) {
+        await persistSfxToR2(m4aPath, m4aFilename, 'audio/mp4');
         return res.json({ success: true, data: { url: `/api/sfx/${m4aFilename}`, count: cues.length, cues } });
       }
       const wavFilename = `${id}.wav`;
       const wavOut = path.join(sfxDir, wavFilename);
       fs.copyFileSync(wavPath, wavOut);
+      await persistSfxToR2(wavOut, wavFilename, 'audio/wav');
       return res.json({ success: true, data: { url: `/api/sfx/${wavFilename}`, count: cues.length, cues } });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });

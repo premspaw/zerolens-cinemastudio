@@ -25,5 +25,8 @@ project-*.json
 local_assets.json
 *.timestamp-*.mjs
 *.py
+!server/**/*.py
+!earshot/**/*.py
+!.agents/**/*.py
 *.bat
 *.skill

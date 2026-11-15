@@ -1109,7 +1109,7 @@ Return ONLY valid JSON.`
                     try {
                         const studioAi = new GoogleGenAI({ apiKey: studioKey });
                         const fallbackRes = await studioAi.models.generateContent({
-                            model: 'gemini-3.1-flash-image',
+                            model: 'gemini-nano-banana-2.1',
                             config: { responseModalities: ['IMAGE', 'TEXT'] },
                             contents: [{
                                 role: 'user',
@@ -1477,6 +1477,19 @@ Return ONLY valid JSON.`
         }
     });
 
+    const safeParseR2Project = (raw) => {
+        if (!raw || typeof raw !== 'string') return null;
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    };
+
+    const isR2NotFound = (err) =>
+        ['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(err?.name) ||
+        err?.$metadata?.httpStatusCode === 404;
+
     router.get('/pipeline-c/project/latest', localUgcAiAuth, async (req, res) => {
         try {
             const user = req.utilityUser;
@@ -1484,16 +1497,17 @@ Return ONLY valid JSON.`
             if (!deps.storageService?.isR2Configured?.()) return res.status(503).json({ error: 'Cloudflare R2 is not configured; Pipeline C project checkpoints cannot be loaded.' });
             const activeKey = `users/${user.id}/pipeline-c/active.json`;
             try {
-                const project = JSON.parse(await deps.storageService.readFromR2(activeKey));
-                if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c') return res.status(404).json({ project: null });
+                const project = safeParseR2Project(await deps.storageService.readFromR2(activeKey));
+                if (!project || project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c') return res.json({ project: null });
                 return res.json({ project });
             } catch (readError) {
-                if (['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(readError?.name) || readError?.$metadata?.httpStatusCode === 404) return res.json({ project: null });
+                if (isR2NotFound(readError)) return res.json({ project: null });
                 throw readError;
             }
         } catch (error) {
             console.error('[PIPELINE-C] R2 project checkpoint restore failed:', error);
-            return res.status(error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C project from R2.' });
+            const networkUnavailable = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i.test(error?.message || '');
+            return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C project from R2.' });
         }
     });
 
@@ -1528,8 +1542,8 @@ Return ONLY valid JSON.`
             };
             for (let offset = 0; offset < keys.length; offset += 10) {
                 const batch = await Promise.allSettled(keys.slice(offset, offset + 10).map(async (key) => {
-                    const project = JSON.parse(await deps.storageService.readFromR2(key));
-                    if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || !(project.storyId || project.activeStoryId)) return null;
+                    const project = safeParseR2Project(await deps.storageService.readFromR2(key));
+                    if (!project || project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || !(project.storyId || project.activeStoryId)) return null;
                     return toStorySummary(project);
                 }));
                 for (const result of batch) if (result.status === 'fulfilled' && result.value) projects.push(result.value);
@@ -1539,19 +1553,22 @@ Return ONLY valid JSON.`
             // Include that saved story so existing work remains visible and reopenable.
             const activeKey = `users/${user.id}/pipeline-c/active.json`;
             try {
-                const activeProject = JSON.parse(await deps.storageService.readFromR2(activeKey));
+                const activeProject = safeParseR2Project(await deps.storageService.readFromR2(activeKey));
                 const activeStoryId = activeProject?.storyId || activeProject?.activeStoryId;
-                if (activeProject?.ownerUserId === user.id && activeProject?.pipeline === 'pipeline-c' && activeStoryId && !projects.some((project) => project.storyId === activeStoryId)) {
+                if (activeProject && activeProject?.ownerUserId === user.id && activeProject?.pipeline === 'pipeline-c' && activeStoryId && !projects.some((project) => project.storyId === activeStoryId)) {
                     projects.push(toStorySummary(activeProject));
                 }
             } catch (activeError) {
-                if (!['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(activeError?.name) && activeError?.$metadata?.httpStatusCode !== 404) throw activeError;
+                if (!isR2NotFound(activeError)) {
+                    console.warn('[PIPELINE-C] active.json read warning during project list:', activeError?.message);
+                }
             }
             projects.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
             return res.json({ projects: projects.slice(0, 100) });
         } catch (error) {
             console.error('[PIPELINE-C] Saved story list failed:', error);
-            return res.status(error.status || 500).json({ error: error.message || 'Could not list saved Pipeline C stories.' });
+            const networkUnavailable = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i.test(error?.message || '');
+            return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: error.message || 'Could not list saved Pipeline C stories.' });
         }
     });
 
