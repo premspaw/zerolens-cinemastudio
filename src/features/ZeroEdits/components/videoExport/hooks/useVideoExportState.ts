@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { StoryboardBeat, VoiceTrackInfo, GalleryBrollSegment } from "../videoExportTypes";
 import { renderFrameToCanvas } from "../utils/canvasRenderer";
 import { useAppStore } from "../../../../../store";
+import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 
 // Logged-in user id for per-user R2 export paths (users/<id>/zeroedits/...).
 function userIdHeaders(): Record<string, string> {
@@ -217,16 +218,17 @@ export const useVideoExportState = ({
     if (pipelineBRunId && !regeneratedSceneCode && !hasSparkCode) {
       setPhase("rendering");
       try {
-        const resp = await fetch("/api/pipeline-b/export", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ runId: pipelineBRunId }),
-          signal: abortController.signal,
-        });
-        const result = await resp.json();
-        if (!resp.ok || !result.success) {
-          throw new Error(result.error || "Failed to render Pipeline B final reel.");
-        }
+        await fetchGenerationWithPolling(
+          "/api/pipeline-b/export",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ runId: pipelineBRunId }),
+            signal: abortController.signal,
+          },
+          "Zee Editor Export",
+          "/api/pipeline-b/jobs"
+        );
         const finalUrl = `/api/pipeline-b/media/${pipelineBRunId}/final?download=1&t=${Date.now()}`;
         const mediaResp = await fetch(finalUrl, { cache: "no-store", signal: abortController.signal });
         if (!mediaResp.ok) {

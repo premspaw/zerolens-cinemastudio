@@ -1,6 +1,7 @@
 import React from "react";
 import { Loader2, Check, RefreshCw } from "lucide-react";
 import { Icon3DScript } from "../../../components/SketchDirectorIcons";
+import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 
 interface StoryboardTranscriptTabProps {
   pipelineBRunId?: string;
@@ -68,16 +69,20 @@ export default function StoryboardTranscriptTab({
                 setIsRebuilding(true);
                 setRebuildSuccess(false);
                 try {
-                  const res = await fetch("/api/pipeline-b/resume", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      runId: pipelineBRunId,
-                      customApprovedCuts: userCuts,
-                      customCaptionOverrides: captionTexts,
-                    }),
-                  });
-                  const data = await res.json();
+                  const data = await fetchGenerationWithPolling(
+                    "/api/pipeline-b/resume",
+                    {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        runId: pipelineBRunId,
+                        customApprovedCuts: userCuts,
+                        customCaptionOverrides: captionTexts,
+                      }),
+                    },
+                    "Zee Editor",
+                    "/api/pipeline-b/jobs"
+                  );
                   if (data.success) {
                     setRebuildSuccess(true);
                     onRebuildCuts?.(userCuts, data.state);

@@ -416,34 +416,46 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const rawTiming = req.body?.duration ?? timing ?? '15s';
     const durationNum = Math.max(5, Math.min(90, parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15));
 
-    // Resolve format: if 'auto', run AI Decides (with reference image if attached)
+    // Resolve format: if 'auto', run AI Decides and Character Deep Research in parallel
     let resolvedFormat = format;
     let aiDecision = null;
+    let characterDeepCheck = null;
+
     if (!resolvedFormat || resolvedFormat === 'auto') {
-      aiDecision = await decideOptimalPipelineATemplate({
-        deps,
-        prompt: cleanPrompt,
-        userScript,
-        referenceImageDataUri: referenceImage,
-      });
+      const [decisionResult, deepCheckResult] = await Promise.all([
+        decideOptimalPipelineATemplate({
+          deps,
+          prompt: cleanPrompt,
+          userScript,
+          referenceImageDataUri: referenceImage,
+        }),
+        deepResearchCharacterAndWorld({
+          deps,
+          prompt: cleanPrompt,
+          userScript,
+          format: 'clay3d',
+          referenceImageDataUri: referenceImage,
+        }),
+      ]);
+      aiDecision = decisionResult;
       resolvedFormat = aiDecision.chosenFormat;
       // If Stage 1 /api/generate is called directly for a code-driven reel, map imageStory -> clay3d/paperCard if caller didn't branch
       if (resolvedFormat === 'imageStory' && !req.body?.allowImageStoryRedirect) {
         resolvedFormat = pickSmartFormat(cleanPrompt);
       }
+      characterDeepCheck = deepCheckResult;
+    } else {
+      characterDeepCheck = await deepResearchCharacterAndWorld({
+        deps,
+        prompt: cleanPrompt,
+        userScript,
+        format: resolvedFormat,
+        referenceImageDataUri: referenceImage,
+      });
     }
 
     const templateConfig = PIPELINE_A_TEMPLATES[resolvedFormat] || PIPELINE_A_TEMPLATES.paperCard;
     const formatDirection = FORMAT_DIRECTIONS[resolvedFormat] || FORMAT_DIRECTIONS.paperCard;
-
-    // Deep Research Character, Signature Props, Weapons & Location Grounding
-    const characterDeepCheck = await deepResearchCharacterAndWorld({
-      deps,
-      prompt: cleanPrompt,
-      userScript,
-      format: resolvedFormat,
-      referenceImageDataUri: referenceImage,
-    });
 
     const isExplicitSingleScene = Boolean(
       (req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 8
@@ -597,6 +609,9 @@ ${llmResult?.text || userDirectorPrompt}`,
       singleSceneMode: isExplicitSingleScene,
       characterBible: characterDeepCheck,
     });
+    if (characterDeepCheck && !validatedStoryboard.characterBible) {
+      validatedStoryboard.characterBible = characterDeepCheck;
+    }
 
     // Update Z Animator persistent memory with this generation & any learned rules
     recordZAnimatorGeneration({
@@ -857,7 +872,7 @@ ${
         engine: resolvedEngine,
         systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
         userPrompt: userCodePrompt,
-        reasoningEffort: 'high',
+        reasoningEffort: 'medium',
         maxOutputTokens: 32768,
         temperature: 0.55,
         preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
@@ -907,7 +922,7 @@ Fix ONLY the reported error while preserving the full visual richness, storyboar
 
 PREVIOUS CODE:
 ${candidateCode.slice(0, 24000)}`,
-          reasoningEffort: 'high',
+          reasoningEffort: 'low',
           maxOutputTokens: 32768,
           temperature: 0.25,
           preferGemini: true,

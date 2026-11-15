@@ -217,3 +217,101 @@ export async function readGenerationResponse(response: Response, stage: string) 
   return payload;
 }
 
+/**
+ * Executes a long-running generation endpoint (/api/generate or /api/code)
+ * using the server's async job + polling protocol (?async=1 -> 202 + jobId ->
+ * GET /api/edits/jobs/:jobId) so requests never hit Cloudflare's 100s HTTP 524
+ * origin timeout when accessed over a domain.
+ */
+export async function fetchGenerationWithPolling(
+  url: string,
+  init: RequestInit,
+  stage: string,
+  pollBaseUrl = "/api/edits/jobs"
+) {
+  const asyncUrl = url.includes("?") ? `${url}&async=1` : `${url}?async=1`;
+  const headers = new Headers(init.headers || {});
+  headers.set("x-async-job", "1");
+
+  const response = await fetch(asyncUrl, { ...init, headers });
+  const initialPayload = await response.json().catch(() => null);
+
+  // Synchronous fallback if an older server or proxy returned a direct result
+  if (response.status !== 202 || !initialPayload?.async || !initialPayload?.jobId) {
+    if (!response.ok || !initialPayload?.success) {
+      if (!initialPayload?.error && response.status >= 500) {
+        throw new Error(`${stage} failed: the API server isn't responding properly (HTTP ${response.status}). Restart the server (npm run server) and check its console for a startup error, then retry.`);
+      }
+      throw new Error(initialPayload?.error || `${stage} request failed (HTTP ${response.status}). Please retry.`);
+    }
+    return initialPayload;
+  }
+
+  const jobId: string = initialPayload.jobId;
+  const maxWaitMs = 6 * 60 * 1000;
+  const startedAt = Date.now();
+  let consecutivePollErrors = 0;
+
+  while (Date.now() - startedAt < maxWaitMs) {
+    if (init.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (init.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    let pollRes: Response;
+    let pollJson: any = null;
+    try {
+      pollRes = await fetch(`${pollBaseUrl}/${encodeURIComponent(jobId)}`, {
+        method: "GET",
+        cache: "no-store",
+        signal: init.signal,
+      });
+      pollJson = await pollRes.json().catch(() => null);
+    } catch (netErr: any) {
+      if (netErr?.name === "AbortError" || init.signal?.aborted) {
+        throw netErr;
+      }
+      consecutivePollErrors += 1;
+      if (consecutivePollErrors >= 5) {
+        throw new Error(`${stage} failed: lost connection while waiting for result. Please retry.`);
+      }
+      continue;
+    }
+
+    if (!pollRes.ok || !pollJson?.success) {
+      // 404 means the server restarted mid-job or the job expired
+      if (pollRes.status === 404) {
+        throw new Error(`${stage} failed: the server restarted or the job expired. Please retry.`);
+      }
+      consecutivePollErrors += 1;
+      if (consecutivePollErrors >= 5) {
+        throw new Error(pollJson?.error || `${stage} polling failed (HTTP ${pollRes.status}). Please retry.`);
+      }
+      continue;
+    }
+
+    consecutivePollErrors = 0;
+
+    if (pollJson.status === "running") {
+      continue;
+    }
+
+    const finalPayload = pollJson.result;
+    const finalStatus = Number(pollJson.httpStatus) || (pollJson.status === "completed" ? 200 : 500);
+    if (pollJson.status === "failed" || finalStatus >= 400 || !finalPayload?.success) {
+      throw new Error(
+        finalPayload?.error ||
+          pollJson.error ||
+          `${stage} request failed (HTTP ${finalStatus}). Please retry.`
+      );
+    }
+
+    return finalPayload;
+  }
+
+  throw new Error(`${stage} timed out after 6 minutes. Please retry with a shorter duration or simpler prompt.`);
+}
+

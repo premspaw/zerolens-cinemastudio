@@ -44,6 +44,91 @@ import { editsRenderQueue } from '../lib/editsQueue.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 
+// In-memory async job store for long-running /api/generate and /api/code requests.
+// Prevents Cloudflare HTTP 524 (100s origin timeout) on domain-level requests.
+const EDITS_ASYNC_JOBS = new Map();
+const EDITS_JOB_TTL_MS = 15 * 60 * 1000;
+
+function pruneExpiredEditsJobs() {
+  const cutoff = Date.now() - EDITS_JOB_TTL_MS;
+  for (const [id, job] of EDITS_ASYNC_JOBS.entries()) {
+    if (job.updatedAt < cutoff) {
+      EDITS_ASYNC_JOBS.delete(id);
+    }
+  }
+}
+
+function isAsyncJobRequest(req) {
+  return (
+    req.query?.async === '1' ||
+    req.query?.async === 'true' ||
+    req.headers?.['x-async-job'] === '1' ||
+    req.body?.async === true
+  );
+}
+
+function runAsyncEditsJob(req, res, stage, handler) {
+  pruneExpiredEditsJobs();
+  const jobId = crypto.randomUUID();
+  const now = Date.now();
+  const job = {
+    jobId,
+    stage,
+    status: 'running',
+    httpStatus: 200,
+    result: null,
+    error: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  EDITS_ASYNC_JOBS.set(jobId, job);
+
+  // Capture handler's Express response without holding the HTTP socket open.
+  let settled = false;
+  const captureRes = {
+    statusCode: 200,
+    headersSent: false,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      if (settled) return this;
+      settled = true;
+      this.headersSent = true;
+      job.httpStatus = this.statusCode || 200;
+      job.result = payload;
+      job.status = job.httpStatus >= 400 || payload?.success === false ? 'failed' : 'completed';
+      job.error = job.status === 'failed' ? payload?.error || `${stage} failed (HTTP ${job.httpStatus})` : null;
+      job.updatedAt = Date.now();
+      return this;
+    },
+    send(payload) {
+      return this.json(typeof payload === 'string' ? { success: false, error: payload } : payload);
+    },
+  };
+
+  Promise.resolve()
+    .then(() => handler(req, captureRes))
+    .catch((err) => {
+      if (settled) return;
+      settled = true;
+      job.httpStatus = 500;
+      job.status = 'failed';
+      job.error = err?.message || `${stage} failed`;
+      job.result = { success: false, error: job.error };
+      job.updatedAt = Date.now();
+    });
+
+  return res.status(202).json({
+    success: true,
+    async: true,
+    jobId,
+    stage,
+    status: 'running',
+  });
+}
+
 export default function createEditsRouter(deps = {}) {
   const router = express.Router();
   const storage = deps.storageService || defaultStorageService;
@@ -2262,12 +2347,37 @@ export default function createEditsRouter(deps = {}) {
     return handleAiDecide(req, res, deps);
   });
 
+  router.get('/edits/jobs/:jobId', (req, res) => {
+    const job = EDITS_ASYNC_JOBS.get(req.params.jobId);
+    if (!job) {
+      return res.status(404).json({
+        success: false,
+        error: 'Job not found or expired. Please retry.',
+      });
+    }
+    return res.json({
+      success: true,
+      jobId: job.jobId,
+      stage: job.stage,
+      status: job.status,
+      httpStatus: job.httpStatus,
+      result: job.result,
+      error: job.error,
+      elapsedMs: Date.now() - job.createdAt,
+    });
+  });
+
   router.post('/generate', async (req, res, next) => {
     try {
       const body = req.body || {};
       // Pass through to Veo/Omni if this is an image-to-video or model-specific request from another studio
       if (body.image || body.model || body.motionPrompt || body.nodeId) {
         return next();
+      }
+      if (isAsyncJobRequest(req)) {
+        return runAsyncEditsJob(req, res, 'generate', (jobReq, jobRes) =>
+          handleGenerateStoryboard(jobReq, jobRes, deps)
+        );
       }
       return await handleGenerateStoryboard(req, res, deps);
     } catch (err) {
@@ -2700,6 +2810,11 @@ ${motionVars}${clayVars}  return (
   };
 
   router.post('/code', async (req, res) => {
+    if (isAsyncJobRequest(req)) {
+      return runAsyncEditsJob(req, res, 'code', (jobReq, jobRes) =>
+        handleGenerateSparkCode(jobReq, jobRes, deps)
+      );
+    }
     return handleGenerateSparkCode(req, res, deps);
   });
 

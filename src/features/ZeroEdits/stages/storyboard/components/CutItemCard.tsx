@@ -1,5 +1,6 @@
 import React from "react";
 import { Scissors, Loader2, Undo2, SlidersHorizontal, Pause, FastForward, Repeat } from "lucide-react";
+import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 
 interface CutItemCardProps {
   cut: any;
@@ -47,15 +48,19 @@ export default function CutItemCard({
     if (pipelineBRunId) {
       setIsRebuilding(true);
       try {
-        const res = await fetch("/api/pipeline-b/resume", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            runId: pipelineBRunId,
-            customApprovedCuts: nextCuts,
-          }),
-        });
-        const data = await res.json();
+        const data = await fetchGenerationWithPolling(
+          "/api/pipeline-b/resume",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              runId: pipelineBRunId,
+              customApprovedCuts: nextCuts,
+            }),
+          },
+          "Zee Editor",
+          "/api/pipeline-b/jobs"
+        );
         if (data.success) onRebuildCuts?.(nextCuts, data.state);
       } finally {
         setIsRebuilding(false);
@@ -75,15 +80,19 @@ export default function CutItemCard({
     if (pipelineBRunId) {
       setIsRebuilding(true);
       try {
-        const res = await fetch("/api/pipeline-b/resume", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            runId: pipelineBRunId,
-            customApprovedCuts: nextCuts,
-          }),
-        });
-        const data = await res.json();
+        const data = await fetchGenerationWithPolling(
+          "/api/pipeline-b/resume",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              runId: pipelineBRunId,
+              customApprovedCuts: nextCuts,
+            }),
+          },
+          "Zee Editor",
+          "/api/pipeline-b/jobs"
+        );
         if (data.success) onRebuildCuts?.(nextCuts, data.state);
       } finally {
         setIsRebuilding(false);

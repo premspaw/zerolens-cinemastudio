@@ -684,6 +684,11 @@ export async function callUnifiedDirectorLLM({
     ? [...new Set([hydrogenModel, argonModel].filter(Boolean))]
     : [argonModel];
 
+  const resolvedCodegenThinking =
+    reasoningEffort === 'low' || reasoningEffort === 'medium' || reasoningEffort === 'high'
+      ? reasoningEffort
+      : 'medium';
+
   const tryGemini = async () =>
     callGeminiModel({
       deps,
@@ -693,7 +698,7 @@ export async function callUnifiedDirectorLLM({
       jsonMode,
       temperature,
       maxOutputTokens,
-      thinkingLevel: isPipelineACodegen ? 'high' : 'none',
+      thinkingLevel: isPipelineACodegen ? resolvedCodegenThinking : 'none',
       thinkingBudget: isPipelineACodegen ? undefined : 0,
       preferredModels: geminiModels,
       enableGoogleSearch,

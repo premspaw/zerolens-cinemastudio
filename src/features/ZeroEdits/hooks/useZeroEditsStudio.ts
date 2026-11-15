@@ -24,7 +24,7 @@ import {
   MAX_AUDIO_STORY_DURATION_SEC,
 } from "../types";
 import { SHOWCASE_REELS } from "../constants";
-import { readGenerationResponse, addTokenUsage } from "../lib/studio-generators";
+import { fetchGenerationWithPolling, addTokenUsage } from "../lib/studio-generators";
 import { calcReelShorts } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
@@ -1164,19 +1164,22 @@ export function useZeroEditsStudio() {
       generationError: undefined,
     });
     try {
-      const res = await fetch("/api/code", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-        body: JSON.stringify({
-          storyboard: sb,
-          topic: targetMessage.topic || targetMessage.text,
-          duration: durationNum,
-          timing: targetMessage.timing,
-          format: targetMessage.format,
-          engine: retakeEngine,
-        }),
-      });
-      const codeJson = await readGenerationResponse(res, "Zee");
+      const codeJson = await fetchGenerationWithPolling(
+        "/api/code",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+          body: JSON.stringify({
+            storyboard: sb,
+            topic: targetMessage.topic || targetMessage.text,
+            duration: durationNum,
+            timing: targetMessage.timing,
+            format: targetMessage.format,
+            engine: retakeEngine,
+          }),
+        },
+        "Zee"
+      );
       if (codeJson.success && codeJson.data?.code) {
         updateMessage(targetMessage.id, {
           sparkCode: codeJson.data.code,
@@ -1330,16 +1333,17 @@ export function useZeroEditsStudio() {
     }, 800);
 
     try {
-      const resumeRes = await fetch("/api/pipeline-b/resume", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-        body: JSON.stringify({ runId }),
-      });
+      const data = await fetchGenerationWithPolling(
+        "/api/pipeline-b/resume",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+          body: JSON.stringify({ runId }),
+        },
+        "Zee Editor",
+        "/api/pipeline-b/jobs"
+      );
       if (pollTimer) clearInterval(pollTimer);
-      const data = await resumeRes.json();
-      if (!resumeRes.ok || !data.success) {
-        throw new Error(data.error || "Failed to resume Pipeline B execution");
-      }
 
       const state = data.state || {};
       const bust = Date.now();
@@ -1964,25 +1968,27 @@ export function useZeroEditsStudio() {
             ? `${Math.max(5, Math.round(audioVoiceoverDuration))}s`
             : timing;
 
-        const response = await fetch("/api/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-          body: JSON.stringify({
-            prompt: trimmed,
-            userScript: uploadedTranscript,
-            format: effectiveFormat,
-            engine,
-            timing: effectiveTiming,
-            voice,
-            voiceEnabled: Boolean(voiceEnabled || audioFile),
-            voiceoverEnabled: Boolean(voiceEnabled || audioFile),
-            soundEffectsEnabled: Boolean(soundEffectsEnabled),
-            referenceImage: refImageDataUri,
-            aspectRatio,
-          }),
-        });
-
-        const json = await readGenerationResponse(response, "Zee");
+        const json = await fetchGenerationWithPolling(
+          "/api/generate",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+            body: JSON.stringify({
+              prompt: trimmed,
+              userScript: uploadedTranscript,
+              format: effectiveFormat,
+              engine,
+              timing: effectiveTiming,
+              voice,
+              voiceEnabled: Boolean(voiceEnabled || audioFile),
+              voiceoverEnabled: Boolean(voiceEnabled || audioFile),
+              soundEffectsEnabled: Boolean(soundEffectsEnabled),
+              referenceImage: refImageDataUri,
+              aspectRatio,
+            }),
+          },
+          "Zee"
+        );
         clearTimeout(stepTimer1);
         clearTimeout(stepTimer2);
 
@@ -2127,6 +2133,7 @@ export function useZeroEditsStudio() {
               duration: totalReelDuration,
               beats: generatedBeats,
               theme: json.data.theme,
+              characterBible: json.data.characterBible || json.data.storyboard?.characterBible || null,
               grounding: json.data.grounding || null,
               urlContext: json.data.urlContext || null,
             },
@@ -2136,28 +2143,31 @@ export function useZeroEditsStudio() {
           setGeneratingStep(`Coding 60fps ${lockedFormat} animations...`);
 
           try {
-            const codeRes = await fetch("/api/code", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-              body: JSON.stringify({
-                storyboard: {
-                  ...(json.data.storyboard || {}),
-                  duration: totalReelDuration,
+            const codeJson = await fetchGenerationWithPolling(
+              "/api/code",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+                body: JSON.stringify({
+                  storyboard: {
+                    ...(json.data.storyboard || {}),
+                    duration: totalReelDuration,
+                    beats: generatedBeats,
+                    format: lockedFormat,
+                    theme: json.data.theme,
+                    characterBible: json.data.characterBible || json.data.storyboard?.characterBible || null,
+                  },
                   beats: generatedBeats,
+                  duration: totalReelDuration,
+                  timing: `${Math.round(totalReelDuration)}s`,
                   format: lockedFormat,
+                  engine,
                   theme: json.data.theme,
-                },
-                beats: generatedBeats,
-                duration: totalReelDuration,
-                timing: `${Math.round(totalReelDuration)}s`,
-                format: lockedFormat,
-                engine,
-                theme: json.data.theme,
-                topic: trimmed,
-              }),
-            });
-
-            const codeJson = await readGenerationResponse(codeRes, "Zee");
+                  topic: trimmed,
+                }),
+              },
+              "Zee"
+            );
             if (codeJson.success && codeJson.data?.code) {
               updateMessage(typingMessage.id, {
                 sparkCode: codeJson.data.code,
@@ -2660,22 +2670,24 @@ export function useZeroEditsStudio() {
       const durationNum =
         Number((targetMessage.timing || timing).replace("s", "")) || 15;
 
-      const res = await fetch("/api/code", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-        body: JSON.stringify({
-          storyboard: targetMessage.storyboard,
-          beats: targetMessage.beats,
-          duration: durationNum,
-          timing: targetMessage.timing || timing,
-          theme: activeTheme,
-          format: targetMessage.format || format,
-          engine: targetMessage.engine || engine,
-          topic: targetMessage.topic || targetMessage.text || input || "Paper Reel",
-        }),
-      });
-
-      const data = await readGenerationResponse(res, "Zee");
+      const data = await fetchGenerationWithPolling(
+        "/api/code",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+          body: JSON.stringify({
+            storyboard: targetMessage.storyboard,
+            beats: targetMessage.beats,
+            duration: durationNum,
+            timing: targetMessage.timing || timing,
+            theme: activeTheme,
+            format: targetMessage.format || format,
+            engine: targetMessage.engine || engine,
+            topic: targetMessage.topic || targetMessage.text || input || "Paper Reel",
+          }),
+        },
+        "Zee"
+      );
       if (data.success && data.data?.code) {
         setCodeModalContent(data.data.code);
         updateMessage(targetMessage.id, { sparkCode: data.data.code });

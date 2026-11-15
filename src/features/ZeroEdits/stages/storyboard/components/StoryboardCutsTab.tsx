@@ -12,6 +12,7 @@ import {
 import CutsSummaryStats from "./CutsSummaryStats";
 import CutItemCard from "./CutItemCard";
 import { Icon3DShield } from "../../../components/SketchDirectorIcons";
+import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 
 interface StoryboardCutsTabProps {
   editPlan?: any;
@@ -93,15 +94,19 @@ export default function StoryboardCutsTab({
     if (pipelineBRunId) {
       setIsRebuilding(true);
       try {
-        const res = await fetch("/api/pipeline-b/resume", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            runId: pipelineBRunId,
-            customApprovedCuts: [],
-          }),
-        });
-        const data = await res.json();
+        const data = await fetchGenerationWithPolling(
+          "/api/pipeline-b/resume",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              runId: pipelineBRunId,
+              customApprovedCuts: [],
+            }),
+          },
+          "Zee Editor",
+          "/api/pipeline-b/jobs"
+        );
         if (data.success) onRebuildCuts?.([], data.state);
       } finally {
         setIsRebuilding(false);

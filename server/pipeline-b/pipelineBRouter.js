@@ -12,6 +12,7 @@ import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
 import { generateSparkVisualOverlay } from './media/motionDirector.js';
 import { callArgonSearchTool } from './brain/argonDirector.js';
+import { isAsyncJobRequest, runAsyncJob, getAsyncJob } from '../routes/edits/shared/asyncJobs.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -489,8 +490,15 @@ export default function createPipelineBRouter(deps = {}) {
     }
   };
 
-  router.post('/resume', handleResumeOrRebuild);
-  router.post('/rebuild-cuts', handleResumeOrRebuild);
+  const resumeOrRebuildRoute = (req, res) => {
+    if (isAsyncJobRequest(req)) {
+      return runAsyncJob('pipeline-b', req, res, 'resume', handleResumeOrRebuild);
+    }
+    return handleResumeOrRebuild(req, res);
+  };
+
+  router.post('/resume', resumeOrRebuildRoute);
+  router.post('/rebuild-cuts', resumeOrRebuildRoute);
 
   /**
    * POST /api/pipeline-b/search
@@ -510,7 +518,7 @@ export default function createPipelineBRouter(deps = {}) {
   /**
    * POST /api/pipeline-b/export
    */
-  router.post('/export', async (req, res) => {
+  const handleExportPipelineB = async (req, res) => {
     try {
       const { runId, userId } = req.body || {};
       if (!runId) return res.status(400).json({ success: false, error: 'runId is required' });
@@ -533,6 +541,30 @@ export default function createPipelineBRouter(deps = {}) {
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
+  };
+
+  router.post('/export', (req, res) => {
+    if (isAsyncJobRequest(req)) {
+      return runAsyncJob('pipeline-b', req, res, 'export', handleExportPipelineB);
+    }
+    return handleExportPipelineB(req, res);
+  });
+
+  router.get('/jobs/:jobId', (req, res) => {
+    const job = getAsyncJob('pipeline-b', req.params.jobId);
+    if (!job) {
+      return res.status(404).json({ success: false, error: 'Job not found or expired. Please retry.' });
+    }
+    return res.json({
+      success: true,
+      jobId: job.jobId,
+      stage: job.stage,
+      status: job.status,
+      httpStatus: job.httpStatus,
+      result: job.result,
+      error: job.error,
+      elapsedMs: Date.now() - job.createdAt,
+    });
   });
 
   /**

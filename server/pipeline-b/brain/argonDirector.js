@@ -287,7 +287,7 @@ INSTRUCTIONS (Wonder editorial contract):
 
         const config = {
           systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
-          ...(isThinking ? { thinkingConfig: { thinkingLevel: 'high' } } : {}),
+          ...(isThinking ? { thinkingConfig: { thinkingLevel: 'medium' } } : {}),
           responseMimeType: 'application/json',
           responseSchema: EDIT_MANIFEST_JSON_SCHEMA,
         };
