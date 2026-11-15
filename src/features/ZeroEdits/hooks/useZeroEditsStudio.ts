@@ -2459,9 +2459,9 @@ export function useZeroEditsStudio() {
             } finally {
               pollInFlight = false;
             }
-            if (pollAttempts > 300) {
+            if (pollAttempts > 600) {
               if (pollTimer) clearInterval(pollTimer);
-              reject(new Error("Video editing timed out after 4 minutes."));
+              reject(new Error("Video editing timed out after 8 minutes."));
             }
           }, 800);
         });
@@ -2549,11 +2549,10 @@ export function useZeroEditsStudio() {
         setIsMobilePreviewOpen(true);
       } catch (err: any) {
         if (pollTimer) clearInterval(pollTimer);
-        await (refund as any)("zeroedits_story_render");
         updateMessage(botMsgId, {
           generationStatus: "error",
           generationError: err.message,
-          text: `❌ Pipeline B error: ${err.message} (Shorts refunded)`,
+          text: `❌ Pipeline B error: ${err.message}`,
         });
       } finally {
         if (pollTimer) clearInterval(pollTimer);

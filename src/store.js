@@ -1235,9 +1235,13 @@ export const useAppStore = create((set, get) => ({
                 body: JSON.stringify({ amount, reason })
             });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => ({}));
 
             if (!response.ok) {
+                if (response.status === 403) {
+                    // Server security rule: refunds are verified and issued server-side by backend generators
+                    return;
+                }
                 throw new Error(data.error || `Server returned ${response.status}`);
             }
 
