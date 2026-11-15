@@ -94,6 +94,11 @@ export default function MobileRecordPage() {
   const handMovedDuringBeatRef = useRef(false);
   const isAnalyzingBeatRef = useRef(false);
   const speechSilenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [autoAdvanceBeats, setAutoAdvanceBeats] = useState(true);
+  const autoAdvanceBeatsRef = useRef(true);
+  useEffect(() => {
+    autoAdvanceBeatsRef.current = autoAdvanceBeats;
+  }, [autoAdvanceBeats]);
 
   // Sub-second Live WebSocket State & Explicit Phase Machine: framing_check -> ready -> recording -> review
   type DirectorPhase = "framing_check" | "ready" | "recording" | "review";
@@ -331,32 +336,13 @@ export default function MobileRecordPage() {
     const timer = window.setInterval(() => {
       const elapsed = (performance.now() - start) / 1000;
       setSeconds(Math.floor(elapsed));
-
-      // Only use blind timer-based beat advance as an offline fallback when Live WS is disconnected.
-      // When Live WS is connected, server-side beatTracker advances beats from actual spoken words.
-      if (!liveWsConnected && beats.length > 0) {
-        let cumulative = 0;
-        let activeIdx = beats.length - 1;
-        for (let i = 0; i < beats.length; i++) {
-          const beatDur = (Number(beats[i].durationSec) || 5) / pace;
-          if (elapsed < cumulative + beatDur) {
-            activeIdx = i;
-            break;
-          }
-          cumulative += beatDur;
-        }
-        if (activeIdx !== lineIndex.current) {
-          lineIndex.current = activeIdx;
-          setIndex(activeIdx);
-        }
-      }
     }, 200);
 
     return () => {
       elapsedRef.current = performance.now() - start;
       clearInterval(timer);
     };
-  }, [recording, paused, beats, pace, liveWsConnected]);
+  }, [recording, paused]);
 
   // Live Director WebSocket (framing_check -> ready -> recording -> review)
   // Connects as soon as the camera opens so Phase 1 checks framing before recording!
@@ -532,9 +518,12 @@ export default function MobileRecordPage() {
         }
       } else if (msg.type === "beat" && Number.isInteger(msg.beat)) {
         const list = beatsRef.current;
-        const targetBeat = msg.beatDone ? Math.min(list.length - 1, msg.beat + 1) : msg.beat;
+        const targetBeat =
+          msg.beatDone && autoAdvanceBeatsRef.current
+            ? Math.min(list.length - 1, msg.beat + 1)
+            : msg.beat;
         if (directorPhaseRef.current === "recording" && targetBeat < list.length) {
-          if (targetBeat > lineIndex.current) {
+          if (targetBeat > lineIndex.current && autoAdvanceBeatsRef.current) {
             if (speechSilenceTimerRef.current) {
               clearTimeout(speechSilenceTimerRef.current);
               speechSilenceTimerRef.current = null;
@@ -573,7 +562,7 @@ export default function MobileRecordPage() {
             );
             if (adv) {
               if (adv.beatDone) {
-                if (curBeatIdx < beatsRef.current.length - 1) {
+                if (autoAdvanceBeatsRef.current && curBeatIdx < beatsRef.current.length - 1) {
                   if (speechSilenceTimerRef.current) {
                     clearTimeout(speechSilenceTimerRef.current);
                     speechSilenceTimerRef.current = null;
@@ -659,27 +648,6 @@ export default function MobileRecordPage() {
 
     isAnalyzingBeatRef.current = true;
     setIsAnalyzingBeat(true);
-
-    // Fast Path: Sub-second Live WebSocket (gemini-3.8-live / 3.5-live-translate-preview)
-    if (liveWsRef.current && liveWsRef.current.readyState === WebSocket.OPEN) {
-      setAragonCritique("");
-      liveWsRef.current.send(JSON.stringify({
-        type: "evaluate_now",
-        beatIndex: index,
-        expectedLine: currentBeat.spokenLine,
-        deliveryCue: cues[index]?.instruction || currentBeat.deliveryCue || "",
-        handMoved: handMovedDuringBeatRef.current,
-        spoken: spokenTranscriptRef.current,
-      }));
-      // Safety unlock in case live turn completes silently
-      setTimeout(() => {
-        if (isAnalyzingBeatRef.current) {
-          isAnalyzingBeatRef.current = false;
-          setIsAnalyzingBeat(false);
-        }
-      }, 6000);
-      return;
-    }
 
     try {
       const res = await request("/api/mobile-director/evaluate-beat", {
@@ -850,9 +818,6 @@ export default function MobileRecordPage() {
 
           const currentBeatObj = beatsRef.current[curBeatIdx];
           if (currentBeatObj) {
-            const expectedWords = tokenizeBeatText(currentBeatObj.spokenLine);
-            const lastWordIdx = Math.max(0, expectedWords.length - 1);
-
             const adv = matchBeatProgress(
               beatTranscript,
               currentBeatObj.spokenLine,
@@ -862,54 +827,17 @@ export default function MobileRecordPage() {
 
             if (adv) {
               if (adv.beatDone) {
-                advanceToNextBeat(curBeatIdx, allTokens.length);
-                return;
+                if (autoAdvanceBeatsRef.current) {
+                  advanceToNextBeat(curBeatIdx, allTokens.length);
+                  return;
+                }
+                const totalWords = currentBeatObj.spokenLine.trim().split(/\s+/).filter(Boolean).length;
+                activeWordIndexRef.current = totalWords;
+                setActiveWordIndex(totalWords);
               } else if (adv.beatWordIndex > activeWordIndexRef.current) {
                 activeWordIndexRef.current = adv.beatWordIndex;
                 setActiveWordIndex(adv.beatWordIndex);
               }
-            }
-
-            // Lookahead: if we are past 50% of the current beat and the speaker already started saying the next beat's opening words
-            const nextBeatObj = beatsRef.current[curBeatIdx + 1];
-            if (
-              nextBeatObj &&
-              activeWordIndexRef.current >= Math.floor(expectedWords.length * 0.5)
-            ) {
-              const nextWords = tokenizeBeatText(nextBeatObj.spokenLine);
-              const tail2 = beatTokens.slice(-2);
-              if (
-                nextWords.length >= 2 &&
-                tail2.length === 2 &&
-                tail2[0] === nextWords[0] &&
-                tail2[1] === nextWords[1]
-              ) {
-                advanceToNextBeat(curBeatIdx, Math.max(0, allTokens.length - 2));
-                activeWordIndexRef.current = 1;
-                setActiveWordIndex(1);
-                return;
-              }
-            }
-
-            // Pause-at-end auto-advance: if speaker reached the last 1-2 words (>=75% of beat) and pauses briefly (600ms), auto-advance!
-            if (speechSilenceTimerRef.current) {
-              clearTimeout(speechSilenceTimerRef.current);
-              speechSilenceTimerRef.current = null;
-            }
-            const nearEndThreshold = Math.max(
-              0,
-              Math.min(lastWordIdx - 1, Math.floor(lastWordIdx * 0.75))
-            );
-            if (
-              curBeatIdx < beatsRef.current.length - 1 &&
-              activeWordIndexRef.current >= nearEndThreshold &&
-              beatTokens.length >= Math.max(1, Math.floor(expectedWords.length * 0.6))
-            ) {
-              speechSilenceTimerRef.current = setTimeout(() => {
-                if (recordingRef.current && !pausedRef.current && lineIndex.current === curBeatIdx) {
-                  advanceToNextBeat(curBeatIdx, allTokens.length);
-                }
-              }, 600);
             }
           }
 
@@ -1018,8 +946,8 @@ export default function MobileRecordPage() {
 
     const lumaCanvas = document.createElement("canvas");
     const lumaCtx = lumaCanvas.getContext("2d", { willReadFrequently: true });
-    const webdriverCanvas = document.createElement("canvas");
-    const webdriverCtx = webdriverCanvas.getContext("2d");
+    const visionCanvas = document.createElement("canvas");
+    const visionCtx = visionCanvas.getContext("2d");
 
     voiceDirector.preloadFramingClips(session);
 
@@ -1039,16 +967,10 @@ export default function MobileRecordPage() {
     async function pumpFrame() {
       if (cancelled || !workerReady || waitingForWorker) return;
       const v = video.current;
-      if (!v || v.readyState < 2 || v.videoWidth <= 0) {
+      if (!v || v.readyState < 2 || v.videoWidth <= 0 || v.paused || v.ended) {
         scheduleNext(110);
         return;
       }
-
-      if (!navigator.webdriver && v.currentTime === lastVideoTime) {
-        scheduleNext(110);
-        return;
-      }
-      lastVideoTime = v.currentTime;
 
       const lw = 160;
       const lh = Math.max(90, Math.round((160 * v.videoHeight) / v.videoWidth));
@@ -1061,15 +983,16 @@ export default function MobileRecordPage() {
       }
 
       try {
-        let bitmap: ImageBitmap;
-        if (navigator.webdriver && webdriverCtx) {
-          webdriverCanvas.width = v.videoWidth;
-          webdriverCanvas.height = v.videoHeight;
-          webdriverCtx.drawImage(v, 0, 0, webdriverCanvas.width, webdriverCanvas.height);
-          bitmap = await createImageBitmap(webdriverCanvas);
-        } else {
-          bitmap = await createImageBitmap(v);
+        // Downscale to <=320px wide on a 2D canvas so mobile WebGL/CPU workers never choke on 1080p bitmaps
+        // and createImageBitmap avoids MediaStream-video element quirks on iOS/Android.
+        const vw = Math.min(320, v.videoWidth);
+        const vh = Math.max(180, Math.round((vw * v.videoHeight) / v.videoWidth));
+        if (visionCanvas.width !== vw || visionCanvas.height !== vh) {
+          visionCanvas.width = vw;
+          visionCanvas.height = vh;
         }
+        visionCtx?.drawImage(v, 0, 0, vw, vh);
+        const bitmap = await createImageBitmap(visionCanvas);
 
         if (cancelled) {
           bitmap.close();
@@ -1296,8 +1219,8 @@ export default function MobileRecordPage() {
   }, [camera, take, sent]);
 
   async function enableCamera(facing: "user" | "environment" = facingMode) {
-    voiceDirector.unlock();
-    if (!navigator.mediaDevices) {
+    try { voiceDirector.unlock(); } catch {}
+    if (!navigator.mediaDevices?.getUserMedia) {
       throw Error("Open the HTTPS phone link to use your camera.");
     }
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -1316,20 +1239,40 @@ export default function MobileRecordPage() {
     setLiveFramingStatus("adjust");
     setLiveCoachingCue("Checking your framing…");
 
+    const getMediaWithTimeout = (constraints: MediaStreamConstraints, ms = 4500) =>
+      Promise.race([
+        navigator.mediaDevices.getUserMedia(constraints),
+        new Promise<MediaStream>((_, reject) =>
+          setTimeout(() => reject(new Error("Camera/audio request timed out")), ms)
+        ),
+      ]);
+
     let next: MediaStream;
     try {
-      next = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: facing,
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      try {
+        next = await getMediaWithTimeout({
+          video: {
+            facingMode: facing,
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        }, 4500);
+      } catch (constraintErr: any) {
+        if (
+          constraintErr?.name === "NotAllowedError" ||
+          constraintErr?.name === "PermissionDeniedError"
+        ) {
+          throw constraintErr;
+        }
+        next = await getMediaWithTimeout({ video: { facingMode: facing }, audio: true }, 3000)
+          .catch(() => getMediaWithTimeout({ video: { facingMode: facing }, audio: false }, 3500))
+          .catch(() => getMediaWithTimeout({ video: true, audio: false }, 3500));
+      }
       // Reset hardware/digital zoom to widest field of view if supported
       const vTrack = next.getVideoTracks()[0];
       const caps = vTrack?.getCapabilities?.() as any;
@@ -1347,6 +1290,11 @@ export default function MobileRecordPage() {
           "Camera or microphone permission was denied. Allow access in browser settings and tap Open camera again."
         );
       }
+      if (err?.name === "NotReadableError" || err?.name === "TrackStartError") {
+        throw Error(
+          "Camera is in use by another app or tab. Close it and tap Open camera again."
+        );
+      }
       throw err;
     }
 
@@ -1357,12 +1305,12 @@ export default function MobileRecordPage() {
 
     stream.current = next;
     setFacingMode(facing);
+    setCamera(true);
     if (video.current) {
       video.current.srcObject = next;
-      await video.current.play();
+      void video.current.play().catch(() => {});
     }
-    voiceDirector.unlock();
-    setCamera(true);
+    try { voiceDirector.unlock(); } catch {}
     setIndex(0);
     lineIndex.current = 0;
 
@@ -1486,15 +1434,31 @@ export default function MobileRecordPage() {
     }
     const form = new FormData();
     form.append("duration", String(Math.max(1, seconds)));
-    const mime = (take.type || "").toLowerCase();
-    const fileName = mime.includes("mp4")
+    const rawMime = (take.type || "").split(";")[0].trim().toLowerCase();
+    const isMp4 = rawMime.includes("mp4") || rawMime.includes("m4v");
+    const isMov = rawMime.includes("quicktime");
+    const isMkv = rawMime.includes("matroska");
+    const normalizedMime = isMp4
+      ? "video/mp4"
+      : isMov
+        ? "video/quicktime"
+        : isMkv
+          ? "video/x-matroska"
+          : "video/webm";
+    const fileName = isMp4
       ? "take.mp4"
-      : mime.includes("quicktime")
+      : isMov
         ? "take.mov"
-        : mime.includes("matroska")
+        : isMkv
           ? "take.mkv"
           : "take.webm";
-    form.append("video", take, fileName);
+    const uploadPart =
+      typeof File !== "undefined"
+        ? new File([take], fileName, { type: normalizedMime })
+        : rawMime === normalizedMime
+          ? take
+          : new Blob([take], { type: normalizedMime });
+    form.append("video", uploadPart, fileName);
     await request("/api/mobile-director/take", { method: "POST", body: form });
     try {
       sessionStorage.setItem("zeroLens.phoneTake", session);
@@ -1683,12 +1647,18 @@ export default function MobileRecordPage() {
                 </p>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => runAction(() => enableCamera())}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#D5FF40] px-5 py-3 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-xl shadow-[#D5FF40]/25 transition hover:bg-[#C0EC2B] active:scale-95 cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#D5FF40] px-5 py-3 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-xl shadow-[#D5FF40]/25 transition hover:bg-[#C0EC2B] active:scale-95 disabled:opacity-60 cursor-pointer"
                 >
                   <Camera size={15} />
-                  <span>Open 9:16 Camera</span>
+                  <span>{busy ? "Opening camera…" : "Open 9:16 Camera"}</span>
                 </button>
+                {error && (
+                  <p className="mt-3 max-w-xs rounded-xl border border-red-500/40 bg-red-950/80 px-3 py-1.5 font-mono text-[10px] text-red-200">
+                    {error}
+                  </p>
+                )}
               </div>
             )}
 
@@ -1764,6 +1734,22 @@ export default function MobileRecordPage() {
 
                     {/* Quick Controls */}
                     <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setAutoAdvanceBeats((v) => !v)}
+                        title={
+                          autoAdvanceBeats
+                            ? "Voice Sync: advances only when you finish the full line (tap for Manual)"
+                            : "Manual: never auto-advances notes (tap Next/Prev)"
+                        }
+                        className={`pointer-events-auto rounded-full border px-2 py-0.5 text-[8.5px] font-mono font-bold transition cursor-pointer ${
+                          autoAdvanceBeats
+                            ? "border-cyan-400/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25"
+                            : "border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+                        }`}
+                      >
+                        {autoAdvanceBeats ? "Sync" : "Manual"}
+                      </button>
                       <button
                         type="button"
                         onClick={() => {

@@ -62,42 +62,20 @@ export function matchBeatProgress(
   const lo = Math.max(0, fromWordIndex);
   const hi = expectedWords.length;
 
-  // 1. Check if the end of the beat was spoken in the recent tail
+  // 1. Only mark beatDone from tail match if we have already progressed near the end of the beat
+  // (>= 75% of expected words for multi-word beats) AND the last two expected words were spoken in order.
   const recentTail = spokenTokens.slice(-5);
   const lastExpected = expectedWords[lastWordIdx];
   const prevExpected = lastWordIdx >= 1 ? expectedWords[lastWordIdx - 1] : null;
+  const nearEndThreshold =
+    expectedWords.length <= 2 ? 0 : Math.max(1, Math.floor(lastWordIdx * 0.75));
 
-  // Check if the last two expected words were spoken in order in recentTail
-  if (prevExpected && recentTail.length >= 2) {
+  if (fromWordIndex >= nearEndThreshold && prevExpected && recentTail.length >= 2) {
     for (let t = 0; t < recentTail.length - 1; t++) {
       if (
-        similarity(prevExpected, recentTail[t]) >= 0.72 &&
-        (similarity(lastExpected, recentTail[t + 1]) >= 0.72 ||
-          similarity(lastExpected, `${recentTail[t]}${recentTail[t + 1]}`) >= 0.78)
-      ) {
-        return {
-          beat: beatIndex,
-          beatWordIndex: lastWordIdx,
-          beatDone: true,
-        };
-      }
-    }
-  }
-
-  // Check single/compound final word match when we are at least 40% into the beat (or beat is short)
-  const nearEndEligible =
-    expectedWords.length <= 4 ||
-    fromWordIndex >= Math.max(1, Math.floor(lastWordIdx * 0.4)) ||
-    spokenTokens.length >= Math.max(2, Math.floor(expectedWords.length * 0.55));
-
-  if (nearEndEligible) {
-    const tailCheck = spokenTokens.slice(-3);
-    for (let t = 0; t < tailCheck.length; t++) {
-      const tok = tailCheck[t];
-      const joined = t > 0 ? `${tailCheck[t - 1]}${tok}` : tok;
-      if (
-        similarity(lastExpected, tok) >= 0.76 ||
-        similarity(lastExpected, joined) >= 0.8
+        similarity(prevExpected, recentTail[t]) >= 0.76 &&
+        (similarity(lastExpected, recentTail[t + 1]) >= 0.76 ||
+          similarity(lastExpected, `${recentTail[t]}${recentTail[t + 1]}`) >= 0.8)
       ) {
         return {
           beat: beatIndex,

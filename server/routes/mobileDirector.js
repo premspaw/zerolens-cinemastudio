@@ -77,19 +77,37 @@ export function mountMobileDirector(router, { root, getSession, updateSession, a
       }
       const rawType = (req.file.mimetype || '').split(';')[0].trim().toLowerCase();
       const extFromName = path.extname(req.file.originalname || '').toLowerCase();
+      const octetExtMap = {
+        '.mp4': 'video/mp4',
+        '.m4v': 'video/mp4',
+        '.webm': 'video/webm',
+        '.mov': 'video/quicktime',
+        '.mkv': 'video/x-matroska',
+        '.3gp': 'video/3gpp',
+      };
       const type =
-        rawType === 'application/octet-stream' && extFromName === '.mp4' ? 'video/mp4'
-          : rawType === 'application/octet-stream' && extFromName === '.webm' ? 'video/webm'
+        (!rawType || rawType === 'application/octet-stream' || rawType === 'text/plain') &&
+        octetExtMap[extFromName]
+          ? octetExtMap[extFromName]
           : rawType;
       const extByMime = {
         'video/webm': 'webm',
         'video/mp4': 'mp4',
+        'video/x-m4v': 'mp4',
+        'application/mp4': 'mp4',
         'video/x-matroska': 'mkv',
         'video/quicktime': 'mov',
         'video/3gpp': '3gp',
+        'video/3gpp2': '3gp',
+        'video/mpeg': 'mpg',
+        'video/ogg': 'ogv',
       };
-      const ext = extByMime[type];
+      const ext = extByMime[type] || (type.startsWith('video/') ? 'mp4' : undefined);
       if (!ext) {
+        console.warn('[mobile-director/take] 415 unsupported format:', {
+          mimetype: req.file.mimetype,
+          originalname: req.file.originalname,
+        });
         fs.unlinkSync(req.file.path);
         return res.status(415).json({ error: `Unsupported recording format (${type || 'unknown'}). Use MP4 or WebM.` });
       }

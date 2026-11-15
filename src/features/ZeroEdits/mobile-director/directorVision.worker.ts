@@ -27,6 +27,7 @@ let isInitializing = false;
 let isProcessing = false;
 let lastTs = -1;
 let activeDelegate: "GPU" | "CPU" = "GPU";
+let consecutiveDetectErrors = 0;
 
 async function fetchModelBytes(localUrl: string, remoteUrl: string): Promise<Uint8Array> {
   // 1. Prefer same-origin local asset
@@ -250,6 +251,7 @@ self.onmessage = async (event: MessageEvent) => {
         poseLandmarks = poseRes.landmarks?.[0] ?? null;
       }
 
+      consecutiveDetectErrors = 0;
       self.postMessage({
         type: "DETECT_RESULT",
         inferenceTime: performance.now() - t0,
@@ -259,10 +261,29 @@ self.onmessage = async (event: MessageEvent) => {
         poseLandmarks,
       });
     } catch (err: any) {
-      self.postMessage({
-        type: "DETECT_ERROR",
-        error: err?.message || "Detection failed",
-      });
+      consecutiveDetectErrors += 1;
+      const errMsg = err?.message || "Detection failed";
+      if (activeDelegate === "GPU" && consecutiveDetectErrors >= 3) {
+        consecutiveDetectErrors = 0;
+        try {
+          await initModels(false);
+          self.postMessage({
+            type: "DELEGATE_FALLBACK",
+            delegate: "CPU",
+            reason: errMsg,
+          });
+        } catch (cpuErr: any) {
+          self.postMessage({
+            type: "DETECT_ERROR",
+            error: cpuErr?.message || errMsg,
+          });
+        }
+      } else {
+        self.postMessage({
+          type: "DETECT_ERROR",
+          error: errMsg,
+        });
+      }
     } finally {
       bitmap.close();
       isProcessing = false;
