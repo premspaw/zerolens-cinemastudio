@@ -15,12 +15,10 @@
     "lint": "eslint \"src/**/*.{js,jsx}\"",
     "preview": "vite preview",
     "test:security": "node --test server/tests/*.test.js tests/security/*.test.js server/mcp/tests/*.test.js",
-    "test:reels": "node --test tests/reels*.mjs",
     "test:pipeline-a": "node --test tests/pipelineA.test.mjs",
     "test:pipeline-b": "node --test tests/pipelineB.test.mjs",
     "smoke:reels": "node scripts/reels-smoke.mjs && node scripts/reels-brand-smoke.mjs",
-    "doctor:reels": "node scripts/reels-doctor.mjs",
-    "reels:worker": "node server/reels/v2Worker.js"
+    "doctor:reels": "node scripts/reels-doctor.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.967.0",

@@ -12,6 +12,7 @@ import {
   CALIBRATED_DEFAULT_MANIFEST,
   validateAndSanitizeManifest,
 } from './manifestSchema.js';
+import { buildWordDrivenCutEdl, buildCaptionSegments } from '../media/wordTranscriber.js';
 
 const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
 
@@ -96,9 +97,38 @@ export async function callArgonSearchTool(query) {
  * Generates an EditManifest tailored to the user's script and video duration
  * when the external AI endpoint is unreachable.
  */
-function createScriptCalibratedFallback(userScript, rawDuration = 30) {
+function createScriptCalibratedFallback(userScript, rawDuration = 30, rawWords = []) {
   const fallback = JSON.parse(JSON.stringify(CALIBRATED_DEFAULT_MANIFEST));
   const cleanScript = String(userScript || '').trim();
+  const safeDur = Math.max(1.5, Number(rawDuration) || 30);
+
+  if (Array.isArray(rawWords) && rawWords.length > 0) {
+    const wordEdl = buildWordDrivenCutEdl(rawWords, safeDur);
+    if (wordEdl.length > 0) {
+      fallback.edlSegments = wordEdl;
+      fallback.scenes = wordEdl.map((seg, i) => {
+        const segWords = rawWords.filter((w) => w.start >= seg.rawStart - 0.04 && w.start <= seg.rawEnd + 0.04);
+        const phrase = segWords.map((w) => w.word).join(' ').trim() || `Beat ${i + 1}`;
+        return {
+          segIdx: i,
+          template: i === 0 ? 'CONCEPT_HOOK' : 'DUAL_CARDS',
+          title: phrase.split(/\s+/).slice(0, 4).join(' ').toUpperCase(),
+          subtitle: phrase,
+          motionIntent: i === 0 ? 'Snappy hook zoom punch-in' : 'Dynamic word-synced Yapping callout',
+          badgeText: i === 0 ? 'HOOK' : 'KEY BEAT',
+          accentColor: ['#10b981', '#38bdf8', '#f59e0b', '#ec4899'][i % 4],
+          items: [],
+        };
+      });
+      fallback.captions = buildCaptionSegments(rawWords).map((c) => ({
+        start: c.start,
+        end: c.end,
+        words: c.words.map((w) => w.word),
+      }));
+      const validated = validateAndSanitizeManifest(fallback, safeDur);
+      return validated.manifest;
+    }
+  }
 
   if (cleanScript) {
     const sentences = cleanScript
@@ -124,14 +154,19 @@ function createScriptCalibratedFallback(userScript, rawDuration = 30) {
     }
   }
 
-  const durationScale = Math.max(0.4, Math.min(2.5, rawDuration / 30));
-  fallback.edlSegments = fallback.edlSegments.map((seg) => ({
-    ...seg,
-    rawStart: Math.min(rawDuration, +(seg.rawStart * durationScale).toFixed(2)),
-    rawEnd: Math.min(rawDuration, +(seg.rawEnd * durationScale).toFixed(2)),
-  }));
+  const durationScale = Math.max(0.2, Math.min(2.5, safeDur / 30));
+  const zoomCycle = [1.0, 1.15, 1.04, 1.18];
+  fallback.edlSegments = fallback.edlSegments
+    .filter((seg) => seg.layout !== 'APPENDED_FULL_ANIMATION')
+    .map((seg, i) => ({
+      ...seg,
+      layout: i % 2 === 1 ? 'negative_space_overlay' : 'jump_cut_only',
+      zoom: zoomCycle[i % zoomCycle.length],
+      rawStart: Math.min(safeDur - 0.3, +(seg.rawStart * durationScale).toFixed(2)),
+      rawEnd: Math.min(safeDur, +(seg.rawEnd * durationScale).toFixed(2)),
+    }));
 
-  const validated = validateAndSanitizeManifest(fallback, rawDuration);
+  const validated = validateAndSanitizeManifest(fallback, safeDur);
   return validated.manifest;
 }
 
@@ -145,6 +180,7 @@ export async function analyzeVideoWithArgon({
   userScript = '',
   rawDuration = 30,
   wordTranscript = '',
+  rawWords = [],
   onLog = () => {},
 }) {
   onLog('ARGON_ANALYSIS_STARTED', { videoPath, cloudVideoUrl, hasScript: !!userScript, rawDuration });
@@ -152,7 +188,7 @@ export async function analyzeVideoWithArgon({
   const { client, mode } = await getArgonGenAIClient();
   if (!client) {
     onLog('ARGON_CLIENT_UNCONFIGURED', { reason: 'No valid Vertex or Gemini API key found' });
-    return createScriptCalibratedFallback(userScript, rawDuration);
+    return createScriptCalibratedFallback(userScript, rawDuration, rawWords);
   }
 
   let tempAudioPath = null;
@@ -342,7 +378,7 @@ INSTRUCTIONS (Wonder editorial contract):
   } catch (err) {
     onLog('ARGON_DIRECTOR_FAILED', { error: err.message, fallbackUsed: true });
     console.warn('[ARGON-DIRECTOR] Fallback activated due to error:', err.message);
-    return createScriptCalibratedFallback(userScript, rawDuration);
+    return createScriptCalibratedFallback(userScript, rawDuration, rawWords);
   } finally {
     if (tempAudioPath && fs.existsSync(tempAudioPath)) {
       try { fs.unlinkSync(tempAudioPath); } catch {}

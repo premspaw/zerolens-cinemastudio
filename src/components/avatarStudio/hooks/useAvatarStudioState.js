@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Zap, Cpu, Lock, Sparkles } from 'lucide-react';
+import { Lightning, Cpu, LockKey, Sparkle } from '@phosphor-icons/react';
 import { useAppStore } from '../../../store';
 import { useAvatarStudio } from '../../../hooks/useAvatarStudio';
 import { useShorts } from '../../../hooks/useShorts';
@@ -106,8 +106,8 @@ export function useAvatarStudioState() {
   const ENGINES = [
     {
       id: 'banana2',
-      name: 'Nano Banana 2',
-      shortName: 'Nano Banana 2',
+      name: 'Nano Banana 2.1',
+      shortName: 'Nano Banana 2.1',
       badge: isFreeEligible ? 'FREE' : '2 cr',
       badgeColor: isFreeEligible
         ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
@@ -115,7 +115,7 @@ export function useAvatarStudioState() {
       desc: isFreeEligible
         ? `Free Trial Active (${freeImagesRemaining}/3 left) • 2 cr after`
         : 'Standard photorealistic generation • 2 cr',
-      icon: Zap,
+      icon: Lightning,
       iconColor: 'text-[#D5FF40]'
     },
     {
@@ -124,7 +124,7 @@ export function useAvatarStudioState() {
       shortName: 'NB2 Pro',
       badge: '5 cr',
       badgeColor: 'bg-[#D5FF40]/20 text-[#D5FF40] border-[#D5FF40]/40',
-      desc: '2K Master Quality • Ultra-high fidelity & micro-details',
+      desc: '2K Master Quality · Ultra-high fidelity & micro-details',
       icon: Cpu,
       iconColor: 'text-[#D5FF40]'
     },
@@ -136,8 +136,8 @@ export function useAvatarStudioState() {
       badgeColor: !isAdmin
         ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
         : 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40',
-      desc: !isAdmin ? 'Pro feature • Click to unlock upgrade' : 'OpenAI cinematic image synthesis',
-      icon: !isAdmin ? Lock : Sparkles,
+      desc: !isAdmin ? 'Pro feature · Click to unlock upgrade' : 'OpenAI cinematic image synthesis',
+      icon: !isAdmin ? LockKey : Sparkle,
       iconColor: !isAdmin ? 'text-amber-400' : 'text-cyan-400'
     }
   ];

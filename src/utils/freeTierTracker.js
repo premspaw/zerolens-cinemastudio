@@ -9,6 +9,7 @@ export const FREE_IMAGE_MODELS = new Set([
   'nb2',
   'nb2-lite',
   'nano-banana-2',
+  'nano-banana-2.1',
   'nano-banana-2-lite',
 ]);
 

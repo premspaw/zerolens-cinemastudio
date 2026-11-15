@@ -62,7 +62,7 @@ export function SidebarBottomBar() {
               className="w-full bg-neutral-900 border border-white/[0.08] px-2 py-1.5 rounded-lg text-[11px] font-medium text-neutral-200 outline-none cursor-pointer hover:border-white/20 transition-colors"
             >
               <option value="nb2-lite" className="bg-neutral-950">Nano Banana Lite (0.5 Cr)</option>
-              <option value="nb2" className="bg-neutral-950">Nano Banana 2 (1 Cr)</option>
+              <option value="nb2" className="bg-neutral-950">Nano Banana 2.1 (1 Cr)</option>
               <option value="gpt-image-2.5-flare" className="bg-neutral-950">{!hasAdminAccess ? 'GPT 2.5 Flare (Pro)' : 'GPT 2.5 Flare (1.5 Cr)'}</option>
               <option value="gpt-image-2.5-sunburst" className="bg-neutral-950">{!hasAdminAccess ? 'GPT 2.5 Sunburst (Pro)' : 'GPT 2.5 Sunburst (2.5 Cr)'}</option>
             </select>

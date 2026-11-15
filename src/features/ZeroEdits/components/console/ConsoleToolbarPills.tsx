@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Check, ChevronUp } from "lucide-react";
+import { Check, ChevronUp, Globe, Upload } from "lucide-react";
 import {
   Icon3DClock,
   Icon3DSoundWave,
@@ -44,6 +44,8 @@ interface ConsoleToolbarPillsProps {
   voiceEnabled: boolean;
   soundEffectsEnabled?: boolean;
   setSoundEffectsEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
+  isInternetEnabled?: boolean;
+  setIsInternetEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
   audioFileInputRef: React.RefObject<HTMLInputElement | null>;
   handleAudioVoiceoverFile: (file?: File) => void;
   referenceImageName: string | null;
@@ -79,6 +81,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   voiceEnabled,
   soundEffectsEnabled = true,
   setSoundEffectsEnabled,
+  isInternetEnabled = false,
+  setIsInternetEnabled,
   audioFileInputRef,
   handleAudioVoiceoverFile,
   referenceImageName,
@@ -404,7 +408,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               ? `Voiceover ON: ${currentVoiceObj.characterName} (${currentLangObj.label})`
               : "Voiceover OFF (Click to configure)"
           }
-          className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border hidden sm:flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+          className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             activePopover === "voice"
               ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/60"
               : voiceEnabled
@@ -416,7 +420,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           <span>
             {voiceEnabled
               ? `${currentLangObj.flag} ${currentVoiceObj.characterName}`
-              : "Voice: Off"}
+              : "Voice"}
           </span>
           <ChevronUp
             size={10}
@@ -453,36 +457,62 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         </button>
       )}
 
-      {/* Voiceover Audio & Reference Image Upload Pills — Create Mode */}
+      {/* Internet Search (Globe) + Upload Audio (Symbol-only) — Create Mode */}
       {studioMode === "create" && (
         <>
+          {setIsInternetEnabled && (
+            <button
+              type="button"
+              data-console-pill="internet"
+              onClick={() => setIsInternetEnabled((prev) => !prev)}
+              aria-pressed={Boolean(isInternetEnabled)}
+              aria-label="Toggle live Google internet search"
+              title={
+                isInternetEnabled
+                  ? "Internet Search ON — grounding story with live Google Search"
+                  : "Internet Search OFF (Click to search live Google events & facts)"
+              }
+              className={`h-6.5 sm:h-7 w-7 sm:w-7.5 rounded-full border flex items-center justify-center transition active:scale-95 shrink-0 cursor-pointer ${
+                isInternetEnabled
+                  ? "bg-cyan-500/20 border-cyan-400/60 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.25)]"
+                  : "bg-[#14161D] border-[#2A2E3D] text-[#9A9CA8] hover:border-cyan-400/40 hover:text-cyan-200"
+              }`}
+            >
+              <Globe size={13} className="shrink-0" />
+            </button>
+          )}
+
           <button
             type="button"
+            data-console-pill="audio-upload"
             onClick={() => {
               setIsRatioOpen(false);
               audioFileInputRef?.current?.click();
             }}
-            title={
+            aria-label={
               audioVoiceoverName
                 ? `Voiceover: ${audioVoiceoverName}`
                 : "Upload voiceover audio"
             }
-            className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+            title={
+              audioVoiceoverName
+                ? `Voiceover: ${audioVoiceoverName}${
+                    audioVoiceoverDuration
+                      ? ` (${Math.round(audioVoiceoverDuration)}s)`
+                      : ""
+                  }`
+                : "Upload voiceover audio"
+            }
+            className={`relative h-6.5 sm:h-7 w-7 sm:w-7.5 rounded-full border flex items-center justify-center transition active:scale-95 shrink-0 cursor-pointer ${
               audioVoiceoverName
                 ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
                 : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
             }`}
           >
-            <Icon3DSoundWave className="size-3.5 shrink-0" />
-            <span>
-              {audioVoiceoverName
-                ? `Audio ready${
-                    audioVoiceoverDuration
-                      ? ` • ${Math.round(audioVoiceoverDuration)}s`
-                      : ""
-                  }`
-                : "Audio"}
-            </span>
+            <Upload size={13} className="shrink-0" />
+            {audioVoiceoverName && (
+              <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-sky-400 ring-2 ring-[#0E1017]" />
+            )}
           </button>
           <input
             ref={audioFileInputRef as React.RefObject<HTMLInputElement>}
@@ -496,37 +526,6 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           />
 
           {composerAccessory}
-
-          <button
-            type="button"
-            onClick={() => {
-              setIsRatioOpen(false);
-              referenceImageInputRef?.current?.click();
-            }}
-            title={
-              referenceImageName
-                ? `Reference image: ${referenceImageName}`
-                : "Upload optional reference image"
-            }
-            className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
-              referenceImageName
-                ? "bg-violet-500/20 text-violet-200 border-violet-400/50"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-violet-400/40"
-            }`}
-          >
-            <Icon3DUpload className="size-3.5 shrink-0" />
-            <span>{referenceImageName ? "Ref Image ✓" : "Ref Image"}</span>
-          </button>
-          <input
-            ref={referenceImageInputRef as React.RefObject<HTMLInputElement>}
-            type="file"
-            accept="image/*,.png,.jpg,.jpeg,.webp"
-            className="hidden"
-            onChange={(e) => {
-              handleReferenceImageFile(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
         </>
       )}
     </div>

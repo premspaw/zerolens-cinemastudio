@@ -545,14 +545,14 @@ export async function executePipelineB(
     }
     if (options?.stopAtStage === "ASSETS_RESOLVED") return state;
 
-    // 9. MOTION_GENERATED (Spark 1.3 / Remotion Motion Code Generation)
+    // 9. MOTION_GENERATED (Gemini 4 Hydrogen Motion Code Generation)
     if (shouldRunStage(state, "MOTION_GENERATED")) {
       recordStageStart(state, "MOTION_GENERATED");
       const sStart = Date.now();
 
-      logEvent("SPARK_REQUEST_STARTED", {
+      logEvent("HYDROGEN_REQUEST_STARTED", {
         runId,
-        model: "muse-spark-1.3",
+        model: "gemini-4-hydrogen",
         visualOverlaysCount: state.editPlan!.visualPlan.length,
         cleanDuration: state.editPlan!.cleanDuration,
       });
@@ -572,11 +572,11 @@ export async function executePipelineB(
       state.motionCodePath = motionCodePath;
 
       const sElapsed = Date.now() - sStart;
-      logEvent("SPARK_RESPONSE_RECEIVED", {
+      logEvent("HYDROGEN_RESPONSE_RECEIVED", {
         runId,
         durationMs: sElapsed,
         motionCodePath,
-        model: "muse-spark-1.3",
+        model: "gemini-4-hydrogen",
         sceneCount: state.editPlan?.visualSegments?.length || 0,
       });
 

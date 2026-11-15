@@ -7,6 +7,7 @@ import {
 import {
   buildClausesFromWords,
   drawSceneImageWithCamera,
+  drawForegroundCutoutLayer,
   drawSceneVisualEffects,
   drawLightingAndAtmosphere,
   easeInOutSine,
@@ -235,6 +236,7 @@ export function useCinematicStoryState({
   const [exportProgress, setExportProgress] = useState(0);
 
   const imagesMapRef = useRef<Record<string, HTMLImageElement>>({});
+  const fgImagesMapRef = useRef<Record<string, HTMLImageElement>>({});
 
   const totalDuration = useMemo(() => {
     if (duration > 0) return duration;
@@ -254,7 +256,8 @@ export function useCinematicStoryState({
     const loadedImages: Record<string, HTMLImageElement> = {};
 
     scenes.forEach((sc) => {
-      if (sc.assetUrl) {
+      const bgSrc = sc.backgroundAssetUrl || sc.assetUrl;
+      if (bgSrc) {
         const img = new Image();
         img.crossOrigin = "anonymous";
         img.onload = () => {
@@ -262,7 +265,16 @@ export function useCinematicStoryState({
           loadedImages[sc.id] = img;
           imagesMapRef.current = { ...imagesMapRef.current, [sc.id]: img };
         };
-        img.src = sc.assetUrl;
+        img.src = bgSrc;
+      }
+      if (sc.foregroundAssetUrl) {
+        const fgImg = new Image();
+        fgImg.crossOrigin = "anonymous";
+        fgImg.onload = () => {
+          if (!mounted) return;
+          fgImagesMapRef.current = { ...fgImagesMapRef.current, [sc.id]: fgImg };
+        };
+        fgImg.src = sc.foregroundAssetUrl;
       }
     });
 
@@ -364,6 +376,15 @@ export function useCinematicStoryState({
           H,
           1.0
         );
+        drawForegroundCutoutLayer(
+          ctx,
+          prevScene,
+          fgImagesMapRef.current[prevScene.id],
+          t,
+          W,
+          H,
+          1.0
+        );
         const fadeAlpha = easeInOutSine(timeIntoScene / dissolveWindow);
         drawSceneImageWithCamera(
           ctx,
@@ -374,11 +395,29 @@ export function useCinematicStoryState({
           H,
           fadeAlpha
         );
+        drawForegroundCutoutLayer(
+          ctx,
+          activeScene,
+          fgImagesMapRef.current[activeScene.id],
+          t,
+          W,
+          H,
+          fadeAlpha
+        );
       } else {
         drawSceneImageWithCamera(
           ctx,
           activeScene,
           imagesMapRef.current[activeScene.id],
+          t,
+          W,
+          H,
+          1.0
+        );
+        drawForegroundCutoutLayer(
+          ctx,
+          activeScene,
+          fgImagesMapRef.current[activeScene.id],
           t,
           W,
           H,

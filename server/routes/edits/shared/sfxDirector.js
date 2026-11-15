@@ -20,7 +20,7 @@ const CACHE_MAX = 40;
 const cache = new Map(); // key -> result
 const inflight = new Map(); // key -> Promise<result>
 
-export function sfxRequestKey({ duration, beats, format, mode, topic }) {
+export function sfxRequestKey({ duration, beats, format, mode, topic, voiceEnabled }) {
   const slim = (Array.isArray(beats) ? beats : []).map((b) => ({
     s: b?.start,
     e: b?.end,
@@ -31,7 +31,7 @@ export function sfxRequestKey({ duration, beats, format, mode, topic }) {
   }));
   return crypto
     .createHash('sha1')
-    .update(JSON.stringify({ d: Math.round(Number(duration) * 10), slim, format, mode, topic: String(topic || '').trim() }))
+    .update(JSON.stringify({ d: Math.round(Number(duration) * 10), slim, format, mode, voiceEnabled: Boolean(voiceEnabled), topic: String(topic || '').trim() }))
     .digest('hex');
 }
 

@@ -215,11 +215,31 @@ export function useTalkingHeadStudio({
   const activeSceneSparkCode = typeof activeVisualSegment?.sparkCode === "string"
     ? activeVisualSegment.sparkCode
     : "";
-  const activeSparkCode = activeSceneSparkCode || sparkCode;
-  const activeSparkStart = activeSceneSparkCode ? Number(activeVisualSegment?.start || 0) : 0;
-  const activeSparkDuration = activeSceneSparkCode
+  const hasExplicitSceneSpark = activeSceneSparkCode.trim().length > 30;
+  // Detect beat windows in Hydrogen's MasterReel that render bespoke Hero/Callout visuals.
+  const sparkCoveredWindows = useMemo(() => {
+    if (!sparkCode || sparkCode.trim().length <= 30) return [];
+    const matches = [
+      ...sparkCode.matchAll(/\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g),
+    ];
+    return matches
+      .filter((m) => m[3] !== "tier1_rhythm")
+      .map((m) => ({ start: Number(m[1]), end: Number(m[2]) }));
+  }, [sparkCode]);
+  const hasMasterSpark = sparkCode.trim().length > 30;
+  const activeSparkCode = hasExplicitSceneSpark
+    ? activeSceneSparkCode
+    : (hasMasterSpark ? sparkCode : "");
+  const activeSparkStart = hasExplicitSceneSpark ? Number(activeVisualSegment?.start || 0) : 0;
+  const activeSparkDuration = hasExplicitSceneSpark
     ? Math.max(0.5, Number(activeVisualSegment?.end || 0) - activeSparkStart)
     : duration;
+  const hasSparkAtCurrentTime = useMemo(() => {
+    if (hasExplicitSceneSpark) return true;
+    if (!hasMasterSpark) return false;
+    if (sparkCoveredWindows.length === 0) return !activeVideoSrc;
+    return sparkCoveredWindows.some((w) => currentTime >= w.start && currentTime < w.end);
+  }, [hasExplicitSceneSpark, hasMasterSpark, sparkCoveredWindows, activeVideoSrc, currentTime]);
 
   // Derive active callout within current scene
   const activeFaceCallout = useMemo(() => {
@@ -435,7 +455,7 @@ export function useTalkingHeadStudio({
         captionStyleId,
         captionSizeScale,
         hideCaptions: true,
-        hideStoryVisuals: sparkCode.trim().length > 30,
+        hideStoryVisuals: hasSparkAtCurrentTime,
         hiddenCalloutIds,
         cutoutPosition: isCustomCutoutPos
           ? { xPercent: cutoutXPercent, yPercent: cutoutYPercent }
@@ -450,7 +470,7 @@ export function useTalkingHeadStudio({
       effectiveWords,
       duration,
       palette,
-      sparkCode,
+      hasSparkAtCurrentTime,
       layoutMode,
       captionPosition,
       captionYOffset,
@@ -702,7 +722,7 @@ export function useTalkingHeadStudio({
 
   // Exact 1080×1920 Frame-by-Frame MP4 Exporter (100% Shared Canvas Parity)
   const handleDownloadMp4 = useCallback(async () => {
-    if (sparkCode.trim().length > 30 && onExportMP4) {
+    if (!activeVideoSrc && sparkCode.trim().length > 30 && onExportMP4) {
       onExportMP4();
       return;
     }

@@ -3,15 +3,17 @@
 import React from "react";
 import {
   ArrowRight,
-  BookOpen,
-  Brain,
-  CheckCircle2,
-  Mic,
+  AudioLines,
+  Clapperboard,
+  Download,
+  Film,
+  Layers,
+  MessageSquareText,
   Scissors,
-  Sliders,
+  ScanSearch,
   Sparkles,
-  User,
   Video,
+  Wand2,
 } from "lucide-react";
 import Pip from "@zeroedits/components/Pip";
 import type { HeaderTab } from "@zeroedits/components/AppleDockNav";
@@ -25,239 +27,406 @@ interface ZeeViewProps {
   isAdmin?: boolean;
 }
 
-const FORMAT_OPTIONS = [
-  ["auto", "Let Zee choose"],
-  ["cutout", "Talking head + cutouts"],
-  ["storyExplainer", "Story explainer"],
-  ["paperCut", "Paper cut"],
-  ["clay3d", "Clay 3D"],
-  ["imageStory", "Image storyteller"],
-  ["imageStory2", "Image storyteller 2"],
-  ["paperCard", "Paper card"],
-  ["blackNeon", "Black neon"],
-  ["minimal", "Minimal"],
-] as const;
+interface FlowStep {
+  step: string;
+  title: string;
+  summary: string;
+  tab: HeaderTab;
+  action: string;
+  accent: string;
+  icon: React.ReactNode;
+}
+
+interface CapabilityCard {
+  tag: string;
+  title: string;
+  description: string;
+  points: string[];
+  tab: HeaderTab;
+  cta: string;
+  icon: React.ReactNode;
+}
 
 export default function ZeeView({
   onSwitchToTab,
+  onNewReel,
   recentTopic,
   totalReelsCount = 0,
   isAdmin = false,
 }: ZeeViewProps) {
-  const { brain, updateBrain } = useZeeBrain();
+  const { brain } = useZeeBrain();
   const userName = brain.virtualYou.userName.trim();
 
-  const updatePreference = (
-    key: "voiceCadence" | "thinkingStyle" | "preferredFormat" | "signatureHookStyle" | "visualTaste",
-    value: string,
-  ) => {
-    updateBrain((prev) => ({
-      ...prev,
-      virtualYou: { ...prev.virtualYou, [key]: value },
-    }));
-  };
+  const creativeFlow: FlowStep[] = [
+    {
+      step: "01",
+      title: "Single-Prompt Brief",
+      summary:
+        "Type one idea, product, or story. Z maps the hook, script, beat timing, and visual direction automatically.",
+      tab: "edit",
+      action: "Prompt in Studio",
+      accent: "#D5FF40",
+      icon: <Wand2 size={17} />,
+    },
+    {
+      step: "02",
+      title: "Direct & Capture",
+      summary:
+        "Need real camera takes? Z guides your framing, eye-line, and teleprompter pacing shot by shot.",
+      tab: "director",
+      action: "Open Director",
+      accent: "#38BDF8",
+      icon: <Video size={17} />,
+    },
+    {
+      step: "03",
+      title: "Analyze & Auto-Cut",
+      summary:
+        "Upload raw clips and Z transcribes speech, removes silences, filler words, and retakes, and tightens pacing.",
+      tab: "edit",
+      action: "Analyze Footage",
+      accent: "#A78BFA",
+      icon: <ScanSearch size={17} />,
+    },
+    {
+      step: "04",
+      title: "Style, Captions & SFX",
+      summary:
+        "Adds word-synced captions, motion-graphic cutaways, Z3D stylized scenes, and scene-matched sound effects.",
+      tab: "ai",
+      action: "Open AI Studio",
+      accent: "#F59E0B",
+      icon: <Sparkles size={17} />,
+    },
+    {
+      step: "05",
+      title: "Preview & Export MP4",
+      summary:
+        "Inspect the full 9:16 timeline, tweak any single scene with a prompt, and export a ready-to-post MP4.",
+      tab: "edit",
+      action: "Preview & Export",
+      accent: "#34D399",
+      icon: <Download size={17} />,
+    },
+  ];
 
-  const stages: {
-    id: HeaderTab;
-    step: string;
-    title: string;
-    description: string;
-    action: string;
-    icon: React.ReactNode;
-    color: string;
-  }[] = isAdmin
-    ? [
-        {
-          id: "u",
-          step: "01 · UNDERSTAND",
-          title: "Give Zee the story",
-          description: "Talk or type. Zee saves the moment, reflects it back, and asks what it needs to understand better.",
-          action: "Open living memory",
-          icon: <Mic size={18} />,
-          color: "#D5FF40",
-        },
-        {
-          id: "script",
-          step: "02 · WRITE",
-          title: "Shape it into a script",
-          description: "Turn a real memory or fresh idea into a spoken script, a series, or a documentary outline.",
-          action: "Open Script",
-          icon: <BookOpen size={18} />,
-          color: "#B7791F",
-        },
-        {
-          id: "edit",
-          step: "03 · MAKE",
-          title: "Build the video",
-          description: "Bring in your footage, review the transcript, and shape the edit, captions, visuals, and sound.",
-          action: "Open Video Studio",
-          icon: <Scissors size={18} />,
-          color: "#3467A8",
-        },
-        {
-          id: "post",
-          step: "04 · SHARE",
-          title: "Prepare to publish",
-          description: "Review the finished video and its export details before you share it.",
-          action: "Open publishing",
-          icon: <Video size={18} />,
-          color: "#39816A",
-        },
-      ]
-    : [
-        {
-          id: "director",
-          step: "01 · DIRECT",
-          title: "Film with live AI direction",
-          description: "Follow real-time teleprompter pacing, framing cues, and shot-by-shot coaching to capture clean takes.",
-          action: "Open Director",
-          icon: <Video size={18} />,
-          color: "#D5FF40",
-        },
-        {
-          id: "edit",
-          step: "02 · EDIT",
-          title: "Shape the video automatically",
-          description: "Turn raw takes or prompts into tight cuts, kinetic captions, motion graphics, and sound design.",
-          action: "Open Video Studio",
-          icon: <Scissors size={18} />,
-          color: "#3467A8",
-        },
-        {
-          id: "ai",
-          step: "03 · AI STUDIO",
-          title: "Generate Z3D & stylized reels",
-          description: "Pick a visual style and generate full multi-scene AI video productions from a single idea.",
-          action: "Open AI Studio",
-          icon: <Sparkles size={18} />,
-          color: "#B7791F",
-        },
-        {
-          id: "post",
-          step: "04 · COMING SOON",
-          title: "Publish & export hub",
-          description: "Scheduled publishing, platform presets, and one-click export workflows are arriving soon.",
-          action: "View status",
-          icon: <Video size={18} />,
-          color: "#39816A",
-        },
-      ];
+  const capabilities: CapabilityCard[] = [
+    {
+      tag: "End-to-End Creation",
+      title: "Complete Video From One Prompt",
+      description:
+        "Go from a blank page to a finished reel without switching tools. Z handles structure, pacing, visuals, and assembly in one continuous flow.",
+      points: [
+        "Generates scroll-stopping 0–2s hooks and beat-by-beat scripts",
+        "Builds multi-scene visuals, text plates, and transitions automatically",
+        "Lets you regenerate or refine any individual scene in chat",
+      ],
+      tab: "edit",
+      cta: "Create in Video Studio",
+      icon: <Clapperboard size={18} />,
+    },
+    {
+      tag: "Video Intelligence",
+      title: "Analyze Any Video & Fix Pacing",
+      description:
+        "Drop in talking-head recordings, podcasts, or rough clips. Z reads the footage and transcript so you edit by meaning instead of scrubbing timelines.",
+      points: [
+        "Detects dead air, umms, false starts, and accidental repeats",
+        "Highlights weak hook moments and suggests tighter cut points",
+        "Aligns 9:16 reframing and B-roll cutaways to spoken words",
+      ],
+      tab: "edit",
+      cta: "Upload & Analyze",
+      icon: <Scissors size={18} />,
+    },
+    {
+      tag: "How to Make Better Videos",
+      title: "Live Camera & Script Coaching",
+      description:
+        "Not sure how to shoot or deliver a line? Z coaches you while filming so your raw footage already looks edited before post-production.",
+      points: [
+        "Breath-chunked teleprompter with natural delivery cues",
+        "Real-time framing, headroom, and lighting feedback",
+        "Clone pacing and visual rhythm from reference reels",
+      ],
+      tab: "director",
+      cta: "Launch Live Director",
+      icon: <Film size={18} />,
+    },
+    {
+      tag: "Visual Worlds",
+      title: "Motion Graphics & AI Storyboards",
+      description:
+        "Choose a visual language—editorial paper cards, clay 3D, anime impact, shadowbox, or Z3D—and Z renders every beat in that style.",
+      points: [
+        "Supports talking-head overlays, faceless explainers, and full AI reels",
+        "Keeps characters, palette, and typography consistent across scenes",
+        "Inspect and edit Script, Cast, Scenes, Cuts, and Audio per beat",
+      ],
+      tab: "ai",
+      cta: "Explore AI Studio",
+      icon: <Layers size={18} />,
+    },
+    {
+      tag: "Captions & Sound",
+      title: "Kinetic Typography & SFX Mixing",
+      description:
+        "Every word and transition lands with crisp visual emphasis and clean, commercial-safe sound design that never drowns out your voice.",
+      points: [
+        "Single-source word-by-word active captions with keyword highlights",
+        "Automatic voiceover generation or synced creator audio",
+        "Frame-accurate whooshes, impacts, and foley ducked under speech",
+      ],
+      tab: "edit",
+      cta: "Open Caption & Audio Flow",
+      icon: <AudioLines size={18} />,
+    },
+    {
+      tag: "Iterative Control",
+      title: "Conversational Scene Editing",
+      description:
+        "Nothing is locked in a black box. Ask Z to change a hook, swap a cutaway, shorten a beat, or switch aspect ratios in plain language.",
+      points: [
+        "Chat-driven revisions on the active project without starting over",
+        "Instant mobile and desktop 9:16 preview before downloading",
+        "Saves project history so you can reopen and remix anytime",
+      ],
+      tab: "edit",
+      cta: "Start Editing with Z",
+      icon: <MessageSquareText size={18} />,
+    },
+  ];
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-3 pb-10 pt-2 sm:px-6 animate-fade-in">
-      <section className="grid gap-5 rounded-[28px] border border-[#2A2E3D] bg-gradient-to-br from-[#14161D] via-[#181B24] to-[#14161D] p-5 shadow-[0_18px_55px_rgba(0,0,0,0.4)] sm:p-8 lg:grid-cols-[1fr_300px] lg:items-center">
-        <div>
-          <p className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/30 bg-[#D5FF40]/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
-            <Sparkles size={12} /> Your creative partner
-          </p>
-          <h1 className="mt-3 max-w-3xl font-serif text-3xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">
-            Zee helps you turn what matters into something you can share.
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#C0C2B8] sm:text-base">
-            Start with your own story or an idea. Zee helps you understand it, write it in your voice, shape the video, and prepare the finished piece. You can review and adjust each step.
-          </p>
-          <div className="mt-5 flex flex-wrap gap-2.5">
-            {isAdmin ? (
-              <>
-                <button type="button" onClick={() => onSwitchToTab("u")} className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-3 text-sm font-semibold text-[#0A0B0E] shadow-sm transition hover:bg-[#C0EC2B]">
-                  <Mic size={16} /> Talk to Zee <ArrowRight size={15} />
-                </button>
-                <button type="button" onClick={() => onSwitchToTab("script")} className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#D5FF40]">
-                  <BookOpen size={16} /> Start a script
-                </button>
-              </>
-            ) : (
-              <>
-                <button type="button" onClick={() => onSwitchToTab("director")} className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-3 text-sm font-semibold text-[#0A0B0E] shadow-sm transition hover:bg-[#C0EC2B]">
-                  <Video size={16} /> Open Director <ArrowRight size={15} />
-                </button>
-                <button type="button" onClick={() => onSwitchToTab("edit")} className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#D5FF40]">
-                  <Scissors size={16} /> Open Video Studio
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+    <div className="mx-auto w-full max-w-[1380px] px-3 pb-14 pt-2 sm:px-6 animate-fade-in">
+      {/* Hero Section */}
+      <section className="relative overflow-hidden rounded-[28px] border border-[#2A2E3D] bg-gradient-to-br from-[#14161D] via-[#171B26] to-[#111319] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.45)] sm:p-8 lg:p-10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#D5FF40]/10 blur-3xl"
+        />
+        <div className="relative grid gap-6 lg:grid-cols-[1fr_320px] lg:items-center">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/30 bg-[#D5FF40]/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
+              <Sparkles size={12} /> Z · End-to-End Video Engine
+            </span>
 
-        <div className="flex items-center gap-4 rounded-2xl border border-[#2A2E3D] bg-[#14161D] p-4">
-          <Pip mood="happy" size={68} interactive showDialogue={false} />
-          <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#D5FF40]">Zee is ready</p>
-            <p className="mt-1 font-serif text-xl text-white">{userName ? `Welcome, ${userName}` : "Your workspace"}</p>
-            <p className="mt-1 text-xs leading-5 text-[#C0C2B8]">
-              {brain.memories.length} saved {brain.memories.length === 1 ? "story" : "stories"} · {brain.gallery.length} visuals · {totalReelsCount} {totalReelsCount === 1 ? "script" : "scripts"} made
+            <h1 className="mt-4 max-w-3xl font-serif text-3xl font-semibold leading-[1.12] tracking-tight text-white sm:text-5xl">
+              One prompt to plan, film, analyze, and finish your entire video.
+            </h1>
+
+            <p className="mt-3.5 max-w-2xl text-sm leading-6 text-[#C0C2B8] sm:text-base">
+              Z is your complete creative flow inside ZeroEdits. Whether you start with a single sentence or raw camera footage, Z writes the script, coaches your shots, analyzes pacing, cuts dead air, designs motion graphics and captions, and exports a ready-to-share MP4.
             </p>
-            {recentTopic && <p className="mt-2 truncate text-[10px] text-[#C0C2B8]" title={recentTopic}>Last activity: {recentTopic}</p>}
+
+            <div className="mt-6 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onNewReel) onNewReel();
+                  onSwitchToTab("edit");
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-3 text-sm font-bold text-[#0A0B0E] shadow-[0_0_24px_rgba(213,255,64,0.22)] transition hover:bg-[#C0EC2B] cursor-pointer"
+              >
+                <Wand2 size={16} /> Start with a Prompt <ArrowRight size={15} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSwitchToTab("director")}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#38BDF8] hover:text-[#38BDF8] cursor-pointer"
+              >
+                <Video size={16} /> Live Director
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSwitchToTab("ai")}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#D5FF40] hover:text-[#D5FF40] cursor-pointer"
+              >
+                <Sparkles size={16} /> AI Studio
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4 rounded-2xl border border-[#2A2E3D] bg-[#0D0F14]/90 p-4 sm:p-5">
+            <Pip mood="happy" size={64} interactive showDialogue={false} />
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#D5FF40]">
+                Z Workspace Ready
+              </p>
+              <p className="mt-1 font-serif text-xl text-white">
+                {userName ? `Welcome, ${userName}` : "Creative Flow Active"}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-[#9EA4B8]">
+                {totalReelsCount} {totalReelsCount === 1 ? "project" : "projects"} · {brain.memories.length} {brain.memories.length === 1 ? "story" : "stories"} · {brain.gallery.length} visuals
+              </p>
+              {recentTopic && (
+                <p
+                  className="mt-2 truncate rounded-lg bg-white/[0.04] px-2.5 py-1 text-[10px] text-[#C0C2B8]"
+                  title={recentTopic}
+                >
+                  Recent: {recentTopic}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      <section className="mt-7">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+      {/* 5-Step End-to-End Creative Flow */}
+      <section className="mt-8">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">How it works</p>
-            <h2 className="mt-1 font-serif text-2xl text-white">From your first thought to a finished video</h2>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
+              The Creative Flow
+            </p>
+            <h2 className="mt-1 font-serif text-2xl text-white sm:text-3xl">
+              How Z builds a complete video end-to-end
+            </h2>
           </div>
-          <p className="text-xs text-[#C0C2B8]">You stay in control at every step.</p>
+          <p className="text-xs text-[#9EA4B8]">
+            Click any stage to jump straight into that tool.
+          </p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {stages.map((stage) => (
-            <button key={stage.id} type="button" onClick={() => onSwitchToTab(stage.id)} className="group flex min-h-[210px] flex-col rounded-2xl border border-[#2A2E3D] bg-[#14161D] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#D5FF40] hover:shadow-md">
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {creativeFlow.map((item) => (
+            <button
+              key={item.step}
+              type="button"
+              onClick={() => onSwitchToTab(item.tab)}
+              className="group flex flex-col rounded-2xl border border-[#242836] bg-[#14161D] p-4 text-left transition hover:-translate-y-0.5 hover:border-[#D5FF40]/70 cursor-pointer"
+            >
               <div className="flex w-full items-center justify-between">
-                <span className="text-[9px] font-semibold tracking-[0.12em]" style={{ color: stage.color }}>{stage.step}</span>
-                <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ color: stage.color, backgroundColor: `${stage.color}14` }}>{stage.icon}</span>
+                <span
+                  className="mono text-[10px] font-bold tracking-[0.14em]"
+                  style={{ color: item.accent }}
+                >
+                  STEP {item.step}
+                </span>
+                <span
+                  className="grid h-8 w-8 place-items-center rounded-xl"
+                  style={{ color: item.accent, backgroundColor: `${item.accent}18` }}
+                >
+                  {item.icon}
+                </span>
               </div>
-              <h3 className="mt-4 font-serif text-xl text-white">{stage.title}</h3>
-              <p className="mt-1.5 flex-1 text-xs leading-5 text-[#C0C2B8]">{stage.description}</p>
-              <span className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#C0C2B8] group-hover:text-[#D5FF40]">{stage.action}<ArrowRight size={13} /></span>
+
+              <h3 className="mt-3.5 text-base font-semibold text-white">
+                {item.title}
+              </h3>
+              <p className="mt-1.5 flex-1 text-xs leading-5 text-[#A9AFBF]">
+                {item.summary}
+              </p>
+
+              <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#C0C2B8] group-hover:text-[#D5FF40]">
+                {item.action} <ArrowRight size={13} />
+              </span>
             </button>
           ))}
         </div>
       </section>
 
-      <section className="mt-7 rounded-[24px] border border-[#2A2E3D] bg-[#14161D] p-5 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* Detailed Z Breakdown */}
+      <section className="mt-9">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <p className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]"><Sliders size={13} /> Your controls</p>
-            <h2 className="mt-1 font-serif text-2xl text-white">Adjust how Zee works with you</h2>
-            <p className="mt-1 max-w-2xl text-xs leading-5 text-[#C0C2B8]">These saved preferences follow your work into Script and Video Studio. Change them whenever your direction changes.</p>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
+              What Z Can Do
+            </p>
+            <h2 className="mt-1 font-serif text-2xl text-white sm:text-3xl">
+              Every capability inside your creative workspace
+            </h2>
           </div>
-          <button type="button" onClick={() => onSwitchToTab("u")} className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A2E3D] px-3 py-2 text-xs font-semibold text-[#C0C2B8] transition hover:border-[#D5FF40] hover:text-[#D5FF40]"><User size={14} /> Personal and brand profile</button>
+          <p className="text-xs text-[#9EA4B8]">
+            Make, analyze, direct, stylize, and export in one place.
+          </p>
         </div>
 
-        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <label className="text-xs font-semibold text-[#C0C2B8]">Writing voice
-            <input value={brain.virtualYou.voiceCadence} onChange={(event) => updatePreference("voiceCadence", event.target.value)} placeholder="Warm, direct, thoughtful, natural..." className="mt-1.5 h-10 w-full rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-3 text-sm font-normal text-white outline-none focus:border-[#D5FF40]" />
-          </label>
-          <label className="text-xs font-semibold text-[#C0C2B8]">How Zee should shape a story
-            <input value={brain.virtualYou.thinkingStyle} onChange={(event) => updatePreference("thinkingStyle", event.target.value)} placeholder="Keep it grounded; ask when context is missing..." className="mt-1.5 h-10 w-full rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-3 text-sm font-normal text-white outline-none focus:border-[#D5FF40]" />
-          </label>
-          <label className="text-xs font-semibold text-[#C0C2B8]">Default visual direction
-            <input value={brain.virtualYou.visualTaste} onChange={(event) => updatePreference("visualTaste", event.target.value)} placeholder="Clean captions, warm colors, real footage..." className="mt-1.5 h-10 w-full rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-3 text-sm font-normal text-white outline-none focus:border-[#D5FF40]" />
-          </label>
-          <label className="text-xs font-semibold text-[#C0C2B8]">Hook preference
-            <input value={brain.virtualYou.signatureHookStyle} onChange={(event) => updatePreference("signatureHookStyle", event.target.value)} placeholder="Start with a real detail or honest question..." className="mt-1.5 h-10 w-full rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-3 text-sm font-normal text-white outline-none focus:border-[#D5FF40]" />
-          </label>
-          <label className="text-xs font-semibold text-[#C0C2B8]">Default video style
-            <select value={brain.virtualYou.preferredFormat || "auto"} onChange={(event) => updatePreference("preferredFormat", event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-3 text-sm font-normal text-white outline-none focus:border-[#D5FF40]">
-              {FORMAT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <div className="flex items-end">
-            <p className="flex items-start gap-2 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] px-3 py-2.5 text-[10px] leading-4 text-[#C0C2B8]"><CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[#D5FF40]" />Zee uses your saved stories as evidence and asks before filling gaps.</p>
-          </div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {capabilities.map((cap) => (
+            <div
+              key={cap.title}
+              className="flex flex-col rounded-2xl border border-[#242836] bg-[#14161D] p-5 transition hover:border-[#343A4F]"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5FF40]/25 bg-[#D5FF40]/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D5FF40]">
+                  {cap.tag}
+                </span>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#2A2E3D] bg-[#0D0F14] text-[#D5FF40]">
+                  {cap.icon}
+                </span>
+              </div>
+
+              <h3 className="mt-3.5 font-serif text-xl font-semibold text-white">
+                {cap.title}
+              </h3>
+              <p className="mt-2 text-xs leading-5 text-[#A9AFBF]">
+                {cap.description}
+              </p>
+
+              <ul className="mt-4 flex-1 space-y-2 border-t border-white/[0.06] pt-3.5">
+                {cap.points.map((point) => (
+                  <li
+                    key={point}
+                    className="flex items-start gap-2 text-xs leading-5 text-[#D8DCE6]"
+                  >
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D5FF40]" />
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <button
+                type="button"
+                onClick={() => onSwitchToTab(cap.tab)}
+                className="mt-4 inline-flex items-center justify-between rounded-xl border border-[#2A2E3D] bg-[#0D0F14] px-3.5 py-2.5 text-xs font-semibold text-white transition hover:border-[#D5FF40] hover:text-[#D5FF40] cursor-pointer"
+              >
+                <span>{cap.cta}</span>
+                <ArrowRight size={14} />
+              </button>
+            </div>
+          ))}
         </div>
       </section>
 
-      <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#14161D] border border-[#2A2E3D] px-5 py-4 text-white">
-        <div className="flex items-center gap-3">
-          <Brain size={20} className="text-[#D5FF40]" />
-          <div>
-            <p className="text-sm font-semibold">Zee works across one connected workspace</p>
-            <p className="mt-0.5 text-[10px] text-white/60">Your memories, scripts, edits, and publishing steps stay connected.</p>
-          </div>
+      {/* Bottom Launch Bar */}
+      <section className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] to-[#181C26] px-5 py-4 sm:px-6">
+        <div>
+          <p className="text-sm font-semibold text-white">
+            Ready to build your next video with Z?
+          </p>
+          <p className="mt-0.5 text-xs text-[#9EA4B8]">
+            Start with a single prompt in Video Studio, upload footage to analyze, or film with Live Director.
+          </p>
         </div>
-        <button type="button" onClick={() => onSwitchToTab("edit")} className="inline-flex items-center gap-2 rounded-lg bg-[#D5FF40] px-3.5 py-2 text-xs font-bold text-[#0A0B0E] transition hover:bg-[#C0EC2B]">Open Video Studio <ArrowRight size={14} /></button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onSwitchToTab("script")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A2E3D] bg-[#0D0F14] px-3.5 py-2 text-xs font-semibold text-[#C0C2B8] transition hover:border-[#D5FF40] hover:text-[#D5FF40] cursor-pointer"
+            >
+              Script Room
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onSwitchToTab("ai")}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A2E3D] bg-[#0D0F14] px-3.5 py-2 text-xs font-semibold text-white transition hover:border-[#D5FF40] hover:text-[#D5FF40] cursor-pointer"
+          >
+            AI Studio
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchToTab("edit")}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#D5FF40] px-4 py-2 text-xs font-bold text-[#0A0B0E] transition hover:bg-[#C0EC2B] cursor-pointer"
+          >
+            Open Video Studio <ArrowRight size={14} />
+          </button>
+        </div>
       </section>
     </div>
   );

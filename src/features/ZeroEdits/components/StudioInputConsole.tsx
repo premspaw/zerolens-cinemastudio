@@ -77,6 +77,7 @@ export interface StudioInputConsoleProps {
   isGeneratingCode: boolean;
   generatingStep: string;
   isInternetEnabled: boolean;
+  setIsInternetEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
   audioStyle: string;
 }
 
@@ -142,6 +143,7 @@ export default function StudioInputConsole({
   isGeneratingCode,
   generatingStep,
   isInternetEnabled,
+  setIsInternetEnabled,
   audioStyle,
 }: StudioInputConsoleProps) {
   const consoleContainerRef = React.useRef<HTMLDivElement>(null);
@@ -339,6 +341,8 @@ export default function StudioInputConsole({
                 voiceEnabled={voiceEnabled}
                 soundEffectsEnabled={soundEffectsEnabled}
                 setSoundEffectsEnabled={setSoundEffectsEnabled}
+                isInternetEnabled={isInternetEnabled}
+                setIsInternetEnabled={setIsInternetEnabled}
                 audioFileInputRef={audioFileInputRef}
                 handleAudioVoiceoverFile={handleAudioVoiceoverFile}
                 referenceImageName={referenceImageName}

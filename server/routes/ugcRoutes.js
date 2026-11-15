@@ -1425,6 +1425,35 @@ Return ONLY valid JSON.`
         }
     });
 
+    const R2_UNAVAILABLE_CODES = new Set([
+        'EACCES', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT',
+        'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'ECONNABORTED', 'EPIPE',
+        'ERR_NETWORK', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET',
+    ]);
+    const R2_UNAVAILABLE_MESSAGE_RE = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EACCES|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|ECONNRESET|ECONNABORTED|EPIPE|socket hang up|TimeoutError|R2 not configured/i;
+    const isR2UnavailableError = (error) => {
+        const causes = [error, ...(Array.isArray(error?.errors) ? error.errors : []), error?.cause];
+        return causes.some((cause) =>
+            R2_UNAVAILABLE_CODES.has(cause?.code) ||
+            R2_UNAVAILABLE_MESSAGE_RE.test(cause?.message || '') ||
+            cause?.name === 'TimeoutError' ||
+            Number(cause?.$metadata?.httpStatusCode) >= 500
+        );
+    };
+
+    const safeParseR2Project = (raw) => {
+        if (!raw || typeof raw !== 'string') return null;
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    };
+
+    const isR2NotFound = (err) =>
+        ['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(err?.name) ||
+        err?.$metadata?.httpStatusCode === 404;
+
     // Independent Pipeline C story planning. Pipeline A/B planning and prompts remain separate.
     router.post('/pipeline-c/project', localUgcAiAuth, async (req, res) => {
         try {
@@ -1467,28 +1496,13 @@ Return ONLY valid JSON.`
             return res.json({ success: true, storyId, updatedAt: checkpoint.updatedAt });
         } catch (error) {
             console.error('[PIPELINE-C] R2 project checkpoint save failed:', error);
-            const networkErrorCodes = new Set(['EACCES', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT']);
-            const causes = [error, ...(Array.isArray(error?.errors) ? error.errors : []), error?.cause];
-            const networkUnavailable = causes.some((cause) => networkErrorCodes.has(cause?.code));
+            const networkUnavailable = isR2UnavailableError(error);
             const message = networkUnavailable
                 ? 'This server cannot reach Cloudflare R2 over HTTPS. Restart it with outbound network access, then retry saving.'
                 : error.message || 'Could not save the Pipeline C project to R2.';
             return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: message });
         }
     });
-
-    const safeParseR2Project = (raw) => {
-        if (!raw || typeof raw !== 'string') return null;
-        try {
-            return JSON.parse(raw);
-        } catch {
-            return null;
-        }
-    };
-
-    const isR2NotFound = (err) =>
-        ['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(err?.name) ||
-        err?.$metadata?.httpStatusCode === 404;
 
     router.get('/pipeline-c/project/latest', localUgcAiAuth, async (req, res) => {
         try {
@@ -1506,7 +1520,7 @@ Return ONLY valid JSON.`
             }
         } catch (error) {
             console.error('[PIPELINE-C] R2 project checkpoint restore failed:', error);
-            const networkUnavailable = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i.test(error?.message || '');
+            const networkUnavailable = isR2UnavailableError(error);
             return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C project from R2.' });
         }
     });
@@ -1567,7 +1581,7 @@ Return ONLY valid JSON.`
             return res.json({ projects: projects.slice(0, 100) });
         } catch (error) {
             console.error('[PIPELINE-C] Saved story list failed:', error);
-            const networkUnavailable = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i.test(error?.message || '');
+            const networkUnavailable = isR2UnavailableError(error);
             return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: error.message || 'Could not list saved Pipeline C stories.' });
         }
     });
@@ -1580,17 +1594,17 @@ Return ONLY valid JSON.`
             const storyId = storageSegment(String(req.params.storyId || ''), 'story ID');
             const key = `users/${user.id}/pipeline-c/projects/${storyId}.json`;
             try {
-                const project = JSON.parse(await deps.storageService.readFromR2(key));
-                if (project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || project?.storyId !== storyId) return res.status(404).json({ error: 'Saved story not found.' });
+                const project = safeParseR2Project(await deps.storageService.readFromR2(key));
+                if (!project || project?.ownerUserId !== user.id || project?.pipeline !== 'pipeline-c' || project?.storyId !== storyId) return res.status(404).json({ error: 'Saved story not found.' });
                 return res.json({ project });
             } catch (readError) {
-                if (['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(readError?.name) || readError?.$metadata?.httpStatusCode === 404) {
+                if (isR2NotFound(readError)) {
                     const activeKey = `users/${user.id}/pipeline-c/active.json`;
                     try {
-                        const activeProject = JSON.parse(await deps.storageService.readFromR2(activeKey));
+                        const activeProject = safeParseR2Project(await deps.storageService.readFromR2(activeKey));
                         if (activeProject?.ownerUserId === user.id && activeProject?.pipeline === 'pipeline-c' && (activeProject.storyId || activeProject.activeStoryId) === storyId) return res.json({ project: activeProject });
                     } catch (activeError) {
-                        if (!['NoSuchKey', 'NotFound', 'NoSuchObject'].includes(activeError?.name) && activeError?.$metadata?.httpStatusCode !== 404) throw activeError;
+                        if (!isR2NotFound(activeError)) throw activeError;
                     }
                     return res.status(404).json({ error: 'Saved story not found.' });
                 }
@@ -1598,7 +1612,8 @@ Return ONLY valid JSON.`
             }
         } catch (error) {
             console.error('[PIPELINE-C] Saved story restore failed:', error);
-            return res.status(error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C story.' });
+            const networkUnavailable = isR2UnavailableError(error);
+            return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C story.' });
         }
     });
 

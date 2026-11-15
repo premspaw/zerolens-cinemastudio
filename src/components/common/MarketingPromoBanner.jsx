@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Sparkles, ArrowRight, Zap, Flame, Tag } from 'lucide-react';
+import { Sparkles, ArrowRight, Zap, Flame, Tag, TrendingDown } from 'lucide-react';
 import { useAppStore } from '../../store';
 
 export default function MarketingPromoBanner({ onCtaClick, className = '' }) {
@@ -21,76 +21,74 @@ export default function MarketingPromoBanner({ onCtaClick, className = '' }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: -10 }}
+      initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: 'easeOut' }}
+      transition={{ duration: 0.35, ease: 'easeOut' }}
       onClick={handleClick}
-      className={`relative w-full overflow-hidden rounded-2xl border border-[#D4FF00]/40 bg-[#070709] shadow-[0_0_50px_rgba(212,255,0,0.18)] hover:shadow-[0_0_70px_rgba(212,255,0,0.3)] transition-all duration-300 cursor-pointer group ${className}`}
+      className={`relative w-full overflow-hidden rounded-2xl border border-[#D4FF00]/35 bg-gradient-to-r from-[#0f1307] via-[#090b10] to-[#06140f] shadow-[0_8px_32px_rgba(212,255,0,0.08)] hover:border-[#D4FF00]/60 hover:shadow-[0_10px_38px_rgba(212,255,0,0.16)] transition-all duration-300 cursor-pointer group ${className}`}
     >
-      {/* Banner Graphic Image Container */}
-      <div className="relative w-full aspect-[1536/900] sm:aspect-[1536/860] max-h-[460px] overflow-hidden bg-black">
-        <img
-          src="/pricing/optimized/season-discount-banner-1200.webp"
-          decoding="async"
-          width={1200}
-          height={800}
-          onError={(e) => {
-            if (e.currentTarget.src.endsWith('.webp')) e.currentTarget.src = '/pricing/season-discount-banner.jpg';
-          }}
-          alt="ZeroLens AI Studio - Viral UGC Ads at ₹30 - 30% OFF Season Sale"
-          className="w-full h-full object-cover object-center transform transition-transform duration-700 ease-out group-hover:scale-[1.015]"
-          loading="eager"
-        />
+      {/* Subtle Ad-Friendly Animated Light Sweep */}
+      <motion.div
+        aria-hidden="true"
+        initial={{ x: '-100%' }}
+        animate={{ x: '220%' }}
+        transition={{ repeat: Infinity, repeatDelay: 4.5, duration: 2.2, ease: 'easeInOut' }}
+        className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-[#D4FF00]/[0.09] to-transparent skew-x-[-18deg]"
+      />
 
-        {/* Subtle Ambient Border Glow */}
-        <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-[#D4FF00]/30 pointer-events-none group-hover:ring-[#D4FF00]/60 transition-all" />
+      {/* Top Accent Hairline */}
+      <div className="h-[2px] w-full bg-gradient-to-r from-[#D4FF00] via-emerald-400 to-cyan-400 opacity-85" />
 
-        {/* Top-Right Floating Season Badge */}
-        <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#D4FF00] text-black font-black text-[10px] sm:text-xs uppercase tracking-wider shadow-[0_0_25px_rgba(212,255,0,0.6)]">
-            <Flame className="w-3.5 h-3.5 fill-black text-black" />
-            Season Special Active
-          </span>
+      <div className="relative z-10 px-3.5 py-3 sm:px-5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        {/* Left: Offer Diagram + Headline */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
+          {/* Compact Inline Offer Comparison Diagram */}
+          <div className="inline-flex items-center gap-2 self-start sm:self-auto px-2.5 py-1.5 rounded-xl bg-black/50 border border-[#D4FF00]/30 shrink-0">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4FF00] text-black font-black text-[10px] uppercase tracking-wider">
+              <Flame className="w-3 h-3 fill-black text-black" />
+              30% OFF
+            </span>
+            <svg width="26" height="14" viewBox="0 0 26 14" fill="none" className="shrink-0 text-[#D4FF00]" aria-hidden="true">
+              <path d="M1 7H23M23 7L18 2M23 7L18 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-300">
+              <TrendingDown className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Save 99%</span>
+            </span>
+          </div>
+
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-bold text-white tracking-tight">
+              Studio-grade UGC &amp; video ads for <span className="text-[#D4FF00]">₹30–₹50</span> instead of ₹15,000+ shoots
+            </p>
+          </div>
         </div>
 
-        {/* Bottom CTA Overlay Bar on Hover/Default */}
-        <div className="absolute bottom-3 right-3 sm:bottom-5 sm:right-5 z-10">
+        {/* Right: Value Pills + CTA */}
+        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 text-[10.5px] sm:text-xs font-medium text-zinc-300">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10">
+              <Tag className="w-3 h-3 text-[#D4FF00]" />
+              <span>10s UGC: <strong className="text-white font-bold">₹30</strong></span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10">
+              <Sparkles className="w-3 h-3 text-cyan-400" />
+              <span>Full Ad: <strong className="text-white font-bold">₹50</strong></span>
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               handleClick();
             }}
-            className="px-5 py-2.5 sm:px-6 sm:py-3 rounded-xl bg-gradient-to-r from-[#D4FF00] to-yellow-400 hover:from-[#e6ff00] hover:to-yellow-300 text-black font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_35px_rgba(212,255,0,0.6)] hover:shadow-[0_0_50px_rgba(212,255,0,0.85)] active:scale-[0.98] transition-all cursor-pointer"
+            className="w-full sm:w-auto px-3.5 py-2 sm:px-4 rounded-xl bg-gradient-to-r from-[#D4FF00] to-lime-300 hover:from-[#e6ff33] hover:to-lime-200 text-black font-black text-[11px] sm:text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(212,255,0,0.3)] active:scale-[0.98] transition-all cursor-pointer shrink-0"
           >
-            <Zap className="w-4 h-4 fill-black" />
-            <span>Claim 30% Discount</span>
-            <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+            <Zap className="w-3.5 h-3.5 fill-black" />
+            <span>Claim 30% Off</span>
+            <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
           </button>
-        </div>
-      </div>
-
-      {/* Feature Highlights Quick Bar */}
-      <div className="bg-[#0b0b0f] border-t border-white/10 px-4 py-2.5 flex items-center justify-between flex-wrap gap-2 text-[10px] sm:text-xs">
-        <div className="flex items-center gap-3 sm:gap-5 flex-wrap text-white/75 font-medium">
-          <span className="flex items-center gap-1.5">
-            <Tag className="w-3.5 h-3.5 text-[#D4FF00]" />
-            <span>Single UGC Video: <strong className="text-white font-bold">₹30</strong></span>
-          </span>
-          <span className="text-white/20">•</span>
-          <span className="flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Complete Ready-to-Post Ad: <strong className="text-white font-bold">₹50</strong></span>
-          </span>
-          <span className="text-white/20 hidden sm:inline">•</span>
-          <span className="hidden sm:inline text-white/60">
-            ⚡ Save 99% vs Traditional Agency Shoots (₹15,000+)
-          </span>
-        </div>
-
-        <div className="text-[10px] sm:text-xs font-bold text-[#D4FF00] hover:underline flex items-center gap-1 ml-auto">
-          <span>Get Started Now</span>
-          <ArrowRight className="w-3 h-3" />
         </div>
       </div>
     </motion.div>

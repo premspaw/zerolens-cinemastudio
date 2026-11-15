@@ -1,13 +1,16 @@
-import { readModelResponse } from "@zeroedits/lib/model-response";
-import { getMetaApiKey, getMetaEndpoint, getMetaModelId } from "@zeroedits/lib/meta-api";
+import fs from "node:fs";
+import path from "node:path";
+import { GoogleAuth } from "google-auth-library";
 import { spawn } from "node:child_process";
 import type { EditPlan, TranscriptSegment } from "../types.ts";
 
-const SPARK_VISUAL_SYSTEM = `You are Meta Muse Spark 1.3, a senior creative-coding and motion-design engineer. Build an original, polished, transparent HTML/React/SVG animation layer from Wonder's exact timed visual plan for an existing talking-head video.
+const HYDROGEN_MODEL = process.env.HYDROGEN_MODEL || "gemini-4-hydrogen";
+
+const HYDROGEN_VISUAL_SYSTEM = `You are Gemini 4 Hydrogen (${HYDROGEN_MODEL}), a senior creative-coding and motion-design engineer. Stage 1 (Gemini 4 Argon) produced the timed visual beat plan; build an original, polished, transparent HTML/React/SVG animation layer from that exact timed plan for an existing talking-head video.
 
 Return one executable TSX React component, default-exported as SparkStoryVisuals. It receives currentTime (seconds on the full video timeline), duration, frame, fps, width (1080), height (1920), and isPlaying. All motion must be deterministic from currentTime. Do not use internal timers or wall-clock animation loops.
 
-This is an OVERLAY: the background must remain fully transparent. Draw no full-frame background, dark wash, vignette, video, captions, transcript, repeated headline cards, generic dashboard, or persistent decoration. Use only the available runtime libraries (React, Framer Motion, lucide-react, inline CSS, SVG). Every visual should be custom and recognizable from its own scene's spoken line and Wonder direction. Create strong silhouettes, layered depth, clear contrast, deliberate composition, beautiful color, and expressive entrances/exits. Use varied spatial placement and animation language across scenes. Never default to phones, scroll feeds, pills, cards, circles, or the same composition unless the spoken line calls for them. Keep an element visible only in the exact time window of its scene. The completed TSX must compile in both browser preview and Remotion rendering.`;
+This is an OVERLAY: the background must remain fully transparent. Draw no full-frame background, dark wash, vignette, video, captions, transcript, repeated headline cards, generic dashboard, or persistent decoration. Use only the available runtime libraries (React, Framer Motion, lucide-react, inline CSS, SVG). Every visual should be custom and recognizable from its own scene's spoken line and Argon direction. Create strong silhouettes, layered depth, clear contrast, deliberate composition, beautiful color, and expressive entrances/exits. Use varied spatial placement and animation language across scenes. Never default to phones, scroll feeds, pills, cards, circles, or the same composition unless the spoken line calls for them. Keep an element visible only in the exact time window of its scene. The completed TSX must compile in both browser preview and Remotion rendering.`;
 
 function extractSpeakerReferenceFrame(videoPath: string, timestamp: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -37,6 +40,22 @@ function extractSpeakerReferenceFrame(videoPath: string, timestamp: number): Pro
   });
 }
 
+async function getVertexAccessToken(): Promise<string> {
+  const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), "new-zerolens-api.json");
+  if (!fs.existsSync(keyPath)) {
+    throw new Error("Vertex service-account credentials are not configured for Gemini 4 Hydrogen.");
+  }
+  const auth = new GoogleAuth({
+    keyFile: keyPath,
+    scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+  });
+  const client = await auth.getClient();
+  const tokenRes = await client.getAccessToken();
+  const token = typeof tokenRes === "string" ? tokenRes : tokenRes?.token;
+  if (!token) throw new Error("Failed to acquire Vertex AI access token for Gemini 4 Hydrogen.");
+  return token;
+}
+
 export async function generateSparkVisualOverlay(params: {
   editPlan: EditPlan;
   transcript: TranscriptSegment[];
@@ -46,9 +65,9 @@ export async function generateSparkVisualOverlay(params: {
   onLogEvent?: (event: string, meta?: Record<string, unknown>) => void;
   fetchImpl?: typeof fetch;
 }): Promise<string> {
-  const { editPlan, transcript, duration, runId, cleanVideoPath, onLogEvent, fetchImpl = fetch } = params;
-  const apiKey = getMetaApiKey();
-  if (!apiKey) throw new Error("Spark 1.3 is not configured. Set MODEL_API_KEY before generating Pipeline B animations.");
+  const { editPlan, duration, runId, cleanVideoPath, onLogEvent, fetchImpl = fetch } = params;
+  const token = await getVertexAccessToken();
+  const projectId = process.env.GOOGLE_PROJECT_ID || "new-zerolens-api";
 
   const words = (editPlan.editedTranscript || []).map((segment) => ({
     start: segment.start,
@@ -68,7 +87,7 @@ export async function generateSparkVisualOverlay(params: {
     transition: scene.transitionDirection,
     cameraZoom: scene.cameraZoom,
   }));
-  if (!scenePlan.length) throw new Error("Wonder returned no visual scenes for Spark to animate.");
+  if (!scenePlan.length) throw new Error("Argon returned no visual scenes for Hydrogen to animate.");
 
   const prompt = `Create the full-video transparent animation overlay now. Each timed beat below is an independent art-direction brief; invent bespoke visuals and motion for each, while keeping an intentional visual identity across the reel. The script is authoritative. Do not reuse a scene's design for other beats.
 
@@ -80,7 +99,7 @@ Template/style direction: ${editPlan.templateId}
 Full duration: ${duration.toFixed(2)} seconds
 Run: ${runId}
 
-WONDER SCENE PLAN:
+ARGON SCENE PLAN:
 ${JSON.stringify(scenePlan, null, 2)}
 
 EDITED DIALOGUE TIMING:
@@ -95,51 +114,60 @@ Implement the real objects and actions. Use the scene start/end values as absolu
       ? await extractSpeakerReferenceFrame(cleanVideoPath, Math.min(0.8, Math.max(0, duration * 0.15)))
       : null;
     if (referenceFrame) {
-      onLogEvent?.("SPARK_SPEAKER_REFERENCE_FRAME_ATTACHED", {
+      onLogEvent?.("HYDROGEN_SPEAKER_REFERENCE_FRAME_ATTACHED", {
         runId,
         sampledAt: Math.min(0.8, Math.max(0, duration * 0.15)),
         bytes: referenceFrame.length,
       });
     }
-    const userContent: any[] = [{ type: "input_text", text: prompt }];
+    const parts: any[] = [];
     if (referenceFrame) {
-      userContent.push({
-        type: "input_image",
-        image_url: `data:image/jpeg;base64,${referenceFrame.toString("base64")}`,
+      parts.push({
+        inlineData: {
+          mimeType: "image/jpeg",
+          data: referenceFrame.toString("base64"),
+        },
       });
     }
-    const response = await fetchImpl(getMetaEndpoint("responses"), {
+    parts.push({ text: prompt });
+
+    const url = `https://aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/global/publishers/google/models/${HYDROGEN_MODEL}:generateContent`;
+    const response = await fetchImpl(url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
-        Accept: "text/event-stream",
       },
       body: JSON.stringify({
-        model: getMetaModelId("spark", "muse-spark-1.3"),
-        input: [{ role: "user", content: userContent }],
-        stream: true,
-        temperature: 0.9,
-        max_output_tokens: 48_000,
-        reasoning: { effort: "high" },
-        instructions: SPARK_VISUAL_SYSTEM,
+        systemInstruction: { parts: [{ text: HYDROGEN_VISUAL_SYSTEM }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          temperature: 0.65,
+          maxOutputTokens: 32768,
+          thinkingConfig: { thinkingLevel: "MEDIUM" },
+        },
       }),
       signal: controller.signal,
     });
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
-      throw new Error(`Spark 1.3 returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}.`);
+      throw new Error(`Gemini 4 Hydrogen returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}.`);
     }
-    const code = (await readModelResponse(response))
+    const data: any = await response.json();
+    const rawCode = (data?.candidates?.[0]?.content?.parts || [])
+      .map((p: any) => p?.text || "")
+      .join("")
+      .trim();
+    const code = rawCode
       .replace(/^```(?:tsx|typescript|jsx)?\s*/i, "")
       .replace(/```\s*$/, "")
       .trim();
     if (!code || !/export\s+default/.test(code)) {
-      throw new Error("Spark 1.3 did not return a default-exported animation component.");
+      throw new Error("Gemini 4 Hydrogen did not return a default-exported animation component.");
     }
     return code;
   } catch (error: any) {
-    if (error?.name === "AbortError") throw new Error("Spark 1.3 animation synthesis timed out after 145 seconds.");
+    if (error?.name === "AbortError") throw new Error("Gemini 4 Hydrogen animation synthesis timed out after 145 seconds.");
     throw error;
   } finally {
     clearTimeout(timeout);

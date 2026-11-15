@@ -5,13 +5,12 @@ const ENGINES = [
   { id: 'omni-flash',    label: 'Omni Flash 1.1', desc: 'Best for camera motion & synced voiceovers',    cost: 5 },
   { id: 'seedance-2.5',  label: 'Seedance 2.5',   desc: 'Best for smooth 720p product & lifestyle video', cost: 10 },
   { id: 'seedance-fast', label: 'Seedance Fast',  desc: 'Best for fast video drafts & social clips',      cost: 5 },
-  { id: 'seedace',       label: 'Seedance 2.0',   desc: 'Best for crisp 1080p cinematic ads',             cost: 15 },
 ];
 
 const IMAGE_ENGINES = [
   { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', desc: 'Best for precision edits & studio lighting',  cost: 2.5 },
   { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    desc: 'Best for fast everyday marketing visuals',    cost: 1.5 },
-  { id: 'nano-banana-2',          label: 'Nano Banana 2',    desc: 'Best for photorealistic product shots',       cost: 1 },
+  { id: 'nano-banana-2.1',        label: 'Nano Banana 2.1',  desc: 'Best for photorealistic product shots',       cost: 1 },
   { id: 'nano-banana-pro',        label: 'Nano Banana Pro',  desc: 'Best for ultra-sharp luxury detail',          cost: 3 },
   { id: 'gpt-image-2',            label: 'GPT Image Pro',    desc: 'Best for posters, layouts & clean text',      cost: 2 },
 ];

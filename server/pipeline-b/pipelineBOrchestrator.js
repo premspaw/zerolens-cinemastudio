@@ -7,7 +7,7 @@ import { probeMediaExact } from './media/mediaProbe.js';
 import { analyzeVideoWithArgon } from './brain/argonDirector.js';
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
-import { generateSparkVisualOverlay } from './media/motionDirector.js';
+import { generateHydrogenVisualOverlay, HYDROGEN_MODEL } from './media/motionDirector.js';
 import { generatePipelineBSoundEffects, mixVideoWithSfx } from './media/sfxPlanner.js';
 import {
   transcribeWords,
@@ -15,6 +15,7 @@ import {
   snapEdlToWords,
   remapWordsToEdit,
   buildCaptionSegments,
+  buildWordDrivenCutEdl,
 } from './media/wordTranscriber.js';
 
 export async function executePipelineBRun({
@@ -53,11 +54,23 @@ export async function executePipelineBRun({
     userScript,
     rawDuration: probe.duration,
     wordTranscript: rawWords.length ? formatWordsForPrompt(rawWords) : '',
+    rawWords,
     onLog: (ev, meta) => logEvent(ev, meta),
   });
 
   // Stage 2b: Snap Argon's cuts to real word edges, rebuild captions from REAL words
   if (rawWords.length) {
+    const cuttableNow = (manifest.edlSegments || []).filter(
+      (s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart
+    );
+    if (cuttableNow.length <= 1 && rawWords.length >= 6) {
+      const wordEdl = buildWordDrivenCutEdl(rawWords, probe.duration);
+      if (wordEdl.length > 1) {
+        const tail = (manifest.edlSegments || []).filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
+        manifest.edlSegments = [...wordEdl, ...tail];
+        logEvent('WORD_DRIVEN_CUTS_APPLIED', { segments: wordEdl.length });
+      }
+    }
     manifest.edlSegments = snapEdlToWords(manifest.edlSegments, rawWords, probe.duration);
     const fps = Number(probe?.fps) || 30;
     const editWords = remapWordsToEdit(rawWords, manifest.edlSegments, fps);
@@ -89,15 +102,21 @@ export async function executePipelineBRun({
   // Stage 3: Frame-Accurate Fast Cutting
   onProgress('CUTTING_CLEAN_VIDEO', 75);
   const cleanVideoPath = path.join(runDir, 'clean_video.mp4');
-  await buildCleanCutVideo({
+  const cutResult = await buildCleanCutVideo({
     rawVideoPath: videoPath,
     edlSegments: manifest.edlSegments,
     outputPath: cleanVideoPath,
     onProgress,
     rawDuration: probe.duration,
     hasAudio: probe.hasAudio,
+    fps: Number(probe?.fps) || 30,
   });
-  logEvent('CLEAN_VIDEO_CUT', { cleanVideoPath });
+  logEvent('CLEAN_VIDEO_CUT', {
+    cleanVideoPath,
+    cutCount: cutResult?.cutCount ?? 0,
+    fallbackUsed: Boolean(cutResult?.fallbackUsed),
+    ...(cutResult?.stderrTail ? { stderrTail: cutResult.stderrTail } : {}),
+  });
 
   // Stage 4: QA Gate Audit
   onProgress('QA_AUDITING', 85);
@@ -118,11 +137,11 @@ export async function executePipelineBRun({
     qaReport,
   });
 
-  // Stage 6: AI Motion Graphics Generation (Spark 1.3 / Argon Visual Director)
+  // Stage 6: AI Motion Graphics Generation (Argon Plan -> Gemini 4 Hydrogen TSX Coder)
   onProgress('GENERATING_MOTION_GRAPHICS', 92);
   let motionCode = '';
   try {
-    motionCode = await generateSparkVisualOverlay({
+    motionCode = await generateHydrogenVisualOverlay({
       manifest,
       editPlan,
       cleanVideoPath,
@@ -130,10 +149,10 @@ export async function executePipelineBRun({
       runId,
       onLog: (ev, meta) => logEvent(ev, meta),
     });
-    logEvent('MOTION_OVERLAY_GENERATED', { length: motionCode.length });
+    logEvent('MOTION_OVERLAY_GENERATED', { length: motionCode.length, model: HYDROGEN_MODEL });
   } catch (motionErr) {
-    console.warn('[PIPELINE-B] Motion overlay error:', motionErr.message);
-    logEvent('MOTION_OVERLAY_FAILED', { error: motionErr.message });
+    console.warn('[PIPELINE-B] Hydrogen motion overlay error:', motionErr.message);
+    logEvent('MOTION_OVERLAY_FAILED', { error: motionErr.message, model: HYDROGEN_MODEL });
   }
 
   if (motionCode) {
@@ -381,20 +400,100 @@ export function deriveFullEditorialPlan({
   }));
 
   const cleanDuration = +(keepSegments.reduce((sum, s) => sum + s.duration, 0)).toFixed(2);
+  const effectiveDuration = cleanDuration || manifest?.totalDuration || rawDuration;
 
-  // 7. Visual Segments
-  const visualSegments = (manifest?.scenes || []).map((sc, i) => {
-    const edl = (manifest?.edlSegments && manifest.edlSegments[i]) || manifest?.edlSegments?.[0] || {
-      editStart: 0,
-      editEnd: 5,
-      layout: 'TOP_BOTTOM_50',
-    };
-    const editWordsAll = manifest?.editWords || [];
-    const spokenWords = editWordsAll.filter((w) => w.start >= edl.editStart - 0.05 && w.start < edl.editEnd);
+  // Ensure editedTranscript & editWords are ALWAYS populated on the clean timeline
+  let resolvedEditWords = Array.isArray(manifest?.editWords) && manifest.editWords.length > 0
+    ? manifest.editWords
+    : [];
+  let resolvedEditedTranscript = Array.isArray(manifest?.editedTranscript) && manifest.editedTranscript.length > 0
+    ? manifest.editedTranscript
+    : [];
+
+  if (resolvedEditWords.length === 0) {
+    const captionWordsPool = Array.isArray(manifest?.captions) && manifest.captions.length > 0
+      ? manifest.captions.flatMap((c) => {
+          const toks = Array.isArray(c.words)
+            ? c.words
+            : String(c.text || '').split(/\s+/).filter(Boolean);
+          return toks;
+        })
+      : transcript.flatMap((t) => (t.words || []).map((w) => w.word));
+
+    if (captionWordsPool.length > 0) {
+      const targetSegs = cuttableSegments.length > 0
+        ? cuttableSegments
+        : [{ editStart: 0, editEnd: Math.max(0.5, effectiveDuration) }];
+      const totalSpan = Math.max(0.5, targetSegs.reduce((acc, s) => acc + Math.max(0.1, (s.editEnd ?? s.rawEnd) - (s.editStart ?? s.rawStart)), 0));
+      let wordIdx = 0;
+      resolvedEditWords = [];
+      targetSegs.forEach((seg, sIdx) => {
+        const s0 = Number(seg.editStart ?? 0);
+        const s1 = Number(seg.editEnd ?? effectiveDuration);
+        const segDur = Math.max(0.1, s1 - s0);
+        const count = sIdx === targetSegs.length - 1
+          ? captionWordsPool.length - wordIdx
+          : Math.max(1, Math.round((segDur / totalSpan) * captionWordsPool.length));
+        const slice = captionWordsPool.slice(wordIdx, Math.min(captionWordsPool.length, wordIdx + count));
+        wordIdx += slice.length;
+        const step = slice.length > 0 ? segDur / slice.length : segDur;
+        slice.forEach((tok, i) => {
+          resolvedEditWords.push({
+            word: String(tok),
+            start: +(s0 + i * step).toFixed(3),
+            end: +(s0 + (i + 1) * step).toFixed(3),
+          });
+        });
+      });
+      resolvedEditedTranscript = buildCaptionSegments(resolvedEditWords);
+    }
+  }
+
+  // 7. Visual Segments (cover every EDL beat, subdivide >3.5s takes for Yapping zoom punch-ins)
+  const YAPPING_ZOOM_CYCLE = [1.0, 1.15, 1.04, 1.18, 1.0, 1.13];
+  const rawEdlList = Array.isArray(manifest?.edlSegments) && manifest.edlSegments.length > 0
+    ? manifest.edlSegments
+    : [{ editStart: 0, editEnd: Math.max(3.0, effectiveDuration), layout: 'jump_cut_only', zoom: 1.0 }];
+  const beatWindows = [];
+  for (const edl of rawEdlList) {
+    const start = Number(edl.editStart || 0);
+    const end = Math.max(start + 0.2, Number(edl.editEnd || start + 3));
+    const span = end - start;
+    if (edl.layout !== 'APPENDED_FULL_ANIMATION' && span > 3.6) {
+      const subCount = Math.min(6, Math.ceil(span / 2.6));
+      const subDur = span / subCount;
+      for (let k = 0; k < subCount; k++) {
+        beatWindows.push({
+          ...edl,
+          editStart: +(start + k * subDur).toFixed(2),
+          editEnd: +(k === subCount - 1 ? end : start + (k + 1) * subDur).toFixed(2),
+        });
+      }
+    } else {
+      beatWindows.push(edl);
+    }
+  }
+
+  const scenesList = manifest?.scenes || [];
+  const visualSegments = beatWindows.map((edl, i) => {
+    const sc = scenesList[i] || scenesList[i % Math.max(1, scenesList.length)] || {};
+    const segStart = Number(edl.editStart || 0);
+    const segEnd = Number(edl.editEnd || segStart + 3);
+    const segDur = Math.max(0.2, segEnd - segStart);
+    const spokenWords = resolvedEditWords.filter((w) => w.start >= segStart - 0.05 && w.start < segEnd + 0.02);
+    const explicitZoom = Number(edl.zoom);
+    const punchZoom = Number.isFinite(explicitZoom) && (explicitZoom > 1.01 || i === 0)
+      ? Math.min(1.22, Math.max(1.0, explicitZoom))
+      : YAPPING_ZOOM_CYCLE[i % YAPPING_ZOOM_CYCLE.length];
+    const cameraPacing = [
+      { time: 0, zoom: +punchZoom.toFixed(2) },
+      ...(segDur >= 2.4 ? [{ time: +(segDur * 0.55).toFixed(2), zoom: +Math.min(1.22, punchZoom + 0.04).toFixed(2) }] : []),
+    ];
+
     return {
       id: `sc_${i}`,
-      start: edl.editStart,
-      end: edl.editEnd,
+      start: segStart,
+      end: segEnd,
       spokenReference: spokenWords.length ? spokenWords.map((w) => w.word).join(' ') : (sc.subtitle || ''),
       words: spokenWords.map((w) => ({ word: w.word, start: w.start, end: w.end })),
       motionIntent: sc.motionIntent || sc.visualIdea || '',
@@ -403,6 +502,10 @@ export function deriveFullEditorialPlan({
       template: sc.template,
       items: sc.items,
       accentColor: sc.accentColor,
+      cameraZoom: +punchZoom.toFixed(2),
+      zoom: +punchZoom.toFixed(2),
+      zoomScale: +punchZoom.toFixed(2),
+      cameraPacing,
     };
   });
 
@@ -424,8 +527,8 @@ export function deriveFullEditorialPlan({
     candidateCuts,
     protectedRanges,
     transcript,
-    editedTranscript: manifest?.editedTranscript || [],
-    editWords: manifest?.editWords || [],
+    editedTranscript: resolvedEditedTranscript,
+    editWords: resolvedEditWords,
     keepSegments,
     edlSegments: manifest?.edlSegments || [],
     scenes: manifest?.scenes || [],

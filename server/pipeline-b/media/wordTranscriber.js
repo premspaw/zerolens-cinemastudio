@@ -62,7 +62,24 @@ export async function transcribeWords({ videoPath, runDir, onLog = () => {} }) {
     });
     if (!res.ok) throw new Error(`Whisper HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const json = await res.json();
-    const words = (json.words || [])
+    let rawWordList = Array.isArray(json.words) ? json.words : [];
+    if (rawWordList.length === 0 && Array.isArray(json.segments) && json.segments.length > 0) {
+      for (const seg of json.segments) {
+        const segTokens = String(seg.text || '').trim().split(/\s+/).filter(Boolean);
+        if (!segTokens.length) continue;
+        const s0 = Number(seg.start) || 0;
+        const s1 = Math.max(s0 + 0.15 * segTokens.length, Number(seg.end) || s0 + 0.3 * segTokens.length);
+        const step = (s1 - s0) / segTokens.length;
+        segTokens.forEach((tok, idx) => {
+          rawWordList.push({
+            word: tok,
+            start: +(s0 + idx * step).toFixed(3),
+            end: +(s0 + (idx + 1) * step).toFixed(3),
+          });
+        });
+      }
+    }
+    const words = rawWordList
       .map((w) => ({ word: String(w.word || '').trim(), start: +Number(w.start).toFixed(3), end: +Number(w.end).toFixed(3) }))
       .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end))
       .map((w) => (w.end <= w.start ? { ...w, end: +(w.start + 0.08).toFixed(3) } : w));
@@ -102,10 +119,12 @@ export function formatWordsForPrompt(words, maxWords = 1400) {
  */
 export function snapEdlToWords(edlSegments, words, rawDuration) {
   if (!Array.isArray(edlSegments) || !words.length) return edlSegments;
-  const PAD = 0.06;
-  const cuttable = edlSegments.filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart);
+  const PAD = 0.025;
+  const cuttable = edlSegments
+    .filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart)
+    .sort((x, y) => x.rawStart - y.rawStart);
   const tail = edlSegments.filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
-  const snapped = cuttable.map((s) => {
+  const snapped = cuttable.map((s, idx) => {
     let a = s.rawStart;
     let b = s.rawEnd;
     // If a word straddles the boundary, include it whole when mostly inside, else exclude it.
@@ -113,17 +132,37 @@ export function snapEdlToWords(edlSegments, words, rawDuration) {
       if (w.start < a && w.end > a) a = (a - w.start) < (w.end - a) * 1.5 ? w.start : w.end;
       if (w.start < b && w.end > b) b = (w.end - b) < (b - w.start) * 1.5 ? w.end : w.start;
     }
-    a = Math.max(0, a - PAD);
-    b = Math.min(rawDuration, b + PAD);
-    return { ...s, rawStart: +a.toFixed(3), rawEnd: +b.toFixed(3) };
+    const prevOrigEnd = idx > 0 ? cuttable[idx - 1].rawEnd : 0;
+    const nextOrigStart = idx < cuttable.length - 1 ? cuttable[idx + 1].rawStart : rawDuration;
+    const gapBefore = idx > 0 ? Math.max(0, s.rawStart - prevOrigEnd) : PAD * 4;
+    const gapAfter = idx < cuttable.length - 1 ? Math.max(0, nextOrigStart - s.rawEnd) : PAD * 4;
+    const padLeft = gapBefore >= 0.08 ? Math.min(PAD, gapBefore * 0.25) : PAD;
+    const padRight = gapAfter >= 0.08 ? Math.min(PAD, gapAfter * 0.25) : PAD;
+    a = Math.max(0, a - padLeft);
+    b = Math.min(rawDuration, b + padRight);
+    return {
+      ...s,
+      rawStart: +a.toFixed(3),
+      rawEnd: +b.toFixed(3),
+      _hadGapBefore: gapBefore >= 0.08,
+    };
   }).filter((s) => s.rawEnd - s.rawStart > 0.15).sort((x, y) => x.rawStart - y.rawStart);
 
-  // Merge overlaps created by padding.
+  // Merge only unintended overlaps (preserve intentional cut gaps >= 80ms)
   const merged = [];
   for (const s of snapped) {
     const last = merged[merged.length - 1];
-    if (last && s.rawStart <= last.rawEnd + 0.02) last.rawEnd = Math.max(last.rawEnd, s.rawEnd);
-    else merged.push({ ...s });
+    if (last && s.rawStart <= last.rawEnd && !s._hadGapBefore) {
+      last.rawEnd = Math.max(last.rawEnd, s.rawEnd);
+    } else {
+      if (last && s.rawStart < last.rawEnd) {
+        const mid = +((last.rawEnd + s.rawStart) / 2).toFixed(3);
+        last.rawEnd = Math.max(last.rawStart + 0.15, +(mid - 0.02).toFixed(3));
+        s.rawStart = Math.min(s.rawEnd - 0.15, +(mid + 0.02).toFixed(3));
+      }
+      const { _hadGapBefore, ...cleanSeg } = s;
+      merged.push(cleanSeg);
+    }
   }
   let cursor = 0;
   for (const s of merged) {
@@ -233,5 +272,65 @@ export function buildCaptionSegments(editWords, maxWords = 4) {
   }
   flush();
   return segments;
+}
+
+const PURE_FILLER_RE = /^(?:um+|uh+|uhm+|ah+|er+|erm+|hmm+|mhm+)$/i;
+const YAPPING_ZOOM_CYCLE = [1.0, 1.15, 1.04, 1.18, 1.0, 1.13];
+
+/**
+ * Builds crisp jump-cut & Yapping zoom EDL segments directly from real Whisper words
+ * when Argon falls back or returns no cuts, removing silences >= 0.24s & hesitant fillers.
+ */
+export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels = YAPPING_ZOOM_CYCLE) {
+  const safeDur = Math.max(0.5, Number(rawDuration) || 30);
+  const kept = (words || []).filter((w, idx, arr) => {
+    const clean = String(w?.word || '').trim().replace(/[^a-z']/gi, '');
+    if (!clean) return false;
+    if (PURE_FILLER_RE.test(clean)) {
+      const prevGap = idx > 0 ? w.start - arr[idx - 1].end : 1;
+      const nextGap = idx < arr.length - 1 ? arr[idx + 1].start - w.end : 1;
+      // Drop hesitant vocal fillers unless tightly embedded mid-compound
+      if (prevGap >= 0.08 || nextGap >= 0.08) return false;
+    }
+    return true;
+  });
+
+  if (kept.length === 0) return [];
+
+  const groups = [];
+  let cur = [];
+  for (let i = 0; i < kept.length; i++) {
+    const w = kept[i];
+    const prev = cur[cur.length - 1];
+    const gap = prev ? w.start - prev.end : 0;
+    const span = prev ? w.end - cur[0].start : 0;
+    const endsSentence = prev && /[.!?]$/.test(prev.word);
+    // Cut dead air (>= 0.24s) or split long continuous speech for Yapping punch-ins
+    if (cur.length > 0 && (gap >= 0.24 || (endsSentence && span >= 1.6) || (span >= 2.8 && gap >= 0.08) || span >= 3.4)) {
+      groups.push(cur);
+      cur = [];
+    }
+    cur.push(w);
+  }
+  if (cur.length > 0) groups.push(cur);
+
+  let cursor = 0;
+  return groups.map((grp, idx) => {
+    const rawStart = Math.max(0, +(grp[0].start - 0.025).toFixed(3));
+    const rawEnd = Math.min(safeDur, +(grp[grp.length - 1].end + 0.025).toFixed(3));
+    const segDur = Math.max(0.2, +(rawEnd - rawStart).toFixed(3));
+    const editStart = +cursor.toFixed(3);
+    const editEnd = +(cursor + segDur).toFixed(3);
+    cursor = editEnd;
+    return {
+      idx,
+      rawStart,
+      rawEnd,
+      editStart,
+      editEnd,
+      layout: idx === 0 ? 'jump_cut_only' : idx % 2 === 1 ? 'negative_space_overlay' : 'jump_cut_only',
+      zoom: zoomLevels[idx % zoomLevels.length] || 1.0,
+    };
+  });
 }
 

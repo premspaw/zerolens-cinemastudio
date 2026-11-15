@@ -1,10 +1,23 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Shield, Zap, Sparkles, Coins, ArrowRight, ChevronDown, ChevronUp, Tag } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+    Check,
+    Shield,
+    Zap,
+    Sparkles,
+    Coins,
+    ArrowRight,
+    ChevronDown,
+    ChevronUp,
+    Smartphone,
+    Film,
+    Camera,
+    Gift,
+    Percent
+} from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
 import MarketingPromoBanner from '../common/MarketingPromoBanner';
-import { optimizedPricingArtwork } from '../../config/pricingArtwork';
 
 const PricingPage = () => {
     const [isYearly] = useState(false);
@@ -376,56 +389,35 @@ const PricingPage = () => {
                                     : "bg-gradient-to-b from-white/[0.03] via-white/[0.01] to-black/80 border-white/10 hover:border-white/20"
                             )}
                         >
-                            {/* Card Shimmer on popular */}
-                            {plan.popular && <div className="absolute inset-0 bg-gradient-to-b from-[#D4FF00]/[0.03] via-transparent to-transparent -z-10" />}
+                            {/* Top Accent Bar (Distinct color per tier) */}
+                            <div
+                                className={cn(
+                                    "absolute inset-x-0 top-0 h-[3px]",
+                                    plan.name === "Starter"
+                                        ? "bg-gradient-to-r from-emerald-400 via-teal-400 to-transparent"
+                                        : plan.name === "Influencer"
+                                        ? "bg-gradient-to-r from-cyan-400 via-blue-400 to-transparent"
+                                        : plan.popular
+                                        ? "bg-gradient-to-r from-[#D4FF00] via-lime-300 to-emerald-400"
+                                        : "bg-gradient-to-r from-purple-400 via-fuchsia-400 to-transparent"
+                                )}
+                            />
 
                             {plan.popular && (
-                                <div className="absolute top-4 right-4 sm:top-5 sm:right-5 px-2.5 py-0.5 sm:px-3 sm:py-1 bg-gradient-to-r from-[#D4FF00] to-yellow-400 rounded-full text-[7.5px] sm:text-[8px] font-black text-black uppercase tracking-wider shadow-lg">
+                                <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 px-2.5 py-0.5 bg-[#D4FF00] rounded-full text-[8px] font-black text-black uppercase tracking-wider shadow-[0_0_16px_rgba(212,255,0,0.4)]">
                                     Most Popular
                                 </div>
                             )}
 
-                            <div className="flex items-center gap-3 mb-4 sm:mb-5 shrink-0 min-w-0">
-                                <div className={cn("inline-flex p-2.5 sm:p-3 rounded-xl bg-white/5 border border-white/10 shadow-md shrink-0", plan.iconColor)}>
-                                    <plan.icon size={20} strokeWidth={2} />
+                            <div className="flex items-center gap-3 mb-4 shrink-0 min-w-0">
+                                <div className={cn("inline-flex p-2.5 rounded-xl bg-white/5 border border-white/10 shadow-sm shrink-0", plan.iconColor)}>
+                                    <plan.icon size={19} strokeWidth={2} />
                                 </div>
-                                <div className="min-w-0">
-                                    <h3 className="text-sm font-black uppercase tracking-tight text-white mb-0.5 truncate">{plan.name} TIER</h3>
-                                    <p className="text-white/50 text-[10px] font-medium leading-tight max-w-[180px] truncate sm:whitespace-normal">{plan.description}</p>
+                                <div className="min-w-0 pr-16 sm:pr-14">
+                                    <h3 className="text-sm font-black uppercase tracking-tight text-white mb-0.5 truncate">{plan.name}</h3>
+                                    <p className="text-white/55 text-[10.5px] font-medium leading-snug line-clamp-2">{plan.description}</p>
                                 </div>
                             </div>
-
-                            {plan.image && (
-                                <div className="mb-4 sm:mb-5 rounded-xl overflow-hidden aspect-[16/10] bg-white/[0.03] border border-white/5 relative group flex items-center justify-center w-full">
-                                    <img 
-                                        src={optimizedPricingArtwork(plan.image)}
-                                        loading="lazy"
-                                        decoding="async"
-                                        width={480}
-                                        height={480}
-                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
-                                        alt={plan.name}
-                                        onError={(e) => {
-                                            const target = e.target;
-                                            if (optimizedPricingArtwork(plan.image) !== plan.image && target.dataset.originalArtworkTried !== 'true') {
-                                                target.dataset.originalArtworkTried = 'true';
-                                                target.src = plan.image;
-                                                return;
-                                            }
-                                            target.style.display = 'none';
-                                            if (target.parentElement) {
-                                                target.parentElement.classList.add('bg-gradient-to-br', 'from-white/[0.05]', 'to-transparent');
-                                            }
-                                        }}
-                                    />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent pointer-events-none" />
-                                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                                        <div className="px-3 py-1.5 bg-black/40 backdrop-blur-md rounded-lg border border-white/10 text-[8px] font-black uppercase tracking-widest text-white/60">
-                                            Preview
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
 
                             <div className="space-y-1.5 mb-4 sm:mb-5 shrink-0 pb-3 sm:pb-4 border-b border-white/5">
                                 <div className="flex items-baseline gap-2 flex-wrap">
@@ -464,17 +456,20 @@ const PricingPage = () => {
                                     </div>
 
                                     <div className="space-y-1.5 pt-0.5">
-                                        {plan.outputSummary.map((item, oIdx) => (
-                                             <div key={oIdx} className="flex items-center justify-between px-2 sm:px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-all gap-2">
-                                                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                                                    <span className="text-xs shrink-0">{item.icon}</span>
-                                                    <span className="text-[9.5px] sm:text-[10px] font-bold text-white/90 truncate">{item.label}</span>
+                                        {plan.outputSummary.map((item, oIdx) => {
+                                            const OutputIcon = oIdx === 0 ? Smartphone : oIdx === 1 ? Film : Camera;
+                                            return (
+                                                <div key={oIdx} className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-all gap-2">
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <OutputIcon size={13} className="text-zinc-300 shrink-0" />
+                                                        <span className="text-[10px] font-bold text-white/90 truncate">{item.label}</span>
+                                                    </div>
+                                                    <span className={cn("text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border shrink-0 shadow-sm", item.color)}>
+                                                        {item.count}
+                                                    </span>
                                                 </div>
-                                                <span className={cn("text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded-md border shrink-0 shadow-sm", item.color)}>
-                                                    {item.count}
-                                                </span>
-                                            </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             )}
@@ -511,70 +506,57 @@ const PricingPage = () => {
                                 </span>
                             </button>
 
-                            {/* Feature List (Always visible on Desktop; toggled on Mobile) */}
+                            {/* Feature List (Top 6 by default on Desktop, expandable; toggled on Mobile) */}
                             <div className={cn("flex-1 pr-1 space-y-2", !isPlanExpanded && "hidden sm:block")}>
-                                {plan.features.map((feature, fIdx) => (
+                                {(isPlanExpanded ? plan.features : plan.features.slice(0, 6)).map((feature, fIdx) => (
                                     <div key={fIdx} className="flex items-start gap-2.5 group/feat min-w-0">
-                                        <div className={cn("p-1 rounded-full mt-0.5 border shrink-0 transition-colors", plan.popular ? "text-[#D4FF00] border-[#D4FF00]/20 bg-[#D4FF00]/5" : "text-white/40 border-white/10 bg-white/[0.02]")}>
-                                            <Check size={9} strokeWidth={4} />
+                                        <div className={cn("p-0.5 rounded-full mt-0.5 border shrink-0 transition-colors", plan.popular ? "text-[#D4FF00] border-[#D4FF00]/30 bg-[#D4FF00]/10" : "text-emerald-400/80 border-white/15 bg-white/[0.03]")}>
+                                            <Check size={9} strokeWidth={3.5} />
                                         </div>
-                                        <span className="text-[10.5px] sm:text-[11px] font-medium text-white/70 group-hover/feat:text-white transition-colors leading-snug break-words">
+                                        <span className="text-[11px] font-medium text-zinc-300 group-hover/feat:text-white transition-colors leading-snug break-words">
                                             {/unlimited/i.test(feature) ? (
-                                                <>
-                                                    {feature.split(/(unlimited)/gi).map((part, pIdx) => 
-                                                        /unlimited/i.test(part) ? (
-                                                            <strong key={pIdx} className="text-black bg-[#D4FF00] font-black tracking-wider uppercase px-1 py-0.5 rounded text-[8px] mr-1 inline-block shadow-[0_0_10px_rgba(212,255,0,0.25)]">
-                                                                {part}
-                                                            </strong>
-                                                        ) : part
-                                                    )}
-                                                </>
+                                                feature.split(/(unlimited)/gi).map((part, pIdx) =>
+                                                    /unlimited/i.test(part) ? (
+                                                        <strong key={pIdx} className="text-black bg-[#D4FF00] font-black tracking-wider uppercase px-1.5 py-0.5 rounded text-[8.5px] mr-1 inline-block">
+                                                            {part}
+                                                        </strong>
+                                                    ) : part
+                                                )
                                             ) : /High-Speed Renders/i.test(feature) ? (
-                                                <>
-                                                    {(() => {
-                                                        const match = feature.match(/^([\d,]+)\s+(.*)$/);
-                                                        if (match) {
-                                                            const [_, credits, rest] = match;
-                                                            return (
-                                                                <>
-                                                                    <strong className="text-black bg-gradient-to-r from-[#D4FF00] to-emerald-400 font-black px-1.5 py-0.5 rounded text-[9.5px] sm:text-[10px] mr-1 inline-block shadow-[0_0_15px_rgba(212,255,0,0.4)]">
-                                                                        {credits}
-                                                                    </strong>
-                                                                    <span>
-                                                                        {rest.split(/(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|No Prompting|Preloaded Templates|Commercial Ads|Reference Board|Soul Images & Video|Soul Images|Soul Video|AI Agent|Consistent Character|Consistent Characters|Storyboard in a click|Storyboard|Angles in a click|Camera Angles|Angles|Nano Banana Images|Nano Banana|Remix Studio|Object Swap|GPT 2.5)/gi).map((part, idx) => {
-                                                                            if (/(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|No Prompting|Preloaded Templates|Commercial Ads|Reference Board|Soul Images & Video|Soul Images|Soul Video|AI Agent|Consistent Character|Consistent Characters|Storyboard in a click|Storyboard|Angles in a click|Camera Angles|Angles|Nano Banana Images|Nano Banana|Remix Studio|Object Swap|GPT 2.5)/i.test(part)) {
-                                                                                return (
-                                                                                    <strong key={idx} className="text-[#D4FF00] font-black bg-gradient-to-r from-[#D4FF00]/10 to-emerald-500/10 border border-[#D4FF00]/30 px-1.5 py-0.5 rounded text-[8.5px] sm:text-[9px] mx-0.5 inline-block shadow-[0_0_10px_rgba(212,255,0,0.15)] uppercase tracking-wider">
-                                                                                        {part}
-                                                                                    </strong>
-                                                                                );
-                                                                            }
-                                                                            return part;
-                                                                        })}
-                                                                    </span>
-                                                                </>
-                                                            );
-                                                        }
-                                                        return feature;
-                                                    })()}
-                                                </>
+                                                (() => {
+                                                    const match = feature.match(/^([\d,]+)\s+(.*)$/);
+                                                    if (match) {
+                                                        const [, credits, rest] = match;
+                                                        return (
+                                                            <>
+                                                                <strong className="text-[#D4FF00] font-black mr-1">{credits}</strong>
+                                                                <span>{rest}</span>
+                                                            </>
+                                                        );
+                                                    }
+                                                    return feature;
+                                                })()
                                             ) : (
-                                                <>
-                                                     {feature.split(/(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|No Prompting|Preloaded Templates|Commercial Ads|Reference Board|Soul Images & Video|Soul Images|Soul Video|AI Agent|Consistent Character|Consistent Characters|Storyboard in a click|Storyboard|Angles in a click|Camera Angles|Angles|Nano Banana Images|Nano Banana|Remix Studio|Object Swap|GPT 2.5)/gi).map((part, idx) => {
-                                                         if (/(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|No Prompting|Preloaded Templates|Commercial Ads|Reference Board|Soul Images & Video|Soul Images|Soul Video|AI Agent|Consistent Character|Consistent Characters|Storyboard in a click|Storyboard|Angles in a click|Camera Angles|Angles|Nano Banana Images|Nano Banana|Remix Studio|Object Swap|GPT 2.5)/i.test(part)) {
-                                                             return (
-                                                                <strong key={idx} className="text-[#D4FF00] font-black bg-gradient-to-r from-[#D4FF00]/10 to-emerald-500/10 border border-[#D4FF00]/30 px-1.5 py-0.5 rounded text-[8.5px] sm:text-[9px] mx-0.5 inline-block shadow-[0_0_10px_rgba(212,255,0,0.15)] uppercase tracking-wider">
-                                                                    {part}
-                                                                </strong>
-                                                            );
-                                                        }
-                                                        return part;
-                                                    })}
-                                                </>
+                                                feature.split(/(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|Remix Studio|Object Swap|Nano Banana Images|Nano Banana|GPT 2.5)/gi).map((part, idx) =>
+                                                    /(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|Remix Studio|Object Swap|Nano Banana Images|Nano Banana|GPT 2.5)/i.test(part) ? (
+                                                        <strong key={idx} className="text-white font-semibold">{part}</strong>
+                                                    ) : part
+                                                )
                                             )}
                                         </span>
                                     </div>
                                 ))}
+
+                                {plan.features.length > 6 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => togglePlan(plan.name)}
+                                        className="hidden sm:inline-flex items-center gap-1 pt-1 text-[10px] font-bold text-[#D4FF00]/80 hover:text-[#D4FF00] transition-colors cursor-pointer"
+                                    >
+                                        <span>{isPlanExpanded ? "Show less" : `+${plan.features.length - 6} more features`}</span>
+                                        {isPlanExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                    </button>
+                                )}
                             </div>
 
                             <button 
@@ -587,10 +569,14 @@ const PricingPage = () => {
                                     }
                                 }} 
                                 className={cn(
-                                    "mt-4 sm:mt-5 w-full py-3 sm:py-3.5 rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shrink-0 group/btn cursor-pointer",
+                                    "mt-4 sm:mt-5 w-full py-3 sm:py-3.5 rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shrink-0 group/btn cursor-pointer active:scale-[0.98]",
                                     plan.popular 
-                                        ? "bg-[#D4FF00] text-black hover:bg-[#e6ff00] hover:shadow-[0_0_25px_rgba(212,255,0,0.4)]" 
-                                        : "bg-white/5 text-white hover:bg-white/10 border border-white/10 hover:border-white/20"
+                                        ? "bg-[#D4FF00] text-black hover:bg-[#e6ff00] shadow-[0_0_25px_rgba(212,255,0,0.3)]" 
+                                        : plan.name === "Starter"
+                                        ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-400/40"
+                                        : plan.name === "Influencer"
+                                        ? "bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 border border-cyan-400/40"
+                                        : "bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-400/40"
                                 )}
                             >
                                 {plan.buttonText} <ArrowRight size={13} className="group-hover/btn:translate-x-1 transition-transform" />
@@ -601,125 +587,99 @@ const PricingPage = () => {
             </div>
 
             {/* Top-Up Credits Section */}
-            <div id="top-up" className="mt-2 sm:mt-4 bg-white/[0.01] border border-white/5 rounded-2xl p-3.5 sm:p-5 backdrop-blur-md shrink-0 w-full max-w-full box-border">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-4">
-                    <div className="flex items-center gap-2">
-                        <Coins className="w-4 h-4 text-[#D4FF00]" />
-                        <h2 className="text-xs md:text-sm font-black uppercase tracking-widest text-white/90">Instant Shorts Top-Up Packs <span className="text-white/40 font-mono text-[10px]">(One-time · Never Expire)</span></h2>
+            <div id="top-up" className="mt-2 sm:mt-4 bg-white/[0.015] border border-white/10 rounded-2xl p-3.5 sm:p-5 backdrop-blur-md shrink-0 w-full max-w-full box-border">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 mb-4 pb-3 border-b border-white/10">
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <Coins className="w-4 h-4 text-[#D4FF00]" />
+                            <h2 className="text-xs sm:text-sm font-black uppercase tracking-widest text-white">
+                                Instant Shorts Top-Up Packs
+                            </h2>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[9px] font-black uppercase tracking-wider">
+                                Never Expire
+                            </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400 mt-1">
+                            <strong className="text-white">Why Shorts?</strong> One universal credit for all ZeroLens tools — Video Ads, AI Photos, Remix, Voice &amp; Edits. Top up anytime at <strong className="text-[#D4FF00]">1 Short ≈ ₹1</strong> + volume bonus Shorts.
+                        </p>
                     </div>
-                    <span className="text-[10px] font-mono text-zinc-400">1 Short ⚡ ≈ ₹1 Base Ratio + Volume Bonuses</span>
                 </div>
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 w-full max-w-full py-1 box-border">
-                    {topupPacks.map((topup) => {
-                        const isExpanded = !!expandedPacks[topup.id];
+                    {topupPacks.map((topup, tIdx) => {
+                        const accentColors = [
+                            "border-emerald-400/30 hover:border-emerald-400/60",
+                            "border-cyan-400/30 hover:border-cyan-400/60",
+                            "bg-[#D4FF00]/[0.07] border-[#D4FF00]/60 shadow-[0_0_25px_rgba(212,255,0,0.1)]",
+                            "border-purple-400/30 hover:border-purple-400/60",
+                            "border-amber-400/30 hover:border-amber-400/60"
+                        ];
+                        const btnColors = [
+                            "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-400/40",
+                            "bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 border border-cyan-400/40",
+                            "bg-[#D4FF00] text-black hover:bg-[#e6ff00] shadow-[0_0_15px_rgba(212,255,0,0.3)]",
+                            "bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-400/40",
+                            "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border border-amber-400/40"
+                        ];
 
                         return (
-                            <div key={topup.id} className={cn(
-                                "w-full max-w-full p-3.5 sm:p-4 rounded-xl border flex flex-col justify-between transition-all duration-300 box-border gap-3 group hover:scale-[1.02]",
-                                topup.popular ? "bg-[#D4FF00]/[0.06] border-[#D4FF00]/50 shadow-[0_0_25px_rgba(212,255,0,0.08)]" : "bg-white/[0.02] border-white/10 hover:border-white/20"
-                            )}>
-                                <div className="space-y-2.5">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">{topup.name}</span>
-                                        <span className={cn(
-                                            "text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full",
-                                            topup.popular ? "bg-[#D4FF00] text-black" : "bg-white/10 text-zinc-300"
-                                        )}>
-                                            {topup.badge}
-                                        </span>
-                                    </div>
-
-                                    <div className="space-y-1.5">
-                                        {/* AMOUNT - BIGGER SIZE */}
-                                        <div className="flex items-baseline gap-2 flex-wrap">
-                                            <span className="text-2xl sm:text-3xl font-black italic tracking-tight text-white">{topup.price}</span>
-                                            {topup.originalPrice && (
-                                                <span className="text-xs sm:text-sm text-zinc-500 line-through font-mono font-medium">
-                                                    {topup.originalPrice}
-                                                </span>
-                                            )}
-                                            {topup.discount && (
-                                                <span className="text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded-full shadow-[0_0_10px_rgba(52,211,153,0.15)]">
-                                                    {topup.discount}
-                                                </span>
-                                            )}
-                                        </div>
-
-                                        {/* SHORTS - SMALLER SIZE */}
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#D4FF00]/10 border border-[#D4FF00]/25 text-[#D4FF00] font-black text-xs sm:text-sm">
-                                                <Zap size={11} className="fill-current" />
-                                                <span>{topup.credits.toLocaleString()} Shorts</span>
-                                            </div>
-                                            {topup.bonus && (
-                                                <span className="text-[8.5px] font-mono font-black text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">
-                                                    {topup.bonus}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    <p className="text-[10px] text-zinc-400 font-medium">
-                                        {topup.desc}
-                                    </p>
-
-                                    {/* Desktop Deliverables Header */}
-                                    <div className="hidden sm:flex items-center justify-between pt-2 border-t border-white/10 text-[10px] font-bold text-[#D4FF00]">
-                                        <span className="flex items-center gap-1.5">
-                                            <Sparkles size={11} className="text-[#D4FF00]" />
-                                            <span>What You Get</span>
-                                        </span>
-                                        <span className="text-[9px] font-mono text-zinc-400 font-normal">
-                                            {topup.deliverables.length} items
-                                        </span>
-                                    </div>
-
-                                    {/* Mobile Dropdown Toggle Button */}
-                                    <button
-                                        type="button"
-                                        onClick={() => togglePack(topup.id)}
-                                        className={cn(
-                                            "sm:hidden w-full py-2 px-3 rounded-lg border text-[11px] font-bold flex items-center justify-between transition-all cursor-pointer shadow-sm active:scale-98",
-                                            isExpanded
-                                                ? "bg-[#D4FF00]/15 border-[#D4FF00]/50 text-white shadow-[0_0_12px_rgba(212,255,0,0.15)]"
-                                                : "bg-white/5 hover:bg-white/10 border-white/10 text-white"
+                            <motion.div
+                                key={topup.id}
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ delay: 0.05 * tIdx, duration: 0.28 }}
+                                className={cn(
+                                    "w-full max-w-full p-4 rounded-xl border flex flex-col justify-between transition-all duration-300 box-border gap-3.5 group hover:-translate-y-0.5 bg-white/[0.02]",
+                                    accentColors[tIdx % accentColors.length]
+                                )}
+                            >
+                                <div className="space-y-3">
+                                    {/* Top Row: Pack Name + Highlighted Discount */}
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[10.5px] font-black text-zinc-300 uppercase tracking-wider truncate">{topup.name}</span>
+                                        {topup.discount ? (
+                                            <span className="inline-flex items-center gap-1 text-[9.5px] font-black uppercase tracking-wider text-black bg-emerald-400 px-2 py-0.5 rounded-full shadow-[0_0_12px_rgba(52,211,153,0.35)] shrink-0">
+                                                <Percent size={9} strokeWidth={3} />
+                                                {topup.discount}
+                                            </span>
+                                        ) : (
+                                            <span className="text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 shrink-0">
+                                                {topup.badge}
+                                            </span>
                                         )}
-                                    >
-                                        <span className="flex items-center gap-1.5 text-[#D4FF00]">
-                                            <Sparkles size={12} className="text-[#D4FF00]" />
-                                            <span>{isExpanded ? "Hide Deliverables" : `What You Get (${topup.deliverables.length} Items)`}</span>
-                                        </span>
-                                        <span className="flex items-center gap-1 text-[10px] font-mono text-zinc-400">
-                                            <span>{isExpanded ? "Close" : "View"}</span>
-                                            {isExpanded ? <ChevronUp size={14} className="text-[#D4FF00]" /> : <ChevronDown size={14} className="text-[#D4FF00]" />}
-                                        </span>
-                                    </button>
+                                    </div>
 
-                                    {/* Deliverables List: Always visible length-by-length on Desktop; Toggled on Mobile */}
-                                    <div className={cn("space-y-1.5 pt-1", !isExpanded && "hidden sm:block")}>
-                                        {topup.deliverables.map((item, dIdx) => (
-                                            <div
-                                                key={dIdx}
-                                                className={cn(
-                                                    "flex items-center justify-between p-1.5 rounded-md text-[9.5px] border gap-1.5",
-                                                    item.highlight
-                                                        ? "bg-[#D4FF00]/10 border-[#D4FF00]/30 text-white"
-                                                        : "bg-black/40 border-white/5 text-zinc-300"
-                                                )}
-                                            >
-                                                <span className="flex items-center gap-1 min-w-0 font-medium truncate">
-                                                    <span>{item.icon}</span>
-                                                    <span className="truncate">{item.label}</span>
+                                    {/* Price + Strikethrough */}
+                                    <div className="flex items-baseline gap-2 flex-wrap">
+                                        <span className="text-2xl sm:text-3xl font-black italic tracking-tight text-white">{topup.price}</span>
+                                        {topup.originalPrice && (
+                                            <span className="text-xs sm:text-sm text-zinc-500 line-through font-mono font-medium">
+                                                {topup.originalPrice}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    {/* Hero Shorts + Bonus Highlight */}
+                                    <div className="p-2.5 rounded-xl bg-black/50 border border-white/10 space-y-1.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="inline-flex items-center gap-1 text-[#D4FF00] font-black text-sm">
+                                                <Zap size={13} className="fill-current" />
+                                                <span>{topup.credits.toLocaleString()} Shorts</span>
+                                            </span>
+                                            {topup.popular && (
+                                                <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-[#D4FF00] text-black">
+                                                    Best Value
                                                 </span>
-                                                <span className={cn(
-                                                    "font-bold shrink-0 text-[9px] uppercase",
-                                                    item.highlight ? "text-[#D4FF00] font-black" : "text-white"
-                                                )}>
-                                                    {item.value}
-                                                </span>
+                                            )}
+                                        </div>
+                                        {topup.bonus ? (
+                                            <div className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-300">
+                                                <Gift size={11} className="text-emerald-400 shrink-0" />
+                                                <span>{topup.bonus} Extra Included</span>
                                             </div>
-                                        ))}
+                                        ) : (
+                                            <p className="text-[10px] text-zinc-400 font-medium">{topup.desc}</p>
+                                        )}
                                     </div>
                                 </div>
                                 
@@ -733,16 +693,14 @@ const PricingPage = () => {
                                         }
                                     }}
                                     className={cn(
-                                        "w-full text-[10px] font-black uppercase tracking-widest py-2 rounded-lg transition-all shrink-0 cursor-pointer flex items-center justify-center gap-1 active:scale-95",
-                                        topup.popular 
-                                            ? "bg-[#D4FF00] text-black hover:bg-[#e6ff00] shadow-[0_0_15px_rgba(212,255,0,0.3)]" 
-                                            : "bg-white/10 text-white hover:bg-white/20 border border-white/10"
+                                        "w-full text-[10.5px] font-black uppercase tracking-widest py-2.5 rounded-xl transition-all shrink-0 cursor-pointer flex items-center justify-center gap-1.5 active:scale-[0.98]",
+                                        btnColors[tIdx % btnColors.length]
                                     )}
                                 >
-                                    <Zap size={11} className="fill-current" />
-                                    <span>Get {topup.credits.toLocaleString()}⚡</span>
+                                    <Zap size={12} className="fill-current" />
+                                    <span>Get {topup.credits.toLocaleString()} Shorts</span>
                                 </button>
-                            </div>
+                            </motion.div>
                         );
                     })}
                 </div>

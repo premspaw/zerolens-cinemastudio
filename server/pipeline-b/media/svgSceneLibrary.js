@@ -1,5 +1,5 @@
 // server/pipeline-b/media/svgSceneLibrary.js — High-Craft Parametric SVG Motion Scenes
-// Implements Spark 1.3 visual craft for Pipeline B: Cutting signs, Code/HTML, Charts, Timers, Alerts.
+// Implements Tier-2 Yapping / Hydrogen visual craft fallback for Pipeline B: Scissors, Code/HTML, Charts, Timers, Alerts.
 // Strict ZeroLens Law: File must remain <= 600 lines.
 
 /**

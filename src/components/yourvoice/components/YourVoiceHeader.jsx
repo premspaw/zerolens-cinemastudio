@@ -10,7 +10,7 @@ export default function YourVoiceHeader({
   shorts
 }) {
   return (
-    <header className="shrink-0 h-16 border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between bg-[#0C0C0E]/80 backdrop-blur-xl z-20 font-['Poppins',sans-serif]">
+    <header className="shrink-0 min-h-14 sm:h-16 border-b border-white/[0.08] px-3 py-2 sm:px-6 flex items-center justify-between gap-2 bg-[#0C0C0E] z-20 font-['Poppins',sans-serif]">
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#D5FF40]/20 to-neutral-900 border border-[#D5FF40]/40 flex items-center justify-center shrink-0 shadow-inner">
           <Volume2 className="w-4 h-4 text-[#D5FF40]" />

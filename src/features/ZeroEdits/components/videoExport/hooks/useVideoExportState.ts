@@ -214,8 +214,8 @@ export const useVideoExportState = ({
     setExportError(null);
     setExportComplete(false);
 
-    // PATH Pipeline B
-    if (pipelineBRunId && !regeneratedSceneCode && !hasSparkCode) {
+    // PATH Pipeline B (unless the user explicitly regenerated custom Spark scene code)
+    if (pipelineBRunId && !regeneratedSceneCode) {
       setPhase("rendering");
       try {
         await fetchGenerationWithPolling(

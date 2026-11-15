@@ -112,3 +112,46 @@ Selected Visual Template: "${format}"`;
 
   return null;
 }
+
+/**
+ * Live Google Search Grounding for ANY template when the user enables the
+ * Globe (Internet Search) toggle in the chat bar. Fetches recent events,
+ * verified facts, dates, and story-arc angles to feed into the director LLM.
+ */
+export async function researchTopicWithGoogleSearch({
+  deps = {},
+  prompt = '',
+  userScript = '',
+}) {
+  const queryText = `${prompt}\n${userScript || ''}`.trim();
+  if (!queryText) return '';
+
+  try {
+    const res = await callGeminiModel({
+      deps,
+      systemInstruction: `You are a real-time Google Search researcher for an Instagram Reel storytelling studio.
+Use Google Search to look up the latest, accurate facts, recent news/events, key dates, locations, and what actually happened for the user's topic.
+Summarize the verified findings concisely in plain text with:
+1. HOOK / WHAT HAPPENED (the core recent/factual story in 2 sentences)
+2. TIMELINE & KEY FACTS (3-5 bullet points with real names, places, dates, or numbers)
+3. VISUAL STORY BEATS (how to tell this creatively as a gripping Instagram story from hook to payoff).`,
+      userPrompt: `Search Google and summarize current, verified information for this reel topic:\n"${queryText}"`,
+      jsonMode: false,
+      temperature: 0.2,
+      maxOutputTokens: 1200,
+      thinkingLevel: 'none',
+      preferredModels: [process.env.ARGON_MODEL || 'gemini-4-argon'],
+      enableGoogleSearch: true,
+      timeoutMs: 18000,
+    });
+    const text = String(res?.text || '').trim();
+    if (text) {
+      console.log(`[InternetSearch] Grounded "${prompt.slice(0, 50)}" via Google Search (${res.modelUsed})`);
+      return text;
+    }
+  } catch (err) {
+    console.warn('[InternetSearch] Google Search grounding failed:', err?.message || err);
+  }
+
+  return '';
+}

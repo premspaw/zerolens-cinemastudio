@@ -7,7 +7,7 @@ import crypto from 'crypto';
 
 const CACHE_DIR = path.join(process.cwd(), 'workspace', 'pipeline-b', '.hero_cache');
 
-export function computeHeroHash({ words = [], motionIntent = '', safeBox = {}, duration = 0, coderPromptVersion = 'v2' }) {
+export function computeHeroHash({ words = [], motionIntent = '', safeBox = {}, duration = 0, coderPromptVersion = 'v3-hydrogen' }) {
   const content = JSON.stringify({
     w: words.map((x) => (typeof x === 'string' ? x : x.word)),
     intent: motionIntent,

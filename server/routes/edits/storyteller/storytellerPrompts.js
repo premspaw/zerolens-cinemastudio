@@ -106,3 +106,10 @@ Return valid JSON only, no explanations. Generate EXACTLY FIVE scene objects:
   "global_rendering": { "visual_continuity": "...", "motion_philosophy": "...", "transition_philosophy": "...", "rendering_notes": "..." }
 }
 Ensure the five scene timestamps add up exactly to the supplied video duration. The five image prompts must be independently usable by an image-generation API. Never return fewer or more than five scenes.`;
+
+export const LAYERED_STORY_LITE_PROMPT_BLOCK = `
+LAYERED BACKGROUND + FOREGROUND CUTOUT MODE (REQUIRED FOR EVERY SCENE):
+For every scene, ALSO return:
+- "background_prompt": Pure environment / setting with ZERO foreground characters or heroes, deep parallax perspective, matching artStylePromptLock & worldEnvironmentSheet.
+- "foreground_prompt": The isolated foreground hero/subject from that beat (matching protagonistIdentitySheet), framed cleanly centered on a flat solid #00FF00 chroma-green studio backdrop with zero cast shadows, no background scenery, and crisp edges for cutout extraction.
+- "foreground_motion": one of "pop_up" | "pop_in_left" | "pop_in_right" | "zoom_pop" | "float_parallax" chosen to match the beat's narration energy (ease-in / ease-out pop-in & parallax).`;

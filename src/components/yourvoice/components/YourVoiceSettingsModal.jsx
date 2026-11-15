@@ -4,7 +4,6 @@ import {
   X, 
   Mic, 
   Sparkles, 
-  Volume2, 
   Search, 
   Check, 
   Loader2, 
@@ -19,8 +18,7 @@ import {
   PACES, 
   ACCENTS, 
   LANGUAGES,
-  LANGUAGE_GROUPS,
-  MODELS
+  LANGUAGE_GROUPS
 } from '../yourVoiceConstants';
 
 export default function YourVoiceSettingsModal({
@@ -72,14 +70,14 @@ export default function YourVoiceSettingsModal({
           >
             
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-zinc-950/60">
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/10 flex items-center justify-between bg-zinc-950/60">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-xl bg-[#D5FF40]/20 border border-[#D5FF40]/30 flex items-center justify-center">
                   <SlidersHorizontal className="w-4 h-4 text-[#D5FF40]" />
                 </div>
                 <div>
                   <h3 className="text-sm font-black uppercase tracking-wider text-white">Voice Studio Settings</h3>
-                  <p className="text-[10px] text-[#C0C2B8]">Select voices, models, and directorial performance controls</p>
+                  <p className="text-[10px] text-[#C0C2B8]">Select voices and directorial performance controls</p>
                 </div>
               </div>
 
@@ -92,7 +90,7 @@ export default function YourVoiceSettingsModal({
             </div>
 
             {/* Navigation Tabs inside Settings */}
-            <div className="flex items-center border-b border-white/5 px-6 bg-black/40 gap-4">
+            <div className="flex items-center border-b border-white/5 px-4 sm:px-6 bg-black/40 gap-4">
               <button
                 onClick={() => setActiveSettingsTab('voice')}
                 className={`py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -116,28 +114,16 @@ export default function YourVoiceSettingsModal({
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Director's Note</span>
               </button>
-
-              <button
-                onClick={() => setActiveSettingsTab('model')}
-                className={`py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
-                  activeSettingsTab === 'model' 
-                    ? 'border-[#D5FF40] text-[#D5FF40]' 
-                    : 'border-transparent text-white/40 hover:text-white'
-                }`}
-              >
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>Audio Engine</span>
-              </button>
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6">
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-5">
               
               {/* TAB 1: Voice Profiles with Female and Male Segregation */}
               {activeSettingsTab === 'voice' && (
                 <div className="space-y-4">
-                  <p className="text-[10.5px] leading-relaxed text-white/40">
-                    All {VOICES.length} Gemini voices with their base details — name · gender · pitch/style tags.
+                  <p className="text-[10.5px] leading-relaxed text-white/50">
+                    All {VOICES.length} studio voices with their base details — name · gender · pitch/style tags.
                     Voices are not locked to a language: any voice can speak all 10 languages
                     (International 5: English, Spanish, Mandarin, Arabic, French · India Regional 5: Hindi, Kannada, Telugu, Tamil, Malayalam).
                   </p>
@@ -343,44 +329,6 @@ export default function YourVoiceSettingsModal({
                       </p>
                     </div>
 
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 3: Model Engine */}
-              {activeSettingsTab === 'model' && (
-                <div className="space-y-3">
-                  <p className="text-xs text-[#C0C2B8] leading-relaxed">
-                    Choose which speech synthesis engine powers your voice generations:
-                  </p>
-                  <div className="grid grid-cols-1 gap-2.5">
-                    {MODELS.map(m => {
-                      const isSelected = m.id === model;
-                      return (
-                        <div
-                          key={m.id}
-                          onClick={() => setModel(m.id)}
-                          className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
-                            isSelected 
-                              ? 'bg-[#D5FF40]/10 border-[#D5FF40] shadow-[0_0_20px_rgba(213,255,64,0.12)]' 
-                              : 'bg-white/[0.02] border-white/5 hover:border-white/20'
-                          }`}
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <span className={`text-xs font-black ${isSelected ? 'text-[#D5FF40]' : 'text-white'}`}>
-                                {m.label}
-                              </span>
-                              <span className="text-[8px] bg-white/10 text-white/70 px-1.5 py-0.2 rounded font-mono font-bold">
-                                {m.badge}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-[#C0C2B8]">{m.desc}</p>
-                          </div>
-                          {isSelected && <Check className="w-4 h-4 text-[#D5FF40] stroke-[3px]" />}
-                        </div>
-                      );
-                    })}
                   </div>
                 </div>
               )}

@@ -1,5 +1,62 @@
 import React from 'react';
-import { UploadCloud, CheckCircle2, Trash2, Shirt, User, Calendar, Ruler } from 'lucide-react';
+import {
+  CameraPlus,
+  CheckCircle,
+  Trash,
+  TShirt,
+  UserCircle,
+  CalendarBlank,
+  Ruler,
+  Broom,
+  Sparkle,
+} from '@phosphor-icons/react';
+
+function ReferenceCard({ title, subtitle, preview, onUpload, onRemove, isOutfit = false }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between text-xs font-medium text-[#C0C2B8]">
+        <span>{title}</span>
+        {preview && <CheckCircle weight="fill" className="size-3.5 text-[#D5FF40]" />}
+      </div>
+
+      {preview ? (
+        <div className="relative w-full h-28 rounded-2xl border border-[#D5FF40]/70 bg-[#0A0B0E] overflow-hidden">
+          <img src={preview} alt={title} className="w-full h-full object-cover" />
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove ${title}`}
+            title={`Remove ${title}`}
+            className="absolute top-1.5 right-1.5 size-7 rounded-lg bg-black/80 hover:bg-red-600 text-white flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <Trash weight="bold" className="size-3.5" />
+          </button>
+        </div>
+      ) : (
+        <label className="w-full h-28 border border-dashed border-[#2E3446] hover:border-[#D5FF40]/60 bg-[#12141C] hover:bg-[#181C26] rounded-2xl flex flex-col items-center justify-center p-2 cursor-pointer transition-colors text-center group">
+          <div className="size-8 rounded-xl bg-[#D5FF40]/10 text-[#D5FF40] flex items-center justify-center mb-1.5">
+            {isOutfit ? (
+              <TShirt weight="duotone" className="size-4" />
+            ) : (
+              <CameraPlus weight="duotone" className="size-4" />
+            )}
+          </div>
+          <span className="text-xs font-semibold text-white">{title}</span>
+          <span className="text-[11px] text-[#9CA3AF] mt-0.5">{subtitle}</span>
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onUpload(file);
+            }}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
 
 export function CharacterModePanel({
   studio,
@@ -10,235 +67,146 @@ export function CharacterModePanel({
   characterHeight,
   setCharacterHeight,
   wardrobeNotes,
-  setWardrobeNotes
+  setWardrobeNotes,
 }) {
   return (
-    <div className="space-y-5 animate-in fade-in duration-200 font-sans">
-      {/* 1. Photo Placeholders (Front Profile, Side Profile, Wardrobe) */}
-      <div className="space-y-2">
-        <label className="text-[10px] font-black uppercase tracking-wider text-white/50 flex items-center justify-between">
-          <span>Identity & Wardrobe Placeholders</span>
-          <span className="text-[8px] font-mono text-[#C0C2B8]/50">ATTACH PHOTOS</span>
-        </label>
+    <div className="space-y-5 font-sans">
+      {/* 1. Reference Photos */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-white">Reference Photos</span>
+          <span className="text-[11px] text-[#9CA3AF]">Front, side, and outfit</span>
+        </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          {/* Placeholder 1: Front Profile */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[9px] font-bold text-white/70 flex items-center justify-between">
-              <span>Front Profile</span>
-              {studio.refPreview && <CheckCircle2 className="w-2.5 h-2.5 text-[#D5FF40]" />}
-            </span>
-
-            {studio.refPreview ? (
-              <div className="relative w-full h-28 rounded-xl border border-[#D5FF40] bg-black overflow-hidden group">
-                <img 
-                  src={studio.refPreview} 
-                  alt="Front Profile" 
-                  className="w-full h-full object-cover" 
-                />
-                <button
-                  type="button"
-                  onClick={() => studio.uploadRef(null, 'character')}
-                  className="absolute top-1 right-1 p-1 rounded-md bg-black/80 hover:bg-red-500/80 text-white/70 hover:text-white transition-all cursor-pointer"
-                  title="Remove"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            ) : (
-              <label className="w-full h-28 border border-dashed border-white/20 hover:border-[#D5FF40]/60 bg-[#0C0C0E]/60 hover:bg-[#D5FF40]/5 rounded-xl flex flex-col items-center justify-center p-2 cursor-pointer transition-all text-center group">
-                <UploadCloud className="w-5 h-5 text-white/30 group-hover:text-[#D5FF40] transition-colors mb-1" />
-                <span className="text-[9px] font-bold text-white/70 group-hover:text-white">
-                  Upload Front
-                </span>
-                <span className="text-[7px] text-[#C0C2B8]/40 font-mono mt-0.5">Face Close-up</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) studio.uploadRef(file, 'character');
-                  }}
-                />
-              </label>
-            )}
-          </div>
-
-          {/* Placeholder 2: Side Profile */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[9px] font-bold text-white/70 flex items-center justify-between">
-              <span>Side Profile</span>
-              {studio.leftProfileRefPreview && <CheckCircle2 className="w-2.5 h-2.5 text-[#D5FF40]" />}
-            </span>
-
-            {studio.leftProfileRefPreview ? (
-              <div className="relative w-full h-28 rounded-xl border border-[#D5FF40] bg-black overflow-hidden group">
-                <img 
-                  src={studio.leftProfileRefPreview} 
-                  alt="Side Profile" 
-                  className="w-full h-full object-cover" 
-                />
-                <button
-                  type="button"
-                  onClick={() => studio.uploadRef(null, 'left_profile')}
-                  className="absolute top-1 right-1 p-1 rounded-md bg-black/80 hover:bg-red-500/80 text-white/70 hover:text-white transition-all cursor-pointer"
-                  title="Remove"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            ) : (
-              <label className="w-full h-28 border border-dashed border-white/20 hover:border-[#D5FF40]/60 bg-[#0C0C0E]/60 hover:bg-[#D5FF40]/5 rounded-xl flex flex-col items-center justify-center p-2 cursor-pointer transition-all text-center group">
-                <UploadCloud className="w-5 h-5 text-white/30 group-hover:text-[#D5FF40] transition-colors mb-1" />
-                <span className="text-[9px] font-bold text-white/70 group-hover:text-white">
-                  Upload Side
-                </span>
-                <span className="text-[7px] text-[#C0C2B8]/40 font-mono mt-0.5">90° Profile</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) studio.uploadRef(file, 'left_profile');
-                  }}
-                />
-              </label>
-            )}
-          </div>
-
-          {/* Placeholder 3: Wardrobe */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[9px] font-bold text-white/70 flex items-center justify-between">
-              <span>Wardrobe</span>
-              {studio.wardrobeRefPreview && <CheckCircle2 className="w-2.5 h-2.5 text-[#D5FF40]" />}
-            </span>
-
-            {studio.wardrobeRefPreview ? (
-              <div className="relative w-full h-28 rounded-xl border border-[#D5FF40] bg-black overflow-hidden group">
-                <img 
-                  src={studio.wardrobeRefPreview} 
-                  alt="Wardrobe" 
-                  className="w-full h-full object-cover" 
-                />
-                <button
-                  type="button"
-                  onClick={() => studio.uploadRef(null, 'wardrobe')}
-                  className="absolute top-1 right-1 p-1 rounded-md bg-black/80 hover:bg-red-500/80 text-white/70 hover:text-white transition-all cursor-pointer"
-                  title="Remove"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            ) : (
-              <label className="w-full h-28 border border-dashed border-white/20 hover:border-[#D5FF40]/60 bg-[#0C0C0E]/60 hover:bg-[#D5FF40]/5 rounded-xl flex flex-col items-center justify-center p-2 cursor-pointer transition-all text-center group">
-                <Shirt className="w-5 h-5 text-white/30 group-hover:text-[#D5FF40] transition-colors mb-1" />
-                <span className="text-[9px] font-bold text-white/70 group-hover:text-white">
-                  Upload Outfit
-                </span>
-                <span className="text-[7px] text-[#C0C2B8]/40 font-mono mt-0.5">Clothes / Style</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) studio.uploadRef(file, 'wardrobe');
-                  }}
-                />
-              </label>
-            )}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <ReferenceCard
+            title="Front"
+            subtitle="Face close-up"
+            preview={studio.refPreview}
+            onUpload={(file) => studio.uploadRef(file, 'character')}
+            onRemove={() => studio.uploadRef(null, 'character')}
+          />
+          <ReferenceCard
+            title="Side"
+            subtitle="90 deg angle"
+            preview={studio.leftProfileRefPreview}
+            onUpload={(file) => studio.uploadRef(file, 'left_profile')}
+            onRemove={() => studio.uploadRef(null, 'left_profile')}
+          />
+          <div className="col-span-2 sm:col-span-1">
+            <ReferenceCard
+              title="Outfit"
+              subtitle="Optional"
+              preview={studio.wardrobeRefPreview}
+              onUpload={(file) => studio.uploadRef(file, 'wardrobe')}
+              onRemove={() => studio.uploadRef(null, 'wardrobe')}
+              isOutfit
+            />
           </div>
         </div>
       </div>
 
-      {/* Character Details (Name, Age, Height) */}
-      <div className="space-y-3">
-        <label className="text-[10px] font-black uppercase tracking-wider text-white/50">
-          Character Specs
-        </label>
+      {/* 2. Character Details */}
+      <div className="space-y-2.5">
+        <span className="block text-xs font-semibold text-white">Character Details</span>
 
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div className="space-y-1">
-            <span className="text-[9px] font-bold text-white/60 flex items-center gap-1">
-              <User className="w-2.5 h-2.5 text-[#D5FF40]" /> Name
-            </span>
+            <label
+              htmlFor="char-name-input"
+              className="text-xs text-[#9CA3AF] flex items-center gap-1"
+            >
+              <UserCircle weight="duotone" className="size-3.5 text-[#D5FF40]" />
+              Name
+            </label>
             <input
+              id="char-name-input"
               type="text"
               value={characterName}
               onChange={(e) => setCharacterName(e.target.value)}
-              placeholder="e.g. Rohan Mehra"
-              className="w-full bg-[#0C0C0E]/80 border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#D5FF40]/60 focus:ring-1 focus:ring-[#D5FF40]/40 transition-all font-medium"
+              placeholder="Rohan Mehra"
+              className="w-full bg-[#12141C] border border-[#242836] rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#D5FF40] transition-colors"
             />
           </div>
 
           <div className="space-y-1">
-            <span className="text-[9px] font-bold text-white/60 flex items-center gap-1">
-              <Calendar className="w-2.5 h-2.5 text-[#D5FF40]" /> Age
-            </span>
+            <label
+              htmlFor="char-age-input"
+              className="text-xs text-[#9CA3AF] flex items-center gap-1"
+            >
+              <CalendarBlank weight="duotone" className="size-3.5 text-[#D5FF40]" />
+              Age
+            </label>
             <input
+              id="char-age-input"
               type="text"
               value={characterAge}
               onChange={(e) => setCharacterAge(e.target.value)}
-              placeholder="e.g. 26"
-              className="w-full bg-[#0C0C0E]/80 border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#D5FF40]/60 focus:ring-1 focus:ring-[#D5FF40]/40 transition-all font-medium"
+              placeholder="26"
+              className="w-full bg-[#12141C] border border-[#242836] rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#D5FF40] transition-colors"
             />
           </div>
 
           <div className="space-y-1">
-            <span className="text-[9px] font-bold text-white/60 flex items-center gap-1">
-              <Ruler className="w-2.5 h-2.5 text-[#D5FF40]" /> Height
-            </span>
+            <label
+              htmlFor="char-height-input"
+              className="text-xs text-[#9CA3AF] flex items-center gap-1"
+            >
+              <Ruler weight="duotone" className="size-3.5 text-[#D5FF40]" />
+              Height
+            </label>
             <input
+              id="char-height-input"
               type="text"
               value={characterHeight}
               onChange={(e) => setCharacterHeight(e.target.value)}
-              placeholder="e.g. 5'9&quot; / 175cm"
-              className="w-full bg-[#0C0C0E]/80 border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#D5FF40]/60 focus:ring-1 focus:ring-[#D5FF40]/40 transition-all font-medium"
+              placeholder="175 cm"
+              className="w-full bg-[#12141C] border border-[#242836] rounded-xl px-3 py-2 text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#D5FF40] transition-colors"
             />
           </div>
         </div>
       </div>
 
-      {/* Wardrobe & Appearance Description */}
-      <div className="space-y-1.5">
+      {/* 3. Wardrobe & Style */}
+      <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <label className="text-[10px] font-black uppercase tracking-wider text-white/50">
-            Wardrobe & Style Details
+          <label htmlFor="char-wardrobe-notes" className="text-xs font-semibold text-white">
+            Wardrobe & Style
           </label>
           <button
             type="button"
             onClick={() => setWardrobeNotes('')}
-            className="text-[9px] text-[#C0C2B8]/40 hover:text-white transition-colors cursor-pointer"
+            className="text-xs text-[#9CA3AF] hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
           >
+            <Broom weight="bold" className="size-3.5" />
             Clear
           </button>
         </div>
 
         <textarea
+          id="char-wardrobe-notes"
           value={wardrobeNotes}
           onChange={(e) => setWardrobeNotes(e.target.value)}
-          placeholder="Describe clothing, shoes, hairstyle, or accessory specifics (e.g. White ribbed tank top, black pleated wide trousers, skate sneakers)..."
+          placeholder="Describe clothing, hairstyle, shoes, or accessories"
           rows={3}
-          className="w-full bg-[#0C0C0E]/80 border border-white/10 rounded-xl p-3 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#D5FF40]/60 focus:ring-1 focus:ring-[#D5FF40]/40 transition-all resize-none leading-relaxed font-sans"
+          className="w-full bg-[#12141C] border border-[#242836] rounded-xl p-3 text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#D5FF40] transition-colors resize-none leading-relaxed"
         />
 
-        <div className="flex flex-wrap gap-1 pt-0.5">
+        <div className="flex flex-wrap gap-1.5">
           {[
             'White Tank Top',
             'Burgundy Dress',
             'Plaid Flannel',
             'Wide Black Trousers',
-            'Sneakers'
+            'Sneakers',
           ].map((tag) => (
             <button
               key={tag}
               type="button"
               onClick={() => {
-                setWardrobeNotes(prev => prev ? `${prev.trim()}, ${tag}` : tag);
+                setWardrobeNotes((prev) => (prev ? `${prev.trim()}, ${tag}` : tag));
               }}
-              className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-white/5 hover:bg-[#D5FF40]/15 hover:text-[#D5FF40] text-white/60 border border-white/5 hover:border-[#D5FF40]/30 transition-all cursor-pointer"
+              className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#181C26] hover:bg-[#D5FF40]/15 hover:text-[#D5FF40] text-[#C0C2B8] border border-[#242836] hover:border-[#D5FF40]/40 transition-colors cursor-pointer"
             >
               + {tag}
             </button>
@@ -246,15 +214,14 @@ export function CharacterModePanel({
         </div>
       </div>
 
-      {/* Turnaround Specs Indicator */}
-      <div className="p-3 rounded-xl border border-white/10 bg-[#0C0C0E]/60 flex items-center justify-between text-[9px]">
+      {/* Turnaround Info */}
+      <div className="p-3 rounded-2xl border border-[#242836] bg-[#12141C] flex items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-[#D5FF40] animate-pulse" />
-          <span className="text-white/80 font-bold uppercase tracking-wider">Character Turnaround Sheet</span>
+          <Sparkle weight="fill" className="size-4 text-[#D5FF40] shrink-0" />
+          <span className="text-white font-medium">Turnaround Sheet</span>
         </div>
-        <span className="text-[#C0C2B8]/40 font-mono">Close-up · Front · Back</span>
+        <span className="text-[#9CA3AF]">Close-up, Front, Back</span>
       </div>
     </div>
   );
 }
-

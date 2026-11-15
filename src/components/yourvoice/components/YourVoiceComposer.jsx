@@ -10,7 +10,6 @@ import {
   Globe, 
   SlidersHorizontal, 
   Clock, 
-  Volume2, 
   Music 
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -20,7 +19,6 @@ import {
   STYLES, 
   PACES, 
   ACCENTS, 
-  MODELS, 
   SAMPLE_TAGS 
 } from '../yourVoiceConstants';
 
@@ -61,8 +59,8 @@ export default function YourVoiceComposer({
   generating
 }) {
   return (
-    <footer className="shrink-0 p-3 sm:p-5 bg-gradient-to-t from-[#07070a] via-[#07070a]/95 to-transparent border-t border-white/5 z-20 font-['Poppins',sans-serif]">
-      <div className="max-w-4xl mx-auto w-full space-y-2.5">
+    <footer className="shrink-0 p-2.5 sm:p-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#07070a] border-t border-white/10 z-30 font-['Poppins',sans-serif]">
+      <div className="max-w-4xl mx-auto w-full space-y-2">
         
         {/* Quick Speech Direction Tags Bar */}
         <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 text-[11px]">
@@ -133,7 +131,7 @@ export default function YourVoiceComposer({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 8, scale: 0.96 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute bottom-full left-0 mb-2 w-80 sm:w-96 bg-[#0f0f16]/98 border border-white/15 rounded-2xl shadow-2xl p-3 z-50 backdrop-blur-2xl space-y-2.5"
+                      className="absolute bottom-full left-0 mb-2 w-[min(calc(100vw-2rem),24rem)] max-h-[65dvh] overflow-y-auto bg-[#111118] border border-white/20 rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] p-3 z-[60] space-y-2.5"
                     >
                       <div className="flex items-center justify-between border-b border-white/5 pb-2">
                         <span className="text-[10px] font-black uppercase tracking-wider text-white/40 flex items-center gap-1.5">
@@ -262,13 +260,13 @@ export default function YourVoiceComposer({
                 <select
                   value={selectedLanguage}
                   onChange={(e) => setSelectedLanguage(e.target.value)}
-                  className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-[#D5FF40]/40 rounded-xl pl-6 pr-6 py-1 text-[10.5px] font-bold text-white outline-none cursor-pointer transition-all appearance-none"
+                  className="bg-[#181822] hover:bg-[#1f1f2c] [color-scheme:dark] border border-white/15 hover:border-[#D5FF40]/40 rounded-xl pl-6 pr-6 py-1.5 text-[10.5px] font-bold text-white outline-none cursor-pointer transition-all appearance-none"
                   title="Select output language"
                 >
                   {LANGUAGE_GROUPS.map(group => (
-                    <optgroup key={group.id} label={group.label} className="bg-zinc-950 text-white">
+                    <optgroup key={group.id} label={group.label} className="bg-[#111118] text-white">
                       {group.languages.map(l => (
-                        <option key={l.value} value={l.value} className="bg-zinc-950 text-white">
+                        <option key={l.value} value={l.value} className="bg-[#111118] text-white">
                           {l.label}
                         </option>
                       ))}
@@ -284,11 +282,11 @@ export default function YourVoiceComposer({
                 <select
                   value={selectedStyle}
                   onChange={(e) => setSelectedStyle(e.target.value)}
-                  className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-[#D5FF40]/40 rounded-xl pl-6 pr-6 py-1 text-[10.5px] font-bold text-white outline-none cursor-pointer transition-all appearance-none"
+                  className="bg-[#181822] hover:bg-[#1f1f2c] [color-scheme:dark] border border-white/15 hover:border-[#D5FF40]/40 rounded-xl pl-6 pr-6 py-1.5 text-[10.5px] font-bold text-white outline-none cursor-pointer transition-all appearance-none"
                   title="Select vocal style"
                 >
                   {STYLES.map(s => (
-                    <option key={s.value} value={s.value} className="bg-zinc-950 text-white">
+                    <option key={s.value} value={s.value} className="bg-[#111118] text-white">
                       {s.label}
                     </option>
                   ))}
@@ -335,10 +333,10 @@ export default function YourVoiceComposer({
                     <select
                       value={selectedPace}
                       onChange={(e) => setSelectedPace(e.target.value)}
-                      className="bg-white/[0.04] border border-white/10 rounded-xl pl-6 pr-6 py-1 text-[10px] font-semibold text-white outline-none cursor-pointer appearance-none"
+                      className="bg-[#181822] [color-scheme:dark] border border-white/15 rounded-xl pl-6 pr-6 py-1.5 text-[10px] font-semibold text-white outline-none cursor-pointer appearance-none"
                     >
                       {PACES.map(p => (
-                        <option key={p.value} value={p.value} className="bg-zinc-950 text-white">{p.label}</option>
+                        <option key={p.value} value={p.value} className="bg-[#111118] text-white">{p.label}</option>
                       ))}
                     </select>
                     <ChevronDown className="w-3 h-3 text-white/40 absolute right-2 pointer-events-none" />
@@ -350,25 +348,10 @@ export default function YourVoiceComposer({
                     <select
                       value={selectedAccent}
                       onChange={(e) => setSelectedAccent(e.target.value)}
-                      className="bg-white/[0.04] border border-white/10 rounded-xl pl-6 pr-6 py-1 text-[10px] font-semibold text-white outline-none cursor-pointer appearance-none"
+                      className="bg-[#181822] [color-scheme:dark] border border-white/15 rounded-xl pl-6 pr-6 py-1.5 text-[10px] font-semibold text-white outline-none cursor-pointer appearance-none"
                     >
                       {ACCENTS.map(a => (
-                        <option key={a.value} value={a.value} className="bg-zinc-950 text-white">{a.label}</option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-3 h-3 text-white/40 absolute right-2 pointer-events-none" />
-                  </div>
-
-                  {/* Model Select */}
-                  <div className="relative flex items-center">
-                    <Volume2 className="w-3 h-3 text-[#D5FF40] absolute left-2 pointer-events-none" />
-                    <select
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      className="bg-white/[0.04] border border-white/10 rounded-xl pl-6 pr-6 py-1 text-[10px] font-semibold text-white outline-none cursor-pointer appearance-none"
-                    >
-                      {MODELS.map(m => (
-                        <option key={m.id} value={m.id} className="bg-zinc-950 text-white">{m.label}</option>
+                        <option key={a.value} value={a.value} className="bg-[#111118] text-white">{a.label}</option>
                       ))}
                     </select>
                     <ChevronDown className="w-3 h-3 text-white/40 absolute right-2 pointer-events-none" />
@@ -390,11 +373,11 @@ export default function YourVoiceComposer({
 
           </div>
 
-          {/* Right-hand Side: The VERY BIG Generate Button */}
+          {/* Right-hand Side: Generate Button */}
           <button
             onClick={handleGenerate}
             disabled={generating || !prompt.trim()}
-            className={`sm:w-36 md:w-40 h-16 sm:h-20 rounded-xl flex flex-col items-center justify-center gap-1 font-black uppercase tracking-wider text-black transition-all cursor-pointer shrink-0 select-none shadow-xl ${
+            className={`w-full sm:w-36 md:w-40 h-12 sm:h-20 rounded-xl flex sm:flex-col items-center justify-center gap-2 sm:gap-1 font-black uppercase tracking-wider text-black transition-all cursor-pointer shrink-0 select-none shadow-xl ${
               generating || !prompt.trim()
                 ? 'bg-white/10 text-white/25 border border-white/5 cursor-not-allowed shadow-none'
                 : 'bg-[#D5FF40] hover:bg-[#e4ff70] active:scale-95 shadow-[0_0_25px_rgba(213,255,64,0.3)] hover:shadow-[0_0_35px_rgba(213,255,64,0.5)]'

@@ -130,6 +130,7 @@ export function calculateEngineCredits(engineId, options = {}) {
         const imgMap = {
             'nano-banana': 1,
             'nano-banana-2': 2,
+            'nano-banana-2.1': 2,
             'nano-banana-pro': 3,
             'gpt-image-standard': 2,
             'gpt-image-hd': 4,

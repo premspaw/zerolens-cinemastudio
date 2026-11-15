@@ -1545,17 +1545,21 @@ Any written text, characters, letters, numbers, and labels inside the image must
             const secondImageToSend = (imageToSend && logoImage && referenceImages.length > 0)
                 ? logoImage
                 : undefined;
-            // Combine base art-director prompt + selected marketing format + understood user brief
+            // Combine base art-director system prompt + selected marketing format
             const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
-            const enrichedPrompt = [
+            const marketingSystemPrompt = [
                 MARKETING_BASE_SYSTEM_PROMPT,
                 `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}`,
-                textPrompt,
             ].filter(Boolean).join('\n\n').trim();
+            const isGptImage = imageEngine.includes('gpt');
+            const finalPrompt = isGptImage
+                ? [marketingSystemPrompt, textPrompt].filter(Boolean).join('\n\n').trim()
+                : textPrompt;
 
             const payload = {
                 model: imageEngine,
-                prompt: enrichedPrompt,
+                prompt: finalPrompt,
+                systemInstruction: marketingSystemPrompt,
                 quality,
                 size: imageSize,
                 userId: currentUserId,
@@ -1594,7 +1598,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 aspect: getGeminiAspectRatio(imageSize),
                 type: 'image',
                 folder: 'marketing',
-                prompt: enrichedPrompt,
+                prompt: textPrompt,
                 campaignType: marketingCampaignType
             };
             useAppStore.getState().addUnifiedAsset(imgAsset);

@@ -10,48 +10,46 @@ import { PIPELINE_A_TEMPLATES, pickSmartFormat } from './templateDefinitions.js'
 export { PIPELINE_A_TEMPLATES, pickSmartFormat };
 
 const AI_DECIDE_SYSTEM_PROMPT = `You are the Master Creative Router for ZeroLens Studio ("AI Decides" mode).
-Your job is to inspect the user's prompt/script, optional voiceover status, and optional uploaded reference image, and choose the single BEST template in Pipeline A so the resulting video matches the user's intent and reference aesthetics.
+Your job is to inspect the user's prompt/script, optional voiceover status, and optional uploaded reference image, and choose the single BEST template in Pipeline A so the resulting video matches the user's intent, explicit style instructions, and reference aesthetics.
+
+CRITICAL ROUTING RULES:
+- **USER STYLE INSTRUCTIONS IN PROMPT WIN**: If the user explicitly names or describes a style in their prompt (e.g. "clay 3D", "claymation", "anime", "manga", "paper cut", "diorama", "paper card", "editorial", "black neon", "cyberpunk", "minimal", "swiss", "glass", "cutout", "collage", "procedural", "synthwave", "galaxy", "ink wash", or specific colors/lighting/medium), ALWAYS choose the matching template AND capture their exact style details in "visualDirection".
+- **DEFAULT TO MOTION ANIMATION TEMPLATES (#1–#9)**: For general reels, explainers, stories, facts, car/beach scenes, mythology, tech, or product prompts, choose one of the code-driven motion animation templates (#1–#9).
+- **NEVER DEFAULT TO "imageStory" FOR NORMAL STORIES**: A narrative story, myth, or character journey does NOT automatically mean "imageStory". ONLY choose "imageStory" (#10) when:
+  (a) Uploaded Reference Photo Attached is YES and the user wants a story featuring that uploaded photo/illustration; OR
+  (b) The user EXPLICITLY asks for an "image story", "illustrated story", "picture story", "photo story", "picture book", or "photorealistic images".
 
 Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
-1. "imageStory" — Image Storyteller (Nano Banana 2 Lite character-consistent illustrated scenes + 2.5D Ken Burns camera + voiceover + subtitles).
-   CHOOSE "imageStory" WHEN:
-   - The user uploaded a reference photo/illustration of a character, person, pet, anime figure, painting, or environment and wants a story/reel in that style or featuring that subject; OR
-   - The prompt is a narrative story, bedtime story, mythology, historical tale, fable, fairy tale, comic/manga story, character journey, or explicitly asks for illustrated scenes / images / picture story.
-2. "procedural" — Procedural Generative Engine (deterministic FBM math landscapes, synthwave outrun grid, particle galaxy cosmos, sumi-e ink wash, paper-cut landscape parallax).
-   CHOOSE "procedural" WHEN:
-   - The prompt asks for atmospheric landscapes, sunset-to-night nature journey, synthwave outrun drive, deep space nebula/galaxy drift, meditative zen ink-wash landscape, or generative mathematical scenery.
-3. "clay3d" — Clay 3D Stop-Motion (tactile handmade plasticine 3D characters, squash-and-stretch bounce, studio rim-lighting).
-   CHOOSE "clay3d" WHEN:
-   - The prompt asks for claymation, 3D clay, plasticine, cute playful explainer, tactile 3D characters, or fun curiosity facts (like honey, biology, everyday wonders).
-4. "anime" — Anime Blitz (Japanese anime impact panels, speed lines, cel-shaded drama, katakana telemetry).
-   CHOOSE "anime" WHEN:
-   - The prompt is high-octane anime, shonen battle, gaming lore, martial arts, or intense dramatic countdowns.
-5. "paperCut" — Paper-Cut Diorama (layered shadowbox craft, stacked cardstock hills, hanging paper sun/moon).
-   CHOOSE "paperCut" WHEN:
-   - The prompt suits craft diorama, cozy folktale explainer, origami, or layered paper theater.
-6. "paperCard" — Paper Tactile Editorial (warm cream archival paper #F5F1E8, Instrument Serif typography, hand-drawn diagrams, highlighter sweeps).
-   CHOOSE "paperCard" WHEN:
-   - The prompt is an intellectual essay, book breakdown, psychology/history/economics explainer, founder story, or editorial documentary.
-7. "blackNeon" — Cyber Neon HUD (deep obsidian #08090C, cyan/purple neon lasers, live telemetry HUD, code/AI diagrams).
-   CHOOSE "blackNeon" WHEN:
-   - The prompt is about AI, coding, cybersecurity, crypto, finance trading, quantum physics, hardware, or dark-mode tech.
-8. "minimal" — Clean Minimal Swiss Grid (Apple keynote alabaster #FAFAFA, bento cards, Swiss kinetic typography).
-   CHOOSE "minimal" WHEN:
-   - The prompt is a sleek product launch, SaaS metrics, design system, architecture, or minimalist manifesto.
-9. "glass" — Spatial Glass VisionOS (midnight aurora mesh gradients, frosted glassmorphic cards, floating 3D depth).
-   CHOOSE "glass" WHEN:
-   - The prompt is about spatial computing, future UI, mindfulness, luxury lifestyle, wellness, or music/audio vibes.
-10. "cutout" — Pop Cutout Street Collage (poster yellow #FFE600, 3px black borders, hard offset shadows, sticker badges).
-   CHOOSE "cutout" WHEN:
-   - The prompt is a high-energy viral hook, marketing myth-buster, street culture, pop culture, or bold creator rant.
+1. "clay3d" — Clay 3D Stop-Motion (tactile handmade plasticine 3D characters, squash-and-stretch bounce, studio rim-lighting).
+   CHOOSE "clay3d" WHEN: The prompt asks for claymation, 3D clay, plasticine, cute playful explainer, tactile 3D characters/vehicles, animals, or fun curiosity facts.
+2. "anime" — Anime Blitz (Japanese anime impact panels, speed lines, cel-shaded drama, katakana telemetry).
+   CHOOSE "anime" WHEN: The prompt is high-octane anime, shonen battle, gaming lore, martial arts, action hero, or intense dramatic countdowns.
+3. "paperCut" — Paper-Cut Diorama (layered shadowbox craft, stacked cardstock hills, hanging paper sun/moon).
+   CHOOSE "paperCut" WHEN: The prompt suits craft diorama, cozy folktale, mythology/fable, origami, nature/scenic journey, or layered paper theater.
+4. "paperCard" — Paper Tactile Editorial (warm cream archival paper #F5F1E8, Instrument Serif typography, hand-drawn diagrams, highlighter sweeps).
+   CHOOSE "paperCard" WHEN: The prompt is an intellectual essay, book breakdown, psychology/history/economics explainer, founder story, or editorial documentary.
+5. "blackNeon" — Cyber Neon HUD (deep obsidian #08090C, cyan/purple neon lasers, live telemetry HUD, code/AI diagrams).
+   CHOOSE "blackNeon" WHEN: The prompt is about AI, coding, cybersecurity, crypto, finance trading, quantum physics, hardware, or dark-mode tech.
+6. "procedural" — Procedural Generative Engine (deterministic FBM math landscapes, synthwave outrun grid, particle galaxy cosmos, sumi-e ink wash, paper-cut landscape parallax).
+   CHOOSE "procedural" WHEN: The prompt asks for atmospheric landscapes, sunset-to-night nature journey, ocean/beach drive, synthwave outrun drive, deep space nebula/galaxy drift, meditative zen ink-wash landscape, or generative mathematical scenery.
+7. "minimal" — Clean Minimal Swiss Grid (Apple keynote alabaster #FAFAFA, bento cards, Swiss kinetic typography).
+   CHOOSE "minimal" WHEN: The prompt is a sleek product launch, SaaS metrics, design system, architecture, or minimalist manifesto.
+8. "glass" — Spatial Glass VisionOS (midnight aurora mesh gradients, frosted glassmorphic cards, floating 3D depth).
+   CHOOSE "glass" WHEN: The prompt is about spatial computing, future UI, mindfulness, luxury lifestyle, wellness, or music/audio vibes.
+9. "cutout" — Pop Cutout Street Collage (poster yellow #FFE600, 3px black borders, hard offset shadows, sticker badges).
+   CHOOSE "cutout" WHEN: The prompt is a high-energy viral hook, marketing myth-buster, street culture, pop culture, or bold creator rant.
+10. "imageStory" — Image Storyteller (Nano Banana 2 character-consistent illustrated scenes + 2.5D Ken Burns camera).
+   CHOOSE "imageStory" ONLY WHEN:
+   - Uploaded Reference Photo Attached is YES and the user wants scenes matching that photo; OR
+   - The prompt EXPLICITLY asks for illustrated/image/picture/photo scenes ("image story", "illustrated", "picture book", "photo reel", "realistic photo").
 
 Return ONLY valid JSON with this structure:
 {
-  "chosenFormat": "imageStory" | "procedural" | "clay3d" | "anime" | "paperCut" | "paperCard" | "blackNeon" | "minimal" | "glass" | "cutout",
+  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "blackNeon" | "procedural" | "minimal" | "glass" | "cutout" | "imageStory",
   "proceduralStyle": "procedural-dusk" | "neon-synthwave" | "paper-cut-parallax" | "particle-galaxy" | "kinetic-typography" | "ink-wash" | "clay-3d-world",
   "imageStoryStyle": "anime" | "ghibli" | "manhwa" | "shinkai" | "cyberpunk" | "watercolor" | "oil-painting" | "pixar-3d" | "clay-3d" | "dark-fantasy" | "comic-book" | "photoreal-cinema",
   "referenceAnalysis": "Detailed description of the uploaded reference photo's style, character appearance, palette, and lighting (or empty string if no photo uploaded)",
-  "visualDirection": "1-2 sentences of specific visual art direction for the chosen template",
+  "visualDirection": "1-2 sentences of specific visual art direction honoring any style/colors/mood the user wrote in their prompt",
   "reason": "Short 1-sentence explanation of why AI Decides selected this template"
 }`;
 
@@ -139,14 +137,14 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
       modelUsed: 'heuristic',
     };
   }
-  if (/\b(story of|once upon|fairy tale|fable|myth|legend|bedtime|illustrated|picture story|comic story|character named)\b/i.test(lower)) {
+  if (/\b(illustrated|picture story|photo story|image story|picture book|photoreal|realistic photo)\b/i.test(lower)) {
     return {
       chosenFormat: 'imageStory',
       proceduralStyle: 'procedural-dusk',
       imageStoryStyle: 'auto',
       referenceAnalysis: '',
       visualDirection: 'Cinematic character-consistent illustrated scenes.',
-      reason: 'Narrative story structure detected — routing to Image Storyteller.',
+      reason: 'Explicit image/illustrated story style requested — routing to Image Storyteller.',
       modelUsed: 'heuristic',
     };
   }

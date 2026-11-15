@@ -178,6 +178,13 @@ export default function SparkLiveRunner({
           previewId,
           enabled: layerEditModeRef.current,
         }, "*");
+        const initialPlayingState = typeof playbackIsPlaying === "boolean" ? playbackIsPlaying : true;
+        setIsPlaying(initialPlayingState);
+        iframeRef.current?.contentWindow?.postMessage({
+          type: "SET_PLAYING",
+          previewId,
+          isPlaying: initialPlayingState,
+        }, "*");
         if (typeof playbackTime === "number" && playbackTime > 0) {
           iframeRef.current?.contentWindow?.postMessage({
             type: "SEEK",

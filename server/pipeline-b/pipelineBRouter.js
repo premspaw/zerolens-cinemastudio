@@ -10,7 +10,7 @@ import { globalPipelineBQueue } from './queue/jobQueue.js';
 import { executePipelineBRun, exportPipelineBFinalVideo } from './pipelineBOrchestrator.js';
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
-import { generateSparkVisualOverlay } from './media/motionDirector.js';
+import { generateHydrogenVisualOverlay } from './media/motionDirector.js';
 import { callArgonSearchTool } from './brain/argonDirector.js';
 import { isAsyncJobRequest, runAsyncJob, getAsyncJob } from '../routes/edits/shared/asyncJobs.js';
 
@@ -457,10 +457,10 @@ export default function createPipelineBRouter(deps = {}) {
         });
         if (state.editPlan) state.editPlan.qaReport = qaReport;
 
-        // Ensure motionCode is available
+        // Ensure motionCode is available (Argon -> Hydrogen chain)
         if (!state.motionCode) {
           try {
-            state.motionCode = await generateSparkVisualOverlay({
+            state.motionCode = await generateHydrogenVisualOverlay({
               manifest: state.manifest,
               editPlan: state.editPlan,
               cleanVideoPath,

@@ -207,9 +207,7 @@ export const EDITS_PIPELINES = {
   autoEdit: {
     label: 'Auto Edit (upload → edit)',
     kind: 'auto-edit',
-    files: [
-      'src/features/ReelsEditor/components/ZeroLensArgonEditPanel.jsx',
-    ],
+    files: [],
     monolithSections: [
       'editsRoutes.js auto-edit handlers → target: autoEdit/ (one file per stage: ingest, transcribe, direct, render)',
       'server/argon + hyperframes bridges → already separate services; keep behind autoEdit/ adapters',

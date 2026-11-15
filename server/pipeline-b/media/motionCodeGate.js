@@ -23,7 +23,7 @@ export function validateSceneCode(code = '', sceneNumber = 1) {
   }
 
   // Must export or declare the expected function signature
-  const funcPattern = new RegExp(`function\\s+Scene${sceneNumber}\\b`);
+  const funcPattern = new RegExp(`(?:function\\s+Scene${sceneNumber}\\b|(?:const|let|var)\\s+Scene${sceneNumber}\\s*=)`);
   if (!funcPattern.test(code)) {
     return { valid: false, error: `Missing function declaration: function Scene${sceneNumber}({ t, p, W, H })` };
   }

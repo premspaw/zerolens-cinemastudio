@@ -59,6 +59,7 @@ export default function ZeroEditsPage() {
               studio.setEditScript(fullScriptText);
               studio.setShowEditScript(true);
               studio.setStudioMode("autoEdit");
+              studio.setAutoEditTemplate("storyExplainer");
               studio.setInput(title);
               recordPageActivity(
                 "edit",
@@ -581,6 +582,7 @@ export default function ZeroEditsPage() {
                 isGeneratingCode={studio.isGeneratingCode}
                 generatingStep={studio.generatingStep}
                 isInternetEnabled={studio.isInternetEnabled}
+                setIsInternetEnabled={studio.setIsInternetEnabled}
                 audioStyle={studio.audioStyle}
               />
             </main>

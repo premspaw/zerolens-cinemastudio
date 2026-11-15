@@ -1,13 +1,16 @@
 import React from 'react';
 import {
-  Award,
-  Check,
-  ShieldAlert,
-  Activity,
-  Mic,
-  X,
-  Fingerprint,
-} from 'lucide-react';
+  ShieldCheck,
+  CheckCircle,
+  WarningCircle,
+  Broadcast,
+  Microphone,
+  PaperPlaneTilt,
+  Record,
+  StopCircle,
+  Atom,
+  SlidersHorizontal,
+} from '@phosphor-icons/react';
 import { resolveUrl } from '../../../config/apiConfig';
 
 export function ActivePersonaCard({
@@ -29,12 +32,7 @@ export function ActivePersonaCard({
   stopLiveRecording,
 }) {
   return (
-    <div className="border border-[#2A2E3D] bg-[#0C0C0E]/70 backdrop-blur-2xl p-6 rounded-3xl flex flex-col gap-6 shadow-2xl relative overflow-hidden">
-      {/* Holographic scanner laser overlay */}
-      {activeCharacter && (
-        <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-[#D5FF40] to-transparent animate-bounce opacity-40 pointer-events-none" />
-      )}
-
+    <section className="border border-[#242836] bg-[#12141C]/90 backdrop-blur-xl p-4 sm:p-6 rounded-3xl flex flex-col gap-5 shadow-xl">
       {/* Hidden crossOrigin image to feed into the Canvas streamer */}
       {activeCharacter && (
         <img
@@ -46,40 +44,45 @@ export function ActivePersonaCard({
         />
       )}
 
-      <div className="flex items-center justify-between border-b border-[#2A2E3D] pb-3">
-        <div className="space-y-1">
-          <span className="text-[8.5px] font-black uppercase tracking-[0.2em] text-[#D5FF40] flex items-center gap-1.5">
-            <Award className="w-3.5 h-3.5" /> Anchored Active Persona
-          </span>
-          <h3 className="text-base font-black italic uppercase tracking-wide text-white">
-            {activeCharacter ? activeCharacter.name : 'NO PERSONA ANCHORED'}
-          </h3>
+      {/* Header & Mode Switch */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#242836] pb-3.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="size-9 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/25 flex items-center justify-center shrink-0">
+            <ShieldCheck weight="duotone" className="size-5 text-[#D5FF40]" />
+          </div>
+          <div className="min-w-0">
+            <span className="block text-[11px] font-medium text-[#9CA3AF]">Active Persona</span>
+            <h3 className="text-base font-bold text-white truncate">
+              {activeCharacter ? activeCharacter.name : 'No Persona Selected'}
+            </h3>
+          </div>
         </div>
 
-        {/* Sub-tabs for Blueprints vs Real-Time Interactive streamer */}
         {activeCharacter && (
-          <div className="flex bg-[#14161F] border border-[#2A2E3D] p-0.5 rounded-lg text-[9px] font-black uppercase">
+          <div className="grid grid-cols-2 sm:inline-flex bg-[#181C26] border border-[#242836] p-1 rounded-xl gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setActiveSubTab('dna')}
-              className={`px-3 py-1 rounded-md transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                 activeSubTab === 'dna'
-                  ? 'bg-[#D5FF40] text-[#0C0C0E] shadow-md font-bold'
-                  : 'text-[#C0C2B8] hover:text-white'
+                  ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                  : 'text-[#9CA3AF] hover:text-white'
               }`}
             >
-              DNA Lock
+              <SlidersHorizontal weight="bold" className="size-3.5" />
+              Profile
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('streamer')}
-              className={`px-3 py-1 rounded-md transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                 activeSubTab === 'streamer'
-                  ? 'bg-[#D5FF40] text-[#0C0C0E] shadow-md font-bold'
-                  : 'text-[#C0C2B8] hover:text-white'
+                  ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                  : 'text-[#9CA3AF] hover:text-white'
               }`}
             >
-              Live Core
+              <Broadcast weight="bold" className="size-3.5" />
+              Live Stage
             </button>
           </div>
         )}
@@ -87,145 +90,112 @@ export function ActivePersonaCard({
 
       {activeCharacter ? (
         activeSubTab === 'dna' ? (
-          <div className="space-y-5">
-            {/* Visual Grid Preview */}
-            <div className="grid grid-cols-4 gap-2 bg-black/40 p-2.5 rounded-2xl border border-[#2A2E3D]">
-              <div className="aspect-square bg-zinc-950 border border-white/10 rounded-xl overflow-hidden relative">
-                <img
-                  src={resolveUrl(activeCharacter.image)}
-                  alt="face1"
-                  className="w-full h-full object-cover"
-                />
-                <span className="absolute bottom-1 inset-x-0 text-[6px] text-center font-black bg-black/80 text-white/50 py-0.5 uppercase">
-                  FACE_1
-                </span>
-              </div>
-
-              <div className="aspect-square bg-zinc-950 border border-white/10 rounded-xl overflow-hidden relative">
-                <img
-                  src={resolveUrl(
-                    activeCharacter.kitImages?.profile || activeCharacter.image
-                  )}
-                  alt="face2"
-                  className="w-full h-full object-cover"
-                />
-                <span className="absolute bottom-1 inset-x-0 text-[6px] text-center font-black bg-black/80 text-white/50 py-0.5 uppercase">
-                  FACE_2
-                </span>
-              </div>
-
-              <div className="aspect-square bg-zinc-950 border border-white/10 rounded-xl overflow-hidden relative">
-                <img
-                  src={resolveUrl(
-                    activeCharacter.kitImages?.closeUp || activeCharacter.image
-                  )}
-                  alt="face3"
-                  className="w-full h-full object-cover"
-                />
-                <span className="absolute bottom-1 inset-x-0 text-[6px] text-center font-black bg-black/80 text-white/50 py-0.5 uppercase">
-                  FACE_3
-                </span>
-              </div>
-
-              <div className="aspect-square bg-zinc-950 border border-white/10 rounded-xl overflow-hidden relative">
-                <img
-                  src={resolveUrl(
-                    activeCharacter.kitImages?.halfBody || activeCharacter.image
-                  )}
-                  alt="costume"
-                  className="w-full h-full object-cover"
-                />
-                <span className="absolute bottom-1 inset-x-0 text-[6px] text-center font-black bg-black/80 text-white/50 py-0.5 uppercase">
-                  COSTUME
-                </span>
-              </div>
+          <div className="space-y-4">
+            {/* Reference Thumbnails */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#0A0B0E]/60 p-2.5 rounded-2xl border border-[#242836]">
+              {[
+                { label: 'Face 1', src: activeCharacter.image },
+                { label: 'Face 2', src: activeCharacter.kitImages?.profile || activeCharacter.image },
+                { label: 'Face 3', src: activeCharacter.kitImages?.closeUp || activeCharacter.image },
+                { label: 'Outfit', src: activeCharacter.kitImages?.halfBody || activeCharacter.image },
+              ].map((slot) => (
+                <div
+                  key={slot.label}
+                  className="aspect-square bg-[#181C26] border border-white/10 rounded-xl overflow-hidden relative"
+                >
+                  <img
+                    src={resolveUrl(slot.src)}
+                    alt={slot.label}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-black/75 text-[10px] font-medium text-white">
+                    {slot.label}
+                  </span>
+                </div>
+              ))}
             </div>
 
-            {/* Identity DNA rows */}
-            <div className="space-y-2 bg-[#14161F] border border-[#2A2E3D] rounded-xl p-3 text-[11px] font-mono leading-relaxed">
-              <div className="flex justify-between border-b border-[#2A2E3D] pb-1">
-                <span className="text-[#C0C2B8]/70 uppercase">Aesthetic style:</span>
-                <span className="text-[#D5FF40] font-bold">{activeCharacter.visualStyle}</span>
-              </div>
-              <div className="flex justify-between border-b border-[#2A2E3D] pb-1">
-                <span className="text-[#C0C2B8]/70 uppercase">Niche Sector:</span>
-                <span className="text-white font-bold">
-                  {activeCharacter.origin || 'Digital Influencer'}
+            {/* Identity Metadata */}
+            <div className="bg-[#181C26]/70 border border-[#242836] rounded-2xl divide-y divide-[#242836] text-xs">
+              <div className="flex items-center justify-between px-3.5 py-2.5 gap-3">
+                <span className="text-[#9CA3AF]">Visual Style</span>
+                <span className="text-[#D5FF40] font-semibold text-right">
+                  {activeCharacter.visualStyle}
                 </span>
               </div>
-              <div className="flex justify-between border-b border-[#2A2E3D] pb-1">
-                <span className="text-[#C0C2B8]/70 uppercase">Accents Dialect:</span>
-                <span className="text-[#D5FF40] font-bold">
+              <div className="flex items-center justify-between px-3.5 py-2.5 gap-3">
+                <span className="text-[#9CA3AF]">Niche</span>
+                <span className="text-white font-medium text-right">
+                  {activeCharacter.origin || 'Digital Creator'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5 gap-3">
+                <span className="text-[#9CA3AF]">Language</span>
+                <span className="text-white font-medium text-right">
                   {activeCharacter.rawData?.metadata?.language ||
                     activeCharacter.metadata?.language ||
                     'English'}
                 </span>
               </div>
-              <div className="flex justify-between pb-0.5">
-                <span className="text-[#C0C2B8]/70 uppercase">Voice blueprint:</span>
-                <span className="text-magenta-400 font-bold uppercase truncate max-w-[140px]">
+              <div className="flex items-center justify-between px-3.5 py-2.5 gap-3">
+                <span className="text-[#9CA3AF]">Voice</span>
+                <span className="text-cyan-300 font-semibold truncate max-w-[180px] text-right">
                   {activeCharacter.rawData?.metadata?.voiceType === 'cloned'
-                    ? 'Custom Cloned File'
-                    : `Google ${
-                        activeCharacter.rawData?.metadata?.googleVoiceId ||
-                        activeCharacter.metadata?.googleVoiceId ||
-                        'Aoede'
-                      }`}
+                    ? 'Custom Voice Sample'
+                    : activeCharacter.rawData?.metadata?.googleVoiceId ||
+                      activeCharacter.metadata?.googleVoiceId ||
+                      'Aoede'}
                 </span>
               </div>
             </div>
 
-            <div className="flex gap-2.5 p-3 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/25 text-[10px] text-[#C0C2B8] leading-relaxed font-sans">
-              <Check className="w-4 h-4 text-[#D5FF40] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#D5FF40]/10 border border-[#D5FF40]/25 text-xs text-[#C0C2B8] leading-relaxed">
+              <CheckCircle weight="fill" className="size-4 text-[#D5FF40] shrink-0 mt-0.5" />
               <p>
-                <strong>DNA Active Lock Secured.</strong> When feeding storyboard scripts into
-                Seedance 2.0 (Google Omni) generation, this high-fidelity Character Sheet payload
-                is automatically injected to anchor visual and audio likeness!
+                <strong className="text-white">Identity Lock Active.</strong> This character sheet
+                keeps visual likeness and voice consistent across your generated scenes.
               </p>
             </div>
           </div>
         ) : (
-          /* Interactive Neural Streamer Tab */
+          /* Live Interactive Stage */
           <div className="space-y-4">
             {liveError && (
-              <div className="bg-red-950/40 border border-red-500/20 text-red-300 p-3.5 rounded-2xl text-[9.5px] font-mono leading-relaxed flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+              <div className="bg-red-500/10 border border-red-500/30 text-red-200 p-3.5 rounded-2xl text-xs leading-relaxed flex items-start gap-2.5">
+                <WarningCircle weight="fill" className="size-4 text-red-400 shrink-0 mt-0.5" />
                 <span>{liveError}</span>
               </div>
             )}
 
             {!isLiveActive ? (
-              <div className="flex flex-col items-center justify-center py-6 text-center gap-4">
-                <div className="w-28 h-28 rounded-full border-2 border-[#D5FF40]/40 p-1 relative group">
-                  <div className="absolute inset-0 rounded-full border border-dashed border-[#D5FF40] animate-spin opacity-40" />
+              <div className="flex flex-col items-center justify-center py-5 text-center gap-4">
+                <div className="size-24 rounded-full border-2 border-[#D5FF40]/50 p-1 relative">
                   <img
                     src={resolveUrl(activeCharacter.image)}
                     alt={activeCharacter.name}
-                    className="w-full h-full object-cover rounded-full shadow-lg"
+                    className="w-full h-full object-cover rounded-full"
                   />
                 </div>
-                <div className="space-y-1">
-                  <h4 className="text-xs font-black uppercase text-white/80">
-                    Establish Vocal Connection
-                  </h4>
-                  <p className="text-[9.5px] text-[#C0C2B8]/70 max-w-xs mx-auto leading-relaxed">
-                    Initialize a real-time, low-latency voice and text stream with "
-                    {activeCharacter.name}" using Google's native Multimodal Live API.
+                <div className="space-y-1 max-w-xs">
+                  <h4 className="text-sm font-semibold text-white">Start Live Voice Session</h4>
+                  <p className="text-xs text-[#9CA3AF] leading-relaxed">
+                    Connect with {activeCharacter.name} for real-time voice and text interaction.
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleToggleLiveStream}
-                  className="w-full py-4 rounded-2xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black uppercase tracking-[0.15em] text-[10px] transition-all shadow-xl shadow-[#D5FF40]/10 flex items-center justify-center gap-2 hover:scale-[1.01] cursor-pointer"
+                  className="w-full py-3.5 px-5 rounded-2xl bg-[#D5FF40] hover:bg-[#C3ED2E] text-[#0A0B0E] font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Activity className="w-3.5 h-3.5 animate-pulse" /> ESTABLISH STREAM CONNECTION
+                  <Broadcast weight="fill" className="size-4" />
+                  Start Live Session
                 </button>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 {/* Live Streaming Visualizer Canvas */}
-                <div className="relative aspect-video w-full rounded-2xl border border-[#2A2E3D] bg-[#07080A] overflow-hidden shadow-inner">
+                <div className="relative aspect-video w-full rounded-2xl border border-[#242836] bg-[#0A0B0E] overflow-hidden">
                   <canvas
                     ref={liveCanvasRef}
                     width={640}
@@ -233,19 +203,19 @@ export function ActivePersonaCard({
                     className="w-full h-full object-cover"
                   />
                   {isLiveRecording && (
-                    <div className="absolute top-4 left-4 flex items-center gap-1.5 px-2 py-1 rounded-md bg-red-600/80 border border-red-500 text-[8px] font-black uppercase tracking-wider text-white animate-pulse">
-                      <span className="h-1.5 w-1.5 rounded-full bg-white animate-ping" />
-                      REC
+                    <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-[11px] font-bold text-white">
+                      <span className="size-2 rounded-full bg-white animate-pulse" />
+                      Recording
                     </div>
                   )}
                 </div>
 
-                {/* Interactive scrolling dialogue log */}
-                <div className="h-44 bg-[#14161F] border border-[#2A2E3D] rounded-2xl p-4 overflow-y-auto space-y-3 flex flex-col custom-scrollbar text-[10.5px] font-mono select-text">
+                {/* Dialogue Log */}
+                <div className="h-44 bg-[#181C26]/70 border border-[#242836] rounded-2xl p-3.5 overflow-y-auto space-y-2.5 flex flex-col custom-scrollbar text-xs select-text">
                   {liveTranscript.length === 0 ? (
-                    <div className="flex-1 flex flex-col items-center justify-center text-center opacity-25 text-[8.5px] uppercase tracking-wider gap-1.5">
-                      <Mic className="w-5 h-5 text-white/50" />
-                      Awaiting speech or text input...
+                    <div className="flex-1 flex flex-col items-center justify-center text-center text-[#6B7280] gap-2">
+                      <Microphone weight="duotone" className="size-6" />
+                      <span>Speak or send a message to begin</span>
                     </div>
                   ) : (
                     liveTranscript.map((msg, idx) => (
@@ -256,17 +226,17 @@ export function ActivePersonaCard({
                         }`}
                       >
                         <span
-                          className={`text-[7.5px] font-black uppercase tracking-wider ${
-                            msg.role === 'model' ? 'text-[#D5FF40]' : 'text-magenta-400'
+                          className={`text-[11px] font-semibold ${
+                            msg.role === 'model' ? 'text-[#D5FF40]' : 'text-cyan-300'
                           }`}
                         >
-                          {msg.role === 'model' ? activeCharacter.name : 'YOU'}
+                          {msg.role === 'model' ? activeCharacter.name : 'You'}
                         </span>
                         <div
-                          className={`p-2.5 rounded-2xl max-w-[85%] leading-relaxed ${
+                          className={`px-3 py-2 rounded-2xl max-w-[85%] leading-relaxed ${
                             msg.role === 'model'
-                              ? 'bg-[#D5FF40]/10 border border-[#D5FF40]/20 text-[#D5FF40] rounded-tl-sm'
-                              : 'bg-magenta-500/10 border border-magenta-500/20 text-magenta-200 rounded-tr-sm'
+                              ? 'bg-[#D5FF40]/10 border border-[#D5FF40]/25 text-white rounded-tl-sm'
+                              : 'bg-cyan-500/10 border border-cyan-500/25 text-cyan-100 rounded-tr-sm'
                           }`}
                         >
                           {msg.text}
@@ -277,7 +247,7 @@ export function ActivePersonaCard({
                   <div ref={transcriptEndRef} />
                 </div>
 
-                {/* Typing and message sending box */}
+                {/* Message Input */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -292,26 +262,29 @@ export function ActivePersonaCard({
                     type="text"
                     value={chatInputText}
                     onChange={(e) => setChatInputText(e.target.value)}
-                    placeholder={`Message ${activeCharacter.name}...`}
-                    className="flex-1 bg-black/50 border border-[#2A2E3D] rounded-xl px-3.5 py-2 text-[11px] text-white font-bold outline-none focus:border-[#D5FF40] transition-colors"
+                    placeholder={`Message ${activeCharacter.name}`}
+                    className="flex-1 min-w-0 bg-[#181C26] border border-[#242836] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-[#6B7280] outline-none focus:border-[#D5FF40] transition-colors"
                   />
                   <button
                     type="submit"
-                    className="px-4 bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black uppercase tracking-wider text-[9px] rounded-xl transition-all shadow-md cursor-pointer"
+                    aria-label="Send message"
+                    className="px-4 py-2.5 bg-[#D5FF40] hover:bg-[#C3ED2E] text-[#0A0B0E] font-semibold text-xs rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                   >
-                    Send
+                    <PaperPlaneTilt weight="fill" className="size-4" />
+                    <span className="hidden sm:inline">Send</span>
                   </button>
                 </form>
 
-                {/* Stream & Recording Control buttons */}
-                <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-[#2A2E3D]">
+                {/* Stream & Recording Controls */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#242836]">
                   {isLiveRecording ? (
                     <button
                       type="button"
                       onClick={stopLiveRecording}
-                      className="py-2.5 bg-red-600 hover:bg-red-500 text-white font-black uppercase tracking-wider text-[9px] rounded-xl flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
+                      className="py-2.5 px-3 bg-red-600 hover:bg-red-500 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" /> Stop Session Recording
+                      <StopCircle weight="fill" className="size-4" />
+                      Stop Recording
                     </button>
                   ) : (
                     <button
@@ -325,18 +298,19 @@ export function ActivePersonaCard({
                             'Aoede',
                         })
                       }
-                      className="py-2.5 bg-red-950/40 hover:bg-red-900/60 border border-red-500/20 text-red-200 font-black uppercase tracking-wider text-[9px] rounded-xl flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
+                      className="py-2.5 px-3 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping shrink-0" />
-                      Record Stream
+                      <Record weight="fill" className="size-4 text-red-400" />
+                      Record Session
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={handleToggleLiveStream}
-                    className="py-2.5 bg-[#14161F] hover:bg-[#1E2230] text-white border border-[#2A2E3D] font-black uppercase tracking-wider text-[9px] rounded-xl flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
+                    className="py-2.5 px-3 bg-[#181C26] hover:bg-[#1F2433] text-white border border-[#242836] font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" /> Stop Stream
+                    <StopCircle weight="bold" className="size-4" />
+                    End Session
                   </button>
                 </div>
               </div>
@@ -344,15 +318,16 @@ export function ActivePersonaCard({
           </div>
         )
       ) : (
-        <div className="py-8 flex flex-col items-center justify-center text-center gap-3 opacity-25">
-          <Fingerprint className="w-12 h-12 text-white/50" />
-          <p className="text-[10px] uppercase font-bold tracking-wider max-w-xs text-[#C0C2B8]">
-            Create a new character blueprint or select one from the talent vault below to establish an
-            active likeness anchor.
+        <div className="py-10 flex flex-col items-center justify-center text-center gap-3 text-[#9CA3AF]">
+          <div className="size-14 rounded-2xl bg-[#181C26] border border-[#242836] flex items-center justify-center">
+            <Atom weight="duotone" className="size-7 text-[#6B7280]" />
+          </div>
+          <p className="text-xs max-w-xs leading-relaxed">
+            Create a new character or pick one from Saved Personas to activate its profile and live
+            voice stage.
           </p>
         </div>
       )}
-    </div>
+    </section>
   );
 }
-

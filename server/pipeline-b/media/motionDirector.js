@@ -1,40 +1,29 @@
-// server/pipeline-b/media/motionDirector.js — Spark 1.3 / Mini Argon AI Motion Coder
+// server/pipeline-b/media/motionDirector.js — Gemini 4 Hydrogen AI Motion Coder (Argon -> Hydrogen Chain)
 // Strict ZeroLens Law: File must remain <= 600 lines.
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
-import { getVertexGenAIClient } from '../../lib/vertexClient.js';
+import { callUnifiedDirectorLLM } from '../../routes/edits/shared/llm.js';
 import { generateCraftSvgSceneCode, detectVisualMetaphor } from './svgSceneLibrary.js';
 import { validateSceneCode, smokeTestSceneMath, checkBoundingBoxCompliance } from './motionCodeGate.js';
 import { computeHeroHash, getCachedHeroScene, saveCachedHeroScene } from './heroCache.js';
 
-/**
- * Extracts a lightweight 540x960 reference frame of the speaker using FFmpeg.
- */
+export const HYDROGEN_MODEL = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
+
+/** Extracts a lightweight 540x960 reference frame of the speaker using FFmpeg. */
 export function extractSpeakerReferenceFrame(videoPath, timestamp = 0.5) {
   return new Promise((resolve) => {
     if (!videoPath || !fs.existsSync(videoPath)) return resolve(null);
-    try {
-      if (fs.statSync(videoPath).size < 10000) return resolve(null);
-    } catch {
-      return resolve(null);
-    }
+    try { if (fs.statSync(videoPath).size < 10000) return resolve(null); } catch { return resolve(null); }
 
     const child = spawn('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error',
-      '-ss', Number(timestamp).toFixed(3),
-      '-i', videoPath,
-      '-frames:v', '1',
-      '-vf', 'scale=540:960:force_original_aspect_ratio=decrease',
+      '-hide_banner', '-loglevel', 'error', '-ss', Number(timestamp).toFixed(3), '-i', videoPath,
+      '-frames:v', '1', '-vf', 'scale=540:960:force_original_aspect_ratio=decrease',
       '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1',
     ], { stdio: ['ignore', 'pipe', 'ignore'] });
 
     const chunks = [];
-    const timeout = setTimeout(() => {
-      try { child.kill('SIGKILL'); } catch {}
-      resolve(null);
-    }, 4000);
-
+    const timeout = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} resolve(null); }, 4000);
     child.stdout.on('data', (c) => chunks.push(c));
     child.on('error', () => { clearTimeout(timeout); resolve(null); });
     child.on('close', (code) => {
@@ -44,10 +33,7 @@ export function extractSpeakerReferenceFrame(videoPath, timestamp = 0.5) {
   });
 }
 
-/**
- * Samples 3 temporal frames (start, midpoint, end) across a beat to account for
- * speaker posture shifts and gesticulation.
- */
+/** Samples 3 temporal frames (start, midpoint, end) across a beat. */
 export async function extractThreeBeatSampleFrames(videoPath, start, end) {
   const t0 = Math.max(0, start + 0.08);
   const t1 = Math.max(t0 + 0.05, (start + end) / 2);
@@ -65,30 +51,13 @@ export async function extractThreeBeatSampleFrames(videoPath, start, end) {
  * zoom (1.0x to 1.20x) is applied, preventing overlays from overlapping the speaker's face.
  */
 export function computePostZoomSafeBox(idx = 0, zoom = 1.0, width = 1080, height = 1920) {
-  // Face center is nominally at x=540, y=720 with ~360px head width at 1.0x.
-  // With punch-in zoom Z, face zone expands outward from center (540, 720).
   const z = Math.max(1.0, Math.min(1.25, Number(zoom) || 1.0));
   const posKind = idx % 5;
-
-  if (posKind === 0) {
-    // Top-Center (Above Head) — only safe when zoom <= 1.12 to preserve headroom
-    const topY = z > 1.12 ? 80 : 120;
-    return { x: 300, y: topY, width: 480, height: 320, zone: 'top-center' };
-  } else if (posKind === 1) {
-    // Right Shoulder / Side (pushes outward on punch-in zoom)
-    const leftX = Math.round(480 + (80 * z));
-    return { x: Math.min(width - 490, leftX), y: 320, width: 480, height: 340, zone: 'shoulder-right' };
-  } else if (posKind === 2) {
-    // Left Shoulder / Side (pushes outward to left on punch-in zoom)
-    const rightEdge = Math.round(600 - (80 * z));
-    return { x: Math.max(10, rightEdge - 480), y: 320, width: 480, height: 340, zone: 'shoulder-left' };
-  } else if (posKind === 3) {
-    // Top-Right Corner / Flank
-    return { x: width - 500, y: 160, width: 480, height: 320, zone: 'top-right' };
-  } else {
-    // Upper Center / Chest Flank (clear of karaoke captions at y=1500)
-    return { x: 300, y: Math.min(680, Math.round(420 + (160 * z))), width: 480, height: 320, zone: 'upper-center' };
-  }
+  if (posKind === 0) return { x: 300, y: z > 1.12 ? 80 : 120, width: 480, height: 320, zone: 'top-center' };
+  if (posKind === 1) return { x: Math.min(width - 490, Math.round(480 + 80 * z)), y: 320, width: 480, height: 340, zone: 'shoulder-right' };
+  if (posKind === 2) return { x: Math.max(10, Math.round(600 - 80 * z) - 480), y: 320, width: 480, height: 340, zone: 'shoulder-left' };
+  if (posKind === 3) return { x: width - 500, y: 160, width: 480, height: 320, zone: 'top-right' };
+  return { x: 300, y: Math.min(680, Math.round(420 + 160 * z)), width: 480, height: 320, zone: 'upper-center' };
 }
 
 /**
@@ -195,112 +164,149 @@ export function generateDynamicSceneCode(sc, idx = 0) {
 }
 
 /**
- * Mini Argon AI Motion Coder: Prompts the dedicated coding sub-agent
- * to write bespoke React TSX animation code for ONE Hero Beat (Tier 3).
+ * Gemini 4 Hydrogen AI Motion Coder (Stage 2 of Argon -> Hydrogen chain):
+ * Translates Gemini 4 Argon's editorial beat plan into bespoke deterministic
+ * 60fps React/SVG TSX animation code for ONE Hero Beat (or recreated beat).
  */
-export async function invokeMiniArgonSceneCoder({
-  client,
-  modelName = 'gemini-4-argon',
+export async function invokeHydrogenSceneCoder({
+  client = null,
+  modelName = HYDROGEN_MODEL,
   sc,
   referenceFrame = null,
   safeBox = null,
   onLog = () => {},
 }) {
   const dur = Math.max(0.3, (sc.end || 0) - (sc.start || 0));
-  const box = safeBox || computePostZoomSafeBox(sc.scene - 1, sc.zoom || 1.15);
+  const box = safeBox || computePostZoomSafeBox((sc.scene || 1) - 1, sc.zoom || 1.15);
   const wordCues = (sc.words || [])
     .map((w) => `  t=${Math.max(0, w.start - sc.start).toFixed(2)}s "${w.word}"`)
     .join('\n');
 
+  const sceneSystemPrompt = [
+    `You are "Gemini 4 Hydrogen" (${modelName}), the Principal Motion Graphics and SVG Animation Engineer for ZeroLens.`,
+    `Stage 1 (Gemini 4 Argon) has already analyzed the talking-head video and produced the timed beat specification.`,
+    `Stage 2 (you, Gemini 4 Hydrogen) must write ONE bespoke, ultra-clean 60fps illustrated React/SVG animation component for that beat.`,
+  ].join(' ');
+
   const scenePrompt = [
-    `You are "Mini Argon & Spark 1.3", the Principal Motion Graphics and SVG Animation Engineer for ZeroLens.`,
-    `Build ONE bespoke illustrated 60fps SVG animation for this key Hero Beat:`,
+    `Build ONE bespoke illustrated 60fps SVG animation for this Hero Beat:`,
     `- SCENE: ${sc.scene}   DURATION: ${dur.toFixed(2)}s`,
     `- SPOKEN WORDS: "${sc.spokenDialogue || ''}"`,
     `- HEADLINE: ${sc.headline || ''}   ACCENT: ${sc.accentColor || '#38bdf8'}`,
-    `- VISUAL METAPHOR DIRECTIVE: ${sc.motionIntent || 'Dramatize spoken concept'}`,
+    `- VISUAL METAPHOR DIRECTIVE (from Argon): ${sc.motionIntent || 'Dramatize spoken concept'}`,
     `- SAFE BOX: left:${box.x}, top:${box.y}, width:${box.width}, height:${box.height} on 1080x1920 stage`,
     wordCues ? `- WORD TIMINGS:\n${wordCues}` : '',
     ``,
-    `NON-NEGOTIABLE CRAFT RULES:`,
-    `1. Write ONE function: function Scene${sc.scene}({ t, p }) { ... } where t = seconds, p = 0..1 progress.`,
-    `2. ALL motion computed mathematically from t (pure deterministic math; no framer-motion, no hooks, no useEffect/useState).`,
-    `3. DO NOT output a boring text badge or a canned icon. First read the SPOKEN WORDS and work out the real situation (who/what/where/what happens). Then draw THAT situation as rich multi-part SVG artwork whose objects move in sync with WORD TIMINGS (e.g. when a word names an object, that object appears/acts at that exact t). Works for any topic: rockets, medicine, finance, cooking, law, code, sports.`,
-    `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): your component renders inside a pre-positioned ${box.width}x${box.height}px box (W=${box.width}, H=${box.height}); the host places that box at left:${box.x}, top:${box.y} and CLIPS everything outside it. So draw in LOCAL coordinates 0..${box.width} x 0..${box.height}. Root element must be <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}> (or an <svg viewBox="0 0 ${box.width} ${box.height}"> filling it). NEVER use stage coordinates, NEVER position with the stage left/top above, keep every moving part inside the box for its entire motion (entrances slide/scale from inside the edges). Transparent background; dark glass panels are fine.`,
-    `5. Stage is 1080x1920 (9:16). Clean inline SVG / React only.`,
+    `NON-NEGOTIABLE HYDROGEN CRAFT RULES:`,
+    `1. Write ONE pure deterministic function: function Scene${sc.scene}({ t, p, W, H }) { ... } where t = local seconds (0..${dur.toFixed(2)}), p = 0..1 progress.`,
+    `2. ALL motion computed mathematically from t and p (easeOutBack entrances, word-synced reveals, smooth float/settle; NO framer-motion hooks, NO useEffect/useState/useRef, NO Math.random, NO timers).`,
+    `3. DO NOT output a boring plain text badge or a canned icon. Read SPOKEN WORDS and work out the real visual situation (who/what/where/what happens), then draw rich multi-part layered SVG artwork whose elements animate in sync with WORD TIMINGS.`,
+    `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): your component renders inside a pre-positioned ${box.width}x${box.height}px box; the host places that box at left:${box.x}, top:${box.y} and CLIPS everything outside it. Draw strictly in LOCAL coordinates 0..${box.width} x 0..${box.height}. Root element must be <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}> (or <svg viewBox="0 0 ${box.width} ${box.height}">). Transparent background; crisp dark/editorial glass containers are allowed only as part of the prop.`,
+    `5. Stage is 1080x1920 (9:16). Clean JS/JSX inline SVG only (no TypeScript parameter type annotations).`,
     `Return ONLY the function code.`,
   ].filter(Boolean).join('\n');
 
-  const attempt = async (feedbackError = '') => {
-    let timer = null;
-    try {
-      const timeoutPromise = new Promise((_, rej) => {
-        timer = setTimeout(() => rej(new Error('Argon scene timeout 150s')), 150000);
-      });
-      const promptText = feedbackError 
-        ? `${scenePrompt}\n\nCRITICAL FIX REQUIRED: Your previous attempt failed validation with error:\n"${feedbackError}"\nFix this immediately and return ONLY the corrected function Scene${sc.scene}.`
-        : scenePrompt;
+  const cleanReturnedCode = (rawText = '') =>
+    String(rawText || '')
+      .replace(/^\s*```(?:tsx|ts|jsx|js|javascript|typescript)?\s*/i, '')
+      .replace(/\s*```\s*$/i, '')
+      .replace(/^\s*import[^\n]*\n/gm, '')
+      .replace(/\bexport\s+default\s+function\s+/g, 'function ')
+      .replace(/\bexport\s+function\s+/g, 'function ')
+      .replace(/^\s*export\s+default\s+Scene\w+\s*;?\s*$/gm, '')
+      .trim();
 
-      const res = await Promise.race([
-        client.models.generateContent({
-          model: modelName,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                ...(referenceFrame ? [{ inlineData: { mimeType: 'image/jpeg', data: referenceFrame.toString('base64') } }] : []),
-                { text: promptText },
-              ],
+  const attempt = async (tryNo, feedbackError = '') => {
+    const promptText = feedbackError
+      ? `${scenePrompt}\n\nPREVIOUS ATTEMPT FAILED VALIDATION WITH ERROR:\n"${feedbackError}"\nFix ONLY the reported error while preserving full visual richness and deterministic timing. Return ONLY the corrected function Scene${sc.scene}.`
+      : scenePrompt;
+
+    if (client && typeof client?.models?.generateContent === 'function') {
+      let timer = null;
+      try {
+        const timeoutPromise = new Promise((_, rej) => {
+          timer = setTimeout(() => rej(new Error('Hydrogen scene timeout 150s')), 150000);
+        });
+        const res = await Promise.race([
+          client.models.generateContent({
+            model: modelName,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  ...(referenceFrame ? [{ inlineData: { mimeType: 'image/jpeg', data: referenceFrame.toString('base64') } }] : []),
+                  { text: `${sceneSystemPrompt}\n\n${promptText}` },
+                ],
+              },
+            ],
+            config: {
+              temperature: tryNo === 1 ? 0.65 : 0.25,
+              thinkingConfig: { thinkingLevel: tryNo === 1 ? 'MEDIUM' : 'LOW' },
             },
-          ],
-          config: { temperature: 0.7, thinkingConfig: { thinkingLevel: 'low' } },
-        }),
-        timeoutPromise,
-      ]);
-      return (res.text || '')
-        .replace(/^\s*```(?:tsx|jsx|javascript|typescript)?\s*/i, '')
-        .replace(/\s*```\s*$/i, '')
-        .replace(/^\s*import[^\n]*\n/gm, '')
-        .trim();
-    } finally {
-      if (timer) clearTimeout(timer);
+          }),
+          timeoutPromise,
+        ]);
+        return cleanReturnedCode(res.text || '');
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
+
+    const res = await callUnifiedDirectorLLM({
+      role: 'hydrogen',
+      engine: 'argon',
+      preferGemini: true,
+      hydrogenOnly: true,
+      systemInstruction: sceneSystemPrompt,
+      userPrompt: promptText,
+      inlineMedia: referenceFrame
+        ? [{ mimeType: 'image/jpeg', data: referenceFrame.toString('base64') }]
+        : [],
+      reasoningEffort: tryNo === 1 ? 'medium' : 'low',
+      maxOutputTokens: 16384,
+      temperature: tryNo === 1 ? 0.65 : 0.25,
+      timeoutMs: 150000,
+    });
+    return cleanReturnedCode(res?.text || '');
   };
 
   let lastValidationErr = '';
   for (let tryNo = 1; tryNo <= 2; tryNo++) {
     try {
-      const src = await attempt(tryNo > 1 ? lastValidationErr : '');
+      const src = await attempt(tryNo, tryNo > 1 ? lastValidationErr : '');
       const codeCheck = validateSceneCode(src, sc.scene);
       if (!codeCheck.valid) {
         lastValidationErr = codeCheck.error;
-        onLog('HERO_GATE_SYNTAX_FAILED', { scene: sc.scene, attempt: tryNo, error: codeCheck.error });
+        onLog('HERO_GATE_SYNTAX_FAILED', { scene: sc.scene, attempt: tryNo, error: codeCheck.error, model: modelName });
         continue;
       }
 
       const mathCheck = smokeTestSceneMath(src, dur);
       if (!mathCheck.valid) {
         lastValidationErr = mathCheck.error;
-        onLog('HERO_GATE_MATH_FAILED', { scene: sc.scene, attempt: tryNo, error: mathCheck.error });
+        onLog('HERO_GATE_MATH_FAILED', { scene: sc.scene, attempt: tryNo, error: mathCheck.error, model: modelName });
         continue;
       }
 
       const boundCheck = checkBoundingBoxCompliance(src, box);
       if (!boundCheck.valid) {
         lastValidationErr = boundCheck.error;
-        onLog('HERO_GATE_BOUNDS_FAILED', { scene: sc.scene, attempt: tryNo, error: boundCheck.error });
+        onLog('HERO_GATE_BOUNDS_FAILED', { scene: sc.scene, attempt: tryNo, error: boundCheck.error, model: modelName });
         continue;
       }
 
-      onLog('MINI_ARGON_HERO_SUCCESS', { scene: sc.scene, attempt: tryNo });
+      onLog('HYDROGEN_HERO_SUCCESS', { scene: sc.scene, attempt: tryNo, model: modelName });
       return src;
     } catch (err) {
       lastValidationErr = err.message;
-      onLog('MINI_ARGON_HERO_ATTEMPT_ERROR', { scene: sc.scene, attempt: tryNo, error: err.message });
+      onLog('HYDROGEN_HERO_ATTEMPT_ERROR', { scene: sc.scene, attempt: tryNo, error: err.message, model: modelName });
     }
   }
   return null;
 }
+
+// Backward-compatible alias
+export const invokeMiniArgonSceneCoder = invokeHydrogenSceneCoder;
 
 /**
  * Generates the modular MasterReel shell and isolated beat overlays.
@@ -393,19 +399,42 @@ export function generateProceduralMotionOverlay({ scenes = [], duration = 10, te
 }
 
 /**
- * Main Motion Director Orchestrator:
- * Executes 3-tier beat classification, post-zoom safe box calculation,
- * and concurrent LLM generation ONLY for Tier 3 Hero Beats (15%).
+ * Wraps a single Hydrogen-generated (or Tier-2) beat function in a standalone
+ * transparent 1080x1920 MasterReel overlay for /api/recreate-scene.
  */
-export async function generateSparkVisualOverlay({
+export function buildStandaloneSceneOverlayTsx({
+  sceneNumber = 1,
+  start = 0,
+  end = 3,
+  duration = 3,
+  box = { x: 300, y: 120, width: 480, height: 320 },
+  sceneCode = '',
+  local = true,
+}) {
+  const dur = Math.max(0.3, Number(duration) || Number(end - start) || 3);
+  return generateModularReelBundle({
+    scenes: [{ scene: sceneNumber, start: 0, end: dur, tier: 'tier3_hero', local, safeBox: box }],
+    generatedCodes: [sceneCode],
+    duration: dur,
+  }).masterReelTsx;
+}
+
+/**
+ * Main Motion Director Orchestrator (Argon -> Hydrogen Chain):
+ * Executes 3-tier beat classification, post-zoom safe box calculation,
+ * and concurrent Gemini 4 Hydrogen LLM generation ONLY for Tier 3 Hero Beats (15%).
+ */
+export async function generateHydrogenVisualOverlay({
   manifest,
   editPlan,
   cleanVideoPath,
   duration = 10,
   runId = '',
+  modelName = HYDROGEN_MODEL,
+  coderClient = null,
   onLog = () => {},
 }) {
-  onLog('SPARK_MOTION_OVERLAY_STARTED', { runId, cleanVideoPath, duration });
+  onLog('HYDROGEN_MOTION_OVERLAY_STARTED', { runId, cleanVideoPath, duration, model: modelName });
 
   const rawScenes = editPlan?.visualSegments || manifest?.scenes || [];
   const transcriptSegs = editPlan?.transcript || [];
@@ -448,9 +477,10 @@ export async function generateSparkVisualOverlay({
     tier1_rhythm: scenes.filter((s) => s.tier === 'tier1_rhythm').length,
     tier2_callout: scenes.filter((s) => s.tier === 'tier2_callout').length,
     tier3_hero: heroScenes.length,
+    model: modelName,
   });
 
-  // 3. Multi-Frame Sampling for Reference Face Context
+  // 3. Reference Speaker Frame for Negative-Space Awareness
   let referenceFrame = null;
   try {
     const sampleTimestamp = Math.min(1.2, Math.max(0.2, duration * 0.15));
@@ -460,20 +490,17 @@ export async function generateSparkVisualOverlay({
     onLog('SPEAKER_FRAME_SAMPLE_WARNING', { error: sampleErr.message });
   }
 
-  // 4. Mini Argon Generation for Tier 3 Hero Beats with Cache & Concurrency Cap
-  const { client } = await getVertexGenAIClient({ model: 'gemini-4-argon', timeoutMs: 150000 });
-  const modelName = 'gemini-4-argon';
-
+  // 4. Gemini 4 Hydrogen Generation for Tier 3 Hero Beats (Tier 2 = instant SVG, Tier 1 = clean speaker rhythm)
   const generatedCodes = new Array(scenes.length).fill(null);
 
-  // Instant Tier 2 Parameterized Micro-Callout population (0ms LLM time)
   scenes.forEach((sc, i) => {
-    if (sc.tier === 'tier2_callout' || sc.tier === 'tier1_rhythm') {
+    if (sc.tier === 'tier2_callout') {
       generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
+    } else if (sc.tier === 'tier1_rhythm') {
+      generatedCodes[i] = `function Scene${sc.scene}({ t, p }) { return null; }`;
     }
   });
 
-  // Concurrency helper: process items with max concurrency of 2 to avoid 429 rate limits
   async function mapConcurrent(items, limit, fn) {
     const results = [];
     const executing = [];
@@ -483,18 +510,15 @@ export async function generateSparkVisualOverlay({
       if (limit <= items.length) {
         const e = p.then(() => executing.splice(executing.indexOf(e), 1));
         executing.push(e);
-        if (executing.length >= limit) {
-          await Promise.race(executing);
-        }
+        if (executing.length >= limit) await Promise.race(executing);
       }
     }
     return Promise.all(results);
   }
 
-  // Dispatch only the 3-5 Hero Beats to the Motion Coder LLM
-  if (client && heroScenes.length > 0) {
+  if (heroScenes.length > 0 && process.env.PIPELINE_B_OFFLINE_TEST !== '1') {
     try {
-      onLog('MINI_ARGON_DISPATCHED_HERO_BEATS', { heroCount: heroScenes.length, model: modelName });
+      onLog('HYDROGEN_DISPATCHED_HERO_BEATS', { heroCount: heroScenes.length, model: modelName });
       await mapConcurrent(heroScenes, 2, async (sc) => {
         const idx = sc.scene - 1;
         const dur = Math.max(0.3, (sc.end || 0) - (sc.start || 0));
@@ -505,8 +529,7 @@ export async function generateSparkVisualOverlay({
           duration: dur,
         });
 
-        // 1. Check Hero Cache first (0ms instantaneous execution)
-        const cached = getCachedHeroScene(hash);
+        const cached = coderClient ? null : getCachedHeroScene(hash);
         if (cached) {
           onLog('HERO_CACHE_HIT', { scene: sc.scene, hash });
           sc.local = true;
@@ -514,9 +537,8 @@ export async function generateSparkVisualOverlay({
           return;
         }
 
-        // 2. Invoke Motion Coder with Gate Validation & Feedback
-        const heroCode = await invokeMiniArgonSceneCoder({
-          client,
+        const heroCode = await invokeHydrogenSceneCoder({
+          client: coderClient,
           modelName,
           sc,
           referenceFrame,
@@ -526,29 +548,21 @@ export async function generateSparkVisualOverlay({
 
         if (heroCode) {
           sc.local = true;
-          saveCachedHeroScene(hash, heroCode);
+          if (!coderClient) saveCachedHeroScene(hash, heroCode);
           generatedCodes[idx] = heroCode;
         } else {
-          // Explicitly flag failure instead of silent canned substitution!
           sc.fallbackUsed = true;
           sc.heroFailed = true;
-          onLog('HERO_BEAT_EXPLICIT_FAILURE_FLAGGED', { scene: sc.scene, headline: sc.headline });
-          // Provide minimal transparent placeholder with warning border rather than canned scissors
-          generatedCodes[idx] = `function Scene${sc.scene}({ t, p, W, H }) {
-  return (
-    <div style={{ position: "relative", width: W || 480, height: H || 320, display: "flex", alignItems: "center", justifyContent: "center", border: "1px dashed rgba(239, 68, 68, 0.4)", borderRadius: 16 }}>
-      <span style={{ color: "rgba(255,255,255,0.7)", fontSize: 13, fontWeight: 700, fontFamily: "sans-serif" }}>${(sc.headline || 'HERO BEAT').replace(/"/g, '')}</span>
-    </div>
-  );
-}`;
+          onLog('HERO_BEAT_TIER2_FALLBACK', { scene: sc.scene, headline: sc.headline });
+          generatedCodes[idx] = generateTier2ComponentCode(sc, idx, sc.safeBox);
         }
       });
     } catch (aiErr) {
-      onLog('MINI_ARGON_HERO_ERROR', { error: aiErr.message });
+      onLog('HYDROGEN_HERO_ERROR', { error: aiErr.message, model: modelName });
     }
   }
 
-  // Fill any remaining nulls with Tier 2 fallbacks
+  // Fill any remaining nulls cleanly with Tier 2 SVG fallbacks
   scenes.forEach((sc, i) => {
     if (!generatedCodes[i]) {
       generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
@@ -563,7 +577,6 @@ export async function generateSparkVisualOverlay({
     templateId: editPlan?.templateId || 'yappingStory',
   });
 
-  // Save isolated beat overlay components to workspace disk if runId provided
   if (runId) {
     const runDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', runId);
     if (fs.existsSync(runDir)) {
@@ -578,4 +591,7 @@ export async function generateSparkVisualOverlay({
 
   return bundle.monolithicTsx;
 }
+
+// Backward-compatible alias for Pipeline B callers
+export const generateSparkVisualOverlay = generateHydrogenVisualOverlay;
 

@@ -1,25 +1,29 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
+import { Waveform, Lightning } from '@phosphor-icons/react';
 
 export function LivingAvatarHeader({ userShorts }) {
   return (
-    <header className="px-6 py-5 border-b border-[#2A2E3D] bg-[#0C0C0E]/80 backdrop-blur-md flex items-center justify-between z-20 sticky top-0">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-black italic tracking-tighter uppercase leading-none bg-gradient-to-r from-[#D5FF40] via-teal-400 to-[#D5FF40] bg-clip-text text-transparent">
-          AI CHARACTER FORGE
-        </h1>
-        <p className="text-[10px] text-[#C0C2B8]/70 font-bold uppercase tracking-[0.25em]">
-          Multi-Face DNA Consistency • Cloudflare R2 Secure Vault
-        </p>
+    <header className="px-4 sm:px-6 lg:px-8 py-4 border-b border-[#242836] bg-[#0A0B0E]/90 backdrop-blur-xl flex items-center justify-between gap-3 z-20 sticky top-0">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="size-10 rounded-2xl bg-[#D5FF40]/10 border border-[#D5FF40]/25 flex items-center justify-center shrink-0">
+          <Waveform weight="duotone" className="size-5 text-[#D5FF40]" />
+        </div>
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white truncate text-balance">
+            Living Avatar Studio
+          </h1>
+          <p className="text-xs text-[#9CA3AF] truncate">
+            Multi-angle identity lock and real-time voice stage
+          </p>
+        </div>
       </div>
 
       {/* Credit Tracker */}
-      <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#14161F] border border-[#2A2E3D] text-xs font-black uppercase tracking-wider">
-        <Sparkles className="w-3.5 h-3.5 text-[#D5FF40]" />
-        <span className="text-[#C0C2B8]">Shorts:</span>
-        <span className="text-[#D5FF40]">{userShorts}</span>
+      <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#12141C] border border-[#242836] shrink-0">
+        <Lightning weight="fill" className="size-4 text-[#D5FF40]" />
+        <span className="text-xs font-medium text-[#9CA3AF] hidden sm:inline">Shorts</span>
+        <span className="text-xs font-bold text-[#D5FF40] tabular-nums">{userShorts}</span>
       </div>
     </header>
   );
 }
-

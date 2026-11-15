@@ -14,6 +14,13 @@ export function easeOutCubic(x: number): number {
   return 1 - Math.pow(1 - clamped, 3);
 }
 
+export function easeOutBack(x: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const clamped = Math.max(0, Math.min(1, x));
+  return 1 + c3 * Math.pow(clamped - 1, 3) + c1 * Math.pow(clamped - 1, 2);
+}
+
 export function buildClausesFromWords(words: CinematicWordItem[], maxPerClause = 6): SpokenClauseItem[] {
   if (!words || words.length === 0) return [];
   const clauses: SpokenClauseItem[] = [];
@@ -138,6 +145,96 @@ export function drawSceneImageWithCamera(
     ctx.restore();
   }
 
+  ctx.restore();
+}
+
+/**
+ * Renders the transparent foreground cutout layer over the background with
+ * 2.5D parallax counter-drift and ease-in / ease-out pop-up / pop-in keyframes.
+ */
+export function drawForegroundCutoutLayer(
+  ctx: CanvasRenderingContext2D,
+  scene: CinematicStoryScene,
+  fgImg: HTMLImageElement | undefined,
+  t: number,
+  W: number,
+  H: number,
+  alpha = 1
+) {
+  if (!fgImg || !fgImg.complete || fgImg.naturalWidth <= 0) return;
+
+  const sceneDur = Math.max(0.5, scene.end - scene.start);
+  const localT = Math.max(0, t - scene.start);
+  const rawProg = Math.max(0, Math.min(1, localT / sceneDur));
+
+  const enterDur = Math.min(0.65, sceneDur * 0.32);
+  const enterP = Math.max(0, Math.min(1, localT / enterDur));
+  const exitStart = sceneDur - Math.min(0.35, sceneDur * 0.16);
+  const exitP = localT > exitStart ? Math.max(0, Math.min(1, (localT - exitStart) / Math.max(0.05, sceneDur - exitStart))) : 0;
+
+  const easedEnter = easeOutBack(enterP);
+  const easedHold = easeInOutSine(rawProg);
+  const easedExit = easeInOutSine(exitP);
+
+  // Subtle 2.5D parallax counter-drift relative to background camera
+  let parallaxX = Math.sin(t * 1.15) * 14;
+  let parallaxY = Math.cos(t * 1.35) * 8;
+  switch (scene.cameraMotion) {
+    case "pan_left":
+      parallaxX += 38 * (0.5 - easedHold);
+      break;
+    case "pan_right":
+      parallaxX -= 38 * (0.5 - easedHold);
+      break;
+    case "push_in":
+      parallaxY -= 14 * easedHold;
+      break;
+    default:
+      break;
+  }
+
+  let offsetX = parallaxX;
+  let offsetY = parallaxY;
+  let scaleBoost = 1 + 0.04 * easedHold;
+
+  switch (scene.foregroundMotion || "pop_up") {
+    case "pop_in_left":
+      offsetX += (1 - easedEnter) * (-W * 0.42);
+      break;
+    case "pop_in_right":
+      offsetX += (1 - easedEnter) * (W * 0.42);
+      break;
+    case "zoom_pop":
+      scaleBoost *= 0.72 + 0.28 * easedEnter;
+      offsetY += (1 - easedEnter) * (H * 0.08);
+      break;
+    case "float_parallax":
+      offsetY += (1 - easedEnter) * (H * 0.1) + Math.sin(t * 1.9) * 10;
+      break;
+    case "pop_up":
+    default:
+      offsetY += (1 - easedEnter) * (H * 0.26);
+      scaleBoost *= 0.92 + 0.08 * easedEnter;
+      break;
+  }
+
+  const layerAlpha = alpha * Math.min(1, enterP * 2.2) * (1 - 0.35 * easedExit);
+  if (layerAlpha <= 0.01) return;
+
+  ctx.save();
+  ctx.globalAlpha = layerAlpha;
+
+  const iw = fgImg.naturalWidth;
+  const ih = fgImg.naturalHeight;
+  const fitScale = Math.min((W * 0.92) / iw, (H * 0.88) / ih) * scaleBoost;
+  const dw = iw * fitScale;
+  const dh = ih * fitScale;
+
+  ctx.translate(W / 2 + offsetX, H * 0.54 + offsetY);
+  ctx.shadowColor = "rgba(0, 0, 0, 0.42)";
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 14;
+  ctx.drawImage(fgImg, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
 }
 

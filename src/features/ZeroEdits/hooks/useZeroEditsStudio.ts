@@ -819,7 +819,6 @@ export function useZeroEditsStudio() {
     const projVoice = project.lockedMemory.voice as VoiceType;
     if (projVoice) {
       setVoice(projVoice);
-      setVoiceEnabled(true);
     }
     const finalPrompt = (launchPrompt || project.storyPrompt || "").trim();
     if (finalPrompt) {
@@ -1459,8 +1458,12 @@ export function useZeroEditsStudio() {
           text: `✨ Recreated Scene ${sceneIndex + 1} (${data.updatedScene.start}s–${data.updatedScene.end}s) with Zee! All other scenes were preserved untouched.`,
         });
       } else if (data.mode === "pipeline-b") {
+        const mergedUpdatedSeg = {
+          ...(data.updatedVisualSegment || {}),
+          ...(data.updatedMotionCode ? { sparkCode: data.updatedMotionCode } : {}),
+        };
         const nextVisualSegments = (targetMessage.editPlan?.visualSegments || []).map(
-          (seg: any, i: number) => (i === sceneIndex ? data.updatedVisualSegment : seg)
+          (seg: any, i: number) => (i === sceneIndex ? mergedUpdatedSeg : seg)
         );
         updateMessage(targetMessage.id, {
           beats: nextBeats,
@@ -1471,7 +1474,7 @@ export function useZeroEditsStudio() {
                 visualSegments: nextVisualSegments,
               }
             : data.updatedEditPlan || targetMessage.editPlan,
-          text: `✨ Recreated Auto-Edit Scene ${sceneIndex + 1} (${data.updatedVisualSegment.start}s–${data.updatedVisualSegment.end}s)!`,
+          text: `✨ Recreated Auto-Edit Scene ${sceneIndex + 1} (${mergedUpdatedSeg.start}s–${mergedUpdatedSeg.end}s) with Argon + Hydrogen!`,
         });
         if (data.updatedMotionCode) {
           setCodeModalContent(data.updatedMotionCode);
@@ -1692,6 +1695,8 @@ export function useZeroEditsStudio() {
       // 1. Resolve template: if activeFormat === "auto" ("AI Decides"), call /api/ai-decide
       let effectiveFormat: FormatType = activeFormat;
       let aiDecisionNote = "";
+      let aiVisualDirection = "";
+      let aiReferenceAnalysis = "";
       let decidedProceduralStyle = "auto";
       let decidedImageStoryStyle = "auto";
 
@@ -1705,12 +1710,15 @@ export function useZeroEditsStudio() {
               userScript: customScript,
               referenceImage: refImageDataUri,
               hasAudioVoiceover: Boolean(audioFile),
+              internetSearch: Boolean(isInternetEnabled),
             }),
           });
           const decideData = await decideRes.json().catch(() => null);
           if (decideRes.ok && decideData?.chosenFormat) {
             effectiveFormat = decideData.chosenFormat as FormatType;
             aiDecisionNote = decideData.reason || "";
+            if (decideData.visualDirection) aiVisualDirection = String(decideData.visualDirection);
+            if (decideData.referenceAnalysis) aiReferenceAnalysis = String(decideData.referenceAnalysis);
             if (decideData.proceduralStyle) decidedProceduralStyle = decideData.proceduralStyle;
             if (decideData.imageStoryStyle) decidedImageStoryStyle = decideData.imageStoryStyle;
           }
@@ -1777,6 +1785,7 @@ export function useZeroEditsStudio() {
           formData.append("aspectRatio", aspectRatio);
           formData.append("engine", engine);
           formData.append("runId", clientRunId);
+          if (isInternetEnabled) formData.append("internetSearch", "true");
           if (isStory2) formData.append("pipeline", "imageStory2");
           if (refImgFile) {
             formData.append("referenceImage", refImgFile);
@@ -1831,6 +1840,7 @@ export function useZeroEditsStudio() {
                   beats,
                   format: isStory2 ? "imageStory2" : "imageStory",
                   topic: trimmedPrompt,
+                  voiceEnabled: Boolean(voiceEnabled),
                 }),
               });
               const sfxJson = await sfxRes.json().catch(() => null);
@@ -1984,7 +1994,10 @@ export function useZeroEditsStudio() {
               voiceoverEnabled: Boolean(voiceEnabled || audioFile),
               soundEffectsEnabled: Boolean(soundEffectsEnabled),
               referenceImage: refImageDataUri,
+              aiVisualDirection: aiVisualDirection || undefined,
+              aiReferenceAnalysis: aiReferenceAnalysis || undefined,
               aspectRatio,
+              internetSearch: Boolean(isInternetEnabled),
             }),
           },
           "Zee"
@@ -2092,6 +2105,7 @@ export function useZeroEditsStudio() {
                   beats: generatedBeats,
                   format: lockedFormat,
                   topic: trimmed,
+                  voiceEnabled: Boolean(voiceEnabled || activeVoiceTracks?.length),
                 }),
               });
               const sfxJson = await sfxRes.json().catch(() => null);
@@ -2527,7 +2541,7 @@ export function useZeroEditsStudio() {
             soundEffectsTrack: resolvedSfxTrack,
             beats,
             editPlan,
-            text: `✨ Zee finished your reel with Gemini 4 Argon!`,
+            text: `✨ Zee finished your reel with Argon + Hydrogen!`,
           });
         }
 
@@ -2815,6 +2829,7 @@ export function useZeroEditsStudio() {
     input,
     setInput,
     isInternetEnabled,
+    setIsInternetEnabled,
     messages,
     setMessages,
     selectedMessageId,

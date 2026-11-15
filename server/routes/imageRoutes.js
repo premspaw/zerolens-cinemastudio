@@ -244,15 +244,15 @@ export default function createRouter(deps) {
 
             let buffer;
 
-            if (model === 'gemini' || model === 'nano-banana-2' || model === 'gemini-3.1-flash-image-preview' || model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image' || model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview' || model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image') {
+            if (model === 'gemini' || model === 'nano-banana-2' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1' || model === 'gemini-3.1-flash-image-preview' || model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image' || model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview' || model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image') {
                 const apiKey = await resolveGoogleApiKey(req, targetUserId, true);
-                let activeModel = 'gemini-3.1-flash-image';
+                let activeModel = 'gemini-nano-banana-2.1';
                 if (model === 'nano-banana-2-lite' || model === 'nb2-lite' || model === 'gemini-3.1-flash-lite' || model === 'gemini-3.1-flash-lite-image') {
                     activeModel = 'gemini-3.1-flash-lite-image';
                 } else if (model === 'nano-banana-pro' || model === 'gemini-3-pro-image-preview') {
                     activeModel = 'gemini-3-pro-image-preview';
-                } else if (model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image') {
-                    activeModel = 'gemini-3.1-flash-image';
+                } else if (model === 'nano-banana-2-open' || model === 'nb2-open' || model === 'gemini-3.1-flash-image' || model === 'nano-banana-2.1' || model === 'gemini-nano-banana-2.1') {
+                    activeModel = 'gemini-nano-banana-2.1';
                 }
 
                 const parts = [

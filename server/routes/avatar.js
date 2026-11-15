@@ -174,7 +174,7 @@ export default function createRouter(deps) {
 
             if (isBananaPro || isBanana2) {
                 const apiKey = await resolveGoogleApiKey(req, userId, true);
-                const activeModel = isBananaPro ? 'gemini-3-pro-image-preview' : 'gemini-3.1-flash-image';
+                const activeModel = isBananaPro ? 'gemini-3-pro-image-preview' : 'gemini-nano-banana-2.1';
 
                 const imageParts = [];
                 const urlsToFetch = [];
@@ -253,16 +253,16 @@ export default function createRouter(deps) {
                     if (useVertex) {
                         const token = await getVertexToken();
                         if (!token) throw new Error('Vertex AI authentication token could not be acquired.');
-                        // Vertex AI hosts gemini-3.1-flash-image at location: global
-                        const vertexModel = 'gemini-3.1-flash-image';
+                        // Vertex AI hosts gemini-nano-banana-2.1 at location: global
+                        const vertexModel = 'gemini-nano-banana-2.1';
                         ep = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vertexModel}:generateContent`;
                         hdrs['Authorization'] = `Bearer ${token}`;
                         console.log(`[Avatar Board] [Vertex AI PRIMARY] Calling model ${vertexModel} (location: global, 2K)`);
                     } else {
                         const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.VITE_GOOGLE_API_KEY);
                         if (!studioKey) throw new Error('No Google AI Studio API key configured.');
-                        ep = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${studioKey}`;
-                        console.log(`[Avatar Board] [AI Studio FALLBACK] Calling model gemini-3.1-flash-image via API Key`);
+                        ep = `https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent?key=${studioKey}`;
+                        console.log(`[Avatar Board] [AI Studio FALLBACK] Calling model gemini-nano-banana-2.1 via API Key`);
                     }
 
                     const resp = await fetch(ep, {

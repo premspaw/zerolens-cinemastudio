@@ -439,6 +439,172 @@ test('13. Template Manifest Registry: Validates multi-template layouts and tier 
   assert.equal(yapping.tierRatios.tier2, 0.15);
   assert.equal(yapping.tierRatios.tier3, 0.15);
   assert.equal(yapping.maxCutawayDuration, 3.2);
+  assert.equal(TEMPLATE_MANIFESTS.storyExplainer.faceValueTargetPercent, 0.85);
+});
+
+test('14. Word-Driven Cuts & Snap Preservation: Keeps fast pause cuts and builds filler-free punch-in EDL', async () => {
+  const { snapEdlToWords, buildWordDrivenCutEdl } = await import('../server/pipeline-b/media/wordTranscriber.js');
+
+  const rawWords = [
+    { word: 'Stop', start: 0.2, end: 0.5 },
+    { word: 'scrolling.', start: 0.52, end: 0.9 },
+    // 0.14s pause cut intentionally placed here
+    { word: 'Start', start: 1.04, end: 1.35 },
+    { word: 'building.', start: 1.38, end: 1.85 },
+    // hesitant filler + pause
+    { word: 'uh', start: 2.15, end: 2.35 },
+    { word: 'Today.', start: 2.75, end: 3.2 },
+  ];
+
+  // 1. snapEdlToWords must NOT collapse a 0.14s gap between two kept segments
+  const inputEdl = [
+    { idx: 0, rawStart: 0.2, rawEnd: 0.9, editStart: 0, editEnd: 0.7, layout: 'jump_cut_only', zoom: 1.0 },
+    { idx: 1, rawStart: 1.04, rawEnd: 1.85, editStart: 0.7, editEnd: 1.51, layout: 'negative_space_overlay', zoom: 1.15 },
+  ];
+  const snapped = snapEdlToWords(inputEdl, rawWords, 4.0);
+  assert.equal(snapped.length, 2, 'Short pause cut between kept takes must be preserved');
+  assert.ok(snapped[1].rawStart > snapped[0].rawEnd, 'Gap between cut segments must stay open');
+
+  // 2. buildWordDrivenCutEdl removes isolated filler ("uh") and splits silence gaps (>= 0.24s)
+  const autoEdl = buildWordDrivenCutEdl(rawWords, 4.0);
+  assert.ok(autoEdl.length >= 2, 'Word-driven EDL should produce punch-cut beats across pauses');
+  const fillerCutOut = autoEdl.every((seg) => seg.rawEnd <= 2.13 || seg.rawStart >= 2.7);
+  assert.equal(fillerCutOut, true, 'Filler word "uh" surrounded by pauses should be cut out');
+  assert.ok(autoEdl.some((seg) => seg.zoom > 1.05), 'Yapping EDL should assign punch-in zoom levels');
+});
+
+test('15. Editorial Plan Parity: Guarantees punch-in cameraZoom, cameraPacing, and clean-timeline captions', () => {
+  const manifestWithoutWhisper = {
+    totalDuration: 8.0,
+    edlSegments: [
+      { idx: 0, rawStart: 0.4, rawEnd: 3.4, editStart: 0.0, editEnd: 3.0, layout: 'jump_cut_only', zoom: 1.0 },
+      { idx: 1, rawStart: 4.1, rawEnd: 9.1, editStart: 3.0, editEnd: 8.0, layout: 'negative_space_overlay', zoom: 1.15 },
+    ],
+    scenes: [
+      { segIdx: 0, title: 'HOOK', subtitle: 'Stop wasting your time', motionIntent: 'Zoom punch on hook' },
+      { segIdx: 1, title: 'PAYOFF', subtitle: 'Build your own dream instead', motionIntent: 'Stat pop-up on right' },
+    ],
+    captions: [
+      { start: 0.0, end: 3.0, words: ['Stop', 'wasting', 'your', 'time'] },
+      { start: 3.0, end: 8.0, words: ['Build', 'your', 'own', 'dream', 'instead'] },
+    ],
+    sfxEvents: [],
+  };
+
+  const plan = deriveFullEditorialPlan({
+    manifest: manifestWithoutWhisper,
+    probe: { duration: 10.0, fps: 30, hasAudio: true },
+    runId: 'test-parity',
+    templateId: 'storyExplainer',
+  });
+
+  assert.ok(plan.editWords.length >= 9, 'Fallback editWords must stay populated for CaptionLayerOverlay');
+  assert.ok(plan.editedTranscript.length >= 2, 'Fallback editedTranscript must stay populated');
+  assert.ok(plan.visualSegments.length >= 2, 'Visual segments must cover subdivided beats');
+  assert.ok(plan.visualSegments.some((v) => v.cameraZoom >= 1.12), 'Punch-in cameraZoom must be set on visualSegments');
+  assert.ok(plan.visualSegments.every((v) => Array.isArray(v.cameraPacing) && v.cameraPacing.length >= 1), 'cameraPacing keyframes must be attached');
+});
+
+test('16. Argon -> Hydrogen Chain: Motion coder defaults strictly to gemini-4-hydrogen with repair loop and clean bundle', async () => {
+  const {
+    HYDROGEN_MODEL,
+    invokeHydrogenSceneCoder,
+    generateHydrogenVisualOverlay,
+    buildStandaloneSceneOverlayTsx,
+  } = await import('../server/pipeline-b/media/motionDirector.js');
+
+  assert.equal(HYDROGEN_MODEL, process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen', 'Pipeline B motion coder must use gemini-4-hydrogen, not Spark');
+
+  const seenModels = [];
+  let attempt = 0;
+  const mockHydrogenClient = {
+    models: {
+      generateContent: async ({ model }) => {
+        seenModels.push(model);
+        attempt += 1;
+        if (attempt === 1) {
+          // Deliberately include forbidden hook so gate repair pass triggers
+          return { text: 'function Scene1({ t, p, W, H }) { const [x] = useState(0); return <div />; }' };
+        }
+        return {
+          text: `function Scene1({ t, p, W, H }) {
+            const scale = 0.8 + 0.2 * Math.min(1, t / 0.3);
+            return (
+              <div style={{ position: "relative", width: 480, height: 320, transform: "scale(" + scale + ")" }}>
+                <svg viewBox="0 0 480 320"><circle cx="240" cy="160" r={40 + p * 30} fill="#D5FF40" /></svg>
+              </div>
+            );
+          }`,
+        };
+      },
+    },
+  };
+
+  const fnCode = await invokeHydrogenSceneCoder({
+    client: mockHydrogenClient,
+    sc: {
+      scene: 1,
+      start: 0,
+      end: 3,
+      spokenDialogue: 'Watch how fast this renders',
+      headline: 'INSTANT RENDER',
+      words: [{ word: 'Watch', start: 0.1, end: 0.4 }],
+    },
+  });
+
+  assert.ok(fnCode && fnCode.includes('function Scene1'), 'Hydrogen coder must succeed on repair attempt 2');
+  assert.equal(attempt, 2, 'Gate must trigger repair pass when attempt 1 violates determinism');
+  assert.ok(seenModels.every((m) => m === 'gemini-4-hydrogen'), `Expected strictly gemini-4-hydrogen, got: ${seenModels.join(', ')}`);
+
+  const standalone = buildStandaloneSceneOverlayTsx({
+    sceneNumber: 1,
+    start: 0,
+    end: 3,
+    duration: 3,
+    sceneCode: fnCode,
+    local: true,
+  });
+  assert.ok(/export default function MasterReel/.test(standalone), 'Standalone overlay must export MasterReel');
+  assert.ok(standalone.includes("background: 'transparent'"), 'Standalone overlay must stay transparent');
+
+  // Verify full orchestrator honors gemini-4-hydrogen with mock client and emits BEAT_SCENES
+  const prevOffline = process.env.PIPELINE_B_OFFLINE_TEST;
+  delete process.env.PIPELINE_B_OFFLINE_TEST;
+  try {
+    const bundleTsx = await generateHydrogenVisualOverlay({
+      manifest: CALIBRATED_DEFAULT_MANIFEST,
+      editPlan: {
+        templateId: 'storyExplainer',
+        visualSegments: [
+          { start: 0, end: 3, headlineText: 'HOOK', spokenReference: 'Stop scrolling' },
+          { start: 3, end: 6, headlineText: 'PROOF', spokenReference: 'Real jump cuts' },
+          { start: 6, end: 9, headlineText: 'RESULT', spokenReference: '100% growth' },
+          { start: 9, end: 12, headlineText: 'PAYOFF', spokenReference: 'Build today' },
+        ],
+      },
+      duration: 12,
+      coderClient: {
+        models: {
+          generateContent: async ({ model, contents }) => {
+            assert.equal(model, 'gemini-4-hydrogen');
+            const promptTxt = contents?.[0]?.parts?.find((p) => typeof p?.text === 'string')?.text || '';
+            const m = promptTxt.match(/-\s*SCENE:\s*(\d+)/);
+            const n = m ? m[1] : '1';
+            return {
+              text: `function Scene${n}({ t, p, W, H }) {
+                return <div style={{ position: "relative", width: 480, height: 320 }}><svg viewBox="0 0 480 320"><rect x="20" y="20" width="100" height={40 + t * 5} fill="#38bdf8" /></svg></div>;
+              }`,
+            };
+          },
+        },
+      },
+    });
+    assert.ok(bundleTsx.includes('export const BEAT_SCENES'), 'Must emit BEAT_SCENES lookup');
+    assert.ok(bundleTsx.includes("tier: 'tier1_rhythm'"), 'Must classify fast cuts cleanly as tier1_rhythm');
+    assert.ok(bundleTsx.includes("tier: 'tier3_hero'"), 'Must classify hero beats for Hydrogen');
+  } finally {
+    if (prevOffline !== undefined) process.env.PIPELINE_B_OFFLINE_TEST = prevOffline;
+  }
 });
 
 

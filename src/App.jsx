@@ -61,18 +61,15 @@ const PlaygroundCanvas = lazyWithRetry(() => import('./components/canvas/Playgro
 const AssetManager = lazyWithRetry(() => import('./components/panels/AssetManager').then(m => ({ default: m.AssetManager })));
 const MarketingStudio = lazyWithRetry(() => import('./components/pages/MarketingStudio'));
 const AdsStudio = lazyWithRetry(() => import('./components/pages/AdsStudio'));
-const CarouselStudio = lazyWithRetry(() => import('./components/pages/CarouselStudio'));
 const SettingsPage = lazyWithRetry(() => import('./components/pages/SettingsPage'));
 const PricingPage = lazyWithRetry(() => import('./components/pages/PricingPage'));
 const BrandVoicePage = lazyWithRetry(() => import('./components/pages/BrandVoicePage'));
-const AgentPage = lazyWithRetry(() => import('./components/pages/AgentPage'));
 const AvatarStudio = lazyWithRetry(() => import('./components/pages/AvatarStudio'));
 const LivingAvatar = lazyWithRetry(() => import('./components/pages/LivingAvatar'));
 const CinematicStudio = lazyWithRetry(() => import('./components/cinemaStudio/CinematicStudio'));
 const StudioPage = lazyWithRetry(() => import('./components/pages/StudioPage'));
 const YourVoice = lazyWithRetry(() => import('./components/pages/YourVoice'));
 const McpConnectionPage = lazyWithRetry(() => import('./components/pages/McpConnectionPage'));
-const StoryboardStudio = lazyWithRetry(() => import('./components/pages/StoryboardStudio'));
 const RemixStudio = lazyWithRetry(() => import('./components/pages/RemixStudio'));
 const ObjectSwapStudio = lazyWithRetry(() => import('./components/pages/ObjectSwapStudio'));
 const TemplatesPage = lazyWithRetry(() => import('./components/pages/TemplatesPage'));
@@ -198,7 +195,6 @@ const FULL_HEIGHT_TABS = new Set([
   'directors-cut',
   'marketing',
   'ads-studio',
-  'carousel',
   'ugc',
   'motion-control',
   'assets',
@@ -207,12 +203,10 @@ const FULL_HEIGHT_TABS = new Set([
   'settings',
   'pricing',
   'brand-voice',
-  'agent',
   'cinematic-studio',
   'studio',
   'yourvoice',
   'mcp-connection',
-  'storyboard',
   'templates',
   'styles',
   'ai-create',
@@ -479,8 +473,6 @@ function App() {
         return <MarketingStudio initialWorkspace="marketing" />;
       case 'ads-studio':
         return <MarketingStudio initialWorkspace="ads-studio" />;
-      case 'carousel':
-        return <CarouselStudio userId={userProfile?.id} />;
       case 'ugc':
         return <UGC />;
       case 'motion-control':
@@ -493,8 +485,6 @@ function App() {
         return <PricingPage />;
       case 'brand-voice':
         return <BrandVoicePage />;
-      case 'agent':
-        return <AgentPage />;
       case 'cinematic-studio':
         return <CinematicStudio />;
       case 'studio':
@@ -503,8 +493,6 @@ function App() {
         return <YourVoice />;
       case 'mcp-connection':
         return <McpConnectionPage />;
-      case 'storyboard':
-        return <StoryboardStudio />;
       case 'script-writer':
       case 'scriptwriter':
         return <ScriptWriterPage onSendToStudio={() => setActiveTab('edits')} />;

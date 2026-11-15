@@ -56,7 +56,9 @@ import {
   IMAGE_STORYTELLER_DIRECTOR_PROMPT,
   IMAGE_STORYTELLER_2_DIRECTOR_PROMPT,
   IMAGE_STORYTELLER_2_IMAGE_MODEL,
+  LAYERED_STORY_LITE_PROMPT_BLOCK,
 } from './edits/storyteller/storytellerPrompts.js';
+import { extractForegroundCutout } from './edits/storyteller/cutoutHelper.js';
 import { normalizeStory2Timing, buildImageStory2FramePrompt } from './edits/storyteller/storytellerTiming.js';
 import { story2ZoomExpr } from './edits/storyteller/storytellerCamera.js';
 import { sparkClayRichnessError, clayHasBeatSelection } from './edits/templates/clay3d/clayGate.js';
@@ -117,7 +119,7 @@ export {
 import { decideOptimalPipelineATemplate } from './edits/spark/aiDecide.js';
 
 export { decideOptimalPipelineATemplate };
-import { deepResearchCharacterAndWorld } from './edits/spark/deepResearch.js';
+import { deepResearchCharacterAndWorld, researchTopicWithGoogleSearch } from './edits/spark/deepResearch.js';
 
 export { deepResearchCharacterAndWorld };
 import {
@@ -417,8 +419,14 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const durationNum = Math.max(5, Math.min(90, parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15));
 
     // Resolve format: if 'auto', run AI Decides and Character Deep Research in parallel
+    const internetSearchEnabled = req.body?.internetSearch === true || req.body?.internetSearch === 'true';
     let resolvedFormat = format;
-    let aiDecision = null;
+    let aiDecision = (req.body?.aiVisualDirection || req.body?.aiReferenceAnalysis)
+      ? {
+          visualDirection: String(req.body?.aiVisualDirection || '').trim(),
+          referenceAnalysis: String(req.body?.aiReferenceAnalysis || '').trim(),
+        }
+      : null;
     let characterDeepCheck = null;
 
     if (!resolvedFormat || resolvedFormat === 'auto') {
@@ -525,6 +533,10 @@ Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exa
 3. STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW:
    - NEVER put template names ("Clay 3D", "Procedural", "Paper-Cut"), debug/FPS tags ("60 FPS"), phase badges ("01 / HOOK", "SCENE 01"), or timer counters ("0.0s / 15.0s") inside headlines or captions! Only real story content!`;
 
+    const internetBrief = internetSearchEnabled
+      ? await researchTopicWithGoogleSearch({ deps, prompt: cleanPrompt, userScript })
+      : '';
+
     const userDirectorPrompt = `Direct a complete ${durationNum}-second (${isExplicitSingleScene ? '1 continuous scene' : `${targetBeatCount} beats`}) vertical ${aspectRatio} animation storyboard for:
 
 TOPIC / PROMPT: "${cleanPrompt}"
@@ -543,7 +555,10 @@ ${formatDirection}
 ${zBrain.promptBlock}
 ${aiDecision?.referenceAnalysis ? `\nUPLOADED REFERENCE PHOTO STYLE & CHARACTER LOCK:\n${aiDecision.referenceAnalysis}\n` : ''}
 ${aiDecision?.visualDirection ? `\nADDITIONAL AI DIRECTOR GUIDANCE:\n${aiDecision.visualDirection}\n` : ''}
+USER PROMPT STYLE OVERRIDE (HIGHEST PRIORITY):
+- If the user's TOPIC / PROMPT contains explicit style instructions (colors, lighting, medium, mood, aesthetic, camera feel, or custom look), honor those exact style instructions in \`theme\` and every beat's \`visualDesc\` instead of generic defaults!
 ${sourceUrls.length ? `\nSOURCE URLS — READ THESE WITH URL CONTEXT AND USE THEM AS THE PRIMARY SOURCE OF TRUTH:\n${sourceUrls.join('\n')}\nDo not add unsupported facts. If a page cannot be retrieved, say so in the storyboard's claims/notes instead of guessing.\n` : ''}
+${internetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH — USE THESE REAL-TIME FACTS IN AN ENGAGING INSTAGRAM STORY FORMAT):\n${internetBrief}\n` : ''}
 
 REQUIREMENTS:
 ${structureInstructions}
@@ -829,6 +844,7 @@ STORYBOARD SCENE & VISUAL ELEMENTS TO RENDER:
 ${JSON.stringify(beats, null, 2)}
 
 CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMATION:
+0. **USER PROMPT STYLE INSTRUCTIONS (HIGHEST PRIORITY)**: If "${topic || storyboard?.title || ''}" specifies explicit style instructions (colors, lighting, medium, aesthetic, or visual mood), honor them directly in your JSX/SVG palette, materials, and rendering.
 1. Fill 100% of the 9:16 viewport edge-to-edge (no small inner phone box or wrapper!).
 2. **STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW**:
    - **NEVER** render any technical, algorithmic, template, or timing text on screen! Specifically, **NEVER** render \`"60 FPS"\`, \`"30 FPS"\`, \`"FBM"\`, \`"FBM × 3"\`, \`"mulberry32"\`, \`"ORGANIC SURFACE"\`, \`"PARALLAX 1.3x"\`, \`"SEED // ..."\`, \`"PHASE"\`, \`"TELEMETRY"\`, \`"SCENE 01"\`, \`"01 / HOOK"\`, \`"BEAT 1"\`, template names (\`"Clay 3D"\`, \`"Procedural"\`, \`"Paper-Cut"\`, etc.), or time counters (\`"0.0s / 5.0s"\`) anywhere in the JSX or SVG!
@@ -1214,6 +1230,11 @@ export async function handleAudioStory(req, res, deps = {}) {
     const isStory2 =
       req.imageStoryteller2 === true ||
       String(req.body?.pipeline || req.body?.template || '') === 'imageStory2';
+    const isInternetSearch =
+      req.body?.internetSearch === true || req.body?.internetSearch === 'true';
+    const isLayeredLite = isStory2
+      ? req.body?.layered !== false && req.body?.layered !== 'false'
+      : req.body?.layered === true || req.body?.layered === 'true';
     const filesMap = {};
     if (Array.isArray(req.files)) {
       for (const f of req.files) filesMap[f.fieldname] = f;
@@ -1298,9 +1319,18 @@ export async function handleAudioStory(req, res, deps = {}) {
         ? 'Match the exact visual art style, brushwork, color palette, and character identity of the attached Reference Image.'
         : 'Choose the most fitting rich illustration style (e.g., Makoto Shinkai anime cinema, Studio Ghibli watercolor, Pixar 3D tactile, dark fantasy oil painting, or warm graphic novel) based on the story tone.';
 
+    const storyInternetBrief = isInternetSearch
+      ? await researchTopicWithGoogleSearch({
+          deps,
+          prompt: prompt || spokenTranscript || '',
+          userScript: spokenTranscript || '',
+        })
+      : '';
+
     const directorUserPrompt = isStory2
       ? `Direct a ${targetDuration}-second ${aspectRatio} universal cinematic story with EXACTLY FIVE images for:
 TOPIC: "${prompt || spokenTranscript || 'An inspiring cinematic story'}"
+${storyInternetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH — GROUND THIS STORY IN THESE REAL-TIME FACTS & EVENTS):\n${storyInternetBrief}\n` : ''}
 VOICEOVER / NARRATION:
 """
 ${spokenTranscript || prompt || 'An inspiring cinematic story'}
@@ -1311,11 +1341,13 @@ IMAGE_COUNT: 5
 ${styleInstruction}
 
 ${zBrainStory.promptBlock}
+${isLayeredLite ? LAYERED_STORY_LITE_PROMPT_BLOCK : ''}
 
 Follow every stage of your system prompt. Return ONLY the strict JSON in your FINAL OUTPUT FORMAT — exactly 5 scenes, story-driven start_seconds/end_seconds (first 0, last exactly ${targetDuration}, contiguous, NOT equal splits), plus story_analysis, video_plan, characterAndWorldBible and global_rendering.`
       : `Direct a ${targetDuration}-second (${sceneCount} scenes) ${aspectRatio} illustrated story for:
 PROMPT / TOPIC: "${prompt || spokenTranscript || 'An inspiring cinematic story'}"
 ${spokenTranscript ? `SPOKEN NARRATION / TRANSCRIPT:\n"""\n${spokenTranscript}\n"""` : ''}
+${storyInternetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH — GROUND THIS STORY IN THESE REAL-TIME FACTS & EVENTS):\n${storyInternetBrief}\n` : ''}
 ${styleInstruction}
 
 ${zBrainStory.promptBlock}
@@ -1356,6 +1388,7 @@ Return JSON with:
       maxOutputTokens: 8192,
       temperature: 0.65,
       preferGemini: true,
+      enableGoogleSearch: isInternetSearch,
     });
 
     const directed = extractJsonObject(directorRes.text) || {};
@@ -1461,16 +1494,67 @@ Return JSON with:
             .filter(Boolean)
             .join('. ');
 
-      const imgResult = await generateSceneImageNanoBanana({
-        deps,
-        prompt: fullVisualPrompt,
-        runId,
-        assetId: `scene_${i + 1}`,
-        referenceImageDataUri: anchorReferenceDataUri,
-        aspectRatio,
-        // Storyteller 2 pins Nano Banana 2 Lite for now (swappable constant).
-        ...(isStory2 ? { imageModel: IMAGE_STORYTELLER_2_IMAGE_MODEL } : {}),
-      });
+      let imgResult;
+      let fgCutoutUrl;
+      let fgCutoutFilePath;
+      const fgMotion = String(sc.foreground_motion || sc.foregroundMotion || (i % 2 === 0 ? 'pop_up' : 'pop_in_right'));
+
+      if (isLayeredLite) {
+        const bgPrompt = sc.background_prompt
+          ? `${bible.artStylePromptLock}. ${sc.background_prompt}. ${bible.worldEnvironmentSheet}. Empty background environment, no foreground characters, deep perspective.`
+          : `${fullVisualPrompt}. Empty background environment only, no foreground characters.`;
+        const fgPrompt = sc.foreground_prompt
+          ? `${bible.artStylePromptLock}. ${bible.protagonistIdentitySheet}. ${sc.foreground_prompt}. Isolated single foreground subject centered, flat solid #00FF00 chroma green studio background, no background scenery, no cast shadow.`
+          : `${bible.artStylePromptLock}. ${sc.characterAppearanceInScene || bible.protagonistIdentitySheet}. Isolated foreground subject from: ${sc.headline || sc.spokenText}, flat solid #00FF00 chroma green studio background, no background scenery, no cast shadow.`;
+
+        const [bgRes, fgRawRes] = await Promise.all([
+          generateSceneImageNanoBanana({
+            deps,
+            prompt: bgPrompt,
+            runId,
+            assetId: `scene_${i + 1}`,
+            referenceImageDataUri: anchorReferenceDataUri,
+            aspectRatio,
+            imageModel: IMAGE_STORYTELLER_2_IMAGE_MODEL,
+          }),
+          generateSceneImageNanoBanana({
+            deps,
+            prompt: fgPrompt,
+            runId,
+            assetId: `scene_${i + 1}_fg_raw`,
+            referenceImageDataUri: anchorReferenceDataUri,
+            aspectRatio,
+            imageModel: IMAGE_STORYTELLER_2_IMAGE_MODEL,
+          }),
+        ]);
+        imgResult = bgRes;
+
+        if (fgRawRes?.filePath) {
+          const fgOutName = `scene_${i + 1}_fg.png`;
+          const fgOutPath = path.join(path.dirname(fgRawRes.filePath), fgOutName);
+          try {
+            await extractForegroundCutout({ inputPath: fgRawRes.filePath, outputPath: fgOutPath });
+            fgCutoutFilePath = fgOutPath;
+            fgCutoutUrl = `/api/audio-story/media/${encodeURIComponent(runId)}?type=image&file=${encodeURIComponent(fgOutName)}`;
+          } catch (cutErr) {
+            console.warn(`[LayeredStoryLite] cutout extraction failed for scene ${i + 1}:`, cutErr?.message);
+          }
+        }
+        if (!anchorReferenceDataUri && fgRawRes?.base64DataUri) {
+          anchorReferenceDataUri = fgRawRes.base64DataUri;
+        }
+      } else {
+        imgResult = await generateSceneImageNanoBanana({
+          deps,
+          prompt: fullVisualPrompt,
+          runId,
+          assetId: `scene_${i + 1}`,
+          referenceImageDataUri: anchorReferenceDataUri,
+          aspectRatio,
+          // Storyteller 2 pins Nano Banana 2 Lite for now (swappable constant).
+          ...(isStory2 ? { imageModel: IMAGE_STORYTELLER_2_IMAGE_MODEL } : {}),
+        });
+      }
 
       if (!anchorReferenceDataUri && imgResult.base64DataUri) {
         anchorReferenceDataUri = imgResult.base64DataUri;
@@ -1491,6 +1575,14 @@ Return JSON with:
         visualEffect: sc.visualEffect || 'none',
         imageUrl: imgResult.publicUrl,
         assetUrl: imgResult.publicUrl,
+        ...(fgCutoutUrl
+          ? {
+              backgroundAssetUrl: imgResult.publicUrl,
+              foregroundAssetUrl: fgCutoutUrl,
+              foregroundMotion: fgMotion,
+              foregroundFilePath: fgCutoutFilePath,
+            }
+          : {}),
         localFilePath: imgResult.filePath,
         modelUsed: imgResult.modelUsed,
         ...(isStory2

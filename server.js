@@ -1529,7 +1529,8 @@ async function handleOpenAI(req, res) {
 
 async function handleGoogle(req, res) {
     try {
-        const { model, modelEngine, prompt, negativePrompt, negative_prompt, aspect_ratio, aspectRatio, userId, firstFrame, lastFrame, referenceImages = [], quality, resolution, imageSize, size, folder, projectId, pipeline, storyId, assetRole, assetTitle, characterId, beatId, locationId } = req.body;
+        const { model, modelEngine, prompt, systemInstruction, systemPrompt, negativePrompt, negative_prompt, aspect_ratio, aspectRatio, userId, firstFrame, lastFrame, referenceImages = [], quality, resolution, imageSize, size, folder, projectId, pipeline, storyId, assetRole, assetTitle, characterId, beatId, locationId } = req.body;
+        const resolvedSystemInstruction = systemInstruction || systemPrompt || '';
         const targetModel = model || modelEngine;
         const modelLower = (targetModel || '').toLowerCase();
         const isGeminiImage = modelLower.includes('gemini') || modelLower.includes('banana') || modelLower.includes('nb2');
@@ -1563,14 +1564,14 @@ async function handleGoogle(req, res) {
             const op = await resp.json();
             res.json(op);
         } else {
-            let activeModel = 'gemini-3.1-flash-image';
+            let activeModel = 'gemini-nano-banana-2.1';
             const modelLower = (model || '').toLowerCase();
             if (modelLower.includes('lite') || modelLower === 'gemini-3.1-flash-lite-image' || modelLower === 'gemini-3.1-flash-lite') {
                 activeModel = 'gemini-3.1-flash-lite-image';
             } else if (modelLower.includes('pro') || modelLower.includes('gemini-3-pro')) {
                 activeModel = 'gemini-3-pro-image-preview';
             } else {
-                activeModel = 'gemini-3.1-flash-image';
+                activeModel = 'gemini-nano-banana-2.1';
             }
 
             let compiledPrompt = prompt || '';
@@ -1579,8 +1580,8 @@ async function handleGoogle(req, res) {
                 compiledPrompt += ` [Avoid including: ${neg}]`;
             }
 
-            const activeRatio = aspect_ratio || aspectRatio || '1:1';
-            const validRatios = ['1:1', '16:9', '9:16', '3:4', '4:3'];
+            const activeRatio = aspect_ratio || aspectRatio || 'auto';
+            const validRatios = ['auto', '1:1', '16:9', '9:16', '3:4', '4:3'];
             const mappedRatio = validRatios.includes(activeRatio) ? activeRatio : '1:1';
 
             // Map the resolution to standard Google GenAI size (default 1K, upscale 2K)
@@ -1680,16 +1681,20 @@ async function handleGoogle(req, res) {
                         model: activeModel,
                         contents: [{ role: 'user', parts }],
                         config: {
+                            ...(resolvedSystemInstruction ? { systemInstruction: resolvedSystemInstruction } : {}),
+                            maxOutputTokens: 32768,
                             temperature: 1,
                             topP: 0.95,
                             safetySettings: safetyConfig,
                             responseModalities: ["TEXT", "IMAGE"],
                             imageConfig: {
                                 aspectRatio: mappedRatio,
-                                imageSize: finalImageSize
+                                imageSize: finalImageSize,
+                                outputMimeType: 'image/jpeg',
+                                personGeneration: 'ALLOW_ALL',
                             },
                             thinkingConfig: {
-                                thinkingLevel: "MINIMAL"
+                                thinkingLevel: "MEDIUM"
                             }
                         }
                     });
@@ -1731,13 +1736,20 @@ async function handleGoogle(req, res) {
                     parts.push({ text: promptWithHint });
 
                     const restPayload = {
+                        ...(resolvedSystemInstruction ? { systemInstruction: { parts: [{ text: resolvedSystemInstruction }] } } : {}),
                         contents: [{ role: 'user', parts }],
                         safetySettings: safetyConfig,
                         generationConfig: { 
-                            responseModalities: ["IMAGE", "TEXT"],
+                            maxOutputTokens: 32768,
+                            responseModalities: ["TEXT", "IMAGE"],
                             imageConfig: {
                                 aspectRatio: mappedRatio,
-                                imageSize: finalImageSize
+                                imageSize: finalImageSize,
+                                outputMimeType: 'image/jpeg',
+                                personGeneration: 'ALLOW_ALL',
+                            },
+                            thinkingConfig: {
+                                thinkingLevel: "MEDIUM"
                             }
                         }
                     };

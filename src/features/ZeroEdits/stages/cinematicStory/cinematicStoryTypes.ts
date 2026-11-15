@@ -34,6 +34,13 @@ export type VisualEffectType =
   | "magic_sparkles"
   | "none";
 
+export type ForegroundMotionType =
+  | "pop_up"
+  | "pop_in_left"
+  | "pop_in_right"
+  | "zoom_pop"
+  | "float_parallax";
+
 export interface CinematicStoryScene {
   id: string;
   index: number;
@@ -48,6 +55,9 @@ export interface CinematicStoryScene {
   lightingMood?: LightingMoodType;
   visualEffect?: VisualEffectType;
   assetUrl?: string;
+  backgroundAssetUrl?: string;
+  foregroundAssetUrl?: string;
+  foregroundMotion?: ForegroundMotionType;
 }
 
 export interface CinematicWordItem {

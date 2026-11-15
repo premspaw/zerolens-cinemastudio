@@ -729,6 +729,10 @@ def build_video_soundtrack(payload):
         import sfxKitLibrary as sfx_kit
 
     mode = resolve_sound_mode(payload)
+    has_voice = bool(payload.get('voPath')) or bool(payload.get('voiceEnabled')) or (mode == 'talkingHead')
+    env_gain_db = -21.0 if has_voice else -12.0
+    act_gain_db = -17.0 if has_voice else -8.0
+    moment_gain_db = -14.0 if has_voice else -5.0
 
     if explicit_cues:
         # Even when explicit cues are passed, lay down real environmental foley from the story topic/beats first
@@ -875,7 +879,7 @@ def build_video_soundtrack(payload):
                     run['fb'], duration_s=run_dur, seed=_cue_seed(run['env_q'], run['start'], fmt)
                 )
             if env_clip is not None:
-                place_stereo(mix, env_clip, cue_time_s=run['start'], align_point_s=0.0, offset_ms=0.0, gain_db=-22.0, pan=0.0)
+                place_stereo(mix, env_clip, cue_time_s=run['start'], align_point_s=0.0, offset_ms=0.0, gain_db=env_gain_db, pan=0.0)
                 cues_out.append({
                     't': snap_frame_30(run['start']),
                     'time': snap_frame_30(run['start']),
@@ -887,6 +891,66 @@ def build_video_soundtrack(payload):
                     'url': env_meta.get('url'),
                     'dur_s': env_meta.get('dur_s', round(run_dur, 2)),
                     'beatIndex': run['first_idx'],
+                })
+
+        # Continuous Action Foley: group consecutive shots with a matched physical action rule
+        # (e.g. car driving, wind soaring, footsteps, fire) so action subjects are actually heard.
+        action_runs = []
+        cur_act = None
+        for i, b in enumerate(beats):
+            if isinstance(b.get('sfxCues'), list) and len(b.get('sfxCues')) == 0:
+                if cur_act:
+                    action_runs.append(cur_act)
+                    cur_act = None
+                continue
+            bs = float(b.get('start', i * (duration / len(beats))))
+            be = float(b.get('end', (i + 1) * (duration / len(beats))))
+            b_ctx = f"{payload.get('topic', '')} {b.get('headline', '')} {b.get('script', '')} {b.get('visualDesc', '')} {b.get('sound', '')}".strip()
+            b_plan = ov_engine.extract_scene_openverse_queries(b_ctx)
+            aq = b_plan.get('action_query')
+            # Only spawn automatic action bed when an explicit ACTION_FOLEY_RULE matched (`earshot_accent`)
+            # and differs from the beat's environment bed.
+            if b_plan.get('earshot_accent') and aq and aq != b_plan.get('env_query'):
+                if cur_act and cur_act['act_q'] == aq:
+                    cur_act['end'] = be
+                else:
+                    if cur_act:
+                        action_runs.append(cur_act)
+                    cur_act = {'start': bs, 'end': be, 'act_q': aq, 'fb': b_plan.get('action_fallback', 'wind_soar'), 'first_idx': i}
+            else:
+                if cur_act:
+                    action_runs.append(cur_act)
+                    cur_act = None
+        if cur_act:
+            action_runs.append(cur_act)
+
+        for arun in action_runs:
+            # Skip if beat already provides explicit foley cues that handle action audio directly
+            first_b = beats[arun['first_idx']] if arun['first_idx'] < len(beats) else {}
+            explicit_list = first_b.get('sfxCues') if isinstance(first_b.get('sfxCues'), list) else []
+            if any(isinstance(c, dict) and str(c.get('category') or '').lower() == 'foley' for c in explicit_list):
+                continue
+            act_dur = max(1.0, arun['end'] - arun['start'])
+            act_clip, act_meta = ov_engine.fetch_real_openverse_clip(
+                arun['act_q'], target_dur_s=act_dur, fade_in_s=0.14, fade_out_s=0.22
+            )
+            if act_clip is None and arun['fb']:
+                act_clip, act_meta = ov_engine.synthesize_continuous_foley(
+                    arun['fb'], duration_s=act_dur, seed=_cue_seed(arun['act_q'], arun['start'], fmt)
+                )
+            if act_clip is not None:
+                place_stereo(mix, act_clip, cue_time_s=arun['start'], align_point_s=0.0, offset_ms=0.0, gain_db=act_gain_db, pan=0.08)
+                cues_out.append({
+                    't': snap_frame_30(arun['start']),
+                    'time': snap_frame_30(arun['start']),
+                    'cue': f"openverse:{arun['act_q']}",
+                    'role': 'openverse_action_foley',
+                    'sound': act_meta.get('title') or arun['act_q'],
+                    'source': act_meta.get('source', 'openverse'),
+                    'license': act_meta.get('license'),
+                    'url': act_meta.get('url'),
+                    'dur_s': act_meta.get('dur_s', round(act_dur, 2)),
+                    'beatIndex': arun['first_idx'],
                 })
 
         for idx, beat in enumerate(beats):
@@ -911,12 +975,37 @@ def build_video_soundtrack(payload):
             # 2. Place explicit cues if provided (budget: 1-2 foreground cues)
             if has_explicit_cues and valid_cues:
                 for c in valid_cues[:2]:
-                    q = f"{c.get('query', '')} {c.get('soundId', '')} {c.get('category', '')}".strip()
-                    found = sfx_kit.search(q, mode='animation', top=1, exclude_ids=last_kit_ids) if sfx_kit.kit_available() else []
+                    raw_q = str(c.get('query') or c.get('cue') or '').strip()
+                    cat = str(c.get('category') or '').lower()
+                    q = f"{raw_q} {c.get('soundId', '')} {cat}".strip()
                     off = c.get('offsetSec')
                     moment = b_start + float(off) if isinstance(off, (int, float)) else b_start + min(b_dur * 0.35, 1.6)
                     moment = min(b_end - 0.05, max(b_start, moment))
-                    cue_gain_db = float(c.get('gainDb', -14.0))
+                    cue_gain_db = float(c.get('gainDb', moment_gain_db))
+
+                    # Physical foley cues from SFX Director should try real Openverse recordings first
+                    if cat == 'foley' and raw_q:
+                        foley_dur = min(max(1.2, b_end - moment), 4.5)
+                        f_clip, f_meta = ov_engine.fetch_real_openverse_clip(
+                            raw_q, target_dur_s=foley_dur, fade_in_s=0.06, fade_out_s=0.18
+                        )
+                        if f_clip is not None:
+                            place_stereo(mix, f_clip, cue_time_s=snap_frame_30(moment), align_point_s=0.0, offset_ms=0.0, gain_db=act_gain_db, pan=pan_dir * 0.4)
+                            cues_out.append({
+                                't': snap_frame_30(moment),
+                                'time': snap_frame_30(moment),
+                                'cue': f"openverse:{raw_q}",
+                                'role': 'openverse_action_foley',
+                                'sound': f_meta.get('title') or raw_q,
+                                'source': f_meta.get('source', 'openverse'),
+                                'license': f_meta.get('license'),
+                                'url': f_meta.get('url'),
+                                'dur_s': f_meta.get('dur_s', round(foley_dur, 2)),
+                                'beatIndex': idx,
+                            })
+                            continue
+
+                    found = sfx_kit.search(q, mode='animation', top=1, exclude_ids=last_kit_ids) if sfx_kit.kit_available() else []
                     if found:
                         info = sfx_kit.place(mix, found[0], moment_s=snap_frame_30(moment), gain_db=cue_gain_db)
                         cues_out.append(_kit_cue_out(info, idx, 'sfxkit_moment'))
@@ -951,7 +1040,7 @@ def build_video_soundtrack(payload):
                 scene_context = f"{payload.get('topic', '')} {beat.get('headline', '')} {beat.get('script', '')} {beat.get('visualDesc', '')}".strip()
                 if sfx_kit.kit_available():
                     for kit_sound, moment in sfx_kit.plan_beat_cues(scene_context, b_start, b_dur, mode='animation', last_ids=last_kit_ids, max_cues=2):
-                        info = sfx_kit.place(mix, kit_sound, moment_s=snap_frame_30(moment), gain_db=-14.0)
+                        info = sfx_kit.place(mix, kit_sound, moment_s=snap_frame_30(moment), gain_db=moment_gain_db)
                         cues_out.append(_kit_cue_out(info, idx, 'sfxkit_moment'))
                         last_kit_ids = [kit_sound['id']]
                     continue
@@ -1017,8 +1106,10 @@ def build_video_soundtrack(payload):
             mix = mix * (ceiling / pk)
         integrated_lufs = None
         true_peak_db = round(20.0 * np.log10(max(1e-9, float(np.max(np.abs(mix))) if mix.size else 1e-9)), 2)
-    else:
+    elif has_voice:
         mix, integrated_lufs, true_peak_db = normalize_to_lufs_14(mix, target_lufs=-24.0, true_peak_db=-6.0)
+    else:
+        mix, integrated_lufs, true_peak_db = normalize_to_lufs_14(mix, target_lufs=-16.0, true_peak_db=-1.5, max_boost_db=10.0)
 
     # Save to disk for inspection & return base64 WAV data URI
     out_dir = os.path.join(ROOT_DIR, 'data', 'z-animator', 'sfx')

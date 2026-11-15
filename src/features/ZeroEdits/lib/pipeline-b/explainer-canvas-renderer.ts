@@ -772,6 +772,7 @@ export interface SceneSegment {
   assetStart?: number;
   assetDuration?: number;
   cameraZoom: number;
+  cameraPacing?: Array<{ time: number; zoom: number }>;
   animationLeadInSec?: number;
   cutoutMode?: string;
   samCutoutUrl?: string;
@@ -1281,6 +1282,18 @@ export function extractWordsFromPlan(editPlan: any, beats: any[] = []): WordItem
     if (list.length > 0) return list;
   }
 
+  if (Array.isArray(editPlan?.editWords) && editPlan.editWords.length > 0) {
+    const list: WordItem[] = editPlan.editWords
+      .filter((w: any) => w && (w.word || w.text))
+      .map((w: any) => ({
+        word: String(w.word || w.text || "").trim(),
+        start: typeof w.start === "number" ? w.start : 0,
+        end: typeof w.end === "number" ? w.end : (typeof w.start === "number" ? w.start + 0.25 : 0.25),
+      }))
+      .filter((w: WordItem) => w.word.length > 0);
+    if (list.length > 0) return list;
+  }
+
   if (editPlan?.transcript && Array.isArray(editPlan.transcript)) {
     const list: WordItem[] = [];
     for (const seg of editPlan.transcript) {
@@ -1293,6 +1306,26 @@ export function extractWordsFromPlan(editPlan: any, beats: any[] = []): WordItem
       }
     }
     if (list.length > 0) return list;
+  }
+
+  if (Array.isArray(editPlan?.captions) && editPlan.captions.length > 0) {
+    const capWords: WordItem[] = [];
+    for (const cap of editPlan.captions) {
+      const tokens = Array.isArray(cap.words)
+        ? cap.words.map((x: any) => (typeof x === "string" ? x : String(x?.word || x?.text || ""))).filter(Boolean)
+        : String(cap.text || "").split(/\s+/).filter(Boolean);
+      const cStart = Number(cap.start || 0);
+      const cEnd = Math.max(cStart + 0.2, Number(cap.end || cStart + Math.max(0.6, tokens.length * 0.28)));
+      const step = tokens.length > 0 ? (cEnd - cStart) / tokens.length : 0.3;
+      tokens.forEach((tok: string, idx: number) => {
+        capWords.push({
+          word: tok,
+          start: +(cStart + idx * step).toFixed(2),
+          end: +(cStart + (idx + 1) * step).toFixed(2),
+        });
+      });
+    }
+    if (capWords.length > 0) return capWords;
   }
 
   const fallbackWords: WordItem[] = [];
@@ -1581,7 +1614,13 @@ export function buildExplainerScenes(
         galleryClipKind: matchedGalleryClip?.kind,
         assetStart: s.assetStart,
         assetDuration: s.assetDuration,
-        cameraZoom: visualMode === "A_ROLL_PUNCH" ? (idx % 2 === 0 ? 1.12 : 1.15) : idx % 2 === 0 ? 1.0 : 1.08,
+        cameraZoom: (() => {
+          const explicit = Number(s.cameraZoom ?? s.zoomScale ?? s.zoom);
+          if (Number.isFinite(explicit) && explicit >= 1.0) return Math.min(1.25, explicit);
+          const YAPPING_PUNCH = [1.0, 1.15, 1.04, 1.18, 1.0, 1.13];
+          return visualMode === "A_ROLL_PUNCH" ? (idx % 2 === 0 ? 1.14 : 1.18) : YAPPING_PUNCH[idx % YAPPING_PUNCH.length];
+        })(),
+        cameraPacing: Array.isArray(s.cameraPacing) ? s.cameraPacing : undefined,
         animationLeadInSec:
           typeof s.animationLeadInSec === "number"
             ? Math.min(0.2, s.animationLeadInSec)
@@ -1685,7 +1724,7 @@ export function buildExplainerScenes(
       galleryClipKind: matchedGalleryClip?.kind,
       assetStart: beats[idx]?.assetStart,
       assetDuration: beats[idx]?.assetDuration,
-      cameraZoom: idx % 2 === 0 ? 1.0 : 1.08,
+      cameraZoom: [1.0, 1.15, 1.04, 1.18, 1.0, 1.13][idx % 6],
       animationLeadInSec: shotType === "sam_cutout" ? (idx === 0 ? 0.75 : 0.45) : undefined,
       samCutoutUrl,
       samTrackUrl,
@@ -3824,13 +3863,21 @@ export function renderExplainerFrameToCanvas(
     // Fill black base only if video is not yet ready to prevent covering the underlying player
     // (No opaque fill: the underlying <video> element stays visible until the first frame is drawn.)
 
-    // Draw Speaker Video Frame with smooth cameraZoom
+    // Draw Speaker Video Frame with snappy MrBeast / Yapping punch-in cameraZoom
     if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
       const sceneElapsed = Math.max(0, currentTime - (activeScene?.start || 0));
-      const targetZoom = activeScene?.cameraZoom || 1.0;
+      const sceneDur = Math.max(0.4, (activeScene?.end || currentTime + 1) - (activeScene?.start || 0));
+      let targetZoom = activeScene?.cameraZoom || 1.0;
+      const pacing = Array.isArray(activeScene?.cameraPacing) ? activeScene.cameraPacing : [];
+      for (const beat of pacing) {
+        if (Number(beat.time) > sceneElapsed) break;
+        if (Number.isFinite(Number(beat.zoom))) targetZoom = Number(beat.zoom);
+      }
       const prevZoom = resolvedIdx > 0 ? scenes[resolvedIdx - 1]?.cameraZoom || 1.0 : 1.0;
-      const zoomProgress = easeOutCubic(sceneElapsed / 0.55);
-      const liveZoom = prevZoom + (targetZoom - prevZoom) * zoomProgress;
+      // Snappy 0.16s jump-cut zoom-in snap + gentle slow drift during spoken delivery
+      const zoomProgress = easeOutCubic(sceneElapsed / 0.16);
+      const subtleDrift = targetZoom > 1.01 ? 0.025 * clamp01(sceneElapsed / sceneDur) : 0;
+      const liveZoom = Math.min(1.26, prevZoom + (targetZoom - prevZoom) * zoomProgress + subtleDrift);
 
       const vw = videoEl.videoWidth;
       const vh = videoEl.videoHeight;
@@ -3838,7 +3885,9 @@ export function renderExplainerFrameToCanvas(
       const dw = vw * scale;
       const dh = vh * scale;
       const dx = (W - dw) / 2;
-      const dy = (H - dh) / 2;
+      // Bias crop slightly higher on zoomed punch-ins to keep face/eyes centered in safe headroom
+      const verticalAnchor = liveZoom > 1.03 ? 0.44 : 0.5;
+      const dy = (H - dh) * verticalAnchor;
 
       ctx.drawImage(videoEl, dx, dy, dw, dh);
     }

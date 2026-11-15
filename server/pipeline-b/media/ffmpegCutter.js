@@ -16,6 +16,7 @@ export async function buildCleanCutVideo({
   onProgress,
   rawDuration,
   hasAudio = true,
+  fps = 30,
 }) {
   if (!fs.existsSync(rawVideoPath)) {
     throw new Error(`Raw video does not exist at: ${rawVideoPath}`);
@@ -29,26 +30,30 @@ export async function buildCleanCutVideo({
   if (cuttableSegments.length === 0) {
     // If no cuts, copy the raw video
     fs.copyFileSync(rawVideoPath, outputPath);
-    return { outputPath, cutCount: 0, duration: 0 };
+    return { outputPath, cutCount: 0, duration: 0, fallbackUsed: false };
   }
 
   const maxDur = typeof rawDuration === 'number' && rawDuration > 0 ? rawDuration : 9999;
   const filterParts = [];
   const concatInputs = [];
-  const fps = 30; // Frame-locked timebase for exact jump-cut synchronization
+  const targetFps = Math.max(24, Math.min(60, Math.round(Number(fps) || 30))); // Frame-locked timebase matching remapWordsToEdit
 
   cuttableSegments.forEach((seg, idx) => {
-    const rawStartFrame = Math.round(Math.max(0, Math.min(maxDur - 0.05, seg.rawStart)) * fps);
-    const rawEndFrame = Math.max(rawStartFrame + 1, Math.round(Math.min(maxDur, Math.max(seg.rawStart + 0.1, seg.rawEnd)) * fps));
-    const s = (rawStartFrame / fps).toFixed(4);
-    const e = (rawEndFrame / fps).toFixed(4);
+    const rawStartFrame = Math.round(Math.max(0, Math.min(maxDur - 0.05, seg.rawStart)) * targetFps);
+    const rawEndFrame = Math.max(rawStartFrame + 1, Math.round(Math.min(maxDur, Math.max(seg.rawStart + 0.1, seg.rawEnd)) * targetFps));
+    const s = (rawStartFrame / targetFps).toFixed(4);
+    const e = (rawEndFrame / targetFps).toFixed(4);
     const segDur = Math.max(0.05, +(e - s).toFixed(4));
     const fadeDur = Math.min(0.01, +(segDur / 4).toFixed(4));
     const fadeOutStart = Math.max(0, +(segDur - fadeDur).toFixed(4));
 
-    filterParts.push(`[0:v]trim=start=${s}:end=${e},setpts=PTS-STARTPTS[v${idx}]`);
+    filterParts.push(
+      `[0:v]trim=start=${s}:end=${e},setpts=PTS-STARTPTS,fps=${targetFps},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p,setsar=1[v${idx}]`
+    );
     if (hasAudio) {
-      filterParts.push(`[0:a]atrim=start=${s}:end=${e},asetpts=PTS-STARTPTS,afade=t=in:ss=0:d=${fadeDur},afade=t=out:st=${fadeOutStart}:d=${fadeDur}[a${idx}]`);
+      filterParts.push(
+        `[0:a]atrim=start=${s}:end=${e},asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0,afade=t=in:ss=0:d=${fadeDur},afade=t=out:st=${fadeOutStart}:d=${fadeDur}[a${idx}]`
+      );
       concatInputs.push(`[v${idx}][a${idx}]`);
     } else {
       concatInputs.push(`[v${idx}]`);
@@ -66,9 +71,11 @@ export async function buildCleanCutVideo({
     '-map', '[outv]',
     ...(hasAudio ? ['-map', '[outa]'] : []),
     '-c:v', 'libx264',
+    '-pix_fmt', 'yuv420p',
     '-preset', 'veryfast',
     '-crf', '22',
-    ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : []),
+    '-r', String(targetFps),
+    ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : []),
     '-movflags', '+faststart',
     outputPath,
   ];
@@ -101,10 +108,10 @@ export async function buildCleanCutVideo({
         resolve({ outputPath, cutCount: cuttableSegments.length, fallbackUsed: false });
       } else {
         // Fallback gracefully to raw video copy to keep system resilient
-        console.warn(`[FFMPEG-CUTTER] FFmpeg exited with code ${code}. Falling back to source copy.`);
+        console.warn(`[FFMPEG-CUTTER] FFmpeg exited with code ${code}. Falling back to source copy. Tail: ${stderr.slice(-260)}`);
         try {
           fs.copyFileSync(rawVideoPath, outputPath);
-          resolve({ outputPath, cutCount: cuttableSegments.length, fallbackUsed: true });
+          resolve({ outputPath, cutCount: cuttableSegments.length, fallbackUsed: true, stderrTail: stderr.slice(-260) });
         } catch (copyErr) {
           reject(new Error(`FFmpeg cut failed with code ${code}: ${stderr.slice(-300)}`));
         }

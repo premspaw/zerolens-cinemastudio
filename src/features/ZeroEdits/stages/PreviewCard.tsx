@@ -114,44 +114,65 @@ export default function PreviewCard({
 
   const beatAudioRef = useRef<HTMLAudioElement | null>(null);
   const soundEffectsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const sfxUnlockPendingRef = useRef(false);
   const voicedBeatRef = useRef(-1);
   const wasPlayingRef = useRef(true);
   const uploadedNarration = voiceTracks?.length === 1 && String(voiceTracks[0]?.id).startsWith("upload-")
     ? voiceTracks[0]
     : null;
+  const hasActiveVoice = Boolean((voiceEnabled && voiceTracks?.some((t) => t?.hasAudio)) || uploadedNarration);
 
   useEffect(() => {
     if (!soundEffectsUrl) return;
     const audio = new Audio(soundEffectsUrl);
     audio.preload = "auto";
     audio.loop = false;
-    // SFX sit UNDER the voice in preview too (was 0.85 — near voice level).
-    audio.volume = 0.38;
+    // Full punch when there is no narration; duck under voice when narration is active.
+    audio.volume = hasActiveVoice ? 0.38 : 0.92;
     soundEffectsAudioRef.current = audio;
+
+    const handleUserUnlock = () => {
+      if (!sfxUnlockPendingRef.current) return;
+      sfxUnlockPendingRef.current = false;
+      void audio.play().catch(() => {});
+    };
+    window.addEventListener("pointerdown", handleUserUnlock, { passive: true });
     return () => {
+      window.removeEventListener("pointerdown", handleUserUnlock);
+      sfxUnlockPendingRef.current = false;
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
       if (soundEffectsAudioRef.current === audio) soundEffectsAudioRef.current = null;
     };
-  }, [soundEffectsUrl, compact]);
+  }, [soundEffectsUrl, compact, hasActiveVoice]);
 
   const syncSoundEffects = useCallback((time: number, playing: boolean) => {
     const audio = soundEffectsAudioRef.current;
     if (!audio) return;
-    if (compact || !playing) {
+    if (compact || !playing || !soundEffectsEnabled) {
       audio.pause();
       return;
     }
-    if (Math.abs(audio.currentTime - time) > 0.35 && (!Number.isFinite(audio.duration) || time < audio.duration)) {
+    const maxT = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.05) : Infinity;
+    if (time < maxT && Math.abs(audio.currentTime - time) > 0.35) {
       try {
         audio.currentTime = Math.max(0, time);
       } catch {}
     }
-    if (audio.paused && (!Number.isFinite(audio.duration) || time < audio.duration)) {
-      void audio.play().catch(() => {});
+    if (audio.paused && time < maxT) {
+      const p = audio.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          sfxUnlockPendingRef.current = false;
+        }).catch((err) => {
+          if (err?.name === "NotAllowedError") {
+            sfxUnlockPendingRef.current = true;
+          }
+        });
+      }
     }
-  }, [compact]);
+  }, [compact, soundEffectsEnabled]);
 
   const syncUploadedNarration = useCallback((time: number, playing: boolean) => {
     if (!uploadedNarration?.url) return;
@@ -405,7 +426,13 @@ export default function PreviewCard({
           onExportMP4={onExportMP4}
           onTimeUpdate={handleVoiceTime}
           playbackIsPlaying={isPlaying}
-          onTogglePlay={onTogglePlay}
+          onTogglePlay={() => {
+            const sfx = soundEffectsAudioRef.current;
+            if (sfx && soundEffectsEnabled && !isPlaying) {
+              void sfx.play().catch(() => {});
+            }
+            onTogglePlay?.();
+          }}
         />
       </div>
     );

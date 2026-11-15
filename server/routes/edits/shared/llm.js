@@ -663,6 +663,7 @@ export async function callUnifiedDirectorLLM({
   maxOutputTokens = 16384,
   temperature = 0.7,
   preferGemini = false,
+  hydrogenOnly = false,
   enableGoogleSearch = false,
   enableUrlContext = false,
   timeoutMs = 150000,
@@ -681,7 +682,9 @@ export async function callUnifiedDirectorLLM({
   const hydrogenModel = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
   const isPipelineACodegen = role === 'hydrogen' || role === 'spark';
   const geminiModels = isPipelineACodegen
-    ? [...new Set([hydrogenModel, argonModel].filter(Boolean))]
+    ? (hydrogenOnly
+        ? [hydrogenModel]
+        : [...new Set([hydrogenModel, argonModel].filter(Boolean))])
     : [argonModel];
 
   const resolvedCodegenThinking =

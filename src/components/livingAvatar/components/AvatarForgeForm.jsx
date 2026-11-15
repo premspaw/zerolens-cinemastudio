@@ -1,24 +1,96 @@
 import React from 'react';
 import {
-  Fingerprint,
-  User,
-  Languages,
-  Camera,
-  Plus,
-  X,
-  Volume2,
-  Loader2,
-  Play,
-  FileAudio,
-  Activity,
-  Wand2,
-} from 'lucide-react';
+  IdentificationCard,
+  UserCircle,
+  Tag,
+  PaintBrushBroad,
+  GlobeHemisphereWest,
+  CameraPlus,
+  TShirt,
+  XCircle,
+  SpeakerHigh,
+  MicrophoneStage,
+  UploadSimple,
+  PlayCircle,
+  Waveform,
+  Sparkle,
+  SpinnerGap,
+  CaretDown,
+} from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   RECOMMENDED_VOICES,
   RECOMMENDED_LANGUAGES,
   VISUAL_STYLES,
 } from '../livingAvatarConstants';
+
+function UploadSlot({ label, hint, image, onClear, inputRef, onSelect, isCostume = false }) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => inputRef.current?.click()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          inputRef.current?.click();
+        }
+      }}
+      aria-label={`Upload ${label}`}
+      className={`aspect-square relative rounded-2xl border transition-all flex flex-col items-center justify-center cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] ${
+        image
+          ? isCostume
+            ? 'border-cyan-400/70 bg-[#0A0B0E]'
+            : 'border-[#D5FF40]/70 bg-[#0A0B0E]'
+          : 'border-dashed border-[#2E3446] bg-[#181C26]/50 hover:bg-[#181C26] hover:border-[#D5FF40]/50'
+      }`}
+    >
+      {image ? (
+        <>
+          <img src={image} alt={label} className="w-full h-full object-cover rounded-2xl" />
+          <button
+            type="button"
+            aria-label={`Remove ${label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onClear();
+            }}
+            className="absolute -top-2 -right-2 size-7 rounded-full bg-[#12141C] border border-[#242836] text-red-400 hover:text-red-300 hover:bg-[#1C202E] flex items-center justify-center shadow-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+          >
+            <XCircle weight="fill" className="size-5" />
+          </button>
+        </>
+      ) : (
+        <div className="flex flex-col items-center justify-center text-center p-2.5 gap-2">
+          <div
+            className={`size-9 rounded-xl flex items-center justify-center transition-colors ${
+              isCostume
+                ? 'bg-cyan-400/10 text-cyan-300 group-hover:bg-cyan-400/20'
+                : 'bg-[#D5FF40]/10 text-[#D5FF40] group-hover:bg-[#D5FF40]/20'
+            }`}
+          >
+            {isCostume ? (
+              <TShirt weight="duotone" className="size-5" />
+            ) : (
+              <CameraPlus weight="duotone" className="size-5" />
+            )}
+          </div>
+          <div className="space-y-0.5">
+            <span className="block text-xs font-semibold text-white">{label}</span>
+            {hint && <span className="block text-[11px] text-[#9CA3AF]">{hint}</span>}
+          </div>
+        </div>
+      )}
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={onSelect}
+      />
+    </div>
+  );
+}
 
 export function AvatarForgeForm({
   characterName,
@@ -58,311 +130,219 @@ export function AvatarForgeForm({
 }) {
   return (
     <div className="lg:col-span-7 flex flex-col gap-6">
-      <div className="border border-[#2A2E3D] bg-[#0C0C0E]/70 backdrop-blur-2xl p-6 rounded-3xl flex flex-col gap-6 shadow-2xl relative overflow-hidden">
-        {/* Corner glowing border */}
-        <div className="absolute top-0 right-0 w-24 h-px bg-[#D5FF40]/50" />
-        <div className="absolute top-0 right-0 w-px h-24 bg-[#D5FF40]/50" />
-
-        <div className="space-y-1">
-          <h2 className="text-lg font-black italic uppercase tracking-wider flex items-center gap-2 text-[#D5FF40]">
-            <Fingerprint className="w-5 h-5 text-[#D5FF40]" />
-            Initialize Digital DNA
-          </h2>
-          <p className="text-[10px] text-[#C0C2B8]/70">
-            Setup character names, niches, visual aesthetics, and voices.
-          </p>
+      <div className="border border-[#242836] bg-[#12141C]/90 backdrop-blur-xl p-4 sm:p-6 rounded-3xl flex flex-col gap-6 shadow-xl">
+        {/* Section Header */}
+        <div className="flex items-start gap-3 border-b border-[#242836] pb-4">
+          <div className="size-10 rounded-2xl bg-[#D5FF40]/10 border border-[#D5FF40]/25 flex items-center justify-center shrink-0">
+            <IdentificationCard weight="duotone" className="size-5 text-[#D5FF40]" />
+          </div>
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-white">Character Identity</h2>
+            <p className="text-xs text-[#9CA3AF] mt-0.5">
+              Configure persona details, visual references, and voice profile
+            </p>
+          </div>
         </div>
 
         {/* Row 1: Name and Niche */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-1">
-            <label className="text-[9px] font-black uppercase text-[#C0C2B8] tracking-wider">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="avatar-character-name"
+              className="text-xs font-medium text-[#C0C2B8] flex items-center gap-1.5"
+            >
+              <UserCircle weight="duotone" className="size-4 text-[#D5FF40]" />
               Character Name
             </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={characterName}
-                onChange={(e) => setCharacterName(e.target.value)}
-                className="w-full bg-[#14161F] border border-[#2A2E3D] rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none focus:border-[#D5FF40] transition-colors"
-                placeholder="e.g. Luna Veda"
-              />
-              <User className="w-3.5 h-3.5 absolute right-3.5 top-3.5 text-[#C0C2B8]/40" />
-            </div>
+            <input
+              id="avatar-character-name"
+              type="text"
+              value={characterName}
+              onChange={(e) => setCharacterName(e.target.value)}
+              className="w-full bg-[#181C26] border border-[#242836] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-[#6B7280] outline-none focus:border-[#D5FF40] transition-colors"
+              placeholder="e.g. Luna Veda"
+            />
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[9px] font-black uppercase text-[#C0C2B8] tracking-wider">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="avatar-niche"
+              className="text-xs font-medium text-[#C0C2B8] flex items-center gap-1.5"
+            >
+              <Tag weight="duotone" className="size-4 text-[#D5FF40]" />
               Content Niche
             </label>
             <div className="relative">
               <select
+                id="avatar-niche"
                 value={niche}
                 onChange={(e) => setNiche(e.target.value)}
-                className="w-full bg-[#14161F] border border-[#2A2E3D] rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none focus:border-[#D5FF40] appearance-none cursor-pointer"
+                className="w-full bg-[#181C26] border border-[#242836] rounded-xl px-3.5 py-2.5 pr-9 text-sm text-white outline-none focus:border-[#D5FF40] appearance-none cursor-pointer transition-colors"
               >
-                <option value="Tech & Lifestyle" className="bg-[#111113] text-white font-bold">
+                <option value="Tech & Lifestyle" className="bg-[#12141C] text-white">
                   Tech & Lifestyle
                 </option>
-                <option value="Fashion & Beauty" className="bg-[#111113] text-white font-bold">
+                <option value="Fashion & Beauty" className="bg-[#12141C] text-white">
                   Fashion & Beauty
                 </option>
-                <option value="Gaming & Virtual" className="bg-[#111113] text-white font-bold">
+                <option value="Gaming & Virtual" className="bg-[#12141C] text-white">
                   Gaming & Virtual
                 </option>
-                <option value="Luxury & Travel" className="bg-[#111113] text-white font-bold">
+                <option value="Luxury & Travel" className="bg-[#12141C] text-white">
                   Luxury & Travel
                 </option>
-                <option value="Fitness & Wellness" className="bg-[#111113] text-white font-bold">
+                <option value="Fitness & Wellness" className="bg-[#12141C] text-white">
                   Fitness & Wellness
                 </option>
               </select>
+              <CaretDown
+                weight="bold"
+                className="size-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF] pointer-events-none"
+              />
             </div>
           </div>
         </div>
 
         {/* Row 2: Visual Style & Language */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-1">
-            <label className="text-[9px] font-black uppercase text-[#C0C2B8] tracking-wider">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="avatar-visual-style"
+              className="text-xs font-medium text-[#C0C2B8] flex items-center gap-1.5"
+            >
+              <PaintBrushBroad weight="duotone" className="size-4 text-[#D5FF40]" />
               Visual Style
             </label>
             <div className="relative">
               <select
+                id="avatar-visual-style"
                 value={visualStyle}
                 onChange={(e) => setVisualStyle(e.target.value)}
-                className="w-full bg-[#14161F] border border-[#2A2E3D] rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none focus:border-[#D5FF40] appearance-none cursor-pointer"
+                className="w-full bg-[#181C26] border border-[#242836] rounded-xl px-3.5 py-2.5 pr-9 text-sm text-white outline-none focus:border-[#D5FF40] appearance-none cursor-pointer transition-colors"
               >
                 {VISUAL_STYLES.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-[#111113] text-white font-bold">
+                  <option key={s.id} value={s.id} className="bg-[#12141C] text-white">
                     {s.label}
                   </option>
                 ))}
               </select>
+              <CaretDown
+                weight="bold"
+                className="size-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF] pointer-events-none"
+              />
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[9px] font-black uppercase text-[#C0C2B8] tracking-wider">
-              Language Model
+          <div className="space-y-1.5">
+            <label
+              htmlFor="avatar-language"
+              className="text-xs font-medium text-[#C0C2B8] flex items-center gap-1.5"
+            >
+              <GlobeHemisphereWest weight="duotone" className="size-4 text-[#D5FF40]" />
+              Primary Language
             </label>
             <div className="relative">
               <select
+                id="avatar-language"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
-                className="w-full bg-[#14161F] border border-[#2A2E3D] rounded-xl px-3.5 py-2.5 text-xs text-white font-bold outline-none focus:border-[#D5FF40] appearance-none cursor-pointer"
+                className="w-full bg-[#181C26] border border-[#242836] rounded-xl px-3.5 py-2.5 pr-9 text-sm text-white outline-none focus:border-[#D5FF40] appearance-none cursor-pointer transition-colors"
               >
                 {RECOMMENDED_LANGUAGES.map((l) => (
-                  <option key={l.id} value={l.id} className="bg-[#111113] text-white font-bold">
+                  <option key={l.id} value={l.id} className="bg-[#12141C] text-white">
                     {l.label}
                   </option>
                 ))}
               </select>
-              <Languages className="w-3.5 h-3.5 absolute right-3.5 top-3.5 text-[#C0C2B8]/40 pointer-events-none" />
+              <CaretDown
+                weight="bold"
+                className="size-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF] pointer-events-none"
+              />
             </div>
           </div>
         </div>
 
-        {/* Section 2: Visual DNA Matrices (3 Face Photos & Costume) */}
+        {/* Section 2: Visual References */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between border-b border-[#2A2E3D] pb-2">
-            <label className="text-[10px] font-black uppercase tracking-wider text-[#D5FF40] flex items-center gap-1.5">
-              <Camera className="w-3.5 h-3.5" /> Visual Anchor Multi-Boards
-            </label>
-            <span className="text-[8px] text-[#C0C2B8]/60 font-mono uppercase">
-              Upload 3 Faces (DNA lock) + 1 Costume
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 border-b border-[#242836] pb-2.5">
+            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <CameraPlus weight="duotone" className="size-4 text-[#D5FF40]" />
+              Visual Reference Photos
+            </span>
+            <span className="text-xs text-[#9CA3AF]">
+              Up to 3 face angles and 1 optional outfit
             </span>
           </div>
 
-          <div className="grid grid-cols-4 gap-3">
-            {/* Face 1 Slot */}
-            <div
-              onClick={() => face1InputRef.current.click()}
-              className={`aspect-square relative rounded-2xl border ${
-                face1 ? 'border-[#D5FF40]' : 'border-dashed border-[#2A2E3D]'
-              } bg-black/40 hover:bg-black/60 transition-all flex flex-col items-center justify-center cursor-pointer group`}
-            >
-              {face1 ? (
-                <>
-                  <img src={face1} alt="face1" className="w-full h-full object-cover rounded-2xl" />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFace1(null);
-                    }}
-                    className="absolute -top-1.5 -right-1.5 p-1 bg-red-600 rounded-full border border-white/10 hover:bg-red-500"
-                  >
-                    <X className="w-3 h-3 text-white" />
-                  </button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center justify-center text-center p-2 gap-1 opacity-40 group-hover:opacity-75 transition-opacity">
-                  <Plus className="w-4 h-4 text-[#D5FF40]" />
-                  <span className="text-[8px] font-black uppercase tracking-widest text-white">
-                    Face Ref 1
-                  </span>
-                </div>
-              )}
-              <input
-                ref={face1InputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleImageSelect(e, setFace1)}
-              />
-            </div>
-
-            {/* Face 2 Slot */}
-            <div
-              onClick={() => face2InputRef.current.click()}
-              className={`aspect-square relative rounded-2xl border ${
-                face2 ? 'border-[#D5FF40]' : 'border-dashed border-[#2A2E3D]'
-              } bg-black/40 hover:bg-black/60 transition-all flex flex-col items-center justify-center cursor-pointer group`}
-            >
-              {face2 ? (
-                <>
-                  <img src={face2} alt="face2" className="w-full h-full object-cover rounded-2xl" />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFace2(null);
-                    }}
-                    className="absolute -top-1.5 -right-1.5 p-1 bg-red-600 rounded-full border border-white/10 hover:bg-red-500"
-                  >
-                    <X className="w-3 h-3 text-white" />
-                  </button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center justify-center text-center p-2 gap-1 opacity-40 group-hover:opacity-75 transition-opacity">
-                  <Plus className="w-4 h-4 text-[#D5FF40]" />
-                  <span className="text-[8px] font-black uppercase tracking-widest text-white">
-                    Face Ref 2
-                  </span>
-                </div>
-              )}
-              <input
-                ref={face2InputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleImageSelect(e, setFace2)}
-              />
-            </div>
-
-            {/* Face 3 Slot */}
-            <div
-              onClick={() => face3InputRef.current.click()}
-              className={`aspect-square relative rounded-2xl border ${
-                face3 ? 'border-[#D5FF40]' : 'border-dashed border-[#2A2E3D]'
-              } bg-black/40 hover:bg-black/60 transition-all flex flex-col items-center justify-center cursor-pointer group`}
-            >
-              {face3 ? (
-                <>
-                  <img src={face3} alt="face3" className="w-full h-full object-cover rounded-2xl" />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFace3(null);
-                    }}
-                    className="absolute -top-1.5 -right-1.5 p-1 bg-red-600 rounded-full border border-white/10 hover:bg-red-500"
-                  >
-                    <X className="w-3 h-3 text-white" />
-                  </button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center justify-center text-center p-2 gap-1 opacity-40 group-hover:opacity-75 transition-opacity">
-                  <Plus className="w-4 h-4 text-[#D5FF40]" />
-                  <span className="text-[8px] font-black uppercase tracking-widest text-white">
-                    Face Ref 3
-                  </span>
-                </div>
-              )}
-              <input
-                ref={face3InputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleImageSelect(e, setFace3)}
-              />
-            </div>
-
-            {/* Costume Slot */}
-            <div
-              onClick={() => costumeInputRef.current.click()}
-              className={`aspect-square relative rounded-2xl border ${
-                costume ? 'border-magenta-500' : 'border-dashed border-[#2A2E3D]'
-              } bg-black/40 hover:bg-black/60 transition-all flex flex-col items-center justify-center cursor-pointer group`}
-            >
-              {costume ? (
-                <>
-                  <img
-                    src={costume}
-                    alt="costume"
-                    className="w-full h-full object-cover rounded-2xl"
-                  />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCostume(null);
-                    }}
-                    className="absolute -top-1.5 -right-1.5 p-1 bg-red-600 rounded-full border border-white/10 hover:bg-red-500"
-                  >
-                    <X className="w-3 h-3 text-white" />
-                  </button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center justify-center text-center p-2 gap-1 opacity-40 group-hover:opacity-75 transition-opacity">
-                  <Plus className="w-4 h-4 text-magenta-500 animate-pulse" />
-                  <span className="text-[8px] font-black uppercase tracking-widest text-magenta-300">
-                    Costume (Opt)
-                  </span>
-                </div>
-              )}
-              <input
-                ref={costumeInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleImageSelect(e, setCostume)}
-              />
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <UploadSlot
+              label="Face 1"
+              hint="Front view"
+              image={face1}
+              onClear={() => setFace1(null)}
+              inputRef={face1InputRef}
+              onSelect={(e) => handleImageSelect(e, setFace1)}
+            />
+            <UploadSlot
+              label="Face 2"
+              hint="Side angle"
+              image={face2}
+              onClear={() => setFace2(null)}
+              inputRef={face2InputRef}
+              onSelect={(e) => handleImageSelect(e, setFace2)}
+            />
+            <UploadSlot
+              label="Face 3"
+              hint="Close-up"
+              image={face3}
+              onClear={() => setFace3(null)}
+              inputRef={face3InputRef}
+              onSelect={(e) => handleImageSelect(e, setFace3)}
+            />
+            <UploadSlot
+              label="Outfit"
+              hint="Optional"
+              image={costume}
+              onClear={() => setCostume(null)}
+              inputRef={costumeInputRef}
+              onSelect={(e) => handleImageSelect(e, setCostume)}
+              isCostume
+            />
           </div>
         </div>
 
-        {/* Section 3: Voice Synthesis Deck */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between border-b border-[#2A2E3D] pb-2">
-            <label className="text-[10px] font-black uppercase tracking-wider text-[#D5FF40] flex items-center gap-1.5">
-              <Volume2 className="w-3.5 h-3.5" /> Acoustic Voice DNA Blueprint
-            </label>
+        {/* Section 3: Voice Profile */}
+        <div className="space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#242836] pb-2.5">
+            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <SpeakerHigh weight="duotone" className="size-4 text-[#D5FF40]" />
+              Voice Profile
+            </span>
 
-            {/* Voice Type Switches */}
-            <div className="flex bg-[#14161F] border border-[#2A2E3D] p-0.5 rounded-lg">
+            <div className="grid grid-cols-2 sm:inline-flex bg-[#181C26] border border-[#242836] p-1 rounded-xl gap-1">
               <button
                 type="button"
                 onClick={() => setVoiceType('google')}
-                className={`px-3 py-1 rounded-md text-[8px] font-black uppercase transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                   voiceType === 'google'
-                    ? 'bg-[#D5FF40] text-[#0C0C0E] shadow-md'
-                    : 'text-[#C0C2B8] hover:text-white'
+                    ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                    : 'text-[#9CA3AF] hover:text-white'
                 }`}
               >
-                Google Synthesized
+                <MicrophoneStage weight="bold" className="size-3.5" />
+                Studio Voice
               </button>
               <button
                 type="button"
                 onClick={() => setVoiceType('cloned')}
-                className={`px-3 py-1 rounded-md text-[8px] font-black uppercase transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                   voiceType === 'cloned'
-                    ? 'bg-[#D5FF40] text-[#0C0C0E] shadow-md'
-                    : 'text-[#C0C2B8] hover:text-white'
+                    ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                    : 'text-[#9CA3AF] hover:text-white'
                 }`}
               >
-                Voice Clone Upload
+                <UploadSimple weight="bold" className="size-3.5" />
+                Custom Audio
               </button>
             </div>
           </div>
@@ -371,61 +351,81 @@ export function AvatarForgeForm({
             {voiceType === 'google' ? (
               <motion.div
                 key="google"
-                initial={{ opacity: 0, y: 5 }}
+                initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                className="grid grid-cols-12 gap-4 items-center bg-black/20 p-4 border border-[#2A2E3D] rounded-2xl"
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="flex flex-col sm:flex-row sm:items-end gap-3 bg-[#181C26]/60 p-4 border border-[#242836] rounded-2xl"
               >
-                <div className="col-span-8 space-y-1">
-                  <label className="text-[8.5px] font-bold uppercase text-[#C0C2B8]/70">
-                    Select Spoken Accent model
-                  </label>
-                  <select
-                    value={googleVoiceId}
-                    onChange={(e) => setGoogleVoiceId(e.target.value)}
-                    className="w-full bg-[#14161F] border border-[#2A2E3D] rounded-xl px-3.5 py-2 text-xs text-white font-bold outline-none cursor-pointer"
+                <div className="flex-1 space-y-1.5">
+                  <label
+                    htmlFor="avatar-voice-preset"
+                    className="text-xs font-medium text-[#C0C2B8]"
                   >
-                    {RECOMMENDED_VOICES.map((v) => (
-                      <option key={v.id} value={v.id} className="bg-[#111113] text-white font-bold">
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
+                    Voice Preset
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="avatar-voice-preset"
+                      value={googleVoiceId}
+                      onChange={(e) => setGoogleVoiceId(e.target.value)}
+                      className="w-full bg-[#12141C] border border-[#242836] rounded-xl px-3.5 py-2.5 pr-9 text-sm text-white outline-none focus:border-[#D5FF40] appearance-none cursor-pointer"
+                    >
+                      {RECOMMENDED_VOICES.map((v) => (
+                        <option key={v.id} value={v.id} className="bg-[#12141C] text-white">
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                    <CaretDown
+                      weight="bold"
+                      className="size-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF] pointer-events-none"
+                    />
+                  </div>
                 </div>
 
-                <div className="col-span-4 flex flex-col justify-end h-full">
-                  <button
-                    type="button"
-                    onClick={handleTestTts}
-                    disabled={testingTts}
-                    className="w-full py-2 px-3.5 bg-[#D5FF40] hover:bg-[#BEE830] disabled:opacity-50 text-[#0C0C0E] font-black uppercase tracking-wider text-[9px] rounded-xl flex items-center justify-center gap-1.5 transition-all shadow-md mt-4.5 cursor-pointer"
-                  >
-                    {testingTts ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    )}
-                    Test Sample
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleTestTts}
+                  disabled={testingTts}
+                  className="w-full sm:w-auto px-4 py-2.5 bg-[#D5FF40] hover:bg-[#C3ED2E] disabled:opacity-50 text-[#0A0B0E] font-semibold text-xs rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+                >
+                  {testingTts ? (
+                    <SpinnerGap weight="bold" className="size-4 animate-spin" />
+                  ) : (
+                    <PlayCircle weight="fill" className="size-4" />
+                  )}
+                  Preview Voice
+                </button>
               </motion.div>
             ) : (
               <motion.div
                 key="cloned"
-                initial={{ opacity: 0, y: 5 }}
+                initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                className="bg-black/20 p-4 border border-[#2A2E3D] rounded-2xl flex flex-col gap-3"
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="bg-[#181C26]/60 p-4 border border-[#242836] rounded-2xl flex flex-col gap-3"
               >
                 <div
-                  onClick={() => audioInputRef.current.click()}
-                  className="border border-dashed border-[#2A2E3D] bg-black/35 hover:bg-black/50 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-all gap-1.5 group"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => audioInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      audioInputRef.current?.click();
+                    }
+                  }}
+                  className="border border-dashed border-[#2E3446] bg-[#12141C]/70 hover:bg-[#12141C] hover:border-[#D5FF40]/50 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer transition-all gap-2 group text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
                 >
-                  <FileAudio className="w-8 h-8 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors" />
-                  <span className="text-xs font-bold text-white/70 group-hover:text-white uppercase tracking-wide">
-                    {customVoiceName || 'Drop Voice Audio Blueprint'}
+                  <div className="size-10 rounded-xl bg-[#D5FF40]/10 text-[#D5FF40] flex items-center justify-center">
+                    <Waveform weight="duotone" className="size-5" />
+                  </div>
+                  <span className="text-xs font-semibold text-white">
+                    {customVoiceName || 'Upload Voice Sample'}
                   </span>
-                  <span className="text-[9px] text-[#C0C2B8]/40">Supports WAV, MP3 up to 8MB</span>
+                  <span className="text-xs text-[#9CA3AF]">WAV or MP3 up to 8 MB</span>
                   <input
                     ref={audioInputRef}
                     type="file"
@@ -436,15 +436,13 @@ export function AvatarForgeForm({
                 </div>
 
                 {customVoiceBase64 && (
-                  <div className="flex items-center justify-between bg-zinc-950/80 p-2.5 rounded-lg border border-[#D5FF40]/20">
-                    <div className="flex items-center gap-2">
-                      <Activity className="w-3.5 h-3.5 text-[#D5FF40] animate-pulse" />
-                      <span className="text-[9px] font-mono text-white/60 truncate max-w-[180px]">
-                        {customVoiceName}
-                      </span>
+                  <div className="flex items-center justify-between gap-2 bg-[#12141C] px-3.5 py-2.5 rounded-xl border border-[#D5FF40]/25">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Waveform weight="bold" className="size-4 text-[#D5FF40] shrink-0" />
+                      <span className="text-xs text-[#C0C2B8] truncate">{customVoiceName}</span>
                     </div>
-                    <span className="text-[8px] font-black text-[#D5FF40] uppercase border border-[#D5FF40]/40 px-2 py-0.5 rounded-full bg-[#D5FF40]/10">
-                      Secure Ready
+                    <span className="text-xs font-semibold text-[#D5FF40] bg-[#D5FF40]/10 px-2.5 py-0.5 rounded-full shrink-0">
+                      Ready
                     </span>
                   </div>
                 )}
@@ -453,14 +451,12 @@ export function AvatarForgeForm({
           </AnimatePresence>
         </div>
 
-        {/* Pinned Action Button */}
-        <div className="mt-2 pt-4 border-t border-[#2A2E3D] space-y-4">
+        {/* Submit Action */}
+        <div className="pt-4 border-t border-[#242836] space-y-3">
           {isForging && (
-            <div className="bg-[#D5FF40]/5 border border-[#D5FF40]/20 p-3 rounded-xl flex items-center gap-3">
-              <Loader2 className="w-4 h-4 text-[#D5FF40] animate-spin" />
-              <span className="text-[9px] font-mono text-[#D5FF40] uppercase tracking-wider">
-                {forgeStep}
-              </span>
+            <div className="bg-[#D5FF40]/10 border border-[#D5FF40]/25 px-3.5 py-2.5 rounded-xl flex items-center gap-2.5">
+              <SpinnerGap weight="bold" className="size-4 text-[#D5FF40] animate-spin shrink-0" />
+              <span className="text-xs font-medium text-[#D5FF40]">{forgeStep}</span>
             </div>
           )}
 
@@ -468,17 +464,17 @@ export function AvatarForgeForm({
             type="button"
             onClick={handleForgeCharacter}
             disabled={isForging}
-            className={`w-full py-4.5 rounded-2xl font-black uppercase tracking-[0.2em] text-xs flex items-center justify-center gap-2.5 transition-all shadow-xl cursor-pointer ${
+            className={`w-full py-3.5 px-5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
               isForging
-                ? 'bg-zinc-800 text-white/40 cursor-wait'
-                : 'bg-[#D5FF40] text-[#0C0C0E] hover:bg-[#BEE830] shadow-[#D5FF40]/10 hover:scale-[1.01]'
+                ? 'bg-[#242836] text-[#9CA3AF] cursor-wait'
+                : 'bg-[#D5FF40] text-[#0A0B0E] hover:bg-[#C3ED2E] shadow-lg shadow-[#D5FF40]/10'
             }`}
           >
-            <Wand2 className="w-4.5 h-4.5" /> FORGE CHARACTER SHEET
+            <Sparkle weight="fill" className="size-4" />
+            {isForging ? 'Creating Character Sheet' : 'Create Character Sheet'}
           </button>
         </div>
       </div>
     </div>
   );
 }
-

@@ -931,7 +931,7 @@ CRITICAL: The face/likeness must match the first reference photo exactly.
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: 'nano-banana-2',
+              model: 'nano-banana-2.1',
               prompt: compositePrompt,
               aspect_ratio: aspectRatio,
               size: '2K',
@@ -1187,7 +1187,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.5-sunburst' : imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.5-flare' : imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2',
+          model: imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.5-sunburst' : imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.5-flare' : imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2.1',
           prompt,
           aspect_ratio: aspectRatio,
           size: '2K',
@@ -1314,7 +1314,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'nano-banana-2',
+            model: 'nano-banana-2.1',
             prompt: compositePrompt,
             aspect_ratio: aspectRatio,
             size: '2K',

@@ -3038,7 +3038,7 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
         }
       } else if (!ai) {
         // No client-side key — dispatch to backend server with full credentials & queue support
-        const modelName = imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : 'nano-banana-2';
+        const modelName = imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : 'nano-banana-2.1';
         setImageProgressMsg('Processing Reference Assets...');
         const refImages: string[] = [];
         const readFileAsBase64 = (f: File): Promise<string> =>
@@ -3089,8 +3089,8 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
           generateImageSuggestions(url);
         }
       } else {
-        // gemini-3.1-flash-image = Nano Banana 2 (GA model — preview name retired)
-        const modelName = imgEngine === 'nb2-lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-3.1-flash-image';
+        // gemini-nano-banana-2.1 = Nano Banana 2.1
+        const modelName = imgEngine === 'nb2-lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1';
 
         console.log(`[NB2 generateImage] Starting — model: ${modelName}, aspectRatio: ${aspectRatio}, parts: ${contents.length}`);
         console.time('[NB2 generateImage] API call duration');
@@ -3270,7 +3270,7 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
       contents.push({ text: promptInstructions });
 
       const response = await ai.models.generateContent({
-        model: imgEngine === 'nb2-lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-3.1-flash-image',
+        model: imgEngine === 'nb2-lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1',
         contents: [{ parts: contents }],
         config: {
           responseModalities: ['TEXT', 'IMAGE'],
@@ -3997,7 +3997,7 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
             3. A relevant Lucide icon name (e.g., "Sparkles", "Zap", "Fingerprint", "Droplets", "Wind", "Scissors").
             Return the result as a JSON array of objects with keys: id, title, prompt, icon.`;
     
-    const modelsToTry = ['gemini-3.8-flash', 'nano-banana-2'];
+    const modelsToTry = ['gemini-3.8-flash', 'nano-banana-2.1'];
     try {
       const imagePart = await fileToGenerativePart(file);
       let data: any = null;
@@ -4255,7 +4255,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2',
+            model: imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2.1',
             prompt: contents.find(c => c.text)?.text || promptInstructions,
             aspect_ratio: aspectRatio,
             userId: currentUserId,

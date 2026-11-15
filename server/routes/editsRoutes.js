@@ -40,6 +40,14 @@ import {
 } from './zAnimatorBrain.js';
 import { EDITS_PIPELINES, getEditsPipeline } from './edits/pipelineRegistry.js';
 import createPipelineBRouter from '../pipeline-b/pipelineBRouter.js';
+import {
+  HYDROGEN_MODEL,
+  invokeHydrogenSceneCoder,
+  generateTier2ComponentCode,
+  buildStandaloneSceneOverlayTsx,
+  computePostZoomSafeBox,
+  extractSpeakerReferenceFrame,
+} from '../pipeline-b/media/motionDirector.js';
 import { editsRenderQueue } from '../lib/editsQueue.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
@@ -3333,7 +3341,8 @@ ${motionVars}${clayVars}  return (
       //    Openverse + Earshot + sfx-kit renderer. Identical requests render ONCE
       //    (cache + in-flight de-dupe) so a reel never gets two different tracks.
       const sfxTopic = req.body?.topic || req.body?.prompt || '';
-      const sfxKey = sfxRequestKey({ duration, beats, format, mode: req.body?.mode, topic: sfxTopic });
+      const voiceEnabled = Boolean(req.body?.voiceEnabled);
+      const sfxKey = sfxRequestKey({ duration, beats, format, mode: req.body?.mode, topic: sfxTopic, voiceEnabled });
       const forceSfx = req.body?.force === true;
       const earshotRes = await renderOnce(
         sfxKey,
@@ -3371,6 +3380,7 @@ ${motionVars}${clayVars}  return (
             format,
             mode: req.body?.mode || undefined,
             topic: sfxTopic,
+            voiceEnabled,
           });
         },
         { force: forceSfx }
@@ -3378,18 +3388,30 @@ ${motionVars}${clayVars}  return (
       if (earshotRes && earshotRes.success && (earshotRes.file || earshotRes.url)) {
         let publicSfxUrl = earshotRes.url;
         const wavFilename = `earshot-${id}.wav`;
+        const m4aFilename = `earshot-${id}.m4a`;
         const wavDest = path.join(sfxDir, wavFilename);
+        const m4aDest = path.join(sfxDir, m4aFilename);
         try {
           if (earshotRes.file && fs.existsSync(earshotRes.file)) {
             fs.copyFileSync(earshotRes.file, wavDest);
-            publicSfxUrl = `/api/sfx/${wavFilename}`;
           } else if (typeof earshotRes.url === 'string' && earshotRes.url.startsWith('data:audio/wav;base64,')) {
             const rawBuf = Buffer.from(earshotRes.url.slice('data:audio/wav;base64,'.length), 'base64');
             fs.writeFileSync(wavDest, rawBuf);
-            publicSfxUrl = `/api/sfx/${wavFilename}`;
           }
           if (fs.existsSync(wavDest)) {
-            await persistSfxToR2(wavDest, wavFilename, 'audio/wav');
+            const m4aOk = await new Promise((resolve) => {
+              const proc = spawn('ffmpeg', ['-y', '-i', wavDest, '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', m4aDest]);
+              proc.on('error', () => resolve(false));
+              proc.on('close', (code) => resolve(code === 0 && fs.existsSync(m4aDest) && fs.statSync(m4aDest).size > 0));
+            });
+            if (m4aOk && fs.existsSync(m4aDest)) {
+              publicSfxUrl = `/api/sfx/${m4aFilename}`;
+              await persistSfxToR2(m4aDest, m4aFilename, 'audio/mp4');
+              fs.rmSync(wavDest, { force: true });
+            } else {
+              publicSfxUrl = `/api/sfx/${wavFilename}`;
+              await persistSfxToR2(wavDest, wavFilename, 'audio/wav');
+            }
           }
         } catch (_) {}
         console.log(`[EARSHOT-SFX] Rendered ${earshotRes.cues?.length || 0} cues (${earshotRes.preset} palette, ${duration}s) via ${earshotRes.engine}`);
@@ -3917,7 +3939,7 @@ ${motionVars}${clayVars}  return (
               resolvedInputs.forEach((item, i) => {
                 const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
                 const isSfx = item.kind === 'sfx';
-                const gain = isSfx ? 0.7 : 1.0;
+                const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.7 : 1.0) : 1.0;
                 filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
                 (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
               });
@@ -4048,14 +4070,20 @@ ${motionVars}${clayVars}  return (
       if (action === 'suggestions') {
         let suggestions = null;
         try {
-          const raw = await callMetaChat({
-            model: 'muse-wonder-1.0',
-            systemPrompt: 'You are Meta Muse Wonder. Return ONLY valid JSON: {"suggestions":["idea 1","idea 2","idea 3","idea 4"]}',
+          const llmRes = await callUnifiedDirectorLLM({
+            deps,
+            role: 'wonder',
+            engine: 'argon',
+            preferGemini: true,
+            jsonMode: true,
+            systemInstruction: 'You are Gemini 4 Argon Creative Director. Return ONLY valid JSON: {"suggestions":["idea 1","idea 2","idea 3","idea 4"]}',
             userPrompt: `Suggest 4 punchy visual direction ideas for beat "${beatLabel}" with script "${scriptText}"${userInstruction ? ` and instruction "${userInstruction}"` : ''}.`,
-            maxTokens: 384,
+            maxOutputTokens: 384,
             reasoningEffort: 'low',
+            temperature: 0.5,
+            timeoutMs: 12000,
           });
-          const parsed = parseJsonFromText(raw);
+          const parsed = parseJsonFromText(llmRes?.text || '');
           if (Array.isArray(parsed?.suggestions) && parsed.suggestions.length > 0) {
             suggestions = parsed.suggestions.map(String);
           }
@@ -4106,16 +4134,23 @@ ${motionVars}${clayVars}  return (
       const beatDur = Math.max(0.5, +(beatEnd - beatStart).toFixed(2));
 
       let aiBeat = null;
+      let directorModelUsed = 'gemini-4-argon';
       try {
-        const raw = await callMetaChat({
-          model: 'muse-wonder-1.0',
-          systemPrompt: 'You are Meta Muse Wonder. Return ONLY valid JSON: {"headline":"2-4 words","script":"spoken script or line","visualDesc":"visual details","motion":"motion choreography","camera":"camera movement"}. Be concise and fast.',
+        const llmRes = await callUnifiedDirectorLLM({
+          deps,
+          role: 'wonder',
+          engine: 'argon',
+          preferGemini: true,
+          jsonMode: true,
+          systemInstruction: 'You are Gemini 4 Argon Creative Director. Return ONLY valid JSON: {"headline":"2-4 words","script":"spoken script or line","visualDesc":"visual details","motion":"motion choreography","camera":"camera movement"}. Be concise and fast.',
           userPrompt: `Recreate Scene ${Number(sceneIndex) + 1} (${beatStart}s–${beatEnd}s). Current script: "${scriptText}". Instruction: "${userInstruction || 'Make it punchier with high-contrast motion'}".`,
-          maxTokens: 256,
+          maxOutputTokens: 512,
           reasoningEffort: 'low',
-          timeoutMs: 6000,
+          temperature: 0.45,
+          timeoutMs: 12000,
         });
-        aiBeat = parseJsonFromText(raw);
+        aiBeat = parseJsonFromText(llmRes?.text || '');
+        if (llmRes?.modelUsed) directorModelUsed = llmRes.modelUsed;
       } catch (_) {}
 
       const refreshedBeat = {
@@ -4170,6 +4205,50 @@ ${motionVars}${clayVars}  return (
 
       if (mode === 'pipeline-b' || editPlan?.visualSegments) {
         const currentSegment = editPlan?.visualSegments?.[sceneIndex] || {};
+        const zoom = Number(currentSegment?.cameraZoom || currentSegment?.zoom || 1.12);
+        const safeBox = computePostZoomSafeBox(Number(sceneIndex) || 0, zoom);
+        const sceneNum = Number(sceneIndex) + 1;
+        const cleanVideoDiskPath = runId
+          ? path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', String(runId), 'clean_video.mp4')
+          : '';
+        let referenceFrame = null;
+        if (cleanVideoDiskPath && fs.existsSync(cleanVideoDiskPath)) {
+          referenceFrame = await extractSpeakerReferenceFrame(cleanVideoDiskPath, Math.max(0.1, beatStart + beatDur * 0.35)).catch(() => null);
+        }
+
+        const scSpec = {
+          scene: sceneNum,
+          start: 0,
+          end: beatDur,
+          zoom,
+          safeBox,
+          headline: refreshedBeat.headline,
+          spokenDialogue: refreshedBeat.script,
+          words: Array.isArray(currentSegment?.words) ? currentSegment.words : [],
+          accentColor: currentSegment?.accentColor || '#D5FF40',
+          motionIntent: `${userInstruction ? `${userInstruction}. ` : ''}${refreshedBeat.motion || ''} ${refreshedBeat.visualDesc || ''}`.trim(),
+        };
+
+        let hydrogenFnCode = await invokeHydrogenSceneCoder({
+          modelName: HYDROGEN_MODEL,
+          sc: scSpec,
+          referenceFrame,
+          safeBox,
+        }).catch(() => null);
+        const usedHydrogen = Boolean(hydrogenFnCode);
+        if (!hydrogenFnCode) {
+          hydrogenFnCode = generateTier2ComponentCode(scSpec, Number(sceneIndex) || 0, safeBox);
+        }
+        const updatedMotionCode = buildStandaloneSceneOverlayTsx({
+          sceneNumber: sceneNum,
+          start: beatStart,
+          end: beatEnd,
+          duration: beatDur,
+          box: safeBox,
+          sceneCode: hydrogenFnCode,
+          local: usedHydrogen,
+        });
+
         const updatedVisualSegment = {
           ...currentSegment,
           start: refreshedBeat.start,
@@ -4178,15 +4257,17 @@ ${motionVars}${clayVars}  return (
           spokenReference: refreshedBeat.script,
           motionIntent: refreshedBeat.motion,
           technique: refreshedBeat.camera,
+          sparkCode: updatedMotionCode,
         };
         return res.json({
           success: true,
           mode: 'pipeline-b',
           updatedBeat: refreshedBeat,
           updatedVisualSegment,
+          updatedMotionCode,
           scene: refreshedBeat,
           currentBeat: refreshedBeat,
-          modelUsed: 'muse-wonder-1.0',
+          modelUsed: usedHydrogen ? `${directorModelUsed} -> ${HYDROGEN_MODEL}` : directorModelUsed,
         });
       }
 
@@ -4254,7 +4335,7 @@ ${motionVars}${clayVars}  return (
         updatedSparkCode,
         scene: refreshedBeat,
         currentBeat: refreshedBeat,
-        modelUsed: 'muse-wonder-1.0',
+        modelUsed: aiBeat ? directorModelUsed : 'template-fallback',
       });
     } catch (err) {
       console.error('[EDITS-API] /recreate-scene error:', err);

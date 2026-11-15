@@ -231,7 +231,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [activePopover, setActivePopover] = useState(null);
   const [z3dEngine, setZ3dEngine] = useState('gemini');
   const [z3dVoice, setZ3dVoice] = useState('EN-IN');
-  const [z3dVoiceEnabled, setZ3dVoiceEnabled] = useState(true);
+  const [z3dVoiceEnabled, setZ3dVoiceEnabled] = useState(false);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
   const [previewDuration, setPreviewDuration] = useState(0);
@@ -334,7 +334,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
         if (response.ok) remote = (await response.json()).project || null;
-        else if (response.status !== 404 && response.status !== 503) throw new Error(`R2 restore returned HTTP ${response.status}.`);
+        else if (response.status !== 404 && response.status !== 503) {
+          const errBody = await response.json().catch(() => null);
+          throw new Error(errBody?.error ? `R2 restore returned HTTP ${response.status}: ${errBody.error}` : `R2 restore returned HTTP ${response.status}.`);
+        }
       } catch (restoreError) {
         console.warn('[Pipeline C] R2 workspace restore failed:', restoreError.message);
       }
@@ -347,7 +350,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setSelectedTemplate(restored?.templateId || localStorage.getItem(TEMPLATE_SELECTION_KEY) || 'zack3d');
       if (restored?.totalDuration) setDuration(`${restored.totalDuration} sec`);
       if (restored?.voice) setZ3dVoice(restored.voice);
-      if (restored?.voiceEnabled !== undefined) setZ3dVoiceEnabled(restored.voiceEnabled !== false);
+      setZ3dVoiceEnabled(restored?.voiceEnabled === true);
       if (restored?.soundEffectsEnabled !== undefined) setSoundEffectsEnabled(restored.soundEffectsEnabled !== false);
       setR2SyncStatus(remote ? 'saved' : 'idle');
     };
@@ -1225,7 +1228,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       localStorage.setItem(TEMPLATE_SELECTION_KEY, restored.templateId || 'zack3d');
       if (restored.totalDuration) setDuration(`${restored.totalDuration} sec`);
       if (restored.voice) setZ3dVoice(restored.voice);
-      if (restored.voiceEnabled !== undefined) setZ3dVoiceEnabled(restored.voiceEnabled !== false);
+      setZ3dVoiceEnabled(restored.voiceEnabled === true);
       if (restored.soundEffectsEnabled !== undefined) setSoundEffectsEnabled(restored.soundEffectsEnabled !== false);
       setR2SyncStatus('saved');
       setR2SyncError('');

@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { X, Film, Sparkles, Download, ArrowUpRight, Clock, User } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  X,
+  FilmSlate,
+  Sparkle,
+  DownloadSimple,
+  ArrowUpRight,
+  ClockCounterClockwise,
+  UserCircle,
+  Images,
+} from '@phosphor-icons/react';
 import { resolveUrl, getApiUrl } from '../../config/apiConfig';
 
 export default function AvatarGallery({
@@ -7,12 +17,19 @@ export default function AvatarGallery({
   onClose,
   gallery = [],
   onLoadGeneration,
-  onSelect
+  onSelect,
 }) {
   const [filterType, setFilterType] = useState('all'); // 'all' | 'sheet' | 'scene'
   const [brokenIds, setBrokenIds] = useState(new Set());
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   const handleSelect = (item) => {
     if (onLoadGeneration) onLoadGeneration(item);
@@ -20,7 +37,7 @@ export default function AvatarGallery({
     onClose();
   };
 
-  const filteredGallery = gallery.filter(item => {
+  const filteredGallery = gallery.filter((item) => {
     if (brokenIds.has(item.id)) return false;
     if (filterType === 'all') return true;
     return item.type === filterType;
@@ -29,7 +46,12 @@ export default function AvatarGallery({
   const formatDate = (dateStr) => {
     try {
       const d = new Date(dateStr);
-      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
     } catch {
       return '';
     }
@@ -38,8 +60,7 @@ export default function AvatarGallery({
   const handleDownloadDirect = (e, url, name) => {
     e.stopPropagation();
     const filename = `zerolens-${name || 'avatar'}.png`;
-    
-    // For base64 or blob URLs, download directly in the client browser
+
     if (url.startsWith('data:') || url.startsWith('blob:')) {
       const a = document.createElement('a');
       a.href = url;
@@ -50,8 +71,9 @@ export default function AvatarGallery({
       return;
     }
 
-    // For external URLs, route through backend proxy with 'download' query parameter to force direct download and bypass CORS
-    const downloadUrl = getApiUrl(`/api/proxy-image?url=${encodeURIComponent(url)}&download=${encodeURIComponent(filename)}`);
+    const downloadUrl = getApiUrl(
+      `/api/proxy-image?url=${encodeURIComponent(url)}&download=${encodeURIComponent(filename)}`
+    );
     const a = document.createElement('a');
     a.href = downloadUrl;
     a.download = filename;
@@ -60,137 +82,196 @@ export default function AvatarGallery({
     document.body.removeChild(a);
   };
 
+  const tabs = [
+    { id: 'all', label: 'All' },
+    { id: 'sheet', label: 'Sheets' },
+    { id: 'scene', label: 'Scenes' },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end overflow-hidden font-sans">
-      {/* Backdrop */}
-      <div
-        onClick={onClose}
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300 animate-fadeIn"
-      />
-
-      {/* Slide-over Content Container */}
-      <div className="relative w-full max-w-md bg-[#0D0F0A] border-l border-white/5 h-full flex flex-col shadow-2xl animate-slideIn">
-        
-        {/* Header */}
-        <div className="px-6 py-5 border-b border-white/5 flex items-center justify-between bg-zinc-950/40">
-          <div className="space-y-1">
-            <h3 className="text-sm font-black uppercase tracking-[0.2em] text-[#C8F135]">
-              Avatar History
-            </h3>
-            <p className="text-[10px] text-white/40 font-bold uppercase tracking-wider">
-              {gallery.length} Saved Generations
-            </p>
-          </div>
-          
-          <button
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end overflow-hidden font-sans">
+          {/* Animated Backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="p-2 rounded-xl bg-zinc-900 border border-white/5 text-white/50 hover:text-white hover:border-white/10 transition-all active:scale-95"
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+          />
+
+          {/* Animated Slide-over Panel */}
+          <motion.aside
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', stiffness: 340, damping: 32 }}
+            className="relative w-full max-w-md bg-[#0A0B0E] border-l border-[#242836] h-full flex flex-col shadow-2xl"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Filter Navigation */}
-        <div className="px-6 py-3.5 border-b border-white/5 flex gap-1.5 bg-zinc-950/20">
-          {[
-            { id: 'all', label: 'All' },
-            { id: 'sheet', label: 'Sheets' },
-            { id: 'scene', label: 'Scenes' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setFilterType(tab.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all duration-200 border ${
-                filterType === tab.id
-                  ? 'border-[#C8F135] bg-[#C8F135]/10 text-[#C8F135]'
-                  : 'border-white/5 bg-zinc-900/20 text-white/40 hover:border-white/10 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* List Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin scrollbar-thumb-white/10">
-          {filteredGallery.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center space-y-4 py-20">
-              <div className="w-12 h-12 rounded-xl bg-zinc-950 border border-white/5 flex items-center justify-center text-white/20">
-                <Clock className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs font-black uppercase tracking-wider text-white/60">
-                  No records found
-                </p>
-                <p className="text-[10px] text-white/30 max-w-[200px]">
-                  {filterType === 'all'
-                    ? 'Generate your first cinematic character profile to start saving.'
-                    : `No generations under style filter "${filterType}".`}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-4">
-              {filteredGallery.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => handleSelect(item)}
-                  className="group bg-zinc-950 border border-white/5 hover:border-white/10 rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 hover:scale-[1.01] hover:shadow-lg flex flex-col"
-                >
-                  {/* Thumbnail */}
-                  <div className="aspect-square bg-zinc-900 overflow-hidden relative border-b border-white/5 flex items-center justify-center">
-                    <img
-                      src={resolveUrl(item.output_url)}
-                      alt={item.character_name || 'Character Sheet'}
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      loading="lazy"
-                      onError={() => setBrokenIds(prev => { const next = new Set(prev); next.add(item.id); return next; })}
-                    />
-                    
-                    {/* Floating Indicators */}
-                    <div className="absolute top-2 left-2 flex gap-1">
-                      <span className="bg-black/85 backdrop-blur-sm border border-white/10 text-white/80 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider flex items-center gap-1">
-                        {item.type === 'sheet' ? (
-                          <Sparkles className="w-2.5 h-2.5 text-[#C8F135]" />
-                        ) : (
-                          <Film className="w-2.5 h-2.5 text-[#C8F135]" />
-                        )}
-                        {item.type || 'sheet'}
-                      </span>
-                    </div>
-
-                    {/* Action Overlay */}
-                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center gap-2">
-                      <div className="p-2 rounded-xl bg-zinc-900 border border-white/15 text-white hover:text-[#C8F135] transition-all">
-                        <ArrowUpRight className="w-4 h-4" />
-                      </div>
-                      <button
-                        onClick={(e) => handleDownloadDirect(e, item.output_url, item.character_name)}
-                        className="p-2 rounded-xl bg-zinc-900 border border-white/15 text-white hover:text-[#C8F135] transition-all"
-                        title="Download"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Details */}
-                  <div className="p-3 space-y-1.5">
-                    <h4 className="text-[11px] font-black uppercase tracking-tight text-white line-clamp-1 flex items-center gap-1">
-                      <User className="w-3 h-3 text-[#C8F135] shrink-0" />
-                      {item.character_name || 'Character Sheet'}
-                    </h4>
-                    <div className="flex justify-between items-center text-[9px] text-white/35 font-bold uppercase tracking-wider">
-                      <span>{item.style || 'Ultra Realistic'}</span>
-                      <span className="text-right text-[8px] font-medium">{formatDate(item.created_at)}</span>
-                    </div>
-                  </div>
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-[#242836] flex items-center justify-between bg-[#12141C]/90">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="size-9 rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/25 flex items-center justify-center shrink-0">
+                  <Images weight="duotone" className="size-5 text-[#D5FF40]" />
                 </div>
-              ))}
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white truncate">Avatar Gallery</h3>
+                  <p className="text-xs text-[#9CA3AF] tabular-nums">
+                    {gallery.length} saved generations
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close gallery"
+                className="size-9 rounded-xl bg-[#181C26] border border-[#242836] text-[#9CA3AF] hover:text-white hover:border-[#3A4056] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X weight="bold" className="size-4" />
+              </button>
             </div>
-          )}
+
+            {/* Animated Filter Tabs */}
+            <div className="px-5 py-3 border-b border-[#242836] flex gap-1.5 bg-[#0A0B0E]">
+              {tabs.map((tab) => {
+                const isActive = filterType === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterType(tab.id)}
+                    className={`relative px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      isActive ? 'text-[#0A0B0E]' : 'text-[#9CA3AF] hover:text-white'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="avatar-gallery-filter-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                        className="absolute inset-0 rounded-xl bg-[#D5FF40]"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Gallery Grid */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 custom-scrollbar">
+              {filteredGallery.length === 0 ? (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="h-full flex flex-col items-center justify-center text-center space-y-3 py-16"
+                >
+                  <div className="size-12 rounded-2xl bg-[#12141C] border border-[#242836] flex items-center justify-center text-[#6B7280]">
+                    <ClockCounterClockwise weight="duotone" className="size-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-white">No saved items</p>
+                    <p className="text-xs text-[#9CA3AF] max-w-[220px]">
+                      {filterType === 'all'
+                        ? 'Generate a character, location, or prop to see it here.'
+                        : `No generations found in ${filterType} view.`}
+                    </p>
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <AnimatePresence mode="popLayout">
+                    {filteredGallery.map((item, idx) => (
+                      <motion.div
+                        key={item.id}
+                        layout
+                        initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.94 }}
+                        transition={{
+                          duration: 0.22,
+                          delay: Math.min(idx * 0.035, 0.24),
+                          ease: 'easeOut',
+                        }}
+                        whileHover={{ y: -3 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => handleSelect(item)}
+                        className="group bg-[#12141C] border border-[#242836] hover:border-[#D5FF40]/50 rounded-2xl overflow-hidden cursor-pointer transition-colors shadow-lg flex flex-col"
+                      >
+                        {/* Thumbnail */}
+                        <div className="aspect-square bg-[#0A0B0E] overflow-hidden relative border-b border-[#242836]">
+                          <img
+                            src={resolveUrl(item.output_url)}
+                            alt={item.character_name || 'Generated Asset'}
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                            loading="lazy"
+                            onError={() =>
+                              setBrokenIds((prev) => {
+                                const next = new Set(prev);
+                                next.add(item.id);
+                                return next;
+                              })
+                            }
+                          />
+
+                          {/* Type Badge */}
+                          <div className="absolute top-2.5 left-2.5">
+                            <span className="bg-black/80 backdrop-blur-md border border-white/10 text-white px-2 py-0.5 rounded-lg text-[11px] font-medium flex items-center gap-1 capitalize">
+                              {item.type === 'sheet' ? (
+                                <Sparkle weight="fill" className="size-3 text-[#D5FF40]" />
+                              ) : (
+                                <FilmSlate weight="fill" className="size-3 text-[#D5FF40]" />
+                              )}
+                              {item.type || 'sheet'}
+                            </span>
+                          </div>
+
+                          {/* Always-accessible Quick Actions */}
+                          <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) =>
+                                handleDownloadDirect(e, item.output_url, item.character_name)
+                              }
+                              aria-label="Download image"
+                              title="Download"
+                              className="size-8 rounded-lg bg-black/80 hover:bg-[#D5FF40] border border-white/15 text-white hover:text-[#0A0B0E] flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <DownloadSimple weight="bold" className="size-4" />
+                            </button>
+                          </div>
+
+                          {/* Subtle Load Indicator on Hover */}
+                          <div className="hidden sm:flex absolute bottom-2.5 right-2.5 items-center gap-1 px-2 py-1 rounded-lg bg-black/80 border border-white/10 text-[11px] font-medium text-[#D5FF40] opacity-0 group-hover:opacity-100 transition-opacity">
+                            <span>Open</span>
+                            <ArrowUpRight weight="bold" className="size-3" />
+                          </div>
+                        </div>
+
+                        {/* Details */}
+                        <div className="p-3 space-y-1">
+                          <h4 className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                            <UserCircle weight="duotone" className="size-4 text-[#D5FF40] shrink-0" />
+                            <span className="truncate">
+                              {item.character_name || 'Character Sheet'}
+                            </span>
+                          </h4>
+                          <div className="flex justify-between items-center gap-2 text-[11px] text-[#9CA3AF]">
+                            <span className="truncate">{item.style || 'Ultra Realistic'}</span>
+                            <span className="shrink-0 tabular-nums">{formatDate(item.created_at)}</span>
+                          </div>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                </motion.div>
+              )}
+            </div>
+          </motion.aside>
         </div>
-      </div>
-    </div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -269,11 +269,12 @@ export const getPublicUrl = (fileName, bucketName) => toPublicUrl(fileName, buck
  * Read a file from R2 as a string (for JSON/text files).
  */
 export const readFromR2 = async (fileName) => {
-    if (!r2Client) throw new Error('R2 not configured');
+    if (!r2Client) throw Object.assign(new Error('R2 not configured'), { status: 503 });
     const res = await r2Client.send(new GetObjectCommand({
         Bucket: R2_BUCKET,
         Key: fileName,
     }));
+    if (!res?.Body) return '';
     const chunks = [];
     for await (const chunk of res.Body) chunks.push(chunk);
     return Buffer.concat(chunks).toString('utf-8');
@@ -283,7 +284,7 @@ export const readFromR2 = async (fileName) => {
  * Upload a JSON/text file to R2.
  */
 export const writeToR2 = async (fileName, content, contentType = 'application/json') => {
-    if (!r2Client) throw new Error('R2 not configured');
+    if (!r2Client) throw Object.assign(new Error('R2 not configured'), { status: 503 });
     const body = Buffer.from(content, 'utf-8');
     await r2Client.send(new PutObjectCommand({
         Bucket:        R2_BUCKET,
