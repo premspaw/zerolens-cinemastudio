@@ -3948,7 +3948,7 @@ ${motionVars}${clayVars}  return (
                 '-filter_complex', filters.join(';'),
                 '-map', '0:v', '-map', '[aout]',
                 '-c:v', 'copy',
-                '-c:a', 'aac', '-b:a', '192k',
+                '-c:a', 'aac', '-b:a', '128k',
                 '-t', String(durNum),
                 '-movflags', '+faststart',
                 muxedOutPath

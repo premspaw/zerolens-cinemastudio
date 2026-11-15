@@ -42,7 +42,17 @@ I. CORE CREATIVE PHILOSOPHY — VISUAL STORYTELLING, NOT SLIDESHOWS
      • \`world\`: Where this beat happens (studio, ocean, forest, space, sky, temple, kitchen, city, night, desert) — change it when the scene location changes.
      • \`props[]\`: 2 to 4 small concrete clay props visible in this beat (e.g. ["gold coin", "leaf"]).
      • \`elements[]\`: 4 to 6 distinct visual layers (\`"illustration"\`, \`"character"\`, \`"environment"\`, \`"headline"\`, \`"caption"\`).
-     • \`motion\`: Concrete mathematical and physical animation choreography for this beat, including continuous mid-beat action (Phase 1 entrance pop, Phase 2 story action/prop reveal at 1.5–3s as narrator speaks, Phase 3 settle).
+     • \`camera\`: Choose the best camera movement from this curated menu **ONLY when the story/script moment demands it** (keep calm moments steady with \`"static-lock"\`, never force jarring motion):
+       - \`"auto-zoom-in"\`: Slow push-in / punch-in onto the hero, face, or key reveal.
+       - \`"zoom-out"\`: Pull-back reveal showing the wider environment or scale.
+       - \`"parallax-drift"\`: Multi-plane depth drift (foreground/midground/background moving at different speeds — great for clay worlds & landscapes).
+       - \`"pan-left"\` / \`"pan-right"\`: Smooth horizontal tracking follow (e.g., vehicle driving, character walking, timeline).
+       - \`"tilt-up"\` / \`"tilt-down"\`: Vertical reveal (e.g., looking up at a tall building/mountain/hero or down onto a table/map).
+       - \`"handheld-breathe"\`: Gentle organic micro-float for alive handcrafted/clay feel.
+       - \`"whip-pan"\`: Fast eased whip only on high-energy action cuts.
+       - \`"static-lock"\`: Steady locked camera when clarity or calm focus is best.
+     • \`transition\`: Clean, non-awkward transition into this beat (default \`"cross-dissolve"\`, or \`"mask-iris-reveal"\` circular clip-path open, \`"mask-wipe-slide"\` clean directional clip-path wipe, \`"zoom-through"\` push-in into next scene, \`"match-cut"\` hero position continuity).
+     • \`motion\`: Concrete mathematical and physical animation choreography for this beat, including continuous mid-beat action (Phase 1 entrance pop, Phase 2 story action/prop reveal, Phase 3 settle).
 3. **CONTIGUOUS TIMELINE INTEGRITY**:
    - Beat 1 MUST start at \`0\`.
    - Every subsequent beat's \`start\` MUST equal the previous beat's \`end\`.

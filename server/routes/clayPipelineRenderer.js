@@ -677,12 +677,13 @@ export async function renderClayReelToMp4({
       '-map', '0:v',
       '-map', '[aout]',
       '-c:v', 'libx264',
-      '-crf', '19',
-      '-preset', 'ultrafast',
+      '-profile:v', 'high',
+      '-crf', '24',
+      '-preset', 'veryfast',
       '-threads', '0',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
-      '-b:a', '160k',
+      '-b:a', '128k',
       '-t', String(duration),
       '-movflags', '+faststart',
       outMp4Path
@@ -690,8 +691,9 @@ export async function renderClayReelToMp4({
   } else {
     ffArgs.push(
       '-c:v', 'libx264',
-      '-crf', '19',
-      '-preset', 'ultrafast',
+      '-profile:v', 'high',
+      '-crf', '24',
+      '-preset', 'veryfast',
       '-threads', '0',
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',

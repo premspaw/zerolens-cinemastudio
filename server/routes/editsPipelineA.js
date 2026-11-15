@@ -841,8 +841,8 @@ ${
      • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with gradients, atmospheric perspective, lighting, and color matched to the prompt.
      • **Continuous 60fps Motion**: Drive every limb, wave, rotation, drift, and parallax smoothly from \`currentTime\` across the entire ${durationNum} seconds!`
     : `3. **MULTI-BEAT STORY REEL ARCHITECTURE (${beats.length} BEATS ACROSS ${durationNum}s) — RENDER ALL BEATS**:
-   - Embed the complete \`BEATS\` array with shot \`motionBeats\`:
-     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], motionBeats: b.motionBeats || [] })), null, 2)};\`
+   - Embed the complete \`BEATS\` array with shot \`motionBeats\`, \`camera\`, and \`transition\`:
+     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], camera: b.camera || 'static-lock', transition: b.transition || 'cross-dissolve', motionBeats: b.motionBeats || [] })), null, 2)};\`
    - **EXPLICIT HYDROGEN PLAYBACK RULE**:
      Schedule every beat at \`shotStart + beat.startSec\`. Start each action from the previous beat’s end state. Keep future reveals hidden until their cue. This prevents all the details from appearing in the first second.
      • For each motion beat in \`activeBeat.motionBeats\`: compute \`const mbTime = (activeBeat.start || 0) + mb.startSec; const isRevealed = currentTime >= mbTime;\`.
@@ -860,6 +860,22 @@ ${
      You MUST implement an explicit scene switcher for the center stage:
      e.g. \`{activeIdx === 0 ? (<Beat0Scene localT={localT} progress={progress} />) : activeIdx === 1 ? (<Beat1Scene localT={localT} progress={progress} />) : ...}\` or \`switch (activeIdx)\` / \`switch (activeBeat.heroKey)\`.
      Where EACH scene renders a completely distinct, bespoke visual composition, character pose, props, and actions matching that beat's visualDesc and elements. Build using the strongest mix of Three.js, SVG, Canvas, and HTML/CSS!
+   - **CINEMATIC CAMERA & CLEAN MASKING TRANSITIONS (HONOR \`beat.camera\` & \`beat.transition\`)**:
+     - Apply \`beat.camera\` smoothly to the scene container using \`t = clamp((currentTime - beat.start) / Math.max(0.1, beat.end - beat.start), 0, 1)\` and \`easeOutCubic(t)\`:
+       * \`auto-zoom-in\`: \`scale(1 -> 1.12)\`
+       * \`zoom-out\`: \`scale(1.14 -> 1.0)\`
+       * \`parallax-drift\`: background \`translateX(-18 -> +18)\`, mid \`translateX(-8 -> +8)\`, foreground \`translateX(+12 -> -12)\`
+       * \`pan-left\` / \`pan-right\`: smooth horizontal \`translateX\` (\`±28px\`) with slight \`scale(1.06)\`
+       * \`tilt-up\` / \`tilt-down\`: smooth vertical \`translateY\` (\`±28px\`) with slight \`scale(1.06)\`
+       * \`handheld-breathe\`: subtle organic sine-wave drift \`translate(sin(t*5)*3, cos(t*4)*2.5)\`
+       * \`whip-pan\`: fast ease-out horizontal sweep in the first \`0.25s\` of the beat
+       * \`static-lock\`: \`scale(1)\` locked frame (use when clarity/diagram reading is needed).
+     - Apply \`beat.transition\` cleanly across the first \`0.28s\` of each beat (no jarring or awkward cuts):
+       * \`mask-iris-reveal\`: CSS \`clipPath: circle(\${p * 150}% at 50% 50%)\`
+       * \`mask-wipe-slide\`: CSS \`clipPath: inset(0 \${(1 - p) * 100}% 0 0)\` (or vertical wipe)
+       * \`zoom-through\`: quick scale \`0.92 -> 1.0\` + opacity \`0 -> 1\`
+       * \`cross-dissolve\`: smooth opacity \`0 -> 1\`
+       * \`match-cut\`: instant clean cut (\`opacity: 1\`) preserving focal position.
    - **CONTINUOUS STORY MOTION & 3-PHASE BEAT CHOREOGRAPHY (NEVER STATIC/FROZEN FOR 5 TO 8 SECONDS)**:
      A shot may last 5–10 seconds. When narration continues, the visual scene MUST evolve every 3 to 5 seconds! Do NOT leave the camera or character in a frozen pose while words are spoken!
      Every beat (lasting 3 to 5+ seconds) MUST remain dynamically active and evolving across 3 narrative phases:
