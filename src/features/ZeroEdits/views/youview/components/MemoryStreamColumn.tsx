@@ -10,7 +10,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { CATEGORY_ICONS, LIFE_CATEGORIES } from "../youViewConstants";
-import { CATEGORY_META } from "@zeroedits/lib/zee-brain";
+import { CATEGORY_META, type LifeCategory } from "@zeroedits/lib/zee-brain";
 
 export function MemoryStreamColumn({ studio }: { studio: any }) {
   const {
@@ -110,8 +110,8 @@ export function MemoryStreamColumn({ studio }: { studio: any }) {
                 {/* Colorful Differentiated Story Cards with Category Waveforms */}
                 <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
                   {filteredMemories.length === 0 && <div className="rounded-2xl border border-dashed border-[#d9c9b9] bg-white/65 p-4"><p className="font-serif text-lg text-[#332d27]">Your stories start here.</p><p className="mt-1 text-[10px] leading-4 text-[#786e64]">Share a turning point, a person who shaped you, what you are building, or what you want people to understand.</p></div>}
-                  {filteredMemories.map((mem, idx) => {
-                    const meta = CATEGORY_META[mem.category];
+                  {filteredMemories.map((mem: any, idx: number) => {
+                    const meta = CATEGORY_META[mem.category as LifeCategory] || CATEGORY_META.work;
                     const isSelected = activeStreamItem?.id === mem.id;
                     const pillarBadge =
                       mem.category === "work"
@@ -158,7 +158,7 @@ export function MemoryStreamColumn({ studio }: { studio: any }) {
                                 borderColor: meta.color,
                               }}
                             >
-                              {CATEGORY_ICONS[mem.category]}
+                              {CATEGORY_ICONS[mem.category as LifeCategory]}
                               <span>{mem.subSegment || pillarBadge}</span>
                             </span>
                             {(mem.userPhone ||
@@ -191,7 +191,7 @@ export function MemoryStreamColumn({ studio }: { studio: any }) {
 
                         {/* Colorful 30-Bar Acoustic Waveform Strip */}
                         <div className="flex items-center gap-[2px] h-5 my-1.5 px-1.5 py-1 rounded-lg bg-[#FAF8F3]">
-                          {waveBars.slice(0, 30).map((val, idx) => (
+                          {waveBars.slice(0, 30).map((val: number, idx: number) => (
                             <div
                               key={idx}
                               className="flex-1 rounded-full transition-all duration-300"

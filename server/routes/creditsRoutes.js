@@ -5,6 +5,20 @@ import { sendWelcomeEmail } from '../services/emailService.js';
 export default function createRouter(deps) {
     const router = express.Router();
     const { requireAuth, supabaseAdmin, supabase, LOCAL_ASSETS_FILE } = deps;
+    const userSpendLocks = new Map();
+    const withUserSpendLock = async (userId, fn) => {
+        const key = String(userId || 'anon');
+        const prev = userSpendLocks.get(key) || Promise.resolve();
+        const run = prev.catch(() => {}).then(fn);
+        userSpendLocks.set(key, run);
+        try {
+            return await run;
+        } finally {
+            if (userSpendLocks.get(key) === run) {
+                userSpendLocks.delete(key);
+            }
+        }
+    };
 
     // Helper to ensure requesting user is authorized as administrator
     async function requireAdmin(req) {
@@ -51,8 +65,9 @@ export default function createRouter(deps) {
                 return res.status(503).json({ error: 'Database client unavailable.' });
             }
 
+            return await withUserSpendLock(user.id, async () => {
             // 1. Fetch current balance (server-side, bypasses RLS intentionally)
-            let { data: profile, error: fetchErr } = await client
+            let { data: profile } = await client
                 .from('profiles')
                 .select('shorts_balance, brand_voice, tier, role')
                 .eq('id', user.id)
@@ -159,6 +174,7 @@ export default function createRouter(deps) {
 
             console.log(`[CREDITS] ✅ Spent ${amount} credits for user ${user.id} (${reason}). New balance: ${newTotalBalance}`);
             res.json({ success: true, newBalance: newTotalBalance });
+            });
 
         } catch (err) {
             console.error('[CREDITS_SPEND_ERROR]:', err);

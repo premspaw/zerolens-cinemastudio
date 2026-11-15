@@ -154,7 +154,7 @@ export default function ScriptRoom(props: ScriptRoomProps) {
             activeMemory={room.activeMemory}
             activeDraft={room.activeDraft}
             chatLoading={room.chatLoading}
-            onReuseReelFormat={room.reuseReelFormat}
+            onReuseReelFormat={room.reuseReelFormat as any}
             onOpenInstagramPlan={() => room.setInstagramPlanOpen(true)}
             savedScripts={room.savedScripts}
             taggedScriptIds={room.taggedScriptIds}

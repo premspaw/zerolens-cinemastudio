@@ -14,8 +14,10 @@ import {
   EyeOff,
   Flame,
   Target,
+  Bot,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { CAROUSEL_TYPES } from '../carouselConstants';
 
 export function CarouselPreviewPanel({ studio }) {
   const {
@@ -25,49 +27,41 @@ export function CarouselPreviewPanel({ studio }) {
     setActiveSlide,
     activeImg,
     hasImages,
-    generating,
-    progressText,
-    progressStep,
-    progressTotal,
-    cancelGeneration,
-    handleRetry,
-    pendingApproval,
-    handleApproveAllGpt,
-    handleRegenerateAllGpt,
-    currentQuality,
-    editingSlide,
-    setEditingSlide,
-    slideForm,
-    setSlideForm,
-    handleSaveSlideEdit,
-    handleRegenerateSlideImage,
-    downloadAll,
-    downloadCurrent,
-    userProfile,
-    showSlideEditor,
-    setShowSlideEditor,
-    editSlideHeadline,
-    setEditSlideHeadline,
-    editSlideSubheadline,
-    setEditSlideSubheadline,
-    editSlideBody,
-    setEditSlideBody,
-    editSlideDesign,
-    setEditSlideDesign,
-    saveSlideEdit,
+    imageEngine,
+    gptPending,
     gptQueue,
     isGenerating,
+    isThinking,
+    selectedType,
+    genStatus,
+    genFailedAt,
+    setGenFailedAt,
+    cancelGeneration,
+    retryGeneration,
+    regenSlide,
+    approveSlide,
+    generateCarousel,
+    reset,
+    downloadAll,
+    downloadSlide,
+    openSlideEditor,
+    showSlideEditor,
+    setShowSlideEditor,
+    editingSlideHeadline,
+    setEditingSlideHeadline,
+    editingSlideBody,
+    setEditingSlideBody,
+    saveSlideEdits,
+    showPromptEditor,
+    setShowPromptEditor,
     regenerateWithEditedPrompt,
     editingPrompt,
     setEditingPrompt,
-    regenerateSlide,
-    approveGptImages,
-    rejectGptImages,
-    setLightboxSlide,
   } = studio;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
+      {(hasImages || (isGenerating && gptQueue.length > 0)) && carouselData ? (
                     <>
                         {/* Toolbar */}
                         <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-black/30 shrink-0 flex-wrap gap-y-2">
@@ -495,6 +489,7 @@ export function CarouselPreviewPanel({ studio }) {
                             })()}
                         </div>
                     </div>
+                ) : null}
     </div>
   );
 }

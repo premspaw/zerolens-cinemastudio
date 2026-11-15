@@ -2,7 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, ChevronLeft, ChevronRight, Check, HardDrive, ExternalLink, Trash2,
-  Building, Utensils, Stethoscope, Briefcase, Sparkles, Video
+  Building, Utensils, Stethoscope, Briefcase, Sparkles, Video, Pencil, Loader2, Zap
 } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
 import { InpaintEditor } from '../../common/InpaintEditor';
@@ -14,8 +14,10 @@ export function MarketingModals({ studio }) {
     zoomedImage, setZoomedImage,
     zoomedIndex, setZoomedIndex,
     generationHistory, setGenerationHistory,
-    upscalingItems,
+    upscalingItems = {},
     handleUpscale,
+    downloadAsset,
+    mktLSKey,
     previewTemplateIdx, setPreviewTemplateIdx,
     filteredTemplates,
     handleTemplateSelect,
@@ -28,6 +30,7 @@ export function MarketingModals({ studio }) {
     closeZoom,
     openZoom,
     allTemplates = [],
+    generatedImage,
     setGeneratedImage,
     userProfile
   } = studio;
@@ -68,10 +71,12 @@ export function MarketingModals({ studio }) {
                         {/* Left Arrow */}
                         {zoomedIndex !== null && allTemplates.length > 1 && (
                             <button
+                                type="button"
                                 onClick={(e) => { e.stopPropagation(); const prev = (zoomedIndex - 1 + allTemplates.length) % allTemplates.length; openZoom(allTemplates[prev].imageUrl, prev); }}
-                                className="absolute left-[-56px] top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-all hover:scale-110 z-10"
+                                aria-label="Previous Asset"
+                                className="absolute left-[-56px] top-1/2 -translate-y-1/2 size-10 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-colors z-10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                             >
-                                <ChevronRight className="w-5 h-5 text-white rotate-180" />
+                                <ChevronRight className="size-5 text-white rotate-180" />
                             </button>
                         )}
 
@@ -95,22 +100,26 @@ export function MarketingModals({ studio }) {
                         {/* Right Arrow */}
                         {zoomedIndex !== null && allTemplates.length > 1 && (
                             <button
+                                type="button"
                                 onClick={(e) => { e.stopPropagation(); const next = (zoomedIndex + 1) % allTemplates.length; openZoom(allTemplates[next].imageUrl, next); }}
-                                className="absolute right-[-56px] top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-all hover:scale-110 z-10"
+                                aria-label="Next Asset"
+                                className="absolute right-[-56px] top-1/2 -translate-y-1/2 size-10 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-colors z-10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                             >
-                                <ChevronRight className="w-5 h-5 text-white" />
+                                <ChevronRight className="size-5 text-white" />
                             </button>
                         )}
 
                         <button
+                            type="button"
                             onClick={closeZoom}
-                            className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/70 hover:bg-red-500/80 flex items-center justify-center transition-colors border border-white/10"
+                            aria-label="Close Preview"
+                            className="absolute top-3 right-3 size-9 rounded-full bg-black/70 hover:bg-red-500/80 flex items-center justify-center transition-colors border border-white/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                         >
-                            <X className="w-5 h-5 text-white" />
+                            <X className="size-5 text-white" />
                         </button>
 
                         {zoomedIndex !== null && (
-                            <div className="absolute bottom-16 left-1/2 -translate-x-1/2 text-[10px] text-white/40 font-bold uppercase tracking-widest">
+                            <div className="absolute bottom-16 left-1/2 -translate-x-1/2 text-[11px] text-neutral-400 font-medium tabular-nums">
                                 {zoomedIndex + 1} / {allTemplates.length}
                             </div>
                         )}
@@ -120,63 +129,67 @@ export function MarketingModals({ studio }) {
                             {generationHistory.find(i => i.url === zoomedImage)?.type !== 'video' && (
                             <>
                                 <button
+                                    type="button"
                                     onClick={(e) => { e.stopPropagation(); setGeneratedImage(zoomedImage); setInpaintOpen(true); closeZoom(); }}
-                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-purple-600/90 hover:bg-purple-500 rounded-xl text-[11px] font-black text-white border border-purple-400/40 transition-all shadow-xl shadow-purple-900/30 whitespace-nowrap"
+                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-neutral-900/90 hover:bg-neutral-800 rounded-xl text-xs font-semibold text-neutral-100 border border-white/15 transition-colors shadow-xl whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                                 >
-                                    <Pencil className="w-3 h-3" /> Edit
+                                    <Pencil className="size-3.5" /> Edit
                                 </button>
                                 <button
+                                    type="button"
                                     disabled={!!upscalingItems[zoomedImage]}
                                     onClick={(e) => {
                                         const item = generationHistory.find(i => i.url === zoomedImage) || { url: zoomedImage, size: '1024x1024' };
                                         handleUpscale(item, '2K', e);
                                     }}
-                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600/90 hover:bg-blue-500 disabled:opacity-50 rounded-xl text-[11px] font-black text-white border border-blue-400/40 transition-all shadow-xl shadow-blue-900/30 whitespace-nowrap"
+                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-neutral-900/90 hover:bg-neutral-800 disabled:opacity-50 rounded-xl text-xs font-semibold text-neutral-100 border border-white/15 transition-colors shadow-xl whitespace-nowrap cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                                 >
                                     {upscalingItems[zoomedImage] === '2K' ? (
                                         <>
-                                            <Loader2 className="w-3 h-3 animate-spin" /> 2K…
+                                            <Loader2 className="size-3.5 animate-spin" /> Upscaling 2K
                                         </>
                                     ) : (
                                         <>
-                                            <Zap className="w-3 h-3 fill-amber-400/20 text-amber-400" /> 2K (2⚡)
+                                            <Zap className="size-3.5 text-amber-400" /> 2K (2)
                                         </>
                                     )}
                                 </button>
                                 <button
+                                    type="button"
                                     disabled={!!upscalingItems[zoomedImage]}
                                     onClick={(e) => {
                                         const item = generationHistory.find(i => i.url === zoomedImage) || { url: zoomedImage, size: '1024x1024' };
                                         handleUpscale(item, '4K', e);
                                     }}
-                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600/90 hover:bg-indigo-500 disabled:opacity-50 rounded-xl text-[11px] font-black text-white border border-indigo-400/40 transition-all shadow-xl shadow-indigo-900/30 whitespace-nowrap"
+                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-neutral-900/90 hover:bg-neutral-800 disabled:opacity-50 rounded-xl text-xs font-semibold text-neutral-100 border border-white/15 transition-colors shadow-xl whitespace-nowrap cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                                 >
                                     {upscalingItems[zoomedImage] === '4K' ? (
                                         <>
-                                            <Loader2 className="w-3 h-3 animate-spin" /> 4K…
+                                            <Loader2 className="size-3.5 animate-spin" /> Upscaling 4K
                                         </>
                                     ) : (
                                         <>
-                                            <Zap className="w-3 h-3 fill-amber-400/20 text-amber-400" /> 4K (5⚡)
+                                            <Zap className="size-3.5 text-amber-400" /> 4K (5)
                                         </>
                                     )}
                                 </button>
                             </>
                             )}
                             <button
+                                type="button"
                                 onClick={(e) => { e.stopPropagation(); const isVid = zoomedImage?.startsWith('blob:') || generationHistory.find(i => i.url === zoomedImage)?.type === 'video'; downloadAsset(zoomedImage, isVid ? 'video' : 'image'); }}
-                                className="flex items-center gap-1.5 px-3.5 py-2 bg-black/70 hover:bg-white/10 rounded-xl text-[11px] font-black text-white/80 border border-white/15 transition-all whitespace-nowrap"
+                                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#c8f135] hover:bg-[#d6f556] rounded-xl text-xs font-semibold text-black transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                             >
-                                ↓ Save
+                                Save
                             </button>
                             <a
                                 href={zoomedImage}
                                 target="_blank"
                                 rel="noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className="flex items-center gap-1.5 px-3.5 py-2 bg-black/70 hover:bg-white/10 rounded-xl text-[11px] font-black text-white/80 border border-white/15 transition-all whitespace-nowrap"
+                                className="flex items-center gap-1.5 px-3.5 py-2 bg-neutral-900/90 hover:bg-neutral-800 rounded-xl text-xs font-semibold text-neutral-200 border border-white/15 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                             >
-                                <ExternalLink className="w-3 h-3" /> Open
+                                <ExternalLink className="size-3.5" /> Open
                             </a>
                         </div>
                     </motion.div>
@@ -197,34 +210,29 @@ export function MarketingModals({ studio }) {
                         onClick={() => setPreviewTemplateIdx(null)}
                         onKeyDown={e => { if (e.key === 'Escape') setPreviewTemplateIdx(null); if (e.key === 'ArrowRight') goNext(); if (e.key === 'ArrowLeft') goPrev(); }}
                         tabIndex={0} ref={el => el && el.focus()}>
-                            {/* Fixed Left arrow */}
-                        {total > 1 && <button onClick={e => { e.stopPropagation(); goPrev(); }}
-                            className="fixed left-6 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-all hover:scale-110 z-[120]">
-                            <ChevronLeft className="w-6 h-6 text-white" />
+                        {total > 1 && <button type="button" aria-label="Previous Template" onClick={e => { e.stopPropagation(); goPrev(); }}
+                            className="fixed left-6 top-1/2 -translate-y-1/2 size-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-colors z-[120] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]">
+                            <ChevronLeft className="size-6 text-white" />
                         </button>}
-                        {/* Fixed Right arrow */}
-                        {total > 1 && <button onClick={e => { e.stopPropagation(); goNext(); }}
-                            className="fixed right-6 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-all hover:scale-110 z-[120]">
-                            <ChevronRight className="w-6 h-6 text-white" />
+                        {total > 1 && <button type="button" aria-label="Next Template" onClick={e => { e.stopPropagation(); goNext(); }}
+                            className="fixed right-6 top-1/2 -translate-y-1/2 size-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 flex items-center justify-center transition-colors z-[120] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]">
+                            <ChevronRight className="size-6 text-white" />
                         </button>}
-                        {/* Fixed Close */}
-                        <button onClick={() => setPreviewTemplateIdx(null)}
-                            className="fixed top-5 right-5 w-10 h-10 rounded-full bg-black/70 hover:bg-red-500/80 flex items-center justify-center border border-white/10 transition-colors z-[120]">
-                            <X className="w-5 h-5 text-white" />
+                        <button type="button" aria-label="Close Template Preview" onClick={() => setPreviewTemplateIdx(null)}
+                            className="fixed top-5 right-5 size-10 rounded-full bg-black/70 hover:bg-red-500/80 flex items-center justify-center border border-white/10 transition-colors z-[120] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]">
+                            <X className="size-5 text-white" />
                         </button>
-                        <motion.div initial={{ scale: 0.88, y: 24 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.88, y: 24 }}
+                        <motion.div initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.94, y: 12 }} transition={{ duration: 0.18, ease: 'easeOut' }}
                             className="flex flex-col items-center gap-4"
                             onClick={e => e.stopPropagation()}>
-                            {/* Image */}
                             <img src={tpl.imageUrl} alt={tpl.name}
                                 className="max-h-[75vh] max-w-[75vw] rounded-2xl object-contain shadow-2xl border border-white/10" />
-                            {/* Name + counter + select */}
                             <div className="flex items-center gap-4">
-                                <span className="text-white/60 text-xs font-bold uppercase tracking-widest">{tpl.name}</span>
-                                <span className="text-white/25 text-[10px]">{previewTemplateIdx + 1} / {total}</span>
-                                <button onClick={() => { handleTemplateSelect(tpl); setPreviewTemplateIdx(null); }}
-                                    className="flex items-center gap-2 px-4 py-1.5 bg-gradient-to-r from-lime-400 to-emerald-500 text-black font-black text-xs uppercase tracking-widest rounded-xl hover:scale-105 transition-all">
-                                    <Check className="w-3 h-3" /> Use Template
+                                <span className="text-neutral-200 text-xs font-medium">{tpl.name}</span>
+                                <span className="text-neutral-500 text-xs tabular-nums">{previewTemplateIdx + 1} / {total}</span>
+                                <button type="button" onClick={() => { handleTemplateSelect(tpl); setPreviewTemplateIdx(null); }}
+                                    className="flex items-center gap-1.5 px-4 py-1.5 bg-[#c8f135] hover:bg-[#d6f556] text-black font-semibold text-xs rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                                    <Check className="size-3.5" /> Use Template
                                 </button>
                             </div>
                         </motion.div>

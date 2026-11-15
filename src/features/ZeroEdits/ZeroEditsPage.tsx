@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { MessageSquare, Film } from "lucide-react";
 import AppleDockNav from "./components/AppleDockNav";
 import ZeeView from "./views/ZeeView";
 import YouView from "./views/YouView";
@@ -14,7 +15,7 @@ import StudioHistorySidebar from "./components/StudioHistorySidebar";
 import StudioChatStream from "./components/StudioChatStream";
 import StudioInputConsole from "./components/StudioInputConsole";
 import StudioPreviewSidebar from "./components/StudioPreviewSidebar";
-import StudioMobilePreviewSheet from "./components/StudioMobilePreviewSheet";
+import StudioMobilePreviewGalleryTab from "./components/StudioMobilePreviewGalleryTab";
 import StudioCodeModal from "./components/StudioCodeModal";
 import StudioDownloadNotification from "./components/StudioDownloadNotification";
 import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
@@ -41,6 +42,16 @@ export default function ZeroEditsPage() {
   }, [isAdmin, studio.activeHeaderTab, studio.setActiveHeaderTab]);
 
   const [phoneError,setPhoneError]=React.useState("");
+  const [mobileEditTab, setMobileEditTab] = React.useState<"chat" | "preview">("chat");
+
+  // When a storyboard/chat action triggers mobile preview open, switch straight to the Preview & Gallery tab
+  React.useEffect(() => {
+    if (studio.isMobilePreviewOpen && studio.activeHeaderTab === "edit") {
+      setMobileEditTab("preview");
+      studio.setIsMobilePreviewOpen(false);
+    }
+  }, [studio.isMobilePreviewOpen, studio.activeHeaderTab, studio.setIsMobilePreviewOpen]);
+
   const openRecordedTake = (videoFile:File, fullScriptText:string, title:string, duration=28) => {
               studio.editVideoFileRef.current = videoFile;
               studio.setEditVideoName(videoFile.name);
@@ -86,12 +97,12 @@ export default function ZeroEditsPage() {
   return (
     <div
       suppressHydrationWarning
-      className={`edits-studio-root w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip pb-[env(safe-area-inset-bottom)] selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40] ${
-        studio.activeHeaderTab === "edit"
-          ? "h-[calc(100dvh-5rem)] md:h-[100dvh] overflow-hidden flex flex-col"
-          : studio.activeHeaderTab === "director"
-          ? "h-dvh overflow-hidden flex flex-col"
-          : "min-h-dvh"
+      className={`edits-studio-root w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40] ${
+        studio.activeHeaderTab === "edit" ||
+        studio.activeHeaderTab === "director" ||
+        studio.activeHeaderTab === "ai"
+          ? "fixed inset-x-0 top-0 bottom-[calc(72px+env(safe-area-inset-bottom,0px))] md:static md:h-[100dvh] overflow-hidden flex flex-col"
+          : "min-h-dvh pb-[env(safe-area-inset-bottom)]"
       }`}
       style={{ paddingTop: 0 }}
     >
@@ -109,13 +120,13 @@ export default function ZeroEditsPage() {
         isAdmin={isAdmin}
       />
 
-      <div className="fixed inset-x-0 top-0 z-[9999] flex justify-center pointer-events-none" style={{ top: "env(safe-area-inset-top, 0px)" }}>
+      <div className="fixed left-2.5 top-[calc(env(safe-area-inset-top,0px)+8px)] lg:inset-x-0 lg:top-[env(safe-area-inset-top,0px)] z-[9999] flex justify-start lg:justify-center pointer-events-none">
         <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} isAdmin={isAdmin} />
       </div>
 
       {/* Main Viewport: Z vs U vs Script vs Edit vs Post */}
       {studio.activeHeaderTab === "z" ? (
-        <div className="pt-12">
+        <div className="pt-14 lg:pt-12">
           <ZeeView
             isAdmin={isAdmin}
             onSwitchToTab={(tab) => {
@@ -197,7 +208,7 @@ export default function ZeroEditsPage() {
           />
         </div>
       ) : studio.activeHeaderTab === "ai" ? (
-        <div className="h-screen w-full">
+        <div className="w-full flex-1 min-h-0 h-full overflow-hidden flex flex-col">
           <StylesPage layoutMode="template-studio" />
         </div>
       ) : studio.activeHeaderTab === "post" && !isAdmin ? (
@@ -290,6 +301,86 @@ export default function ZeroEditsPage() {
         </div>
       ) : (
         <>
+          {/* Hidden Gallery File & Folder Inputs */}
+          <input
+            ref={studio.galleryFolderInputRef}
+            type="file"
+            multiple
+            {...({ webkitdirectory: "", directory: "" } as any)}
+            className="hidden"
+            onChange={(e) => {
+              studio.handleConnectGalleryFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={studio.galleryFilesInputRef}
+            type="file"
+            multiple
+            accept="video/*,image/*"
+            className="hidden"
+            onChange={(e) => {
+              studio.handleConnectGalleryFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+
+          {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) aligned next to top-left AppleDockNav */}
+          <div className="lg:hidden shrink-0 pt-2 pb-1.5 pl-[64px] pr-2.5 bg-[#0A0B0E] border-b border-[#222736] z-30 flex items-center">
+            <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#242938] bg-[#12141C] p-1">
+              <button
+                type="button"
+                onClick={() => setMobileEditTab("chat")}
+                aria-pressed={mobileEditTab === "chat"}
+                className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  mobileEditTab === "chat"
+                    ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs"
+                    : "text-[#949EBA] hover:text-white"
+                }`}
+              >
+                <MessageSquare size={12} />
+                <span>Chat &amp; Edit</span>
+                {studio.currentBeats.length > 0 && (
+                  <span
+                    className={`mono text-[9px] px-1.5 py-0.2 rounded-full ${
+                      mobileEditTab === "chat"
+                        ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
+                        : "bg-[#1C1F2B] text-[#D5FF40]"
+                    }`}
+                  >
+                    {studio.currentBeats.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileEditTab("preview")}
+                aria-pressed={mobileEditTab === "preview"}
+                className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  mobileEditTab === "preview"
+                    ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs"
+                    : "text-[#949EBA] hover:text-white"
+                }`}
+              >
+                <Film size={12} />
+                <span>Preview &amp; Gallery</span>
+                {(studio.hasBeats ||
+                  studio.activeMessage?.videoUrl ||
+                  studio.activeMessage?.finalDownloadUrl ||
+                  studio.activeMessage?.audioStory) && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      mobileEditTab === "preview"
+                        ? "bg-[#0A0B0E]"
+                        : "bg-[#00FF87] animate-pulse"
+                    }`}
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+
           {/* Main Studio Viewport (Edit) */}
           <div className="mx-auto max-w-[1600px] w-full flex-1 min-h-0 h-full flex flex-col lg:flex-row overflow-hidden">
             {/* Left History Sidebar */}
@@ -320,9 +411,69 @@ export default function ZeroEditsPage() {
             />
             </div>
 
+            {/* MOBILE ONLY (< lg): Tab 2 — Preview Area + Scene Controls + Download + Gallery */}
+            {mobileEditTab === "preview" && (
+              <StudioMobilePreviewGalleryTab
+                activeMessage={studio.activeMessage || null}
+                messages={studio.messages}
+                aspectRatio={studio.aspectRatio}
+                currentBeats={studio.currentBeats}
+                activeBeat={studio.activeBeat}
+                setActiveBeat={studio.setActiveBeat}
+                isPlaying={
+                  studio.isPlaying &&
+                  !studio.isCodeModalOpen &&
+                  !studio.isExportModalOpen
+                }
+                setIsPlaying={studio.setIsPlaying}
+                format={studio.format}
+                voice={studio.voice}
+                timing={studio.timing}
+                currentTheme={studio.currentTheme || TEMPLATES.procedural}
+                isGenerating={studio.isGenerating}
+                isGeneratingCode={studio.isGeneratingCode}
+                generatingStep={studio.generatingStep}
+                currentSparkCode={studio.currentSparkCode}
+                currentStoryboard={studio.currentStoryboard}
+                input={studio.input}
+                sparkError={studio.sparkError}
+                handleRetrySpark={studio.handleRetrySpark}
+                handlePreviewReady={studio.handlePreviewReady}
+                handlePreviewError={studio.handlePreviewError}
+                setIsExportModalOpen={studio.setIsExportModalOpen}
+                triggerUserDownload={studio.triggerUserDownload}
+                galleryClips={studio.galleryClips}
+                setGalleryClips={studio.setGalleryClips}
+                galleryFolderName={studio.galleryFolderName || ""}
+                galleryFolderInputRef={studio.galleryFolderInputRef}
+                galleryFilesInputRef={studio.galleryFilesInputRef}
+                editFileInputRef={studio.editFileInputRef}
+                studioMode={studio.studioMode}
+                autoEditTemplate={studio.autoEditTemplate}
+                onSetStudioMode={studio.setStudioMode}
+                onSetAutoEditTemplate={studio.setAutoEditTemplate}
+                onSelectHistoryItem={studio.handleSelectHistoryItem}
+                onDeleteHistoryItem={studio.handleDeleteHistoryItem}
+                onNewReel={studio.handleNewReel}
+                onSwitchToChatTab={() => setMobileEditTab("chat")}
+                handleApproveCuts={studio.handleApproveCuts}
+                handleRecreateSingleScene={studio.handleRecreateSingleScene}
+                soundEffectsEnabled={studio.soundEffectsEnabled}
+                onSoundTrackGenerated={(track) => {
+                  if (studio.activeMessage) {
+                    studio.updateMessage(studio.activeMessage.id, {
+                      soundEffectsTrack: track,
+                    });
+                  }
+                }}
+              />
+            )}
+
             {/* Center Chat View — premium editable-canvas backdrop: faint grid + warm lime glow behind the chat bar */}
             <main
-              className="flex-[1_1_0%] flex flex-col min-w-0 min-h-0 h-full relative"
+              className={`${
+                mobileEditTab === "preview" ? "hidden lg:flex" : "flex"
+              } flex-[1_1_0%] flex-col min-w-0 min-h-0 h-full relative overflow-hidden`}
               style={{
                 backgroundImage:
                   "radial-gradient(ellipse 62% 340px at 50% 100%, rgba(213,255,64,0.12) 0%, rgba(213,255,64,0.04) 45%, transparent 72%), linear-gradient(rgba(148,158,186,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.04) 1px, transparent 1px)",
@@ -429,7 +580,13 @@ export default function ZeroEditsPage() {
               currentBeats={studio.currentBeats}
               activeBeat={studio.activeBeat}
               setActiveBeat={studio.setActiveBeat}
-              isPlaying={studio.isPlaying && !studio.isCodeModalOpen && !studio.isExportModalOpen && !studio.isMobilePreviewOpen}
+              isPlaying={
+                studio.isPlaying &&
+                !studio.isCodeModalOpen &&
+                !studio.isExportModalOpen &&
+                !studio.isMobilePreviewOpen &&
+                mobileEditTab !== "preview"
+              }
               setIsPlaying={studio.setIsPlaying}
               format={studio.format}
               voice={studio.voice}
@@ -456,38 +613,6 @@ export default function ZeroEditsPage() {
               handleRecreateSingleScene={studio.handleRecreateSingleScene}
             />
           </div>
-
-          {/* Mobile Preview Slide-Up */}
-          <StudioMobilePreviewSheet
-            isMobilePreviewOpen={studio.isMobilePreviewOpen}
-            setIsMobilePreviewOpen={studio.setIsMobilePreviewOpen}
-            hasBeats={studio.hasBeats}
-            activeMessage={studio.activeMessage || null}
-            aspectRatio={studio.aspectRatio}
-            timing={studio.timing}
-            voice={studio.voice}
-            isPlaying={studio.isPlaying && !studio.isCodeModalOpen && !studio.isExportModalOpen}
-            setIsPlaying={studio.setIsPlaying}
-            format={studio.format}
-            currentBeats={studio.currentBeats}
-            activeBeat={studio.activeBeat}
-            setActiveBeat={studio.setActiveBeat}
-            currentTheme={studio.currentTheme || TEMPLATES.procedural}
-            isGenerating={studio.isGenerating}
-            isGeneratingCode={studio.isGeneratingCode}
-            generatingStep={studio.generatingStep}
-            currentSparkCode={studio.currentSparkCode}
-            currentStoryboard={studio.currentStoryboard}
-            input={studio.input}
-            sparkError={studio.sparkError}
-            handleRetrySpark={studio.handleRetrySpark}
-            handlePreviewReady={studio.handlePreviewReady}
-            handlePreviewError={studio.handlePreviewError}
-            setIsExportModalOpen={studio.setIsExportModalOpen}
-            galleryClips={studio.galleryClips}
-            soundEffectsEnabled={studio.soundEffectsEnabled}
-            handleRecreateSingleScene={studio.handleRecreateSingleScene}
-          />
         </>
       )}
 

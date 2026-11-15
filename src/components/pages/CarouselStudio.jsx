@@ -21,7 +21,7 @@ export default function CarouselStudio({ userId }) {
         <CarouselChatSidebar studio={studio} />
 
         <div className="flex-1 flex flex-col bg-[#050507] overflow-hidden">
-          {hasImages && carouselData ? (
+          {((hasImages || (studio.isGenerating && studio.gptQueue?.length > 0)) && carouselData) || studio.isThinking || studio.isGenerating || studio.selectedType ? (
             <CarouselPreviewPanel studio={studio} />
           ) : (
             <CarouselEmptyTemplates studio={studio} />

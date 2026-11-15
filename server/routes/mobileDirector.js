@@ -106,7 +106,7 @@ export function mountMobileDirector(router, { root, getSession, updateSession, a
     return next();
   };
 
-  router.post('/mobile-director/reference', known, maybeUploadReference, async (req, res) => {
+  router.post('/mobile-director/reference', known, cloud, maybeUploadReference, async (req, res) => {
     const beats = getSession(req.recordSession)?.beats;
     if (!Array.isArray(beats) || !beats.length) {
       return res.status(400).json({ error: 'Add script beats to this session first.' });

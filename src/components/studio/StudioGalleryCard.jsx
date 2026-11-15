@@ -62,26 +62,26 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
         {/* Top Badges */}
         <div className="w-full flex items-center justify-between z-10 shrink-0">
           <span className="px-2 py-0.5 rounded-full bg-[#c8f135]/15 text-[#c8f135] border border-[#c8f135]/30 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shadow-sm">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#c8f135] animate-ping" />
+            <span className="size-1.5 rounded-full bg-[#c8f135] animate-ping" />
             <span className="truncate max-w-[130px] sm:max-w-[160px]">{item.engine || 'Rendering Video'}</span>
           </span>
-          <span className="text-[9px] font-mono text-zinc-400 font-bold px-1.5 py-0.5 rounded bg-white/5 border border-white/10 shrink-0">
+          <span className="text-[9px] font-mono tabular-nums text-neutral-400 font-bold px-1.5 py-0.5 rounded bg-white/5 border border-white/10 shrink-0">
             {rawAspect} · {item.duration || 5}s
           </span>
         </div>
 
         {/* Center Spinner */}
         <div className="relative z-10 flex flex-col items-center justify-center gap-1 sm:gap-1.5 my-auto py-0.5">
-          <div className="relative w-8 h-8 sm:w-9 sm:h-9 shrink-0">
+          <div className="relative size-8 sm:size-9 shrink-0">
             <div className="absolute inset-0 rounded-full border-2 border-[#c8f135]/20 animate-ping" />
             <div className="absolute inset-0 rounded-full border-2 border-t-[#c8f135] border-r-transparent border-b-transparent border-l-transparent animate-spin" />
-            <Film className="absolute inset-0 m-auto w-4 h-4 text-[#c8f135]" />
+            <Film className="absolute inset-0 m-auto size-4 text-[#c8f135]" />
           </div>
           <div className="space-y-0.5 max-w-[90%] px-1">
-            <p className="text-[11px] sm:text-xs font-bold text-white tracking-wide truncate">
-              Rendering Video Clip...
+            <p className="text-[11px] sm:text-xs font-bold text-neutral-100 tracking-wide truncate">
+              Rendering Video Clip
             </p>
-            <p className="text-[9px] sm:text-[9.5px] text-zinc-400 font-mono line-clamp-1">
+            <p className="text-[9px] sm:text-[9.5px] text-neutral-400 font-mono line-clamp-1">
               "{cleanPromptText}"
             </p>
           </div>
@@ -90,12 +90,13 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
         {/* Bottom Status & Cancel */}
         <div className="w-full flex items-center justify-between pt-1 border-t border-white/5 z-10 shrink-0">
           <span className="text-[9px] font-mono text-[#c8f135]/80 animate-pulse truncate max-w-[75%] text-left">
-            Processing job in background...
+            Processing in background
           </span>
           <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
-            className="text-[9px] text-zinc-500 hover:text-white transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/10 shrink-0"
-            title="Cancel / Dismiss"
+            className="text-[9px] text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/10 shrink-0"
+            title="Cancel or Dismiss"
           >
             Cancel
           </button>
@@ -130,8 +131,9 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           ? "border-2 border-amber-500/50 bg-gradient-to-b from-[#1c1408] to-[#0f0b04]" 
           : "border border-red-500/30 bg-[#160b0c]"
       )}>
-        {/* Top-Right Direct Delete / Dismiss Button */}
+        {/* Top-Right Direct Dismiss Button */}
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             onDeleteItem(item.id, e);
@@ -141,15 +143,16 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
               console.debug(err);
             }
           }}
-          className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-500 text-white/70 hover:text-white transition-all cursor-pointer z-20 flex items-center justify-center border border-white/10 shadow-md"
-          title="Delete / Dismiss Card"
+          aria-label="Dismiss Failed Card"
+          className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-500 text-white/70 hover:text-white transition-colors cursor-pointer z-20 flex items-center justify-center border border-white/10 shadow-md focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+          title="Dismiss Failed Card"
         >
           <Trash2 size={11} />
         </button>
 
         <div className="flex flex-col items-center justify-center flex-1 gap-1.5 text-center w-full my-auto px-1">
           <div className={cn(
-            "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
+            "size-8 rounded-full flex items-center justify-center shrink-0",
             isPolicyViolation ? "bg-amber-500/20 text-amber-400" : "bg-red-500/10 text-red-400"
           )}>
             <AlertCircle size={18} />
@@ -160,12 +163,13 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           )}>
             {isPolicyViolation ? "Content Policy Restriction" : "Generation Interrupted"}
           </span>
-          <p className="text-[9.5px] text-white/80 leading-relaxed font-sans max-h-16 overflow-y-auto px-1 custom-scrollbar">
+          <p className="text-[9.5px] text-white/80 leading-relaxed font-sans max-h-16 overflow-y-auto px-1 custom-scrollbar text-pretty">
             {sanitizeUserErrorMessage(item.error, engineCtx)}
           </p>
           {isPolicyViolation && (
-            <span className="text-[8px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-              ✓ Shorts credits refunded automatically
+            <span className="inline-flex items-center gap-1 text-[8px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+              <Check className="size-2.5 shrink-0" />
+              <span>Shorts credits refunded automatically</span>
             </span>
           )}
         </div>
@@ -179,15 +183,17 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
                 </div>
               ) : (
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); onRetry && onRetry(item, 'seedance'); }}
-                  className="w-full py-1 rounded-lg bg-gradient-to-r from-amber-400 to-[#c8f135] text-black text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-md hover:brightness-110 flex items-center justify-center gap-1 active:scale-95"
+                  className="w-full py-1 rounded-lg bg-gradient-to-r from-amber-400 to-[#c8f135] text-black text-[9px] font-black uppercase tracking-wider transition-colors cursor-pointer shadow-md hover:brightness-110 flex items-center justify-center gap-1 active:scale-95"
                 >
                   <Sparkles size={10} className="fill-black text-black" />
-                  <span>Try with Seedance 2.0</span>
+                  <span>Try Seedance 2.0</span>
                 </button>
               )}
               <div className="flex gap-1.5 w-full">
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onDeleteItem(item.id, e);
@@ -197,30 +203,15 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
                       console.debug(err);
                     }
                   }}
-                  className="flex-1 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-300 hover:text-red-100 border border-red-500/30 text-[8.5px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-1 shadow-sm active:scale-95"
-                  title="Delete card immediately"
-                >
-                  <Trash2 size={9} />
-                  <span>Delete</span>
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteItem(item.id, e);
-                    try {
-                      window.dispatchEvent(new CustomEvent('zerolens_reset_cooldown'));
-                    } catch (err) {
-                      console.debug(err);
-                    }
-                  }}
-                  className="flex-1 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-white text-[8.5px] font-black uppercase tracking-widest transition-all cursor-pointer"
+                  className="flex-1 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white text-[8.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
                   title="Dismiss card"
                 >
                   Dismiss
                 </button>
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); onRetry && onRetry(item, 'edit'); }}
-                  className="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white text-[8.5px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                  className="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-neutral-200 hover:text-white text-[8.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
                 >
                   Change Media
                 </button>
@@ -229,22 +220,16 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
           ) : (
             <div className="flex gap-1.5 w-full">
               <button
+                type="button"
                 onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
-                className="flex-1 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-300 hover:text-red-100 border border-red-500/30 text-[8.5px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-1 shadow-sm active:scale-95"
-                title="Delete card immediately"
-              >
-                <Trash2 size={9} />
-                <span>Delete</span>
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
-                className="flex-1 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-white text-[8.5px] font-black uppercase tracking-widest transition-all cursor-pointer"
+                className="flex-1 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white text-[8.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
               >
                 Dismiss
               </button>
               <button
+                type="button"
                 onClick={(e) => { e.stopPropagation(); onRetry && onRetry(item); }}
-                className="flex-1 py-1 rounded-lg bg-[#c8f135]/20 hover:bg-[#c8f135]/30 text-[#c8f135] text-[8.5px] font-black uppercase tracking-widest transition-all cursor-pointer"
+                className="flex-1 py-1 rounded-lg bg-[#c8f135]/20 hover:bg-[#c8f135]/30 text-[#c8f135] text-[8.5px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
               >
                 Retry
               </button>
@@ -289,14 +274,7 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
         )}
 
         {/* Aspect Ratio Pill */}
-        <span className={cn(
-          "px-1.5 py-0.5 rounded-md text-[9px] font-mono font-black tracking-wider backdrop-blur-md shadow-md border",
-          rawAspect === '16:9' || rawAspect === '21:9'
-            ? "bg-black/85 text-[#c8f135] border-[#c8f135]/50 shadow-[0_0_8px_rgba(200,241,53,0.15)]"
-            : rawAspect === '9:16'
-            ? "bg-black/85 text-violet-300 border-violet-400/50"
-            : "bg-black/85 text-cyan-300 border-cyan-400/50"
-        )}>
+        <span className="px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold tracking-wider backdrop-blur-md shadow-md border bg-black/80 text-neutral-200 border-white/15 tabular-nums">
           {rawAspect}
         </span>
 
@@ -312,7 +290,7 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
             Sequence
           </span>
         ) : (isVideo && item.duration) ? (
-          <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white/90 text-[9px] font-mono font-medium shadow-md">
+          <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/20 text-white/90 text-[9px] font-mono tabular-nums font-medium shadow-md">
             {item.duration}s
           </span>
         ) : null}
@@ -326,60 +304,72 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
 
         {/* Use as Omni Reference (Desktop Hover or Lightbox on Mobile) */}
         <button
+          type="button"
           onClick={(e) => onUseAsOmniRef(item, e)}
-          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer items-center justify-center"
-          title={item.type === 'image' ? "Use as Omni Reference Image" : "Use as Omni Reference Video"}
+          aria-label={item.type === 'image' ? "Use as Reference Image" : "Use as Reference Video"}
+          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+          title={item.type === 'image' ? "Use as Reference Image" : "Use as Reference Video"}
         >
-          <Layers size={11} className="sm:w-[13px] sm:h-[13px]" />
+          <Layers className="size-[11px] sm:size-[13px]" />
         </button>
 
         {/* Extend Video with Omni Flash (+4s / +8s) */}
         {isVideo && onExtendVideo && (
           <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onExtendVideo(item); }}
-            className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-[#c8f135] hover:text-black border border-[#c8f135]/40 backdrop-blur-md transition-all shadow-[0_0_12px_rgba(200,241,53,0.2)] cursor-pointer items-center justify-center"
+            aria-label="Extend Video"
+            className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-[#c8f135] hover:text-black border border-[#c8f135]/40 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
             title="Extend Video (+4s with Omni Flash)"
           >
-            <Sparkles size={11} className="sm:w-[13px] sm:h-[13px]" />
+            <Sparkles className="size-[11px] sm:size-[13px]" />
           </button>
         )}
 
         {/* Upscale (1080p HD / 2K) */}
         {onUpscale && !item.loading && item.status !== 'generating' && (
           <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); onUpscale(item, e); }}
-            className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-fuchsia-500 text-fuchsia-400 hover:text-white border border-fuchsia-500/30 backdrop-blur-md transition-all shadow-lg cursor-pointer items-center justify-center"
+            aria-label={isVideo ? "Upscale Video" : "Upscale Image"}
+            className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
             title={isVideo ? "Upscale Video to 1080p HD" : "Upscale Image to 2K"}
           >
-            <Zap size={11} className="sm:w-[13px] sm:h-[13px]" />
+            <Zap className="size-[11px] sm:size-[13px]" />
           </button>
         )}
 
         {/* Download */}
         <button
+          type="button"
           onClick={() => onDownload(item.url, item.type, item.id)}
-          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer flex items-center justify-center"
+          aria-label="Download Asset"
+          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
           title="Download Directly to Device"
         >
-          <Download size={11} className="sm:w-[13px] sm:h-[13px]" />
+          <Download className="size-[11px] sm:size-[13px]" />
         </button>
 
         {/* Expand / Lightbox */}
         <button
+          type="button"
           onClick={() => onOpenLightbox(item)}
-          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer flex items-center justify-center"
+          aria-label="Expand View"
+          className="p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-[#c8f135] text-white hover:text-black border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer flex items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
           title="Expand View / Production Suite"
         >
-          <Maximize2 size={11} className="sm:w-[13px] sm:h-[13px]" />
+          <Maximize2 className="size-[11px] sm:size-[13px]" />
         </button>
 
         {/* Delete (Desktop Hover or Lightbox on Mobile) */}
         <button
+          type="button"
           onClick={(e) => onDeleteItem(item.id, e)}
-          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-red-500 text-white border border-white/20 backdrop-blur-md transition-all shadow-lg cursor-pointer items-center justify-center"
+          aria-label="Delete Asset"
+          className="hidden sm:flex p-1 sm:p-2 rounded-lg sm:rounded-xl bg-black/80 hover:bg-red-500 text-white border border-white/20 backdrop-blur-md transition-colors shadow-lg cursor-pointer items-center justify-center focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
           title="Delete Asset"
         >
-          <Trash2 size={11} className="sm:w-[13px] sm:h-[13px]" />
+          <Trash2 className="size-[11px] sm:size-[13px]" />
         </button>
       </div>
 

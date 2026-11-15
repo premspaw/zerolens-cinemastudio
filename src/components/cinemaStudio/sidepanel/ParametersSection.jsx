@@ -78,7 +78,7 @@ export function ParametersSection({
             <div className="space-y-1.5 w-full">
               <div className="flex items-center justify-between">
                 <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                  <Volume2 className="w-3 h-3 text-zinc-400" />
+                  <Volume2 className="size-3 text-neutral-400" />
                   <span>Sound Effects (SFX)</span>
                 </label>
                 <span className="text-[8.5px] font-mono text-zinc-500">Native Audio</span>
@@ -158,7 +158,7 @@ export function ParametersSection({
           <div className="space-y-1.5 w-full">
             <div className="flex items-center justify-between">
               <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                <Volume2 className="w-3 h-3 text-zinc-400" />
+                <Volume2 className="size-3 text-neutral-400" />
                 <span>Sound Effects (SFX)</span>
               </label>
               <span className="text-[8.5px] font-mono text-zinc-500">Native Audio</span>
@@ -197,7 +197,7 @@ export function ParametersSection({
             <div className="p-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 space-y-1.5 mt-1">
               <div className="flex items-center justify-between">
                 <label className="text-[9px] font-black uppercase tracking-[0.16em] text-cyan-400 flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3 text-cyan-400" />
+                  <Sparkles className="size-3 text-cyan-400" />
                   <span>Seedance 2.5 Provider</span>
                 </label>
                 <span className="text-[8px] font-mono font-bold text-cyan-300 bg-cyan-400/10 px-1.5 py-0.5 rounded border border-cyan-400/20">
@@ -260,7 +260,7 @@ export function ParametersSection({
             <div className="p-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 space-y-1.5 mt-1">
               <div className="flex items-center justify-between">
                 <label className="text-[9px] font-black uppercase tracking-[0.16em] text-cyan-400 flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3 text-cyan-400" />
+                  <Sparkles className="size-3 text-cyan-400" />
                   <span>Seedance 2.5 Provider</span>
                 </label>
                 <span className="text-[8px] font-mono font-bold text-cyan-300 bg-cyan-400/10 px-1.5 py-0.5 rounded border border-cyan-400/20">
@@ -349,8 +349,8 @@ export function ParametersSection({
           {/* Duration Synced from Video */}
           <div className="flex flex-col justify-center px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
             <span className="text-[8.5px] font-black uppercase tracking-wider text-zinc-400">Duration</span>
-            <span className="text-[9.5px] font-mono text-[#c8f135] font-semibold mt-0.5 truncate">
-              {motionRefVideoDuration ? `${motionRefVideoDuration}s (from video)` : '4s–10s (Auto-synced)'}
+            <span className="text-[9.5px] font-mono tabular-nums text-[#c8f135] font-semibold mt-0.5 truncate">
+              {motionRefVideoDuration ? `${motionRefVideoDuration}s (from video)` : '4s to 10s (Auto-synced)'}
             </span>
           </div>
 
@@ -358,7 +358,7 @@ export function ParametersSection({
           <div className="space-y-1.5 w-full">
             <div className="flex items-center justify-between">
               <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                <Volume2 className="w-3 h-3 text-zinc-400" />
+                <Volume2 className="size-3 text-neutral-400" />
                 <span>Sound Effects (SFX)</span>
               </label>
               <span className="text-[8.5px] font-mono text-zinc-500">Native Audio</span>
@@ -520,7 +520,7 @@ export function ParametersSection({
             <div className="space-y-1.5 w-full">
               <div className="flex items-center justify-between">
                 <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                  <Volume2 className="w-3 h-3 text-zinc-400" />
+                  <Volume2 className="size-3 text-neutral-400" />
                   <span>Sound Effects (SFX)</span>
                 </label>
                 <span className="text-[8.5px] font-mono text-zinc-500">SFX Only</span>

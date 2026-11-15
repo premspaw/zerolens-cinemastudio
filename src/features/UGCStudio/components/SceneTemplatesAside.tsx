@@ -22,35 +22,46 @@ export default function SceneTemplatesAside() {
   } = useUGC();
 
   return (
-    <aside
-      onMouseMove={resetSidebarTimer}
-      onClick={resetSidebarTimer}
-      className={`absolute right-0 top-0 bottom-0 w-full sm:w-80 overflow-y-auto custom-scrollbar flex flex-col bg-[#09090e] border-l border-white/20 z-50 transition-transform duration-500 shadow-[0_0_50px_rgba(0,0,0,0.95)] ${
-        showTemplates ? 'translate-x-0' : 'translate-x-full'
-      }`}
-    >
-      <div className="p-4 border-b border-[#222] flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[10px] font-black text-gray-500 tracking-[0.2em] uppercase px-1">
-            Scene Templates
-          </h2>
-          <div className="flex items-center gap-2">
-            {isGlobalAdmin && (
+    <>
+      {showTemplates && (
+        <div
+          onClick={() => setShowTemplates(false)}
+          className="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-40"
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        onMouseMove={resetSidebarTimer}
+        onClick={resetSidebarTimer}
+        className={`absolute right-0 top-0 bottom-0 w-full sm:w-80 overflow-y-auto custom-scrollbar flex flex-col bg-neutral-950 border-l border-white/[0.08] z-50 transition-transform duration-300 shadow-2xl ${
+          showTemplates ? 'translate-x-0' : 'translate-x-full'
+        }`}
+      >
+        <div className="p-4 border-b border-white/[0.07] flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold text-white">
+              Scene Templates
+            </h2>
+            <div className="flex items-center gap-2">
+              {isGlobalAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowUploadForm(!showUploadForm)}
+                  className="text-[#c8f135] hover:text-white bg-[#c8f135]/10 px-2 py-1 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                >
+                  <Plus className="size-3" /> Add
+                </button>
+              )}
               <button
-                onClick={() => setShowUploadForm(!showUploadForm)}
-                className="text-[#c8f135] hover:text-white bg-[#c8f135]/10 p-1.5 rounded transition-colors flex items-center gap-1 text-[9px] font-black uppercase"
+                type="button"
+                onClick={() => setShowTemplates(false)}
+                aria-label="Close scene templates"
+                className="text-neutral-400 hover:text-white bg-neutral-900 border border-white/[0.08] p-1.5 rounded-lg transition-colors cursor-pointer"
               >
-                <Plus size={12} /> Add
+                <SidebarClose className="size-3.5" />
               </button>
-            )}
-            <button
-              onClick={() => setShowTemplates(false)}
-              className="text-[#555] hover:text-[#fff] bg-[#111] p-1 rounded transition-colors"
-            >
-              <SidebarClose size={14} />
-            </button>
+            </div>
           </div>
-        </div>
         <AnimatePresence>
           {showUploadForm && (
             <motion.div
@@ -163,5 +174,6 @@ export default function SceneTemplatesAside() {
         ))}
       </div>
     </aside>
+    </>
   );
 }

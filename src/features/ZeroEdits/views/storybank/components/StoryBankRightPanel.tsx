@@ -84,7 +84,7 @@ export function StoryBankRightPanel({ studio }: { studio: StoryBankStudio }) {
                 <Layers size={12} /> Top Formats Today
               </p>
               <div className="mt-3 space-y-2">
-                {POPPING_IG_FORMATS.map((fmt) => (
+                {POPPING_IG_FORMATS.map((fmt: any) => (
                   <div
                     key={fmt.title}
                     onClick={() => handleApplyPoppingFormat(fmt)}
@@ -118,7 +118,7 @@ export function StoryBankRightPanel({ studio }: { studio: StoryBankStudio }) {
                 <Music2 size={12} /> Trending Audio
               </p>
               <div className="mt-3 grid grid-cols-2 gap-2">
-                {TRENDING_AUDIOS.map((aud) => {
+                {TRENDING_AUDIOS.map((aud: any) => {
                   const isPicked = selectedAudioName === aud.name;
                   return (
                     <div
@@ -132,7 +132,7 @@ export function StoryBankRightPanel({ studio }: { studio: StoryBankStudio }) {
                       }`}
                     >
                       <div className="flex gap-[2px] h-6 items-end">
-                        {aud.bars.map((h, d) => (
+                        {aud.bars.map((h: number, d: number) => (
                           <div
                             key={d}
                             className="w-[3px] bg-[#14161D]/80 rounded-full"
@@ -156,7 +156,7 @@ export function StoryBankRightPanel({ studio }: { studio: StoryBankStudio }) {
                 Your Niche • AI UGC
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {NICHE_PILLS.map((pill) => {
+                {NICHE_PILLS.map((pill: string) => {
                   const isSel = selectedNichePill === pill;
                   return (
                     <span
@@ -228,7 +228,7 @@ export function StoryBankRightPanel({ studio }: { studio: StoryBankStudio }) {
                 <Hash size={12} /> Hashtags for this reel
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {HASHTAGS.map((tag) => (
+                {HASHTAGS.map((tag: string) => (
                   <span
                     key={tag}
                     onClick={() => {

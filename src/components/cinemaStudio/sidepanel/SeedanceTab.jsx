@@ -40,11 +40,11 @@ export function SeedanceTab({
       {/* Dynamic Reference Gallery Dock */}
       <div className={cn("space-y-2.5 p-3 rounded-2xl bg-black/40 border border-white/[0.08] backdrop-blur-xl relative transition-all", seedanceAddMenuOpen ? "z-30" : "z-10")}>
         <div className="flex items-center justify-between pb-1 border-b border-white/5">
-          <span className="text-[9.5px] font-black uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-            <Sparkles className="w-3 h-3 text-[#c8f135]" />
+          <span className="text-[9.5px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
+            <Sparkles className="size-3 text-[#c8f135]" />
             <span>{panelTab === 'seedance-2.5' ? 'Seedance 2.5 Multimodal References' : 'Reference Assets'}</span>
           </span>
-          <span className="text-[8.5px] font-mono text-zinc-500">
+          <span className="text-[8.5px] font-mono tabular-nums text-neutral-500">
             {activeSeedanceItems.length > 0 ? `${activeSeedanceItems.length} Loaded` : 'Optional'} · Max {panelTab === 'seedance-2.5' ? '30 Images' : '9 Images'}
           </span>
         </div>
@@ -55,10 +55,10 @@ export function SeedanceTab({
             const isCompact = activeSeedanceItems.length > 8;
             const isMicro = activeSeedanceItems.length > 16;
             const sizeClass = isMicro
-              ? "w-9 h-9 sm:w-10 sm:h-10 rounded-lg text-[6.5px]"
+              ? "size-9 sm:size-10 rounded-lg text-[6.5px]"
               : isCompact
-              ? "w-11 h-11 sm:w-12 sm:h-12 rounded-xl text-[7px]"
-              : "w-14 h-14 sm:w-16 sm:h-16 rounded-2xl text-[7.5px]";
+              ? "size-11 sm:size-12 rounded-xl text-[7px]"
+              : "size-14 sm:size-16 rounded-2xl text-[7.5px]";
 
             return (
               <div
@@ -85,14 +85,15 @@ export function SeedanceTab({
                   <img src={item.url} alt={item.label} className="w-full h-full object-cover" />
                 )}
 
-                {/* Hover Delete Button */}
+                {/* Remove Button */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     item.onRemove();
                   }}
-                  className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/85 text-zinc-400 hover:text-white hover:bg-rose-600 transition-all opacity-0 group-hover:opacity-100 z-10 shadow-sm cursor-pointer"
+                  aria-label={`Remove ${item.tag}`}
+                  className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/85 text-neutral-300 hover:text-white hover:bg-rose-600 transition-opacity opacity-100 md:opacity-0 md:group-hover:opacity-100 z-10 shadow-sm cursor-pointer"
                   title={`Remove ${item.tag}`}
                 >
                   <X size={9} />
@@ -112,18 +113,19 @@ export function SeedanceTab({
               <button
                 type="button"
                 onClick={() => setSeedanceAddMenuOpen(!seedanceAddMenuOpen)}
+                aria-label="Add Reference Asset"
                 className={cn(
-                  "border border-dashed border-white/20 hover:border-[#c8f135]/80 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-0.5 text-zinc-400 hover:text-white transition-all cursor-pointer shrink-0 group",
+                  "border border-dashed border-white/20 hover:border-[#c8f135]/80 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-white transition-colors cursor-pointer shrink-0 group",
                   activeSeedanceItems.length > 16
-                    ? "w-9 h-9 sm:w-10 sm:h-10 rounded-lg"
+                    ? "size-9 sm:size-10 rounded-lg"
                     : activeSeedanceItems.length > 8
-                    ? "w-11 h-11 sm:w-12 sm:h-12 rounded-xl"
-                    : "w-14 h-14 sm:w-16 sm:h-16 rounded-2xl"
+                    ? "size-11 sm:size-12 rounded-xl"
+                    : "size-14 sm:size-16 rounded-2xl"
                 )}
                 title="Add Reference Asset"
               >
-                <div className="w-5 h-5 rounded-full bg-white/[0.06] group-hover:bg-[#c8f135]/20 border border-white/10 group-hover:border-[#c8f135]/40 flex items-center justify-center transition-all">
-                  <Plus size={12} className="text-zinc-400 group-hover:text-[#c8f135]" />
+                <div className="size-5 rounded-full bg-white/[0.06] group-hover:bg-[#c8f135]/20 border border-white/10 group-hover:border-[#c8f135]/40 flex items-center justify-center transition-colors">
+                  <Plus size={12} className="text-neutral-400 group-hover:text-[#c8f135]" />
                 </div>
               </button>
 
@@ -149,7 +151,7 @@ export function SeedanceTab({
                       className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
                     >
                       <ImageIcon size={13} className="text-amber-400" />
-                      <span>Upload Image ({seedanceImages.filter(Boolean).length}/{panelTab === 'seedance-2.5' ? 30 : 9})</span>
+                      <span className="tabular-nums">Upload Image ({seedanceImages.filter(Boolean).length}/{panelTab === 'seedance-2.5' ? 30 : 9})</span>
                     </button>
                     <button
                       type="button"
@@ -233,7 +235,7 @@ export function SeedanceTab({
         {seedanceAudios.some(Boolean) && (
           <div className="pt-2 border-t border-white/5 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[9px] font-mono text-emerald-400 font-bold flex items-center gap-1">
+              <span className="text-[9px] font-mono tabular-nums text-emerald-400 font-bold flex items-center gap-1">
                 <Music size={11} /> Audio References ({seedanceAudios.filter(Boolean).length}/3)
               </span>
             </div>
@@ -251,14 +253,15 @@ export function SeedanceTab({
                       >
                         @audio{idx + 1}
                       </button>
-                      <span className="text-zinc-300 text-[10px] truncate">Audio Track {idx + 1}</span>
+                      <span className="text-neutral-300 text-[10px] truncate">Audio Track {idx + 1}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <audio src={audUrl} controls className="h-6 w-32 scale-90" />
                       <button
                         type="button"
                         onClick={() => handleClearSeedanceAudio(idx)}
-                        className="p-1 rounded-lg hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer"
+                        aria-label={`Remove Audio Track ${idx + 1}`}
+                        className="p-1 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors cursor-pointer"
                         title="Remove Audio"
                       >
                         <X size={12} />
@@ -275,7 +278,7 @@ export function SeedanceTab({
       {/* Dedicated Clean Prompt Box */}
       <div className="space-y-2 p-3 rounded-2xl bg-black/40 border border-white/[0.08] backdrop-blur-xl relative z-0">
         <div className="flex items-center justify-between">
-          <label className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
+          <label className="text-[10px] font-black uppercase tracking-wider text-neutral-400">
             Prompt
           </label>
           <div className="flex items-center gap-1.5">
@@ -283,17 +286,17 @@ export function SeedanceTab({
               type="button"
               onClick={handleVertexMcpEnhancePrompt}
               disabled={isMcpEnhancing}
-              className="px-2 py-0.5 rounded-lg bg-[#c8f135]/15 hover:bg-[#c8f135]/25 border border-[#c8f135]/40 text-[#c8f135] text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50"
+              className="px-2 py-0.5 rounded-lg bg-neutral-800/80 hover:bg-neutral-800 border border-white/10 text-neutral-200 hover:text-white text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
               title="Enhance with Gemini MCP"
             >
               {isMcpEnhancing ? (
                 <>
-                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                  <span>Enhancing...</span>
+                  <Loader2 className="size-2.5 animate-spin text-[#c8f135]" />
+                  <span>Enhancing</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-2.5 h-2.5" />
+                  <Sparkles className="size-2.5 text-[#c8f135]" />
                   <span>Gemini MCP</span>
                 </>
               )}
@@ -302,17 +305,17 @@ export function SeedanceTab({
               type="button"
               onClick={handleAstraWritePrompt}
               disabled={isAstraWriting}
-              className="px-2 py-0.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-300 text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50"
+              className="px-2 py-0.5 rounded-lg bg-neutral-800/80 hover:bg-neutral-800 border border-white/10 text-neutral-200 hover:text-white text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
               title="Write prompt with Astra AI"
             >
               {isAstraWriting ? (
                 <>
-                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                  <span>Writing...</span>
+                  <Loader2 className="size-2.5 animate-spin text-[#c8f135]" />
+                  <span>Writing</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-2.5 h-2.5" />
+                  <Sparkles className="size-2.5 text-neutral-300" />
                   <span>Astra AI</span>
                 </>
               )}
@@ -328,9 +331,9 @@ export function SeedanceTab({
           onSelect={updateCursorState}
           onKeyUp={updateCursorState}
           onMouseUp={updateCursorState}
-          placeholder="Describe what happens in your scene. Type @ to reference loaded images, videos, or audio..."
+          placeholder="Describe what happens in your scene. Type @ to reference loaded images, videos, or audio"
           rows={5}
-          className="w-full bg-transparent p-2 text-xs text-white placeholder-zinc-500 outline-none resize-none custom-scrollbar leading-relaxed font-medium caret-[#c8f135] selection:bg-[#c8f135]/30 selection:text-white min-h-[100px] border border-white/5 rounded-xl"
+          className="w-full bg-transparent p-2 text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed font-medium caret-[#c8f135] selection:bg-[#c8f135]/30 selection:text-white min-h-[100px] border border-white/5 rounded-xl"
         />
 
         {/* Bottom Inner Prompt Row */}

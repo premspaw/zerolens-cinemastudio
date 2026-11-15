@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, Wand2 } from 'lucide-react';
+import { Layers, LayoutGrid, Wand2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useMarketingStudio } from '../marketing/hooks/useMarketingStudio';
 import { MarketingGeneratorSidebar } from '../marketing/components/MarketingGeneratorSidebar';
@@ -81,43 +81,43 @@ export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
         }}
       />
 
-      <div className="h-full flex flex-col bg-[#0a0a0a] text-white overflow-hidden relative">
-        {/* Mobile 3-Section Segmented View Switcher */}
-        <div className="md:hidden flex items-center bg-black/95 border-b border-white/10 px-2 py-1.5 shrink-0 z-30">
-          <div className="flex items-center gap-1 bg-white/5 p-1 rounded-xl w-full border border-white/10">
-            {/* 1. Marketing (First) */}
+      <div className="h-full flex flex-col bg-neutral-950 text-neutral-100 overflow-hidden relative">
+        {/* Mobile Segmented View Switcher */}
+        <div className="md:hidden flex items-center bg-neutral-950/95 border-b border-white/[0.07] px-2.5 py-2 shrink-0 z-30">
+          <div className="flex items-center gap-1 bg-neutral-900/90 p-1 rounded-xl w-full border border-white/[0.07]">
             <button
+              type="button"
               onClick={() => { setShowGeneratorPanel(true); setShowTemplatePanel(false); }}
               className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5",
-                showGeneratorPanel && !showTemplatePanel ? "bg-[#c8f135] text-black shadow-lg" : "text-white/60 hover:text-white"
+                "flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                showGeneratorPanel && !showTemplatePanel ? "bg-[#c8f135] text-black shadow-sm" : "text-neutral-400 hover:text-neutral-100"
               )}
             >
-              <Wand2 className="w-3.5 h-3.5" />
+              <Wand2 className="size-3.5" />
               <span>Studio</span>
             </button>
 
-            {/* 2. Gallery (Middle) */}
             <button
+              type="button"
               onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(false); }}
               className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5",
-                !showGeneratorPanel && !showTemplatePanel ? "bg-[#c8f135] text-black shadow-lg" : "text-white/60 hover:text-white"
+                "flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                !showGeneratorPanel && !showTemplatePanel ? "bg-[#c8f135] text-black shadow-sm" : "text-neutral-400 hover:text-neutral-100"
               )}
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="size-3.5" />
               <span>Vault</span>
             </button>
 
-            {/* 3. Templates (Last) */}
             <button
+              type="button"
               onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(true); }}
               className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5",
-                showTemplatePanel ? "bg-[#c8f135] text-black shadow-lg" : "text-white/60 hover:text-white"
+                "flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                showTemplatePanel ? "bg-[#c8f135] text-black shadow-sm" : "text-neutral-400 hover:text-neutral-100"
               )}
             >
-              <Layers className="w-3.5 h-3.5" />
+              <LayoutGrid className="size-3.5" />
               <span>Templates</span>
             </button>
           </div>

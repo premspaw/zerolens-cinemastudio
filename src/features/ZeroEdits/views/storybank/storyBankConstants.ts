@@ -84,7 +84,7 @@ export interface CompactMemoryLog {
   beats: ScriptBeatCard[];
 }
 
-interface StoryBankViewProps {
+export interface StoryBankViewProps {
   onSwitchToStudio?: (fullScriptText?: string, title?: string) => void;
   onCompleteRecordingToStudio?: (
     videoFile: File,
@@ -96,7 +96,7 @@ interface StoryBankViewProps {
   initialTopicFromYou?: string;
 }
 
-const DEFAULT_BEATS: ScriptBeatCard[] = [
+export const DEFAULT_BEATS: ScriptBeatCard[] = [
   {
     id: 1,
     label: "HOOK",
@@ -155,7 +155,7 @@ const DEFAULT_BEATS: ScriptBeatCard[] = [
   },
 ];
 
-const CURATED_MEMORY_LOGS: CompactMemoryLog[] = [
+export const CURATED_MEMORY_LOGS: CompactMemoryLog[] = [
   {
     id: "curated-pitch",
     title: "Client pitch anxiety",
@@ -408,7 +408,7 @@ const CURATED_MEMORY_LOGS: CompactMemoryLog[] = [
   },
 ];
 
-const POPPING_IG_FORMATS = [
+export const POPPING_IG_FORMATS = [
   {
     title: "POV: your edit hits different",
     views: "2.4M",
@@ -431,7 +431,7 @@ const POPPING_IG_FORMATS = [
   },
 ];
 
-const TRENDING_AUDIOS = [
+export const TRENDING_AUDIOS = [
   {
     name: "sped up phonk",
     use: "12.4K reels",
@@ -444,7 +444,7 @@ const TRENDING_AUDIOS = [
   },
 ];
 
-const NICHE_PILLS = [
+export const NICHE_PILLS = [
   "AI avatars",
   "UGC ads with paper cut",
   "Before/After AI",
@@ -452,7 +452,7 @@ const NICHE_PILLS = [
   "Prompt packs",
 ];
 
-const HASHTAGS = [
+export const HASHTAGS = [
   "#AIVideo",
   "#UGCAds",
   "#ContentCreator",
@@ -461,7 +461,7 @@ const HASHTAGS = [
   "#ReelTips",
 ];
 
-const ANGLES = ["POV burnout", "Client savage", "Founder flex", "Gokarna horizon"];
+export const ANGLES = ["POV burnout", "Client savage", "Founder flex", "Gokarna horizon"];
 
 export interface ScriptAngleOption {
   id: string;

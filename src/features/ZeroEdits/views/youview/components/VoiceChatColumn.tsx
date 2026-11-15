@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import Pip from "../../../components/Pip";
 import { CATEGORY_ICONS, LIFE_CATEGORIES, STORY_STARTERS } from "../youViewConstants";
-import { CATEGORY_META } from "@zeroedits/lib/zee-brain";
+import { CATEGORY_META, type LifeCategory } from "@zeroedits/lib/zee-brain";
 
 export function VoiceChatColumn({ studio }: { studio: any }) {
   const {
@@ -58,7 +58,7 @@ export function VoiceChatColumn({ studio }: { studio: any }) {
                   background:
                     inputChannel === "whatsapp_channel"
                       ? "linear-gradient(180deg, #F0FDF4 0%, #FAF8F3 55%, #DCF8C6 100%)"
-                      : `linear-gradient(180deg, #FFFEFB 0%, #FAF8F3 55%, ${CATEGORY_META[selectedPromptCategory].bg} 100%)`,
+                      : `linear-gradient(180deg, #FFFEFB 0%, #FAF8F3 55%, ${(CATEGORY_META[selectedPromptCategory as LifeCategory] || CATEGORY_META.work).bg} 100%)`,
                 }}
               >
                 {/* INPUT CHANNEL SWITCHER PILL BAR (Studio Voice Mic vs WhatsApp Cloud Channel) */}
@@ -111,13 +111,13 @@ export function VoiceChatColumn({ studio }: { studio: any }) {
                       className="px-2.5 py-1 rounded-full mono text-[9.5px] font-bold border"
                       style={{
                         backgroundColor:
-                          CATEGORY_META[selectedPromptCategory].bg,
-                        color: CATEGORY_META[selectedPromptCategory].color,
+                          (CATEGORY_META[selectedPromptCategory as LifeCategory] || CATEGORY_META.work).bg,
+                        color: (CATEGORY_META[selectedPromptCategory as LifeCategory] || CATEGORY_META.work).color,
                         borderColor:
-                          CATEGORY_META[selectedPromptCategory].color,
+                          (CATEGORY_META[selectedPromptCategory as LifeCategory] || CATEGORY_META.work).color,
                       }}
                     >
-                      ● {CATEGORY_META[selectedPromptCategory].label}
+                      ● {(CATEGORY_META[selectedPromptCategory as LifeCategory] || CATEGORY_META.work).label}
                     </span>
                   )}
                 </div>
@@ -133,7 +133,7 @@ export function VoiceChatColumn({ studio }: { studio: any }) {
                         aria-pressed={isListeningMic}
                         className="relative grid h-[76px] w-[76px] place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#a6573d]"
                       >
-                        {radialTicks.slice(0, 32).map((tick, index) => (
+                        {radialTicks.slice(0, 32).map((tick: number, index: number) => (
                           <span
                             key={index}
                             aria-hidden="true"
@@ -214,7 +214,7 @@ export function VoiceChatColumn({ studio }: { studio: any }) {
                         </div>
                       </div>
                     )}
-                    {activeConversationItems.map((turn) => (
+                    {activeConversationItems.map((turn: any) => (
                       <div key={turn.id} className="space-y-2.5">
                         <div className="ml-auto max-w-[86%] rounded-2xl rounded-br-sm bg-[#a6573d] px-3.5 py-2.5 text-xs leading-5 text-white shadow-sm">
                           <span className="mb-1 block text-[9px] font-semibold uppercase tracking-wide text-white/70">You</span>{turn.story}

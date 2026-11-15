@@ -63,8 +63,8 @@ export function KeyframeTab({
       {/* Start / End Keyframe Conditioning */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <label className="text-[9.5px] font-black uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-            <ImageIcon className="w-3 h-3 text-[#c8f135]" />
+          <label className="text-[9.5px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
+            <ImageIcon className="size-3 text-[#c8f135]" />
             <span>
               {panelTab === 'transition' && transitionSubTab === 'omni-keyframe'
                 ? 'Omni Flash 1.1 Keyframe Conditioning'
@@ -73,7 +73,7 @@ export function KeyframeTab({
                 : 'Keyframe Conditioning'}
             </span>
           </label>
-          <span className="text-[8.5px] font-mono text-[#c8f135]/90 bg-[#c8f135]/10 px-1.5 py-0.2 rounded border border-[#c8f135]/20 font-bold">
+          <span className="text-[8.5px] font-mono tabular-nums text-[#c8f135]/90 bg-[#c8f135]/10 px-1.5 py-0.2 rounded border border-[#c8f135]/20 font-bold">
             Start (0s) → End ({duration}s)
           </span>
         </div>
@@ -100,6 +100,7 @@ export function KeyframeTab({
                   <button
                     type="button"
                     onClick={handleClearStartFrame}
+                    aria-label="Remove Start Frame"
                     className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded transition-colors cursor-pointer"
                     title="Remove Start Frame"
                   >
@@ -116,7 +117,7 @@ export function KeyframeTab({
                   alt="Start Frame"
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all gap-1 backdrop-blur-[2px]">
+                <div className="absolute inset-0 bg-black/60 opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center transition-opacity gap-1 backdrop-blur-[1px]">
                   <button
                     type="button"
                     onClick={() => startFrameInputRef.current?.click()}
@@ -167,6 +168,7 @@ export function KeyframeTab({
                   <button
                     type="button"
                     onClick={handleClearEndFrame}
+                    aria-label="Remove End Frame"
                     className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded transition-colors cursor-pointer"
                     title="Remove End Frame"
                   >
@@ -183,7 +185,7 @@ export function KeyframeTab({
                   alt="End Frame"
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all gap-1 backdrop-blur-[2px]">
+                <div className="absolute inset-0 bg-black/60 opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center transition-opacity gap-1 backdrop-blur-[1px]">
                   <button
                     type="button"
                     onClick={() => endFrameInputRef.current?.click()}
@@ -237,6 +239,7 @@ export function KeyframeTab({
                 <button
                   type="button"
                   onClick={handleClearRefVideo}
+                  aria-label="Remove Driving Video"
                   className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded transition-colors cursor-pointer"
                   title="Remove Driving Video"
                 >
@@ -269,10 +272,10 @@ export function KeyframeTab({
       {/* Prompt Box */}
       {renderPromptStudio?.(
         panelTab === 'transition' && transitionSubTab === 'sequence'
-          ? "Describe how the scene transforms from @Image1 to @Image2 smoothly..."
+          ? "Describe how the scene transforms from @Image1 to @Image2 smoothly"
           : (panelTab === 'transition' && transitionSubTab === 'omni-keyframe')
-          ? "Describe keyframe transition with Omni 1.1 Flash. Use <START_FRAME> and <END_FRAME>..."
-          : "Describe keyframe transition..."
+          ? "Describe keyframe transition with Omni 1.1 Flash using <START_FRAME> and <END_FRAME>"
+          : "Describe keyframe transition"
       )}
     </div>
   );

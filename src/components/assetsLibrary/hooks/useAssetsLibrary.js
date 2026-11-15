@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { useAppStore, inferStudioFolder } from '../../../store';
-import { getApiUrl, API_BASE_URL } from '../../../config/apiConfig';
+import { getApiUrl, API_BASE_URL, resolveUrl } from '../../../config/apiConfig';
 import { paginateMedia } from '../../../lib/mediaPagination';
 import { ensureDataUri, parseNameAndAgeFromPrompt } from '../assetsLibraryConstants';
 
@@ -431,11 +431,15 @@ export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setApp
         if (targetUrl && !deleted.includes(targetUrl)) deleted.push(targetUrl);
         if (idStr && !deleted.includes(idStr)) deleted.push(idStr);
         localStorage.setItem('zerolens_deleted_assets_v1', JSON.stringify(deleted.slice(-500)));
-      } catch (_) {}
+      } catch (_) {
+        // Ignore storage quota or serialization errors
+      }
 
       try {
         useAppStore.getState().removeUnifiedAsset(idStr, targetUrl);
-      } catch (_) {}
+      } catch (_) {
+        // Store item may already be removed
+      }
 
       try {
         fetch(getApiUrl(`/api/delete-asset/${encodeURIComponent(idStr)}?url=${encodeURIComponent(targetUrl || '')}`), {
@@ -443,7 +447,9 @@ export function useAssetsLibrary({ defaultTab = 'all', onSelectReference, setApp
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: idStr, url: targetUrl })
         }).catch(err => console.warn('[AssetsLibrary] API delete warning:', err.message));
-      } catch (_) {}
+      } catch (_) {
+        // Ignore synchronous fetch dispatch errors
+      }
 
       if (supabase) {
         if (!isNaN(Number(id))) {

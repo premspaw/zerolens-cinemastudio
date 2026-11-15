@@ -163,7 +163,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                           key={dur}
                           onClick={() => {
                             if (tourMode === 'individual') {
-                              setRooms(prev => prev.map(r => r.id === activeRoom.id ? { ...r, duration: dur } : r));
+                              setRooms((prev: any[]) => prev.map((r: any) => r.id === activeRoom.id ? { ...r, duration: dur } : r));
                             } else {
                               setManualDuration(dur);
                               handleSplitManualPrompt();
@@ -275,7 +275,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                         </div>
                         <textarea
                           value={activeRoom.script}
-                          onChange={e => setRooms(prev => prev.map(r =>
+                          onChange={e => setRooms((prev: any[]) => prev.map((r: any) =>
                             r.id === activeRoom.id ? { ...r, script: e.target.value } : r
                           ))}
                           placeholder={`Monologue script written in ${language}...`}
@@ -309,7 +309,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                         </div>
                         <textarea
                           value={activeRoom.prompt}
-                          onChange={e => setRooms(prev => prev.map(r =>
+                          onChange={e => setRooms((prev: any[]) => prev.map((r: any) =>
                             r.id === activeRoom.id ? { ...r, prompt: e.target.value } : r
                           ))}
                           placeholder="Video direction — generated from your property context and style..."
@@ -336,7 +336,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                                 {([10, 20, 30, 40, 50, 60] as const).map(d => (
                                   <button
                                     key={d}
-                                    onClick={() => setRooms(prev => prev.map(r =>
+                                    onClick={() => setRooms((prev: any[]) => prev.map((r: any) =>
                                       r.id === activeRoom.id ? { ...r, duration: d } : r
                                     ))}
                                     className={`px-1.5 py-0.5 rounded text-[8px] font-black border transition-all ${
@@ -549,7 +549,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                         {continuousSegments.length > 0 ? (
                           <div className="flex-1 flex flex-col space-y-2 overflow-hidden">
                             <div className="space-y-2 max-h-[160px] overflow-y-auto pr-1 custom-scrollbar flex-1">
-                              {continuousSegments.map(seg => (
+                              {continuousSegments.map((seg: any) => (
                                 <div key={seg.segmentIndex} className="p-1.5 rounded bg-black/30 border border-white/5 space-y-1.5">
                                   <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-1.5">
@@ -578,11 +578,11 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          const updated = continuousSegments.filter(s => s.segmentIndex !== seg.segmentIndex)
-                                            .map((s, idx) => ({ ...s, segmentIndex: idx }));
+                                          const updated = continuousSegments.filter((s: any) => s.segmentIndex !== seg.segmentIndex)
+                                            .map((s: any, idx: number) => ({ ...s, segmentIndex: idx }));
                                           setContinuousSegments(updated);
                                           const newSet = new Set<number>();
-                                          updated.forEach((_, idx) => newSet.add(idx));
+                                          updated.forEach((_: any, idx: number) => newSet.add(idx));
                                           setSelectedContinuousSegments(newSet);
                                         }}
                                         className="p-0.5 rounded hover:bg-red-500/20 text-white/30 hover:text-red-400 transition-colors cursor-pointer"
@@ -598,7 +598,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                                       value={seg.prompt}
                                       onChange={e => {
                                         const newVal = e.target.value;
-                                        setContinuousSegments(prev => prev.map(s => 
+                                        setContinuousSegments((prev: any[]) => prev.map((s: any) => 
                                           s.segmentIndex === seg.segmentIndex ? { ...s, prompt: newVal } : s
                                         ));
                                       }}
@@ -612,7 +612,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                                       value={seg.script}
                                       onChange={e => {
                                         const newVal = e.target.value;
-                                        setContinuousSegments(prev => prev.map(s => 
+                                        setContinuousSegments((prev: any[]) => prev.map((s: any) => 
                                           s.segmentIndex === seg.segmentIndex ? { ...s, script: newVal } : s
                                         ));
                                       }}
@@ -629,7 +629,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                                 const activeSequence = getActiveWalkthroughSequence();
                                 const newIdx = continuousSegments.length;
                                 const fromRoom = activeSequence[newIdx % activeSequence.length]?.label || `Room`;
-                                setContinuousSegments(prev => [
+                                setContinuousSegments((prev: any[]) => [
                                   ...prev,
                                   {
                                     segmentIndex: newIdx,
@@ -637,7 +637,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
                                     prompt: `Continuous camera walkthrough showing the details of ${fromRoom}.`
                                   }
                                 ]);
-                                setSelectedContinuousSegments(prev => {
+                                setSelectedContinuousSegments((prev: Set<number>) => {
                                   const newSet = new Set(prev);
                                   newSet.add(newIdx);
                                   return newSet;
@@ -716,7 +716,7 @@ export function HomeTourCenterContent({ state }: { state: HomeTourState }) {
 
                         {/* Action trigger */}
                         <div className="space-y-1.5">
-                          {(sequenceShotCount >= 2 || !autoWriteMode || rooms.some(r => r.images && r.images.length > 0)) ? (
+                          {(sequenceShotCount >= 2 || !autoWriteMode || rooms.some((r: any) => r.images && r.images.length > 0)) ? (
                             <button
                               onClick={() => generateContinuousVideo()}
                               disabled={isGeneratingContinuousVideo || continuousSegments.length === 0}

@@ -60,18 +60,15 @@ var require_QRMath = __commonJS({
       EXP_TABLE: new Array(256),
       LOG_TABLE: new Array(256)
     };
-    for (i = 0; i < 8; i++) {
+    for (var i = 0; i < 8; i++) {
       QRMath.EXP_TABLE[i] = 1 << i;
     }
-    var i;
     for (i = 8; i < 256; i++) {
       QRMath.EXP_TABLE[i] = QRMath.EXP_TABLE[i - 4] ^ QRMath.EXP_TABLE[i - 5] ^ QRMath.EXP_TABLE[i - 6] ^ QRMath.EXP_TABLE[i - 8];
     }
-    var i;
     for (i = 0; i < 255; i++) {
       QRMath.LOG_TABLE[QRMath.EXP_TABLE[i]] = i;
     }
-    var i;
     module.exports = QRMath;
   }
 });
@@ -868,7 +865,7 @@ var require_QRCode = __commonJS({
         var byteIndex = 0;
         for (var col = this.moduleCount - 1; col > 0; col -= 2) {
           if (col === 6) col--;
-          while (true) {
+          for (;;) {
             for (var c = 0; c < 2; c++) {
               if (this.modules[row][col - c] === null) {
                 var dark = false;
@@ -921,7 +918,7 @@ var require_QRCode = __commonJS({
       while (buffer.getLengthInBits() % 8 !== 0) {
         buffer.putBit(false);
       }
-      while (true) {
+      for (;;) {
         if (buffer.getLengthInBits() >= totalDataCount * 8) {
           break;
         }

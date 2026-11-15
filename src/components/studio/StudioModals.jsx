@@ -164,16 +164,17 @@ export function StudioModals({ studio }) {
       {/* New Project Modal */}
       {showNewProjectModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="bg-[#0b0b0e] border border-white/10 rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-white/5 pb-3">
-              <h3 className="text-xs font-black uppercase tracking-widest text-white flex items-center gap-2">
+          <div className="bg-neutral-900 border border-white/[0.08] rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+              <h3 className="text-xs font-black uppercase tracking-widest text-neutral-100 flex items-center gap-2">
                 <FolderOpen size={14} className="text-[#c8f135]" />
-                Create New Folder / Project
+                New Folder
               </h3>
               <button
                 type="button"
                 onClick={() => setShowNewProjectModal(false)}
-                className="text-white/40 hover:text-white transition-colors"
+                aria-label="Close New Folder Modal"
+                className="p-1 rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.06] transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
               >
                 <X size={14} />
               </button>
@@ -181,13 +182,13 @@ export function StudioModals({ studio }) {
 
             <div className="space-y-3">
               <div>
-                <label className="text-[8px] font-black text-gray-400 uppercase tracking-widest">Folder / Project Name</label>
+                <label className="text-[8.5px] font-bold text-neutral-400 uppercase tracking-widest">Folder Name</label>
                 <input
                   type="text"
                   value={newProjectName}
                   onChange={(e) => setNewProjectName(e.target.value)}
-                  placeholder="e.g. Summer Campaign, Neon Tokyo..."
-                  className="w-full bg-white/[0.03] border border-white/10 rounded-xl px-4 py-3 text-white text-[11px] font-bold outline-none focus:border-[#c8f135] focus:bg-white/[0.05] transition-all mt-1"
+                  placeholder="e.g. Summer Campaign, Neon Tokyo"
+                  className="w-full bg-neutral-950/60 border border-white/[0.08] rounded-xl px-4 py-3 text-neutral-100 text-[11px] font-bold outline-none focus:border-[#c8f135] focus:bg-neutral-950 transition-colors mt-1"
                   autoFocus
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && newProjectName.trim()) {
@@ -205,7 +206,7 @@ export function StudioModals({ studio }) {
                 <button
                   type="button"
                   onClick={() => setShowNewProjectModal(false)}
-                  className="px-4 py-2 rounded-xl border border-white/10 text-white/60 hover:text-white hover:bg-white/5 text-[9px] font-black uppercase tracking-widest transition-all"
+                  className="px-4 py-2 rounded-xl border border-white/[0.08] text-neutral-400 hover:text-neutral-100 hover:bg-white/5 text-[9px] font-bold uppercase tracking-widest transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -221,7 +222,7 @@ export function StudioModals({ studio }) {
                       setShowNewProjectModal(false);
                     }
                   }}
-                  className="px-5 py-2 rounded-xl bg-[#c8f135] disabled:bg-zinc-800 disabled:text-white/20 text-black font-black text-[9px] uppercase tracking-widest hover:bg-[#bce628] hover:scale-105 active:scale-95 transition-all shadow-lg shadow-[#c8f135]/20 flex items-center gap-1 cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-[#c8f135] disabled:bg-neutral-800 disabled:text-neutral-500 text-black font-black text-[9px] uppercase tracking-widest hover:bg-[#d8ff43] active:scale-95 transition-colors shadow-lg flex items-center gap-1 cursor-pointer"
                 >
                   Create Folder
                 </button>

@@ -153,6 +153,7 @@ interface DockItemProps {
   isOpen: boolean;
   isActive: boolean;
   isComingSoon?: boolean;
+  isMobileLeft?: boolean;
   onClick: () => void;
   mouseX: any;
   reducedMotion: boolean | null;
@@ -166,6 +167,7 @@ function DockItem({
   isOpen,
   isActive,
   isComingSoon = false,
+  isMobileLeft = false,
   onClick,
   mouseX,
   reducedMotion,
@@ -184,8 +186,16 @@ function DockItem({
 
   const offset = index - activeIndex;
   const dist = Math.abs(offset);
-  const spreadX = (index - (totalCount - 1) / 2) * 48;
-  const stackedX = isActive ? 0 : Math.sign(offset) * Math.min(dist, 3) * 3.5;
+  const spreadX = isMobileLeft
+    ? index * 46
+    : (index - (totalCount - 1) / 2) * 48;
+  const stackedX = isMobileLeft
+    ? isActive
+      ? 0
+      : Math.min(dist, 3) * 2
+    : isActive
+    ? 0
+    : Math.sign(offset) * Math.min(dist, 3) * 3.5;
 
   return (
     <motion.button
@@ -199,7 +209,7 @@ function DockItem({
       initial={false}
       animate={{
         x: isOpen ? spreadX : stackedX,
-        y: isOpen ? 0 : isActive ? 0 : Math.min(dist, 3) * 0.6,
+        y: isOpen ? 0 : isActive ? 0 : Math.min(dist, 3) * (isMobileLeft ? 0.3 : 0.6),
         scale: isOpen ? 1 : isActive ? 1 : Math.max(0.76, 1 - dist * 0.06),
         opacity: isOpen ? 1 : isActive ? 1 : dist <= 2 ? Math.max(0, 0.35 - dist * 0.12) : 0,
       }}
@@ -216,7 +226,7 @@ function DockItem({
       }
       style={{
         width: 44,
-        height: 48,
+        height: isMobileLeft ? 34 : 48,
         zIndex: isActive ? 30 : 20 - dist,
         pointerEvents: isOpen || isActive ? "auto" : "none",
       }}
@@ -225,7 +235,11 @@ function DockItem({
       aria-label={`Open ${item.label} page`}
       title={`Open ${item.label}`}
       tabIndex={isOpen || isActive ? 0 : -1}
-      className={`touch-manipulation absolute left-1/2 top-[5px] -ml-[22px] rounded-[12px] flex flex-col items-center justify-center gap-1 cursor-pointer select-none transition-colors duration-200 ${
+      className={`touch-manipulation absolute ${
+        isMobileLeft
+          ? "left-[4px] top-[2px] rounded-[10px] gap-0.5"
+          : "left-1/2 top-[5px] -ml-[22px] rounded-[12px] gap-1"
+      } flex flex-col items-center justify-center cursor-pointer select-none transition-colors duration-200 ${
         isActive
           ? "text-[#D5FF40]"
           : "text-[#C0C2B8] hover:text-white hover:bg-white/10"
@@ -245,7 +259,9 @@ function DockItem({
                   }
             }
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
-            className="pointer-events-none absolute inset-x-0 top-[4px] mx-auto h-8 w-8 rounded-full blur-[7px]"
+            className={`pointer-events-none absolute inset-x-0 ${
+              isMobileLeft ? "top-[1px] h-6 w-6" : "top-[4px] h-8 w-8"
+            } mx-auto rounded-full blur-[7px]`}
             style={{
               background:
                 "radial-gradient(circle, rgba(213,255,64,0.42) 0%, rgba(213,255,64,0.14) 55%, transparent 80%)",
@@ -253,7 +269,7 @@ function DockItem({
           />
           <motion.div
             layoutId="activeDockGlassCapsule"
-            className="pointer-events-none absolute inset-x-0 bottom-[2px] mx-auto h-[2px] w-3.5 rounded-full bg-[#D5FF40]"
+            className="pointer-events-none absolute inset-x-0 bottom-[1px] mx-auto h-[2px] w-3.5 rounded-full bg-[#D5FF40]"
             style={{ boxShadow: "0 0 8px rgba(213,255,64,0.85)" }}
             transition={{ type: "spring", stiffness: 380, damping: 28 }}
           />
@@ -262,18 +278,20 @@ function DockItem({
 
       {/* Scaled Icon */}
       <motion.div
-        style={{ scale: isOpen ? iconScale : 1 }}
+        style={{ scale: isOpen && !isMobileLeft ? iconScale : 1 }}
         className="relative z-10 flex items-center justify-center shrink-0"
       >
         <span
           className="inline-flex items-center justify-center transition-transform duration-200 motion-reduce:transition-none"
-          style={{ transform: isActive ? "scale(1.1)" : "scale(1)" }}
+          style={{ transform: isActive ? (isMobileLeft ? "scale(0.95)" : "scale(1.1)") : isMobileLeft ? "scale(0.9)" : "scale(1)" }}
         >
           {item.icon(isActive)}
         </span>
       </motion.div>
       <span
-        className={`relative z-10 text-[9px] font-bold leading-none ${
+        className={`relative z-10 ${
+          isMobileLeft ? "text-[8px]" : "text-[9px]"
+        } font-bold leading-none ${
           isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
         }`}
       >
@@ -296,8 +314,32 @@ export default function AppleDockNav({
 }: AppleDockNavProps) {
   const mouseX = useMotionValue(Infinity);
   const [open, setOpen] = React.useState(false);
+  const [isMobileLeft, setIsMobileLeft] = React.useState(false);
+  const dockRef = React.useRef<HTMLDivElement | null>(null);
   const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotion = useReducedMotion();
+
+  React.useEffect(() => {
+    const checkViewport = () => {
+      setIsMobileLeft(window.innerWidth < 1024);
+    };
+    checkViewport();
+    window.addEventListener("resize", checkViewport);
+    return () => window.removeEventListener("resize", checkViewport);
+  }, []);
+
+  // Close mobile dock when tapping outside
+  React.useEffect(() => {
+    if (!open || !isMobileLeft) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handleOutside);
+    return () => document.removeEventListener("pointerdown", handleOutside);
+  }, [open, isMobileLeft]);
+
   const visibleTabs = React.useMemo(
     () => (isAdmin ? DOCK_TABS : DOCK_TABS.filter((tab) => tab.id !== "u" && tab.id !== "script")),
     [isAdmin]
@@ -323,10 +365,13 @@ export default function AppleDockNav({
 
   return (
     <motion.div
-      onMouseEnter={reveal}
+      ref={dockRef}
+      onMouseEnter={() => {
+        if (!isMobileLeft) reveal();
+      }}
       onMouseLeave={() => {
         mouseX.set(Infinity);
-        dismiss();
+        if (!isMobileLeft) dismiss();
       }}
       onFocusCapture={reveal}
       onBlurCapture={(event) => {
@@ -339,23 +384,33 @@ export default function AppleDockNav({
         }
       }}
       initial={false}
-      animate={{
-        width: open ? visibleTabs.length * 48 + 12 : 66,
-        height: 58,
-        borderBottomLeftRadius: open ? 18 : 15,
-        borderBottomRightRadius: open ? 18 : 15,
-      }}
+      animate={
+        isMobileLeft
+          ? {
+              width: open ? visibleTabs.length * 46 + 8 : 52,
+              height: 38,
+              borderRadius: 12,
+            }
+          : {
+              width: open ? visibleTabs.length * 48 + 12 : 66,
+              height: 58,
+              borderBottomLeftRadius: open ? 18 : 15,
+              borderBottomRightRadius: open ? 18 : 15,
+            }
+      }
       transition={
         reducedMotion
           ? { duration: 0 }
           : { type: "spring", stiffness: 320, damping: 28, mass: 0.85 }
       }
-      className={`pointer-events-auto relative max-w-[calc(100vw-16px)] overflow-visible border-x border-b ${
-        open ? "border-white/15" : "border-[#D5FF40]/30"
+      className={`pointer-events-auto relative max-w-[calc(100vw-16px)] overflow-visible ${
+        isMobileLeft ? "border rounded-xl" : "border-x border-b"
+      } ${
+        open ? "border-white/20" : "border-[#D5FF40]/35"
       } bg-[#11140F]/95 backdrop-blur-2xl ${className}`}
       style={{
         boxShadow: open
-          ? "0 8px 24px rgba(0,0,0,0.42)"
+          ? "0 8px 24px rgba(0,0,0,0.52)"
           : "0 6px 22px rgba(0,0,0,0.45), 0 0 16px rgba(213,255,64,0.16)",
       }}
     >
@@ -376,7 +431,17 @@ export default function AppleDockNav({
             isOpen={open}
             isActive={activeTab === tab.id}
             isComingSoon={!isAdmin && tab.id === "post"}
-            onClick={() => onTabChange(tab.id)}
+            isMobileLeft={isMobileLeft}
+            onClick={() => {
+              if (isMobileLeft && !open) {
+                setOpen(true);
+                return;
+              }
+              onTabChange(tab.id);
+              if (isMobileLeft) {
+                setOpen(false);
+              }
+            }}
             mouseX={mouseX}
             reducedMotion={reducedMotion}
           />

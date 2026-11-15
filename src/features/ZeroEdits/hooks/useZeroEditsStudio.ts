@@ -446,31 +446,34 @@ export function useZeroEditsStudio() {
       localStorage.setItem("paper_studio_selected_reel_v1", selectedMessageId);
   }, [selectedMessageId]);
 
-  // Save history to localStorage (instant cache only — durable copy is in R2)
+  // Save history to localStorage (debounced instant cache only — durable copy is in R2)
   useEffect(() => {
     if (!hasHydratedHistoryRef.current) return;
     if (!messages || messages.length === 0) return;
-    try {
-      localStorage.setItem(
-        "paper_studio_reels_v4",
-        JSON.stringify(slimReelsForStorage(messages))
-      );
-    } catch {
+    const timer = setTimeout(() => {
       try {
-        ["paper_studio_reels_v1", "paper_studio_reels_v2", "paper_studio_reels_v3"].forEach((k) =>
-          localStorage.removeItem(k)
+        localStorage.setItem(
+          "paper_studio_reels_v4",
+          JSON.stringify(slimReelsForStorage(messages))
         );
-        const ultraSlim = slimReelsForStorage(messages.slice(-5)).map((m: any) => ({
-          ...m,
-          audioStory: m?.audioStory
-            ? { ...m.audioStory, audioDataUrl: undefined, waveform: undefined }
-            : undefined,
-        }));
-        localStorage.setItem("paper_studio_reels_v4", JSON.stringify(ultraSlim));
       } catch {
-        // Browser storage full — R2 copy remains the durable store
+        try {
+          ["paper_studio_reels_v1", "paper_studio_reels_v2", "paper_studio_reels_v3"].forEach((k) =>
+            localStorage.removeItem(k)
+          );
+          const ultraSlim = slimReelsForStorage(messages.slice(-5)).map((m: any) => ({
+            ...m,
+            audioStory: m?.audioStory
+              ? { ...m.audioStory, audioDataUrl: undefined, waveform: undefined }
+              : undefined,
+          }));
+          localStorage.setItem("paper_studio_reels_v4", JSON.stringify(ultraSlim));
+        } catch {
+          // Browser storage full — R2 copy remains the durable store
+        }
       }
-    }
+    }, 600);
+    return () => clearTimeout(timer);
   }, [messages]);
 
   // ── Per-user reel library in R2 + server disk: users/<userId>/zeroedits-reels.json ──
@@ -555,16 +558,27 @@ export function useZeroEditsStudio() {
       });
   }, [effectiveUserId]);
 
-  // Save the whole library to server disk + R2 whenever reels change (fast save when a reel finishes).
+  // Save the whole library to server disk + R2 whenever reels change (debounced so rapid ticks don't spam JSON.stringify/PUT).
   useEffect(() => {
     if (cloudReelsReadyForRef.current !== effectiveUserId) return;
-    // Send full reels (including voiceTracks/SFX data: URIs) to the server so R2 persists permanent CDN audio URLs.
-    const reels = messages.filter(isRealReel);
-    const payload = JSON.stringify(slimReelsForStorage(reels));
-    if (payload === cloudReelsJsonRef.current) return;
     if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
-    const hasReadyReel = reels.some((r: any) => r.generationStatus === "ready" || r.sparkCode);
+    const isActivelyGenerating = messages.some(
+      (m: any) =>
+        m?.typing ||
+        m?.generationStatus === "storyboarding" ||
+        m?.generationStatus === "rendering"
+    );
+    const hasReadyReel = messages.some(
+      (m: any) => isRealReel(m) && (m.generationStatus === "ready" || m.sparkCode)
+    );
+    const delayMs = isActivelyGenerating ? 1500 : hasReadyReel ? 400 : 800;
+
     cloudSaveTimerRef.current = setTimeout(() => {
+      // Send full reels (including voiceTracks/SFX data: URIs) to the server so R2 persists permanent CDN audio URLs.
+      const reels = messages.filter(isRealReel);
+      const payload = JSON.stringify(slimReelsForStorage(reels));
+      if (payload === cloudReelsJsonRef.current) return;
+
       fetch("/api/zeroedits/reels", {
         method: "PUT",
         headers: { "Content-Type": "application/json", "x-user-id": effectiveUserId },
@@ -597,7 +611,7 @@ export function useZeroEditsStudio() {
           }
         })
         .catch(() => {});
-    }, hasReadyReel ? 150 : 600);
+    }, delayMs);
     return () => {
       if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
     };
@@ -1289,7 +1303,10 @@ export function useZeroEditsStudio() {
     });
 
     let pollTimer: NodeJS.Timeout | null = null;
+    let pollInFlight = false;
     pollTimer = setInterval(async () => {
+      if (pollInFlight) return;
+      pollInFlight = true;
       try {
         const statusRes = await fetch(`/api/pipeline-b/status/${runId}`);
         if (statusRes.ok) {
@@ -1305,7 +1322,11 @@ export function useZeroEditsStudio() {
             setGeneratingStep("Your video is ready!");
           }
         }
-      } catch {}
+      } catch {
+        // Ignore transient polling failures
+      } finally {
+        pollInFlight = false;
+      }
     }, 800);
 
     try {
@@ -1616,7 +1637,7 @@ export function useZeroEditsStudio() {
       );
 
       // Check affordability & deduct Shorts credits before running the AI pipeline
-      if (!canAfford("zeroedits_script_gen", reelShorts)) {
+      if (!(canAfford as (action: string, customCost?: number | null) => boolean)("zeroedits_script_gen", reelShorts)) {
         setMessages((prev) => [
           ...prev,
           initialUserMsg,
@@ -2366,7 +2387,10 @@ export function useZeroEditsStudio() {
           statusData?: any;
         }>((resolve, reject) => {
           let pollAttempts = 0;
+          let pollInFlight = false;
           pollTimer = setInterval(async () => {
+            if (pollInFlight) return;
+            pollInFlight = true;
             pollAttempts++;
             try {
               const statusRes = await fetch(`/api/pipeline-b/status/${runId}`);
@@ -2408,6 +2432,8 @@ export function useZeroEditsStudio() {
               }
             } catch {
               // network glitch, continue polling
+            } finally {
+              pollInFlight = false;
             }
             if (pollAttempts > 300) {
               if (pollTimer) clearInterval(pollTimer);
@@ -2773,6 +2799,7 @@ export function useZeroEditsStudio() {
     galleryFolderName,
     galleryFolderInputRef,
     galleryFilesInputRef,
+    handleConnectGalleryFiles,
     input,
     setInput,
     isInternetEnabled,

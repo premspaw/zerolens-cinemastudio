@@ -101,7 +101,7 @@ export function NarrativeSeedColumn({ studio }: { studio: any }) {
                       <div className="rounded-2xl border border-[#e7dfd5] bg-white/75 p-3">
                         <p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[#8a7e70]">Earlier in this conversation</p>
                         <div className="mt-2 space-y-2">
-                          {activeConversationItems.map((turn) => (
+                          {activeConversationItems.map((turn: any) => (
                             <div key={turn.id} className="border-l-2 border-[#d9a485] pl-2.5">
                               <p className="text-[10px] font-semibold text-[#554b41]">{turn.title}</p>
                               <p className="mt-0.5 line-clamp-2 text-[10px] leading-4 text-[#766d63]">{turn.story}</p>
@@ -161,7 +161,7 @@ export function NarrativeSeedColumn({ studio }: { studio: any }) {
                               activeStreamItem.category,
                               activeStreamItem.reelHookIdea
                             )
-                          ).map((beat) => (
+                          ).map((beat: any) => (
                             <div
                               key={beat.id}
                               className="p-2.5 rounded-xl bg-[#FAF8F3] border border-[#141414]/15 flex items-start gap-2"

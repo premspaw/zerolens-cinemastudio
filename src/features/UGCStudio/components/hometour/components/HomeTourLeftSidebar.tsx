@@ -180,7 +180,7 @@ export function HomeTourLeftSidebar({ state }: { state: HomeTourState }) {
             </div>
           </div>
 
-          {rooms.map(room => {
+          {rooms.map((room: any) => {
             const RoomIcon = room.icon;
             const isActive = room.id === activeRoomId;
             const hasImage = room.images && room.images.length > 0;
@@ -237,7 +237,7 @@ export function HomeTourLeftSidebar({ state }: { state: HomeTourState }) {
 
                 {/* Upload trigger */}
                 <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
-                  {room.images && room.images.map((img, idx) => (
+                  {room.images && room.images.map((img: any, idx: number) => (
                     <div key={idx} className="relative w-7 h-7 rounded-lg overflow-hidden border border-[#c8f135]/30">
                       <img src={resolveUrl(img.url)} className="w-full h-full object-cover" alt="" />
                       <button

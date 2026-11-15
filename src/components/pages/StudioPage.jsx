@@ -20,7 +20,7 @@ export default function StudioPage() {
   } = studio;
 
   return (
-    <div className="h-full w-full flex flex-col md:flex-row bg-[#020202] text-white overflow-hidden relative font-sans select-none">
+    <div className="h-full w-full flex flex-col md:flex-row bg-neutral-950 text-neutral-100 overflow-hidden relative font-sans select-none">
       {/* Hidden File Input */}
       <input
         ref={fileInputRef}
@@ -33,41 +33,41 @@ export default function StudioPage() {
 
       {/* ── MOBILE VIEW TAB SWITCHER (VISIBLE ON MOBILE ONLY) ── */}
       {isMobile && (
-        <div className="flex md:hidden items-center justify-between px-3 py-2 bg-[#08080c] border-b border-white/[0.08] shrink-0 z-30">
-          <div className="flex items-center gap-1 bg-black/60 p-1 rounded-xl border border-white/10 w-full">
+        <div className="flex md:hidden items-center justify-between px-3 py-2 bg-neutral-900/90 border-b border-white/[0.07] shrink-0 z-30">
+          <div className="flex items-center gap-1 bg-neutral-950/80 p-1 rounded-xl border border-white/[0.07] w-full">
             <button
               type="button"
               onClick={() => setMobileTab('controls')}
               className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+                "flex-1 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
                 mobileTab === 'controls'
-                  ? "bg-[#c8f135] text-black shadow-md shadow-[#c8f135]/25"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#c8f135] text-black shadow-sm"
+                  : "text-neutral-400 hover:text-neutral-100"
               )}
             >
-              <Sliders className="w-3.5 h-3.5" />
+              <Sliders className="size-3.5" />
               <span>Studio Controls</span>
             </button>
             <button
               type="button"
               onClick={() => setMobileTab('gallery')}
               className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer relative",
+                "flex-1 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer relative focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
                 mobileTab === 'gallery'
-                  ? "bg-[#c8f135] text-black shadow-md shadow-[#c8f135]/25"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#c8f135] text-black shadow-sm"
+                  : "text-neutral-400 hover:text-neutral-100"
               )}
             >
-              <Film className="w-3.5 h-3.5" />
+              <Film className="size-3.5" />
               <span>Gallery</span>
               <span className={cn(
-                "text-[9px] font-mono px-1.5 py-0.2 rounded-full ml-1",
-                mobileTab === 'gallery' ? "bg-black/25 text-black font-extrabold" : "bg-white/10 text-white/70"
+                "text-[9px] font-mono tabular-nums px-1.5 py-0.2 rounded-full ml-1",
+                mobileTab === 'gallery' ? "bg-black/25 text-black font-extrabold" : "bg-white/10 text-neutral-300"
               )}>
                 {gallery.length}
               </span>
               {isBusy && (
-                <span className="w-2 h-2 rounded-full bg-[#c8f135] animate-ping ml-1" />
+                <span className="size-2 rounded-full bg-[#c8f135] animate-ping ml-1" />
               )}
             </button>
           </div>

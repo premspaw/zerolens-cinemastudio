@@ -142,6 +142,52 @@ function StudioLoader() {
   );
 }
 
+class StudioErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      message: error?.message || 'Unexpected rendering error in this studio view.',
+    };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('[StudioErrorBoundary] Caught studio crash:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full w-full flex flex-col items-center justify-center bg-[#08090C] text-white p-6 font-sans">
+          <div className="max-w-md w-full rounded-2xl border border-white/10 bg-[#12141C] p-6 text-center space-y-4 shadow-2xl">
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#D5FF40]">
+              Studio Recovery
+            </p>
+            <h2 className="text-lg font-bold text-white">
+              Something went wrong in this studio view
+            </h2>
+            <p className="text-xs text-zinc-400 break-words">
+              {this.state.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-5 py-2.5 rounded-xl bg-[#D5FF40] text-[#0A0B0E] text-xs font-bold hover:bg-[#c5ef35] transition cursor-pointer"
+            >
+              Reload Studio Tab
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const FULL_HEIGHT_TABS = new Set([
   'home',
   'edits',
@@ -500,9 +546,11 @@ function App() {
   return (
     <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
       <div className={getContainerClass()}>
-        <Suspense fallback={<StudioLoader />}>
-          {renderTabContent()}
-        </Suspense>
+        <StudioErrorBoundary key={activeTab}>
+          <Suspense fallback={<StudioLoader />}>
+            {renderTabContent()}
+          </Suspense>
+        </StudioErrorBoundary>
       </div>
 
       {isRecoveringPassword && (

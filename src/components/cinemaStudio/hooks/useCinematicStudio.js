@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useShorts } from '../../../hooks/useShorts';
 import { SHORTS_COST, calculateEngineCredits } from '../../../config/shortsConfig';
 import { useAppStore, inferStudioFolder } from '../../../store';

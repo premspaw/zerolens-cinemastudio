@@ -100,8 +100,9 @@ export function useLightboxMedia({
         return () => clearTimeout(timer);
       }
     }
+    const bufferTimeout = bufferTimeoutRef.current;
     return () => {
-      if (bufferTimeoutRef.current) clearTimeout(bufferTimeoutRef.current);
+      if (bufferTimeout) clearTimeout(bufferTimeout);
     };
   }, [lightboxItem]);
 
@@ -605,7 +606,9 @@ STRICT RULE: Keep the exact same subject identity, scene structure, lighting, an
   const handleExtendScene = () => {
     try {
       useAppStore.getState().setExtensionSourceVideo?.(lightboxItem);
-    } catch (_) {}
+    } catch (_) {
+      // Ignore optional store setter failures
+    }
 
     if (handleExtendVideo) {
       handleExtendVideo(lightboxItem);
@@ -637,7 +640,9 @@ STRICT RULE: Keep the exact same subject identity, scene structure, lighting, an
       if (setRemixEngine) setRemixEngine('omni');
       try {
         useAppStore.getState().setRemixEngine?.('omni');
-      } catch (_) {}
+      } catch (_) {
+        // Ignore optional store setter failures
+      }
       if (setPanelTab) setPanelTab('remix');
       if (setShowSidePanel) setShowSidePanel(true);
       const showToast = useAppStore.getState().showToast;

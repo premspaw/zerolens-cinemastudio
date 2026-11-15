@@ -12,11 +12,13 @@ import { cn } from '../../../lib/utils';
 
 export function RemixHeader({ studio }) {
   const {
-    activeMode,
-    credits,
-    calculatedCost,
-    handleGenerate,
+    shorts,
+    handleStartGeneration,
     isGenerating,
+    generationProgress,
+    isInfluencerMode,
+    costAmount,
+    historyList,
     isMobile,
     mobileTab,
     setMobileTab,

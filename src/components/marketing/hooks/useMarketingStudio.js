@@ -7,6 +7,7 @@ import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
 import {
   ENGINES,
   IMAGE_ENGINES,
+  MARKETING_BASE_SYSTEM_PROMPT,
   MARKETING_CAMPAIGN_TYPES,
   ADS_STUDIO_ENGINES,
   ADS_NICHES,
@@ -1467,13 +1468,21 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 userInstruction = promptText?.trim() || '';
             }
 
-            // Build the final image natural language prompt
+            // Build structured behind-the-scenes image brief that deeply understands user prompt + marketing format
+            const logoDirective = logoImage
+                ? 'Brand Logo: Place the uploaded brand logo cleanly and proportionally in an uncluttered corner or header zone without distorting or stretching it.'
+                : 'Clean finish: no watermarks, no random logos, no garbled text, and no messy collage chunks.';
+
+            const referenceDirective = referenceImages.length > 0
+                ? 'Subject Reference Fidelity: Use the uploaded reference photo(s) as the hero subject, preserving exact shape, labels, materials, and details faithfully while elevating commercial lighting, shadows, and backdrop cleanliness.'
+                : '';
+
             let textPrompt = '';
             if (isRealEstate) {
                 const re = realEstateData;
                 const isCustomPrompt = !!(userInstruction || templateEnglish);
                 textPrompt = [
-                    userInstruction || templateEnglish || `Create a stunning real estate marketing visual for this property.`,
+                    `Creative Brief: ${userInstruction || templateEnglish || 'Create a clean, luxury architectural real estate marketing visual.'}`,
                     re.property_name ? `Property: ${re.property_name}.` : '',
                     re.property_type ? `Type: ${re.property_type}.` : '',
                     re.location ? `Location: ${re.location}.` : '',
@@ -1483,43 +1492,47 @@ Any written text, characters, letters, numbers, and labels inside the image must
                     re.features ? `Key features: ${re.features}.` : '',
                     re.tagline ? `Tagline: "${re.tagline}".` : '',
                     re.agent_name ? `Agent: ${re.agent_name}.` : '',
-                    !isCustomPrompt
-                        ? (referenceImages.length > 0 ? `Use the uploaded property photos as the main visual. Enhance lighting and composition.` : `Show a premium exterior or interior shot of a ${re.property_type || 'modern property'}.`)
-                        : (referenceImages.length > 0 && !userInstruction.toLowerCase().includes('photo') && !userInstruction.toLowerCase().includes('image') ? `Use the uploaded property photos as the main visual.` : ''),
-                    !isCustomPrompt ? `Luxury real estate aesthetic, golden hour or bright daylight, architectural photography style, photorealistic. No watermarks.` : `Photorealistic, high resolution. No watermarks.`
+                    referenceImages.length > 0
+                        ? (!isCustomPrompt
+                            ? 'Feature the uploaded property photo(s) cleanly as the hero visual with enhanced daylight/golden-hour architectural polish.'
+                            : referenceDirective)
+                        : (!isCustomPrompt ? `Show a clean hero interior or exterior architectural shot of a ${re.property_type || 'modern luxury property'}.` : ''),
+                    logoDirective,
                 ].filter(Boolean).join(' ');
             } else if (isMedical) {
                 const isCustomPrompt = !!(userInstruction || templateEnglish);
                 textPrompt = [
-                    userInstruction || templateEnglish || `Create a professional medical clinic marketing poster.`,
+                    `Creative Brief: ${userInstruction || templateEnglish || 'Create a clean, trustworthy healthcare clinic marketing visual.'}`,
                     medicalData.clinic_name ? `Clinic name: ${medicalData.clinic_name}.` : '',
                     medicalData.doctor_name ? `Doctor: ${medicalData.doctor_name}.` : '',
                     medicalData.specialization ? `Specialization: ${medicalData.specialization}.` : '',
                     medicalData.tagline ? `Tagline: "${medicalData.tagline}".` : '',
                     medicalData.services ? `Services offered: ${medicalData.services}.` : '',
-                    !isCustomPrompt ? `Clean, trustworthy, professional healthcare aesthetic. White and teal tones. No watermarks.` : `Photorealistic, high resolution. No watermarks.`
+                    !isCustomPrompt ? 'Clinical modern aesthetic, calm daylight clarity, clean typography breathing room.' : '',
+                    referenceDirective,
+                    logoDirective,
                 ].filter(Boolean).join(' ');
-            } else if (!isMedical) {
-                const isCustomPrompt = !!(userInstruction || templateEnglish);
+            } else {
                 const dishDesc = recipeData.dish_name
-                    ? `a dish called "${recipeData.dish_name}"`
-                    : referenceImages.length > 0 ? 'the food shown in the reference photos' : 'a gourmet food dish';
+                    ? `the dish "${recipeData.dish_name}"`
+                    : '';
 
                 const baseInstruction = userInstruction
-                    || (templateEnglish
+                    ? `User Creative Brief: ${userInstruction}`
+                    : (templateEnglish
                         ? (referenceImages.length > 0
-                            ? `Take the food from the reference photos (${dishDesc}) and apply this visual treatment: ${templateEnglish}`
-                            : `Create an image of ${dishDesc}. ${templateEnglish}`)
+                            ? `Apply this visual treatment cleanly to the uploaded subject${dishDesc ? ` (${dishDesc})` : ''}: ${templateEnglish}`
+                            : `Create a clean commercial marketing visual${dishDesc ? ` featuring ${dishDesc}` : ''}. ${templateEnglish}`)
                         : (referenceImages.length > 0
-                            ? `Recreate ${dishDesc} as a stunning premium food marketing image with ${selectedStyle} editorial style, soft studio lighting, shallow depth of field.`
-                            : `Create a stunning premium food marketing image of ${dishDesc} with ${selectedStyle} editorial style, soft studio lighting, shallow depth of field.`));
+                            ? `Transform ${dishDesc || 'the subject in the uploaded reference photo(s)'} into a crisp, ultra-clean commercial marketing visual with ${selectedStyle} art direction, balanced studio lighting, and refined depth.`
+                            : `Create a crisp, ultra-clean commercial marketing visual${dishDesc ? ` featuring ${dishDesc}` : ''} with ${selectedStyle} art direction, balanced studio lighting, and refined depth.`));
 
                 textPrompt = [
                     baseInstruction,
-                    referenceImages.length > 0 && !isCustomPrompt ? `Match the dish appearance, plating, colors and ingredients from the reference photos exactly.` : '',
-                    specialIngredients.length > 0 ? `Prominently feature: ${specialIngredients.join(', ')}.` : '',
-                    `Color palette: ${brandColors[0]} and ${brandColors[1]}.`,
-                    `Photorealistic, high resolution, no watermarks, no logos.`
+                    recipeData.dish_name && userInstruction ? `Hero Dish Context: ${recipeData.dish_name}.` : '',
+                    specialIngredients.length > 0 ? `Featured elements: ${specialIngredients.join(', ')}.` : '',
+                    referenceDirective,
+                    logoDirective,
                 ].filter(Boolean).join(' ');
             }
 
@@ -1532,10 +1545,13 @@ Any written text, characters, letters, numbers, and labels inside the image must
             const secondImageToSend = (imageToSend && logoImage && referenceImages.length > 0)
                 ? logoImage
                 : undefined;
-            // Enrich prompt with chosen marketing campaign format (Carousel, Offer, etc.)
+            // Combine base art-director prompt + selected marketing format + understood user brief
             const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
-            const campaignSystemPrompt = activeCampaign.systemPrompt || '';
-            const enrichedPrompt = `${campaignSystemPrompt} ${textPrompt}`.trim();
+            const enrichedPrompt = [
+                MARKETING_BASE_SYSTEM_PROMPT,
+                `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}`,
+                textPrompt,
+            ].filter(Boolean).join('\n\n').trim();
 
             const payload = {
                 model: imageEngine,
@@ -1606,8 +1622,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
     };
 
   return {
-    closeZoom,
-    setGeneratedImage,
+    mktLSKey,
     fileInputRef,
     adsFileInputRef,
     logoInputRef,
@@ -1736,6 +1751,8 @@ Any written text, characters, letters, numbers, and labels inside the image must
     setSpecialIngredients,
     ingredientInput,
     setIngredientInput,
+    addIngredient,
+    removeIngredient,
     realEstateData,
     setRealEstateData,
     medicalData,
@@ -1748,6 +1765,12 @@ Any written text, characters, letters, numbers, and labels inside the image must
     setActiveTag,
     isGeneratingPrompt,
     setIsGeneratingPrompt,
+    getRequiredCredits,
+    getAvailableSizes,
+    activeDurationOptions,
+    getAspectRatio,
+    downloadAsset,
+    saveGeneratedAsTemplate,
     handleAddTemplate,
     handleDeleteCustom,
     handleUpscale,

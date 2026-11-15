@@ -32,6 +32,8 @@ import {
   Sun,
   Moon,
   ChevronDown,
+  LayoutGrid,
+  X,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import {
@@ -41,35 +43,39 @@ import {
   DESIGN_INTENSITY,
   ICON_STYLES,
   TYPOGRAPHY_SYSTEMS,
+  CAROUSEL_TYPES,
 } from '../carouselConstants';
 
 export function CarouselChatSidebar({ studio }) {
   const {
+    selectedType,
+    reset,
+    resetAllSettings,
     imageEngine,
     setImageEngine,
-    showSettings,
-    setShowSettings,
+    showAdvancedSettings,
+    setShowAdvancedSettings,
     artDirection,
     setArtDirection,
+    setHasManualArtDirection,
+    setTrendMode,
     designIntensity,
     setDesignIntensity,
     iconStyle,
     setIconStyle,
-    typographyStyle,
-    setTypographyStyle,
+    typography,
+    setTypography,
     useBrandVoice,
     setUseBrandVoice,
     brandVoice,
     messages,
-    generating,
-    progressText,
-    progressStep,
-    progressTotal,
+    isThinking,
+    isGenerating,
+    genStatus,
     input,
     setInput,
-    handleSubmit,
-    handleKeyDown,
-    chatEndRef,
+    handleSend,
+    bottomRef,
   } = studio;
 
   return (

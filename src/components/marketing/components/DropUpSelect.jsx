@@ -7,9 +7,10 @@ function DropUpSelect({
   value,
   onChange,
   options = [],
-  placeholder = "Select...",
+  placeholder = "Select",
   accentColor = "lime",
   className = "",
+  triggerClassName = "",
   minMenuWidth = 220,
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -149,8 +150,9 @@ function DropUpSelect({
         type="button"
         onClick={toggleDropdown}
         className={cn(
-          "w-full bg-[#141419] border rounded-xl px-2.5 py-2 text-xs font-bold transition-all flex items-center justify-between gap-1.5 cursor-pointer text-left select-none",
-          isOpen ? `${theme.activeBorder} ${theme.activeBg} text-white shadow-lg` : "border-white/15 hover:border-white/30 text-white/90"
+          "w-full bg-neutral-900 border rounded-xl px-2.5 py-2 text-xs font-bold transition-colors flex items-center justify-between gap-1.5 cursor-pointer text-left select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
+          isOpen ? `${theme.activeBorder} ${theme.activeBg} text-neutral-100 shadow-lg` : "border-white/[0.08] hover:border-white/20 text-neutral-100",
+          triggerClassName
         )}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1 truncate">
@@ -162,16 +164,16 @@ function DropUpSelect({
             </span>
           )}
           {selected?.cost !== undefined && selected?.cost !== null && (
-            <span className="text-[8.5px] font-mono px-1 py-0.2 rounded bg-white/5 border border-white/10 text-white/70 shrink-0">
-              ⚡{selected.cost}
+            <span className="text-[8.5px] font-mono tabular-nums px-1 py-0.2 rounded bg-white/[0.05] border border-white/[0.08] text-neutral-300 shrink-0">
+              {selected.cost} Cr
             </span>
           )}
         </div>
         <ChevronDown
           size={14}
           className={cn(
-            "text-white/40 transition-transform duration-200 shrink-0",
-            isOpen ? "rotate-180 text-white" : ""
+            "text-neutral-400 transition-transform duration-200 shrink-0",
+            isOpen ? "rotate-180 text-neutral-100" : ""
           )}
         />
       </button>
@@ -191,7 +193,7 @@ function DropUpSelect({
               width: pos.width,
             }}
             className={cn(
-              "z-[9999] bg-[#0c0c10]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden ring-1 ring-white/10 p-1.5 animate-in fade-in zoom-in-95 duration-150",
+              "z-[9999] bg-neutral-900/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-2xl overflow-hidden ring-1 ring-white/[0.06] p-1.5 animate-in fade-in zoom-in-95 duration-150",
               theme.ring
             )}
           >
@@ -210,10 +212,10 @@ function DropUpSelect({
                       setIsOpen(false);
                     }}
                     className={cn(
-                      "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition-all cursor-pointer group",
+                      "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer group focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
                       isSelected
                         ? `${theme.activeBg} ${theme.activeText} font-bold border border-white/10`
-                        : "hover:bg-white/[0.06] text-white/75 hover:text-white"
+                        : "hover:bg-white/[0.06] text-neutral-300 hover:text-neutral-100"
                     )}
                   >
                     <div className="min-w-0 flex-1">
@@ -226,13 +228,13 @@ function DropUpSelect({
                           </span>
                         )}
                         {opt.cost !== undefined && opt.cost !== null && (
-                          <span className="text-[8px] font-mono px-1 py-0.5 rounded bg-white/5 border border-white/10 text-white/60 shrink-0">
-                            ⚡{opt.cost}
+                          <span className="text-[8px] font-mono tabular-nums px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-neutral-300 shrink-0">
+                            {opt.cost} Cr
                           </span>
                         )}
                       </div>
                       {opt.desc && (
-                        <p className="text-[8px] text-white/35 font-mono truncate mt-0.5 pl-0.5">
+                        <p className="text-[8px] text-neutral-400 font-mono truncate mt-0.5 pl-0.5">
                           {opt.desc}
                         </p>
                       )}

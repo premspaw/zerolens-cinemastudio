@@ -27,13 +27,13 @@ export function AvatarTabSidebar() {
   } = useUGC();
 
   return (
-    <div className="space-y-4 font-sans">
+    <div className="space-y-3 font-sans">
       <div className="flex items-center justify-between w-full">
-        <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-2">
-          <Sparkles size={12} className="text-[#D5FF40]" /> AI Creator Studio
+        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+          <Sparkles className="size-3.5 text-[#c8f135]" /> AI Creator Studio
         </h2>
-        <span className="text-[8px] font-black text-[#D5FF40] bg-[#D5FF40]/10 px-1.5 py-0.5 rounded border border-[#D5FF40]/20 uppercase tracking-widest font-mono">
-          ⚡ {getImageCost()}
+        <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
+          {getImageCost()}
         </span>
       </div>
 
@@ -41,7 +41,7 @@ export function AvatarTabSidebar() {
       <div className="grid grid-cols-3 gap-2">
         {/* Product */}
         <div className="space-y-1">
-          <div className="relative group aspect-square bg-[#0C0C0E] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/50 transition-colors flex items-center justify-center">
+          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
             <input
               type="file"
               accept="image/*"
@@ -53,26 +53,28 @@ export function AvatarTabSidebar() {
             />
             {thProductImg ? (
               <>
-                <img src={resolveUrl(thProductImg.url)} alt="Product" className="w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-0" />
+                <img src={resolveUrl(thProductImg.url)} alt="Product" className="w-full h-full object-cover" />
                 <button
-                  onClick={ev => { ev.stopPropagation(); setThProductImg(null); }}
-                  className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 text-red-500 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto cursor-pointer"
+                  type="button"
+                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThProductImg(null); }}
+                  aria-label="Remove product image"
+                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
-                  <X size={18} strokeWidth={2} />
+                  <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors">
-                <Package size={18} strokeWidth={1.5} />
+              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
+                <Package className="size-4" />
               </div>
             )}
           </div>
-          <p className="text-[7px] text-center font-black text-[#C0C2B8]/50 uppercase tracking-widest">Product</p>
+          <p className="text-[10px] text-center font-medium text-neutral-400">Product</p>
         </div>
 
         {/* Location / Stage */}
         <div className="space-y-1">
-          <div className="relative group aspect-square bg-[#0C0C0E] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/50 transition-colors flex items-center justify-center">
+          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
             <input
               type="file"
               accept="image/*"
@@ -84,26 +86,28 @@ export function AvatarTabSidebar() {
             />
             {thLocationImg ? (
               <>
-                <img src={resolveUrl(thLocationImg.url)} alt="Location" className="w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-0" />
+                <img src={resolveUrl(thLocationImg.url)} alt="Stage" className="w-full h-full object-cover" />
                 <button
-                  onClick={ev => { ev.stopPropagation(); setThLocationImg(null); }}
-                  className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 text-red-500 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto cursor-pointer"
+                  type="button"
+                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThLocationImg(null); }}
+                  aria-label="Remove stage image"
+                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
-                  <X size={18} strokeWidth={2} />
+                  <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors">
-                <MapPin size={18} strokeWidth={1.5} />
+              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
+                <MapPin className="size-4" />
               </div>
             )}
           </div>
-          <p className="text-[7px] text-center font-black text-[#C0C2B8]/50 uppercase tracking-widest">Stage</p>
+          <p className="text-[10px] text-center font-medium text-neutral-400">Stage</p>
         </div>
 
         {/* Style Ref */}
         <div className="space-y-1">
-          <div className="relative group aspect-square bg-[#0C0C0E] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/50 transition-colors flex items-center justify-center">
+          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
             <input
               type="file"
               accept="image/*"
@@ -115,91 +119,94 @@ export function AvatarTabSidebar() {
             />
             {styleRefImg ? (
               <>
-                <img src={styleRefImg.url} alt="Style Ref" className="w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-0" />
+                <img src={styleRefImg.url} alt="Style Ref" className="w-full h-full object-cover" />
                 <button
-                  onClick={ev => { ev.stopPropagation(); setStyleRefImg(null); }}
-                  className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 text-red-500 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto cursor-pointer"
+                  type="button"
+                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setStyleRefImg(null); }}
+                  aria-label="Remove style reference image"
+                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
-                  <X size={18} strokeWidth={2} />
+                  <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors">
-                <ImageIcon size={18} strokeWidth={1.5} />
+              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
+                <ImageIcon className="size-4" />
               </div>
             )}
           </div>
-          <p className="text-[7px] text-center font-black text-[#C0C2B8]/50 uppercase tracking-widest">Style Ref</p>
+          <p className="text-[10px] text-center font-medium text-neutral-400">Style Ref</p>
         </div>
       </div>
 
       {/* Dedicated AI Spokesperson Prompt Builder */}
-      <div className="p-3 rounded-xl bg-[#0C0C0E] border border-white/10 space-y-2.5">
+      <div className="p-3 rounded-xl bg-neutral-900/70 border border-white/[0.07] space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[9px] font-black text-[#D5FF40] uppercase tracking-wider flex items-center gap-1">
-            <User size={10} /> AI Character Prompt
+          <span className="text-xs font-semibold text-[#c8f135] flex items-center gap-1.5">
+            <User className="size-3.5" /> AI Character Prompt
           </span>
-          <span className="text-[7px] text-[#C0C2B8]/50 font-mono uppercase">Ultra-Realistic</span>
+          <span className="text-[10px] text-neutral-400 font-medium">Photoreal</span>
         </div>
 
         {/* Gender + Age row */}
         <div className="grid grid-cols-2 gap-1.5">
-          <div className="flex bg-black/40 p-0.5 rounded-lg border border-white/5">
+          <div className="flex bg-neutral-950 p-0.5 rounded-lg border border-white/[0.07]">
             {(['female', 'male'] as const).map(g => (
               <button
                 key={g}
                 type="button"
                 onClick={() => setThSpokespersonGender(g)}
-                className={`flex-1 py-1 text-[8px] font-extrabold uppercase rounded-md transition-all cursor-pointer ${
-                  thSpokespersonGender === g ? 'bg-[#D5FF40] text-black shadow-sm' : 'text-[#C0C2B8]/60 hover:text-white'
+                className={`flex-1 py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer capitalize ${
+                  thSpokespersonGender === g ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                {g === 'female' ? 'Female ♀' : 'Male ♂'}
+                {g}
               </button>
             ))}
           </div>
           <select
             value={thSpokespersonAge}
             onChange={e => setThSpokespersonAge(e.target.value as any)}
-            className="bg-black/40 border border-white/5 rounded-lg px-2 py-1 text-[8px] font-bold text-white uppercase focus:outline-none cursor-pointer"
+            aria-label="Creator Age"
+            className="bg-neutral-950 border border-white/[0.08] rounded-lg px-2 py-1.5 text-[11px] font-medium text-neutral-200 focus:outline-none cursor-pointer"
           >
-            <option value="baby" className="bg-[#0C0C0E]">Baby 👶 (0-3 yrs)</option>
-            <option value="child" className="bg-[#0C0C0E]">Child 🧒 (4-12 yrs)</option>
-            <option value="teen" className="bg-[#0C0C0E]">Teenager 👧 (13-19 yrs)</option>
-            <option value="20-25" className="bg-[#0C0C0E]">Age 20-25 👩</option>
-            <option value="25-35" className="bg-[#0C0C0E]">Age 25-35 💼</option>
-            <option value="35-45" className="bg-[#0C0C0E]">Age 35-45 👔</option>
-            <option value="45-55" className="bg-[#0C0C0E]">Age 45-55 🕶️</option>
-            <option value="55-65" className="bg-[#0C0C0E]">Age 55-65 👵</option>
-            <option value="elderly" className="bg-[#0C0C0E]">Elderly / Old Woman 👵 (65+)</option>
+            <option value="baby" className="bg-neutral-950">Baby (0-3 yrs)</option>
+            <option value="child" className="bg-neutral-950">Child (4-12 yrs)</option>
+            <option value="teen" className="bg-neutral-950">Teenager (13-19 yrs)</option>
+            <option value="20-25" className="bg-neutral-950">Age 20-25</option>
+            <option value="25-35" className="bg-neutral-950">Age 25-35</option>
+            <option value="35-45" className="bg-neutral-950">Age 35-45</option>
+            <option value="45-55" className="bg-neutral-950">Age 45-55</option>
+            <option value="55-65" className="bg-neutral-950">Age 55-65</option>
+            <option value="elderly" className="bg-neutral-950">Elderly (65+)</option>
           </select>
         </div>
 
         {/* Region / Ethnicity Dropdown */}
         <div className="space-y-1">
-          <label className="text-[7.5px] font-bold uppercase tracking-wider text-[#C0C2B8]/60">Region / Ethnicity</label>
+          <label className="text-[11px] font-medium text-neutral-400">Region / Ethnicity</label>
           <select
             value={thSpokespersonRegion}
             onChange={e => setThSpokespersonRegion(e.target.value as any)}
-            className="w-full bg-black/40 border border-white/5 rounded-lg px-2.5 py-1.5 text-[8px] font-bold text-white uppercase focus:outline-none cursor-pointer"
+            className="w-full bg-neutral-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-neutral-200 focus:outline-none cursor-pointer"
           >
-            <option value="south-indian" className="bg-[#0C0C0E]">South Indian 🇮🇳</option>
-            <option value="north-indian" className="bg-[#0C0C0E]">North Indian 🇮🇳</option>
-            <option value="pan-indian" className="bg-[#0C0C0E]">Pan-Indian 🇮🇳</option>
-            <option value="english-british" className="bg-[#0C0C0E]">British / English 🇬🇧</option>
-            <option value="american-global" className="bg-[#0C0C0E]">American / Global 🇺🇸</option>
-            <option value="french-european" className="bg-[#0C0C0E]">European / French 🇫🇷</option>
-            <option value="east-asian" className="bg-[#0C0C0E]">East Asian 🏮</option>
-            <option value="middle-eastern" className="bg-[#0C0C0E]">Middle Eastern 🌙</option>
-            <option value="latino" className="bg-[#0C0C0E]">Latino / Hispanic 🌎</option>
-            <option value="african" className="bg-[#0C0C0E]">African 🌍</option>
+            <option value="south-indian" className="bg-neutral-950">South Indian</option>
+            <option value="north-indian" className="bg-neutral-950">North Indian</option>
+            <option value="pan-indian" className="bg-neutral-950">Pan-Indian</option>
+            <option value="english-british" className="bg-neutral-950">British / English</option>
+            <option value="american-global" className="bg-neutral-950">American / Global</option>
+            <option value="french-european" className="bg-neutral-950">European / French</option>
+            <option value="east-asian" className="bg-neutral-950">East Asian</option>
+            <option value="middle-eastern" className="bg-neutral-950">Middle Eastern</option>
+            <option value="latino" className="bg-neutral-950">Latino / Hispanic</option>
+            <option value="african" className="bg-neutral-950">African</option>
           </select>
         </div>
 
         {/* Format */}
         <div className="space-y-1">
-          <label className="text-[7.5px] font-bold uppercase tracking-wider text-[#C0C2B8]/60">Format & Layout</label>
-          <div className="grid grid-cols-2 gap-1">
+          <label className="text-[11px] font-medium text-neutral-400">Format &amp; Layout</label>
+          <div className="grid grid-cols-2 gap-1.5">
             {[
               { id: 'single', label: 'Portrait (Video)' },
               { id: 'character-sheet', label: 'Character Sheet' },
@@ -208,10 +215,10 @@ export function AvatarTabSidebar() {
                 key={s.id}
                 type="button"
                 onClick={() => setThSpokespersonShotType(s.id as any)}
-                className={`py-1 px-2 rounded-lg text-[7.5px] font-bold uppercase tracking-wider border transition-all text-center cursor-pointer ${
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-colors text-center cursor-pointer ${
                   thSpokespersonShotType === s.id
-                    ? 'bg-[#D5FF40]/15 border-[#D5FF40]/40 text-[#D5FF40]'
-                    : 'bg-black/40 border-white/5 text-[#C0C2B8]/60 hover:text-white'
+                    ? 'bg-[#c8f135]/15 border-[#c8f135]/40 text-[#c8f135]'
+                    : 'bg-neutral-950 border-white/[0.07] text-neutral-400 hover:text-white'
                 }`}
               >
                 {s.label}
@@ -222,29 +229,29 @@ export function AvatarTabSidebar() {
 
         {/* Outfit input */}
         <div className="space-y-1">
-          <label className="text-[7.5px] font-bold uppercase tracking-wider text-[#C0C2B8]/60">
-            Outfit & Wardrobe <span className="text-[#C0C2B8]/30 normal-case">(optional)</span>
+          <label className="text-[11px] font-medium text-neutral-400">
+            Outfit &amp; Wardrobe <span className="text-neutral-500">(optional)</span>
           </label>
           <input
             type="text"
             value={thSpokespersonOutfit}
             onChange={e => setThSpokespersonOutfit(e.target.value)}
-            placeholder="e.g. saree, blazer, hoodie, kurta…"
-            className="w-full bg-black/40 border border-white/5 rounded-lg px-2.5 py-1.5 text-[8.5px] text-white placeholder:text-white/20 focus:outline-none focus:border-[#D5FF40]/40 font-sans"
+            placeholder="e.g. saree, blazer, hoodie, kurta"
+            className="w-full bg-neutral-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-[#c8f135]/40"
           />
         </div>
 
         {/* Pose / vibe input */}
         <div className="space-y-1">
-          <label className="text-[7.5px] font-bold uppercase tracking-wider text-[#C0C2B8]/60">
-            Pose / Expression <span className="text-[#C0C2B8]/30 normal-case">(optional)</span>
+          <label className="text-[11px] font-medium text-neutral-400">
+            Pose / Expression <span className="text-neutral-500">(optional)</span>
           </label>
           <input
             type="text"
             value={thSpokespersonPose}
             onChange={e => setThSpokespersonPose(e.target.value)}
-            placeholder="e.g. smiling, hands folded, confident…"
-            className="w-full bg-black/40 border border-white/5 rounded-lg px-2.5 py-1.5 text-[8.5px] text-white placeholder:text-white/20 focus:outline-none focus:border-[#D5FF40]/40 font-sans"
+            placeholder="e.g. smiling, studio lighting, confident"
+            className="w-full bg-neutral-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-[#c8f135]/40"
           />
         </div>
       </div>

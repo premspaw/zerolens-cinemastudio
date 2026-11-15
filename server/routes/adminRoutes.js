@@ -1080,20 +1080,10 @@ export default function createRouter(deps) {
 
         try {
             try {
-                const filePath = path.join(__dirname, '..', '..', 'src', 'config', 'landingAssets.js');
-                if (fs.existsSync(filePath)) {
-                    let content = fs.readFileSync(filePath, 'utf8');
-                    const jsonMatch = content.match(/export const LANDING_ASSETS = (\{[\s\S]*\});/);
-                    if (jsonMatch) {
-                        try {
-                            const objectStr = jsonMatch[1];
-                            const parsed = new Function('return ' + objectStr)();
-                            console.log("[SERVER] Extracted landing assets from local JS file (Priority 1).");
-                            return res.json(parsed);
-                        } catch (parseErr) {
-                            console.warn("[SERVER] Local file JS evaluation failed:", parseErr.message);
-                        }
-                    }
+                const landingMod = await import('../../src/config/landingAssets.js');
+                if (landingMod?.LANDING_ASSETS) {
+                    console.log("[SERVER] Loaded landing assets from local ES module (Priority 1).");
+                    return res.json(landingMod.LANDING_ASSETS);
                 }
             } catch (fileErr) {
                 console.warn("[SERVER] Local config fetch failed:", fileErr.message);

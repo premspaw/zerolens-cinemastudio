@@ -1780,6 +1780,7 @@ Return ONLY a valid JSON array containing exactly ${targetShotsCount} shot objec
         handleDeleteMemory,
         handleApplyPreset,
         isAnalyzingVision,
+        syncConceptSheetsFromStory,
         handleImageUpload,
         handleGenerateConceptSheet,
         handleBatchGenerateSheets,

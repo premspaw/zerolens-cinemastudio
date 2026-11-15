@@ -6,13 +6,13 @@ import {
   Bath, BedDouble, Car, Maximize,
   ChevronLeft, ChevronRight, FileText, Sparkles, RefreshCw, Scissors, Trash2
 } from 'lucide-react';
-import { useUGC } from '../context/UGCContext';
-import GalleryGrid from './GalleryGrid';
-import MentionTextarea, { roomToMentionToken } from './MentionTextarea';
-import { useShorts } from '../../../hooks/useShorts';
-import { fileToBase64, resizeImage } from '../utils/imageUtils';
-import { uploadToSupabase } from '../utils/storageUtils';
-import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { useUGC } from '../../context/UGCContext';
+import GalleryGrid from '../GalleryGrid';
+import MentionTextarea, { roomToMentionToken } from '../MentionTextarea';
+import { useShorts } from '../../../../hooks/useShorts';
+import { fileToBase64, resizeImage } from '../../utils/imageUtils';
+import { uploadToSupabase } from '../../utils/storageUtils';
+import { getApiUrl, resolveUrl } from '../../../../config/apiConfig';
 import { GoogleGenAI } from '@google/genai';
 import { motion } from 'motion/react';
 

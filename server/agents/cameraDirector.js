@@ -202,8 +202,8 @@ export async function directReference({ analyze, beats, video }) {
     return { ...cue, start, end };
   });
 
-  return {
+  return Object.assign(timedCues, {
     styleBlueprint: styleBlueprint && typeof styleBlueprint === 'object' ? styleBlueprint : null,
     cues: timedCues,
-  };
+  });
 }

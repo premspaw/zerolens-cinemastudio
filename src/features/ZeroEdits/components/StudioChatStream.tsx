@@ -88,6 +88,23 @@ export default function StudioChatStream({
   setIsExportModalOpen,
   triggerUserDownload,
 }: StudioChatStreamProps) {
+  const assistantMessages = React.useMemo(
+    () => messages.filter((m) => m.role === "assistant"),
+    [messages]
+  );
+
+  const visibleMessages = React.useMemo(() => {
+    const latest = assistantMessages[assistantMessages.length - 1] || null;
+    if (!latest && !activeMessage) return [];
+    const current =
+      isGenerating && latest?.typing
+        ? latest
+        : activeMessage && activeMessage.role === "assistant"
+        ? activeMessage
+        : latest;
+    return current ? [current] : [];
+  }, [assistantMessages, activeMessage, isGenerating]);
+
   return (
     <div
       ref={chatContainerRef as React.RefObject<HTMLDivElement>}
@@ -99,11 +116,11 @@ export default function StudioChatStream({
           );
         } catch {}
       }}
-      className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-[5px] lg:px-2.5 pt-14 space-y-4 lg:space-y-5 pb-6"
+      className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 lg:px-2.5 pt-2 lg:pt-14 space-y-2.5 lg:space-y-5 pb-2 lg:pb-6"
     >
-      {/* Active Locked Project / Series Identity Banner */}
+      {/* Active Locked Project / Series Identity Banner (desktop only for clean mobile chat) */}
       {activeProject && (
-        <div className="w-full max-w-[780px] mx-auto rounded-[20px] border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] via-[#181B24] to-[#14161D] p-3 shadow-[0_4px_16px_rgba(0,0,0,0.5)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+        <div className="hidden lg:flex w-full max-w-[780px] mx-auto rounded-[20px] border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] via-[#181B24] to-[#14161D] p-2.5 lg:p-3 shadow-[0_4px_16px_rgba(0,0,0,0.5)] flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-[#D5FF40] text-[#0A0B0E] grid place-items-center shrink-0">
               <Lock size={13} />
@@ -148,8 +165,12 @@ export default function StudioChatStream({
         </div>
       )}
 
-      {/* Zee Welcome & Live Agent Greeting Banner */}
-      <div className="w-full max-w-[780px] mx-auto rounded-[20px] border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] via-[#181B24] to-[#14161D] p-3.5 sm:p-4 shadow-[0_4px_18px_rgba(0,0,0,0.5)]">
+      {/* Zee Welcome & Live Agent Greeting Banner (hidden on mobile once reels exist) */}
+      <div
+        className={`w-full max-w-[780px] mx-auto rounded-[20px] border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] via-[#181B24] to-[#14161D] p-3 sm:p-4 shadow-[0_4px_18px_rgba(0,0,0,0.5)] ${
+          messages.some((m) => m.role === "assistant") ? "hidden lg:block" : ""
+        }`}
+      >
         <Pip
           mood={
             isGenerating || isGeneratingCode
@@ -180,20 +201,14 @@ export default function StudioChatStream({
         />
       </div>
 
-      {messages.map((message, messageIndex) => {
-        const isUser = message.role === "user";
-        if (isUser) {
-          // The assistant card immediately reflects the prompt in its compact 1-line header,
-          // so we don't render a separate expanding yellow prompt bubble.
-          return null;
-        }
+      {visibleMessages.map((message, messageIndex) => {
         const isSelectedReel = activeMessage?.id === message.id;
         return (
           <div
             key={message.id}
             id={`msg-${message.id}`}
             ref={
-              messageIndex === messages.length - 1
+              messageIndex === visibleMessages.length - 1
                 ? (latestMessageRef as React.RefObject<HTMLDivElement>)
                 : undefined
             }
@@ -207,8 +222,8 @@ export default function StudioChatStream({
                       : "border-[#2A2E3D]"
                   }`}
                 >
-                  {/* Single Unified Header */}
-                  <div className="px-4 py-2.5 flex items-center justify-between border-b border-[#2A2E3D]/60 bg-[#0A0B0E]/50">
+                  {/* Single Unified Header (Desktop lg+ only; mobile uses compact 1-line header below) */}
+                  <div className="hidden lg:flex px-4 py-2.5 items-center justify-between border-b border-[#2A2E3D]/60 bg-[#0A0B0E]/50">
                     <div className="flex items-center gap-2.5">
                       <div className="shrink-0 flex items-center justify-center">
                         <Pip
@@ -486,20 +501,6 @@ export default function StudioChatStream({
           </div>
         );
       })}
-
-      {hasBeats && (
-        <div className="lg:hidden flex justify-center pt-2">
-          <button
-            onClick={() => setIsMobilePreviewOpen((prev) => !prev)}
-            className="px-4 py-2 rounded-full bg-[#D5FF40] text-[#0A0B0E] mono text-[12px] font-bold flex items-center gap-2 shadow-lg active:scale-95 transition cursor-pointer"
-          >
-            <Play size={14} />
-            <span>
-              {isMobilePreviewOpen ? "Hide preview" : "Show 9:16 preview"}
-            </span>
-          </button>
-        </div>
-      )}
     </div>
   );
 }

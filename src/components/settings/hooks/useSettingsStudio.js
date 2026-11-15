@@ -273,11 +273,11 @@ export function useSettingsStudio() {
     { id: 'history', label: 'Usage', icon: Clock },
     { id: 'assets', label: 'Assets', icon: FolderOpen },
     { id: 'profile', label: 'Profile', icon: User },
-    { id: 'preferences', label: 'Preferences', icon: Sliders },
+    { id: 'preferences', label: 'Preferences', icon: Sliders, mobileHidden: true },
     { id: 'security', label: 'Security', icon: ShieldCheck },
     { id: 'notifications', label: 'Alerts', icon: Bell },
-    { id: 'mcp', label: 'Connectors', icon: Cpu, badge: 'Live' },
-    ...(isAdmin ? [{ id: 'admin-audit', label: 'Admin Audit', icon: Shield, badge: 'Admin' }] : [])
+    { id: 'mcp', label: 'Connectors', icon: Cpu, badge: 'Live', mobileHidden: true },
+    ...(isAdmin ? [{ id: 'admin-audit', label: 'Admin Audit', icon: Shield, badge: 'Admin', mobileHidden: true }] : [])
   ];
 
   return {

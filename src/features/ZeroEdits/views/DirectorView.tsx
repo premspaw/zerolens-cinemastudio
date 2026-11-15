@@ -1,31 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight,
-  BookOpen,
-  Camera,
   Check,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Compass,
   Copy,
-  Eye,
-  FileText,
-  Flame,
-  Layers,
   Link2,
   Loader2,
-  Maximize2,
-  Pause,
-  Play,
   Plus,
   QrCode,
   RotateCcw,
   Smartphone,
-  Sparkles,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import Pip from "../components/Pip";
@@ -46,7 +29,6 @@ import {
   SketchStyleIcon,
 } from "../components/SketchDirectorIcons";
 import type { HeaderTab } from "../components/AppleDockNav";
-import { formatBeatForTeleprompter } from "../mobile-director/teleprompterFormatter";
 import { phoneLink, qrImage } from "../mobile-director/phoneLink";
 import { cn } from "../../../lib/utils";
 import { useShorts } from "../../../hooks/useShorts";
@@ -209,7 +191,6 @@ export default function DirectorView({
   const [sessionId, setSessionId] = useState(
     () => `dir-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
   );
-  const [referenceOpen, setReferenceOpen] = useState(false);
   const [referenceUrl, setReferenceUrl] = useState("");
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [analyzingRef, setAnalyzingRef] = useState(false);
@@ -221,11 +202,9 @@ export default function DirectorView({
   const [waitingForPhone, setWaitingForPhone] = useState(false);
   const [sessionSynced, setSessionSynced] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
-  const [showFramingTips, setShowFramingTips] = useState(false);
 
   const [simActiveIndex, setSimActiveIndex] = useState(0);
   const [isSimPlaying, setIsSimPlaying] = useState(false);
-  const [showSafeZones, setShowSafeZones] = useState(true);
 
   const handledTakeRef = useRef(false);
   const cloneUrlInputRef = useRef<HTMLInputElement | null>(null);
@@ -244,11 +223,6 @@ export default function DirectorView({
     () => scriptText.split(/\s+/).filter(Boolean).length,
     [scriptText]
   );
-
-  const speakingSpeedWpm = useMemo(() => {
-    if (!totalSec || !totalWords) return activeTemplate.suggestedPacingWpm;
-    return Math.round((totalWords / totalSec) * 60);
-  }, [totalWords, totalSec, activeTemplate.suggestedPacingWpm]);
 
   useEffect(() => {
     if (beats.length === 0) {
@@ -422,10 +396,13 @@ export default function DirectorView({
   }
 
   useEffect(() => {
-    if ((!waitingForPhone && !sessionSynced) || !sessionId || handledTakeRef.current) return;
+    if ((!waitingForPhone && !showQrModal) || !sessionId || handledTakeRef.current) return;
     const intervalMs = waitingForPhone ? 1500 : 3000;
+    let pollInFlight = false;
     const timer = setInterval(async () => {
-      if (handledTakeRef.current) return;
+      if (handledTakeRef.current || pollInFlight) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      pollInFlight = true;
       try {
         const res = await fetch(
           `/api/script-session?sessionId=${encodeURIComponent(sessionId)}`,
@@ -459,11 +436,14 @@ export default function DirectorView({
         }
       } catch {
         // Ignore transient polling failures
+      } finally {
+        pollInFlight = false;
       }
     }, intervalMs);
     return () => clearInterval(timer);
   }, [
     waitingForPhone,
+    showQrModal,
     sessionSynced,
     sessionId,
     scriptText,
@@ -493,7 +473,7 @@ export default function DirectorView({
       const url = phoneLink(sessionId);
       if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
         await navigator.share({
-          title: topic || "ZeroLens Mobile Teleprompter",
+          title: title.trim() || activeTemplate.demoTitle || "ZeroLens Mobile Teleprompter",
           text: "Open this link on your phone to shoot with the synced AI teleprompter:",
           url,
         });
@@ -513,7 +493,6 @@ export default function DirectorView({
 
   const handleSelectTemplate = (tpl: DirectorTemplate) => {
     setTemplateId(tpl.id);
-    setReferenceOpen(tpl.id === "reference_clone");
     setCustomCues({});
     setSimActiveIndex(0);
     setIsSimPlaying(false);
@@ -586,24 +565,55 @@ export default function DirectorView({
 
   const activeBeat = beats[simActiveIndex] || beats[0];
   const activeLearnedCue = learnedCues[simActiveIndex];
-  const activePhrases = useMemo(() => {
-    if (!activeBeat) return [];
-    return formatBeatForTeleprompter({
-      spokenLine: activeBeat.spokenLine,
-      beatIndex: simActiveIndex,
-      deliveryCue: activeLearnedCue?.instruction || activeBeat.deliveryCue,
-      activeInstruction: activeLearnedCue?.instruction,
-      activeDelivery: activeLearnedCue?.delivery,
-      activeFraming: activeLearnedCue?.framing,
-      teleprompterPhrases: activeLearnedCue?.teleprompterPhrases,
-    });
-  }, [activeBeat, simActiveIndex, activeLearnedCue]);
-
-  const showReferencePanel = referenceOpen || templateId === "reference_clone";
 
   return (
     <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#0A0B0E] text-white">
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-2.5 pt-9 lg:pt-2.5 sm:px-4 sm:pb-3">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-2.5 pt-2 lg:pt-2.5 sm:px-4 sm:pb-3">
+        {/* MOBILE ONLY (< lg): TOP HEADER BAR ALIGNED NEXT TO TOP-LEFT APPLE DOCK */}
+        <div className="flex shrink-0 items-center gap-1.5 pl-[60px] lg:hidden">
+          <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#2A2E3D] bg-[#14161D] p-1">
+            <button
+              type="button"
+              onClick={() => setMobilePane("script")}
+              aria-pressed={mobilePane === "script"}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+                mobilePane === "script"
+                  ? "bg-[#D5FF40] text-[#0A0B0E]"
+                  : "text-[#C0C2B8] hover:text-white"
+              )}
+            >
+              <Icon3DScript className="size-3.5" />
+              <span>Script</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("preview")}
+              aria-pressed={mobilePane === "preview"}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+                mobilePane === "preview"
+                  ? "bg-[#D5FF40] text-[#0A0B0E]"
+                  : "text-[#C0C2B8] hover:text-white"
+              )}
+            >
+              <Icon3DSparkles className="size-3.5" />
+              <span>AI Guide &amp; QR</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLaunchTeleprompter}
+            disabled={launching || !beats.length}
+            aria-label="Open Teleprompter and Record"
+            className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
+          >
+            {launching ? <Loader2 size={13} className="animate-spin" /> : <Icon3DCamera className="size-3.5" />}
+            <span>Record</span>
+          </button>
+        </div>
+
         {/* STATUS ALERTS (ONLY WHEN ACTIVE) */}
         {(statusError || waitingForPhone) && (
           <div className="shrink-0 space-y-1.5">
@@ -644,51 +654,6 @@ export default function DirectorView({
             )}
           </div>
         )}
-
-        {/* MOBILE ONLY (< lg): ZERO-SCROLL SINGLE-FRAME SWITCHER + QUICK RECORD */}
-        <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
-          <div className="grid flex-1 grid-cols-2 gap-1 rounded-xl border border-[#2A2E3D] bg-[#14161D] p-1">
-            <button
-              type="button"
-              onClick={() => setMobilePane("script")}
-              aria-pressed={mobilePane === "script"}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                mobilePane === "script"
-                  ? "bg-[#D5FF40] text-[#0A0B0E]"
-                  : "text-[#C0C2B8] hover:text-white"
-              )}
-            >
-              <Icon3DScript className="size-3.5" />
-              <span>Script</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobilePane("preview")}
-              aria-pressed={mobilePane === "preview"}
-              className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                mobilePane === "preview"
-                  ? "bg-[#D5FF40] text-[#0A0B0E]"
-                  : "text-[#C0C2B8] hover:text-white"
-              )}
-            >
-              <Icon3DSparkles className="size-3.5" />
-              <span>AI Guide &amp; QR</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleLaunchTeleprompter}
-            disabled={launching || !beats.length}
-            aria-label="Open Teleprompter and Record"
-            className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
-          >
-            {launching ? <Loader2 size={13} className="animate-spin" /> : <Icon3DCamera className="size-3.5" />}
-            <span>Record</span>
-          </button>
-        </div>
 
         {/* FULL-HEIGHT 12-COLUMN SPLIT COCKPIT FROM TOP EDGE */}
         <section className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden lg:grid-cols-12 sm:gap-3">

@@ -142,7 +142,10 @@ export default function AdsStudio({ onBackToMarketing }) {
                     setActiveHeroImage(parsed[0].url);
                 }
             }
-        } catch (_) {}
+        } catch (_) {
+            // Ignore corrupt or unavailable localStorage history
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [adsHistoryKey]);
 
     const activeEngineObj = WORKFLOW_ENGINES.find(e => e.id === engine) || WORKFLOW_ENGINES[0];
@@ -262,7 +265,11 @@ export default function AdsStudio({ onBackToMarketing }) {
 
             setHistory(prev => {
                 const updated = [...newHistoryItems, ...prev].slice(0, 50);
-                try { localStorage.setItem(adsHistoryKey, JSON.stringify(updated)); } catch (_) {}
+                try {
+                    localStorage.setItem(adsHistoryKey, JSON.stringify(updated));
+                } catch (_) {
+                    // Ignore storage quota errors
+                }
                 return updated;
             });
 

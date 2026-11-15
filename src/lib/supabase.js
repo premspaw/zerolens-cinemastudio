@@ -12,12 +12,15 @@ const getEnv = (key) => {
 const supabaseUrl = getEnv('VITE_SUPABASE_URL')
 const supabaseAnonKey = getEnv('VITE_SUPABASE_ANON_KEY')
 
-let client = null;
+let client = typeof globalThis !== 'undefined' ? globalThis.__zerolens_supabase_client || null : null;
 
 try {
-    if (supabaseUrl && supabaseUrl.startsWith('https://') && supabaseAnonKey && supabaseAnonKey !== 'YOUR_SUPABASE_ANON_KEY_HERE') {
-        client = createClient(supabaseUrl, supabaseAnonKey)
-    } else {
+    if (!client && supabaseUrl && supabaseUrl.startsWith('https://') && supabaseAnonKey && supabaseAnonKey !== 'YOUR_SUPABASE_ANON_KEY_HERE') {
+        client = createClient(supabaseUrl, supabaseAnonKey);
+        if (typeof globalThis !== 'undefined') {
+            globalThis.__zerolens_supabase_client = client;
+        }
+    } else if (!client) {
         console.warn('Supabase credentials missing or invalid. Check your .env file.')
     }
 } catch (error) {
@@ -75,8 +78,10 @@ if (!client) {
 
 // Attach browser sessions only to configured first-party API destinations.
 if (typeof window !== 'undefined') {
+    const rawFetch = window.__zerolens_raw_fetch || window.fetch.bind(window);
+    window.__zerolens_raw_fetch = rawFetch;
     window.fetch = createAuthenticatedFetch({
-        fetch: window.fetch.bind(window),
+        fetch: rawFetch,
         getSession: () => client.auth.getSession(),
         origin: window.location.origin,
         apiBaseUrl: API_BASE_URL

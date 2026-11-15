@@ -496,10 +496,11 @@ export const renderFrameToCanvas = (
 
   // 9. Voiceover / Narration Box (if available)
   const voY = visualBoxY + visualBoxH + 36;
+  const rawVoiceover = currentBeat?.voiceover as any;
   const voVal = safeString(
-    typeof currentBeat?.voiceover === "object"
-      ? (currentBeat.voiceover?.script || currentBeat.voiceover?.text || currentBeat.voiceover?.voiceover || currentBeat.voiceover)
-      : currentBeat?.voiceover
+    typeof rawVoiceover === "object"
+      ? (rawVoiceover?.script || rawVoiceover?.text || rawVoiceover?.voiceover || rawVoiceover)
+      : rawVoiceover
   );
   if (voVal) {
     const voW = cardW - 100;

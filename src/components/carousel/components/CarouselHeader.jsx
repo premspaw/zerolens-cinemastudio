@@ -1,10 +1,13 @@
 import React from 'react';
+import { cn } from '../../../lib/utils';
 import { CAROUSEL_CATEGORIES } from '../carouselConstants';
 
 export function CarouselHeader({ studio }) {
   const {
     activeCategory,
     setActiveCategory,
+    selectedType,
+    reset,
   } = studio;
 
   return (

@@ -17,6 +17,7 @@ export default function SettingsTabsNav({ tabs, activeTab, setActiveTab }) {
             onClick={() => setActiveTab(tab.id)}
             className={cn(
               "flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer select-none shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]",
+              tab.mobileHidden && "hidden md:flex",
               isSelected
                 ? "bg-[#D5FF40] text-black"
                 : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"

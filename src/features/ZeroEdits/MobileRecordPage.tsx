@@ -118,9 +118,13 @@ export default function MobileRecordPage() {
   const [index, setIndex] = useState(0);
   const [activeWordIndex, setActiveWordIndex] = useState(0);
   const activeWordIndexRef = useRef(0);
+  const [take, setTake] = useState<Blob | null>(null);
+  const [preview, setPreview] = useState("");
+  const [sent, setSent] = useState(false);
+
   const recordingRef = useRef(recording);
   const pausedRef = useRef(paused);
-  const takeRef = useRef(take);
+  const takeRef = useRef<Blob | null>(take);
   const countdownRef = useRef(countdown);
   const facingModeRef = useRef(facingMode);
   const handsFreeAutoStartRef = useRef(handsFreeAutoStart);
@@ -159,10 +163,6 @@ export default function MobileRecordPage() {
   // Full Body Tracking State
   const [fullBodyInfo, setFullBodyInfo] = useState<FullBodyAnalysis | null>(null);
   const [trackingReady, setTrackingReady] = useState(false);
-
-  const [take, setTake] = useState<Blob | null>(null);
-  const [preview, setPreview] = useState("");
-  const [sent, setSent] = useState(false);
 
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);

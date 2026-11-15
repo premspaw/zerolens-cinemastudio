@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, FolderOpen, ImagePlus, Loader2, Maximize2, Pause, Plus, RotateCcw, RotateCw } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Clock, Download, Film, FolderOpen, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw } from 'lucide-react';
 import {
   Icon3DClapper,
   Icon3DFlame,
@@ -241,7 +241,21 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [savedStoriesLoading, setSavedStoriesLoading] = useState(false);
   const [savedStoriesError, setSavedStoriesError] = useState('');
   const [savedStoriesMenuOpen, setSavedStoriesMenuOpen] = useState(false);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+  const templateMenuRef = useRef(null);
   const [startingNewStory, setStartingNewStory] = useState(false);
+
+  useEffect(() => {
+    if (!templateMenuOpen) return undefined;
+    const handleOutside = (event) => {
+      if (templateMenuRef.current && !templateMenuRef.current.contains(event.target)) {
+        setTemplateMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [templateMenuOpen]);
   const [openingStoryId, setOpeningStoryId] = useState('');
   const [storageUserId, setStorageUserId] = useState(null);
   const [r2SyncStatus, setR2SyncStatus] = useState('idle');
@@ -1779,16 +1793,311 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const manualAction = manualDraft?.stage === 'references_ready' && !manualScriptChanged && !manualVisualChange && !manualNeedsReferenceRefresh ? generateManualVideo : prepareManualReferences;
   const manualActionLabel = manualDraft?.stage !== 'references_ready' ? (manualDraft?.inputType === 'verbatim_script' ? 'Create cast & location sheets' : 'Create character sheets') : manualScriptChanged || manualVisualChange || manualNeedsReferenceRefresh ? 'Rebuild character sheets' : 'Generate video';
   const manualUploadedReferences = manualDraft ? (workspace.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId)) : [];
+  const [mobileAiTab, setMobileAiTab] = useState('chat');
+  const activePreviewItem = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images');
+
+  const handleMobileDownload = () => {
+    if (!activePreviewItem?.url) return;
+    const link = document.createElement('a');
+    const url = activePreviewItem.url;
+    link.href = url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
+    link.download = `${String(activePreviewItem.title || workspace.topic || 'AI_Studio_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${activePreviewItem.kind === 'Images' ? 'png' : 'mp4'}`;
+    link.target = '_blank';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const workspaceView = (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#0a0b0e] text-white lg:flex-row">
-      <aside className="flex max-h-[24vh] w-full shrink-0 flex-col border-b border-white/[.08] bg-[#0e0f11] lg:max-h-none lg:w-[250px] lg:border-b-0 lg:border-r xl:w-[285px]">
+      {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) aligned next to top-left AppleDockNav */}
+      <div className="lg:hidden shrink-0 pt-2 pb-1.5 pl-[64px] pr-2.5 bg-[#0A0B0E] border-b border-[#222736] z-30 flex items-center">
+        <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#242938] bg-[#12141C] p-1">
+          <button
+            type="button"
+            onClick={() => setMobileAiTab('chat')}
+            aria-pressed={mobileAiTab === 'chat'}
+            className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              mobileAiTab === 'chat'
+                ? 'bg-[#D5FF40] text-[#0A0B0E] shadow-xs'
+                : 'text-[#949EBA] hover:text-white'
+            }`}
+          >
+            <MessageSquare size={12} />
+            <span>Chat &amp; Edit</span>
+            {beats.length > 0 && (
+              <span
+                className={`mono text-[9px] px-1.5 py-0.2 rounded-full ${
+                  mobileAiTab === 'chat'
+                    ? 'bg-[#0A0B0E]/15 text-[#0A0B0E]'
+                    : 'bg-[#1C1F2B] text-[#D5FF40]'
+                }`}
+              >
+                {beats.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileAiTab('preview');
+              if (!savedStories.length && !savedStoriesLoading) {
+                void openSavedStories();
+              }
+            }}
+            aria-pressed={mobileAiTab === 'preview'}
+            className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              mobileAiTab === 'preview'
+                ? 'bg-[#D5FF40] text-[#0A0B0E] shadow-xs'
+                : 'text-[#949EBA] hover:text-white'
+            }`}
+          >
+            <Film size={12} />
+            <span>Preview &amp; Gallery</span>
+            {activePreviewItem && (
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  mobileAiTab === 'preview'
+                    ? 'bg-[#0A0B0E]'
+                    : 'bg-[#00FF87] animate-pulse'
+                }`}
+              />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* DESKTOP ONLY (lg+): Left Assets & Templates Sidebar */}
+      <aside className="hidden lg:flex w-full shrink-0 flex-col border-b border-white/[.08] bg-[#0e0f11] lg:max-h-none lg:w-[250px] lg:border-b-0 lg:border-r xl:w-[285px]">
         <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div><div className="text-[11px] font-semibold">Assets</div><div className="mt-0.5 text-[9px] text-white/35">Your saved story assets</div></div><label className={`grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-white/55 hover:text-white ${isUploadingReference ? 'cursor-wait opacity-50' : 'cursor-pointer'}`} title={isUploadingReference ? 'Saving reference...' : 'Upload asset'}><ImagePlus size={14}/><input type="file" accept="image/*,audio/*" multiple className="hidden" disabled={isUploadingReference} onChange={addReference}/></label></div>
         <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/[.06] px-3 py-2">{FILTERS.map((item) => <button key={item} onClick={() => setFilter(item)} className={`shrink-0 rounded-lg px-2 py-1.5 text-[8px] ${filter === item ? 'bg-white/[.09] text-white' : 'text-white/35 hover:text-white/70'}`}>{item}{item === 'All assets' && <span className="ml-1 text-white/35">{galleryAssets.length}</span>}</button>)}</div>
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">{visibleAssets.length ? <div className="grid grid-cols-2 gap-2">{visibleAssets.map((asset) => <button key={asset.id} onClick={() => setSelected(asset)} className="group overflow-hidden rounded-xl border border-white/[.08] bg-[#151619] text-left hover:border-white/20"><div className="relative aspect-[4/5] overflow-hidden bg-black">{asset.kind === 'Videos' ? <video src={asset.url} className="h-full w-full object-cover" muted/> : asset.kind === 'Audio' ? <div className="flex h-full items-center justify-center"><Icon3DSoundWave className="w-7 h-7"/></div> : <img src={asset.url} alt={asset.title} className="h-full w-full object-cover"/>}<span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-1 text-[6px] font-bold text-white/80">{userFacingAssetBadge(asset.badge)}</span></div><div className="truncate px-2 py-1.5 text-[8px] text-white/65">{asset.title}</div></button>)}</div> : <div className="grid h-full min-h-[120px] place-items-center rounded-xl border border-dashed border-white/[.09] text-center text-[9px] text-white/35">Your images, scenes, and audio will appear here.</div>}</div>
         <div className="shrink-0 border-t border-white/[.07] px-3 py-3"><div className="mb-2 text-[8px] uppercase tracking-[.16em] text-white/35">Choose a video template</div><div className="space-y-1.5">{TEMPLATES.map((template) => { const active = selectedTemplate === template.id; return <button key={template.id} type="button" aria-pressed={active} onClick={() => chooseTemplate(template.id)} className={`flex w-full items-center gap-2 rounded-xl border p-2.5 text-left transition ${active ? 'border-[#d2ff58]/50 bg-[#d2ff58]/[.08] text-white shadow-[inset_2px_0_0_#d2ff58]' : 'border-white/[.08] bg-white/[.02] text-white/55 hover:border-white/20 hover:text-white/80'}`}><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${active ? 'bg-[#d2ff58]/15 text-[#d2ff58]' : 'bg-white/[.05] text-white/45'}`}>{template.icon}</span><span className="min-w-0 flex-1"><span className="block text-[9px] font-semibold">{template.name}</span><span className="mt-0.5 block text-[7px] text-white/35">{template.subtitle}</span></span>{active && <Check size={13} className="shrink-0 text-[#d2ff58]"/>}</button>; })}</div><div className="mt-2 text-[7px] text-white/30">Template switches story structure, image prompts, motion and native audio direction.</div></div>
       </aside>
-      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={{backgroundImage:'radial-gradient(ellipse 62% 280px at 50% 100%, rgba(213,255,64,0.10), transparent 72%), linear-gradient(rgba(148,158,186,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.035) 1px, transparent 1px)',backgroundSize:'100% 280px, 20px 20px, 20px 20px'}}>
+
+      {/* MOBILE ONLY (< lg): Tab 2 — Video + Download + History Drop-up */}
+      {mobileAiTab === 'preview' && (
+        <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-[#08090D] overflow-hidden px-3 pt-2.5 pb-3 gap-2.5 relative">
+          {/* 1. VIDEO PREVIEW STAGE */}
+          <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
+            <div className="relative w-full mx-auto flex-1 min-h-0 rounded-xl overflow-hidden border border-[#1E2330] bg-[#050608] flex items-center justify-center">
+              {activePreviewItem?.kind === 'Videos' ? (
+                <video
+                  ref={previewVideoRef}
+                  key={activePreviewItem.id}
+                  src={activePreviewItem.url}
+                  playsInline
+                  muted={previewMuted}
+                  className="h-full w-full object-contain"
+                  onPlay={() => setIsPreviewPlaying(true)}
+                  onPause={() => setIsPreviewPlaying(false)}
+                  onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)}
+                  onLoadedMetadata={(event) => {
+                    setPreviewDuration(event.currentTarget.duration || Number(activePreviewItem.duration) || 0);
+                    setPreviewTime(0);
+                  }}
+                  onEnded={() => setIsPreviewPlaying(false)}
+                />
+              ) : activePreviewItem?.kind === 'Images' ? (
+                <img
+                  src={activePreviewItem.url}
+                  alt={activePreviewItem.title || 'Selected visual'}
+                  className="h-full w-full object-contain"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center px-4 py-8">
+                  <div className="w-11 h-11 rounded-2xl bg-[#14161D] border border-[#2A2E3D] flex items-center justify-center mb-2.5 text-[#D5FF40]">
+                    <Film size={20} />
+                  </div>
+                  <p className="text-xs font-bold text-white">No video selected</p>
+                  <button
+                    type="button"
+                    onClick={() => setMobileAiTab('chat')}
+                    className="mt-3 px-4 py-1.5 rounded-full bg-[#D5FF40] text-[#0A0B0E] text-[11px] font-bold cursor-pointer"
+                  >
+                    Create in Chat
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 2. DOWNLOAD BAR */}
+            {activePreviewItem && (
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                {activePreviewItem.kind === 'Videos' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const video = previewVideoRef.current;
+                      if (!video) return;
+                      if (video.paused) video.play().catch(() => {});
+                      else video.pause();
+                    }}
+                    className="h-10 px-4 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition cursor-pointer shrink-0"
+                  >
+                    {isPreviewPlaying ? (
+                      <Pause size={13} />
+                    ) : (
+                      <Play size={13} className="fill-current" />
+                    )}
+                    <span>{isPreviewPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleMobileDownload}
+                  className="h-10 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer"
+                >
+                  <Download size={14} />
+                  <span>{activePreviewItem.kind === 'Images' ? 'Download Image' : 'Download MP4'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 3. HISTORY DROP-UP */}
+          {mobileHistoryOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-20 bg-black/40"
+                onClick={() => setMobileHistoryOpen(false)}
+              />
+              <div className="absolute inset-x-3 bottom-[56px] z-30 max-h-[55vh] overflow-y-auto custom-scrollbar rounded-2xl border border-[#262B3D] bg-[#0B0D13]/95 backdrop-blur-xl p-3 shadow-[0_-16px_40px_rgba(0,0,0,0.75)]">
+                {savedStoriesLoading && savedStories.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 py-4 text-[11px] text-[#8E97B0]">
+                    <Loader2 size={13} className="animate-spin text-[#D5FF40]" />
+                    <span>Loading history…</span>
+                  </div>
+                ) : savedStories.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {savedStories.map((story) => {
+                      const isCurrent = story.storyId === workspace.activeStoryId;
+                      const isOpening = openingStoryId === story.storyId;
+                      return (
+                        <button
+                          key={story.storyId}
+                          type="button"
+                          disabled={busy || Boolean(openingStoryId)}
+                          onClick={() => {
+                            setMobileHistoryOpen(false);
+                            void openSavedStory(story.storyId);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border text-left transition cursor-pointer disabled:opacity-50 ${
+                            isCurrent
+                              ? 'bg-[#D5FF40]/12 border-[#D5FF40]'
+                              : 'bg-[#12151F] border-[#1F2433] hover:border-[#2E354B]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${
+                                isCurrent
+                                  ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                                  : 'bg-[#0A0B0E] text-[#C0C2B8] border border-[#262B3D]'
+                              }`}
+                            >
+                              {isOpening ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                <Play size={11} className="fill-current ml-0.5" />
+                              )}
+                            </span>
+                            <span
+                              className={`text-xs font-semibold truncate ${
+                                isCurrent ? 'text-[#D5FF40]' : 'text-white'
+                              }`}
+                            >
+                              {story.topic || 'Untitled story'}
+                            </span>
+                          </div>
+                          <span className="mono text-[9.5px] text-[#8E97B0] shrink-0">
+                            {Number(story.totalDuration) > 0 ? `${story.totalDuration}s` : 'Saved'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : galleryAssets.filter((a) => a.kind === 'Videos').length > 0 ? (
+                  <div className="space-y-1.5">
+                    {galleryAssets
+                      .filter((a) => a.kind === 'Videos')
+                      .map((videoAsset) => {
+                        const isCurrent = activePreviewItem?.id === videoAsset.id;
+                        return (
+                          <button
+                            key={videoAsset.id}
+                            type="button"
+                            onClick={() => {
+                              setSelected(videoAsset);
+                              setMobileHistoryOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border text-left transition cursor-pointer ${
+                              isCurrent
+                                ? 'bg-[#D5FF40]/12 border-[#D5FF40]'
+                                : 'bg-[#12151F] border-[#1F2433]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${
+                                  isCurrent
+                                    ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                                    : 'bg-[#0A0B0E] text-[#C0C2B8] border border-[#262B3D]'
+                                }`}
+                              >
+                                <Play size={11} className="fill-current ml-0.5" />
+                              </span>
+                              <span
+                                className={`text-xs font-semibold truncate ${
+                                  isCurrent ? 'text-[#D5FF40]' : 'text-white'
+                                }`}
+                              >
+                                {videoAsset.title || 'Generated Video'}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#647087] py-4 text-center">
+                    No stories in history yet.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMobileHistoryOpen((prev) => !prev)}
+            aria-expanded={mobileHistoryOpen}
+            className="shrink-0 relative z-30 flex items-center justify-between rounded-2xl border border-[#222736] bg-[#0B0D13] px-3.5 py-2.5 text-left transition hover:border-[#2E354B] cursor-pointer"
+          >
+            <div className="flex items-center gap-2 text-[#949EBA]">
+              <Clock size={13} className="text-[#D5FF40]" />
+              <span className="mono text-[10px] font-bold uppercase tracking-wider text-white">
+                History
+              </span>
+              {savedStories.length > 0 && (
+                <span className="mono text-[10px] px-1.5 py-0.5 rounded-md bg-white/[0.06] text-[#8E97B0]">
+                  {savedStories.length}
+                </span>
+              )}
+            </div>
+            <ChevronUp
+              size={15}
+              className={`text-[#8E97B0] transition-transform duration-200 ${
+                mobileHistoryOpen ? 'rotate-180 text-[#D5FF40]' : ''
+              }`}
+            />
+          </button>
+        </div>
+      )}
+
+      <main className={`${mobileAiTab === 'preview' ? 'hidden lg:flex' : 'flex'} relative min-h-0 min-w-0 flex-1 flex-col`} style={{backgroundImage:'radial-gradient(ellipse 62% 280px at 50% 100%, rgba(213,255,64,0.10), transparent 72%), linear-gradient(rgba(148,158,186,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.035) 1px, transparent 1px)',backgroundSize:'100% 280px, 20px 20px, 20px 20px'}}>
         <div className="min-h-0 flex-1 overflow-hidden p-2 sm:p-3">
           {manualScriptOpen && !busy ? <section className="mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.09] bg-[#101114]/95 shadow-2xl">
             <div className="flex shrink-0 items-center justify-between border-b border-white/[.08] px-5 py-4"><div><div className="flex items-center gap-2 text-[8px] font-semibold uppercase tracking-[.18em] text-amber-300"><Icon3DScript className="w-3.5 h-3.5"/> Manual script input</div><h2 className="mt-1 text-base font-semibold">Bring your own script</h2><p className="mt-1 text-[9px] text-white/45">{TEMPLATES.find((item) => item.id === selectedTemplate)?.name} · {parseInt(duration, 10) || 10}s · paste dialogue or upload a text script</p></div><button type="button" onClick={() => setManualScriptOpen(false)} className="rounded-lg border border-white/10 px-3 py-1.5 text-[8px] text-white/55 transition hover:border-white/25 hover:text-white">Close</button></div>
@@ -1853,8 +2162,93 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             updateSceneEdit={updateSceneEdit}
             applyStoryboardCuts={applyStoryboardCuts}
           />}
-        </div>        <div className="shrink-0 border-t border-white/[.08] bg-[#0b0c0e]/95 px-2 pt-1">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-3 pb-2 pt-1">
+        </div>        <div className="shrink-0 border-t border-white/[.08] bg-[#0b0c0e]/95 px-2 pt-1.5">
+          {/* MOBILE ONLY (< lg): Template Drop-Up + Auto/Manual above chat bar */}
+          <div className="flex lg:hidden items-center justify-between gap-2 px-1 pb-1.5">
+            <div className="relative" ref={templateMenuRef}>
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={templateMenuOpen}
+                onClick={() => setTemplateMenuOpen((prev) => !prev)}
+                className="h-8 px-2.5 rounded-lg border border-white/[0.1] bg-[#14161D] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#d2ff58]/40 transition-colors"
+              >
+                <span className="text-[#d2ff58] shrink-0">
+                  {TEMPLATES.find((item) => item.id === selectedTemplate)?.icon}
+                </span>
+                <span className="truncate max-w-[130px]">
+                  {TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D'}
+                </span>
+                <ChevronDown
+                  size={12}
+                  className={`text-white/55 transition-transform ${templateMenuOpen ? 'rotate-0' : 'rotate-180'}`}
+                />
+              </button>
+
+              {templateMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Choose video template"
+                  className="absolute bottom-full left-0 mb-1.5 z-50 w-56 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                >
+                  {TEMPLATES.map((template) => {
+                    const active = selectedTemplate === template.id;
+                    return (
+                      <button
+                        key={template.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          chooseTemplate(template.id);
+                          setTemplateMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left transition cursor-pointer ${
+                          active
+                            ? 'bg-[#d2ff58]/15 text-[#d2ff58]'
+                            : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
+                        }`}
+                      >
+                        <span className="shrink-0">{template.icon}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[11px] font-semibold truncate">{template.name}</span>
+                          <span className="block text-[9px] text-white/45 truncate">{template.subtitle}</span>
+                        </span>
+                        {active && <Check size={12} className="shrink-0 text-[#d2ff58]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex shrink-0 rounded-lg border border-white/[.09] bg-black/40 p-0.5">
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={autoMode}
+                onClick={() => changeAutoMode(true)}
+                className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                  autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/55'
+                }`}
+              >
+                Auto
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={!autoMode}
+                onClick={() => changeAutoMode(false)}
+                className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                  !autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/55'
+                }`}
+              >
+                Manual
+              </button>
+            </div>
+          </div>
+
+          <div className="hidden lg:flex flex-wrap items-center justify-between gap-3 px-3 pb-2 pt-1">
             <div><div className="text-[8px] font-semibold text-white/70">Creation mode</div><div className="mt-0.5 text-[7px] text-white/35">{autoMode ? 'One click: script, references, and video.' : 'Review the script and cast sheets before video generation.'}</div></div>
             <div className="flex flex-wrap items-center justify-end gap-1.5">
               <div className="relative" ref={savedStoriesMenuRef}>
@@ -1892,7 +2286,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={null} referenceImageUrl={null} handleClearReferenceImage={() => {}} handleReferenceImageFile={() => {}} referenceImageInputRef={null} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-2"><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 text-[9px] font-semibold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15"><Icon3DScript className="w-3.5 h-3.5"/>Script</button><label title="Output video length" className="relative flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-3 text-[10px] font-semibold text-white shadow-[0_0_22px_rgba(56,189,248,.08)] transition hover:border-sky-400/50"><Icon3DClapper className="w-3.5 h-3.5"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-4 text-[10px] font-semibold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={12} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const topic = (embedded ? z3dInput : prompt).trim(); if (!topic || busyRef.current) return; if (embedded) setZ3dInput(""); else setPrompt(""); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
         </div>
       </main>
-      <aside className="relative flex h-[42vh] min-h-[320px] w-full shrink-0 flex-col overflow-hidden border-t border-white/[.08] bg-[#0e0f11] lg:h-full lg:w-[390px] lg:border-l lg:border-t-0 xl:w-[420px]">
+      <aside className="hidden lg:flex relative h-full w-[390px] shrink-0 flex-col overflow-hidden border-l border-white/[.08] bg-[#0e0f11] xl:w-[420px]">
         <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-sky-400/[.08] blur-[80px]"/><div className="pointer-events-none absolute -bottom-24 -left-16 h-64 w-64 rounded-full bg-[#d2ff58]/[.07] blur-[80px]"/>
         <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10"><Icon3DPlay className="w-3.5 h-3.5"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[300px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">9:16</span></div>
         <div className="custom-scrollbar relative min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">

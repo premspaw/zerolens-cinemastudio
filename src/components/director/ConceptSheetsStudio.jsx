@@ -1,15 +1,19 @@
 import React from 'react';
 import {
     Image as ImageIcon, Sparkles, Plus, Loader2, LayoutGrid, User, MapPin, Box, Layers,
-    Maximize2, RefreshCw, Trash2, Check, Video, Clapperboard
+    Maximize2, RefreshCw, Trash2, Check, Video, Clapperboard, ChevronDown
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { resolveUrl } from '../../config/apiConfig';
+import { VISUAL_STYLES } from './directorConstants';
 
 export function ConceptSheetsStudio({ studio }) {
     const {
         conceptSheets,
         conceptCategoryFilter, setConceptCategoryFilter,
+        visualStyle, setVisualStyle,
+        scriptText, dialogueText,
+        syncConceptSheetsFromStory,
         selectedImageEngine, setSelectedImageEngine,
         isBatchGeneratingSheets,
         handleBatchGenerateSheets,

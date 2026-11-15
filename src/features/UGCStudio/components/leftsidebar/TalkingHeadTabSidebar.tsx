@@ -21,13 +21,13 @@ export function TalkingHeadTabSidebar() {
   } = useUGC();
 
   return (
-    <div className="space-y-4 font-sans">
+    <div className="space-y-3 font-sans">
       <div className="flex items-center justify-between w-full">
-        <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-2">
-          <Camera size={12} className="text-[#D5FF40]" /> Reference Assets
+        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+          <Camera className="size-3.5 text-[#c8f135]" /> Reference Assets
         </h2>
-        <span className="text-[8px] font-black text-[#D5FF40] bg-[#D5FF40]/10 px-1.5 py-0.5 rounded border border-[#D5FF40]/20 uppercase tracking-widest font-mono">
-          ⚡ {getImageCost()}
+        <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
+          {getImageCost()}
         </span>
       </div>
 
@@ -35,7 +35,7 @@ export function TalkingHeadTabSidebar() {
       <div className="grid grid-cols-3 gap-2">
         {/* Person */}
         <div className="space-y-1">
-          <div className="relative group aspect-square bg-[#0C0C0E] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/50 transition-colors flex items-center justify-center">
+          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
             <input
               type="file"
               accept="image/*"
@@ -47,26 +47,28 @@ export function TalkingHeadTabSidebar() {
             />
             {thPersonImg ? (
               <>
-                <img src={resolveUrl(thPersonImg.url)} alt="Person" className="w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-0" />
+                <img src={resolveUrl(thPersonImg.url)} alt="Person" className="w-full h-full object-cover" />
                 <button
-                  onClick={ev => { ev.stopPropagation(); setThPersonImg(null); }}
-                  className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 text-red-500 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto cursor-pointer"
+                  type="button"
+                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThPersonImg(null); }}
+                  aria-label="Remove person image"
+                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
-                  <X size={18} strokeWidth={2} />
+                  <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors">
-                <User size={18} strokeWidth={1.5} />
+              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
+                <User className="size-4" />
               </div>
             )}
           </div>
-          <p className="text-[7px] text-center font-black text-[#C0C2B8]/50 uppercase tracking-widest">Person</p>
+          <p className="text-[10px] text-center font-medium text-neutral-400">Person</p>
         </div>
 
         {/* Product */}
         <div className="space-y-1">
-          <div className="relative group aspect-square bg-[#0C0C0E] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/50 transition-colors flex items-center justify-center">
+          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
             <input
               type="file"
               accept="image/*"
@@ -78,26 +80,28 @@ export function TalkingHeadTabSidebar() {
             />
             {thProductImg ? (
               <>
-                <img src={resolveUrl(thProductImg.url)} alt="Product" className="w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-0" />
+                <img src={resolveUrl(thProductImg.url)} alt="Product" className="w-full h-full object-cover" />
                 <button
-                  onClick={ev => { ev.stopPropagation(); setThProductImg(null); }}
-                  className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 text-red-500 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto cursor-pointer"
+                  type="button"
+                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThProductImg(null); }}
+                  aria-label="Remove product image"
+                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
-                  <X size={18} strokeWidth={2} />
+                  <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors">
-                <Package size={18} strokeWidth={1.5} />
+              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
+                <Package className="size-4" />
               </div>
             )}
           </div>
-          <p className="text-[7px] text-center font-black text-[#C0C2B8]/50 uppercase tracking-widest">Product</p>
+          <p className="text-[10px] text-center font-medium text-neutral-400">Product</p>
         </div>
 
         {/* Location */}
         <div className="space-y-1">
-          <div className="relative group aspect-square bg-[#0C0C0E] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/50 transition-colors flex items-center justify-center">
+          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
             <input
               type="file"
               accept="image/*"
@@ -109,66 +113,69 @@ export function TalkingHeadTabSidebar() {
             />
             {thLocationImg ? (
               <>
-                <img src={resolveUrl(thLocationImg.url)} alt="Location" className="w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-0" />
+                <img src={resolveUrl(thLocationImg.url)} alt="Stage" className="w-full h-full object-cover" />
                 <button
-                  onClick={ev => { ev.stopPropagation(); setThLocationImg(null); }}
-                  className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 text-red-500 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto cursor-pointer"
+                  type="button"
+                  onClick={ev => { ev.stopPropagation(); ev.preventDefault(); setThLocationImg(null); }}
+                  aria-label="Remove stage image"
+                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                 >
-                  <X size={18} strokeWidth={2} />
+                  <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors">
-                <MapPin size={18} strokeWidth={1.5} />
+              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
+                <MapPin className="size-4" />
               </div>
             )}
           </div>
-          <p className="text-[7px] text-center font-black text-[#C0C2B8]/50 uppercase tracking-widest">Stage</p>
+          <p className="text-[10px] text-center font-medium text-neutral-400">Stage</p>
         </div>
       </div>
 
       {/* Product Scan */}
-      <section className="space-y-3 border-t border-white/10 pt-4">
-        <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-1.5">
-          <Search size={10} className="text-[#D5FF40]" /> Product Scan
+      <section className="space-y-2.5 border-t border-white/[0.07] pt-3">
+        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+          <Search className="size-3.5 text-[#c8f135]" /> Product Scan
         </h2>
         <button
+          type="button"
           onClick={() => void analyzeProduct()}
           disabled={isAnalyzing || !thProductImg}
-          className={`w-full py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            isAnalyzing ? 'bg-white/5 text-white/20 cursor-not-allowed' :
-            !thProductImg ? 'bg-white/5 text-white/10 cursor-not-allowed border border-white/5' :
-            'bg-[#D5FF40]/15 border border-[#D5FF40]/30 text-[#D5FF40] hover:bg-[#D5FF40] hover:text-black'
+          className={`w-full py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+            isAnalyzing ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed' :
+            !thProductImg ? 'bg-neutral-900 text-neutral-600 cursor-not-allowed border border-white/[0.05]' :
+            'bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135] hover:bg-[#c8f135] hover:text-black'
           }`}
         >
-          {isAnalyzing ? <><Loader2 size={10} className="animate-spin" /> Scanning…</> : <><Search size={10} /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>}
+          {isAnalyzing ? <><Loader2 className="size-3.5 animate-spin" /> Scanning</> : <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>}
         </button>
         {productAnalysis && (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
-            {productAnalysis.productName && <p className="text-[10px] font-black text-white tracking-wide leading-tight">{productAnalysis.productName}</p>}
-            {productAnalysis.description && <p className="text-[8px] text-[#C0C2B8]/60 font-mono leading-relaxed line-clamp-4">{productAnalysis.description}</p>}
+            {productAnalysis.productName && <p className="text-xs font-semibold text-white leading-tight">{productAnalysis.productName}</p>}
+            {productAnalysis.description && <p className="text-[11px] text-neutral-400 leading-relaxed line-clamp-4">{productAnalysis.description}</p>}
             {Array.isArray(productAnalysis.keyBenefits) && productAnalysis.keyBenefits.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {(productAnalysis.keyBenefits as string[]).slice(0, 4).map((b: string, i: number) => (
-                  <span key={i} className="px-1.5 py-0.5 rounded-md bg-[#D5FF40]/10 border border-[#D5FF40]/20 text-[7px] font-black text-[#D5FF40] uppercase tracking-widest">{b}</span>
+                  <span key={i} className="px-2 py-0.5 rounded-md bg-[#c8f135]/10 border border-[#c8f135]/20 text-[10px] font-medium text-[#c8f135]">{b}</span>
                 ))}
               </div>
             )}
           </motion.div>
         )}
-        {!thProductImg && <p className="text-[7px] text-[#C0C2B8]/40 font-mono uppercase tracking-widest text-center">Upload a product image first</p>}
+        {!thProductImg && <p className="text-[11px] text-neutral-500 text-center">Upload a product image first</p>}
       </section>
 
       {/* Animations */}
-      <section className="space-y-3 border-t border-white/10 pt-4">
-        <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-1.5">
-          <Sparkles size={10} className="text-[#D5FF40]" /> Motion &amp; Animations
+      <section className="space-y-2 border-t border-white/[0.07] pt-3">
+        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+          <Sparkles className="size-3.5 text-[#c8f135]" /> Motion &amp; Animations
         </h2>
         <div className="relative">
           <select
             value={thAnimation || 'none'}
             onChange={(e) => setThAnimation(e.target.value)}
-            className="w-full appearance-none bg-[#0C0C0E] border border-white/10 rounded-xl pl-3 pr-8 py-2 text-[10px] font-mono text-white/80 focus:outline-none focus:border-[#D5FF40]/50 transition-colors cursor-pointer"
+            className="w-full appearance-none bg-neutral-950 border border-white/[0.08] rounded-xl pl-3 pr-8 py-2 text-xs text-neutral-200 focus:outline-none focus:border-[#c8f135]/50 transition-colors cursor-pointer"
           >
             <option value="none">No Additional Animations</option>
             <option value="auto">Auto-Animation (Context-Aware)</option>
@@ -187,9 +194,9 @@ export function TalkingHeadTabSidebar() {
             <option value="social_proof">Social Proof</option>
             <option value="ui_overlays">UI Overlays</option>
           </select>
-          <ChevronDown size={12} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
+          <ChevronDown className="size-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none" />
         </div>
-        <p className="text-[7px] text-[#C0C2B8]/40 font-mono uppercase tracking-widest text-center">Applies script-aware motion graphics</p>
+        <p className="text-[11px] text-neutral-500 text-center">Applies script-aware motion graphics</p>
       </section>
     </div>
   );

@@ -54,7 +54,7 @@ export function StoryBankSidebar({ studio }: { studio: StoryBankStudio }) {
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-2">
-            {memoryBankList.map((mem, idx) => {
+            {memoryBankList.map((mem: any, idx: number) => {
               const isSelected = mem.id === activeMemory.id;
               return (
                 <div

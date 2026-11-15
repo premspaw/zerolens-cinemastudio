@@ -37,9 +37,11 @@ export default function UGC() {
     setIsTimelineOpen
   } = contextValue as any;
 
+  const hideMobileTabs = activeTab === 'home-tour' || activeTab === 'edit';
+
   return (
     <UGCContext.Provider value={contextValue as any}>
-      <div className="h-full flex flex-col bg-[#020202] text-white selection:bg-[#c8f135] selection:text-black relative">
+      <div className="h-full flex flex-col bg-neutral-950 text-white selection:bg-[#c8f135] selection:text-black relative">
         {/* Toast Notifications */}
         <Toast />
 
@@ -49,39 +51,42 @@ export default function UGC() {
         {/* Scene Templates Aside */}
         <SceneTemplatesAside />
 
+        {/* Mobile Header (Always visible above mode views so mode tabs are never hidden) */}
+        {isMobile && <Header />}
+
         {/* MOBILE VIEW TAB SWITCHER */}
-        {isMobile && (
-          <div className="flex md:hidden items-center justify-between px-3 py-2 bg-[#08080c] border-b border-white/[0.08] shrink-0 z-30">
-            <div className="flex items-center gap-1 bg-black/60 p-1 rounded-xl border border-white/10 w-full">
+        {isMobile && !hideMobileTabs && (
+          <div className="flex md:hidden items-center justify-between px-3 py-2 bg-neutral-950 border-b border-white/[0.07] shrink-0 z-30">
+            <div className="flex items-center gap-1 bg-neutral-900/90 p-1 rounded-xl border border-white/[0.07] w-full">
               <button
                 type="button"
                 onClick={() => setMobileTab('controls')}
                 className={cn(
-                  "flex-1 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+                  "flex-1 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
                   mobileTab === 'controls'
-                    ? "bg-[#c8f135] text-black shadow-md shadow-[#c8f135]/25"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-white text-neutral-950 shadow-sm"
+                    : "text-neutral-400 hover:text-white"
                 )}
               >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>UGC Controls</span>
+                <Sliders className="size-3.5" />
+                <span>Studio Setup</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMobileTab('gallery')}
                 className={cn(
-                  "flex-1 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer relative",
+                  "flex-1 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer relative",
                   mobileTab === 'gallery'
-                    ? "bg-[#c8f135] text-black shadow-md shadow-[#c8f135]/25"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-white text-neutral-950 shadow-sm"
+                    : "text-neutral-400 hover:text-white"
                 )}
               >
-                <Film className="w-3.5 h-3.5" />
+                <Film className="size-3.5" />
                 <span>Gallery</span>
                 {gallery?.length > 0 && (
                   <span className={cn(
-                    "text-[9px] font-mono px-1.5 py-0.2 rounded-full ml-1",
-                    mobileTab === 'gallery' ? "bg-black/25 text-black font-extrabold" : "bg-white/10 text-white/70"
+                    "text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-full leading-none",
+                    mobileTab === 'gallery' ? "bg-neutral-950/15 text-neutral-950 font-bold" : "bg-white/10 text-neutral-300"
                   )}>
                     {gallery.length}
                   </span>
@@ -96,7 +101,9 @@ export default function UGC() {
           {/* Left Sidebar */}
           <div className={cn(
             "h-full shrink-0",
-            isMobile ? (mobileTab === 'controls' ? "flex flex-1 w-full min-h-0" : "hidden") : "flex"
+            isMobile
+              ? (!hideMobileTabs && mobileTab === 'controls' ? "flex flex-1 w-full min-h-0" : "hidden")
+              : "flex"
           )}>
             <LeftSidebar />
           </div>
@@ -104,12 +111,14 @@ export default function UGC() {
           {/* Center Column — Gallery / Editor */}
           <div className={cn(
             "min-w-0 flex flex-col h-full overflow-hidden relative",
-            isMobile ? (mobileTab === 'gallery' ? "flex flex-1 w-full min-h-0" : "hidden") : "flex-1"
+            isMobile
+              ? (hideMobileTabs || mobileTab === 'gallery' ? "flex flex-1 w-full min-h-0" : "hidden")
+              : "flex-1"
           )}>
-            <Header />
+            {!isMobile && <Header />}
 
             {activeTab === 'edit' ? (
-              <div className="flex-1 min-h-0 p-4 bg-[#050506] flex flex-col">
+              <div className="flex-1 min-h-0 p-3 sm:p-4 bg-neutral-950 flex flex-col">
                 {inpaintImg ? (
                   <InpaintEditor
                     imageUrl={inpaintImg}
@@ -123,18 +132,18 @@ export default function UGC() {
                     }}
                   />
                 ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center gap-4 bg-[#0a0a0c] border border-white/5 rounded-2xl p-6 text-center select-none min-h-[300px]">
-                    <div className="w-16 h-16 rounded-2xl bg-purple-600/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
-                      <Wand2 size={28} />
+                  <div className="flex-1 flex flex-col items-center justify-center gap-4 bg-neutral-900/60 border border-white/[0.07] rounded-2xl p-6 text-center select-none min-h-[280px]">
+                    <div className="size-14 rounded-2xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-[#c8f135]">
+                      <Wand2 className="size-6" />
                     </div>
-                    <div className="space-y-1">
-                      <h3 className="text-sm font-black uppercase tracking-wider text-white">Frame Editor</h3>
-                      <p className="text-[10px] text-white/40 max-w-sm mx-auto leading-relaxed font-sans">
-                        Paint over any generated image or uploaded frame and use AI to modify or regenerate that specific area.
+                    <div className="space-y-1.5">
+                      <h3 className="text-sm font-semibold tracking-tight text-white">Frame Editor</h3>
+                      <p className="text-xs text-neutral-400 max-w-sm mx-auto leading-relaxed">
+                        Paint over any generated image or uploaded frame to modify a specific region.
                       </p>
                     </div>
-                    <div className="flex gap-3 mt-2">
-                      <label className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all shadow-lg shadow-purple-600/20">
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1">
+                      <label className="px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-neutral-950 text-xs font-semibold cursor-pointer transition-colors">
                         <input
                           type="file"
                           accept="image/*"
@@ -149,6 +158,7 @@ export default function UGC() {
                         Upload Image
                       </label>
                       <button
+                        type="button"
                         onClick={() => {
                           const firstImg = gallery?.find((item: any) => item.type === 'image');
                           if (firstImg) {
@@ -157,7 +167,7 @@ export default function UGC() {
                             showToast?.("No images in gallery to edit. Generate one or upload a file.", "info");
                           }
                         }}
-                        className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white border border-white/10 text-[10px] font-black uppercase tracking-widest transition-all"
+                        className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white border border-white/[0.08] text-xs font-medium transition-colors cursor-pointer"
                       >
                         Use Gallery Image
                       </button>
@@ -173,21 +183,21 @@ export default function UGC() {
 
             {/* Timeline Editor Panel */}
             {activeTab === 'edit' && timeline?.length > 0 && (
-              <div className="shrink-0 border-t border-white/[0.06] bg-[#080809]">
+              <div className="shrink-0 border-t border-white/[0.07] bg-neutral-950">
                 <button
+                  type="button"
                   onClick={() => setIsTimelineOpen(!isTimelineOpen)}
-                  className="w-full flex items-center gap-2 px-4 py-1.5 border-b border-white/[0.04] hover:bg-white/[0.02] active:bg-white/[0.04] transition-colors text-left focus:outline-none"
+                  className="w-full flex items-center gap-2 px-4 py-2 border-b border-white/[0.06] hover:bg-white/[0.03] transition-colors text-left focus:outline-none cursor-pointer"
                 >
-                  <div className="w-1.5 h-1.5 rounded-full bg-[#c8f135] animate-pulse" />
-                  <span className="text-[8px] font-black uppercase tracking-[0.2em] text-white/30">Timeline Editor</span>
-                  <span className="text-[7px] font-mono text-white/20">({timeline.length} clip{timeline.length !== 1 ? 's' : ''})</span>
-                  <div className="ml-auto flex items-center gap-2">
-                    <span className="text-[7px] font-bold uppercase tracking-wider text-white/30">
+                  <div className="size-1.5 rounded-full bg-[#c8f135]" />
+                  <span className="text-[11px] font-semibold text-neutral-300">Timeline Editor</span>
+                  <span className="text-[10px] font-mono tabular-nums text-neutral-500">({timeline.length} {timeline.length === 1 ? 'clip' : 'clips'})</span>
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <span className="text-[10px] font-medium text-neutral-400">
                       {isTimelineOpen ? 'Hide' : 'Show'}
                     </span>
                     <ChevronDown
-                      size={10}
-                      className={`text-white/40 transition-transform duration-200 ${isTimelineOpen ? '' : '-rotate-180'}`}
+                      className={`size-3.5 text-neutral-400 transition-transform duration-200 ${isTimelineOpen ? '' : '-rotate-180'}`}
                     />
                   </div>
                 </button>
@@ -199,12 +209,10 @@ export default function UGC() {
               </div>
             )}
 
-            {/* Floating Chatbox Overlay */}
+            {/* Floating Chatbox Overlay (Desktop only; mobile renders inline inside LeftSidebar) */}
             {!isMobile && <UGCChatDock />}
           </div>
         </div>
-
-        {isMobile && mobileTab === 'controls' && <UGCChatDock />}
 
         {/* Overlays & Modals */}
         <FocusModal />

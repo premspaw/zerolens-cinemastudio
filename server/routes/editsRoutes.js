@@ -79,6 +79,16 @@ export default function createEditsRouter(deps = {}) {
     String(raw || 'anon').trim().replace(/[^\w-]+/g, '_') || 'anon';
   const reelsUserId = (req) =>
     cleanReelsUserId(req.headers['x-user-id'] || req.body?.userId || req.query?.userId || 'anon');
+  const resolveVerifiedReelsUserId = async (req) => {
+    if (req.headers.authorization && typeof deps.requireAuth === 'function') {
+      try {
+        const user = await deps.requireAuth(req);
+        if (user?.id) return cleanReelsUserId(user.id);
+      } catch (_) {}
+    }
+    return reelsUserId(req);
+  };
+  const isSafeProjectId = (id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(id);
   const reelsDbPath = (userId) => `users/${userId}/zeroedits-reels.json`;
   const scriptsDbPath = (userId) => `users/${userId}/zeroedits-scripts.json`;
   const r2JsonReady = () =>
@@ -143,7 +153,7 @@ export default function createEditsRouter(deps = {}) {
   };
 
   router.get('/zeroedits/reels', async (req, res) => {
-    const userId = reelsUserId(req);
+    const userId = await resolveVerifiedReelsUserId(req);
     const reels = await readUserReels(userId);
     return res.json({ success: true, data: reels, userId, storage: r2JsonReady() ? 'r2+disk' : 'disk' });
   });
@@ -181,7 +191,7 @@ export default function createEditsRouter(deps = {}) {
 
   router.put('/zeroedits/reels', async (req, res) => {
     try {
-      const userId = reelsUserId(req);
+      const userId = await resolveVerifiedReelsUserId(req);
       if (!Array.isArray(req.body?.reels)) {
         return res.status(400).json({ success: false, error: 'reels array is required' });
       }
@@ -260,7 +270,7 @@ export default function createEditsRouter(deps = {}) {
 
   router.post('/zeroedits/reels/delete', async (req, res) => {
     try {
-      const userId = reelsUserId(req);
+      const userId = await resolveVerifiedReelsUserId(req);
       const id = req.body?.id;
       if (!id) return res.status(400).json({ success: false, error: 'id is required' });
       const reels = (await readUserReels(userId)).filter((r) => r?.id !== id);
@@ -304,7 +314,7 @@ export default function createEditsRouter(deps = {}) {
 
   router.get('/zeroedits/scripts', async (req, res) => {
     try {
-      const userId = reelsUserId(req);
+      const userId = await resolveVerifiedReelsUserId(req);
       const raw = await readUserJson(userId, 'zeroedits-scripts', emptyScriptWorkspace());
       const workspace = {
         ...emptyScriptWorkspace(),
@@ -330,7 +340,7 @@ export default function createEditsRouter(deps = {}) {
 
   router.put('/zeroedits/scripts', async (req, res) => {
     try {
-      const userId = reelsUserId(req);
+      const userId = await resolveVerifiedReelsUserId(req);
       const body = req.body?.workspace || req.body || {};
       const current = await readUserJson(userId, 'zeroedits-scripts', emptyScriptWorkspace());
       const next = {
@@ -367,7 +377,7 @@ export default function createEditsRouter(deps = {}) {
     }
   });
 
-  const DEFAULT_META_API_KEY = 'LLM_1860443481810017_68xXARFV7vSAirRAltuNyxLM3pQ';
+  const DEFAULT_META_API_KEY = process.env.DEFAULT_META_API_KEY || '';
   const META_MODELS = {
     wonder: process.env.META_WONDER_MODEL_ID || 'muse-wonder-1.0',
     spark: process.env.META_SPARK_MODEL_ID || 'muse-spark-1.3',
@@ -513,7 +523,10 @@ export default function createEditsRouter(deps = {}) {
     try {
       ensureDirs();
       const { id } = req.query;
-      if (id) {
+      if (id !== undefined) {
+        if (!isSafeProjectId(id)) {
+          return res.status(400).json({ success: false, error: 'Invalid project id' });
+        }
         const file = path.join(PROJECTS_DIR, `${id}.json`);
         if (!fs.existsSync(file)) {
           return res.status(404).json({ success: false, error: 'Project not found' });
@@ -556,6 +569,9 @@ export default function createEditsRouter(deps = {}) {
         return res.status(400).json({ success: false, error: 'Missing title or formatType' });
       }
 
+      if (body.id !== undefined && !isSafeProjectId(body.id)) {
+        return res.status(400).json({ success: false, error: 'Invalid project id' });
+      }
       const id = body.id || `proj-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const now = new Date().toISOString();
 
@@ -619,7 +635,9 @@ export default function createEditsRouter(deps = {}) {
   router.delete('/studio/project', (req, res) => {
     try {
       const { id } = req.query;
-      if (!id) return res.status(400).json({ success: false, error: 'Missing project id' });
+      if (!isSafeProjectId(id)) {
+        return res.status(400).json({ success: false, error: 'Invalid project id' });
+      }
       const file = path.join(PROJECTS_DIR, `${id}.json`);
       if (fs.existsSync(file)) fs.unlinkSync(file);
       const mdFile = path.join(PROJECTS_DIR, `${id}.md`);
@@ -642,10 +660,35 @@ export default function createEditsRouter(deps = {}) {
   // 2. Script Sessions (/api/script-session)
   // ──────────────────────────────────────────────────────────────────────────
   const memorySessions = new Map();
+  try {
+    if (fs.existsSync(SESSIONS_FILE)) {
+      const initial = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
+      if (initial && typeof initial === 'object') {
+        for (const [sid, val] of Object.entries(initial)) {
+          memorySessions.set(sid, val);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[script-session] Failed to preload sessions file:', e.message);
+  }
 
-  const readSessions = () => fs.existsSync(SESSIONS_FILE)
-    ? JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8')) : {};
-  const getSession = id => memorySessions.get(id) || Object.getOwnPropertyDescriptor(readSessions(), id)?.value;
+  let sessionWriteTimer = null;
+  let sessionWriteInFlight = Promise.resolve();
+  const scheduleSessionsFlush = () => {
+    if (sessionWriteTimer) clearTimeout(sessionWriteTimer);
+    sessionWriteTimer = setTimeout(() => {
+      sessionWriteTimer = null;
+      const snapshot = JSON.stringify(Object.fromEntries(memorySessions));
+      sessionWriteInFlight = sessionWriteInFlight
+        .then(() => fs.promises.writeFile(SESSIONS_FILE, snapshot, 'utf8'))
+        .catch((err) => {
+          console.warn('[script-session] Async persist failed:', err.message);
+        });
+    }, 150);
+  };
+
+  const getSession = id => memorySessions.get(id);
   const mobileDirectorProject = deps.VERTEX_PROJECT_ID || process.env.VERTEX_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || process.env.GOOGLE_PROJECT_ID;
   const mobileDirectorKeyFile = typeof deps.VERTEX_KEY === 'string' ? deps.VERTEX_KEY : undefined;
   deps.mobileDirectorCtx = {
@@ -659,11 +702,9 @@ export default function createEditsRouter(deps = {}) {
     location: process.env.MOBILE_DIRECTOR_LIVE_REGION || deps.VERTEX_REGION || (deps.VERTEX_LOCATION && deps.VERTEX_LOCATION !== 'global' ? deps.VERTEX_LOCATION : '') || 'us-central1',
     keyFile: mobileDirectorKeyFile,
     updateSession(id, changes) {
-      const sessions = readSessions();
       const session = { ...getSession(id), ...changes, updatedAt: new Date().toISOString() };
-      sessions[id] = session;
-      fs.writeFileSync(SESSIONS_FILE, JSON.stringify(sessions));
       memorySessions.set(id, session);
+      scheduleSessionsFlush();
     },
     analyze: options => callGeminiModel({ deps, ...options }),
   });
@@ -702,15 +743,7 @@ export default function createEditsRouter(deps = {}) {
         updatedAt: new Date().toISOString(),
       };
       memorySessions.set(sid, sessionData);
-
-      let diskSessions = {};
-      if (fs.existsSync(SESSIONS_FILE)) {
-        try {
-          diskSessions = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
-        } catch (_) {}
-      }
-      diskSessions[sid] = sessionData;
-      fs.writeFileSync(SESSIONS_FILE, JSON.stringify(diskSessions, null, 2), 'utf8');
+      scheduleSessionsFlush();
 
       const { mediaKey, creatorId, ...visible } = sessionData;
       return res.json({ success: true, session: visible });

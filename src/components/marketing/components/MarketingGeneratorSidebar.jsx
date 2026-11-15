@@ -1,10 +1,11 @@
 import React from 'react';
 import {
   Sparkles, Zap, Image as ImageIcon, Video, Layers, Upload, X, Loader2,
-  Trash2, Wand2, Plus, Sliders
+  Trash2, Wand2, Plus, Sliders, Building, ChevronRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../../../lib/utils';
+import { resolveUrl } from '../../../config/apiConfig';
 import {
   ENGINES,
   IMAGE_ENGINES,
@@ -47,6 +48,9 @@ export function MarketingGeneratorSidebar({ studio }) {
     logoInputRef,
     marketingCampaignType, setMarketingCampaignType,
     promptText, setPromptText,
+    selectedTemplate,
+    activeCategory,
+    showPropertyDetails, setShowPropertyDetails,
     recipeData, setRecipeData,
     realEstateData, setRealEstateData,
     medicalData, setMedicalData,
@@ -66,107 +70,71 @@ export function MarketingGeneratorSidebar({ studio }) {
     isGeneratingPrompt,
     handleGeneratePrompt,
     handleGenerate,
+    getAvailableSizes,
+    activeDurationOptions,
+    getRequiredCredits,
     pollMsg,
     userCredits
   } = studio;
 
   return (
     <div className={cn(
-                    "border-r border-white/10 bg-[#0c0c10] flex flex-col h-full min-h-0 transition-all duration-300 relative shrink-0",
+                    "border-r border-white/[0.07] bg-neutral-950 flex flex-col h-full min-h-0 transition-colors duration-200 relative shrink-0",
                     showGeneratorPanel
                         ? "flex w-full md:w-[360px] lg:w-[390px] xl:w-[410px]"
                         : "hidden"
                 )}>
 
                     {/* Header */}
-                    <div className="p-3 border-b border-white/10 flex items-center justify-between shrink-0 bg-black/60 backdrop-blur-md">
-                        <div className="flex items-center gap-2">
+                    <div className="hidden md:flex h-12 px-3.5 border-b border-white/[0.07] items-center justify-between shrink-0 bg-neutral-950/90 backdrop-blur-md">
+                        <div className="flex items-center gap-2.5">
                             <div className={cn(
-                                "w-7 h-7 rounded-lg flex items-center justify-center transition-all",
+                                "size-7 rounded-lg flex items-center justify-center transition-colors",
                                 workspaceMode === 'ads-studio'
-                                    ? "bg-rose-500/20 border border-rose-500/40 text-rose-400"
+                                    ? "bg-rose-500/15 border border-rose-500/30 text-rose-400"
                                     : "bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135]"
                             )}>
-                                <Sparkles className="w-3.5 h-3.5" />
+                                <Sparkles className="size-3.5" />
                             </div>
-                            <div>
-                                <h2 className="text-xs font-black uppercase tracking-wider text-white">
-                                    {workspaceMode === 'ads-studio' ? 'Ads Studio 1.0' : 'Marketing Studio'}
-                                </h2>
-                                <p className="text-[8px] text-white/40 font-mono">
-                                    {workspaceMode === 'ads-studio' ? 'Brief-to-Ad Commercial Workflow' : 'Viral Marketing Engine'}
-                                </p>
-                            </div>
+                            <h2 className="text-xs font-semibold tracking-tight text-neutral-100 text-balance">
+                                {workspaceMode === 'ads-studio' ? 'Ads Studio' : 'Marketing Studio'}
+                            </h2>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-amber-400/10 border border-amber-400/20 text-amber-300 text-[10px] font-mono font-bold">
-                                <Zap className="w-3 h-3 fill-amber-400 text-amber-400" />
-                                <span>{userCredits}⚡</span>
-                            </div>
+                        <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-medium tabular-nums">
+                            <Zap className="size-3 fill-amber-400 text-amber-400" />
+                            <span>{userCredits}</span>
                         </div>
                     </div>
 
-                    {/* Mode Switcher: Campaign Studio vs Ads Studio 1.0 */}
-                    <div className="p-2 border-b border-white/5 bg-black/30 shrink-0">
-                        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/5 border border-white/8">
-                            <button
-                                type="button"
-                                onClick={() => setWorkspaceMode('marketing')}
-                                className={cn(
-                                    "flex items-center justify-center gap-1.5 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all",
-                                    workspaceMode === 'marketing'
-                                        ? "bg-white text-black shadow-md font-black"
-                                        : "text-white/50 hover:text-white"
-                                )}
-                            >
-                                <Zap className="w-3.5 h-3.5" />
-                                <span>Campaign Studio</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setWorkspaceMode('ads-studio')}
-                                className={cn(
-                                    "flex items-center justify-center gap-1.5 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all",
-                                    workspaceMode === 'ads-studio'
-                                        ? "bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-md font-black"
-                                        : "text-rose-400/80 hover:text-rose-300"
-                                )}
-                            >
-                                <Sparkles className="w-3.5 h-3.5" />
-                                <span>Ads Studio 1.0</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* Image / Video Sub-mode switcher (ONLY in Campaign Studio mode) */}
+                    {/* Image / Video Sub-mode Switcher */}
                     {workspaceMode === 'marketing' && (
-                        <div className="p-2 border-b border-white/5 bg-black/20 shrink-0">
-                            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-white/5 border border-white/8">
+                        <div className="px-2 py-1.5 border-b border-white/[0.06] bg-neutral-950/60 shrink-0">
+                            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-neutral-900/80 border border-white/[0.06]">
                                 <button
                                     type="button"
                                     onClick={() => setGenerateMode("image")}
                                     className={cn(
-                                        "flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[9px] font-black uppercase tracking-wider transition-all",
+                                        "flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
                                         generateMode === "image"
-                                            ? "bg-white/20 text-white font-bold"
-                                            : "text-white/40 hover:text-white"
+                                            ? "bg-white/[0.12] text-neutral-100 font-semibold"
+                                            : "text-neutral-400 hover:text-neutral-100"
                                     )}
                                 >
-                                    <ImageIcon className="w-3 h-3" />
+                                    <ImageIcon className="size-3" />
                                     <span>Image & Carousels</span>
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setGenerateMode("video")}
                                     className={cn(
-                                        "flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[9px] font-black uppercase tracking-wider transition-all",
+                                        "flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
                                         generateMode === "video"
-                                            ? "bg-gradient-to-r from-pink-500 to-rose-500 text-white font-bold"
-                                            : "text-white/40 hover:text-white"
+                                            ? "bg-rose-500/85 text-white font-semibold"
+                                            : "text-neutral-400 hover:text-neutral-100"
                                     )}
                                 >
-                                    <Video className="w-3 h-3" />
+                                    <Video className="size-3" />
                                     <span>Video Studio</span>
                                 </button>
                             </div>
@@ -174,89 +142,85 @@ export function MarketingGeneratorSidebar({ studio }) {
                     )}
 
                     {/* Scrollable Form Body */}
-                    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3.5 space-y-3.5">
+                    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3.5 space-y-4">
                         {workspaceMode === 'ads-studio' ? (
-                            /* ── ADS STUDIO 1.0 CONTROLS ── */
                             <>
-                                {/* 1. Product Reference Photos (TOP) */}
-                                <div className="space-y-3 p-3 rounded-2xl bg-white/[0.02] border border-white/8">
-                                    <div className="space-y-1.5">
-                                        <div className="flex items-center justify-between">
-                                            <label className="text-[10px] font-black uppercase tracking-wider text-white/70 flex items-center gap-1.5">
-                                                <span>📸</span>
-                                                <span>Product Reference Photos ({adsImages.length}/10)</span>
-                                            </label>
-                                            {adsImages.length > 0 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setAdsImages([])}
-                                                    className="text-[8px] font-bold text-red-400 hover:text-red-300 uppercase tracking-wider cursor-pointer"
-                                                >
-                                                    Clear All
-                                                </button>
-                                            )}
-                                        </div>
+                                {/* Product Photos */}
+                                <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-white/[0.07] space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <label className="text-xs font-medium text-neutral-300 tabular-nums">
+                                            Product Photos ({adsImages.length}/10)
+                                        </label>
+                                        {adsImages.length > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setAdsImages([])}
+                                                className="text-[11px] font-medium text-red-400 hover:text-red-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded px-1"
+                                            >
+                                                Clear
+                                            </button>
+                                        )}
+                                    </div>
 
-                                        <div className="grid grid-cols-4 gap-2">
-                                            {adsImages.map((url, i) => (
-                                                <div key={i} className="relative group aspect-square rounded-xl overflow-hidden border border-rose-500/40 bg-black/60 shadow-md">
-                                                    <img src={url} alt={`product-${i}`} className="w-full h-full object-cover" />
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setAdsImages(prev => prev.filter((_, idx) => idx !== i))}
-                                                        className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
-                                                    >
-                                                        <X className="w-4 h-4 text-white" />
-                                                    </button>
-                                                </div>
-                                            ))}
-                                            {adsImages.length < 10 && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {adsImages.map((url, i) => (
+                                            <div key={i} className="relative group size-11 rounded-lg overflow-hidden border border-white/[0.14] bg-neutral-950 shrink-0">
+                                                <img src={url} alt={`Product photo ${i + 1}`} className="w-full h-full object-cover" />
                                                 <button
                                                     type="button"
-                                                    onClick={() => adsFileInputRef.current?.click()}
-                                                    disabled={adsIsUploading}
-                                                    className="aspect-square rounded-xl border-2 border-dashed border-white/20 hover:border-rose-400/60 bg-white/[0.02] hover:bg-rose-500/5 flex flex-col items-center justify-center gap-1 text-white/40 hover:text-white transition-all cursor-pointer group"
+                                                    onClick={() => setAdsImages(prev => prev.filter((_, idx) => idx !== i))}
+                                                    aria-label={`Remove product photo ${i + 1}`}
+                                                    className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
                                                 >
-                                                    {adsIsUploading ? (
-                                                        <Loader2 className="w-4 h-4 animate-spin text-rose-400" />
-                                                    ) : (
-                                                        <Plus className="w-4 h-4 group-hover:scale-110 transition-transform text-rose-400" />
-                                                    )}
-                                                    <span className="text-[8px] font-bold uppercase tracking-wider">
-                                                        {adsIsUploading ? "Uploading…" : "Add Photo"}
-                                                    </span>
+                                                    <X className="size-2.5 text-white" />
                                                 </button>
-                                            )}
-                                        </div>
+                                            </div>
+                                        ))}
+                                        {adsImages.length < 10 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => adsFileInputRef.current?.click()}
+                                                disabled={adsIsUploading}
+                                                aria-label="Add Product Photo"
+                                                className="size-11 rounded-lg border border-dashed border-white/20 hover:border-white/40 bg-neutral-800/50 hover:bg-neutral-800 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                                            >
+                                                {adsIsUploading ? (
+                                                    <Loader2 className="size-3.5 animate-spin text-rose-400" />
+                                                ) : (
+                                                    <Plus className="size-3.5" />
+                                                )}
+                                                <span className="text-[10px] font-medium leading-none">
+                                                    {adsIsUploading ? "Wait" : "Photo"}
+                                                </span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
-                                {/* 2. Creative Brief / Vision (BELOW PHOTOS) */}
+                                {/* Creative Brief */}
                                 <div className="space-y-1.5">
                                     <div className="flex items-center justify-between">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-rose-400 flex items-center gap-1">
-                                            <span>✍️</span>
-                                            <span>Ad Creative Brief / Vision</span>
+                                        <label className="text-xs font-medium text-neutral-200">
+                                            Creative Brief
                                         </label>
-                                        <span className="text-[9px] font-mono text-white/30">{adsPrompt.length}/8000</span>
+                                        <span className="text-[11px] text-neutral-500 tabular-nums">{adsPrompt.length}/8000</span>
                                     </div>
                                     <textarea
                                         value={adsPrompt}
                                         onChange={e => setAdsPrompt(e.target.value)}
-                                        placeholder="Describe your ad creative concept (e.g. Luxury skincare bottle resting on black volcanic sand at golden hour, rim lighting, sleek mist...)"
+                                        placeholder="Describe the product setting, lighting, and visual mood"
                                         rows={4}
-                                        className="w-full bg-[#141419] border border-white/15 focus:border-rose-400 rounded-xl p-3 text-xs text-white placeholder:text-white/25 outline-none resize-none leading-relaxed transition-all"
+                                        className="w-full bg-neutral-900/90 border border-white/[0.08] focus:border-white/30 rounded-xl p-3 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors"
                                     />
 
-                                    {/* Presets */}
-                                    <div className="flex flex-wrap gap-1 pt-1">
-                                        <span className="text-[8px] font-black uppercase text-white/30 self-center">Presets:</span>
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                        <span className="text-[11px] font-medium text-neutral-500">Presets</span>
                                         {ADS_PROMPT_PRESETS.map((p, idx) => (
                                             <button
                                                 key={idx}
                                                 type="button"
                                                 onClick={() => setAdsPrompt(p.prompt)}
-                                                className="text-[9px] px-2 py-0.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/60 hover:text-white transition-all font-medium cursor-pointer"
+                                                className="text-[11px] px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-white/[0.07] text-neutral-300 hover:text-white transition-colors font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                                             >
                                                 {p.label}
                                             </button>
@@ -264,12 +228,12 @@ export function MarketingGeneratorSidebar({ studio }) {
                                     </div>
                                 </div>
 
-                                {/* 3. Industry Niche */}
-                                <div className="space-y-1.5">
-                                    <label className="text-[10px] font-black uppercase tracking-wider text-white/60 block">
+                                {/* Industry Niche */}
+                                <div className="space-y-2">
+                                    <label className="text-xs font-medium text-neutral-300 block">
                                         Industry Niche
                                     </label>
-                                    <div className="flex flex-wrap gap-1">
+                                    <div className="flex flex-wrap gap-1.5">
                                         {ADS_NICHES.map(n => {
                                             const isSel = adsNiche === n && !adsCustomNiche;
                                             return (
@@ -278,8 +242,8 @@ export function MarketingGeneratorSidebar({ studio }) {
                                                     type="button"
                                                     onClick={() => { setAdsNiche(n); setAdsCustomNiche(''); }}
                                                     className={cn(
-                                                        "text-[9px] font-bold px-2 py-0.5 rounded-lg border transition-all cursor-pointer",
-                                                        isSel ? "bg-rose-500/20 border-rose-500/60 text-rose-300" : "bg-[#141419] border-white/10 hover:border-white/20 text-white/60"
+                                                        "text-[11px] font-medium px-2.5 py-1 rounded-lg border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400",
+                                                        isSel ? "bg-rose-500/20 border-rose-500/50 text-rose-200" : "bg-neutral-900/90 border-white/[0.07] hover:border-white/20 text-neutral-400 hover:text-neutral-200"
                                                     )}
                                                 >
                                                     {n}
@@ -290,17 +254,17 @@ export function MarketingGeneratorSidebar({ studio }) {
                                     <input
                                         value={adsCustomNiche}
                                         onChange={e => setAdsCustomNiche(e.target.value)}
-                                        placeholder="Or custom niche (e.g. Specialty Matcha Tea)..."
-                                        className="w-full bg-[#141419] border border-white/10 focus:border-rose-400 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder:text-white/25 outline-none"
+                                        placeholder="Add a custom niche"
+                                        className="w-full bg-neutral-900/90 border border-white/[0.08] focus:border-white/30 rounded-xl px-3 py-2 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none transition-colors"
                                     />
                                 </div>
 
-                                {/* 4. Target Audience */}
-                                <div className="space-y-1.5">
-                                    <label className="text-[10px] font-black uppercase tracking-wider text-white/60 block">
+                                {/* Target Audience */}
+                                <div className="space-y-2">
+                                    <label className="text-xs font-medium text-neutral-300 block">
                                         Target Audience
                                     </label>
-                                    <div className="flex flex-wrap gap-1">
+                                    <div className="flex flex-wrap gap-1.5">
                                         {ADS_TARGET_AUDIENCES.map(a => {
                                             const isSel = adsAudience === a && !adsCustomAudience;
                                             return (
@@ -309,8 +273,8 @@ export function MarketingGeneratorSidebar({ studio }) {
                                                     type="button"
                                                     onClick={() => { setAdsAudience(a); setAdsCustomAudience(''); }}
                                                     className={cn(
-                                                        "text-[9px] font-bold px-2 py-0.5 rounded-lg border transition-all cursor-pointer",
-                                                        isSel ? "bg-rose-500/20 border-rose-500/60 text-rose-300" : "bg-[#141419] border-white/10 hover:border-white/20 text-white/60"
+                                                        "text-[11px] font-medium px-2.5 py-1 rounded-lg border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400",
+                                                        isSel ? "bg-rose-500/20 border-rose-500/50 text-rose-200" : "bg-neutral-900/90 border-white/[0.07] hover:border-white/20 text-neutral-400 hover:text-neutral-200"
                                                     )}
                                                 >
                                                     {a}
@@ -321,15 +285,15 @@ export function MarketingGeneratorSidebar({ studio }) {
                                     <input
                                         value={adsCustomAudience}
                                         onChange={e => setAdsCustomAudience(e.target.value)}
-                                        placeholder="Or custom audience (e.g. Urban sneakerheads aged 18-28)..."
-                                        className="w-full bg-[#141419] border border-white/10 focus:border-rose-400 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder:text-white/25 outline-none"
+                                        placeholder="Add a custom audience"
+                                        className="w-full bg-neutral-900/90 border border-white/[0.08] focus:border-white/30 rounded-xl px-3 py-2 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none transition-colors"
                                     />
                                 </div>
 
-                                {/* 5. Aspect Ratio & Variations in ONE ROW */}
-                                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
-                                    <div className="space-y-1 min-w-0">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-rose-400 block truncate">
+                                {/* Aspect Ratio & Variations */}
+                                <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/[0.07]">
+                                    <div className="space-y-1.5 min-w-0">
+                                        <label className="text-xs font-medium text-neutral-300 block truncate">
                                             Aspect Ratio
                                         </label>
                                         <DropUpSelect
@@ -341,12 +305,12 @@ export function MarketingGeneratorSidebar({ studio }) {
                                         />
                                     </div>
 
-                                    <div className="space-y-1 min-w-0">
+                                    <div className="space-y-1.5 min-w-0">
                                         <div className="flex items-center justify-between">
-                                            <label className="text-[10px] font-black uppercase tracking-wider text-cyan-400 block truncate">
+                                            <label className="text-xs font-medium text-neutral-300 block truncate">
                                                 Variations
                                             </label>
-                                            <span className="text-[9px] font-mono text-[#c8f135] font-bold">{adsBatchSize} {adsBatchSize === 1 ? 'Ad' : 'Ads'}</span>
+                                            <span className="text-[11px] text-[#c8f135] font-semibold tabular-nums">{adsBatchSize} {adsBatchSize === 1 ? 'Ad' : 'Ads'}</span>
                                         </div>
                                         <input
                                             type="range"
@@ -356,49 +320,47 @@ export function MarketingGeneratorSidebar({ studio }) {
                                             onChange={e => setAdsBatchSize(Number(e.target.value))}
                                             className="w-full accent-[#c8f135] cursor-pointer mt-1"
                                         />
-                                        <div className="flex justify-between text-[7.5px] text-white/30 font-mono">
+                                        <div className="flex justify-between text-[10px] text-neutral-500 tabular-nums">
                                             <span>1</span>
                                             <span>4</span>
-                                            <span>8 Ads</span>
+                                            <span>8</span>
                                         </div>
                                     </div>
                                 </div>
                             </>
                         ) : (
-                            /* ── CAMPAIGN STUDIO CONTROLS ── */
                             <>
                         {generateMode === "image" ? (
                             <>
-                                {/* 1. TOP: Placeholders & Media Uploads */}
-                                <div className="space-y-3 p-3 rounded-2xl bg-white/[0.02] border border-white/8">
-                                    {/* Product / Reference Photos Slot */}
-                                    <div className="space-y-1.5">
-                                        <div className="flex items-center justify-between">
-                                            <label className="text-[10px] font-black uppercase tracking-wider text-white/70 flex items-center gap-1.5">
-                                                <span>📸</span>
-                                                <span>Product & Reference Photos ({referenceImages.length}/9)</span>
+                                {/* Compact Reference Photos Strip + Separate Logo Placeholder */}
+                                <div className="p-2.5 rounded-xl bg-neutral-900/90 border border-white/[0.07] flex items-start gap-2.5">
+                                    <div className="flex-1 min-w-0 space-y-2">
+                                        <div className="flex items-center justify-between gap-1">
+                                            <label className="text-xs font-medium text-neutral-300 truncate tabular-nums">
+                                                Reference Photos ({referenceImages.length}/9)
                                             </label>
                                             {referenceImages.length > 0 && (
                                                 <button
                                                     type="button"
                                                     onClick={() => setReferenceImages([])}
-                                                    className="text-[8px] font-bold text-red-400 hover:text-red-300 uppercase tracking-wider"
+                                                    className="text-[11px] font-medium text-red-400 hover:text-red-300 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 rounded px-1"
                                                 >
-                                                    Clear All
+                                                    Clear
                                                 </button>
                                             )}
                                         </div>
 
-                                        <div className="grid grid-cols-4 gap-2">
+                                        <div className="flex flex-wrap items-center gap-1.5">
                                             {referenceImages.map((img, index) => (
-                                                <div key={img.id || index} className="relative group aspect-square rounded-xl overflow-hidden border border-lime-500/40 bg-black/60 shadow-md">
-                                                    <img src={resolveUrl(img.url)} alt={`ref-${index}`} className="w-full h-full object-cover" />
+                                                <div key={img.id || index} className="relative group size-11 rounded-lg overflow-hidden border border-white/[0.14] bg-neutral-950 shrink-0">
+                                                    <img src={resolveUrl(img.url)} alt={`Reference ${index + 1}`} className="w-full h-full object-cover" />
                                                     <button
                                                         type="button"
                                                         onClick={() => setReferenceImages(prev => prev.filter((_, i) => i !== index))}
-                                                        className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+                                                        aria-label={`Remove reference photo ${index + 1}`}
+                                                        className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
                                                     >
-                                                        <X className="w-4 h-4 text-white" />
+                                                        <X className="size-2.5 text-white" />
                                                     </button>
                                                 </div>
                                             ))}
@@ -406,69 +368,54 @@ export function MarketingGeneratorSidebar({ studio }) {
                                                 <button
                                                     type="button"
                                                     onClick={() => fileInputRef.current?.click()}
-                                                    className="aspect-square rounded-xl border-2 border-dashed border-white/20 hover:border-lime-400/60 bg-white/[0.02] hover:bg-lime-500/5 flex flex-col items-center justify-center gap-1 text-white/40 hover:text-white transition-all cursor-pointer group"
+                                                    aria-label="Add Reference Photo"
+                                                    className="size-11 rounded-lg border border-dashed border-white/20 hover:border-white/40 bg-neutral-800/50 hover:bg-neutral-800 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                                                 >
-                                                    <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
-                                                    <span className="text-[8px] font-bold uppercase tracking-wider">Add Photo</span>
+                                                    <Plus className="size-3.5" />
+                                                    <span className="text-[10px] font-medium leading-none">Photo</span>
                                                 </button>
                                             )}
                                         </div>
                                     </div>
 
-                                    {/* Brand Logo Placeholder Slot */}
-                                    <div className="space-y-1.5 pt-2 border-t border-white/5">
-                                        <div className="flex items-center justify-between">
-                                            <label className="text-[10px] font-black uppercase tracking-wider text-white/70 flex items-center gap-1.5">
-                                                <span>🏷️</span>
-                                                <span>Brand Logo Placeholder (PNG)</span>
-                                            </label>
-                                            {logoImage && (
-                                                <span className="text-[8px] font-bold text-orange-400 bg-orange-500/10 px-1.5 py-0.5 rounded border border-orange-500/20">
-                                                    Active Watermark
-                                                </span>
-                                            )}
-                                        </div>
+                                    {/* Dedicated Small Brand Logo Placeholder */}
+                                    <div className="shrink-0 pl-2.5 border-l border-white/[0.08] flex flex-col items-center gap-2">
+                                        <span className="text-xs font-medium text-neutral-300 leading-none py-0.5">
+                                            Logo
+                                        </span>
                                         {logoImage ? (
-                                            <div className="relative p-2 rounded-xl border border-orange-500/40 bg-orange-500/5 flex items-center justify-between gap-3">
-                                                <div className="flex items-center gap-2.5 min-w-0">
-                                                    <div className="w-10 h-10 rounded-lg bg-black/80 border border-white/10 p-1 flex items-center justify-center shrink-0">
-                                                        <img src={logoImage} alt="Brand Logo" className="w-full h-full object-contain" />
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <p className="text-[10px] font-black text-white truncate">Logo Watermark Loaded</p>
-                                                        <p className="text-[8px] text-white/40 font-mono">Will be embedded into campaign layout</p>
-                                                    </div>
-                                                </div>
+                                            <div className="relative group size-11 rounded-lg overflow-hidden border border-amber-500/40 bg-neutral-950 p-1 flex items-center justify-center">
+                                                <img src={logoImage} alt="Brand Logo" className="w-full h-full object-contain" />
                                                 <button
                                                     type="button"
                                                     onClick={() => setLogoImage(null)}
-                                                    className="p-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/40 text-red-300 border border-red-500/30 transition-colors shrink-0"
-                                                    title="Remove Logo"
+                                                    aria-label="Remove Brand Logo"
+                                                    className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
                                                 >
-                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                    <Trash2 className="size-2.5 text-red-300" />
                                                 </button>
                                             </div>
                                         ) : (
                                             <button
                                                 type="button"
                                                 onClick={() => logoInputRef.current?.click()}
-                                                className="w-full py-2.5 px-3 rounded-xl border border-dashed border-white/20 hover:border-orange-400/60 bg-white/[0.02] hover:bg-orange-500/5 flex items-center justify-center gap-2 text-white/50 hover:text-white transition-all cursor-pointer group"
+                                                aria-label="Upload Brand Logo"
+                                                className="size-11 rounded-lg border border-dashed border-white/20 hover:border-amber-400/60 bg-neutral-800/50 hover:bg-neutral-800 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                                             >
-                                                <Upload className="w-3.5 h-3.5 text-white/40 group-hover:text-orange-400 transition-colors" />
-                                                <span className="text-[10px] font-bold">Upload Brand Logo (Transparent PNG)</span>
+                                                <Upload className="size-3.5" />
+                                                <span className="text-[10px] font-medium leading-none">Logo</span>
                                             </button>
                                         )}
                                     </div>
                                 </div>
 
-                                {/* 2. MIDDLE: Marketing Campaign Objective & Prompt */}
+                                {/* Campaign Format */}
                                 <div className="space-y-1.5">
                                     <div className="flex items-center justify-between">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-lime-400 flex items-center gap-1.5">
-                                            <span>🎯</span>
-                                            <span>Marketing Objective & Format</span>
+                                        <label className="text-xs font-medium text-neutral-200">
+                                            Campaign Format
                                         </label>
-                                        <span className="text-[8px] font-black px-1.5 py-0.5 rounded bg-lime-400/10 text-lime-400 border border-lime-400/30 uppercase">
+                                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.06] text-neutral-300 border border-white/[0.07]">
                                             {MARKETING_CAMPAIGN_TYPES.find(t => t.id === marketingCampaignType)?.badge || "Viral"}
                                         </span>
                                     </div>
@@ -479,44 +426,40 @@ export function MarketingGeneratorSidebar({ studio }) {
                                         accentColor="lime"
                                         minMenuWidth={280}
                                     />
-                                    <p className="text-[8.5px] text-white/40 leading-relaxed font-mono px-1">
-                                        {MARKETING_CAMPAIGN_TYPES.find(t => t.id === marketingCampaignType)?.desc}
-                                    </p>
                                 </div>
 
-                                {/* Campaign Prompt Box */}
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-white/60">
-                                            Campaign Prompt & Headline
+                                {/* Campaign Prompt */}
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <label className="text-xs font-medium text-neutral-200">
+                                            Prompt
                                         </label>
                                         {selectedTemplate && (
-                                            <span className="text-[8px] text-lime-400 truncate max-w-[140px] font-mono">
-                                                Tpl: {selectedTemplate.name}
+                                            <span className="text-[11px] text-[#c8f135] truncate max-w-[170px] font-medium">
+                                                {selectedTemplate.name}
                                             </span>
                                         )}
                                     </div>
                                     <textarea
                                         value={promptText}
                                         onChange={e => setPromptText(e.target.value)}
-                                        placeholder="Describe your marketing visual, offer text, headline, style, lighting..."
+                                        placeholder="Describe the subject, headline, visual mood, and lighting"
                                         rows={3}
-                                        className="w-full bg-[#141419] border border-white/15 focus:border-[#c8f135] rounded-xl p-3 text-xs text-white placeholder:text-white/25 outline-none resize-none leading-relaxed transition-all"
+                                        className="w-full bg-neutral-900/90 border border-white/[0.08] focus:border-[#c8f135] rounded-xl p-3 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors"
                                     />
-                                    {/* Preset Quick Tags */}
-                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                    <div className="flex flex-wrap gap-1.5">
                                         {[
-                                            "🔥 Viral Hook Slide",
-                                            "⚡ 50% Off Flash Promo",
-                                            "💎 Luxury Minimalist",
-                                            "🌟 Limited Edition",
-                                            "🚀 New Arrival",
+                                            "Viral Hook Slide",
+                                            "50% Off Flash Promo",
+                                            "Luxury Minimalist",
+                                            "Limited Edition",
+                                            "New Arrival",
                                         ].map(tag => (
                                             <button
                                                 key={tag}
                                                 type="button"
                                                 onClick={() => setPromptText(p => p ? `${p}, ${tag}` : tag)}
-                                                className="text-[8px] px-2 py-0.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-white/60 hover:text-white transition-all"
+                                                className="text-[11px] px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-white/[0.07] text-neutral-300 hover:text-white transition-colors font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
                                             >
                                                 {tag}
                                             </button>
@@ -524,49 +467,49 @@ export function MarketingGeneratorSidebar({ studio }) {
                                     </div>
                                 </div>
 
-                                {/* Real Estate property details if applicable */}
+                                {/* Real Estate property details */}
                                 {activeCategory === "realestate" && (
-                                    <div className="bg-[#141419] border border-blue-500/30 rounded-xl overflow-hidden p-3 space-y-2">
+                                    <div className="bg-neutral-900/90 border border-white/[0.07] rounded-xl overflow-hidden p-3 space-y-2">
                                         <button
                                             type="button"
                                             onClick={() => setShowPropertyDetails(p => !p)}
-                                            className="w-full flex items-center justify-between text-[10px] font-black text-blue-400 uppercase tracking-wider"
+                                            className="w-full flex items-center justify-between text-xs font-medium text-neutral-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135] rounded"
                                         >
                                             <span className="flex items-center gap-1.5">
-                                                <Building className="w-3.5 h-3.5" /> Property Details
+                                                <Building className="size-3.5 text-neutral-400" /> Property Details
                                             </span>
-                                            <ChevronRight className={cn("w-3.5 h-3.5 transition-transform", showPropertyDetails ? "rotate-90" : "")} />
+                                            <ChevronRight className={cn("size-3.5 text-neutral-400 transition-transform duration-150", showPropertyDetails ? "rotate-90" : "")} />
                                         </button>
                                         {showPropertyDetails && (
-                                            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+                                            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.07]">
                                                 <input
                                                     value={realEstateData.property_name}
                                                     onChange={e => setRealEstateData(p => ({ ...p, property_name: e.target.value }))}
-                                                    placeholder="Property name"
-                                                    className="col-span-2 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-blue-400"
+                                                    placeholder="Property Name"
+                                                    className="col-span-2 bg-neutral-800/60 border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-white/30"
                                                 />
                                                 <input
                                                     value={realEstateData.location}
                                                     onChange={e => setRealEstateData(p => ({ ...p, location: e.target.value }))}
                                                     placeholder="Location"
-                                                    className="bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-blue-400"
+                                                    className="bg-neutral-800/60 border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-white/30"
                                                 />
                                                 <input
                                                     value={realEstateData.price}
                                                     onChange={e => setRealEstateData(p => ({ ...p, price: e.target.value }))}
-                                                    placeholder="Price (e.g. ₹45L)"
-                                                    className="bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-blue-400"
+                                                    placeholder="Price"
+                                                    className="bg-neutral-800/60 border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-white/30"
                                                 />
                                             </div>
                                         )}
                                     </div>
                                 )}
 
-                                {/* 3. BOTTOM: AI Image Engine & Canvas Aspect Ratio in ONE ROW */}
-                                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
-                                    <div className="space-y-1 min-w-0">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-lime-400 block truncate">
-                                            AI Engine
+                                {/* Image Engine & Canvas Ratio */}
+                                <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/[0.07]">
+                                    <div className="space-y-1.5 min-w-0">
+                                        <label className="text-xs font-medium text-neutral-300 block truncate">
+                                            Image Engine
                                         </label>
                                         <DropUpSelect
                                             value={imageEngine}
@@ -577,8 +520,8 @@ export function MarketingGeneratorSidebar({ studio }) {
                                         />
                                     </div>
 
-                                    <div className="space-y-1 min-w-0">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-fuchsia-400 block truncate">
+                                    <div className="space-y-1.5 min-w-0">
+                                        <label className="text-xs font-medium text-neutral-300 block truncate">
                                             Canvas Ratio
                                         </label>
                                         <DropUpSelect
@@ -594,67 +537,67 @@ export function MarketingGeneratorSidebar({ studio }) {
                         ) : (
                             /* Video Mode Controls */
                             <>
-                                {/* 1. TOP: First / Last Frame Slots */}
-                                <div className="space-y-2 p-3 rounded-2xl bg-white/[0.02] border border-white/8">
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-white/70 block">
-                                        Starting & Ending Frame Reference
+                                {/* First / Last Frame Slots */}
+                                <div className="space-y-2 p-3 rounded-xl bg-neutral-900/90 border border-white/[0.07]">
+                                    <span className="text-xs font-medium text-neutral-300 block">
+                                        Frame References
                                     </span>
                                     <div className="grid grid-cols-2 gap-2">
                                         <div className="space-y-1">
-                                            <span className="text-[8.5px] font-black uppercase tracking-wider text-white/40">First Frame</span>
+                                            <span className="text-[11px] font-medium text-neutral-400">First Frame</span>
                                             <button
                                                 type="button"
                                                 onClick={() => firstFrameRef.current?.click()}
                                                 className={cn(
-                                                    "w-full aspect-video rounded-xl border-2 border-dashed flex items-center justify-center overflow-hidden transition-all",
-                                                    firstFrame ? "border-blue-400 bg-black/60 shadow-md" : "border-white/15 bg-white/[0.02] hover:border-white/30"
+                                                    "w-full aspect-video rounded-xl border border-dashed flex items-center justify-center overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                                                    firstFrame ? "border-white/30 bg-neutral-950" : "border-white/20 bg-neutral-800/40 hover:border-white/35"
                                                 )}
                                             >
                                                 {firstFrame ? (
-                                                    <img src={resolveUrl(firstFrame)} alt="first frame" className="w-full h-full object-cover" />
+                                                    <img src={resolveUrl(firstFrame)} alt="First frame reference" className="w-full h-full object-cover" />
                                                 ) : (
-                                                    <span className="text-[9px] text-white/40 font-bold">+ Start Frame</span>
+                                                    <span className="text-[11px] text-neutral-400 font-medium">Add Start Frame</span>
                                                 )}
                                             </button>
                                         </div>
                                         <div className="space-y-1">
-                                            <span className="text-[8.5px] font-black uppercase tracking-wider text-white/40">Last Frame</span>
+                                            <span className="text-[11px] font-medium text-neutral-400">Last Frame</span>
                                             <button
                                                 type="button"
                                                 onClick={() => lastFrameRef.current?.click()}
                                                 className={cn(
-                                                    "w-full aspect-video rounded-xl border-2 border-dashed flex items-center justify-center overflow-hidden transition-all",
-                                                    lastFrame ? "border-blue-400 bg-black/60 shadow-md" : "border-white/15 bg-white/[0.02] hover:border-white/30"
+                                                    "w-full aspect-video rounded-xl border border-dashed flex items-center justify-center overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                                                    lastFrame ? "border-white/30 bg-neutral-950" : "border-white/20 bg-neutral-800/40 hover:border-white/35"
                                                 )}
                                             >
                                                 {lastFrame ? (
-                                                    <img src={resolveUrl(lastFrame)} alt="last frame" className="w-full h-full object-cover" />
+                                                    <img src={resolveUrl(lastFrame)} alt="Last frame reference" className="w-full h-full object-cover" />
                                                 ) : (
-                                                    <span className="text-[9px] text-white/40 font-bold">+ End Frame</span>
+                                                    <span className="text-[11px] text-neutral-400 font-medium">Add End Frame</span>
                                                 )}
                                             </button>
                                         </div>
                                     </div>
                                 </div>
 
-                                {/* 2. MIDDLE: Video Prompt Box */}
+                                {/* Video Prompt */}
                                 <div className="space-y-1.5">
-                                    <label className="text-[10px] font-black uppercase tracking-wider text-white/60">
+                                    <label className="text-xs font-medium text-neutral-200">
                                         Video Motion Prompt
                                     </label>
                                     <textarea
                                         value={promptText}
                                         onChange={e => setPromptText(e.target.value)}
-                                        placeholder="Describe the cinematic camera motion, subject movement, lighting dynamics..."
+                                        placeholder="Describe camera movement, subject motion, and lighting"
                                         rows={3}
-                                        className="w-full bg-[#141419] border border-white/15 focus:border-pink-500 rounded-xl p-3 text-xs text-white placeholder:text-white/25 outline-none resize-none leading-relaxed transition-all"
+                                        className="w-full bg-neutral-900/90 border border-white/[0.08] focus:border-white/30 rounded-xl p-3 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors"
                                     />
                                 </div>
 
-                                {/* 3. BOTTOM: Video Engine & Duration/Audio in ONE ROW */}
-                                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
-                                    <div className="space-y-1 min-w-0">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-pink-400 block truncate">
+                                {/* Video Engine & Duration */}
+                                <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/[0.07]">
+                                    <div className="space-y-1.5 min-w-0">
+                                        <label className="text-xs font-medium text-neutral-300 block truncate">
                                             Video Engine
                                         </label>
                                         <DropUpSelect
@@ -662,28 +605,28 @@ export function MarketingGeneratorSidebar({ studio }) {
                                             onChange={val => setVideoEngine(val)}
                                             options={ENGINES.map(eng => ({
                                                 ...eng,
-                                                badge: `${eng.cost}⚡/s`,
+                                                badge: `${eng.cost}/s`,
                                             }))}
                                             accentColor="pink"
                                             minMenuWidth={260}
                                         />
                                     </div>
 
-                                    <div className="space-y-1 min-w-0">
+                                    <div className="space-y-1.5 min-w-0">
                                         <div className="flex items-center justify-between">
-                                            <label className="text-[10px] font-black uppercase tracking-wider text-cyan-400 block truncate">
+                                            <label className="text-xs font-medium text-neutral-300 block truncate">
                                                 Duration
                                             </label>
                                             <button
                                                 type="button"
                                                 onClick={() => setGenerateAudio(!generateAudio)}
                                                 className={cn(
-                                                    "text-[8px] font-bold px-1.5 py-0.5 rounded border transition-colors",
-                                                    generateAudio ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40" : "bg-white/5 text-gray-500 border-white/10"
+                                                    "text-[11px] font-medium px-2 py-0.5 rounded-md border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                                                    generateAudio ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" : "bg-neutral-900 text-neutral-400 border-white/[0.08]"
                                                 )}
-                                                title="Toggle Video Audio Track"
+                                                aria-label="Toggle Video Audio Track"
                                             >
-                                                🎵 {generateAudio ? "ON" : "OFF"}
+                                                Audio {generateAudio ? "On" : "Off"}
                                             </button>
                                         </div>
                                         <DropUpSelect
@@ -701,83 +644,114 @@ export function MarketingGeneratorSidebar({ studio }) {
                 )}
             </div>
 
-                    {/* Bottom Fixed Sticky Generate Action — always visible above navigation */}
-                    <div className="p-2.5 pb-2 md:pb-2 border-t border-white/10 bg-[#0c0c10]/95 backdrop-blur-xl shrink-0 z-20 shadow-2xl space-y-2 mt-auto">
-                        {workspaceMode === 'ads-studio' ? (
-                            <>
-                                <div className="space-y-1">
-                                    <div className="flex items-center justify-between">
-                                        <label className="text-[10px] font-black uppercase tracking-wider text-white/60 flex items-center gap-1.5">
-                                            <span>⚡</span>
-                                            <span>Ads Engine</span>
-                                        </label>
-                                        <span className="text-[8px] font-black px-1.5 py-0.5 rounded bg-lime-400/10 text-lime-400 border border-lime-400/30 uppercase">
-                                            {ADS_STUDIO_ENGINES.find(e => e.id === adsEngine)?.badge || "1.0 Workflow"}
-                                        </span>
-                                    </div>
-                                    <DropUpSelect
-                                        value={adsEngine}
-                                        onChange={val => setAdsEngine(val)}
-                                        options={ADS_STUDIO_ENGINES}
-                                        accentColor="lime"
-                                        minMenuWidth={280}
-                                    />
+                    {/* Sticky Bottom Action */}
+                    <div className="p-3 border-t border-white/[0.07] bg-neutral-950/95 backdrop-blur-xl shrink-0 z-20 space-y-2.5 mt-auto">
+                        {workspaceMode === 'ads-studio' && (
+                            <div className="space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                    <label className="text-xs font-medium text-neutral-300">
+                                        Ads Engine
+                                    </label>
+                                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.06] text-neutral-300 border border-white/[0.07]">
+                                        {ADS_STUDIO_ENGINES.find(e => e.id === adsEngine)?.badge || "1.0 Workflow"}
+                                    </span>
                                 </div>
+                                <DropUpSelect
+                                    value={adsEngine}
+                                    onChange={val => setAdsEngine(val)}
+                                    options={ADS_STUDIO_ENGINES}
+                                    accentColor="lime"
+                                    minMenuWidth={280}
+                                />
+                            </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                            <DropUpSelect
+                                value={workspaceMode}
+                                onChange={val => setWorkspaceMode(val)}
+                                options={[
+                                    {
+                                        id: 'marketing',
+                                        label: 'Campaign',
+                                        desc: 'Image & Video Campaigns',
+                                        icon: <Zap className="size-3.5 text-[#c8f135]" />,
+                                    },
+                                    {
+                                        id: 'ads-studio',
+                                        label: 'Ads Studio',
+                                        desc: 'High-converting Ad Creatives',
+                                        icon: <Sparkles className="size-3.5 text-rose-400" />,
+                                    },
+                                ]}
+                                accentColor={workspaceMode === 'ads-studio' ? 'pink' : 'lime'}
+                                className="w-auto shrink-0"
+                                triggerClassName={cn(
+                                    "rounded-full px-3 py-3 text-xs",
+                                    workspaceMode === 'ads-studio'
+                                        ? "bg-rose-500/15 border-rose-500/35 text-rose-200 hover:border-rose-400/50"
+                                        : "bg-neutral-900 border-white/[0.12] hover:border-white/25"
+                                )}
+                                minMenuWidth={220}
+                            />
+
+                            {workspaceMode === 'ads-studio' ? (
                                 <button
                                     type="button"
                                     onClick={handleAdsGenerate}
                                     disabled={isGenerating}
                                     className={cn(
-                                        "w-full py-3.5 px-4 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl transition-all cursor-pointer active:scale-95",
+                                        "flex-1 min-w-0 py-3 px-3 sm:px-4 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap",
                                         isGenerating
-                                            ? "bg-white/10 text-white/30 cursor-not-allowed"
-                                            : "bg-gradient-to-r from-rose-500 via-pink-500 to-amber-400 text-white hover:scale-[1.02] shadow-[0_0_20px_rgba(244,63,94,0.35)]"
+                                            ? "bg-white/10 text-neutral-500 cursor-not-allowed"
+                                            : "bg-rose-500 hover:bg-rose-400 text-white shadow-sm"
                                     )}
                                 >
                                     {isGenerating ? (
                                         <>
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                            <span>Creating Ad Campaign…</span>
+                                            <Loader2 className="size-4 shrink-0 animate-spin" />
+                                            <span className="truncate">Creating Ad Campaign</span>
                                         </>
                                     ) : (
                                         <>
-                                            <Wand2 className="w-4 h-4" />
-                                            <span>Generate Ads Creative</span>
+                                            <Wand2 className="size-4 shrink-0" />
+                                            <span className="hidden sm:inline">Generate Ads Creative</span>
+                                            <span className="sm:hidden">Generate Ads</span>
                                             <span className="opacity-40">|</span>
-                                            <span className="font-mono text-xs">{((ADS_STUDIO_ENGINES.find(e => e.id === adsEngine)?.cost || 3) * adsBatchSize)}⚡</span>
+                                            <span className="tabular-nums shrink-0">{((ADS_STUDIO_ENGINES.find(e => e.id === adsEngine)?.cost || 3) * adsBatchSize)} Credits</span>
                                         </>
                                     )}
                                 </button>
-                            </>
-                        ) : (
-                            <button
-                                type="button"
-                                onClick={handleGenerate}
-                                disabled={isGenerating}
-                                className={cn(
-                                    "w-full py-3.5 px-4 rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl transition-all cursor-pointer active:scale-95",
-                                    isGenerating
-                                        ? "bg-white/10 text-white/30 cursor-not-allowed"
-                                        : generateMode === "video"
-                                            ? "bg-gradient-to-r from-pink-500 to-rose-500 text-white hover:scale-[1.02] shadow-pink-900/30"
-                                            : "bg-gradient-to-r from-lime-400 to-emerald-500 text-black hover:scale-[1.02] shadow-[0_0_20px_rgba(200,241,53,0.35)]"
-                                )}
-                            >
-                                {isGenerating ? (
-                                    <>
-                                        <Loader2 className="w-4 h-4 animate-spin" />
-                                        <span>Rendering {generateMode === "video" ? "Video" : "Asset"}…</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        {generateMode === "video" ? <Video className="w-4 h-4" /> : <Wand2 className="w-4 h-4" />}
-                                        <span>Generate {generateMode === "video" ? "Video" : "Image"}</span>
-                                        <span className="opacity-40">|</span>
-                                        <span className="font-mono text-xs">{getRequiredCredits(generateMode === "image" ? imageEngine : videoEngine)}⚡</span>
-                                    </>
-                                )}
-                            </button>
-                        )}
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={handleGenerate}
+                                    disabled={isGenerating}
+                                    className={cn(
+                                        "flex-1 min-w-0 py-3 px-3 sm:px-4 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap",
+                                        isGenerating
+                                            ? "bg-white/10 text-neutral-500 cursor-not-allowed"
+                                            : generateMode === "video"
+                                                ? "bg-rose-500 hover:bg-rose-400 text-white shadow-sm"
+                                                : "bg-[#c8f135] hover:bg-[#d6f556] text-black shadow-sm"
+                                    )}
+                                >
+                                    {isGenerating ? (
+                                        <>
+                                            <Loader2 className="size-4 shrink-0 animate-spin" />
+                                            <span className="truncate">Rendering {generateMode === "video" ? "Video" : "Image"}</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            {generateMode === "video" ? <Video className="size-4 shrink-0" /> : <Wand2 className="size-4 shrink-0" />}
+                                            <span>Generate {generateMode === "video" ? "Video" : "Image"}</span>
+                                            <span className="opacity-40">|</span>
+                                            <span className="tabular-nums shrink-0">{getRequiredCredits(generateMode === "image" ? imageEngine : videoEngine)} Credits</span>
+                                        </>
+                                    )}
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </div>
 

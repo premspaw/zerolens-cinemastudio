@@ -1,3 +1,6 @@
+import { useState, useRef, useEffect } from 'react';
+import { useAppStore } from '../../../store';
+import { getApiUrl } from '../../../config/apiConfig';
 import {
   IMAGE_MODELS,
   DESIGN_SYSTEMS,
@@ -681,6 +684,7 @@ export function useCarouselStudio({ userId }) {
     activeCategory,
     activeImg,
     activeSlide,
+    approveSlide,
     artDirection,
     bottomRef,
     brandName,
@@ -711,6 +715,13 @@ export function useCarouselStudio({ userId }) {
     isGenerating,
     isThinking,
     messages,
+    openSlideEditor,
+    regenSlide,
+    regenerateWithEditedPrompt,
+    reset,
+    resetAllSettings,
+    retryGeneration,
+    saveSlideEdits,
     selectedType,
     sessionRef,
     setActiveCategory,

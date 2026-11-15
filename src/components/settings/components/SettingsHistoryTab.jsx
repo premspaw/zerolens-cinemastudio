@@ -8,23 +8,15 @@ export default function SettingsHistoryTab({
   userTransactions
 }) {
   return (
-    <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-black/40 border border-white/[0.08] backdrop-blur-xl space-y-5 font-['Poppins',sans-serif]">
+    <div className="p-4 sm:p-6 rounded-2xl bg-[#11131A] border border-white/10 space-y-4 font-['Poppins',sans-serif]">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-mono text-[#D5FF40] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded-full bg-[#D5FF40]/10 border border-[#D5FF40]/30">
-              Live Ledger
-            </span>
-            <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold">
-              Verified
-            </span>
-          </div>
-          <h3 className="text-base sm:text-xl font-black uppercase text-white tracking-tight flex items-center gap-2">
-            <Clock className="w-5 h-5 text-[#D5FF40]" />
-            <span>Credit Usage &amp; Transaction History</span>
+          <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <Clock className="size-4 text-[#D5FF40]" />
+            <span>Credit Usage &amp; History</span>
           </h3>
-          <p className="text-xs text-[#C0C2B8] mt-1 max-w-2xl leading-relaxed">
-            Real-time chronological log of all Shorts debited for video and image generations, along with credited refunds.
+          <p className="text-xs text-zinc-400 mt-0.5 max-w-2xl leading-relaxed">
+            Recent Shorts debits and refunds across your generations.
           </p>
         </div>
 
@@ -32,26 +24,62 @@ export default function SettingsHistoryTab({
           type="button"
           onClick={fetchUserTransactions}
           disabled={loadingTransactions}
-          className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white border border-white/10 transition-all text-xs font-bold flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+          className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white border border-white/10 transition-colors text-xs font-semibold flex items-center gap-2 self-start sm:self-auto cursor-pointer"
         >
-          <RefreshCw className={cn("w-3.5 h-3.5", loadingTransactions && "animate-spin text-[#D5FF40]")} />
-          <span>Refresh Logs</span>
+          <RefreshCw className={cn("size-3.5", loadingTransactions && "animate-spin text-[#D5FF40]")} />
+          <span>Refresh</span>
         </button>
       </div>
 
       {loadingTransactions ? (
-        <div className="p-12 flex flex-col items-center justify-center gap-3 text-zinc-500">
-          <Loader2 className="w-8 h-8 animate-spin text-[#D5FF40]" />
-          <span className="text-xs font-mono uppercase tracking-wider">Loading your transaction records...</span>
+        <div className="p-10 flex flex-col items-center justify-center gap-3 text-zinc-400">
+          <Loader2 className="size-7 animate-spin text-[#D5FF40]" />
+          <span className="text-xs font-medium">Loading usage history</span>
         </div>
       ) : userTransactions.length === 0 ? (
-        <div className="p-12 rounded-2xl bg-white/[0.02] border border-white/5 text-center space-y-2">
-          <Clock className="w-10 h-10 text-zinc-600 mx-auto" />
-          <p className="text-sm font-bold text-white">No transactions recorded yet</p>
-          <p className="text-xs text-[#C0C2B8]/60">Your AI video and image generations will appear here in real-time.</p>
+        <div className="p-10 rounded-xl bg-[#0B0D13] border border-white/[0.07] text-center space-y-2">
+          <Clock className="size-8 text-zinc-600 mx-auto" />
+          <p className="text-sm font-semibold text-white">No transactions recorded yet</p>
+          <p className="text-xs text-zinc-400">Your AI video and image generations will appear here.</p>
         </div>
       ) : (
-        <div className="space-y-2 overflow-x-auto">
+        <>
+          {/* Mobile card list (clean, no horizontal table scroll) */}
+          <div className="space-y-2 md:hidden">
+            {userTransactions.map((tx, idx) => {
+              const isCredit = Number(tx.amount) > 0;
+              const dateStr = tx.created_at
+                ? new Date(tx.created_at).toLocaleString('en-US', {
+                    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                  })
+                : 'Recent';
+
+              return (
+                <div key={tx.id || idx} className="p-3 rounded-xl bg-[#0B0D13] border border-white/[0.07] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white truncate">
+                      {tx.reason || tx.action_type || 'Shorts Transaction'}
+                    </span>
+                    <span className={cn(
+                      "px-2 py-0.5 rounded font-mono text-xs font-bold shrink-0 tabular-nums",
+                      isCredit ? "text-emerald-400 bg-emerald-500/10" : "text-zinc-200 bg-white/5"
+                    )}>
+                      {isCredit ? `+${tx.amount}` : `${tx.amount}`}⚡
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                    <span>{dateStr}</span>
+                    <span className={isCredit ? "text-emerald-400 font-medium" : "text-zinc-400"}>
+                      {isCredit ? 'Refund / Bonus' : 'Debited'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden md:block space-y-2 overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-white/10 text-zinc-400 font-mono text-[10px] uppercase">
@@ -111,7 +139,8 @@ export default function SettingsHistoryTab({
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

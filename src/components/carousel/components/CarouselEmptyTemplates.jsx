@@ -3,12 +3,14 @@ import { Sparkles, ArrowRight, Layers } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import {
   CAROUSEL_TYPES,
+  CAROUSEL_CATEGORIES,
   CATEGORY_PRESETS,
 } from '../carouselConstants';
 
 export function CarouselEmptyTemplates({ studio }) {
   const {
     activeCategory,
+    setActiveCategory,
     handleSelectType,
     handleSelectPreset,
     selectType,

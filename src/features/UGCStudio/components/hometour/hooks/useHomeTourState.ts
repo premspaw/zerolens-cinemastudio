@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Home } from 'lucide-react';
+import { roomToMentionToken } from '../../MentionTextarea';
 import { useUGC } from '../../../context/UGCContext';
 import { useShorts } from '../../../../../hooks/useShorts';
 import { fileToBase64, resizeImage } from '../../../utils/imageUtils';
@@ -1660,7 +1662,10 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
   // ── Render ────────────────────────────────────────────────────
 
   return {
+    activeRoom,
     activeRoomId,
+    activeSequence,
+    addCustomRoom,
     addToGallery,
     aspectRatio,
     autoWriteMode,
@@ -1670,6 +1675,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
     continuousSegments,
     currentUserId,
     fetchImageAsBlob,
+    filledRoomCount,
     generateActiveRoomImage,
     generateContinuousTourScript,
     generateContinuousVideo,
@@ -1677,18 +1683,13 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
     generateRoomVideo,
     generateSingleRoomScript,
     generateTourScripts,
-    generated,
-    generatedClips,
-    generatedList,
     generatingRoomId,
     getActiveWalkthroughSequence,
     getApiKey,
-    getBase64WithPrefix,
     getCurrentCost,
     getImageCost,
     handleApiError,
     handleRealtorUpload,
-    handleResize,
     handleRoomUpload,
     handleSplitManualPrompt,
     handleStartFrameUpload,
@@ -1706,14 +1707,18 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
     isSidebarOpen,
     language,
     manualDuration,
+    mentionableRooms,
     pathStyle,
     propertyLocation,
     propertyName,
     propertyPrice,
     realtorImg,
     refund,
+    removeRoom,
+    removeRoomImage,
     rooms,
     selectedContinuousSegments,
+    sequenceShotCount,
     setActiveRoomId,
     setAspectRatio,
     setAutoWriteMode,
@@ -1747,12 +1752,14 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
     setVideoGenMode,
     setVideoProgressMsg,
     showToast,
+    sidebarWidth,
     spend,
     startFrameImg,
-    startRoom,
+    totalDuration,
     tourMode,
     tourStyle,
     updateGalleryItem,
+    updateRoomDuration,
     videoGenMode,
     videoProgressMsg,
     videoResolution

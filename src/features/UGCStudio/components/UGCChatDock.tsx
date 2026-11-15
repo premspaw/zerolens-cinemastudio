@@ -2,8 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import {
   Camera, FileText, Film, Layout, RotateCcw,
-  Folder, Trash2, Loader2, Sparkles, ChevronDown, ChevronUp, X, Send,
-  Upload, Volume2, Wand2
+  Folder, Trash2, Loader2, Sparkles, ChevronDown, ChevronUp, X, Send
 } from 'lucide-react';
 import { Dropdown } from './Dropdown';
 import { FastScriptTextarea } from './FastScriptTextarea';
@@ -79,17 +78,6 @@ export function UGCChatDock() {
     isGeneratingAudio,
     spokenDialog,
     generateAllSplitPrompts,
-    voiceSampleFile,
-    voiceSampleName,
-    voiceTranscript,
-    voiceStyle,
-    isAnalyzingVoice,
-    handleVoiceSampleUpload,
-    analyzeVoiceSample,
-    setVoiceSampleFile,
-    setVoiceSampleName,
-    setVoiceStyle,
-    setVoiceTranscript,
   } = useUGC();
   const isMultiRef = videoOutputMode === 'multi-ref';
   const isPreparingVideo = isGeneratingScript || isGeneratingAudio || isGeneratingSplitPrompt || isGeneratingGeneralPrompt;
@@ -308,16 +296,20 @@ export function UGCChatDock() {
 
   return (
     <div
-      className={`absolute left-1/2 -translate-x-1/2 z-[60] md:z-20 px-3 sm:px-4 pb-4 transition-[width,bottom] duration-150 ease-out ${isSidebarOpen ? 'w-[min(100%,59rem)]' : 'w-[min(100%,67rem)]'}`}
-      style={{ bottom: keyboardViewport.open ? `${keyboardViewport.bottomInset}px` : 0 }}
+      className={
+        isMobile
+          ? 'relative w-full z-10 px-3 pt-2.5 pb-6'
+          : `absolute left-1/2 -translate-x-1/2 z-20 px-3 sm:px-4 pb-4 transition-[width,bottom] duration-150 ease-out ${isSidebarOpen ? 'w-[min(100%,59rem)]' : 'w-[min(100%,67rem)]'}`
+      }
+      style={!isMobile && keyboardViewport.open ? { bottom: `${keyboardViewport.bottomInset}px` } : !isMobile ? { bottom: 0 } : undefined}
     >
       <motion.div
         initial={isMobile ? false : { y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        className={`bg-[#0c1118]/95 backdrop-blur-2xl border ${isChatCollapsed ? 'border-[#c8f135]/35 shadow-[0_-10px_38px_rgba(0,0,0,0.52),0_0_24px_rgba(200,241,53,0.08)]' : 'border-[#c8f135]/20 shadow-[0_-18px_60px_rgba(0,0,0,0.62)]'} ring-1 ring-white/[0.035] rounded-2xl transition-all duration-300 overflow-visible`}
+        className={`bg-neutral-900/95 backdrop-blur-xl border border-white/[0.08] ${!isMobile ? 'shadow-[0_-18px_50px_rgba(0,0,0,0.55)]' : ''} rounded-2xl transition-colors overflow-visible`}
       >
         {/* Tab switcher: Script | Video */}
-        <div className="relative z-50 flex flex-col md:flex-row md:items-center gap-2 md:gap-0 border-b border-white/[0.09] bg-white/[0.015] p-2 md:p-0">
+        <div className="relative z-30 flex flex-col md:flex-row md:items-center gap-2 md:gap-0 border-b border-white/[0.07] bg-neutral-950/40 p-2 md:p-0 rounded-t-2xl">
           <div className="flex items-center gap-0 w-full md:w-auto pr-11 md:pr-0">
             {([
               { id: 'script' as const, label: activeTab === 'podcast' ? 'Podcast Script' : activeTab === 'talking-head' ? 'Image' : 'Script', icon: activeTab === 'talking-head' ? Camera : FileText },
@@ -325,6 +317,7 @@ export function UGCChatDock() {
             ] as {id: 'script'|'video', label: string, icon: any}[]).map(tab => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => {
                   if (tab.id === 'video' && activeTab === 'ugc') {
                     void prepareVideoFromScript();
@@ -334,20 +327,20 @@ export function UGCChatDock() {
                   }
                 }}
                 disabled={tab.id === 'video' && activeTab === 'ugc' && (!script.trim() || isPreparingVideo)}
-                className={`flex-grow md:flex-grow-0 flex items-center justify-center gap-1.5 px-4 md:px-5 py-2.5 text-[9px] font-black uppercase tracking-widest transition-all border-b-2 ${
+                className={`flex-grow md:flex-grow-0 flex items-center justify-center gap-1.5 px-4 md:px-5 py-2.5 text-xs font-semibold transition-colors border-b-2 cursor-pointer ${
                   chatTab === tab.id
-                    ? 'border-[#c8f135] text-[#c8f135] bg-[#c8f135]/[0.08]'
+                    ? 'border-[#c8f135] text-[#c8f135] bg-[#c8f135]/[0.07]'
                     : tab.id === 'video' && activeTab === 'ugc' && (!script.trim() || isPreparingVideo)
-                      ? 'border-transparent text-white/15 cursor-not-allowed'
-                      : 'border-transparent text-slate-400/70 hover:text-slate-100 hover:bg-white/[0.035]'
+                      ? 'border-transparent text-neutral-600 cursor-not-allowed'
+                      : 'border-transparent text-neutral-400 hover:text-white hover:bg-white/[0.03]'
                 }`}
               >
-                <tab.icon size={10} />
+                <tab.icon className="size-3.5" />
                 {tab.label}
               </button>
             ))}
             {isMobile && activeTab === 'ugc' && chatTab === 'video' && (
-              <div className="shrink-0 pl-1">
+              <div className="shrink-0 pl-1.5">
                 <Dropdown
                   label=""
                   value={aspectRatio}
@@ -355,23 +348,23 @@ export function UGCChatDock() {
                   onChange={ratio => setAspectRatio(ratio as any)}
                   direction="up"
                   icon={Layout}
-                  className="w-[66px] shrink-0"
+                  className="w-[68px] shrink-0"
                 />
               </div>
             )}
           </div>
           {/* Script-tab dropdowns pushed right */}
           {chatTab === 'script' && !isChatCollapsed && (
-            <div className="ml-0 md:ml-auto flex items-center gap-1.5 px-2 md:px-3 overflow-x-auto no-scrollbar py-1" style={{ scrollbarWidth: 'none' }}>
-              <Dropdown label="" value={language} options={LANGUAGES} onChange={setLanguage} direction="up" className="w-[62px] md:w-[72px] shrink-0" />
-              <Dropdown label="" value={voice} options={VOICES} onChange={setVoice} direction="up" className="w-[54px] md:w-[66px] shrink-0" />
+            <div className="ml-0 md:ml-auto flex items-center gap-1.5 px-1 md:px-3 overflow-x-auto no-scrollbar py-0.5" style={{ scrollbarWidth: 'none' }}>
+              <Dropdown label="" value={language} options={LANGUAGES} onChange={setLanguage} direction="up" className="w-[68px] md:w-[74px] shrink-0" />
+              <Dropdown label="" value={voice} options={VOICES} onChange={setVoice} direction="up" className="w-[60px] md:w-[68px] shrink-0" />
 
-              <div className="flex items-center rounded-xl border border-white/[0.13] bg-[#0a0f15] p-1 shrink-0 shadow-inner shadow-black/30">
-                <button type="button" onClick={() => setMultiShotPrompt(false)} aria-pressed={!multiShotPrompt} className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all ${!multiShotPrompt ? 'bg-[#c8f135]/[0.14] text-[#c8f135] ring-1 ring-[#c8f135]/25' : 'text-slate-400 hover:text-white'}`}>Normal</button>
-                <button type="button" onClick={() => setMultiShotPrompt(true)} aria-pressed={multiShotPrompt} className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all ${multiShotPrompt ? 'bg-[#c8f135]/[0.14] text-[#c8f135] ring-1 ring-[#c8f135]/25' : 'text-slate-400 hover:text-white'}`}>Multi-Shot</button>
+              <div className="flex items-center rounded-xl border border-white/[0.08] bg-neutral-950 p-0.5 shrink-0">
+                <button type="button" onClick={() => setMultiShotPrompt(false)} aria-pressed={!multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${!multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Normal</button>
+                <button type="button" onClick={() => setMultiShotPrompt(true)} aria-pressed={multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Shot</button>
               </div>
 
-              <Dropdown label="" value={scriptDuration} options={['15 seconds', '30 seconds', '45 seconds', '60 seconds']} onChange={setScriptDuration} direction="up" className="w-[68px] md:w-[82px] shrink-0" />
+              <Dropdown label="" value={scriptDuration} options={['15 seconds', '30 seconds', '45 seconds', '60 seconds']} onChange={setScriptDuration} direction="up" className="w-[74px] md:w-[86px] shrink-0" />
               <Dropdown
                 label=""
                 value={SCRIPT_TONES[selectedScriptTone] ? SCRIPT_TONES[selectedScriptTone].name : selectedScriptTone}
@@ -381,20 +374,20 @@ export function UGCChatDock() {
                   if (key) setSelectedScriptTone(key);
                 }}
                 direction="up"
-                className="w-[70px] md:w-[96px] shrink-0"
+                className="w-[78px] md:w-[98px] shrink-0"
               />
             </div>
           )}
 
           {/* Collapse / expand toggle — far right */}
           <button
+            type="button"
             onClick={() => setIsChatCollapsed(!isChatCollapsed)}
-            title={isChatCollapsed ? 'Expand chat' : 'Collapse chat'}
-            className="absolute right-2 top-1.5 md:relative md:right-0 md:top-0 md:ml-auto md:mr-2 shrink-0 w-10 h-10 flex items-center justify-center rounded-xl bg-gradient-to-br from-[#c8f135]/20 to-cyan-300/10 border border-[#c8f135]/55 text-[#eaff9d] shadow-[0_0_0_2px_rgba(200,241,53,0.12),0_0_18px_rgba(200,241,53,0.20)] hover:shadow-[0_0_0_3px_rgba(200,241,53,0.18),0_0_24px_rgba(200,241,53,0.34)] hover:scale-105 active:scale-95 transition-all animate-[pulse_2.4s_ease-in-out_infinite]"
+            title={isChatCollapsed ? 'Expand dock' : 'Collapse dock'}
+            aria-label={isChatCollapsed ? 'Expand dock' : 'Collapse dock'}
+            className="absolute right-2 top-2 md:relative md:right-0 md:top-0 md:ml-auto md:mr-2 shrink-0 size-9 flex items-center justify-center rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/[0.1] text-neutral-200 transition-colors cursor-pointer"
           >
-            <motion.div animate={{ y: isChatCollapsed ? [0, -2, 0] : [0, 2, 0] }} transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}>
-              {isChatCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </motion.div>
+            {isChatCollapsed ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
           </button>
         </div>
 
@@ -402,19 +395,23 @@ export function UGCChatDock() {
         <motion.div
           initial={false}
           animate={{ height: isChatCollapsed ? 62 : 'auto', opacity: 1 }}
-          transition={{ duration: 0.22, ease: 'easeInOut' }}
-          className={`max-h-[68vh] md:max-h-[72vh] ${isChatCollapsed ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'} ${keyboardViewport.open ? 'overscroll-contain touch-pan-y' : ''}`}
+          transition={{ duration: 0.2, ease: 'easeInOut' }}
+          className={
+            isMobile
+              ? `${isChatCollapsed ? 'overflow-hidden' : 'overflow-visible'}`
+              : `max-h-[72vh] ${isChatCollapsed ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`
+          }
           style={{
             overflowX: 'hidden',
-            ...(keyboardViewport.open ? {
+            ...(!isMobile && keyboardViewport.open ? {
               maxHeight: `${Math.max(96, keyboardViewport.height - 92)}px`,
               WebkitOverflowScrolling: 'touch' as const,
             } : {}),
           }}
         >
           {isChatCollapsed ? (
-            <div className="h-[62px] flex items-center gap-2 px-2.5 py-2 border-t border-[#c8f135]/20 bg-gradient-to-r from-[#c8f135]/[0.045] via-[#101720] to-cyan-300/[0.045]">
-              <div className="flex-1 min-w-0 rounded-xl border border-[#c8f135]/30 bg-[#080d12]/80 focus-within:border-[#c8f135]/70 focus-within:ring-2 focus-within:ring-[#c8f135]/10 transition-all">
+            <div className="h-[62px] flex items-center gap-2 px-3 py-2 border-t border-white/[0.06] bg-neutral-950/60 rounded-b-2xl">
+              <div className="flex-1 min-w-0 rounded-xl border border-white/[0.08] bg-neutral-950 focus-within:border-[#c8f135]/50 transition-colors">
                 <textarea
                   rows={1}
                   value={chatTab === 'video' ? videoPrompt : userPrompt}
@@ -435,8 +432,8 @@ export function UGCChatDock() {
                       else void generateVideo(videoPrompt || undefined);
                     }
                   }}
-                  placeholder={chatTab === 'video' ? 'Describe your video…' : 'Tell AI what to create…'}
-                  className="w-full h-9 max-h-9 resize-none bg-transparent px-3 py-2 text-[11px] leading-5 text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  placeholder={chatTab === 'video' ? 'Describe your video' : 'Tell AI what to create'}
+                  className="w-full h-9 max-h-9 resize-none bg-transparent px-3 py-2 text-xs leading-5 text-neutral-100 placeholder:text-neutral-500 focus:outline-none"
                 />
               </div>
               <button
@@ -447,10 +444,11 @@ export function UGCChatDock() {
                   else if (isMultiRef) void generateAllSceneVideos();
                   else void generateVideo(videoPrompt || undefined);
                 }}
+                aria-label={chatTab === 'video' ? 'Generate video' : 'Generate script'}
                 title={chatTab === 'video' ? 'Generate video' : 'Generate script'}
-                className="h-10 w-10 shrink-0 flex items-center justify-center rounded-xl bg-[#c8f135] text-[#08110b] shadow-[0_4px_16px_rgba(200,241,53,0.18)] hover:brightness-110 active:scale-95 disabled:opacity-40 transition-all"
+                className="size-10 shrink-0 flex items-center justify-center rounded-xl bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950 disabled:opacity-40 transition-colors cursor-pointer"
               >
-                {isGeneratingVideo || isGeneratingScript ? <Loader2 size={15} className="animate-spin" /> : chatTab === 'video' ? <Send size={15} /> : <Sparkles size={15} />}
+                {isGeneratingVideo || isGeneratingScript ? <Loader2 className="size-4 animate-spin" /> : chatTab === 'video' ? <Send className="size-4" /> : <Sparkles className="size-4" />}
               </button>
             </div>
           ) : <>
@@ -462,61 +460,64 @@ export function UGCChatDock() {
             <React.Fragment>
               {/* Attached reference image thumbnail */}
               {attachedRefImage && (
-                <div className="flex items-center gap-2 px-4 pt-2">
+                <div className="flex items-center gap-2.5 px-3 sm:px-4 pt-2.5">
                   <div className="relative group/att">
-                    <img src={resolveUrl(attachedRefImage)} alt="ref" className="w-10 h-10 rounded-lg object-cover border border-[#c8f135]/50 ring-2 ring-[#c8f135]/10 shadow-lg" />
+                    <img src={resolveUrl(attachedRefImage)} alt="Reference thumbnail" className="size-10 rounded-lg object-cover border border-[#c8f135]/45" />
                     <button
+                      type="button"
                       onClick={() => setAttachedRefImage(null)}
-                      className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center opacity-0 group-hover/att:opacity-100 transition-opacity"
+                      aria-label="Remove reference image"
+                      className="absolute -top-1.5 -right-1.5 size-4 bg-red-500 rounded-full flex items-center justify-center opacity-100 md:opacity-0 md:group-hover/att:opacity-100 transition-opacity cursor-pointer"
                     >
-                      <X size={8} className="text-white" />
+                      <X className="size-2.5 text-white" />
                     </button>
                   </div>
-                  <span className="text-[8px] text-[#c8f135] font-black uppercase tracking-widest">Image attached · use as video reference</span>
+                  <span className="text-[11px] text-[#c8f135] font-medium">Image attached for video reference</span>
                 </div>
               )}
 
               {/* Script textarea */}
-              <div className="relative px-4 pt-2">
+              <div className="relative px-3 sm:px-4 pt-2.5">
                 {(isGeneratingScript || isExtractingPrompts) && (
-                  <div className="absolute inset-x-4 inset-y-2 z-10 bg-black/60 backdrop-blur-sm rounded-xl flex items-center justify-center gap-2">
-                    <div className="flex gap-1">{[0,1,2].map(i => <div key={i} className="w-1.5 h-1.5 bg-[#c8f135] rounded-full animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />)}</div>
-                    <p className="text-[10px] font-mono text-[#c8f135] uppercase tracking-widest animate-pulse">{isExtractingPrompts ? 'Extracting prompts...' : activeTab === 'podcast' ? 'Writing podcast...' : 'Writing script...'}</p>
+                  <div className="absolute inset-x-3 sm:inset-x-4 inset-y-2.5 z-10 bg-black/65 backdrop-blur-sm rounded-xl flex items-center justify-center gap-2">
+                    <Loader2 className="size-4 animate-spin text-[#c8f135]" />
+                    <p className="text-xs font-medium text-[#c8f135]">{isExtractingPrompts ? 'Extracting prompts' : activeTab === 'podcast' ? 'Writing podcast' : 'Writing script'}</p>
                   </div>
                 )}
                 <FastScriptTextarea
                   value={script}
                   onChange={(val) => setScript(val)}
-                  className="w-full h-28 bg-[#101720] border border-white/[0.12] rounded-xl font-sans text-sm text-slate-100 resize-none focus:outline-none focus:border-[#c8f135]/45 placeholder-slate-500 leading-relaxed px-4 py-3 pr-10 transition-colors"
-                  placeholder={activeTab === 'podcast' ? 'Your podcast script will appear here — or type episode direction...' : 'Your UGC script will appear here — or type your creative direction...'}
+                  className="w-full h-28 bg-neutral-950 border border-white/[0.08] rounded-xl font-sans text-xs sm:text-sm text-neutral-100 resize-none focus:outline-none focus:border-[#c8f135]/50 placeholder:text-neutral-500 leading-relaxed px-3.5 py-2.5 pr-20 transition-colors"
+                  placeholder={activeTab === 'podcast' ? 'Your podcast script will appear here, or type episode direction' : 'Your UGC script will appear here, or type your creative direction'}
                 />
                 {script && !isGeneratingScript && !isExtractingPrompts && (
                   <button
+                    type="button"
                     onClick={() => generateScript?.()}
                     title="Rewrite script using the current settings"
                     aria-label="Rewrite script"
-                    className="absolute right-6 top-3 flex items-center gap-1 rounded-full bg-white/[0.06] border border-white/[0.12] px-2 py-1.5 text-[8px] font-bold uppercase tracking-wide text-slate-300 hover:text-[#c8f135] hover:bg-[#c8f135]/10 hover:border-[#c8f135]/35 hover:scale-105 active:scale-95 transition-all duration-200"
+                    className="absolute right-5 top-4 flex items-center gap-1 rounded-lg bg-neutral-900 border border-white/[0.1] px-2 py-1 text-[11px] font-medium text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
                   >
-                    <RotateCcw size={12} />
+                    <RotateCcw className="size-3" />
                     <span>Rewrite</span>
                   </button>
                 )}
               </div>
 
               {/* Bottom action bar */}
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-3 sm:px-4 pb-3">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-3 sm:px-4 pt-2 pb-3">
                 {/* Folder Selector Pill */}
-                <div className="hidden sm:flex items-center gap-1 bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.11] rounded-xl px-2 py-1.5 shrink-0 transition-colors">
-                  <Folder size={11} className="text-[#c8f135]" />
+                <div className="hidden sm:flex items-center gap-1.5 bg-neutral-950 hover:bg-neutral-800 border border-white/[0.08] rounded-xl px-2.5 py-1.5 shrink-0 transition-colors">
+                  <Folder className="size-3.5 text-[#c8f135]" />
                   <select 
-                    className="bg-transparent text-white hover:text-[#c8f135] text-[10px] font-bold focus:outline-none max-w-[110px] cursor-pointer transition-colors"
+                    className="bg-transparent text-white hover:text-[#c8f135] text-xs font-medium focus:outline-none max-w-[115px] cursor-pointer transition-colors"
                     value={activeProjectId}
                     title="Select Active Folder"
                     onChange={(e) => setActiveProjectId(e.target.value)}
                   >
-                    <option value="all" className="bg-[#1e1e24] text-[#c8f135]">📁 All Folders</option>
+                    <option value="all" className="bg-neutral-950 text-[#c8f135]">All Folders</option>
                     {projects.map((p: any) => (
-                      <option key={p.id} value={p.id} className="bg-[#1e1e24] text-white">{p.name}</option>
+                      <option key={p.id} value={p.id} className="bg-neutral-950 text-white">{p.name}</option>
                     ))}
                   </select>
 
@@ -530,10 +531,11 @@ export function UGCChatDock() {
                           deleteProject(activeProjectId);
                         }
                       }}
+                      aria-label="Delete active folder"
                       title="Delete active folder"
-                      className="p-1 text-white/30 hover:text-red-400 transition-colors rounded-lg hover:bg-white/10 ml-0.5"
+                      className="p-1 text-neutral-400 hover:text-red-400 transition-colors rounded-lg hover:bg-white/10 ml-0.5 cursor-pointer"
                     >
-                      <Trash2 size={11} />
+                      <Trash2 className="size-3" />
                     </button>
                   )}
                 </div>
@@ -541,24 +543,26 @@ export function UGCChatDock() {
                   type="text"
                   value={userPrompt}
                   onChange={(e) => setUserPrompt(e.target.value)}
-                  placeholder={activeTab === 'podcast' ? 'Podcast direction (topic, host angle, product talking points...)' : 'Creative direction (e.g. energetic demo, focus on results...)'}
-                  className="w-full sm:flex-1 min-w-0 sm:min-w-[140px] bg-[#101720] border border-white/[0.12] rounded-xl px-3 py-2 text-[11px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#c8f135]/50 transition-colors"
+                  placeholder={activeTab === 'podcast' ? 'Podcast direction (topic, host angle, product points)' : 'Creative direction (e.g. energetic demo, focus on results)'}
+                  className="w-full sm:flex-1 min-w-0 sm:min-w-[140px] bg-neutral-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-[#c8f135]/50 transition-colors"
                   onKeyDown={(e) => { if (e.key === 'Enter' && !isGeneratingScript) generateScript?.(); }}
                 />
                 <button
+                  type="button"
                   onClick={() => generateScript?.()}
                   disabled={isGeneratingScript}
-                  className={`hidden sm:flex px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all items-center gap-1.5 shrink-0 ${isGeneratingScript ? 'bg-white/5 text-white/25' : 'bg-[#c8f135]/[0.12] border border-[#c8f135]/35 text-[#c8f135] hover:bg-[#c8f135] hover:text-[#07130F]'}`}
+                  className={`hidden sm:flex px-4 py-2 rounded-xl text-xs font-semibold transition-colors items-center gap-1.5 shrink-0 cursor-pointer ${isGeneratingScript ? 'bg-neutral-800 text-neutral-500' : 'bg-white text-neutral-950 hover:bg-neutral-200'}`}
                 >
-                  {isGeneratingScript ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} />}
+                  {isGeneratingScript ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
                   {activeTab === 'podcast' ? 'Podcast' : script.trim() ? 'Rewrite Script' : 'Write Script'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => { void prepareVideoFromScript(); }}
                   disabled={!script || isPreparingVideo}
-                  className={`hidden sm:flex px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all items-center gap-1.5 ${!script || isPreparingVideo ? 'bg-white/5 text-white/25' : 'bg-[#c8f135]/[0.12] border border-[#c8f135]/35 text-[#c8f135] hover:bg-[#c8f135] hover:text-[#07130F]'}`}
+                  className={`hidden sm:flex px-4 py-2 rounded-xl text-xs font-semibold transition-colors items-center gap-1.5 cursor-pointer ${!script || isPreparingVideo ? 'bg-neutral-800 text-neutral-500' : 'bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950'}`}
                 >
-                  {(isGeneratingSplitPrompt || isGeneratingGeneralPrompt) ? <Loader2 size={10} className="animate-spin" /> : <Film size={10} />}
+                  {(isGeneratingSplitPrompt || isGeneratingGeneralPrompt) ? <Loader2 className="size-3.5 animate-spin" /> : <Film className="size-3.5" />}
                   Video
                 </button>
                 <div className="grid w-full grid-cols-2 gap-2 sm:hidden">
@@ -566,17 +570,17 @@ export function UGCChatDock() {
                     type="button"
                     onClick={() => generateScript?.()}
                     disabled={isGeneratingScript}
-                    className="min-h-12 rounded-xl border border-[#eaff9d]/70 bg-gradient-to-br from-[#e7ff86] via-[#c8f135] to-[#a9df27] px-3 text-[10px] font-black uppercase tracking-wide text-[#07130F] shadow-[0_6px_20px_rgba(157,213,31,0.24),inset_0_1px_0_rgba(255,255,255,0.55)] disabled:opacity-60"
+                    className="min-h-11 rounded-xl bg-white hover:bg-neutral-200 text-neutral-950 px-3 text-xs font-semibold disabled:opacity-50 cursor-pointer transition-colors"
                   >
-                    {isGeneratingScript ? <Loader2 size={14} className="mx-auto animate-spin" /> : <span className="flex items-center justify-center gap-2"><Sparkles size={14} />{script.trim() ? 'Rewrite Script' : 'Generate Script'}</span>}
+                    {isGeneratingScript ? <Loader2 className="size-4 mx-auto animate-spin" /> : <span className="flex items-center justify-center gap-1.5"><Sparkles className="size-3.5" />{script.trim() ? 'Rewrite Script' : 'Write Script'}</span>}
                   </button>
                   <button
                     type="button"
                     onClick={() => { void prepareVideoFromScript(); }}
                     disabled={!script.trim() || isPreparingVideo}
-                    className="min-h-12 rounded-xl border border-[#c8f135]/45 bg-[#c8f135]/[0.11] px-3 text-[10px] font-black uppercase tracking-wide text-[#dfff79] disabled:border-white/10 disabled:bg-white/[0.04] disabled:text-white/30"
+                    className="min-h-11 rounded-xl bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950 px-3 text-xs font-semibold disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer transition-colors"
                   >
-                    {isPreparingVideo ? <Loader2 size={14} className="mx-auto animate-spin" /> : <span className="flex items-center justify-center gap-2"><Film size={14} />Open Video</span>}
+                    {isPreparingVideo ? <Loader2 className="size-4 mx-auto animate-spin" /> : <span className="flex items-center justify-center gap-1.5"><Film className="size-3.5" />Open Video</span>}
                   </button>
                 </div>
               </div>
@@ -595,51 +599,6 @@ export function UGCChatDock() {
           </>}
         </motion.div>
       </motion.div>
-      {isMobile && activeTab === 'ugc' && (
-        <div className="mt-1.5 rounded-xl border border-violet-300/25 bg-[#0c1118]/95 px-2.5 py-2 shadow-[0_6px_22px_rgba(0,0,0,0.35)]">
-          <div className="flex items-center gap-2">
-            <Volume2 size={14} className="shrink-0 text-violet-200" />
-            <span className="min-w-0 flex-1 truncate text-[9px] font-black uppercase tracking-wider text-violet-100">Voice Sample</span>
-            {voiceSampleName && <span className="max-w-[90px] truncate text-[8px] text-[#c8f135]">{voiceSampleName}</span>}
-            {voiceSampleFile && !voiceTranscript && (
-              <button
-                type="button"
-                onClick={() => void analyzeVoiceSample()}
-                disabled={isAnalyzingVoice}
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#c8f135] px-2.5 text-[8px] font-black uppercase tracking-wide text-[#07130F] disabled:opacity-60"
-              >
-                {isAnalyzingVoice ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}
-                {isAnalyzingVoice ? 'Extracting' : 'Extract voice'}
-              </button>
-            )}
-            <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-violet-200/30 bg-violet-300/[0.08] px-2.5 text-[8px] font-bold uppercase tracking-wide text-violet-100 hover:bg-violet-300/[0.15]">
-              <input type="file" accept="audio/*,video/*" onChange={handleVoiceSampleUpload} className="sr-only" />
-              <Upload size={11} />
-              {voiceSampleFile ? 'Change' : 'Upload'}
-            </label>
-            {voiceSampleFile && (
-              <button
-                type="button"
-                aria-label="Remove voice sample"
-                onClick={() => {
-                  setVoiceSampleFile(null);
-                  setVoiceSampleName(null);
-                  setVoiceStyle('');
-                  setVoiceTranscript('');
-                }}
-                className="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg text-white/55 hover:bg-white/10 hover:text-white"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-          {(voiceTranscript || voiceStyle) && (
-            <p className="mt-1.5 truncate border-t border-white/[0.07] pt-1.5 text-[8px] text-white/55">
-              Voice analyzed{voiceStyle ? ` · ${voiceStyle}` : ''}
-            </p>
-          )}
-        </div>
-      )}
     </div>
   );
 }

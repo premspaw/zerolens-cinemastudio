@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { getApiUrl, resolveUrl } from '../../../../config/apiConfig';
 import { useAppStore } from '../../../../store';
 import { resolveBlobToBase64 } from '../../SeedanceEngine';
@@ -2610,13 +2610,6 @@ export function useSidePanelState(props) {
     userProfile,
     videoInputRef,
     videoPreview,
-    vortexDurationOptions,
-    userCredits,
-    startFrameInputRef,
-    endFrameInputRef,
-    videoInputRef,
-    motionImageInputRef,
-    remixImageInputRef,
-    motionVideoInputRef
+    vortexDurationOptions
   };
 }

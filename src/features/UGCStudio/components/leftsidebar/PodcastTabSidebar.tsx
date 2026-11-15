@@ -48,9 +48,9 @@ export function PodcastTabSidebar() {
   } = useUGC();
 
   return (
-    <div className="space-y-4 font-sans">
-      <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-2">
-        <Volume2 size={12} className="text-[#D5FF40]" /> Podcast Assets
+    <div className="space-y-3.5 font-sans">
+      <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+        <Volume2 className="size-3.5 text-[#c8f135]" /> Podcast Assets
       </h2>
 
       <div className="grid grid-cols-3 gap-2">
@@ -60,36 +60,40 @@ export function PodcastTabSidebar() {
           { label: 'Product', value: podcastProductImg, target: 'podcastProduct' as const, icon: Package, voiceVal: null, setVoice: null, clearFn: () => setPodcastProductImg(null) },
         ].map(({ label, value, target, icon: Icon, voiceVal, setVoice, clearFn }) => (
           <div className="space-y-1" key={target}>
-            <div className="relative group aspect-square bg-[#0C0C0E] border border-white/10 rounded-xl overflow-hidden cursor-pointer hover:border-[#D5FF40]/50 transition-colors flex items-center justify-center">
+            <div className="relative group h-20 sm:h-24 bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
               <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, target)} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
               {value ? (
                 <>
-                  <img src={resolveUrl(value.url)} alt={label} className="w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-0" />
+                  <img src={resolveUrl(value.url)} alt={label} className="w-full h-full object-cover" />
                   <button
+                    type="button"
                     onClick={ev => {
                       ev.stopPropagation();
+                      ev.preventDefault();
                       clearFn?.();
                     }}
-                    className="absolute inset-0 z-20 flex items-center justify-center bg-black/90 text-red-500 hover:text-red-400 transition-all opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto cursor-pointer"
+                    aria-label={`Remove ${label} image`}
+                    className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                   >
-                    <X size={18} strokeWidth={2} />
+                    <X className="size-3" />
                   </button>
                 </>
               ) : (
-                <div className="flex flex-col items-center gap-1 text-[#C0C2B8]/40 group-hover:text-[#D5FF40] transition-colors">
-                  <Icon size={18} strokeWidth={1.5} />
+                <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
+                  <Icon className="size-4" />
                 </div>
               )}
             </div>
-            <p className="text-[7px] text-center font-black text-[#C0C2B8]/50 uppercase tracking-widest">{label}</p>
+            <p className="text-[10px] text-center font-medium text-neutral-400">{label}</p>
             {setVoice && (
               <select
                 value={voiceVal || ''}
                 onChange={e => setVoice(e.target.value)}
                 onClick={e => e.stopPropagation()}
-                className="w-full bg-[#0C0C0E] border border-white/10 rounded-lg px-1.5 py-1 text-[7px] font-mono text-[#D5FF40] focus:outline-none focus:border-[#D5FF40]/40 cursor-pointer"
+                aria-label={`${label} voice`}
+                className="w-full bg-neutral-950 border border-white/[0.08] rounded-lg px-1.5 py-1 text-[10px] font-medium text-[#c8f135] focus:outline-none focus:border-[#c8f135]/40 cursor-pointer"
               >
-                {VOICES.map(v => <option key={v} value={v} className="bg-[#0C0C0E] text-white">{v}</option>)}
+                {VOICES.map(v => <option key={v} value={v} className="bg-neutral-950 text-white">{v}</option>)}
               </select>
             )}
           </div>
@@ -97,54 +101,58 @@ export function PodcastTabSidebar() {
       </div>
 
       {/* Voice Sample Upload — Podcast */}
-      <section className="space-y-2 border-t border-white/10 pt-4">
-        <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-1.5">
-          <Volume2 size={10} className="text-[#D5FF40]" /> Voice Sample
+      <section className="space-y-2 border-t border-white/[0.07] pt-3">
+        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+          <Volume2 className="size-3.5 text-[#c8f135]" /> Voice Sample
         </h2>
 
         {/* Drop zone */}
-        <label className={`relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer transition-all ${
-          voiceSampleName ? 'border-[#D5FF40]/40 bg-[#D5FF40]/5' : 'border-dashed border-white/10 bg-[#0C0C0E] hover:border-[#D5FF40]/30'
+        <label className={`relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors ${
+          voiceSampleName ? 'border-[#c8f135]/40 bg-[#c8f135]/5' : 'border-dashed border-white/[0.1] bg-neutral-950 hover:border-[#c8f135]/40'
         }`}>
           <input type="file" accept="audio/*,video/*" onChange={handleVoiceSampleUpload} className="absolute inset-0 opacity-0 cursor-pointer" />
           {voiceSampleName ? (
             <>
-              <Volume2 size={11} className="text-[#D5FF40] shrink-0" />
-              <span className="text-[8px] font-mono text-[#D5FF40] truncate flex-1">{voiceSampleName}</span>
+              <Volume2 className="size-3.5 text-[#c8f135] shrink-0" />
+              <span className="text-[11px] font-mono text-[#c8f135] truncate flex-1">{voiceSampleName}</span>
               <button
+                type="button"
                 onClick={e => {
                   e.preventDefault();
+                  e.stopPropagation();
                   setVoiceSampleFile(null);
                   setVoiceSampleName(null);
                   setVoiceStyle('');
                   setVoiceTranscript('');
                 }}
-                className="shrink-0 hover:text-red-400 text-white/30 transition-colors cursor-pointer"
+                aria-label="Remove voice sample"
+                className="shrink-0 z-10 hover:text-red-400 text-neutral-400 transition-colors cursor-pointer"
               >
-                <X size={9} />
+                <X className="size-3.5" />
               </button>
             </>
           ) : (
             <>
-              <Upload size={11} className="text-[#C0C2B8]/40 shrink-0" />
-              <span className="text-[8px] font-mono text-[#C0C2B8]/60 uppercase tracking-widest">Drop MP3 / WAV / MP4 here</span>
+              <Upload className="size-3.5 text-neutral-400 shrink-0" />
+              <span className="text-xs text-neutral-400">Upload MP3 / WAV / MP4</span>
             </>
           )}
         </label>
 
         {voiceSampleFile && !voiceTranscript && (
           <button
+            type="button"
             onClick={analyzeVoiceSample}
             disabled={isAnalyzingVoice}
-            className={`w-full py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`w-full py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
               isAnalyzingVoice
-                ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                : 'bg-[#D5FF40] text-black hover:bg-[#D5FF40]/90 shadow-[0_4px_16px_rgba(213,255,64,0.25)]'
+                ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
+                : 'bg-white text-neutral-950 hover:bg-neutral-200'
             }`}
           >
             {isAnalyzingVoice
-              ? <><Loader2 size={11} className="animate-spin" /> Transcribing &amp; Analysing…</>
-              : <><Wand2 size={11} /> Analyse Voice &amp; Extract Script</>}
+              ? <><Loader2 className="size-3.5 animate-spin" /> Transcribing &amp; Analysing</>
+              : <><Wand2 className="size-3.5" /> Analyse Voice &amp; Extract Script</>}
           </button>
         )}
 
@@ -152,118 +160,120 @@ export function PodcastTabSidebar() {
         {(voiceTranscript || voiceStyle) && (
           <div className="space-y-2">
             {voiceTranscript && (
-              <div className="px-2.5 py-2 bg-[#0C0C0E] border border-[#D5FF40]/15 rounded-xl space-y-2">
+              <div className="px-2.5 py-2 bg-neutral-950 border border-[#c8f135]/20 rounded-xl space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-[7px] font-black text-[#D5FF40]/70 uppercase tracking-widest flex items-center gap-1">
-                    <FileText size={8} /> Transcript
+                  <p className="text-[11px] font-medium text-[#c8f135] flex items-center gap-1">
+                    <FileText className="size-3" /> Transcript
                   </p>
-                  <button onClick={() => setScript(voiceTranscript)} className="text-[7px] font-black text-[#D5FF40] uppercase tracking-widest hover:underline cursor-pointer">
+                  <button type="button" onClick={() => setScript(voiceTranscript)} className="text-[11px] font-medium text-[#c8f135] hover:underline cursor-pointer">
                     Use as Script
                   </button>
                 </div>
-                <p className="text-[8px] font-mono text-white/60 leading-relaxed line-clamp-5">{voiceTranscript}</p>
+                <p className="text-[11px] text-neutral-300 leading-relaxed line-clamp-5">{voiceTranscript}</p>
                 <button
+                  type="button"
                   onClick={() => { 
                     setScript(voiceTranscript); 
                     generateGeneralVideoPrompt(voiceTranscript);
                   }}
                   disabled={isGeneratingGeneralPrompt}
-                  className={`w-full py-2 rounded-lg text-[8px] font-black uppercase tracking-widest flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  className={`w-full py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     isGeneratingGeneralPrompt
-                      ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                      : 'bg-[#D5FF40] text-black hover:bg-[#D5FF40]/90'
+                      ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
+                      : 'bg-white text-neutral-950 hover:bg-neutral-200'
                   }`}
                 >
-                  {isGeneratingGeneralPrompt ? <Loader2 size={10} className="animate-spin" /> : <Volume2 size={10} />}
-                  {isGeneratingGeneralPrompt ? 'Generating Prompt...' : 'Use Script & Use Voice'}
+                  {isGeneratingGeneralPrompt ? <Loader2 className="size-3.5 animate-spin" /> : <Volume2 className="size-3.5" />}
+                  {isGeneratingGeneralPrompt ? 'Generating Prompt' : 'Use Script & Voice'}
                 </button>
               </div>
             )}
             {voiceStyle && (
-              <div className="px-2.5 py-2 bg-black/40 border border-white/10 rounded-lg">
-                <p className="text-[7px] font-black text-[#C0C2B8]/40 uppercase tracking-widest mb-1">Voice Style</p>
-                <p className="text-[8px] font-mono text-white/60 leading-relaxed line-clamp-3">{voiceStyle}</p>
+              <div className="px-2.5 py-2 bg-neutral-950 border border-white/[0.08] rounded-lg">
+                <p className="text-[10px] font-medium text-neutral-400 mb-1">Voice Style</p>
+                <p className="text-[11px] text-neutral-300 leading-relaxed line-clamp-3">{voiceStyle}</p>
               </div>
             )}
             <button
+              type="button"
               onClick={analyzeVoiceSample}
               disabled={isAnalyzingVoice}
-              className="w-full py-1.5 rounded-lg border border-white/10 text-[7px] font-black uppercase tracking-widest text-[#C0C2B8]/60 hover:text-white hover:border-white/20 transition-all flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-1.5 rounded-lg border border-white/[0.08] text-[11px] font-medium text-neutral-400 hover:text-white hover:border-white/20 transition-colors flex items-center justify-center gap-1 cursor-pointer"
             >
-              <Loader2 size={8} /> Re-analyse
+              Re-analyse
             </button>
           </div>
         )}
       </section>
 
-      <section className="space-y-3 border-t border-white/10 pt-4">
-        <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-1.5">
-          <FileText size={10} className="text-[#D5FF40]" /> Podcast Setup
+      <section className="space-y-3 border-t border-white/[0.07] pt-3">
+        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+          <FileText className="size-3.5 text-[#c8f135]" /> Podcast Setup
         </h2>
 
         {/* Host names */}
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <p className="text-[7px] font-black text-[#C0C2B8]/40 uppercase tracking-widest mb-1">Host 1 Name</p>
+            <p className="text-[11px] font-medium text-neutral-400 mb-1">Host 1 Name</p>
             <input
               value={host1Name}
               onChange={e => setHost1Name(e.target.value)}
               placeholder="e.g. Jaz R."
-              className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-[10px] text-white/70 focus:outline-none focus:border-[#D5FF40]/50 font-mono"
+              className="w-full bg-neutral-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#c8f135]/50"
             />
           </div>
           <div>
-            <p className="text-[7px] font-black text-[#C0C2B8]/40 uppercase tracking-widest mb-1">Host 2 Name</p>
+            <p className="text-[11px] font-medium text-neutral-400 mb-1">Host 2 Name</p>
             <input
               value={host2Name}
               onChange={e => setHost2Name(e.target.value)}
               placeholder="e.g. Monica A."
-              className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-[10px] text-white/70 focus:outline-none focus:border-[#D5FF40]/50 font-mono"
+              className="w-full bg-neutral-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#c8f135]/50"
             />
           </div>
         </div>
 
         {/* Topic / creative direction */}
         <div>
-          <p className="text-[7px] font-black text-[#C0C2B8]/40 uppercase tracking-widest mb-1">Topic & Direction</p>
+          <p className="text-[11px] font-medium text-neutral-400 mb-1">Topic &amp; Direction</p>
           <textarea
             value={userPrompt}
             onChange={(e) => setUserPrompt(e.target.value)}
-            placeholder="Podcast topic, tone, guest angle, product talking points..."
-            className="w-full min-h-[72px] bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-[11px] text-white/70 focus:outline-none focus:border-[#D5FF40]/60 resize-none leading-relaxed"
+            placeholder="Podcast topic, tone, guest angle, product talking points"
+            className="w-full min-h-[72px] bg-neutral-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c8f135]/50 resize-none leading-relaxed"
           />
         </div>
 
         {/* Scene setting */}
         <div>
-          <p className="text-[7px] font-black text-[#C0C2B8]/40 uppercase tracking-widest mb-1">
-            Scene Setting <span className="normal-case text-white/20">(sets vocal vibe)</span>
+          <p className="text-[11px] font-medium text-neutral-400 mb-1">
+            Scene Setting <span className="text-neutral-500">(vocal vibe)</span>
           </p>
           <textarea
             value={podcastScene}
             onChange={e => setPodcastScene(e.target.value)}
-            placeholder="e.g. A glass-walled studio at 10 PM, red ON AIR light blazing, upbeat music in the background..."
-            className="w-full min-h-[64px] bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white/50 font-mono focus:outline-none focus:border-[#D5FF40]/50 resize-none leading-relaxed"
+            placeholder="e.g. A glass-walled studio at 10 PM, red ON AIR light glowing"
+            className="w-full min-h-[60px] bg-neutral-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-neutral-200 focus:outline-none focus:border-[#c8f135]/50 resize-none leading-relaxed"
           />
         </div>
 
         {/* Director's notes */}
         <div>
-          <p className="text-[7px] font-black text-[#C0C2B8]/40 uppercase tracking-widest mb-1">
-            Director's Notes <span className="normal-case text-white/20">(style, pace, accent)</span>
+          <p className="text-[11px] font-medium text-neutral-400 mb-1">
+            Director's Notes <span className="text-neutral-500">(style, pace, accent)</span>
           </p>
           <textarea
             value={podcastDirectorNote}
             onChange={e => setPodcastDirectorNote(e.target.value)}
-            placeholder={`Style: Infectious enthusiasm, like two best friends.\nPace: Energetic, no dead air.\nAccent: American GenZ`}
-            className="w-full min-h-[72px] bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white/50 font-mono focus:outline-none focus:border-[#D5FF40]/50 resize-none leading-relaxed"
+            placeholder={`Style: Two best friends chatting\nPace: Energetic, no dead air\nAccent: Conversational`}
+            className="w-full min-h-[68px] bg-neutral-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-neutral-200 focus:outline-none focus:border-[#c8f135]/50 resize-none leading-relaxed"
           />
         </div>
 
         {/* Audio tag chips */}
         <div>
-          <p className="text-[7px] font-black text-[#C0C2B8]/40 uppercase tracking-widest mb-1.5">
-            Audio Tags <span className="normal-case text-white/20">— click to copy, paste into script</span>
+          <p className="text-[11px] font-medium text-neutral-400 mb-1.5">
+            Audio Tags <span className="text-neutral-500">(tap to copy)</span>
           </p>
           <div className="flex flex-wrap gap-1">
             {['[excitedly]','[whispers]','[laughs]','[shouting]','[sarcastic]','[serious]','[sighs]','[giggles]','[curious]','[amazed]','[tired]','[crying]','[gasp]','[panicked]','[trembling]'].map(tag => (
@@ -271,7 +281,7 @@ export function PodcastTabSidebar() {
                 key={tag}
                 type="button"
                 onClick={() => navigator.clipboard.writeText(tag)}
-                className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[7px] font-mono text-[#C0C2B8]/60 hover:bg-[#D5FF40]/10 hover:border-[#D5FF40]/30 hover:text-[#D5FF40] transition-all cursor-pointer"
+                className="px-2 py-1 rounded-md bg-white/[0.05] border border-white/[0.07] text-[10px] font-mono text-neutral-300 hover:bg-[#c8f135]/10 hover:border-[#c8f135]/30 hover:text-[#c8f135] transition-colors cursor-pointer"
                 title="Click to copy"
               >
                 {tag}
@@ -280,41 +290,42 @@ export function PodcastTabSidebar() {
           </div>
         </div>
 
-        <p className="text-[7px] text-[#C0C2B8]/40 font-mono uppercase tracking-widest leading-relaxed">
+        <p className="text-[11px] text-neutral-500 leading-relaxed">
           Host images stay separate from UGC assets. Gallery is shared.
         </p>
       </section>
 
       {/* Product Scan */}
-      <section className="space-y-3 border-t border-white/10 pt-4">
-        <h2 className="text-[10px] font-black text-white/50 uppercase tracking-[0.2em] flex items-center gap-1.5">
-          <Search size={10} className="text-[#D5FF40]" /> Product Scan
+      <section className="space-y-2.5 border-t border-white/[0.07] pt-3">
+        <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+          <Search className="size-3.5 text-[#c8f135]" /> Product Scan
         </h2>
         <button
+          type="button"
           onClick={() => void analyzeProduct()}
           disabled={isAnalyzing || !podcastProductImg}
-          className={`w-full py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            isAnalyzing ? 'bg-white/5 text-white/20 cursor-not-allowed' :
-            !podcastProductImg ? 'bg-white/5 text-white/10 cursor-not-allowed border border-white/5' :
-            'bg-[#D5FF40]/15 border border-[#D5FF40]/30 text-[#D5FF40] hover:bg-[#D5FF40] hover:text-black'
+          className={`w-full py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+            isAnalyzing ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed' :
+            !podcastProductImg ? 'bg-neutral-900 text-neutral-600 cursor-not-allowed border border-white/[0.05]' :
+            'bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135] hover:bg-[#c8f135] hover:text-black'
           }`}
         >
-          {isAnalyzing ? <><Loader2 size={10} className="animate-spin" /> Scanning…</> : <><Search size={10} /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>}
+          {isAnalyzing ? <><Loader2 className="size-3.5 animate-spin" /> Scanning</> : <><Search className="size-3.5" /> {productAnalysis ? 'Re-Scan Product' : 'Scan Product'}</>}
         </button>
         {productAnalysis && (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
-            {productAnalysis.productName && <p className="text-[10px] font-black text-white tracking-wide leading-tight">{productAnalysis.productName}</p>}
-            {productAnalysis.description && <p className="text-[8px] text-[#C0C2B8]/60 font-mono leading-relaxed line-clamp-4">{productAnalysis.description}</p>}
+            {productAnalysis.productName && <p className="text-xs font-semibold text-white leading-tight">{productAnalysis.productName}</p>}
+            {productAnalysis.description && <p className="text-[11px] text-neutral-400 leading-relaxed line-clamp-4">{productAnalysis.description}</p>}
             {Array.isArray(productAnalysis.keyBenefits) && productAnalysis.keyBenefits.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {(productAnalysis.keyBenefits as string[]).slice(0, 4).map((b: string, i: number) => (
-                  <span key={i} className="px-1.5 py-0.5 rounded-md bg-[#D5FF40]/10 border border-[#D5FF40]/20 text-[7px] font-black text-[#D5FF40] uppercase tracking-widest">{b}</span>
+                  <span key={i} className="px-2 py-0.5 rounded-md bg-[#c8f135]/10 border border-[#c8f135]/20 text-[10px] font-medium text-[#c8f135]">{b}</span>
                 ))}
               </div>
             )}
           </motion.div>
         )}
-        {!podcastProductImg && <p className="text-[7px] text-[#C0C2B8]/40 font-mono uppercase tracking-widest text-center">Upload a product image first</p>}
+        {!podcastProductImg && <p className="text-[11px] text-neutral-500 text-center">Upload a product image first</p>}
       </section>
     </div>
   );

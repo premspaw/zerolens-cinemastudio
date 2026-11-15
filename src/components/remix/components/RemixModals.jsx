@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, DownloadSimple, Sparkle } from '@phosphor-icons/react';
+import { X, DownloadSimple, Sparkle, FolderOpen, ArrowsClockwise } from '@phosphor-icons/react';
 import { AssetsLibrary } from '../../panels/AssetsLibrary';
 import { getMediaPreviewUrl } from '../remixConstants';
 
@@ -8,11 +8,13 @@ export function RemixModals({ studio }) {
   const {
     showGalleryModal,
     setShowGalleryModal,
-    galleryModalTarget,
-    handleAssetSelected,
-    lightboxItem,
-    setLightboxItem,
-    handleDownload,
+    galleryTarget,
+    handleGallerySelect,
+    showLightbox,
+    setShowLightbox,
+    generatedResult,
+    handleDownloadMedia,
+    isDownloading,
   } = studio;
 
   return (

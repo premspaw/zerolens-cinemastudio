@@ -170,7 +170,7 @@ export function StoryBankModals({ studio }: { studio: StoryBankStudio }) {
                     </div>
 
                     <div className="flex gap-2 w-full">
-                      {activeBeats.map((b, i) => (
+                      {activeBeats.map((b: any, i: number) => (
                         <button
                           key={b.id}
                           type="button"

@@ -16,6 +16,7 @@ import {
   Layers,
 } from "lucide-react";
 import BrandIdentityPanel from "../../../components/BrandIdentityPanel";
+import type { ZeeMatchedVariables } from "@zeroedits/lib/zee-brain";
 import { CATEGORY_ICONS, LIFE_CATEGORIES } from "../youViewConstants";
 
 export function PersonalWorldModel({ studio }: { studio: any }) {
@@ -81,7 +82,7 @@ export function PersonalWorldModel({ studio }: { studio: any }) {
                     </button>
                   ))}
                 </div>
-                {brain.likedReels.length > 0 && <div className="mt-4 border-t border-[#eee7dd] pt-3"><p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[#8a7e70]">Saved style references</p><div className="mt-2 flex flex-wrap gap-2">{brain.likedReels.slice(0, 4).map((reference) => <span key={reference.id} title={`${reference.hookPattern} / ${reference.pacingBpm}`} className="rounded-full border border-[#e8e1d7] bg-white px-3 py-1.5 text-[10px] text-[#675d52]">{reference.detectedFormat === "auto" ? "Style details needed" : `${reference.detectedFormat} / reusable structure`}</span>)}</div></div>}
+                {brain.likedReels.length > 0 && <div className="mt-4 border-t border-[#eee7dd] pt-3"><p className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[#8a7e70]">Saved style references</p><div className="mt-2 flex flex-wrap gap-2">{brain.likedReels.slice(0, 4).map((reference: any) => <span key={reference.id} title={`${reference.hookPattern} / ${reference.pacingBpm}`} className="rounded-full border border-[#e8e1d7] bg-white px-3 py-1.5 text-[10px] text-[#675d52]">{reference.detectedFormat === "auto" ? "Style details needed" : `${reference.detectedFormat} / reusable structure`}</span>)}</div></div>}
               </div>
             </div>
           </section>
@@ -146,13 +147,13 @@ export function PersonalWorldModel({ studio }: { studio: any }) {
                     ][]
                   ).map(([key, value]) => (
                     <div
-                      key={key}
+                      key={String(key)}
                       onClick={() => handleCopyVariable(key, value)}
                       className="p-3.5 rounded-2xl border border-white/15 bg-white/5 hover:border-[#FFE17D] transition cursor-pointer flex flex-col justify-between group"
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
                         <code className="mono text-[11px] font-bold px-2 py-0.5 rounded bg-[#E4491B] text-white">
-                          {`{{${key}}}`}
+                          {`{{${String(key)}}}`}
                         </code>
                         <span className="mono text-[10px] text-white/60 flex items-center gap-1">
                           {copiedVarKey === key ? (

@@ -357,7 +357,7 @@ export const Timeline: React.FC = () => {
 
         {/* Render Button */}
         <button
-          onClick={processTimeline}
+          onClick={() => void processTimeline()}
           disabled={isProcessingTimeline || timeline.length === 0}
           className="px-4 py-2 bg-[#c8f135] hover:bg-[#d4ff3a] disabled:bg-white/5 disabled:text-white/20 text-black font-black uppercase text-[9px] tracking-widest rounded-xl transition-all shadow-lg shadow-[#c8f135]/15 flex items-center gap-1.5"
         >

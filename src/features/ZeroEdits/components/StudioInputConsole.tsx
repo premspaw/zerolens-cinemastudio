@@ -147,7 +147,7 @@ export default function StudioInputConsole({
   const consoleContainerRef = React.useRef<HTMLDivElement>(null);
 
   return (
-    <div className="shrink-0 relative z-20 px-3 lg:px-8 pb-[calc(12px+var(--safe-area-inset-bottom,0px))] pt-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/35">
+    <div className="shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-[5px] lg:pb-[calc(5px+var(--safe-area-inset-bottom,0px))] pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35">
       <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} max-w-[780px]`}>
         <div ref={consoleContainerRef} className="relative">
           {/* Popovers (Format, Engine, Timing, Voice) */}

@@ -26,8 +26,8 @@ export function OmniMultiTab({
       {/* 4 Image Reference Slots */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <label className="text-[9.5px] font-black uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-            <ImageIcon className="w-3 h-3 text-[#c8f135]" />
+          <label className="text-[9.5px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
+            <ImageIcon className="size-3 text-[#c8f135]" />
             <span>Image References (4 Slots)</span>
           </label>
           <div className="flex items-center gap-1.5">
@@ -58,7 +58,8 @@ export function OmniMultiTab({
                     <button
                       type="button"
                       onClick={() => handleClearMultiImage(slotIdx)}
-                      className="absolute top-0.5 right-0.5 p-0.5 rounded-md bg-black/80 text-zinc-300 hover:text-white hover:bg-rose-600 transition-all cursor-pointer opacity-0 group-hover:opacity-100 z-10 shadow-sm"
+                      aria-label={`Remove ${tag}`}
+                      className="absolute top-0.5 right-0.5 p-0.5 rounded-md bg-black/80 text-neutral-300 hover:text-white hover:bg-rose-600 transition-opacity cursor-pointer opacity-100 md:opacity-0 md:group-hover:opacity-100 z-10 shadow-sm"
                       title={`Remove ${tag}`}
                     >
                       <Trash2 size={9} />
@@ -66,23 +67,23 @@ export function OmniMultiTab({
                     <button
                       type="button"
                       onClick={() => insertTagAtCursor(tag)}
-                      className="absolute bottom-0.5 inset-x-0.5 py-0.2 px-0.5 rounded bg-black/85 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-all border border-[#c8f135]/30 text-[7.5px] font-mono font-black text-center truncate cursor-pointer shadow-sm"
+                      className="absolute bottom-0.5 inset-x-0.5 py-0.2 px-0.5 rounded bg-black/85 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors border border-[#c8f135]/30 text-[7.5px] font-mono font-black text-center truncate cursor-pointer shadow-sm"
                       title={`Click to insert ${tag} into prompt`}
                     >
                       {tag}
                     </button>
                   </div>
                 ) : (
-                  <div className="w-full aspect-square rounded-xl border border-dashed border-white/15 hover:border-[#c8f135]/60 bg-white/[0.02] hover:bg-[#c8f135]/[0.04] transition-all flex flex-col items-center justify-center gap-0.5 text-zinc-500 hover:text-white p-0.5 relative group">
+                  <div className="w-full aspect-square rounded-xl border border-dashed border-white/15 hover:border-[#c8f135]/60 bg-white/[0.02] hover:bg-[#c8f135]/[0.04] transition-colors flex flex-col items-center justify-center gap-0.5 text-neutral-500 hover:text-white p-0.5 relative group">
                     <button
                       type="button"
                       onClick={() => multiImageRefs[slotIdx]?.current?.click()}
                       className="flex flex-col items-center justify-center gap-0.5 w-full h-full cursor-pointer"
                     >
-                      <div className="w-4 h-4 rounded-md bg-white/[0.04] group-hover:bg-[#c8f135]/15 border border-white/10 group-hover:border-[#c8f135]/30 flex items-center justify-center transition-all">
-                        <Upload size={9} className="text-zinc-400 group-hover:text-[#c8f135]" />
+                      <div className="size-4 rounded-md bg-white/[0.04] group-hover:bg-[#c8f135]/15 border border-white/10 group-hover:border-[#c8f135]/30 flex items-center justify-center transition-colors">
+                        <Upload size={9} className="text-neutral-400 group-hover:text-[#c8f135]" />
                       </div>
-                      <span className="text-[7.5px] font-mono font-bold text-zinc-400 group-hover:text-[#c8f135] truncate">
+                      <span className="text-[7.5px] font-mono font-bold text-neutral-400 group-hover:text-[#c8f135] truncate">
                         {tag}
                       </span>
                     </button>
@@ -90,7 +91,8 @@ export function OmniMultiTab({
                       <button
                         type="button"
                         onClick={() => setGalleryPickerSlot({ type: 'image', slotIdx })}
-                        className="absolute top-0.5 right-0.5 px-0.5 py-0.2 rounded bg-black/80 hover:bg-[#c8f135] text-zinc-400 hover:text-black border border-white/10 text-[6.5px] font-bold opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-sm"
+                        aria-label={`Pick ${tag} from Gallery`}
+                        className="absolute top-0.5 right-0.5 px-0.5 py-0.2 rounded bg-black/80 hover:bg-[#c8f135] text-neutral-300 hover:text-black border border-white/10 text-[6.5px] font-bold opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer shadow-sm"
                         title="Pick from Studio Gallery"
                       >
                         Gal
@@ -116,7 +118,7 @@ export function OmniMultiTab({
         <div className="space-y-2 p-2.5 rounded-2xl bg-black/40 border border-[#c8f135]/25 backdrop-blur-xl">
           <div className="flex items-center justify-between">
             <label className="text-[9.5px] font-black uppercase tracking-wider text-[#c8f135] flex items-center gap-1.5">
-              <Video className="w-3 h-3 text-[#c8f135]" />
+              <Video className="size-3 text-[#c8f135]" />
               <span>Source Video to Extend</span>
             </label>
             <div className="flex items-center gap-1.5">
@@ -165,10 +167,10 @@ export function OmniMultiTab({
 
           {/* Extension Duration Options */}
           <div className="space-y-1 pt-1 border-t border-white/5">
-            <div className="flex items-center justify-between text-[9px] font-semibold text-zinc-300">
+            <div className="flex items-center justify-between text-[9px] font-semibold text-neutral-300">
               <span>Extension Length</span>
-              <span className="font-mono text-[#c8f135] font-black">
-                {(Number(extensionDuration) || 4) * 5}⚡ Shorts
+              <span className="font-mono tabular-nums text-[#c8f135] font-black">
+                {(Number(extensionDuration) || 4) * 5} Shorts
               </span>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
@@ -182,15 +184,15 @@ export function OmniMultiTab({
                       if (setExtensionDuration) setExtensionDuration(dur);
                     }}
                     className={cn(
-                      "py-1.5 px-1 rounded-lg text-center font-mono text-[9px] font-black border transition-all cursor-pointer",
+                      "py-1.5 px-1 rounded-lg text-center font-mono tabular-nums text-[9px] font-black border transition-colors cursor-pointer",
                       isSelected
-                        ? "bg-[#c8f135] text-black border-[#c8f135] shadow-[0_0_12px_rgba(200,241,53,0.35)]"
-                        : "bg-white/[0.03] text-zinc-400 hover:text-white border-white/10 hover:border-white/20"
+                        ? "bg-[#c8f135] text-black border-[#c8f135]"
+                        : "bg-white/[0.03] text-neutral-400 hover:text-white border-white/10 hover:border-white/20"
                     )}
                   >
                     <div>+{dur}s</div>
-                    <div className={cn("text-[7.5px]", isSelected ? "text-black/80 font-bold" : "text-zinc-500")}>
-                      {dur * 5}⚡
+                    <div className={cn("text-[7.5px] tabular-nums", isSelected ? "text-black/80 font-bold" : "text-neutral-500")}>
+                      {dur * 5} Cr
                     </div>
                   </button>
                 );
@@ -201,8 +203,8 @@ export function OmniMultiTab({
       ) : (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label className="text-[9.5px] font-black uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-              <Video className="w-3 h-3 text-[#c8f135]" />
+            <label className="text-[9.5px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
+              <Video className="size-3 text-[#c8f135]" />
               <span>Video References (3 Slots)</span>
             </label>
             <div className="flex items-center gap-1.5">
@@ -233,7 +235,8 @@ export function OmniMultiTab({
                       <button
                         type="button"
                         onClick={() => handleClearMultiVideo(slotIdx)}
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded-md bg-black/80 text-white hover:bg-rose-600 transition-all cursor-pointer opacity-0 group-hover:opacity-100 z-10 shadow-sm"
+                        aria-label={`Remove ${tag}`}
+                        className="absolute top-0.5 right-0.5 p-0.5 rounded-md bg-black/80 text-white hover:bg-rose-600 transition-opacity cursor-pointer opacity-100 md:opacity-0 md:group-hover:opacity-100 z-10 shadow-sm"
                         title={`Remove ${tag}`}
                       >
                         <Trash2 size={9} />
@@ -241,23 +244,23 @@ export function OmniMultiTab({
                       <button
                         type="button"
                         onClick={() => insertTagAtCursor(tag)}
-                        className="absolute bottom-0.5 inset-x-0.5 py-0.2 px-0.5 rounded bg-black/85 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-all border border-[#c8f135]/30 text-[7.5px] font-mono font-black text-center truncate cursor-pointer shadow-sm"
+                        className="absolute bottom-0.5 inset-x-0.5 py-0.2 px-0.5 rounded bg-black/85 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors border border-[#c8f135]/30 text-[7.5px] font-mono font-black text-center truncate cursor-pointer shadow-sm"
                         title={`Click to insert ${tag} into prompt`}
                       >
                         {tag}
                       </button>
                     </div>
                   ) : (
-                    <div className="w-full aspect-[4/3] rounded-xl border border-dashed border-white/15 hover:border-[#c8f135]/60 bg-white/[0.02] hover:bg-[#c8f135]/[0.04] transition-all flex flex-col items-center justify-center gap-0.5 text-zinc-500 hover:text-white p-0.5 relative group">
+                    <div className="w-full aspect-[4/3] rounded-xl border border-dashed border-white/15 hover:border-[#c8f135]/60 bg-white/[0.02] hover:bg-[#c8f135]/[0.04] transition-colors flex flex-col items-center justify-center gap-0.5 text-neutral-500 hover:text-white p-0.5 relative group">
                       <button
                         type="button"
                         onClick={() => multiVideoRefs[slotIdx]?.current?.click()}
                         className="flex flex-col items-center justify-center gap-0.5 w-full h-full cursor-pointer"
                       >
-                        <div className="w-4 h-4 rounded-md bg-white/[0.04] group-hover:bg-[#c8f135]/15 border border-white/10 group-hover:border-[#c8f135]/30 flex items-center justify-center transition-all">
-                          <Video size={9} className="text-zinc-400 group-hover:text-[#c8f135]" />
+                        <div className="size-4 rounded-md bg-white/[0.04] group-hover:bg-[#c8f135]/15 border border-white/10 group-hover:border-[#c8f135]/30 flex items-center justify-center transition-colors">
+                          <Video size={9} className="text-neutral-400 group-hover:text-[#c8f135]" />
                         </div>
-                        <span className="text-[7.5px] font-mono font-bold text-zinc-400 group-hover:text-[#c8f135] truncate">
+                        <span className="text-[7.5px] font-mono font-bold text-neutral-400 group-hover:text-[#c8f135] truncate">
                           {tag}
                         </span>
                       </button>
@@ -265,7 +268,8 @@ export function OmniMultiTab({
                         <button
                           type="button"
                           onClick={() => setGalleryPickerSlot({ type: 'video', slotIdx })}
-                          className="absolute top-0.5 right-0.5 px-0.5 py-0.2 rounded bg-black/80 hover:bg-cyan-400 text-zinc-400 hover:text-black border border-white/10 text-[6.5px] font-bold opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-sm"
+                          aria-label={`Pick ${tag} from Gallery`}
+                          className="absolute top-0.5 right-0.5 px-0.5 py-0.2 rounded bg-black/80 hover:bg-[#c8f135] text-neutral-300 hover:text-black border border-white/10 text-[6.5px] font-bold opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer shadow-sm"
                           title="Pick from Studio Gallery"
                         >
                           Gal
@@ -288,7 +292,7 @@ export function OmniMultiTab({
       )}
 
       {/* Multi-Ref Prompt Studio */}
-      {renderPromptStudio?.("Direct with references! E.g.: '@image1 character walks past @image2 while matching camera motion of @video1, 4k 60fps'")}
+      {renderPromptStudio?.("Describe your scene using @image1, @image2, or @video1 references")}
     </div>
   );
 }

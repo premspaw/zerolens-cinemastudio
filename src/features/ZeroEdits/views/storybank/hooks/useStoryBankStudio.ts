@@ -15,6 +15,12 @@ import {
   type ScriptAngleOption,
   type StoryBankViewProps,
   DEFAULT_BEATS,
+  CURATED_MEMORY_LOGS,
+  POPPING_IG_FORMATS,
+  TRENDING_AUDIOS,
+  NICHE_PILLS,
+  HASHTAGS,
+  ANGLES,
 } from "../storyBankConstants";
 
 export function useStoryBankStudio({
@@ -50,7 +56,6 @@ export function useStoryBankStudio({
           ) || brain.gallery[idx % Math.max(1, brain.gallery.length)];
 
         return {
-    currentOption,
           id: m.id,
           title: m.title.length > 26 ? `${m.title.slice(0, 24)}...` : m.title,
           time: m.durationLabel || `2:0${(idx * 3 + 4) % 9}`,

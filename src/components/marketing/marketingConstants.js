@@ -2,68 +2,66 @@ import React from 'react';
 import { Utensils, Building, Stethoscope, Briefcase, Video, Sparkles } from 'lucide-react';
 
 const ENGINES = [
-  { id: 'omni-flash',                    label: 'Omni Flash 1.1',  icon: '✨', desc: 'Google Gemini Omni Flash 1.1 — Multimodal Camera & Voice (5⚡/s)', cost: 5 },
-  { id: 'seedance-2.5',                  label: 'Seedance 2.5',    icon: '⚡', desc: 'ByteDance — 8⚡/s (480p) / 10⚡/s (720p)', cost: 10 },
-  { id: 'seedance-fast',                 label: 'Seedance Fast',   icon: '🚀', desc: 'ByteDance — 5⚡/s (480p/720p)', cost: 5 },
-  { id: 'seedace',                       label: 'Seedance 2.0',    icon: '🎯', desc: 'ByteDance — 15⚡/s (720p) / 35⚡/s (1080p)', cost: 15 },
+  { id: 'omni-flash',    label: 'Omni Flash 1.1', desc: 'Best for camera motion & synced voiceovers',    cost: 5 },
+  { id: 'seedance-2.5',  label: 'Seedance 2.5',   desc: 'Best for smooth 720p product & lifestyle video', cost: 10 },
+  { id: 'seedance-fast', label: 'Seedance Fast',  desc: 'Best for fast video drafts & social clips',      cost: 5 },
+  { id: 'seedace',       label: 'Seedance 2.0',   desc: 'Best for crisp 1080p cinematic ads',             cost: 15 },
 ];
 
 const IMAGE_ENGINES = [
-  { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', icon: '☀️', desc: 'OpenAI 2.5 — Editing precision & highest quality — 2.5⚡', cost: 2.5 },
-  { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    icon: '✨', desc: 'OpenAI 2.5 — Ultra-fast everyday image gen — 1.5⚡',       cost: 1.5 },
-  { id: 'nano-banana-2',          label: 'Nano Banana 2',    icon: '🎨', desc: 'Google highest-fidelity photo gen — 1⚡ flat rate',          cost: 1 },
-  { id: 'nano-banana-pro',        label: 'Nano Banana Pro',  icon: '💎', desc: 'Google maximum fidelity image engine — 3⚡ flat rate',       cost: 3 },
-  { id: 'gpt-image-2',            label: 'GPT Image Pro',    icon: '🤖', desc: 'OpenAI layout & text design — 2⚡ flat rate',                 cost: 2 },
+  { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', desc: 'Best for precision edits & studio lighting',  cost: 2.5 },
+  { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    desc: 'Best for fast everyday marketing visuals',    cost: 1.5 },
+  { id: 'nano-banana-2',          label: 'Nano Banana 2',    desc: 'Best for photorealistic product shots',       cost: 1 },
+  { id: 'nano-banana-pro',        label: 'Nano Banana Pro',  desc: 'Best for ultra-sharp luxury detail',          cost: 3 },
+  { id: 'gpt-image-2',            label: 'GPT Image Pro',    desc: 'Best for posters, layouts & clean text',      cost: 2 },
 ];
+
+const MARKETING_BASE_SYSTEM_PROMPT =
+  'Act as an elite commercial creative director and advertising photographer. Carefully interpret the true intent, subject, and mood behind the user prompt and selected campaign format. Produce one ultra-clean, agency-grade marketing visual—never a cluttered collage, messy multi-panel chunk, or cheap stock layout. Enforce a single crystal-clear focal hierarchy, generous intentional negative space, refined color harmony, crisp studio or volumetric lighting, realistic textures and depth, faithful product geometry, and zero garbled text, random watermarks, or extra visual noise.';
 
 const MARKETING_CAMPAIGN_TYPES = [
   {
     id: 'carousel',
     label: 'Instagram Carousel (Viral)',
-    icon: '🎠',
     badge: 'Viral Hook',
-    desc: 'Trending Instagram carousel slide, hooks viewers, high conversion & saves',
-    systemPrompt: 'Think like you are a biggest carousel, trending Instagram carousel maker, and which goes viral. Create a high-converting, visually arresting, scroll-stopping Instagram carousel slide designed to drive viral engagement, high saves, and shares. Ensure clean negative space for typography, modern editorial layout, dynamic visual hierarchy, and stunning commercial aesthetics.',
+    desc: 'Best for multi-slide hooks, saves & engagement',
+    systemPrompt: 'Format Goal — Scroll-Stopping Instagram Carousel Slide: Design an editorial, high-save social slide with bold simplicity, clean negative space reserved for a headline/hook, modern spatial balance, crisp subject separation from the backdrop, and cohesive aspirational styling.',
   },
   {
     id: 'offer',
     label: 'Special Offer / Flash Promo',
-    icon: '🏷️',
     badge: 'High Conversion',
-    desc: 'High-converting discount, promotional sale, seasonal offer campaign',
-    systemPrompt: 'Think like an elite commercial advertising director. Create a high-converting promotional offer marketing visual for a special promotional sale or discount. Include bold commercial visual impact, clear focal space for discount text and call-to-action badges, vibrant promotional energy, and premium brand aesthetics.',
+    desc: 'Best for discounts, flash sales & seasonal promos',
+    systemPrompt: 'Format Goal — Clean High-Conversion Promotional Ad: Spotlight the hero offer or product cleanly with punchy studio contrast, clear unobstructed badge/headline breathing room, refined promotional energy, and zero tacky starbursts or chaotic badge clutter.',
   },
   {
     id: 'product',
     label: 'Hero Product Showcase',
-    icon: '📦',
     badge: 'Studio Commercial',
-    desc: 'Commercial product photography with premium lighting and studio background',
-    systemPrompt: 'Think like a master commercial product photographer and brand advertising specialist. Showcase this product as a hero commercial subject with luxury studio lighting, crisp textures, elegant reflections, volumetric depth, and billboard-grade commercial aesthetics.',
+    desc: 'Best for clean studio product photography',
+    systemPrompt: 'Format Goal — Billboard-Grade Hero Product Showcase: Frame the hero subject prominently on an atmospheric studio surface or plinth with sculpted rim lighting, crisp surface reflections, shallow depth of field, and zero background distractions.',
   },
   {
     id: 'brand_story',
     label: 'Brand Story / Social Ad',
-    icon: '🚀',
     badge: 'Lifestyle Branding',
-    desc: 'Engaging brand lifestyle visual for social feeds and digital ads',
-    systemPrompt: 'Think like a creative brand strategist and viral social media marketer. Produce an aspirational, authentic brand lifestyle visual that tells a powerful story, evokes emotion, and positions the brand as premium and culturally relevant.',
+    desc: 'Best for lifestyle storytelling & feed ads',
+    systemPrompt: 'Format Goal — Aspirational Lifestyle Brand Ad: Craft a warm, authentic editorial lifestyle scene that communicates emotion and brand prestige in one clean, natural frame with cinematic lighting and effortless composition.',
   },
   {
     id: 'custom',
     label: 'General Marketing Visual',
-    icon: '✨',
     badge: 'Universal',
-    desc: 'Standard commercial visual based strictly on your prompt description',
-    systemPrompt: 'Think like a professional commercial marketing designer. Create a high-impact, professional advertising visual with refined composition, high contrast, balanced color harmony, and commercial marketing aesthetics.',
+    desc: 'Best for custom prompt-driven commercial visuals',
+    systemPrompt: 'Format Goal — Tailored Commercial Visual: Execute the user brief faithfully with agency-level restraint, crisp lighting, clean foreground-to-background separation, and polished commercial finish.',
   },
 ];
 
 const ADS_STUDIO_ENGINES = [
-  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0', icon: '⚡', badge: '1.0 Workflow', cost: 3, desc: 'Brief-to-ad commercial creative workflow with product preservation' },
-  { id: 'openai-2.5-sunburst', label: 'Studio Sunburst 2.5', icon: '☀️', badge: 'Billboard Pro', cost: 2.5, desc: 'Highest fidelity advertising typography and lighting' },
-  { id: 'openai-2.5-flare', label: 'Studio Flare 2.5', icon: '✨', badge: 'Ultra-Fast', cost: 1.5, desc: 'Fast, high-contrast commercial social feed ads' },
-  { id: 'nano-banana-pro', label: 'Nano Banana Pro', icon: '💎', badge: '4K Studio', cost: 1, desc: 'Google 4K photorealistic studio rendering' },
+  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0',      badge: '1.0 Workflow',  cost: 3,   desc: 'Best for brief-to-ad product campaigns' },
+  { id: 'openai-2.5-sunburst',        label: 'Studio Sunburst 2.5', badge: 'Billboard Pro', cost: 2.5, desc: 'Best for billboard typography & studio light' },
+  { id: 'openai-2.5-flare',           label: 'Studio Flare 2.5',    badge: 'Ultra-Fast',    cost: 1.5, desc: 'Best for fast high-contrast feed ads' },
+  { id: 'nano-banana-pro',            label: 'Nano Banana Pro',     badge: '4K Studio',     cost: 1,   desc: 'Best for 4K photorealistic product ads' },
 ];
 
 const ADS_NICHES = [
@@ -246,6 +244,7 @@ const LS_KEY = 'marketing_custom_templates';
 export {
   ENGINES,
   IMAGE_ENGINES,
+  MARKETING_BASE_SYSTEM_PROMPT,
   MARKETING_CAMPAIGN_TYPES,
   ADS_STUDIO_ENGINES,
   ADS_NICHES,

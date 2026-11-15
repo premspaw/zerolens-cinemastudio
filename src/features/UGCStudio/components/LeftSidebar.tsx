@@ -9,11 +9,10 @@ import { TalkingHeadTabSidebar } from './leftsidebar/TalkingHeadTabSidebar';
 import { PodcastTabSidebar } from './leftsidebar/PodcastTabSidebar';
 import { DefaultUgcSidebar } from './leftsidebar/DefaultUgcSidebar';
 import { SidebarBottomBar } from './leftsidebar/SidebarBottomBar';
+import { UGCChatDock } from './UGCChatDock';
 
 export default function LeftSidebar() {
   const { isSidebarOpen, setIsSidebarOpen, activeTab } = useUGC();
-
-  if (activeTab === 'home-tour') return null;
 
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
 
@@ -26,18 +25,25 @@ export default function LeftSidebar() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  if (activeTab === 'home-tour') return null;
+
   return (
     <div className="w-full md:w-auto relative flex shrink-0 h-full z-[45] font-sans">
       <motion.div
-        animate={isMobile ? { opacity: 1 } : { width: isSidebarOpen ? 280 : 0, opacity: isSidebarOpen ? 1 : 0 }}
+        animate={isMobile ? { opacity: 1 } : { width: isSidebarOpen ? 300 : 0, opacity: isSidebarOpen ? 1 : 0 }}
         transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
         className={cn(
-          "h-full border-r border-white/[0.12] bg-[#0c1118] flex flex-col overflow-hidden relative z-[45]",
-          isMobile ? "w-full" : "w-auto"
+          "h-full flex flex-col relative z-[45]",
+          isMobile
+            ? "w-full flex-1 min-h-0 overflow-y-auto custom-scrollbar bg-neutral-950"
+            : "w-auto overflow-hidden border-r border-white/[0.07] bg-neutral-900/90"
         )}
         style={{ minWidth: 0, willChange: isMobile ? 'opacity' : 'width, opacity', transform: 'translateZ(0)' }}
       >
-        <div className={`flex-1 overflow-y-auto custom-scrollbar p-3.5 space-y-3.5 ${isMobile && activeTab === 'ugc' ? 'pb-32' : ''}`}>
+        <div className={cn(
+          "p-3.5 space-y-3.5",
+          isMobile ? "shrink-0" : "flex-1 overflow-y-auto custom-scrollbar"
+        )}>
           {activeTab === 'edit' ? (
             <EditTabSidebar />
           ) : activeTab === 'ai-avatar' ? (
@@ -51,25 +57,30 @@ export default function LeftSidebar() {
           )}
         </div>
 
-        {/* Bottom Controls Bar */}
-        {!(isMobile && activeTab === 'ugc') && <SidebarBottomBar />}
+        {/* Bottom Controls Bar (always accessible on mobile across tabs) */}
+        <SidebarBottomBar />
+
+        {/* Inline Chat/Generation Dock on mobile so it flows naturally below Setup without overlapping */}
+        {isMobile && <UGCChatDock />}
       </motion.div>
 
       {/* Drawer toggle button (Desktop only) */}
       {!isMobile && (
         <button
+          type="button"
           onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 -right-7 z-[70] w-7 h-14 items-center justify-center rounded-r-2xl transition-all shadow-2xl cursor-pointer select-none
+          aria-label={isSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 -right-7 z-[70] w-7 h-14 items-center justify-center rounded-r-2xl transition-colors shadow-xl cursor-pointer select-none
             ${isSidebarOpen
-              ? 'bg-[#0c1118] border border-[#c8f135]/40 text-[#c8f135] hover:border-[#c8f135]/70 hover:bg-[#c8f135]/[0.08] shadow-[0_0_12px_rgba(200,241,53,0.16)]'
-              : 'bg-[#c8f135] border border-[#e0f78a] text-[#07130F] hover:bg-[#c8f135] shadow-[0_0_20px_rgba(200,241,53,0.32)] scale-105 active:scale-95'
+              ? 'bg-neutral-900 border border-white/[0.1] text-neutral-300 hover:text-white hover:bg-neutral-800'
+              : 'bg-[#c8f135] border border-[#e0f78a] text-neutral-950 hover:bg-[#d8f85d]'
             }`}
           title={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
         >
           {isSidebarOpen ? (
-            <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
+            <ChevronLeft className="size-4 stroke-[2.5]" />
           ) : (
-            <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+            <ChevronRight className="size-4 stroke-[2.5]" />
           )}
         </button>
       )}

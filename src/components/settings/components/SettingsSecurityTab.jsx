@@ -16,51 +16,51 @@ export default function SettingsSecurityTab({
   handleSaveAdminKeys
 }) {
   return (
-    <div className="space-y-4 sm:space-y-6 font-['Poppins',sans-serif]">
+    <div className="space-y-4 sm:space-y-5 font-['Poppins',sans-serif]">
       {/* Password & Authentication */}
-      <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-black/40 border border-white/[0.08] backdrop-blur-xl space-y-4">
+      <div className="p-4 sm:p-6 rounded-2xl bg-[#11131A] border border-white/10 space-y-4">
         <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-[#D5FF40]" />
+          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+            <KeyRound className="size-4 text-[#D5FF40]" />
             <span>Password &amp; Session Security</span>
           </h3>
-          <p className="text-xs text-[#C0C2B8] font-mono mt-0.5">
-            Secure your login credentials or request a magic password reset link.
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Manage your login credentials or sign out of active sessions.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-3.5 sm:p-4 rounded-xl sm:rounded-2xl bg-white/[0.02] border border-white/5">
-          <div>
-            <span className="text-xs font-bold text-white block">Reset Account Password</span>
-            <p className="text-[11px] text-[#C0C2B8]">
-              We will send a secure password reset link to <span className="text-white font-mono">{displayEmail}</span>.
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl bg-[#0B0D13] border border-white/[0.08]">
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-white block">Reset Account Password</span>
+            <p className="text-[11px] text-zinc-400 truncate">
+              Send a reset link to <span className="text-zinc-200">{displayEmail || 'your email'}</span>
             </p>
           </div>
           <button
             type="button"
             onClick={handleSendResetEmail}
             disabled={sendingReset || resetEmailSent}
-            className="px-3.5 sm:px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider border border-white/10 transition-all cursor-pointer shrink-0 disabled:opacity-50"
+            className="w-full sm:w-auto px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs border border-white/10 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
           >
-            {sendingReset ? 'Sending...' : resetEmailSent ? 'Link Sent ✓' : 'Send Reset Link'}
+            {sendingReset ? 'Sending' : resetEmailSent ? 'Link Sent' : 'Send Reset Link'}
           </button>
         </div>
 
-        <div className="pt-2 flex items-center justify-between border-t border-white/5">
-          <span className="text-xs text-[#C0C2B8] font-mono">Sign out of all devices and active sessions</span>
+        <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/[0.07]">
+          <span className="text-xs text-zinc-400">Sign out of all devices and active sessions</span>
           <button
             type="button"
             onClick={handleSignOut}
-            className="px-3.5 sm:px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 font-black text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+            className="w-full sm:w-auto px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-500/30 font-semibold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
           >
-            <LogOut size={13} />
+            <LogOut className="size-3.5" />
             <span>Sign Out</span>
           </button>
         </div>
       </div>
 
-      {/* Developer & Admin API Configuration */}
-      <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-black/40 border border-white/[0.08] backdrop-blur-xl space-y-4">
+      {/* Developer & Admin API Configuration (Desktop only — hidden on mobile) */}
+      <div className="hidden md:block p-6 rounded-2xl bg-[#11131A] border border-white/10 space-y-4">
         <div>
           <h3 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
             <Cpu className="w-4 h-4 text-cyan-400" />
