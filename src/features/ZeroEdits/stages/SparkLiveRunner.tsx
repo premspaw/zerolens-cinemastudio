@@ -445,7 +445,6 @@ export default function SparkLiveRunner({
             ref={iframeRef}
             srcDoc={srcDoc}
             sandbox="allow-scripts"
-            allowTransparency={true}
             className="absolute inset-0 w-full h-full border-none bg-transparent"
             style={{
               backgroundColor: "transparent",
