@@ -34,12 +34,12 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
           : "overflow-hidden rounded-[18px] border border-[#2A2E3D] bg-[#0A0B0E] text-white shadow-[0_4px_20px_-8px_rgba(70,45,20,0.06)] font-['Geist',sans-serif]"
       }
     >
-      {/* MOBILE ONLY (< lg): Ultra-Minimal Storyboard (Scene pills + 1-line text + Recreate + Play/Approve) */}
-      <div className="lg:hidden p-2.5 space-y-2 bg-[#0E1017]">
+      {/* MOBILE ONLY (< lg): Spacious, Readable Storyboard above Chat Bar */}
+      <div className="lg:hidden p-3 space-y-2.5 bg-[#0E1017]">
         {props.beats.length > 0 && (
           <>
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
                 {props.beats.map((b, idx) => {
                   const isActive = idx === studio.activeIndex;
                   return (
@@ -51,7 +51,7 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
                         studio.setCycling(false);
                         props.onSelectBeat?.(idx);
                       }}
-                      className={`h-6 px-2.5 rounded-lg mono text-[10px] font-bold shrink-0 transition cursor-pointer flex items-center gap-1 ${
+                      className={`h-8 px-3 rounded-xl mono text-[11px] font-bold shrink-0 transition cursor-pointer flex items-center gap-1.5 ${
                         isActive
                           ? "bg-[#D5FF40] text-[#0A0B0E]"
                           : "bg-[#161924] text-[#949EBA] border border-[#252A3A]"
@@ -59,7 +59,7 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
                     >
                       <span>S{idx + 1}</span>
                       {b.duration ? (
-                        <span className="opacity-75 text-[9px]">
+                        <span className="opacity-75 text-[10px]">
                           {typeof b.duration === "number"
                             ? `${Math.round(b.duration)}s`
                             : String(b.duration).endsWith("s")
@@ -82,14 +82,14 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
                       isMobileRecreateOpen ? null : studio.activeIndex
                     );
                   }}
-                  className={`h-6 px-2.5 rounded-lg border mono text-[10px] font-bold inline-flex items-center gap-1 shrink-0 transition cursor-pointer disabled:opacity-40 ${
+                  className={`h-8 px-3 rounded-xl border mono text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer disabled:opacity-40 ${
                     isMobileRecreateOpen
                       ? "bg-[#D5FF40]/15 border-[#D5FF40] text-[#D5FF40]"
                       : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8]"
                   }`}
                 >
                   <RefreshCw
-                    size={10}
+                    size={11}
                     className={studio.isRecreatingScene ? "animate-spin" : ""}
                   />
                   <span>Recreate</span>
@@ -97,22 +97,41 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
               )}
             </div>
 
-            <div className="rounded-xl bg-[#14161D] border border-[#222736] px-2.5 py-2">
-              <p className="text-[11.5px] leading-snug text-[#E6E8F0] line-clamp-2">
-                <span className="mono text-[9.5px] font-bold text-[#D5FF40] mr-1.5">
-                  SCENE {studio.activeIndex + 1}:
+            <div className="rounded-xl bg-[#14161D] border border-[#222736] p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="mono text-[10px] font-bold text-[#D5FF40] uppercase tracking-wider">
+                  Scene {studio.activeIndex + 1} of {props.beats.length}
                 </span>
+                {studio.activeScene?.duration ? (
+                  <span className="mono text-[10px] text-[#8E97B0]">
+                    {typeof studio.activeScene.duration === "number"
+                      ? `${Math.round(studio.activeScene.duration)}s`
+                      : String(studio.activeScene.duration)}
+                  </span>
+                ) : null}
+              </div>
+
+              <p className="text-[13.5px] leading-relaxed text-[#E6E8F0]">
                 {mobileSceneText}
               </p>
 
+              {studio.visual && studio.visual !== mobileSceneText && (
+                <p className="text-xs leading-relaxed text-[#949EBA] border-t border-[#222736] pt-2">
+                  <span className="mono text-[10px] font-semibold text-[#C0C2B8] uppercase mr-1.5">
+                    Visual:
+                  </span>
+                  {studio.visual}
+                </p>
+              )}
+
               {isMobileRecreateOpen && (
-                <div className="mt-2 pt-2 border-t border-[#222736] flex items-center gap-1.5">
+                <div className="mt-2 pt-2.5 border-t border-[#222736] flex items-center gap-2">
                   <input
                     type="text"
                     value={studio.recreatePrompt}
                     onChange={(e) => studio.setRecreatePrompt(e.target.value)}
-                    placeholder={`Optional note for Scene ${studio.activeIndex + 1} (or tap Go)`}
-                    className="flex-1 min-w-0 h-7 px-2 rounded-lg bg-[#0A0B0E] border border-[#2A2E3D] text-[11px] text-white placeholder-[#647087] focus:outline-none focus:border-[#D5FF40]"
+                    placeholder={`Note for Scene ${studio.activeIndex + 1} (or tap Go)`}
+                    className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] text-base text-white placeholder-[#647087] focus:outline-none focus:border-[#D5FF40]"
                   />
                   <button
                     type="button"
@@ -123,12 +142,12 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
                           "Refresh this scene with cleaner visuals and pacing"
                       )
                     }
-                    className="h-7 px-2.5 rounded-lg bg-[#D5FF40] text-[#0A0B0E] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
+                    className="h-9 px-3.5 rounded-xl bg-[#D5FF40] text-[#0A0B0E] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
                   >
                     {studio.isRecreatingScene ? (
-                      <Loader2 size={11} className="animate-spin" />
+                      <Loader2 size={12} className="animate-spin" />
                     ) : (
-                      <RefreshCw size={11} />
+                      <RefreshCw size={12} />
                     )}
                     <span>Go</span>
                   </button>
@@ -136,7 +155,7 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
               )}
 
               {studio.recreateError && (
-                <p className="mt-1 text-[10px] text-rose-400">{studio.recreateError}</p>
+                <p className="mt-1 text-xs text-rose-400">{studio.recreateError}</p>
               )}
             </div>
           </>

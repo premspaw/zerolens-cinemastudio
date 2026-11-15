@@ -294,9 +294,9 @@ export default function StudioInputConsole({
                     ? "Hey, I’m Zee! Add custom edit instructions (optional) — e.g. 'cut retakes & silences, 50/50 story explainer'"
                     : "Hey, I’m Zee! Tell me what video to create, then choose a template for its look."
                 )}
-                rows={1}
+                rows={2}
                 enterKeyHint="send"
-                className="w-full resize-none bg-transparent outline-none border-none text-base sm:text-[15px] leading-[1.4] text-white placeholder:text-[#C0C2B8]/60 min-h-[36px] max-h-[104px] py-1 font-sans"
+                className="w-full resize-none bg-transparent outline-none border-none text-base sm:text-[15px] leading-[1.45] text-white placeholder:text-[#C0C2B8]/60 min-h-[56px] sm:min-h-[40px] max-h-[140px] py-1.5 font-sans"
               />
               {input.trim().length > 0 && (
                 <button

@@ -366,9 +366,21 @@ export default function ZeroEditsPage() {
                 <Film size={12} />
                 <span>Preview &amp; Gallery</span>
                 {(studio.hasBeats ||
+                  studio.activeMessage?.sparkCode ||
+                  studio.activeMessage?.proceduralStory ||
                   studio.activeMessage?.videoUrl ||
                   studio.activeMessage?.finalDownloadUrl ||
-                  studio.activeMessage?.audioStory) && (
+                  studio.activeMessage?.audioStory ||
+                  studio.messages.some(
+                    (m) =>
+                      m.role === "assistant" &&
+                      (m.beats?.length ||
+                        m.sparkCode ||
+                        m.videoUrl ||
+                        m.finalDownloadUrl ||
+                        m.audioStory ||
+                        m.proceduralStory)
+                  )) && (
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
                       mobileEditTab === "preview"

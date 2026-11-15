@@ -113,13 +113,29 @@ export default function StudioMobilePreviewGalleryTab({
 }: StudioMobilePreviewGalleryTabProps) {
   const [historyOpen, setHistoryOpen] = React.useState(false);
 
+  const messageHasPreview = React.useCallback((m: ChatMessageItem | null | undefined) => {
+    if (!m) return false;
+    return Boolean(
+      (Array.isArray(m.beats) && m.beats.length > 0) ||
+        m.sparkCode ||
+        m.storyboard ||
+        m.videoUrl ||
+        m.finalDownloadUrl ||
+        m.audioStory ||
+        m.proceduralStory ||
+        m.editPlan
+    );
+  }, []);
+
   const validReels = React.useMemo(() => {
     return messages
       .filter(
         (m) =>
           m.role === "assistant" &&
           (m.topic ||
-            m.beats ||
+            (Array.isArray(m.beats) && m.beats.length > 0) ||
+            m.sparkCode ||
+            m.storyboard ||
             m.audioStory ||
             m.proceduralStory ||
             m.videoUrl ||
@@ -129,31 +145,43 @@ export default function StudioMobilePreviewGalleryTab({
       .reverse();
   }, [messages]);
 
+  const effectiveMessage = React.useMemo(() => {
+    if (messageHasPreview(activeMessage)) return activeMessage;
+    return validReels[0] || activeMessage || null;
+  }, [activeMessage, validReels, messageHasPreview]);
+
+  const effectiveBeats =
+    currentBeats.length > 0
+      ? currentBeats
+      : Array.isArray(effectiveMessage?.beats)
+      ? effectiveMessage!.beats!
+      : [];
+
+  const effectiveSparkCode = currentSparkCode || effectiveMessage?.sparkCode || "";
+  const effectiveStoryboard = currentStoryboard || effectiveMessage?.storyboard;
+
   const hasActivePreview =
-    currentBeats.length > 0 ||
-    Boolean(activeMessage?.videoUrl) ||
-    Boolean(activeMessage?.finalDownloadUrl) ||
-    Boolean(activeMessage?.audioStory) ||
-    Boolean(activeMessage?.proceduralStory) ||
+    effectiveBeats.length > 0 ||
+    messageHasPreview(effectiveMessage) ||
     isGenerating ||
     isGeneratingCode;
 
-  const activeTitle = activeMessage ? formatShortReelTitle(activeMessage) : "Active Reel";
+  const activeTitle = effectiveMessage ? formatShortReelTitle(effectiveMessage) : "Active Reel";
 
   const handleDownloadClick = () => {
-    if (activeMessage?.audioStory?.finalVideoUrl) {
+    if (effectiveMessage?.audioStory?.finalVideoUrl) {
       triggerUserDownload(
-        `${activeMessage.audioStory.finalVideoUrl}&download=1`,
-        `${(activeMessage.audioStory.title || "Story_Reel").replace(
+        `${effectiveMessage.audioStory.finalVideoUrl}&download=1`,
+        `${(effectiveMessage.audioStory.title || "Story_Reel").replace(
           /[^a-zA-Z0-9_-]/g,
           "_"
         )}.mp4`,
-        activeMessage.audioStory.title
+        effectiveMessage.audioStory.title
       );
       return;
     }
-    if (activeMessage?.finalDownloadUrl || activeMessage?.videoUrl) {
-      const url = activeMessage.finalDownloadUrl || activeMessage.videoUrl!;
+    if (effectiveMessage?.finalDownloadUrl || effectiveMessage?.videoUrl) {
+      const url = effectiveMessage.finalDownloadUrl || effectiveMessage.videoUrl!;
       const downloadUrl = url.includes("?") ? `${url}&download=1` : `${url}?download=1`;
       triggerUserDownload(
         downloadUrl,
@@ -170,8 +198,8 @@ export default function StudioMobilePreviewGalleryTab({
       {/* 1. VIDEO PREVIEW STAGE */}
       <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
         <div
-          className={`relative w-full mx-auto flex-1 min-h-0 rounded-xl overflow-hidden border border-[#1E2330] bg-[#050608] flex items-center justify-center ${
-            (activeMessage?.aspectRatio || aspectRatio) === "16:9"
+          className={`relative w-full mx-auto flex-1 min-h-[260px] rounded-xl overflow-hidden border border-[#1E2330] bg-[#050608] flex items-center justify-center ${
+            (effectiveMessage?.aspectRatio || aspectRatio) === "16:9"
               ? "aspect-video my-auto flex-none max-h-full"
               : ""
           }`}
@@ -179,8 +207,8 @@ export default function StudioMobilePreviewGalleryTab({
           {hasActivePreview ? (
             <div className="w-full h-full flex items-center justify-center">
               <PreviewCard
-                aspectRatio={activeMessage?.aspectRatio || aspectRatio}
-                beats={currentBeats}
+                aspectRatio={effectiveMessage?.aspectRatio || aspectRatio}
+                beats={effectiveBeats}
                 activeBeat={activeBeat}
                 onSelectBeat={(idx) => {
                   setActiveBeat(idx);
@@ -189,51 +217,51 @@ export default function StudioMobilePreviewGalleryTab({
                 isPlaying={isPlaying}
                 onTogglePlay={() => setIsPlaying((p) => !p)}
                 format={
-                  activeMessage?.format && activeMessage.format !== "auto"
-                    ? activeMessage.format
+                  effectiveMessage?.format && effectiveMessage.format !== "auto"
+                    ? effectiveMessage.format
                     : format === "auto"
                     ? "procedural"
                     : format
                 }
-                voice={activeMessage?.voice || voice}
-                timing={activeMessage?.timing || timing}
+                voice={effectiveMessage?.voice || voice}
+                timing={effectiveMessage?.timing || timing}
                 theme={
-                  activeMessage?.theme ||
-                  (activeMessage?.format &&
-                  activeMessage.format !== "auto" &&
-                  TEMPLATES[activeMessage.format]
-                    ? TEMPLATES[activeMessage.format]
+                  effectiveMessage?.theme ||
+                  (effectiveMessage?.format &&
+                  effectiveMessage.format !== "auto" &&
+                  TEMPLATES[effectiveMessage.format]
+                    ? TEMPLATES[effectiveMessage.format]
                     : currentTheme || TEMPLATES.procedural)
                 }
                 isGenerating={isGenerating || isGeneratingCode}
                 generatingStep={generatingStep}
-                sparkCode={currentSparkCode}
-                storyboard={currentStoryboard}
+                sparkCode={effectiveSparkCode}
+                storyboard={effectiveStoryboard}
                 topic={
-                  activeMessage?.topic ||
-                  activeMessage?.text ||
+                  effectiveMessage?.topic ||
+                  effectiveMessage?.text ||
                   input ||
                   "Studio Reel"
                 }
                 errorMessage={sparkError}
                 onRetry={handleRetrySpark}
-                onReady={() => handlePreviewReady(currentSparkCode)}
+                onReady={() => handlePreviewReady(effectiveSparkCode)}
                 onError={handlePreviewError}
-                voiceTracks={activeMessage?.voiceTracks}
-                videoUrl={activeMessage?.videoUrl}
-                finalDownloadUrl={activeMessage?.finalDownloadUrl}
-                editPlan={activeMessage?.editPlan}
-                audioStory={activeMessage?.audioStory}
-                proceduralStory={activeMessage?.proceduralStory}
+                voiceTracks={effectiveMessage?.voiceTracks}
+                videoUrl={effectiveMessage?.videoUrl}
+                finalDownloadUrl={effectiveMessage?.finalDownloadUrl}
+                editPlan={effectiveMessage?.editPlan}
+                audioStory={effectiveMessage?.audioStory}
+                proceduralStory={effectiveMessage?.proceduralStory}
                 onExportMP4={() => setIsExportModalOpen(true)}
                 galleryClips={galleryClips}
-                soundEffectsUrl={activeMessage?.soundEffectsTrack?.url}
+                soundEffectsUrl={effectiveMessage?.soundEffectsTrack?.url}
                 soundEffectsEnabled={soundEffectsEnabled}
                 onRecreateScene={
-                  activeMessage
+                  effectiveMessage
                     ? (sceneIdx: number, instruction: string, visualStyle?: string) =>
                         handleRecreateSingleScene(
-                          activeMessage,
+                          effectiveMessage,
                           sceneIdx,
                           instruction,
                           undefined,
@@ -305,7 +333,7 @@ export default function StudioMobilePreviewGalleryTab({
             ) : (
               <div className="space-y-1.5">
                 {validReels.map((reel) => {
-                  const isSelected = activeMessage?.id === reel.id;
+                  const isSelected = effectiveMessage?.id === reel.id;
                   const title = formatShortReelTitle(reel);
                   return (
                     <div
