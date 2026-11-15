@@ -29,6 +29,7 @@ interface SparkLiveRunnerProps {
   playbackIsPlaying?: boolean;
   onTogglePlay?: () => void;
   onPlayStateChange?: (playing: boolean) => void;
+  onRegisterSeek?: (seekFn: ((time: number) => void) | null) => void;
 }
 
 export default function SparkLiveRunner({
@@ -55,12 +56,15 @@ export default function SparkLiveRunner({
   playbackIsPlaying,
   onTogglePlay,
   onPlayStateChange,
+  onRegisterSeek,
 }: SparkLiveRunnerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoAreaRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const callbacksRef = useRef({ onReady, onError, onTimeUpdate });
-  callbacksRef.current = { onReady, onError, onTimeUpdate };
+  const isLoadedRef = useRef(false);
+  const lastDirectSeekRef = useRef<number>(-1);
+  const callbacksRef = useRef({ onReady, onError, onTimeUpdate, onRegisterSeek });
+  callbacksRef.current = { onReady, onError, onTimeUpdate, onRegisterSeek };
   const instanceId = useId();
   const [isLoaded, setIsLoaded] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -90,9 +94,17 @@ export default function SparkLiveRunner({
     for (const character of code) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
     return `muse-spark-layer-positions-${hash >>> 0}`;
   }, [code]);
+  const hasExternalClock = playbackTime !== undefined || typeof onRegisterSeek === "function";
   const srcDoc = useMemo(() => createSparkPreviewDocument({
-    code, duration: totalVideoDuration, background, ink, previewId, fps: 60,
-  }), [code, totalVideoDuration, background, ink, previewId]);
+    code,
+    duration: totalVideoDuration,
+    background,
+    ink,
+    previewId,
+    fps: 60,
+    externalSync: hasExternalClock,
+    ...(transparent ? { stageWidth: 1080, stageHeight: 1920 } : {}),
+  }), [code, totalVideoDuration, background, ink, previewId, hasExternalClock, transparent]);
   const visibleError = errorMessage || renderError;
 
   useEffect(() => {
@@ -113,8 +125,28 @@ export default function SparkLiveRunner({
   }, [previewCropRatio]);
 
   useEffect(() => {
+    isLoadedRef.current = isLoaded;
+  }, [isLoaded]);
+
+  useEffect(() => {
+    const directSeek = (time: number) => {
+      if (!isLoadedRef.current) return;
+      const target = Math.max(0, Math.min(totalVideoDuration, Number(time) || 0));
+      if (Math.abs(target - lastDirectSeekRef.current) < 0.0008) return;
+      lastDirectSeekRef.current = target;
+      iframeRef.current?.contentWindow?.postMessage({ type: "SEEK", previewId, time: target }, "*");
+    };
+    callbacksRef.current.onRegisterSeek?.(directSeek);
+    return () => {
+      callbacksRef.current.onRegisterSeek?.(null);
+    };
+  }, [previewId, totalVideoDuration]);
+
+  useEffect(() => {
     if (!isLoaded || playbackTime === undefined) return;
     const target = Math.max(0, Math.min(totalVideoDuration, playbackTime));
+    if (Math.abs(target - lastDirectSeekRef.current) < 0.002) return;
+    lastDirectSeekRef.current = target;
     iframeRef.current?.contentWindow?.postMessage({ type: "SEEK", previewId, time: target }, "*");
   }, [isLoaded, playbackTime, totalVideoDuration, previewId]);
 
@@ -148,6 +180,8 @@ export default function SparkLiveRunner({
       if (event.source !== iframeRef.current?.contentWindow || event.data?.previewId !== previewId) return;
       if (event.data.type === "SPARK_MOUNTED" && !failed) {
         mounted = true;
+        isLoadedRef.current = true;
+        lastDirectSeekRef.current = -1;
         window.clearTimeout(timeout);
         setIsLoaded(true);
         try {

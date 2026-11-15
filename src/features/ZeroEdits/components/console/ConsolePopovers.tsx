@@ -577,12 +577,13 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
               )}
             </div>
             {ENGINE_OPTIONS.map((eng) => {
+              const selectedOptObj = ENGINE_OPTIONS.find((e) => e.id === engine);
               const selectedOpt =
-                !isAdmin && ENGINE_OPTIONS.find((e) => e.id === engine)?.comingSoon
+                selectedOptObj?.comingSoon || selectedOptObj?.status === "coming_soon"
                   ? "gemini"
                   : engine;
               const isSelected = selectedOpt === eng.id;
-              const isUnavailable = !isAdmin && Boolean(eng.comingSoon);
+              const isUnavailable = Boolean(eng.comingSoon || eng.status === "coming_soon");
 
               return (
                 <button
@@ -632,6 +633,8 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
                             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full mono text-[8.5px] lowercase ${
                               isSelected
                                 ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
+                                : isUnavailable
+                                ? "bg-[#1C1F2B] text-[#9CA3AF] border border-[#2A2E3D]"
                                 : eng.status === "connected"
                                 ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                                 : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
@@ -639,14 +642,20 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full ${
-                                eng.status === "connected"
+                                isUnavailable
+                                  ? "bg-[#9CA3AF]"
+                                  : eng.status === "connected"
                                   ? isSelected
                                     ? "bg-[#0A0B0E]"
                                     : "bg-emerald-400"
                                   : "bg-amber-400"
                               }`}
                             />
-                            {eng.status === "connected" ? "connected" : "fallback ready"}
+                            {isUnavailable
+                              ? "coming soon"
+                              : eng.status === "connected"
+                              ? "connected"
+                              : "fallback ready"}
                           </span>
                         </span>
                         <span

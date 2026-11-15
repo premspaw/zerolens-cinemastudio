@@ -24,7 +24,7 @@ export interface EngineOption {
   label: string;
   subLabel: string;
   modelTag: string;
-  status: "connected" | "ready";
+  status: "connected" | "ready" | "coming_soon";
   badgeColor: string;
   desc: string;
   /** Simplified creator-facing labels & availability for non-admin users */
@@ -65,8 +65,8 @@ export const ENGINE_OPTIONS: EngineOption[] = [
     id: "claude",
     label: "Deep Smart",
     subLabel: "- Claude Sonnet 5",
-    modelTag: "Claude Sonnet 5 (Vertex) • ready",
-    status: "connected",
+    modelTag: "Coming soon",
+    status: "coming_soon",
     badgeColor: "#F97316",
     desc: "Claude Sonnet 5 on Google Cloud Vertex AI — deep reasoning & multi-phase direction",
     userLabel: "Deep Smart",
@@ -78,8 +78,8 @@ export const ENGINE_OPTIONS: EngineOption[] = [
     id: "codex",
     label: "Ultra Smart",
     subLabel: "- precision engine",
-    modelTag: "Zee Ultra Smart • connected",
-    status: "connected",
+    modelTag: "Coming soon",
+    status: "coming_soon",
     badgeColor: "#10B981",
     desc: "Zee Ultra Smart — precision graphics & physics motion",
     userLabel: "Ultra Smart",

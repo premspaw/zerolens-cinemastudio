@@ -61,6 +61,7 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
     layoutMode,
     palette,
     previewCropRatio = "9:16",
+    registerSparkSeek,
     setCutoutScale,
     setCutoutSide,
     setDownloadModal,
@@ -194,6 +195,7 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
             duration={activeSparkDuration}
             playbackTime={Math.max(0, currentTime - activeSparkStart)}
             playbackIsPlaying={isPlaying}
+            onRegisterSeek={registerSparkSeek}
             transparent
             previewCropRatio={previewCropRatio}
             theme={{ bg: "transparent", ink: "#FFFFFF" }}

@@ -129,7 +129,9 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   const rawEngine =
     ENGINE_OPTIONS.find((e) => e.id === engine) || ENGINE_OPTIONS[0];
   const currentEngine =
-    !isAdmin && rawEngine.comingSoon ? ENGINE_OPTIONS[0] : rawEngine;
+    rawEngine.comingSoon || rawEngine.status === "coming_soon"
+      ? ENGINE_OPTIONS[0]
+      : rawEngine;
   const currentVoiceObj =
     VOICE_OPTIONS.find((v) => v.id === voice) || VOICE_OPTIONS[0];
   const currentLangObj =

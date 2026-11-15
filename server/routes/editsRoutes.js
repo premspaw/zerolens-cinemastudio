@@ -3458,26 +3458,102 @@ ${motionVars}${clayVars}  return (
     }
   });
 
-  // Helper: Transcode or remux WebM/MP4 buffer to standard H.264 High Profile MP4
-  const remuxToH264Mp4 = async (inputBuffer) => {
+  // Helper: Resolve safe local Pipeline B audio paths (clean_video.mp4 + sfx.wav) for /remux-mp4
+  const resolvePipelineBAudioForRemux = (runIdParam, cleanUrlParam) => {
+    let resolvedRunId = String(runIdParam || '').trim();
+    if (!resolvedRunId && typeof cleanUrlParam === 'string') {
+      const m = cleanUrlParam.match(/\/api\/pipeline-b\/media\/([a-zA-Z0-9_-]{3,80})\/clean/);
+      if (m) resolvedRunId = m[1];
+    }
+    if (!/^[a-zA-Z0-9_-]{3,80}$/.test(resolvedRunId)) {
+      return { cleanAudioPath: null, sfxAudioPath: null };
+    }
+    const baseRunsDir = path.resolve(process.cwd(), 'workspace', 'pipeline-b', 'runs');
+    const runDir = path.resolve(baseRunsDir, resolvedRunId);
+    if (!runDir.startsWith(baseRunsDir + path.sep)) {
+      return { cleanAudioPath: null, sfxAudioPath: null };
+    }
+    const cleanAudioPath = path.join(runDir, 'clean_video.mp4');
+    const sfxAudioPath = path.join(runDir, 'sfx.wav');
+    return {
+      cleanAudioPath: fs.existsSync(cleanAudioPath) ? cleanAudioPath : null,
+      sfxAudioPath: fs.existsSync(sfxAudioPath) ? sfxAudioPath : null,
+    };
+  };
+
+  const probeHasAudioStream = (mediaPath) => new Promise((resolve) => {
+    if (!mediaPath || !fs.existsSync(mediaPath)) return resolve(false);
+    const proc = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', mediaPath]);
+    let out = '';
+    proc.stdout.on('data', (d) => { out += d.toString(); });
+    proc.on('close', (code) => resolve(code === 0 && out.trim().length > 0));
+    proc.on('error', () => resolve(false));
+  });
+
+  // Helper: Transcode or remux WebM/MP4/H.264 Annex-B or JPEG frame sequence to H.264 MP4 + synced audio
+  const remuxToH264Mp4 = async (inputBuffer, opts = {}) => {
+    const { runId = '', cleanVideoUrl = '', fps = 30, frameFiles = [] } = opts;
     const tempId = crypto.randomBytes(8).toString('hex');
-    const tempDir = os.tmpdir();
-    const inputPath = path.join(tempDir, `zeroedits-in-${tempId}.webm`);
-    const outputPath = path.join(tempDir, `zeroedits-out-${tempId}.mp4`);
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `zeroedits-remux-${tempId}-`));
+    const outputPath = path.join(tempDir, 'out.mp4');
 
     try {
-      fs.writeFileSync(inputPath, inputBuffer);
+      const ffArgs = ['-y'];
+      if (Array.isArray(frameFiles) && frameFiles.length > 0) {
+        const sorted = [...frameFiles].sort((a, b) => {
+          const na = Number(String(a.fieldname || '').replace(/\D+/g, '')) || 0;
+          const nb = Number(String(b.fieldname || '').replace(/\D+/g, '')) || 0;
+          return na - nb;
+        });
+        sorted.forEach((f, idx) => {
+          fs.writeFileSync(path.join(tempDir, `frame_${String(idx).padStart(6, '0')}.jpg`), f.buffer);
+        });
+        ffArgs.push('-framerate', String(fps), '-i', path.join(tempDir, 'frame_%06d.jpg'));
+      } else {
+        const isAnnexB = inputBuffer.length >= 4
+          && inputBuffer[0] === 0 && inputBuffer[1] === 0
+          && (inputBuffer[2] === 1 || (inputBuffer[2] === 0 && inputBuffer[3] === 1));
+        const isMp4 = inputBuffer.length >= 8 && inputBuffer.subarray(4, 8).toString('ascii') === 'ftyp';
+        const ext = isAnnexB ? 'h264' : (isMp4 ? 'mp4' : 'webm');
+        const inputPath = path.join(tempDir, `in.${ext}`);
+        fs.writeFileSync(inputPath, inputBuffer);
+        if (isAnnexB) {
+          ffArgs.push('-f', 'h264', '-framerate', String(fps), '-i', inputPath);
+        } else {
+          ffArgs.push('-i', inputPath);
+        }
+      }
+
+      const { cleanAudioPath, sfxAudioPath } = resolvePipelineBAudioForRemux(runId, cleanVideoUrl);
+      const hasVoiceAudio = await probeHasAudioStream(cleanAudioPath);
+      const hasSfx = Boolean(hasVoiceAudio && sfxAudioPath && fs.existsSync(sfxAudioPath));
+
+      if (hasVoiceAudio) ffArgs.push('-i', cleanAudioPath);
+      if (hasSfx) ffArgs.push('-i', sfxAudioPath);
+
+      if (hasVoiceAudio && hasSfx) {
+        ffArgs.push(
+          '-filter_complex', '[2:a]volume=0.35[sfxa];[1:a][sfxa]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[outa]',
+          '-map', '0:v',
+          '-map', '[outa]',
+          '-c:a', 'aac', '-b:a', '192k',
+          '-shortest'
+        );
+      } else if (hasVoiceAudio) {
+        ffArgs.push('-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest');
+      }
+
+      ffArgs.push(
+        '-c:v', 'libx264',
+        '-preset', 'veryfast',
+        '-crf', '21',
+        '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart',
+        outputPath
+      );
+
       await new Promise((resolve, reject) => {
-        const proc = spawn('ffmpeg', [
-          '-y',
-          '-i', inputPath,
-          '-c:v', 'libx264',
-          '-preset', 'ultrafast',
-          '-crf', '23',
-          '-pix_fmt', 'yuv420p',
-          '-movflags', '+faststart',
-          outputPath
-        ]);
+        const proc = spawn('ffmpeg', ffArgs);
         let stderr = '';
         proc.stderr.on('data', (d) => { stderr += d.toString(); });
         proc.on('close', (code) => {
@@ -3492,8 +3568,7 @@ ${motionVars}${clayVars}  return (
 
       return fs.readFileSync(outputPath);
     } finally {
-      try { if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath); } catch (_) {}
-      try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (_) {}
+      try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
     }
   };
 
@@ -3537,18 +3612,24 @@ ${motionVars}${clayVars}  return (
   // ──────────────────────────────────────────────────────────────────────────
   // 7. Video Export, Remuxing & Cloudflare R2 Uploads
   // ──────────────────────────────────────────────────────────────────────────
-  const rawBodyParser = express.raw({ type: () => true, limit: '250mb' });
+  const rawBodyParser = express.raw({
+    type: (r) => !String(r.headers['content-type'] || '').toLowerCase().includes('multipart/form-data'),
+    limit: '250mb',
+  });
 
-  router.post('/remux-mp4', rawBodyParser, upload.single('video'), async (req, res) => {
+  router.post('/remux-mp4', rawBodyParser, upload.any(), async (req, res) => {
     try {
+      const files = Array.isArray(req.files) ? req.files : (req.file ? [req.file] : []);
+      const videoFile = files.find((f) => f.fieldname === 'video');
+      const frameFiles = files.filter((f) => /^frame_\d+/i.test(f.fieldname));
       let videoBuffer = null;
-      if (req.file && req.file.buffer) {
-        videoBuffer = req.file.buffer;
+      if (videoFile && videoFile.buffer) {
+        videoBuffer = videoFile.buffer;
       } else if (Buffer.isBuffer(req.body) && req.body.length > 0) {
         videoBuffer = req.body;
       }
 
-      if (!videoBuffer || videoBuffer.length === 0) {
+      if ((!videoBuffer || videoBuffer.length === 0) && frameFiles.length === 0) {
         return res.status(400).json({ success: false, error: 'No video payload received' });
       }
 
@@ -3570,12 +3651,20 @@ ${motionVars}${clayVars}  return (
         }
       }
 
-      console.log(`[EDITS-API] Remuxing video (${videoBuffer.length} bytes)...`);
+      console.log(`[EDITS-API] Remuxing video (${videoBuffer?.length || 0} bytes, ${frameFiles.length} frames, runId=${req.query.runId || 'none'})...`);
       let finalBuffer = videoBuffer;
       try {
-        finalBuffer = await editsRenderQueue.run('remux-mp4', () => remuxToH264Mp4(videoBuffer));
+        finalBuffer = await editsRenderQueue.run('remux-mp4', () => remuxToH264Mp4(videoBuffer || Buffer.alloc(0), {
+          runId: req.query.runId || '',
+          cleanVideoUrl: req.query.cleanVideoUrl || '',
+          fps: Math.max(24, Math.min(60, Number(req.query.fps) || 30)),
+          frameFiles,
+        }));
         console.log(`[EDITS-API] ✅ FFmpeg remux complete (${finalBuffer.length} bytes)`);
       } catch (remuxErr) {
+        if (frameFiles.length > 0 || !videoBuffer) {
+          throw remuxErr;
+        }
         console.warn('[EDITS-API] FFmpeg remux fallback, using raw buffer:', remuxErr.message);
       }
 

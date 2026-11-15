@@ -34,7 +34,8 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
           : "overflow-hidden rounded-[18px] border border-[#2A2E3D] bg-[#0A0B0E] text-white shadow-[0_4px_20px_-8px_rgba(70,45,20,0.06)] font-['Geist',sans-serif]"
       }
     >
-      {/* MOBILE ONLY (< lg): Spacious, Readable Storyboard above Chat Bar */}
+      {/* MOBILE ONLY (< lg) for Pipeline A: Compact Scene Card above Chat Bar */}
+      {!studio.isPipelineB && (
       <div className="lg:hidden p-3 space-y-2.5 bg-[#0E1017]">
         {props.beats.length > 0 && (
           <>
@@ -207,9 +208,10 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
           </div>
         </div>
       </div>
+      )}
 
-      {/* DESKTOP ONLY (lg+): Full Storyboard Experience */}
-      <div className="hidden lg:block">
+      {/* Pipeline B: Responsive across Mobile & Desktop; Pipeline A: Desktop (lg+) */}
+      <div className={studio.isPipelineB ? "block" : "hidden lg:block"}>
       {/* Header and Sub-Navigation Tabs */}
       <StoryboardHeaderNav
         unifiedMode={props.unifiedMode}

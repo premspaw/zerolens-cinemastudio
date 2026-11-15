@@ -5,6 +5,9 @@ interface PreviewDocumentOptions {
   ink: string;
   previewId: string;
   fps?: number;
+  externalSync?: boolean;
+  stageWidth?: number;
+  stageHeight?: number;
 }
 
 export function cleanAnimationSource(code: string) {
@@ -87,8 +90,11 @@ html, body {
 }
 #root {
   position: absolute;
+  left: 50%;
+  top: 50%;
   width: 390px;
   height: 693px;
+  transform: translate(-50%, -50%);
   transform-origin: center center;
   overflow: hidden;
 }
@@ -218,9 +224,16 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
   const rawDuration = Number(${scriptValue(options.duration)});
   const TOTAL_DURATION = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 15;
   const FPS = Number(${scriptValue(options.fps || 60)}) || 60;
-  const isExplicit1080 = /\b1080(?:px)?\b/.test(rawCode) && /\b1920(?:px)?\b/.test(rawCode);
-  const COMP_WIDTH = isExplicit1080 ? 1080 : 390;
-  const COMP_HEIGHT = isExplicit1080 ? 1920 : 693;
+  const EXTERNAL_SYNC = Boolean(${scriptValue(Boolean(options.externalSync))});
+  const EXPLICIT_STAGE_W = Number(${scriptValue(options.stageWidth || 0)});
+  const EXPLICIT_STAGE_H = Number(${scriptValue(options.stageHeight || 0)});
+  const hasExplicit1080Markers = (/\b1080(?:px)?\b/.test(rawCode) && /\b1920(?:px)?\b/.test(rawCode))
+    || /\bMasterReel\b/.test(rawCode)
+    || /\bBEAT_SCENES\b/.test(rawCode)
+    || /(?:left|width)\s*:\s*(?:4[0-9]{2}|[5-9]\d{2}|10\d{2})\b/.test(rawCode);
+  const isExplicit1080 = (EXPLICIT_STAGE_W === 1080 && EXPLICIT_STAGE_H === 1920) || hasExplicit1080Markers;
+  const COMP_WIDTH = EXPLICIT_STAGE_W > 0 ? EXPLICIT_STAGE_W : (isExplicit1080 ? 1080 : 390);
+  const COMP_HEIGHT = EXPLICIT_STAGE_H > 0 ? EXPLICIT_STAGE_H : (isExplicit1080 ? 1920 : 693);
 
   const containerEl = document.getElementById('stage-container');
   const rootEl = document.getElementById('root');
@@ -231,17 +244,21 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
 
   function updateScale() {
     if (!containerEl || !rootEl) return;
-    const cw = containerEl.clientWidth || window.innerWidth || 390;
-    const ch = containerEl.clientHeight || window.innerHeight || 693;
-    const scaleX = cw / COMP_WIDTH;
-    const scaleY = ch / COMP_HEIGHT;
-    rootEl.style.transform = 'scale(' + scaleX + ', ' + scaleY + ')';
+    const cw = containerEl.clientWidth || window.innerWidth;
+    const ch = containerEl.clientHeight || window.innerHeight;
+    if (!cw || !ch) {
+      requestAnimationFrame(updateScale);
+      return;
+    }
+    const scale = Math.min(cw / COMP_WIDTH, ch / COMP_HEIGHT);
+    rootEl.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
   }
   window.addEventListener('resize', updateScale);
   if (typeof ResizeObserver !== 'undefined' && containerEl) {
     new ResizeObserver(updateScale).observe(containerEl);
   }
   updateScale();
+  requestAnimationFrame(updateScale);
 
   const FORBIDDEN_HUD_KEYWORDS = [
     'mulberry32',
@@ -292,6 +309,8 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
     scrubTechnicalHudOverlayNodes();
     const topEl = rootEl.firstElementChild;
     if (!(topEl instanceof HTMLElement)) return;
+    // Never distort explicit 1080x1920 MasterReel / TalkingHead overlay stages or positioned boxes
+    if (isExplicit1080 || topEl.getAttribute('data-master-stage') === '1') return;
     // If the LLM wrapped a single inner "phone frame" inside an outer centering div,
     // unwrap/expand the inner phone frame so it fills 100% of the preview area.
     const children = Array.from(topEl.children).filter(function(el) {
@@ -658,7 +677,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
   });
 
   let currentTime = 0;
-  let isPlaying = true;
+  let isPlaying = EXTERNAL_SYNC ? false : true;
   let lastTime = performance.now();
   let lastMessageTime = -Infinity;
   let rootInstance;
@@ -813,7 +832,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
 
   function tick(now) {
     if (previewFailed) return;
-    if (isPlaying) {
+    if (!EXTERNAL_SYNC && isPlaying) {
       const delta = Math.max(0, now - lastTime) / 1000;
       currentTime = (currentTime + delta) % TOTAL_DURATION;
       if (!Number.isFinite(currentTime) || currentTime < 0) currentTime = 0;
@@ -821,7 +840,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
       if (now - lastMessageTime >= 100) { sendTime(); lastMessageTime = now; }
     }
     lastTime = now;
-    if (!previewFailed) animationFrameId = requestAnimationFrame(tick);
+    if (!previewFailed && !EXTERNAL_SYNC) animationFrameId = requestAnimationFrame(tick);
   }
 
   let RuntimeBoundary;
@@ -847,25 +866,59 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
     rootInstance = ReactDOM.createRoot(rootEl);
     renderFrame();
     if (!previewFailed) {
+      updateScale();
       sendPreviewMessage('SPARK_MOUNTED');
       lastTime = performance.now();
-      animationFrameId = requestAnimationFrame(tick);
+      if (!EXTERNAL_SYNC) {
+        animationFrameId = requestAnimationFrame(tick);
+      }
     }
   } catch (error) { failPreview(error); }
+
+  function buildSerializedRootSvgDataUrl() {
+    if (!rootEl) return '';
+    try {
+      const clone = rootEl.cloneNode(true);
+      if (clone instanceof HTMLElement) {
+        clone.style.position = 'relative';
+        clone.style.left = '0px';
+        clone.style.top = '0px';
+        clone.style.transform = 'none';
+        clone.style.width = COMP_WIDTH + 'px';
+        clone.style.height = COMP_HEIGHT + 'px';
+        clone.style.background = 'transparent';
+        clone.querySelectorAll('img[src^="http"], image[href^="http"]').forEach(function(n) { n.remove(); });
+      }
+      const headStyles = Array.from(document.head.querySelectorAll('style'))
+        .map(function(st) {
+          const css = (st.textContent || '').replace(/\]\]>/g, '');
+          return '<style xmlns="http://www.w3.org/1999/xhtml"><![CDATA[' + css + ']]></style>';
+        })
+        .join('');
+      const xhtml = new XMLSerializer().serializeToString(clone);
+      const svgMarkup = '<svg xmlns="http://www.w3.org/2000/svg" width="' + COMP_WIDTH + '" height="' + COMP_HEIGHT + '" viewBox="0 0 ' + COMP_WIDTH + ' ' + COMP_HEIGHT + '"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:' + COMP_WIDTH + 'px;height:' + COMP_HEIGHT + 'px;position:relative;overflow:hidden;background:transparent;">' + headStyles + xhtml + '</div></foreignObject></svg>';
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
+    } catch (_) {
+      return '';
+    }
+  }
 
   window.addEventListener('message', function(event) {
     if (event.source !== window.parent || !event.data || event.data.previewId !== PREVIEW_ID || previewFailed) return;
     if (event.data.type === 'SET_PLAYING') {
-      isPlaying = Boolean(event.data.isPlaying);
+      isPlaying = EXTERNAL_SYNC ? false : Boolean(event.data.isPlaying);
       lastTime = performance.now();
       renderFrame();
-      sendTime();
+      if (!EXTERNAL_SYNC) sendTime();
     } else if (event.data.type === 'SEEK') {
       const requestedTime = Number(event.data.time);
-      currentTime = Number.isFinite(requestedTime) ? Math.max(0, Math.min(TOTAL_DURATION, requestedTime)) : 0;
-      lastTime = performance.now();
-      renderFrame();
-      sendTime();
+      const nextTime = Number.isFinite(requestedTime) ? Math.max(0, Math.min(TOTAL_DURATION, requestedTime)) : 0;
+      if (Math.abs(nextTime - currentTime) >= 0.0005 || !EXTERNAL_SYNC) {
+        currentTime = nextTime;
+        lastTime = performance.now();
+        renderFrame();
+      }
+      if (!EXTERNAL_SYNC) sendTime();
     } else if (event.data.type === 'STEP_FRAME') {
       const targetFrame = Number(event.data.frame);
       if (Number.isFinite(targetFrame)) {
@@ -875,6 +928,20 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
         renderFrame();
         sendPreviewMessage('FRAME_RENDERED', { frame: targetFrame, currentTime: currentTime });
       }
+    } else if (event.data.type === 'CAPTURE_FRAME') {
+      const requestedTime = Number(event.data.time);
+      const targetFrame = Number(event.data.frame);
+      isPlaying = false;
+      currentTime = Number.isFinite(requestedTime)
+        ? Math.max(0, Math.min(TOTAL_DURATION, requestedTime))
+        : (Number.isFinite(targetFrame) ? Math.max(0, Math.min(TOTAL_DURATION, targetFrame / FPS)) : currentTime);
+      lastTime = performance.now();
+      renderFrame();
+      sendPreviewMessage('SPARK_FRAME_CAPTURED', {
+        frame: targetFrame,
+        currentTime: currentTime,
+        svgDataUrl: buildSerializedRootSvgDataUrl()
+      });
     }
   });
 

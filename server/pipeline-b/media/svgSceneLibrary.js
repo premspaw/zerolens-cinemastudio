@@ -41,12 +41,11 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
   const accent = sc.accentColor || ['#38bdf8', '#10b981', '#f59e0b', '#8b2cf5', '#ec4899'][idx % 5];
   const headline = (sc.headline || `BEAT ${sc.scene}`).replace(/"/g, '\\"').toUpperCase();
 
-  // Position prominently in the upper-half / shoulder safe zone (480px wide)
-  // Stage coordinate system: 1080x1920
-  const boxX = safeBox?.x ?? 300;
-  const boxY = safeBox?.y ?? 220;
-  const boxWidth = Math.max(480, safeBox?.width ?? 480);
-  const boxHeight = Math.max(340, safeBox?.height ?? 340);
+  // Position prominently in the upper-half / shoulder safe zone inside 1080x1920 margins
+  const boxWidth = Math.max(380, Math.min(460, Number(safeBox?.width ?? 440)));
+  const boxHeight = Math.max(280, Math.min(340, Number(safeBox?.height ?? 320)));
+  const boxX = Math.max(56, Math.min(1080 - boxWidth - 56, Number(safeBox?.x ?? 310)));
+  const boxY = Math.max(120, Math.min(1280 - boxHeight, Number(safeBox?.y ?? 220)));
 
   if (metaphor === 'cutting_scissors') {
     return `function Scene${sc.scene}({ t, p }) {

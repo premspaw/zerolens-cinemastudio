@@ -128,6 +128,11 @@ export function useTalkingHeadStudio({
   const currentTimeRef = useRef(0);
   const lastUiScrubUpdateRef = useRef(0);
   const hasDraggedRef = useRef(false);
+  const sparkSeekRef = useRef<((time: number) => void) | null>(null);
+  const activeSparkStartRef = useRef(0);
+  const registerSparkSeek = useCallback((fn: ((time: number) => void) | null) => {
+    sparkSeekRef.current = fn;
+  }, []);
 
   const palette = useMemo(
     () => resolveActivePalette(paletteChoice, topic, editPlan),
@@ -216,21 +221,20 @@ export function useTalkingHeadStudio({
     ? activeVisualSegment.sparkCode
     : "";
   const hasExplicitSceneSpark = activeSceneSparkCode.trim().length > 30;
-  // Detect beat windows in Hydrogen's MasterReel that render bespoke Hero/Callout visuals.
+  // Detect beat windows in Hydrogen's MasterReel so duplicate 2D canvas fallback visuals stay disabled across every MasterReel beat.
   const sparkCoveredWindows = useMemo(() => {
     if (!sparkCode || sparkCode.trim().length <= 30) return [];
     const matches = [
       ...sparkCode.matchAll(/\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g),
     ];
-    return matches
-      .filter((m) => m[3] !== "tier1_rhythm")
-      .map((m) => ({ start: Number(m[1]), end: Number(m[2]) }));
+    return matches.map((m) => ({ start: Number(m[1]), end: Number(m[2]) }));
   }, [sparkCode]);
   const hasMasterSpark = sparkCode.trim().length > 30;
   const activeSparkCode = hasExplicitSceneSpark
     ? activeSceneSparkCode
     : (hasMasterSpark ? sparkCode : "");
   const activeSparkStart = hasExplicitSceneSpark ? Number(activeVisualSegment?.start || 0) : 0;
+  activeSparkStartRef.current = activeSparkStart;
   const activeSparkDuration = hasExplicitSceneSpark
     ? Math.max(0.5, Number(activeVisualSegment?.end || 0) - activeSparkStart)
     : duration;
@@ -442,6 +446,7 @@ export function useTalkingHeadStudio({
           ? v.currentTime
           : currentTimeRef.current;
       currentTimeRef.current = t;
+      sparkSeekRef.current?.(Math.max(0, t - activeSparkStartRef.current));
       renderExplainerFrameToCanvas(ctx, v, t, {
         scenes: activeScenes,
         words: effectiveWords,
@@ -501,10 +506,31 @@ export function useTalkingHeadStudio({
     }
 
     let rafId: number;
+    let vfcHandle: number | null = null;
+    const vForVfc = videoRef.current as any;
+    let cancelled = false;
+
+    const syncFrame = (t: number) => {
+      currentTimeRef.current = t;
+      sparkSeekRef.current?.(Math.max(0, t - activeSparkStartRef.current));
+      drawSingleFrame(t);
+    };
+
+    const scheduleVideoFrame = () => {
+      if (cancelled || !vForVfc || typeof vForVfc.requestVideoFrameCallback !== "function") return;
+      vfcHandle = vForVfc.requestVideoFrameCallback((_now: number, meta: any) => {
+        if (cancelled) return;
+        const frameTime = Number.isFinite(meta?.mediaTime) ? meta.mediaTime : vForVfc.currentTime;
+        syncFrame(frameTime);
+        scheduleVideoFrame();
+      });
+    };
+    scheduleVideoFrame();
+
     const renderLoop = () => {
+      if (cancelled) return;
       const v = videoRef.current;
       const t = v && !v.paused ? v.currentTime : currentTimeRef.current;
-      currentTimeRef.current = t;
 
       if (v && !v.paused) {
         const now = performance.now();
@@ -514,12 +540,18 @@ export function useTalkingHeadStudio({
         }
       }
 
-      drawSingleFrame(t);
+      syncFrame(t);
       rafId = requestAnimationFrame(renderLoop);
     };
 
     rafId = requestAnimationFrame(renderLoop);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      if (vfcHandle !== null && vForVfc && typeof vForVfc.cancelVideoFrameCallback === "function") {
+        try { vForVfc.cancelVideoFrameCallback(vfcHandle); } catch {}
+      }
+    };
   }, [
     isPlaying,
     isDraggingCaptions,
@@ -759,6 +791,8 @@ export function useTalkingHeadStudio({
         mp4Blob = await exportExactExplainerMp4({
           cleanVideoUrl: activeVideoSrc,
           runId,
+          sparkCode: hasMasterSpark ? sparkCode : activeSparkCode,
+          sparkStart: hasMasterSpark ? 0 : activeSparkStart,
           scenes: activeScenes,
           words: effectiveWords,
           captionStyleId,
@@ -858,7 +892,10 @@ export function useTalkingHeadStudio({
     cutoutScale,
     topic,
     isDownloading,
+    hasMasterSpark,
     sparkCode,
+    activeSparkCode,
+    activeSparkStart,
     onExportMP4,
   ]);
 
@@ -1020,6 +1057,7 @@ export function useTalkingHeadStudio({
     previewCropRatio,
     propRunId,
     recreatingSceneIdx,
+    registerSparkSeek,
     setCaptionPosition,
     setCaptionSizeScale,
     setCaptionStyleId,

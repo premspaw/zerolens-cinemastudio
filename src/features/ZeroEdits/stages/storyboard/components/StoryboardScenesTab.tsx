@@ -119,7 +119,7 @@ export default function StoryboardScenesTab({
 
       <div className="px-3 pt-2 pb-3 sm:px-3.5 sm:pb-3.5">
         {/* Play/Pause, View Mode, and Recreate Header Controls */}
-        <div className="flex items-center justify-between pb-2 text-[10.5px] font-semibold">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-[10.5px] font-semibold">
           <div className="flex items-center gap-2">
             <button
               type="button"

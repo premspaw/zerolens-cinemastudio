@@ -2,6 +2,7 @@
 
 import { CaptionStyleId, CAPTION_STYLES, CAPTION_STYLE_LIST } from "@zeroedits/lib/captions/styles";
 import { decodeMaskToRaster, decodeMaskToSVGPath } from "@meta-sam/parser";
+import { createSparkPreviewDocument } from "@zeroedits/components/spark-preview-document";
 
 export type { CaptionStyleId };
 export { CAPTION_STYLES, CAPTION_STYLE_LIST };
@@ -3768,6 +3769,7 @@ export interface RenderExplainerFrameOptions {
   cutoutPosition?: { xPercent: number; yPercent: number } | "bottom-left" | "bottom-right";
   cutoutScale?: number;
   hideStoryVisuals?: boolean;
+  overlayDrawable?: CanvasImageSource | null;
 }
 
 /**
@@ -4459,6 +4461,13 @@ export function renderExplainerFrameToCanvas(
     ctx.fillRect(0, H - 400, W, 400);
   }
 
+  // Composite Hydrogen TSX MasterReel overlay layer right below Captions (z-20)
+  if (options.overlayDrawable) {
+    try {
+      ctx.drawImage(options.overlayDrawable, 0, 0, W, H);
+    } catch {}
+  }
+
   // =========================================================================
   // LAYER 4: MULTI-STYLE VIRAL & CINEMATIC CAPTIONS
   // =========================================================================
@@ -4985,6 +4994,122 @@ async function seekVideoAndWait(video: HTMLVideoElement, targetTime: number): Pr
   });
 }
 
+async function createSparkOverlayCaptureBridge(
+  sparkCode: string,
+  duration: number,
+  fps: number
+): Promise<{
+  captureFrame: (timeSec: number, frameIdx: number) => Promise<HTMLImageElement | null>;
+  dispose: () => void;
+} | null> {
+  if (typeof document === "undefined" || !document.body || sparkCode.trim().length <= 30) {
+    return null;
+  }
+
+  const previewId = `exp-overlay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("sandbox", "allow-scripts");
+  iframe.style.position = "fixed";
+  iframe.style.left = "-99999px";
+  iframe.style.top = "-99999px";
+  iframe.style.width = "1080px";
+  iframe.style.height = "1920px";
+  iframe.style.border = "0";
+  iframe.style.opacity = "0";
+  iframe.style.pointerEvents = "none";
+
+  let pendingCaptureResolve: ((dataUrl: string) => void) | null = null;
+  let cleanupMsgListener: ((ev: MessageEvent) => void) | null = null;
+
+  const mountPromise = new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(mountTimer);
+      resolve(ok);
+    };
+    const mountTimer = window.setTimeout(() => finish(false), 12000);
+
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== iframe.contentWindow || ev.data?.previewId !== previewId) return;
+      if (ev.data.type === "SPARK_MOUNTED") {
+        finish(true);
+      } else if (ev.data.type === "SPARK_RENDER_ERROR") {
+        finish(false);
+        if (pendingCaptureResolve) {
+          const r = pendingCaptureResolve;
+          pendingCaptureResolve = null;
+          r("");
+        }
+      } else if (ev.data.type === "SPARK_FRAME_CAPTURED") {
+        if (pendingCaptureResolve) {
+          const r = pendingCaptureResolve;
+          pendingCaptureResolve = null;
+          r(typeof ev.data.svgDataUrl === "string" ? ev.data.svgDataUrl : "");
+        }
+      }
+    };
+    cleanupMsgListener = onMessage;
+    window.addEventListener("message", onMessage);
+  });
+
+  iframe.srcdoc = createSparkPreviewDocument({
+    code: sparkCode,
+    duration,
+    background: "transparent",
+    ink: "#FFFFFF",
+    previewId,
+    fps,
+    externalSync: true,
+    stageWidth: 1080,
+    stageHeight: 1920,
+  });
+  document.body.appendChild(iframe);
+
+  const mounted = await mountPromise;
+  if (!mounted) {
+    try {
+      if (cleanupMsgListener) window.removeEventListener("message", cleanupMsgListener);
+      if (iframe.parentElement) iframe.parentElement.removeChild(iframe);
+    } catch {}
+    return null;
+  }
+
+  return {
+    captureFrame: async (timeSec: number, frameIdx: number) => {
+      const svgDataUrl = await new Promise<string>((resolve) => {
+        const timer = window.setTimeout(() => {
+          pendingCaptureResolve = null;
+          resolve("");
+        }, 1500);
+        pendingCaptureResolve = (url: string) => {
+          window.clearTimeout(timer);
+          resolve(url);
+        };
+        iframe.contentWindow?.postMessage(
+          { type: "CAPTURE_FRAME", previewId, time: Math.max(0, timeSec), frame: frameIdx },
+          "*"
+        );
+      });
+
+      if (!svgDataUrl) return null;
+      return new Promise<HTMLImageElement | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = svgDataUrl;
+      });
+    },
+    dispose: () => {
+      try {
+        if (cleanupMsgListener) window.removeEventListener("message", cleanupMsgListener);
+        if (iframe.parentElement) iframe.parentElement.removeChild(iframe);
+      } catch {}
+    },
+  };
+}
+
 /**
  * Deterministically exports the exact 1080×1920 Story Explainer frames across the video timeline
  * at fixed timestamps t = f / fps, guaranteeing identical visuals between live preview and exported MP4.
@@ -4992,6 +5117,8 @@ async function seekVideoAndWait(video: HTMLVideoElement, targetTime: number): Pr
 export async function exportExactExplainerMp4(params: {
   cleanVideoUrl: string;
   runId?: string;
+  sparkCode?: string;
+  sparkStart?: number;
   scenes: SceneSegment[];
   words: WordItem[];
   duration: number;
@@ -5108,7 +5235,11 @@ export async function exportExactExplainerMp4(params: {
 
     const fps = 30;
     const totalFrames = Math.max(1, Math.round(totalDur * fps));
-  let frameError: Error | null = null;
+    const sparkStartOffset = Number(params.sparkStart) || 0;
+    const overlayBridge = params.sparkCode && params.sparkCode.trim().length > 30
+      ? await createSparkOverlayCaptureBridge(params.sparkCode, totalDur, fps)
+      : null;
+    let frameError: Error | null = null;
 
     // Initialize WebCodecs VideoEncoder with multiple fallback codecs (H.264 Annex-B, standard AVC, VP8, VP9)
     let encoder: any = null;
@@ -5162,10 +5293,14 @@ export async function exportExactExplainerMp4(params: {
       frameFormData = new FormData();
     }
 
+    try {
     // Deterministic frame-by-frame seek and render loop
     for (let f = 0; f < totalFrames; f++) {
       const t = Math.min(totalDur - 0.033, +(f / fps).toFixed(4));
       await seekVideoAndWait(video, t);
+      const overlayDrawable = overlayBridge
+        ? await overlayBridge.captureFrame(Math.max(0, t - sparkStartOffset), f)
+        : null;
       try {
       frameError = null;
       renderExplainerFrameToCanvas(ctx, video, t, {
@@ -5181,11 +5316,12 @@ export async function exportExactExplainerMp4(params: {
         captionYOffset,
         captionYPercent,
         hideCaptions,
+        hideStoryVisuals: Boolean(overlayBridge),
+        overlayDrawable,
         hiddenCalloutIds,
         cutoutPosition,
         cutoutScale,
       });
-
       if (hasWebCodecs && encoder && encoder.state === "configured") {
         const VideoFrameClass = (window as any).VideoFrame;
         if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
@@ -5216,6 +5352,9 @@ export async function exportExactExplainerMp4(params: {
       }
     }
 
+    } finally {
+      overlayBridge?.dispose();
+    }
     if (hasWebCodecs && encoder && encoder.state === "configured") {
       try {
         await encoder.flush();

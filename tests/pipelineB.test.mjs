@@ -607,6 +607,67 @@ test('16. Argon -> Hydrogen Chain: Motion coder defaults strictly to gemini-4-hy
   }
 });
 
+test('17. Safe-zone box math, MasterReel stage isolation, overlayCompositor export & coming-soon engines', async () => {
+  const {
+    computePostZoomSafeBox,
+    generateModularReelBundle,
+  } = await import('../server/pipeline-b/media/motionDirector.js');
+  const { compositeHydrogenFinalMp4 } = await import('../server/pipeline-b/media/overlayCompositor.js');
+
+  assert.equal(typeof compositeHydrogenFinalMp4, 'function', 'compositeHydrogenFinalMp4 must be exported');
+
+  // Safe box bounds across indices and post-zoom levels
+  for (let idx = 0; idx < 12; idx++) {
+    for (const zoom of [1.0, 1.08, 1.15, 1.25]) {
+      const box = computePostZoomSafeBox(idx, zoom, 1080, 1920);
+      assert.ok(box.x >= 56, `box.x (${box.x}) must be >= 56 for idx=${idx}, zoom=${zoom}`);
+      assert.ok(box.x + box.width <= 1024, `box right (${box.x + box.width}) must be <= 1024 for idx=${idx}, zoom=${zoom}`);
+      assert.ok(box.y >= 120, `box.y (${box.y}) must be >= 120 for idx=${idx}, zoom=${zoom}`);
+      assert.ok(box.y + box.height <= 1500, `box bottom (${box.y + box.height}) must be <= 1500 for idx=${idx}, zoom=${zoom}`);
+    }
+  }
+
+  // Modular bundle emits data-master-stage="1" and wraps both local and full-stage beats in BeatErrorBoundary
+  const bundle = generateModularReelBundle({
+    duration: 10,
+    scenes: [
+      {
+        scene: 1,
+        start: 0,
+        end: 3,
+        tier: 'tier1_rhythm',
+        local: true,
+        safeBox: { x: 80, y: 180, width: 440, height: 320 },
+      },
+      {
+        scene: 2,
+        start: 3,
+        end: 8,
+        tier: 'tier3_hero',
+        local: false,
+        safeBox: { x: 0, y: 0, width: 1080, height: 1920 },
+      },
+    ],
+    generatedCodes: [
+      'function Scene1({ t }) { return <div />; }',
+      'function Scene2({ t }) { return <div />; }',
+    ],
+  });
+  assert.ok(bundle.masterReelTsx.includes('data-master-stage="1"'), 'MasterReel must emit data-master-stage="1"');
+  assert.ok(bundle.masterReelTsx.includes("overflow: 'visible'"), 'Local beat must preserve overflow: visible inside box');
+  assert.ok(bundle.masterReelTsx.includes('BeatErrorBoundary'), 'Beats must be wrapped in BeatErrorBoundary');
+
+  // Engine selector integrity: Deep Smart (claude) and Ultra Smart (codex) must be comingSoon, never connected
+  const typesSrc = fs.readFileSync(path.join(process.cwd(), 'src/features/ZeroEdits/types.ts'), 'utf8');
+  const claudeBlock = typesSrc.match(/id:\s*"claude"[\s\S]*?\}/)?.[0] || '';
+  const codexBlock = typesSrc.match(/id:\s*"codex"[\s\S]*?\}/)?.[0] || '';
+  assert.ok(claudeBlock.includes('comingSoon: true') && claudeBlock.includes('"coming_soon"'), 'Deep Smart must be coming_soon');
+  assert.ok(!claudeBlock.includes('"connected"'), 'Deep Smart must not be marked connected');
+  assert.ok(codexBlock.includes('comingSoon: true') && codexBlock.includes('"coming_soon"'), 'Ultra Smart must be coming_soon');
+  assert.ok(!codexBlock.includes('"connected"'), 'Ultra Smart must not be marked connected');
+});
+
+
 
 
 

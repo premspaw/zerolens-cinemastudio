@@ -52,12 +52,15 @@ export async function extractThreeBeatSampleFrames(videoPath, start, end) {
  */
 export function computePostZoomSafeBox(idx = 0, zoom = 1.0, width = 1080, height = 1920) {
   const z = Math.max(1.0, Math.min(1.25, Number(zoom) || 1.0));
+  const marginX = 56;
+  const clampX = (x, w) => Math.max(marginX, Math.min(width - w - marginX, Math.round(x)));
+  const clampY = (y, h) => Math.max(120, Math.min(height - h - 420, Math.round(y)));
   const posKind = idx % 5;
-  if (posKind === 0) return { x: 300, y: z > 1.12 ? 80 : 120, width: 480, height: 320, zone: 'top-center' };
-  if (posKind === 1) return { x: Math.min(width - 490, Math.round(480 + 80 * z)), y: 320, width: 480, height: 340, zone: 'shoulder-right' };
-  if (posKind === 2) return { x: Math.max(10, Math.round(600 - 80 * z) - 480), y: 320, width: 480, height: 340, zone: 'shoulder-left' };
-  if (posKind === 3) return { x: width - 500, y: 160, width: 480, height: 320, zone: 'top-right' };
-  return { x: 300, y: Math.min(680, Math.round(420 + 160 * z)), width: 480, height: 320, zone: 'upper-center' };
+  if (posKind === 0) return { x: clampX((width - 460) / 2, 460), y: clampY(z > 1.12 ? 120 : 140, 310), width: 460, height: 310, zone: 'top-center' };
+  if (posKind === 1) return { x: clampX(520 + 48 * z, 440), y: clampY(320, 320), width: 440, height: 320, zone: 'shoulder-right' };
+  if (posKind === 2) return { x: clampX(580 - 60 * z - 440, 440), y: clampY(320, 320), width: 440, height: 320, zone: 'shoulder-left' };
+  if (posKind === 3) return { x: clampX(width - 440 - marginX, 440), y: clampY(160, 310), width: 440, height: 310, zone: 'top-right' };
+  return { x: clampX((width - 460) / 2, 460), y: clampY(420 + 120 * z, 310), width: 460, height: 310, zone: 'upper-center' };
 }
 
 /**
@@ -305,12 +308,8 @@ export async function invokeHydrogenSceneCoder({
   return null;
 }
 
-// Backward-compatible alias
+// Backward-compatible aliases for Pipeline B callers
 export const invokeMiniArgonSceneCoder = invokeHydrogenSceneCoder;
-
-/**
- * Generates the modular MasterReel shell and isolated beat overlays.
- */
 export function generateModularReelBundle({
   scenes = [],
   generatedCodes = [],
@@ -359,21 +358,21 @@ export function generateModularReelBundle({
     'export default function MasterReel({ currentTime = 0, edl = [] }) {',
     '  const s = BEAT_SCENES.find((x) => currentTime >= x.start && currentTime < x.end) || null;',
     '  if (!s) {',
-    "    return <div style={{ position: 'absolute', width: 1080, height: 1920, inset: 0, background: 'transparent', pointerEvents: 'none' }} />;",
+    "    return <div data-master-stage=\"1\" style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent', pointerEvents: 'none' }} />;",
     '  }',
     '  const t = currentTime - s.start;',
     '  const pVal = Math.max(0, Math.min(1, t / Math.max(0.2, s.end - s.start)));',
     '  const C = s.C;',
     '  return (',
-    "    <div style={{ position: 'absolute', width: 1080, height: 1920, inset: 0, background: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>",
+    "    <div data-master-stage=\"1\" style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>",
     '        {s.local ? (',
-    "          <div style={{ position: 'absolute', left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, overflow: 'hidden' }}>",
+    "          <div style={{ position: 'absolute', left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, overflow: 'visible' }}>",
     '            <BeatErrorBoundary><C t={t} p={pVal} W={s.box.w} H={s.box.h} /></BeatErrorBoundary>',
     '          </div>',
     '        ) : (',
-    '          <BeatErrorBoundary>',
-    '            <C t={t} p={pVal} />',
-    '          </BeatErrorBoundary>',
+    "          <div style={{ position: 'relative', width: 1080, height: 1920, overflow: 'hidden' }}>",
+    '            <BeatErrorBoundary><C t={t} p={pVal} W={1080} H={1920} /></BeatErrorBoundary>',
+    '          </div>',
     '        )}',
     '    </div>',
     '  );',

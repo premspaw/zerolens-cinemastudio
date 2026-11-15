@@ -8,7 +8,8 @@ import { analyzeVideoWithArgon } from './brain/argonDirector.js';
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
 import { generateHydrogenVisualOverlay, HYDROGEN_MODEL } from './media/motionDirector.js';
-import { generatePipelineBSoundEffects, mixVideoWithSfx } from './media/sfxPlanner.js';
+import { generatePipelineBSoundEffects } from './media/sfxPlanner.js';
+import { compositeHydrogenFinalMp4 } from './media/overlayCompositor.js';
 import {
   transcribeWords,
   formatWordsForPrompt,
@@ -551,11 +552,12 @@ export async function exportPipelineBFinalVideo({ runId }) {
   const finalPath = path.join(runDir, 'final.mp4');
 
   if (fs.existsSync(cleanPath)) {
-    if (fs.existsSync(sfxPath)) {
-      await mixVideoWithSfx({ cleanPath, sfxPath, outputPath: finalPath });
-    } else if (!fs.existsSync(finalPath)) {
-      fs.copyFileSync(cleanPath, finalPath);
-    }
+    await compositeHydrogenFinalMp4({
+      runDir,
+      cleanPath,
+      sfxPath,
+      outputPath: finalPath,
+    });
   }
 
   return {
