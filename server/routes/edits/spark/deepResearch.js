@@ -65,62 +65,41 @@ ${userScript ? `User Script: "${userScript}"` : ''}
 Selected Visual Template: "${format}"`;
 
   try {
-    // 1. Try Vertex AI with Google Search Grounding
-    if (typeof deps.getVertexToken === 'function') {
-      try {
-        const token = await deps.getVertexToken();
-        const projectId = deps.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
-        const searchModels = ['gemini-2.5-flash', 'gemini-4-argon', 'gemini-3.8-flash'];
-        for (const modelId of searchModels) {
-          try {
-            const url = `https://aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/global/publishers/google/models/${modelId}:generateContent`;
-            const payload = {
-              contents: [{ role: 'user', parts: [{ text: `${systemInstruction}\n\n${userQuery}\n\nReturn ONLY the JSON object:` }] }],
-              tools: [{ googleSearch: {} }],
-              generationConfig: {
-                temperature: 0.2,
-                maxOutputTokens: 2048,
-              },
-            };
-            const res = await fetch(url, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify(payload),
-              signal: AbortSignal.timeout(20000),
-            });
-            if (res.ok) {
-              const data = await res.json();
-              const text = (data?.candidates?.[0]?.content?.parts || [])
-                .map((p) => p?.text || '')
-                .join('')
-                .trim();
-              const parsed = extractJsonObject(text);
-              if (parsed && (parsed.characterName || parsed.anatomy)) {
-                console.log(`[CharacterDeepCheck] Researched "${parsed.characterName || prompt}" with Google Search Grounding (${modelId})`);
-                return parsed;
-              }
-            }
-          } catch (mErr) {
-            // try next model
-          }
-        }
-      } catch (tokErr) {
-        // proceed to fallback
+    // 1. Primary: Gemini 4 Argon with Google Search Grounding (uses global endpoint via callGeminiModel)
+    const primaryModel = process.env.ARGON_MODEL || 'gemini-4-argon';
+    try {
+      const groundedRes = await callGeminiModel({
+        deps,
+        systemInstruction,
+        userPrompt: `${userQuery}\n\nReturn ONLY the JSON object:`,
+        inlineMedia: referenceImageDataUri ? [referenceImageDataUri] : [],
+        jsonMode: false,
+        temperature: 0.2,
+        maxOutputTokens: 2048,
+        thinkingLevel: 'none',
+        preferredModels: [primaryModel],
+        enableGoogleSearch: true,
+        timeoutMs: 15000,
+      });
+      const parsed = extractJsonObject(groundedRes?.text);
+      if (parsed && (parsed.characterName || parsed.anatomy)) {
+        console.log(`[CharacterDeepCheck] Researched "${parsed.characterName || prompt}" with Google Search Grounding (${groundedRes.modelUsed || primaryModel})`);
+        return parsed;
       }
-    }
+    } catch (_) {}
 
-    // 2. Secondary fallback: standard Gemini model call
+    // 2. Secondary fallback: standard JSON call without Search Grounding
     const fallbackRes = await callGeminiModel({
       deps,
       systemInstruction,
       userPrompt: `${userQuery}\n\nReturn ONLY the JSON object:`,
+      inlineMedia: referenceImageDataUri ? [referenceImageDataUri] : [],
       jsonMode: true,
       temperature: 0.2,
       maxOutputTokens: 2048,
-      timeoutMs: 20000,
+      thinkingLevel: 'none',
+      preferredModels: [primaryModel],
+      timeoutMs: 12000,
     });
     const parsedFallback = extractJsonObject(fallbackRes?.text);
     if (parsedFallback) {
