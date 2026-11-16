@@ -537,8 +537,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }}
             aria-label={
               audioVoiceoverName
-                ? `Voiceover: ${audioVoiceoverName}`
-                : "Upload voiceover audio"
+                ? `Audio/Video: ${audioVoiceoverName}`
+                : "Upload audio or video (extracts audio only, max 100 MB / 195s)"
             }
             title={
               audioVoiceoverName
@@ -546,24 +546,25 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
                     audioVoiceoverDuration
                       ? ` (${Math.round(audioVoiceoverDuration)}s)`
                       : ""
-                  }`
-                : "Upload voiceover audio"
+                  } — Max 100 MB · 195s`
+                : "Upload Audio or Video (MP3, WAV, M4A, MP4, MOV — Max 100 MB · 195s; video extracts audio only & understands any language)"
             }
-            className={`relative h-6.5 sm:h-7 w-7 sm:w-7.5 rounded-full border flex items-center justify-center transition active:scale-95 shrink-0 cursor-pointer ${
+            className={`relative h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
               audioVoiceoverName
                 ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
                 : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
             }`}
           >
-            <Upload size={13} className="shrink-0" />
+            <Upload size={12} className="shrink-0" />
+            <span>{audioVoiceoverName ? "Audio ✓" : "Audio / Video"}</span>
             {audioVoiceoverName && (
-              <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-sky-400 ring-2 ring-[#0E1017]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
             )}
           </button>
           <input
             ref={audioFileInputRef as React.RefObject<HTMLInputElement>}
             type="file"
-            accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.webm,.flac"
+            accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.webm,.flac,.mp4,.mov,.m4v,.mkv"
             className="hidden"
             onChange={(e) => {
               handleAudioVoiceoverFile(e.target.files?.[0]);

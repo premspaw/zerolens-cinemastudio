@@ -305,17 +305,36 @@ export async function synthesizeEdgeTtsAudio({ text = '', voice = 'IN-SLANG', sl
   return synthesizeGeminiTtsAudio({ text, voice, slangNotes, outputPath });
 }
 
+export function isVideoUpload(file) {
+  if (!file) return false;
+  const mime = String(file.mimetype || '').toLowerCase();
+  const name = String(file.originalname || '').toLowerCase();
+  return mime.startsWith('video/') || /\.(mp4|mov|m4v|mkv|avi|webm)$/i.test(name);
+}
+
+export async function extractAudioOnlyFromFile(inputPath, outMp3Path) {
+  await execFileAsync(
+    'ffmpeg',
+    ['-y', '-i', inputPath, '-vn', '-acodec', 'libmp3lame', '-q:a', '2', outMp3Path],
+    { timeout: 60000 }
+  );
+  if (!fs.existsSync(outMp3Path) || fs.statSync(outMp3Path).size === 0) {
+    throw new Error('Could not extract an audio track from the uploaded video.');
+  }
+  return outMp3Path;
+}
+
 export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType = 'audio/mpeg', durationSec = 15 }) {
   if (!audioBuffer || audioBuffer.length === 0) {
-    return { transcript: '', words: [] };
+    return { transcript: '', words: [], segments: [], englishSummary: '' };
   }
   try {
     const base64Audio = audioBuffer.toString('base64');
     const res = await callGeminiModel({
       deps,
       systemInstruction:
-        'You are a precision speech-to-text transcriber. Transcribe the spoken audio verbatim and return JSON: { "transcript": "full spoken text", "segments": [{ "start": 0.0, "end": 3.2, "text": "..." }] }',
-      userPrompt: `Transcribe this ${durationSec}s audio file accurately into JSON with "transcript" and timed "segments".`,
+        'You are a precision multilingual speech-to-text transcriber. Understand ANY spoken language or mixed/code-switched speech (English, Hindi, Tamil, Telugu, Kannada, Malayalam, Spanish, Arabic, etc.). Transcribe the spoken audio verbatim in its original language/script and return JSON: { "transcript": "full spoken text", "englishSummary": "concise English meaning if non-English, else empty string", "segments": [{ "start": 0.0, "end": 3.2, "text": "..." }] }',
+      userPrompt: `Transcribe this ${durationSec}s audio file accurately into JSON with "transcript", "englishSummary", and timed "segments".`,
       inlineMedia: [{ mimeType: mimeType || 'audio/mpeg', data: base64Audio }],
       jsonMode: true,
       temperature: 0.1,
@@ -329,11 +348,13 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
     });
     const parsed = extractJsonObject(res.text);
     const transcript = String(parsed?.transcript || '').trim();
+    const englishSummary = String(parsed?.englishSummary || '').trim();
     if (transcript) {
       const segments = Array.isArray(parsed?.segments) ? parsed.segments : [];
       const segmentWords = buildSegmentWordTimestamps(segments);
       return {
         transcript,
+        englishSummary,
         // Prefer segment-anchored timings; fall back to labelled estimates.
         words: segmentWords.length ? segmentWords : buildEvenWordTimestamps(transcript, durationSec),
         segments,
@@ -344,5 +365,5 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
   } catch (err) {
     console.warn('[transcribeAudioBuffer Gemini] fallback:', err?.message);
   }
-  return { transcript: '', words: [], segments: [] };
+  return { transcript: '', words: [], segments: [], englishSummary: '' };
 }

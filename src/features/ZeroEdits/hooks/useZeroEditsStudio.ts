@@ -1232,8 +1232,22 @@ export function useZeroEditsStudio() {
 
   const handleAudioVoiceoverFile = (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("audio/") && !/\.(mp3|wav|m4a|aac|ogg|webm|flac)$/i.test(file.name))
+    const isAudio =
+      file.type.startsWith("audio/") ||
+      /\.(mp3|wav|m4a|aac|ogg|webm|flac)$/i.test(file.name);
+    const isVideo =
+      file.type.startsWith("video/") ||
+      /\.(mp4|mov|m4v|mkv|avi)$/i.test(file.name);
+    if (!isAudio && !isVideo) return;
+
+    const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB server limit
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setAudioVoiceoverName(`${file.name.slice(0, 22)}... (Too large > 100 MB)`);
+      setAudioVoiceoverOverLimit(true);
+      audioVoiceoverFileRef.current = null;
       return;
+    }
+
     audioVoiceoverFileRef.current = file;
     setAudioVoiceoverName(file.name.length > 28 ? `${file.name.slice(0, 25)}...` : file.name);
     setAudioVoiceoverDuration(null);
@@ -1241,13 +1255,15 @@ export function useZeroEditsStudio() {
     try {
       const url = URL.createObjectURL(file);
       setAudioVoiceoverUrl(url);
-      const probe = new Audio(url);
+      const probe = isVideo ? document.createElement("video") : new Audio();
+      probe.preload = "metadata";
       probe.onloadedmetadata = () => {
         if (Number.isFinite(probe.duration)) {
           setAudioVoiceoverDuration(probe.duration);
           setAudioVoiceoverOverLimit(probe.duration > MAX_AUDIO_STORY_DURATION_SEC);
         }
       };
+      probe.src = url;
     } catch {}
   };
 
@@ -1950,24 +1966,34 @@ export function useZeroEditsStudio() {
       }, 2400);
 
       try {
-        // Optional uploaded audio transcription
+        // Optional uploaded audio / video-audio transcription (supports any language)
         let uploadedTranscript = customScript;
         let uploadedVoiceTracks: VoiceTrack[] | undefined = undefined;
         if (audioFile && audioVoiceoverUrl) {
+          let resolvedTrackUrl = audioVoiceoverUrl;
+          let probedDur = audioVoiceoverDuration || 0;
           try {
             const tForm = new FormData();
             tForm.append("audio", audioFile);
             const tRes = await fetch("/api/transcribe-audio", { method: "POST", body: tForm });
             const tJson = await tRes.json().catch(() => null);
             if (tJson?.transcript) {
-              uploadedTranscript = tJson.transcript;
+              uploadedTranscript = tJson.englishSummary
+                ? `${tJson.transcript}\n\n[Meaning: ${tJson.englishSummary}]`
+                : tJson.transcript;
+            }
+            if (tJson?.extractedAudioDataUrl) {
+              resolvedTrackUrl = tJson.extractedAudioDataUrl;
+            }
+            if (typeof tJson?.duration === "number" && tJson.duration > 0) {
+              probedDur = tJson.duration;
             }
           } catch {}
-          const uploadDur = audioVoiceoverDuration || Number(timing.replace("s", "")) || 15;
+          const uploadDur = probedDur || Number(timing.replace("s", "")) || 15;
           uploadedVoiceTracks = [
             {
               id: `upload-${Date.now()}`,
-              url: audioVoiceoverUrl,
+              url: resolvedTrackUrl,
               file: audioFile.name || "uploaded-voiceover.mp3",
               start: 0,
               end: uploadDur,

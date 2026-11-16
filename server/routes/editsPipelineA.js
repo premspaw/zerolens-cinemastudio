@@ -109,12 +109,14 @@ import {
   resolvePythonBin, GEMINI_TTS_VOICE_PROFILES, EDGE_VOICE_MAP, resolveVoiceProfile, probeMediaDurationSec,
   GEMINI_TTS_MODEL, VERTEX_TTS_LOCATION, VERTEX_TTS_PROJECT,
   synthesizeGeminiTtsAudio, synthesizeEdgeTtsAudio, transcribeAudioBuffer,
+  isVideoUpload, extractAudioOnlyFromFile,
 } from './edits/shared/media.js';
 
 export {
   resolvePythonBin, GEMINI_TTS_VOICE_PROFILES, EDGE_VOICE_MAP, resolveVoiceProfile, probeMediaDurationSec,
   GEMINI_TTS_MODEL, VERTEX_TTS_LOCATION, VERTEX_TTS_PROJECT,
   synthesizeGeminiTtsAudio, synthesizeEdgeTtsAudio, transcribeAudioBuffer,
+  isVideoUpload, extractAudioOnlyFromFile,
 };
 import { decideOptimalPipelineATemplate } from './edits/spark/aiDecide.js';
 
@@ -1278,16 +1280,29 @@ export async function handleAudioStory(req, res, deps = {}) {
 
     if (audioFile?.buffer) {
       const ext = path.extname(audioFile.originalname || '.mp3') || '.mp3';
-      audioPath = path.join(runDir, `voiceover${ext}`);
-      fs.writeFileSync(audioPath, audioFile.buffer);
+      const rawUploadPath = path.join(runDir, `voiceover_raw${ext}`);
+      fs.writeFileSync(rawUploadPath, audioFile.buffer);
+
+      let audioBufferForTranscribe = audioFile.buffer;
+      let mimeForTranscribe = audioFile.mimetype || 'audio/mpeg';
+      if (isVideoUpload(audioFile)) {
+        const extractedMp3 = path.join(runDir, 'voiceover_extracted.mp3');
+        await extractAudioOnlyFromFile(rawUploadPath, extractedMp3);
+        audioPath = extractedMp3;
+        audioBufferForTranscribe = fs.readFileSync(extractedMp3);
+        mimeForTranscribe = 'audio/mpeg';
+      } else {
+        audioPath = rawUploadPath;
+      }
+
       const probed = await probeMediaDurationSec(audioPath);
       if (probed) measuredDuration = probed;
 
       if (!spokenTranscript) {
         const trans = await transcribeAudioBuffer({
           deps,
-          audioBuffer: audioFile.buffer,
-          mimeType: audioFile.mimetype || 'audio/mpeg',
+          audioBuffer: audioBufferForTranscribe,
+          mimeType: mimeForTranscribe,
           durationSec: measuredDuration || 15,
         });
         spokenTranscript = trans.transcript;
@@ -2114,24 +2129,46 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
     const ext = path.extname(audioFile.originalname || '.mp3') || '.mp3';
     const tmpPath = path.join(tmpDir, `trans_${Date.now()}${ext}`);
     fs.writeFileSync(tmpPath, audioFile.buffer);
-    const dur = (await probeMediaDurationSec(tmpPath)) || 15;
-    try {
-      fs.unlinkSync(tmpPath);
-    } catch {}
+
+    let bufferToUse = audioFile.buffer;
+    let mimeToUse = audioFile.mimetype || 'audio/mpeg';
+    let extractedMp3Path = null;
+    let extractedAudioDataUrl = null;
+    const fromVideo = isVideoUpload(audioFile);
+
+    if (fromVideo) {
+      extractedMp3Path = path.join(tmpDir, `trans_audio_${Date.now()}.mp3`);
+      await extractAudioOnlyFromFile(tmpPath, extractedMp3Path);
+      bufferToUse = fs.readFileSync(extractedMp3Path);
+      mimeToUse = 'audio/mpeg';
+      if (bufferToUse.length <= 15 * 1024 * 1024) {
+        extractedAudioDataUrl = `data:audio/mpeg;base64,${bufferToUse.toString('base64')}`;
+      }
+    }
+
+    const dur = (await probeMediaDurationSec(extractedMp3Path || tmpPath)) || 15;
+    try { fs.unlinkSync(tmpPath); } catch {}
+    if (extractedMp3Path) {
+      try { fs.unlinkSync(extractedMp3Path); } catch {}
+    }
 
     const trans = await transcribeAudioBuffer({
       deps,
-      audioBuffer: audioFile.buffer,
-      mimeType: audioFile.mimetype || 'audio/mpeg',
+      audioBuffer: bufferToUse,
+      mimeType: mimeToUse,
       durationSec: dur,
     });
 
     return res.json({
       success: true,
       transcript: trans.transcript,
+      englishSummary: trans.englishSummary || '',
+      language: trans.language || '',
       segments: trans.segments,
       words: trans.words,
       duration: dur,
+      extractedFromVideo: fromVideo,
+      extractedAudioDataUrl,
     });
   } catch (err) {
     return res.status(500).json({
