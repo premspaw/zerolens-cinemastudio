@@ -329,11 +329,23 @@ export function useZeroEditsStudio() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          const isDeadLegacyMediaUrl = (u?: unknown) =>
+            typeof u === "string" &&
+            !u.startsWith("https://") &&
+            /\/api\/(?:pipeline-b\/media\/run-b-2026-11-(?:15|16T0[0-8])|audio-story\/media\/story-2026-11-15)/i.test(u);
           const cleaned = parsed.filter((m: any) => {
             if (m?.typing) return false;
             if (typeof m?.proceduralStory?.sceneScript === "string") return false;
             if (typeof m?.sparkCode === "string" && m.sparkCode.includes("Most people get")) return false;
             if (typeof m?.sparkCode === "string" && m.sparkCode.includes("const SCENE_SCRIPT =")) return false;
+            if (
+              isDeadLegacyMediaUrl(m?.videoUrl) ||
+              isDeadLegacyMediaUrl(m?.finalDownloadUrl) ||
+              isDeadLegacyMediaUrl(m?.audioStory?.finalVideoUrl) ||
+              isDeadLegacyMediaUrl(m?.audioStory?.scenes?.[0]?.assetUrl)
+            ) {
+              return false;
+            }
             return true;
           });
           const repaired = cleaned.map((m: any) => {
