@@ -150,14 +150,28 @@ export default function createPipelineBRouter(deps = {}) {
         userScript,
         templateId,
         runnerFn: async (onProgress) => {
-          return executePipelineBRun({
-            runId,
-            videoPath: rawVideoPath,
-            cloudVideoUrl: publicUrl,
-            userScript,
-            templateId,
-            onProgress,
+          const result = await executePipelineBRun({
+            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, onProgress,
           });
+          if (typeof storage?.uploadToGCS === 'function') {
+            const up = async (file, key, mime) => (fs.existsSync(file) ? storage.uploadToGCS(fs.readFileSync(file), key, mime).catch(() => null) : null);
+            const [cleanCloud, sfxCloud] = await Promise.all([
+              up(path.join(runDir, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
+              up(path.join(runDir, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
+            ]);
+            if (cleanCloud) {
+              result.cleanVideoUrl = cleanCloud;
+              result.videoUrl = cleanCloud;
+              if (result.editPlan) result.editPlan.cleanVideoUrl = cleanCloud;
+            }
+            if (sfxCloud) {
+              result.soundEffectsUrl = sfxCloud;
+              if (result.soundEffectsTrack) result.soundEffectsTrack.url = sfxCloud;
+              if (result.editPlan) result.editPlan.soundEffectsUrl = sfxCloud;
+            }
+            try { fs.writeFileSync(path.join(runDir, 'state.json'), JSON.stringify(result, null, 2)); } catch (_) {}
+          }
+          return result;
         },
       });
 
@@ -200,14 +214,17 @@ export default function createPipelineBRouter(deps = {}) {
       const resolvedMotion = state?.motionCode || state?.editPlan?.motionCode || diskMotionCode || '';
       const resolvedSpark = state?.sparkCode || state?.editPlan?.sparkCode || resolvedMotion || '';
 
+      const sfxExists = fs.existsSync(path.join(runFolder, 'sfx.wav'));
+      const resolvedSfxUrl = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+
       return res.json({
         success: true,
         runId,
         ...status,
         motionCode: resolvedMotion,
         sparkCode: resolvedSpark,
-        soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (fs.existsSync(path.join(runFolder, 'sfx.wav')) ? { url: `/api/pipeline-b/media/${runId}/sfx` } : undefined),
-        soundEffectsUrl: state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || `/api/pipeline-b/media/${runId}/sfx`,
+        soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined),
+        soundEffectsUrl: resolvedSfxUrl,
         state,
       });
     } catch (err) {
@@ -229,12 +246,15 @@ export default function createPipelineBRouter(deps = {}) {
       const resolvedMotion = state?.motionCode || state?.editPlan?.motionCode || diskMotionCode || '';
       const resolvedSpark = state?.sparkCode || state?.editPlan?.sparkCode || resolvedMotion || '';
 
+      const sfxExists = fs.existsSync(path.join(runFolder, 'sfx.wav'));
+      const resolvedSfxUrl = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+
       return res.json({
         success: true,
         motionCode: resolvedMotion,
         sparkCode: resolvedSpark,
-        soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (fs.existsSync(path.join(runFolder, 'sfx.wav')) ? { url: `/api/pipeline-b/media/${runId}/sfx` } : undefined),
-        soundEffectsUrl: state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || `/api/pipeline-b/media/${runId}/sfx`,
+        soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined),
+        soundEffectsUrl: resolvedSfxUrl,
         state,
       });
     } catch (err) {
@@ -276,10 +296,11 @@ export default function createPipelineBRouter(deps = {}) {
         if (fs.existsSync(customP)) targetPath = customP;
       }
 
-      if (targetPath && fs.existsSync(targetPath)) {
-        return streamFileWithRange(targetPath, req, res, contentType);
-      }
-
+      if (targetPath && fs.existsSync(targetPath)) return streamFileWithRange(targetPath, req, res, contentType);
+      const stFile = path.join(runFolder, 'state.json');
+      const st = fs.existsSync(stFile) ? JSON.parse(fs.readFileSync(stFile, 'utf8')) : null;
+      const cloudUrl = type === 'sfx' ? st?.soundEffectsUrl : type === 'raw' ? st?.cloudVideoUrl : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl);
+      if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) return res.redirect(302, cloudUrl);
       return res.status(404).json({ success: false, error: `Media (${type}) not ready yet or not found for run ${runId}` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
