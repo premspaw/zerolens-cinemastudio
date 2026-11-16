@@ -211,13 +211,64 @@ export async function executePipelineBRun({
   };
   editPlan.costBreakdown = costBreakdown;
   editPlan.shortsCharged = costBreakdown.shortsDeducted;
+  const asrFailLog = logEntries.find((l) => l.event === 'ASR_FAILED' || l.event === 'ASR_UNCONFIGURED');
+  const argonFailLog = logEntries.find((l) => l.event === 'ARGON_DIRECTOR_FAILED');
+  const hydrogenFailLogs = logEntries.filter((l) =>
+    l.event === 'HYDROGEN_HERO_FAILED' ||
+    l.event === 'HYDROGEN_HERO_ERROR' ||
+    l.event === 'HYDROGEN_HERO_ATTEMPT_ERROR' ||
+    l.event === 'HERO_GATE_SYNTAX_FAILED' ||
+    l.event === 'HERO_GATE_MATH_FAILED' ||
+    l.event === 'HERO_GATE_BOUNDS_FAILED'
+  );
+  const motionOverlayFailLog = logEntries.find((l) => l.event === 'MOTION_OVERLAY_FAILED');
+  const framingFailLog = logEntries.find((l) => l.event === 'FRAMING_ANALYSIS_FAILED' || l.event === 'FRAMING_ANALYSIS_DEFAULT');
+  const sfxFailLog = logEntries.find((l) => l.event === 'SFX_GENERATION_FAILED');
+
+  const argonFallback = Boolean(manifest?.fallbackUsed);
+  const hydrogenFallbacksCount = logEntries.filter((l) => l.event === 'HERO_BEAT_TIER2_FALLBACK').length;
+  const framingFallback = !logEntries.some((l) => l.event === 'FRAMING_ANALYSIS_SUCCESS');
+  const ffmpegFallback = Boolean(cutResult?.fallbackUsed);
+  const sfxFallback = Boolean(sfxFailLog) || !soundEffectsTrack;
+  const asrFailed = Boolean(asrFailLog) || (asr?.source !== 'whisper' && rawWords.length === 0);
+
   editPlan.executionAudit = {
-    argonMode: manifest?.fallbackUsed ? 'fallback' : 'ai',
+    asrMode: asrFailed ? 'fallback' : 'whisper',
+    ...(asrFailLog?.meta?.error || asrFailLog?.meta?.reason
+      ? { asrError: asrFailLog.meta.error || asrFailLog.meta.reason }
+      : {}),
+    argonMode: argonFallback ? 'fallback' : 'ai',
+    ...(argonFallback
+      ? { argonError: manifest?.fallbackError || argonFailLog?.meta?.error || 'Argon director fell back to default manifest' }
+      : {}),
     hydrogenHeroes: logEntries.filter((l) => l.event === 'HYDROGEN_HERO_SUCCESS').length,
-    hydrogenFallbacks: logEntries.filter((l) => l.event === 'HERO_BEAT_TIER2_FALLBACK').length,
-    framingMode: logEntries.some((l) => l.event === 'FRAMING_ANALYSIS_SUCCESS') ? 'ai' : 'fallback',
-    ffmpegFallback: Boolean(cutResult?.fallbackUsed),
-    sfxFallback: logEntries.some((l) => l.event === 'SFX_GENERATION_FAILED') || !soundEffectsTrack,
+    hydrogenFallbacks: hydrogenFallbacksCount,
+    ...(motionOverlayFailLog?.meta?.error ? { motionOverlayError: motionOverlayFailLog.meta.error } : {}),
+    ...(hydrogenFailLogs.length > 0
+      ? {
+          hydrogenErrors: hydrogenFailLogs.map((l) => ({
+            scene: l.meta?.scene ?? null,
+            event: l.event,
+            error: l.meta?.error || 'Hydrogen validation/generation failed',
+          })),
+        }
+      : {}),
+    framingMode: framingFallback ? 'fallback' : 'ai',
+    ...(framingFailLog?.meta?.error || framingFailLog?.meta?.reason
+      ? { framingError: framingFailLog.meta.error || framingFailLog.meta.reason }
+      : {}),
+    ffmpegFallback,
+    ...(ffmpegFallback && cutResult?.stderrTail ? { ffmpegError: cutResult.stderrTail } : {}),
+    sfxFallback,
+    ...(sfxFailLog?.meta?.error ? { sfxError: sfxFailLog.meta.error } : {}),
+    hasFallbacks: Boolean(
+      asrFailed ||
+      argonFallback ||
+      hydrogenFallbacksCount > 0 ||
+      motionOverlayFailLog ||
+      !motionCode ||
+      ffmpegFallback
+    ),
   };
 
   const sfxPath = path.join(runDir, 'sfx.wav');

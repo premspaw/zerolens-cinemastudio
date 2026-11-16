@@ -295,6 +295,12 @@ export async function invokeHydrogenSceneCoder({
       onLog('HYDROGEN_HERO_ATTEMPT_ERROR', { scene: sc.scene, attempt: tryNo, error: err.message, model: modelName });
     }
   }
+  onLog('HYDROGEN_HERO_FAILED', {
+    scene: sc.scene,
+    headline: sc.headline,
+    error: lastValidationErr || 'Hydrogen returned empty or invalid scene code',
+    model: modelName,
+  });
   return null;
 }
 

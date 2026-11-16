@@ -157,6 +157,12 @@ export function useTalkingHeadStudio({
   const activeVideoSrc = serverCleanUrl || serverFinalUrl || finalVideoUrl;
 
   // 1. Extract word-by-word timestamps
+  useEffect(() => {
+    setCustomWords(null);
+    setExportError(null);
+    setHiddenCalloutIds(new Set());
+  }, [propRunId, cleanVideoUrl]);
+
   const words: WordItem[] = useMemo(() => {
     return extractWordsFromPlan(editPlan, beats);
   }, [editPlan, beats]);

@@ -404,6 +404,7 @@ INSTRUCTIONS (Wonder editorial contract):
     console.warn('[ARGON-DIRECTOR] Fallback activated due to error:', err.message);
     const fb = createScriptCalibratedFallback(userScript, rawDuration, rawWords, cuttingPace);
     fb.fallbackUsed = true;
+    fb.fallbackError = err.message;
     return fb;
   } finally {
     if (tempAudioPath && fs.existsSync(tempAudioPath)) {

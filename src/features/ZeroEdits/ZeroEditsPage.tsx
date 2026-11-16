@@ -23,6 +23,8 @@ import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
 import { useZeeBrain } from "./lib/zee-brain";
 import StylesPage from "../Styles/StylesPage";
 import { useAppStore } from "../../store";
+import { getApiUrl } from "../../config/apiConfig";
+import { loadPhoneTakeFromCache, deletePhoneTakeFromCache } from "./lib/phoneTakeCache";
 
 export default function ZeroEditsPage() {
   const { recordPageActivity } = useZeeBrain();
@@ -41,8 +43,13 @@ export default function ZeroEditsPage() {
     }
   }, [isAdmin, studio.activeHeaderTab, studio.setActiveHeaderTab]);
 
-  const [phoneError,setPhoneError]=React.useState("");
+  const [phoneError, setPhoneError] = React.useState("");
   const [isImportingPhoneTake, setIsImportingPhoneTake] = React.useState(false);
+  const [phoneImportBackground, setPhoneImportBackground] = React.useState(false);
+  const [phoneImportProgress, setPhoneImportProgress] = React.useState<{
+    loaded: number;
+    total: number | null;
+  } | null>(null);
   const [mobileEditTab, setMobileEditTab] = React.useState<"chat" | "preview">("chat");
 
   // When a storyboard/chat action triggers mobile preview open, switch straight to the Preview & Gallery tab
@@ -53,26 +60,33 @@ export default function ZeroEditsPage() {
     }
   }, [studio.isMobilePreviewOpen, studio.activeHeaderTab, studio.setIsMobilePreviewOpen]);
 
-  const openRecordedTake = (videoFile:File, fullScriptText:string, title:string, duration=28) => {
-              studio.editVideoFileRef.current = videoFile;
-              studio.setEditVideoName(videoFile.name);
-              studio.setEditVideoDuration(duration);
-              studio.setEditScript(fullScriptText);
-              studio.setShowEditScript(false);
-              studio.setStudioMode("autoEdit");
-              studio.setAutoEditTemplate("storyExplainer");
-              studio.setInput(title);
-              recordPageActivity(
-                "edit",
-                "Edit • Video Studio",
-                `Received recorded take "${videoFile.name}" from Teleprompter & Mobile Loop`,
-                title
-              );
-              studio.setActiveHeaderTab("edit");
-              };
+  const applySessionMetadata = (fullScriptText: string, title: string, duration = 28) => {
+    studio.setEditVideoDuration(duration);
+    studio.setEditScript(fullScriptText);
+    studio.setShowEditScript(false);
+    studio.setStudioMode("autoEdit");
+    studio.setAutoEditTemplate("storyExplainer");
+    studio.setInput(title);
+    studio.setActiveHeaderTab("edit");
+  };
+
+  const openRecordedTake = (videoFile: File, fullScriptText: string, title: string, duration = 28) => {
+    studio.editVideoFileRef.current = videoFile;
+    studio.setEditVideoName(videoFile.name);
+    applySessionMetadata(fullScriptText, title, duration);
+    recordPageActivity(
+      "edit",
+      "Edit • Video Studio",
+      `Received recorded take "${videoFile.name}" from Teleprompter & Mobile Loop`,
+      title
+    );
+  };
   const receive = React.useRef(openRecordedTake);
-  receive.current=openRecordedTake;
-  React.useEffect(()=>{
+  receive.current = openRecordedTake;
+  const applyMetaRef = React.useRef(applySessionMetadata);
+  applyMetaRef.current = applySessionMetadata;
+
+  React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("phoneTake") || sessionStorage.getItem("zeroLens.phoneTake");
     if (!id) return;
@@ -80,25 +94,137 @@ export default function ZeroEditsPage() {
       window.history.replaceState({}, "", "/edits");
     }
     setIsImportingPhoneTake(true);
+    setPhoneImportBackground(false);
+    setPhoneImportProgress(null);
+    setPhoneError("");
     studio.setActiveHeaderTab("edit");
-    const controller=new AbortController();
+
+    const controller = new AbortController();
+
+    async function fetchWithTimeout(input: string, timeoutMs: number) {
+      const timer = window.setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
+      try {
+        return await fetch(input, { signal: controller.signal, cache: "no-store" });
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+
+    async function readBlobWithProgress(res: Response): Promise<Blob> {
+      const contentLengthHeader = res.headers.get("content-length");
+      const total = contentLengthHeader ? Number(contentLengthHeader) : null;
+      const validTotal = total && Number.isFinite(total) && total > 0 ? total : null;
+
+      if (!res.body || typeof res.body.getReader !== "function") {
+        return res.blob();
+      }
+
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let loaded = 0;
+      setPhoneImportProgress({ loaded: 0, total: validTotal });
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          loaded += value.byteLength;
+          if (!controller.signal.aborted) {
+            setPhoneImportProgress({ loaded, total: validTotal });
+          }
+        }
+      }
+
+      return new Blob(chunks as BlobPart[], {
+        type: res.headers.get("content-type") || "video/webm",
+      });
+    }
+
     async function restore() {
-      const url="/api/script-session?sessionId="+encodeURIComponent(id!);
-      const options={signal:controller.signal, cache:"no-store" as const};
-      const [metadata,media]=await Promise.all([fetch(url,options),fetch(url+"&media=1",options)]);
-      if (!metadata.ok || !media.ok) throw Error("Could not load the phone take. Refresh to retry.");
-      const {session}=await metadata.json();
-      const blob=await media.blob();
+      // Fast path: same-device IndexedDB handoff avoids re-downloading the video.
+      const cached = await loadPhoneTakeFromCache(id!);
       if (controller.signal.aborted) return;
-      const file=new File([blob],session.videoFileName || "phone-take.webm",{type:blob.type || session.videoType || "video/webm"});
-      receive.current(file,(session.beats || []).map((b:{spokenLine:string})=>b.spokenLine).join("\n"),session.title || "Live Reel Take",session.takeSeconds || 28);
+      if (cached) {
+        const cachedFile = new File([cached.blob], cached.fileName || "phone-take.webm", {
+          type: cached.mimeType || cached.blob.type || "video/webm",
+        });
+        receive.current(cachedFile, cached.script, cached.title || "Live Reel Take", cached.duration || 28);
+        sessionStorage.removeItem("zeroLens.phoneTake");
+        void deletePhoneTakeFromCache(id!);
+        return;
+      }
+
+      const metaUrl = getApiUrl(`/api/script-session?sessionId=${encodeURIComponent(id!)}`);
+      const metadataRes = await fetchWithTimeout(metaUrl, 15000);
+      if (metadataRes.status === 404 || metadataRes.status === 410) {
+        sessionStorage.removeItem("zeroLens.phoneTake");
+        throw new Error("This teleprompter session expired or could not be found.");
+      }
+      if (!metadataRes.ok) {
+        throw new Error("Could not load the phone take. Refresh to retry.");
+      }
+
+      const { session } = await metadataRes.json();
+      if (controller.signal.aborted) return;
+
+      const scriptText = (session?.beats || [])
+        .map((b: { spokenLine: string }) => b.spokenLine)
+        .join("\n");
+      const takeTitle = session?.title || "Live Reel Take";
+      const takeDuration = session?.takeSeconds || 28;
+
+      // Sync script & studio state immediately while video streams in.
+      applyMetaRef.current(scriptText, takeTitle, takeDuration);
+
+      if (!session?.hasVideo) {
+        sessionStorage.removeItem("zeroLens.phoneTake");
+        return;
+      }
+
+      const mediaUrl = getApiUrl(`/api/script-session?sessionId=${encodeURIComponent(id!)}&media=1`);
+      const mediaRes = await fetchWithTimeout(mediaUrl, 90000);
+      if (!mediaRes.ok) {
+        throw new Error("Could not download the recorded video. Refresh to retry.");
+      }
+
+      const blob = await readBlobWithProgress(mediaRes);
+      if (controller.signal.aborted) return;
+
+      const file = new File([blob], session.videoFileName || "phone-take.webm", {
+        type: blob.type || session.videoType || "video/webm",
+      });
+      receive.current(file, scriptText, takeTitle, takeDuration);
       sessionStorage.removeItem("zeroLens.phoneTake");
     }
+
     restore()
-      .catch(e=>{if (!controller.signal.aborted) setPhoneError(e.message);})
-      .finally(()=>{if (!controller.signal.aborted) setIsImportingPhoneTake(false);});
-    return ()=>controller.abort();
-  },[]);
+      .catch((e) => {
+        if (controller.signal.aborted) {
+          if ((controller.signal.reason as Error | undefined)?.message === "timeout") {
+            setPhoneError("Sync timed out while downloading the take. Please retry.");
+          }
+          return;
+        }
+        setPhoneError(e instanceof Error ? e.message : "Could not load the phone take.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsImportingPhoneTake(false);
+          setPhoneImportBackground(false);
+          setPhoneImportProgress(null);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  const importPercent =
+    phoneImportProgress?.total && phoneImportProgress.total > 0
+      ? Math.min(100, Math.round((phoneImportProgress.loaded / phoneImportProgress.total) * 100))
+      : null;
+
+  const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
   return (
     <div
@@ -112,8 +238,22 @@ export default function ZeroEditsPage() {
       }`}
       style={{ paddingTop: 0 }}
     >
-      {phoneError && <p role="alert">{phoneError}</p>}
-      {isImportingPhoneTake && (
+      {phoneError && (
+        <div
+          role="alert"
+          className="fixed bottom-20 right-4 z-[9998] flex items-center gap-3 rounded-2xl border border-red-500/40 bg-[#181216] px-4 py-3 text-xs text-red-200 shadow-xl"
+        >
+          <span>{phoneError}</span>
+          <button
+            type="button"
+            onClick={() => setPhoneError("")}
+            className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {isImportingPhoneTake && !phoneImportBackground && (
         <div
           role="status"
           aria-live="polite"
@@ -127,12 +267,46 @@ export default function ZeroEditsPage() {
               Your video is on the way...
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-[#C0C2B8]">
-              Syncing your teleprompter take and script into ZeroEdits Studio.
+              {importPercent !== null && phoneImportProgress?.total
+                ? `Downloading take (${importPercent}% • ${formatMb(phoneImportProgress.loaded)} / ${formatMb(phoneImportProgress.total)})`
+                : phoneImportProgress
+                  ? `Downloading take (${formatMb(phoneImportProgress.loaded)})...`
+                  : "Syncing your teleprompter take and script into ZeroEdits Studio."}
             </p>
             <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-              <div className="h-full w-1/2 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-[#D5FF40] to-[#00FF87]" />
+              {importPercent !== null ? (
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#D5FF40] to-[#00FF87] transition-all duration-150"
+                  style={{ width: `${importPercent}%` }}
+                />
+              ) : (
+                <div className="h-full w-1/2 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-[#D5FF40] to-[#00FF87]" />
+              )}
             </div>
+            <button
+              type="button"
+              onClick={() => setPhoneImportBackground(true)}
+              className="mt-4 inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white transition"
+            >
+              Continue in background
+            </button>
           </div>
+        </div>
+      )}
+      {isImportingPhoneTake && phoneImportBackground && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 right-4 z-[9998] flex items-center gap-3 rounded-2xl border border-[#D5FF40]/35 bg-[#12141C]/95 px-4 py-2.5 text-xs text-white shadow-xl backdrop-blur-md"
+        >
+          <Film className="h-4 w-4 animate-pulse text-[#D5FF40]" />
+          <span>
+            {importPercent !== null
+              ? `Syncing take... ${importPercent}%`
+              : phoneImportProgress
+                ? `Syncing take (${formatMb(phoneImportProgress.loaded)})...`
+                : "Syncing take..."}
+          </span>
         </div>
       )}
       {/* Mobile Drawer */}

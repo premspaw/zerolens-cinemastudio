@@ -2643,6 +2643,48 @@ export function useZeroEditsStudio() {
           editPlan?.costBreakdown?.shortsDeducted ??
           undefined;
 
+        const storeState = (useAppStore as any).getState?.() || {};
+        const isAdminUser = Boolean(
+          storeState.isAdmin ||
+            storeState.userProfile?.role === "admin" ||
+            storeState.userProfile?.email === "premspaw@gmail.com"
+        );
+        const audit = editPlan?.executionAudit;
+        const fallbackNotes: string[] = [];
+        if (audit?.asrMode === "fallback") {
+          fallbackNotes.push(
+            `ASR/Captions fallback${isAdminUser && audit.asrError ? `: ${audit.asrError}` : " (Whisper transcription unavailable)"}`
+          );
+        }
+        if (audit?.argonMode === "fallback") {
+          fallbackNotes.push(
+            `Argon Director fallback${isAdminUser && audit.argonError ? `: ${audit.argonError}` : " (used default cut/caption plan)"}`
+          );
+        }
+        if (audit?.motionOverlayError || !resolvedSparkCode || resolvedSparkCode.trim().length <= 30) {
+          fallbackNotes.push(
+            `Hydrogen Motion Overlay missing${isAdminUser && audit?.motionOverlayError ? `: ${audit.motionOverlayError}` : ""}`
+          );
+        } else if (audit?.hydrogenFallbacks > 0) {
+          const detail =
+            isAdminUser && Array.isArray(audit.hydrogenErrors) && audit.hydrogenErrors.length > 0
+              ? `: ${audit.hydrogenErrors.map((e: any) => `Scene ${e.scene ?? "?"} (${e.event}): ${e.error}`).join("; ")}`
+              : "";
+          fallbackNotes.push(`Hydrogen fell back to Tier-2 SVG on ${audit.hydrogenFallbacks} beat(s)${detail}`);
+        }
+        if (isAdminUser && audit?.framingMode === "fallback" && audit?.framingError) {
+          fallbackNotes.push(`Framing fallback: ${audit.framingError}`);
+        }
+        if (audit?.ffmpegFallback) {
+          fallbackNotes.push(
+            `FFmpeg cut fallback${isAdminUser && audit.ffmpegError ? `: ${audit.ffmpegError}` : ""}`
+          );
+        }
+        const completionText =
+          fallbackNotes.length > 0
+            ? `⚠️ Zee finished your reel with fallback(s):\n• ${fallbackNotes.join("\n• ")}`
+            : `✨ Zee finished your reel with Argon + Hydrogen!`;
+
         if (pausedForReview) {
           updateMessage(botMsgId, {
             generationStatus: "storyboarding",
@@ -2659,7 +2701,10 @@ export function useZeroEditsStudio() {
             ...(resolvedTokenUsage ? { tokenUsage: resolvedTokenUsage } : {}),
             ...(resolvedShortsCharged !== undefined ? { shortsCharged: resolvedShortsCharged } : {}),
             modelUsed: "gemini-4-argon",
-            text: `✂️ Zee analyzed your cuts! Review candidate cuts in the storyboard above and click "Apply Cuts & Generate Reel".`,
+            text:
+              fallbackNotes.length > 0
+                ? `✂️ Zee analyzed your cuts, with fallback notice:\n• ${fallbackNotes.join("\n• ")}\n\nReview candidate cuts in the storyboard above and click "Apply Cuts & Generate Reel".`
+                : `✂️ Zee analyzed your cuts! Review candidate cuts in the storyboard above and click "Apply Cuts & Generate Reel".`,
           });
         } else {
           updateMessage(botMsgId, {
@@ -2677,7 +2722,7 @@ export function useZeroEditsStudio() {
             ...(resolvedTokenUsage ? { tokenUsage: resolvedTokenUsage } : {}),
             ...(resolvedShortsCharged !== undefined ? { shortsCharged: resolvedShortsCharged } : {}),
             modelUsed: "gemini-4-argon",
-            text: `✨ Zee finished your reel with Argon + Hydrogen!`,
+            text: completionText,
           });
         }
 

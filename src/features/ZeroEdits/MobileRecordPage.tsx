@@ -32,6 +32,7 @@ import {
   type TeleprompterPhraseInput,
 } from "./mobile-director/teleprompterFormatter";
 import { voiceDirector } from "./mobile-director/voiceDirector";
+import { savePhoneTakeToCache } from "./lib/phoneTakeCache";
 import "./styles/zeroedits.css";
 
 const MAX_RECORD_SECONDS = 200;
@@ -1506,7 +1507,20 @@ export default function MobileRecordPage() {
           ? take
           : new Blob([take], { type: normalizedMime });
     form.append("video", uploadPart, fileName);
-    await request("/api/mobile-director/take", { method: "POST", body: form });
+    const takeDuration = Math.max(1, seconds);
+    const takeScript = beats.map((b) => b.spokenLine).join("\n");
+    await Promise.all([
+      request("/api/mobile-director/take", { method: "POST", body: form }),
+      savePhoneTakeToCache({
+        sessionId: session,
+        blob: take,
+        fileName,
+        mimeType: normalizedMime,
+        script: takeScript,
+        title,
+        duration: takeDuration,
+      }),
+    ]);
     try {
       sessionStorage.setItem("zeroLens.phoneTake", session);
     } catch {}

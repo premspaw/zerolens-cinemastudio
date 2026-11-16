@@ -34,6 +34,7 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
     downloadProgress,
     drawSingleFrame,
     duration,
+    editPlan,
     effectiveWords,
     exportError,
     handleCutoutPointerDown,
@@ -82,20 +83,59 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
 
   return (
     <>
-      {/* Export Error Alert Banner */}
+      {/* Export / Spark Overlay Error Alert Banner */}
       {exportError && (
-        <div className="rounded-xl bg-rose-950/95 border border-rose-500/60 p-2.5 text-white backdrop-blur-md flex items-center justify-between shadow-xl animate-fade-in font-['Poppins',sans-serif]">
-          <div className="flex items-center gap-2 text-[10px] font-medium text-rose-200 min-w-0 pr-2">
-            <AlertCircle size={14} className="text-rose-400 shrink-0" />
-            <span className="truncate">{exportError}</span>
+        <div className="rounded-xl bg-rose-950/95 border border-rose-500/60 p-2.5 text-white backdrop-blur-md flex items-start justify-between shadow-xl animate-fade-in font-['Poppins',sans-serif]">
+          <div className="flex items-start gap-2 text-[10px] font-medium text-rose-200 min-w-0 pr-2">
+            <AlertCircle size={14} className="text-rose-400 shrink-0 mt-0.5" />
+            <span className="break-words">{exportError}</span>
           </div>
           <button
             type="button"
             onClick={() => setExportError(null)}
-            className="text-white/60 hover:text-white px-1.5 py-0.5 rounded text-[11px] cursor-pointer"
+            className="text-white/60 hover:text-white px-1.5 py-0.5 rounded text-[11px] cursor-pointer shrink-0"
           >
             ✕
           </button>
+        </div>
+      )}
+
+      {/* Admin Fallback Diagnostics Banner */}
+      {editPlan?.executionAudit?.hasFallbacks && (
+        <div className="rounded-xl bg-amber-950/90 border border-amber-500/50 p-2.5 text-amber-100 backdrop-blur-md text-[10px] font-['Poppins',sans-serif] space-y-1 shadow-lg">
+          <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+            <AlertCircle size={13} className="shrink-0" />
+            <span>AI Fallback Detected — Check Stage Diagnostics</span>
+          </div>
+          {editPlan.executionAudit.asrMode === "fallback" && (
+            <div className="text-amber-200/90 break-words">
+              • <strong>ASR/Captions:</strong> {editPlan.executionAudit.asrError || "Whisper transcription failed"}
+            </div>
+          )}
+          {editPlan.executionAudit.argonMode === "fallback" && (
+            <div className="text-amber-200/90 break-words">
+              • <strong>Argon:</strong> {editPlan.executionAudit.argonError || "Fell back to default manifest"}
+            </div>
+          )}
+          {editPlan.executionAudit.motionOverlayError && (
+            <div className="text-amber-200/90 break-words">
+              • <strong>Hydrogen Overlay:</strong> {editPlan.executionAudit.motionOverlayError}
+            </div>
+          )}
+          {Array.isArray(editPlan.executionAudit.hydrogenErrors) &&
+            editPlan.executionAudit.hydrogenErrors.length > 0 && (
+              <div className="text-amber-200/90 break-words">
+                • <strong>Hydrogen Beats:</strong>{" "}
+                {editPlan.executionAudit.hydrogenErrors
+                  .map((e: any) => `Scene ${e.scene ?? "?"} (${e.event}): ${e.error}`)
+                  .join(" | ")}
+              </div>
+            )}
+          {editPlan.executionAudit.ffmpegFallback && (
+            <div className="text-amber-200/90 break-words">
+              • <strong>FFmpeg:</strong> {editPlan.executionAudit.ffmpegError || "Cut fallback used"}
+            </div>
+          )}
         </div>
       )}
 

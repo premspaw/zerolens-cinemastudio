@@ -382,6 +382,7 @@ export default function PreviewCard({
   if (activeVideoUrl) {
     return (
       <TalkingHeadExplainerStage
+        key={editPlan?.runId || editPlan?.planId || activeVideoUrl}
         cleanVideoUrl={videoUrl}
         finalVideoUrl={finalDownloadUrl}
         runId={editPlan?.runId || editPlan?.planId}
