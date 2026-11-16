@@ -42,7 +42,9 @@ const cleanEnv = (v) => String(v || '').trim().replace(/^['"]|['"]$/g, '');
 const R2_ACCOUNT_ID        = cleanEnv(process.env.R2_ACCOUNT_ID);
 const R2_ACCESS_KEY_ID     = cleanEnv(process.env.R2_ACCESS_KEY_ID);
 const R2_SECRET_ACCESS_KEY = cleanEnv(process.env.R2_SECRET_ACCESS_KEY);
-const R2_ENDPOINT_URL      = (cleanEnv(process.env.R2_ENDPOINT) || `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`).replace(/\/+$/, '');
+const rawR2Endpoint        = cleanEnv(process.env.R2_ENDPOINT).replace(/\/+$/, '');
+const isPlaceholderEndpoint = !rawR2Endpoint || /your_account_id|<account_id>|placeholder/i.test(rawR2Endpoint);
+const R2_ENDPOINT_URL      = isPlaceholderEndpoint ? `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : rawR2Endpoint;
 
 const R2_CONFIGURED = !!(R2_ACCOUNT_ID && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY);
 
