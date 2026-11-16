@@ -860,10 +860,26 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setStage('character', liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...');
       const imageRequest = async (imagePrompt, refs = [], metadata = {}) => {
         const { data: { session } = {} } = await supabase.auth.getSession();
-        const response = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'nano-banana-2', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs }) });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !(data.url || data.imageUrl)) throw new Error(data.error || 'Could not create the visual reference.');
-        return data.url || data.imageUrl;
+        const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+        const body = JSON.stringify({ model: 'nano-banana-2', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs });
+        let lastErr = null;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            const response = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers, body });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok && (data.url || data.imageUrl)) {
+              return data.url || data.imageUrl;
+            }
+            const retryable = [429, 502, 503, 504].includes(response.status);
+            lastErr = new Error(data.error || `Could not create the visual reference (HTTP ${response.status}).`);
+            if (!retryable || attempt === 3) break;
+          } catch (netErr) {
+            lastErr = netErr;
+            if (attempt === 3) break;
+          }
+          await new Promise((r) => setTimeout(r, attempt * 2500));
+        }
+        throw lastErr || new Error('Could not create the visual reference.');
       };
       const characterPrompt = liveAction
         ? `Create a photoreal production character-continuity sheet for the ${template.name} vertical ${activeTemplate === 'productAd' ? 'product advertisement' : 'micro-drama'} about ${topic}. Show each character in full-body front, side and three-quarter views plus a restrained, natural expression row. Exact character descriptions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. Lock face, age, hairline, eye shape, skin tone, body proportions, wardrobe, jewelry and character-owned props exactly. Render believable natural human skin with fine pores and subtle texture, realistic skin variation and subsurface light; preserve each character's described ethnicity and complexion. Use natural photographic light, realistic hair and fabric, and a neutral background separate from story locations. Avoid beauty filters, plastic/waxy/porcelain skin, airbrushing, glossy CGI, over-sharpening, distorted face/eyes/teeth, duplicate body parts, fused limbs or malformed hands/fingers. Each character has exactly two arms and two hands with five plausible fingers each where visible. Character reference sheet only, no location montage, no labels or watermark.`
