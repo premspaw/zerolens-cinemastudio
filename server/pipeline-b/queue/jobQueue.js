@@ -229,7 +229,7 @@ export class PipelineBJobQueue {
             onProgress,
           });
 
-      if (typeof job.runnerFn !== 'function' && result) {
+      if (result && !/^https?:\/\//i.test(result.cleanVideoUrl || '')) {
         await this.uploadRunMediaToCloud(job.runId, result);
       }
 

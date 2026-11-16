@@ -158,8 +158,8 @@ export default function createPipelineBRouter(deps = {}) {
           if (typeof storage?.uploadToGCS === 'function') {
             const up = async (file, key, mime) => (fs.existsSync(file) ? storage.uploadToGCS(fs.readFileSync(file), key, mime).catch(() => null) : null);
             const [cleanCloud, sfxCloud] = await Promise.all([
-              up(path.join(runDir, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
-              up(path.join(runDir, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
+              up(path.join(runFolder, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
+              up(path.join(runFolder, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
             ]);
             if (cleanCloud) {
               result.cleanVideoUrl = cleanCloud;
@@ -171,7 +171,7 @@ export default function createPipelineBRouter(deps = {}) {
               if (result.soundEffectsTrack) result.soundEffectsTrack.url = sfxCloud;
               if (result.editPlan) result.editPlan.soundEffectsUrl = sfxCloud;
             }
-            try { fs.writeFileSync(path.join(runDir, 'state.json'), JSON.stringify(result, null, 2)); } catch (_) {}
+            try { fs.writeFileSync(path.join(runFolder, 'state.json'), JSON.stringify(result, null, 2)); } catch (_) {}
           }
           return result;
         },
