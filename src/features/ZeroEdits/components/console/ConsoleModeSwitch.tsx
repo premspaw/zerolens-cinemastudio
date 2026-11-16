@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Plus, Check, RefreshCw } from "lucide-react";
+import { useAppStore } from "../../../../store";
 import {
   Icon3DClapper,
   Icon3DScissors,
@@ -48,6 +49,9 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   setStudioMode,
   onClearPopover,
 }) => {
+  const isAdmin = useAppStore(
+    (state: any) => Boolean(state?.isAdmin) || state?.userProfile?.role === "admin"
+  );
   const [brainStatus, setBrainStatus] = useState<ZAnimatorStatus | null>(null);
   const [isBrainOpen, setIsBrainOpen] = useState(false);
   const [trainRuleInput, setTrainRuleInput] = useState("");
@@ -55,6 +59,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   const [trainSuccess, setTrainSuccess] = useState(false);
 
   const fetchBrainStatus = async () => {
+    if (!isAdmin) return;
     try {
       const res = await fetch("/api/z-animator/status");
       if (!res.ok) return;
@@ -68,8 +73,12 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   };
 
   useEffect(() => {
+    if (!isAdmin) {
+      setIsBrainOpen(false);
+      return;
+    }
     fetchBrainStatus();
-  }, [studioMode]);
+  }, [studioMode, isAdmin]);
 
   const handleTrainRule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,7 +152,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
           </button>
         </div>
 
-        {studioMode === "create" && (
+        {isAdmin && studioMode === "create" && (
           <button
             type="button"
             onClick={() => {
@@ -168,7 +177,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
         )}
       </div>
 
-      {isBrainOpen && studioMode === "create" && (
+      {isAdmin && isBrainOpen && studioMode === "create" && (
         <div className="absolute bottom-full left-0 mb-2 w-[320px] sm:w-[370px] rounded-2xl border border-[#2A2E3D] bg-[#11131A]/98 backdrop-blur-xl p-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)] z-50 text-left">
           <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[#232736]">
             <div className="flex items-center gap-2">
