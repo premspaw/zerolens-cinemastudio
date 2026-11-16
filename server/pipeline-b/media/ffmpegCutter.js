@@ -46,7 +46,7 @@ export async function buildCleanCutVideo({
 
   // Normalize VFR source once before splitting & trimming (prevents VFR/keyframe drift)
   const vSplitPads = cuttableSegments.map((_, i) => `[v_in${i}]`).join('');
-  filterLines.push(`[0:v]fps=${targetFps},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p,split=${n}${vSplitPads};`);
+  filterLines.push(`[0:v]fps=${targetFps},settb=AVTB,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p,split=${n}${vSplitPads};`);
   if (hasAudio) {
     const aSplitPads = cuttableSegments.map((_, i) => `[a_in${i}]`).join('');
     filterLines.push(`[0:a]aresample=48000:async=1:first_pts=0,asplit=${n}${aSplitPads};`);
@@ -73,7 +73,12 @@ export async function buildCleanCutVideo({
   });
 
   const aCount = hasAudio ? 1 : 0;
-  filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=${aCount}${hasAudio ? '[outv][outa]' : '[outv]'}`);
+  if (hasAudio) {
+    filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=${aCount}[outv][a_cat];`);
+    filterLines.push(`[a_cat]loudnorm=I=-14:TP=-1.0:LRA=11[outa]`);
+  } else {
+    filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=0[outv]`);
+  }
   const fullFilter = filterLines.join('\n');
 
   const useScriptFile = fullFilter.length >= 6000;
