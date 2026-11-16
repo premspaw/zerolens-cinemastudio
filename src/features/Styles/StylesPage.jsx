@@ -11,6 +11,8 @@ import {
   Icon3DUpload,
 } from '../ZeroEdits/components/SketchDirectorIcons';
 import StudioInputConsole from '../ZeroEdits/components/StudioInputConsole';
+import CaptionLayerOverlay from '../ZeroEdits/components/CaptionLayerOverlay';
+import { TalkingHeadSubtitleDrawer } from '../ZeroEdits/stages/talkinghead/components/TalkingHeadSubtitleDrawer';
 import PipelineCStoryboard from './PipelineCStoryboard';
 import { VOICE_OPTIONS } from '../ZeroEdits/types';
 import { getApiUrl, getWsUrl } from '../../config/apiConfig';
@@ -23,14 +25,46 @@ const TEMPLATE_SELECTION_KEY = 'zerolens.pipeline-c.selected-template.v1';
 const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
 const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
 const isLiveActionTemplate = (templateId) => templateId === 'microDrama' || templateId === 'productAd';
-const computeStoryVoiceSeed = (storyId = '', voiceId = 'EN-IN') => {
-  const input = `${storyId || 'story'}:${voiceId || 'EN-IN'}`;
+const computeStoryVoiceSeed = (storyId = '', voiceId = 'GEMINI-KORE') => {
+  const input = `${storyId || 'story'}:${voiceId || 'GEMINI-KORE'}`;
   let hash = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return (Math.abs(hash) % 2000000000) + 100000;
+};
+// Maps every UI voice option to Google's official Gemini prebuilt voice model name
+// so Omni Flash & Argon never confuse human UI aliases (e.g. "Arjun", "Kavya", "Prabhat") with story characters.
+const GOOGLE_PREBUILT_VOICE_BY_ID = {
+  'EN-IN': 'Kore', 'IN-SLANG': 'Kore', 'IN-NEERJA': 'Aoede', 'IN-KAVYA': 'Leda',
+  'IN-ARJUN': 'Orus', 'IN-VIHAAN-EN': 'Fenrir', 'IN-MAYA': 'Zephyr', 'IN-ROHIT': 'Puck',
+  'TE-MOHAN': 'Orus', 'TE-SHRUTI': 'Kore', 'TE-CHAITANYA': 'Puck', 'TE-BHAVANA': 'Aoede',
+  'TE-SURYA': 'Fenrir', 'TE-ANANYA': 'Leda', 'TE-KARTHIK': 'Charon', 'TE-DEEPTHI': 'Zephyr',
+  'HI-VIHAAN': 'Orus', 'HI-ANANYA': 'Aoede', 'IN-HINGLISH': 'Puck', 'HI-MADHUR': 'Fenrir',
+  'HI-SWARA': 'Leda', 'HI-ROSHAN': 'Charon', 'HI-PRIYA': 'Zephyr',
+  'KN-KIRAN': 'Orus', 'KN-DIVYA': 'Kore', 'IN-SOUTH': 'Charon', 'KN-CHETAN': 'Puck',
+  'KN-SAHANA': 'Aoede', 'KN-RAKESH': 'Fenrir',
+  'TA-VALLUVAR': 'Orus', 'TA-PALLAVI': 'Aoede', 'TA-KARTHIK': 'Fenrir', 'TA-MEERA': 'Leda',
+  'TA-SURYA': 'Puck', 'TA-ANITHA': 'Zephyr',
+  'ML-MIDHUN': 'Orus', 'ML-SOBHANA': 'Aoede', 'ML-RAHUL': 'Fenrir', 'ML-ANJALI': 'Kore', 'ML-ARUN': 'Puck',
+  'EN-US': 'Puck', 'GLOBAL-STUDIO': 'Zephyr', 'US-SLANG': 'Puck', 'US-JENNY': 'Aoede',
+  'US-GUY': 'Fenrir', 'US-ERIC': 'Orus', 'US-LEDA': 'Leda', 'US-DESPINA': 'Despina',
+  'US-ALGIEBA': 'Algieba', 'US-CALLIRRHOE': 'Callirrhoe',
+  'UK-SLANG': 'Charon', 'UK-FEMALE': 'Aoede', 'UK-ARTHUR': 'Orus', 'UK-LIBBY': 'Kore',
+  'UK-GEORGE': 'Puck', 'UK-BEATRICE': 'Zephyr',
+  'ES-MATEO': 'Orus', 'ES-SOFIA': 'Aoede', 'ES-ALVARO': 'Puck', 'ES-ELVIRA': 'Zephyr',
+  'FR-HENRI': 'Orus', 'FR-DENISE': 'Aoede', 'FR-ALAIN': 'Fenrir', 'FR-BRIGITTE': 'Kore',
+  'DE-CONRAD': 'Orus', 'DE-KATJA': 'Kore', 'DE-KILLIAN': 'Fenrir', 'DE-BERNA': 'Aoede',
+};
+const resolveGooglePrebuiltVoice = (voiceId = 'GEMINI-KORE') => {
+  const key = String(voiceId || 'GEMINI-KORE').trim().toUpperCase();
+  if (GOOGLE_PREBUILT_VOICE_BY_ID[key]) return GOOGLE_PREBUILT_VOICE_BY_ID[key];
+  if (key.startsWith('GEMINI-')) {
+    const raw = key.slice('GEMINI-'.length);
+    return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+  }
+  return 'Kore';
 };
 const userFacingAssetBadge = (badge = '') => {
   const value = String(badge).toLowerCase();
@@ -56,7 +90,7 @@ const TEMPLATES = [
 
 const beatDurationsFor = (seconds) => {
   const total = Math.max(3, Math.min(55, Number(seconds) || 10));
-  const count = Math.ceil(total / 5);
+  const count = Math.min(20, Math.max(1, Math.floor(total / 3)));
   const base = Math.floor(total / count);
   const remainder = total % count;
   return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
@@ -285,6 +319,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [filter, setFilter] = useState('All assets');
   const [selected, setSelected] = useState(null);
   const [duration, setDuration] = useState(workspace.duration || '10 sec');
+  const [videoResolution, setVideoResolution] = useState(workspace.resolution || '720p');
   const [prompt, setPrompt] = useState('');
   const [z3dInput, setZ3dInput] = useState('');
   const [manualScriptOpen, setManualScriptOpen] = useState(false);
@@ -308,12 +343,22 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [error, setError] = useState('');
   const [activePopover, setActivePopover] = useState(null);
   const [z3dEngine, setZ3dEngine] = useState('gemini');
-  const [z3dVoice, setZ3dVoice] = useState('EN-IN');
+  const [z3dVoice, setZ3dVoice] = useState('GEMINI-KORE');
   const [z3dVoiceEnabled, setZ3dVoiceEnabled] = useState(true);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
   const [previewDuration, setPreviewDuration] = useState(0);
   const [previewMuted, setPreviewMuted] = useState(false);
+  const [showCCStudio, setShowCCStudio] = useState(false);
+  const [captionStyleId, setCaptionStyleId] = useState('hormozi');
+  const [ccPaletteId, setCcPaletteId] = useState('editorial_warm');
+  const [hideCaptions, setHideCaptions] = useState(false);
+  const [captionPosition, setCaptionPosition] = useState('bottom');
+  const [captionYPercent, setCaptionYPercent] = useState(76);
+  const [captionSizeScale, setCaptionSizeScale] = useState(1.0);
+  const [showTranscriptPasteBox, setShowTranscriptPasteBox] = useState(false);
+  const [customTranscriptInput, setCustomTranscriptInput] = useState('');
+  const [customWords, setCustomWords] = useState(null);
   const [persistedAssets, setPersistedAssets] = useState([]);
   const [savedStories, setSavedStories] = useState([]);
   const [savedStoriesLoading, setSavedStoriesLoading] = useState(false);
@@ -368,7 +413,72 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const beats = Array.isArray(workspace.beats) ? workspace.beats : [];
   const characters = Array.isArray(workspace.characters) ? workspace.characters : [];
   const continuityLocked = workspace.continuityLocked !== false;
-   const busy = ['planning', 'beats', 'character', 'keyframes', 'motion', 'voice'].includes(workspace.status);
+  const busy = ['planning', 'beats', 'character', 'keyframes', 'motion', 'voice'].includes(workspace.status);
+  const aiStudioCaptionWords = useMemo(() => {
+    if (Array.isArray(customWords) && customWords.length > 0) return customWords;
+    const words = [];
+    let cursorSec = 0;
+    const pushTimedPhrase = (phrase, startSec, endSec) => {
+      const tokens = String(phrase || '').trim().split(/\s+/).filter(Boolean);
+      if (!tokens.length) return;
+      const span = Math.max(0.25, endSec - startSec);
+      const step = span / tokens.length;
+      tokens.forEach((token, idx) => {
+        words.push({
+          text: token,
+          start: +(startSec + idx * step).toFixed(3),
+          end: +(startSec + (idx + 1) * step).toFixed(3),
+        });
+      });
+    };
+    const beatList = Array.isArray(workspace.beats) ? workspace.beats : [];
+    if (beatList.length > 0) {
+      for (const beat of beatList) {
+        const beatDur = Math.max(1, Number(beat.duration || beat.sourceDuration) || 3);
+        const spokenLines = Array.isArray(beat.spokenLines) ? beat.spokenLines.filter((l) => String(l?.text || '').trim()) : [];
+        if (spokenLines.length > 0) {
+          for (const line of spokenLines) {
+            const localStart = Number.isFinite(Number(line.startSec)) ? Math.max(0, Number(line.startSec)) : 0;
+            const localEnd = Number.isFinite(Number(line.endSec)) && Number(line.endSec) > localStart ? Math.min(beatDur, Number(line.endSec)) : beatDur;
+            pushTimedPhrase(line.text, cursorSec + localStart, cursorSec + localEnd);
+          }
+        } else {
+          const fallbackText = String(beat.narration || beat.dialogue || '').trim();
+          if (fallbackText) pushTimedPhrase(fallbackText, cursorSec, cursorSec + beatDur);
+        }
+        cursorSec += beatDur;
+      }
+    }
+    if (!words.length && workspace.script) {
+      const totalDur = Math.max(3, Number(previewDuration) || Number(workspace.totalDuration) || parseInt(duration, 10) || 10);
+      pushTimedPhrase(workspace.script, 0, totalDur);
+    }
+    return words;
+  }, [customWords, workspace.beats, workspace.script, workspace.totalDuration, previewDuration, duration]);
+  const ccStudioAdapter = useMemo(() => ({
+    showCCStudio,
+    setShowCCStudio,
+    captionStyleId,
+    setCaptionStyleId,
+    palette: { id: ccPaletteId },
+    setPaletteChoice: setCcPaletteId,
+    hideCaptions,
+    setHideCaptions,
+    captionPosition,
+    setCaptionPosition,
+    captionYPercent,
+    setCaptionYPercent,
+    setCaptionYOffset: () => {},
+    captionSizeScale,
+    setCaptionSizeScale,
+    showTranscriptPasteBox,
+    setShowTranscriptPasteBox,
+    customTranscriptInput,
+    setCustomTranscriptInput,
+    customWords,
+    setCustomWords,
+    duration: Math.max(3, Number(previewDuration) || Number(workspace.totalDuration) || parseInt(duration, 10) || 10),
+  }), [showCCStudio, captionStyleId, ccPaletteId, hideCaptions, captionPosition, captionYPercent, captionSizeScale, showTranscriptPasteBox, customTranscriptInput, customWords, previewDuration, workspace.totalDuration, duration]);
 
   const updateWorkspace = useCallback((patch) => {
     const next = { ...readWorkspace(), ...patch, clientUpdatedAt: Date.now() };
@@ -850,10 +960,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     };
     try {
       const template = TEMPLATES.find((item) => item.id === activeTemplate) || TEMPLATES[0];
-      const selectedVoiceId = options.voice || z3dVoice || 'EN-IN';
+      const selectedVoiceId = options.voice || z3dVoice || 'GEMINI-KORE';
       const voiceOption = VOICE_OPTIONS.find((item) => item.id === selectedVoiceId);
+      const googlePrebuiltVoice = resolveGooglePrebuiltVoice(selectedVoiceId);
       const storyVoiceSeed = computeStoryVoiceSeed(storyId, selectedVoiceId);
-      const voiceDirection = voiceOption ? `${voiceOption.characterName} (Google TTS ID: ${voiceOption.id}, ${voiceOption.persona}, ${voiceOption.label} accent, seed: ${storyVoiceSeed})` : `${selectedVoiceId} (seed: ${storyVoiceSeed})`;
+      const voiceDirection = voiceOption ? `Google Gemini prebuilt voice "${googlePrebuiltVoice}" (${voiceOption.persona}, ${voiceOption.label} accent, seed: ${storyVoiceSeed})` : `Google Gemini prebuilt voice "${googlePrebuiltVoice}" (seed: ${storyVoiceSeed})`;
       if (options.resume) {
         const savedStage = readWorkspace().pipelineStage || 'character';
         updateWorkspace({ status: savedStage, pipelineStage: savedStage, stageMessage: 'Restoring the saved plan and completed assets...', error: '' });
@@ -924,7 +1035,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const imageRequest = async (imagePrompt, refs = [], metadata = {}) => {
         const { data: { session } = {} } = await supabase.auth.getSession();
         const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-        const body = JSON.stringify({ model: 'nano-banana-2', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs });
+        const body = JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs });
         let lastErr = null;
         for (let attempt = 1; attempt <= 5; attempt++) {
           try {
@@ -1014,7 +1125,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             ? characters.filter((item) => beat.characterIds.includes(item.id))
             : characters;
           const imagePrompt = isProductAd
-            ? `${productBible ? `Product Lock: Exactly one ${productBible}. ` : ''}Create an agency-grade vertical 9:16 commercial product shoot keyframe for beat ${beat.id} of ${beats.length} (${beat.label}) for "${plan.title || topic}". Shot & visual choreography: ${beat.text}. Camera, lens & angle: ${beat.cameraMove}. Preserve the exact product shape, silhouette, materials, colors, logo placement, and real-world scale from the attached product reference(s). ${beatCharacters.length ? `Include only needed cast matching the attached cast sheet: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Pure tabletop/studio commercial product frame with no human actors.'} Studio/world & lighting rig: ${locationBible}. Render with 3-point commercial lighting (sculpted key, controlled fill, crisp edge rim highlights, authentic material shaders/reflections, macro surface fidelity, and clean negative space in safe zones for post-production callout overlays). Negative Lock: no second or duplicated product, no morphing or melting shape, no mirrored or garbled logo, no generated sentences/taglines/prices inside the image, no watermark.`
+            ? `Create the commercial product keyframe for beat ${beat.id} (${beat.label}) of a vertical 9:16 commercial about ${topic}. Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, logo, and proportions from the attached product and cast references. ${beatCharacters.length ? `Show only the characters needed: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Focus cleanly on the product.'} World: ${locationBible}. High-craft commercial photography, sculpted key and rim lighting, crisp macro surface detail, cinematic depth of field, clean silhouette. This is the opening composition of the shot. No text or watermark.`
             : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
           const existingKeyframe = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Images' && Number(asset.beatId) === Number(beat.id) && (asset.assetRole === 'keyframe' || String(asset.badge || '').includes('KEYFRAME'))) : null;
           const currentAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
@@ -1077,18 +1188,19 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         }).join('\n');
         const audioDirection = !effectiveVoiceEnabled
           ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
-          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use the selected Google TTS voice ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to voice="${voiceOption?.characterName || selectedVoiceId}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
+          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to Google prebuilt voice "${googlePrebuiltVoice}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
         const visualDirection = activeTemplate === 'microDrama'
           ? `Grounded photoreal vertical micro-drama, never glossy or airbrushed. Natural skin tones with fine visible skin texture, realistic hair and fabric, and motivated photographic lighting. Follow every beat's explicit dialogue delivery with matching facial expression, eye focus, posture, and gesture; expressions evolve naturally through the line and reaction. Preserve the cast's face, anatomy, exactly two arms/hands and five plausible fingers per visible hand, wardrobe, props, location geography, light direction, and screen direction. Keep hands and prop ownership physically correct. Use stable motion and framing, motivated camera movement, and only motivated cuts. Prevent face/body morphs, extra/duplicated/fused limbs or fingers, distorted eyes/teeth, floating props, flicker, ghosting, texture melting, sudden framing/location jumps, and wardrobe or complexion drift.`
           : activeTemplate === 'productAd'
-            ? `Agency-grade vertical 9:16 commercial product shoot and keyframe-to-keyframe advertisement. ${productBible ? `Locked product specification: ${productBible}. ` : ''}Preserve exact product silhouette, materials, surface shaders, packaging, label, logo, and colorway across every frame. Execute smooth keyframe-to-keyframe commercial camera choreography (360-degree orbital turntable spins, probe-lens macro material sweeps, sculpted 3-point rim lighting, dynamic lifestyle/performance action, and composed hero packshot payoff). When cast appears, keep natural skin texture and physically accurate product handling. Do not add unsupported claims or fake testimonials; avoid morphing, duplicated hands or products, flicker, and unmotivated cuts.`
+            ? `Vertical 9:16 commercial product film. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve the approved product design, shape, materials, colors, logo, cast, and world continuity. Play the beats as a smooth, continuous camera progression from keyframe to keyframe (smooth zoom-in, zoom-out, push-in, pull-back, dolly pan, or orbital camera movement between compositions—never flash wipes or abrupt transition jumps) with sculpted commercial lighting and macro depth of field.`
           : `Zack D Films vertical 3D educational explainer. Preserve the approved stylized clay/plastic character and world design. Play the beats as a fast, curiosity-driven visual explanation with expressive animation, accurate internal cutaways where relevant, vibrant rim-lit 3D, macro depth of field and clean transitions.`;
         const omniReferences = [];
         const currentStoryAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
         const usedCharacterIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.characterIds || []))];
         const individualCharacterSheets = usedCharacterIds.map((characterId) => currentStoryAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
         const lockedCharacterSheets = individualCharacterSheets.length ? individualCharacterSheets : (character ? [{ url: character, role: 'cast bible' }] : []);
-        if (liveAction) {
+        const isMicroDrama = activeTemplate === 'microDrama';
+        if (isMicroDrama) {
           if (lockContinuity) for (const sheet of lockedCharacterSheets) {
             const identity = characters.find((item) => String(item.id) === String(sheet.characterId));
             omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: identity ? `locked cast ${identity.name}` : 'locked cast' });
@@ -1098,26 +1210,26 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             const image = locationReferences.get(String(locationId));
             if (image) omniReferences.push({ url: image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
           }
-          for (const asset of productReferenceAssets) omniReferences.push({ url: asset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `exact product appearance reference${asset.referenceTarget && asset.referenceTarget !== 'auto' ? ` for ${asset.referenceTarget}` : ''}` });
-          if (activeTemplate === 'productAd') {
-            segmentFrames.slice(1, lockContinuity ? 3 : 4).forEach((frame) => {
-              if (frame.image) omniReferences.push({ url: frame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `beat ${frame.beat.id} commercial keyframe`, beat: frame.beat });
-            });
-          }
         } else {
-          if (lockContinuity) for (const sheet of lockedCharacterSheets) omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: sheet.role || 'character' });
+          if (activeTemplate === 'productAd' && productReferenceAssets.length) {
+            omniReferences.push({ url: productReferenceAssets[0].url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'exact product appearance' });
+          } else if (lockContinuity) {
+            for (const sheet of lockedCharacterSheets) omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: sheet.role || 'character' });
+          }
           const usedLocationIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.locationIds || []))];
           for (const locationId of usedLocationIds) {
             const locationAsset = currentStoryAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
               || currentStoryAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload');
-            if (locationAsset) omniReferences.push({ url: locationAsset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
+            if (locationAsset && omniReferences.length < 2) omniReferences.push({ url: locationAsset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
           }
-          segmentFrames.slice(1, lockContinuity ? 3 : 4).forEach((frame) => omniReferences.push({ url: frame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, beat: frame.beat }));
+          segmentFrames.slice(1, lockContinuity ? 3 : 4).forEach((frame) => {
+            if (frame.image) omniReferences.push({ url: frame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, beat: frame.beat });
+          });
         }
-        const referenceDirection = omniReferences.map((reference) => `${reference.tag} is the locked ${reference.role} reference. Match its identity, design, layout, and visual details.`).join(' ');
+        const referenceDirection = omniReferences.filter((reference) => reference.role).map((reference) => `${reference.tag} is the locked ${reference.role} reference. Match its identity, design, layout, and visual details.`).join(' ');
         const priorHandoff = index > 0 ? plan.clips?.[index - 1]?.handoff : null;
         let continuationFrame = null;
-        if (liveAction && priorHandoff?.type === 'continuation') {
+        if (isMicroDrama && priorHandoff?.type === 'continuation') {
           updateWorkspace({ stageMessage: `Matching scene ${index + 1} to the end of the previous scene...` });
           try {
             const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ videoUrl: clips[index - 1], storyId, clipIndex: index }) });
@@ -1130,26 +1242,25 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             updateWorkspace({ stageMessage: `Continuing scene ${index + 1} from the saved story and cast/location references.` });
           }
         }
-        const isLiveActionContinuation = liveAction && Boolean(continuationFrame);
-        const useOpeningKeyframe = activeTemplate !== 'microDrama' && Boolean(leadFrame?.image);
+        const isLiveActionContinuation = isMicroDrama && Boolean(continuationFrame);
+        const useOpeningKeyframe = !isMicroDrama && Boolean(leadFrame?.image);
         const firstAction = isLiveActionContinuation
           ? 'Start from the supplied actual ending frame of the preceding clip and continue the same uninterrupted action, preserving who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Do not replay the previous action or dialogue.'
-          : useOpeningKeyframe && activeTemplate === 'productAd'
-            ? 'Use the provided commercial keyframe as the exact opening composition and animate smoothly from keyframe to keyframe in storyboard order (such as 360-degree product orbits, macro detail sweeps, and dynamic commercial reveals), preserving exact product design, logo, cast, and lighting.'
-            : useOpeningKeyframe
-              ? 'Use the provided generated keyframe as the exact opening composition and follow any referenced beat keyframes in storyboard order.'
-              : priorHandoff?.type === 'continuation'
-                ? 'Continue directly from the preceding clip’s planned ending state: preserve action, prop ownership, blocking, eyelines, screen direction, emotion, wardrobe, product orientation, lighting, and audio perspective. No ending still was available, so use the locked cast/location/product references and this written handoff. Do not replay the previous action or dialogue.'
-                : priorHandoff?.type === 'intentional_cut'
-                  ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
-                  : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
-        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in vertical 9:16. Keep speaker identity and delivery consistent across clips. ${activeTemplate === 'productAd' ? 'Negative Lock: no second or duplicated product, no morphing or melting shape, no mirrored or garbled logo, no generated sentences/captions/taglines/prices rendered inside the video, no watermarks.' : 'No captions, on-screen text, logos, or watermark.'}`;
+          : useOpeningKeyframe
+            ? 'Use the provided generated keyframe as the exact opening composition and smoothly move the camera (zoom in, zoom out, push-in, pull-back, pan, or orbit) through any referenced beat keyframes in storyboard order.'
+            : priorHandoff?.type === 'continuation'
+              ? 'Continue directly from the preceding clip’s planned ending state: preserve action, prop ownership, blocking, eyelines, screen direction, emotion, wardrobe, product orientation, lighting, and audio perspective. No ending still was available, so use the locked cast/location/product references and this written handoff. Do not replay the previous action or dialogue.'
+              : priorHandoff?.type === 'intentional_cut'
+                ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
+                : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
+        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in vertical 9:16. Keep speaker identity and delivery consistent across clips. No captions, on-screen text, logos, or watermark.`;
         const task = isLiveActionContinuation || useOpeningKeyframe
           ? 'image_to_video'
-          : liveAction
+          : isMicroDrama
             ? (omniReferences.length ? 'reference_to_video' : 'text_to_video')
             : 'image_to_video';
-        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: voiceOption?.characterName || selectedVoiceId, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
+        const activeResolution = options.resolution || videoResolution || '720p';
+        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: '9:16', resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
         const data = await response.json().catch(() => ({}));
         const videoUrl = data.videoUrl || data.url || data.urls?.[0];
         if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);
@@ -1576,7 +1687,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const beatLocationAssets = (beat.locationIds || []).map((locationId) => storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
           || storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
           || storyAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload')).filter(Boolean);
-        const imageResponse = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'nano-banana-2', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: current.activeStoryId, userId: session?.user?.id, assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id, referenceImages: [...(continuityLocked ? beatCastAssets.map((asset) => asset.url) : []), ...beatLocationAssets.map((asset) => asset.url), ...(beatKeyframe ? [beatKeyframe.url] : [])] }) });
+        const imageResponse = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: current.activeStoryId, userId: session?.user?.id, assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id, referenceImages: [...(continuityLocked ? beatCastAssets.map((asset) => asset.url) : []), ...beatLocationAssets.map((asset) => asset.url), ...(beatKeyframe ? [beatKeyframe.url] : [])] }) });
         const imageData = await imageResponse.json().catch(() => ({}));
         keyframe = imageData.url || imageData.imageUrl;
         if (!imageResponse.ok || !keyframe) throw new Error(imageData.error || 'Could not recreate this scene keyframe.');
@@ -1584,8 +1695,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       }
       const lineDirections = (beat.spokenLines || []).map((line) => `${line.speakerId} says "${line.text}" with ${line.delivery || 'natural, emotionally truthful delivery'}`).join('; ');
       const timeline = `${beat.label}: ${beat.text}. Camera: ${beat.cameraMove || 'motivated cinematic framing'}. ${lineDirections} ${beat.narration ? `Narration: ${beat.narration}.` : ''} ${beat.dialogue ? `Dialogue: ${beat.dialogue}.` : ''} ${beat.audio || ''}`;
-      const voiceOption = VOICE_OPTIONS.find((item) => item.id === (current.voice || z3dVoice));
-      const voiceDirection = voiceOption ? `${voiceOption.characterName}, ${voiceOption.persona}` : (current.voice || z3dVoice);
+      const selectedRecreateVoiceId = current.voice || z3dVoice || 'GEMINI-KORE';
+      const recreateVoiceOption = VOICE_OPTIONS.find((item) => item.id === selectedRecreateVoiceId);
+      const recreateGoogleVoice = resolveGooglePrebuiltVoice(selectedRecreateVoiceId);
+      const voiceDirection = recreateVoiceOption ? `Google Gemini prebuilt voice "${recreateGoogleVoice}" (${recreateVoiceOption.persona}, ${recreateVoiceOption.label} accent)` : `Google Gemini prebuilt voice "${recreateGoogleVoice}"`;
       const visualDirection = activeTemplate === 'microDrama'
         ? 'Grounded photoreal vertical micro-drama, never glossy or airbrushed. Natural human skin tones with fine texture/pores, realistic hair and fabric, motivated photographic light. Match facial expression, eye focus, posture and gesture to each exact dialogue line and delivery, with restrained acting and natural evolving reactions. Preserve exact face, body anatomy, wardrobe, props, location and screen direction; correct hands with five plausible fingers each. Use motivated cinematic framing, over-the-shoulder dialogue coverage and matching reverse angles when blocking supports it. Prevent extra/fused limbs, malformed hands, face/body morphing, flicker, ghosting, texture melting, floating props, distorted eyes/teeth, complexion drift and unmotivated cuts.'
         : activeTemplate === 'productAd'
@@ -1626,17 +1739,15 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const motionPrompt = liveAction
         ? `${visualDirection}\nRecreate only dramatic scene ${beat.sceneNumber || beat.id}, beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while retaining all other story facts.\nAct the line delivery precisely through face, eyes, posture and gesture; allow believable anticipation and reaction. Use attached character and location reference sheets strictly as identity and set references; do not show the sheets as an opening frame. ${continuationFrame ? 'Continue from the supplied actual frame of the preceding beat, preserving blocking, prop ownership, eyelines, emotion, wardrobe, and light. Do not repeat prior action or dialogue.' : 'Stage a fresh shot using the locked cast and location references.'}\nKeep body movement anatomically plausible and stable, with correct hands and prop contact. Avoid extra limbs/fingers, malformed hands, face/body morphing, flicker, ghosting, texture melting, floating props, sudden framing/location jumps, and unmotivated cuts. [Audio: ${speechDirection}]\nGenerate exactly ${segmentDuration} seconds in vertical 9:16. No captions, text or watermark.`
         : `${visualDirection}\nRecreate beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while preserving the rest of the storyboard.\n[Audio: ${speechDirection}]\nAnimate from the supplied opening keyframe, preserve cast and location references, and generate exactly ${segmentDuration} seconds in vertical 9:16. No captions, text or watermark.`;
-      const selectedRecreateVoiceId = current.voice || z3dVoice || 'EN-IN';
-      const recreateVoiceOption = VOICE_OPTIONS.find((item) => item.id === selectedRecreateVoiceId);
       const recreateVoiceSeed = computeStoryVoiceSeed(current.activeStoryId, selectedRecreateVoiceId);
       const finalMotionPrompt = current.voiceEnabled !== false
-        ? `${motionPrompt}\n[Voice continuity] Lock vocal identity, timbre, pitch range, accent, and cadence to Google TTS voice "${recreateVoiceOption?.characterName || selectedRecreateVoiceId}" (ID: ${selectedRecreateVoiceId}, seed: ${recreateVoiceSeed}) following the selected ${voiceDirection} direction. Generate this scene's speech and effects natively.`
+        ? `${motionPrompt}\n[Voice continuity] Lock vocal identity, timbre, pitch range, accent, and cadence to Google Gemini prebuilt voice "${recreateGoogleVoice}" (seed: ${recreateVoiceSeed}) following the selected ${voiceDirection} direction. Generate this scene's speech and effects natively.`
         : motionPrompt;
       const dramaReferences = liveAction ? dramaRefs : [];
       const recreateTask = liveAction
         ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
         : 'image_to_video';
-      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: liveAction ? continuationFrame : keyframe, voice: selectedRecreateVoiceId, voiceName: recreateVoiceOption?.characterName || selectedRecreateVoiceId, seed: recreateVoiceSeed, ref_images: liveAction ? dramaRefs : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: liveAction ? dramaRefs.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate}_segment_${beat.id}_${Date.now()}` }) });
+      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: liveAction ? continuationFrame : keyframe, voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, seed: recreateVoiceSeed, ref_images: liveAction ? dramaRefs : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: liveAction ? dramaRefs.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: '9:16', resolution: videoResolution || '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate}_segment_${beat.id}_${Date.now()}` }) });
       const videoData = await videoResponse.json().catch(() => ({}));
       const videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
       if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
@@ -1720,7 +1831,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const response = await fetch(getApiUrl('/api/generate-image'), {
         method: 'POST',
         headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ model: 'nano-banana-2', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id, assetRole: 'character-sheet', assetTitle: `Character - ${character.name}`, characterId: character.id, referenceImages: uploadedReferenceUrl ? [uploadedReferenceUrl] : [previousSheet?.url].filter(Boolean) }),
+        body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id, assetRole: 'character-sheet', assetTitle: `Character - ${character.name}`, characterId: character.id, referenceImages: uploadedReferenceUrl ? [uploadedReferenceUrl] : [previousSheet?.url].filter(Boolean) }),
       });
       const data = await response.json().catch(() => ({}));
       const imageUrl = data.url || data.imageUrl;
@@ -1840,7 +1951,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         method: 'POST',
         headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          model: 'nano-banana-2', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style',
+          model: 'gemini-nano-banana-2.1', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style',
           projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id,
           assetRole: 'location-reference', assetTitle: `Location - ${location.name || location.locationId}`,
           locationId: location.locationId,
@@ -1978,16 +2089,32 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [mobileAiTab, setMobileAiTab] = useState('chat');
   const activePreviewItem = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images');
 
-  const handleMobileDownload = () => {
-    if (!activePreviewItem?.url) return;
-    const link = document.createElement('a');
-    const url = activePreviewItem.url;
-    link.href = url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
-    link.download = `${String(activePreviewItem.title || workspace.topic || 'AI_Studio_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${activePreviewItem.kind === 'Images' ? 'png' : 'mp4'}`;
-    link.target = '_blank';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleMobileDownload = async (targetItem = activePreviewItem) => {
+    const itemToDownload = targetItem?.url ? targetItem : activePreviewItem;
+    if (!itemToDownload?.url) return;
+    const filename = `${String(itemToDownload.title || workspace.topic || 'AI_Studio_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${itemToDownload.kind === 'Images' ? 'png' : 'mp4'}`;
+    try {
+      const response = await fetch(itemToDownload.url);
+      if (!response.ok) throw new Error('Direct fetch failed');
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+    } catch {
+      const link = document.createElement('a');
+      const url = itemToDownload.url;
+      link.href = url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
+      link.download = filename;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
   };
 
   const workspaceView = (
@@ -2065,22 +2192,32 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
             <div className="relative w-full mx-auto flex-1 min-h-0 rounded-xl overflow-hidden border border-[#1E2330] bg-[#050608] flex items-center justify-center">
               {activePreviewItem?.kind === 'Videos' ? (
-                <video
-                  ref={previewVideoRef}
-                  key={activePreviewItem.id}
-                  src={activePreviewItem.url}
-                  playsInline
-                  muted={previewMuted}
-                  className="h-full w-full object-contain"
-                  onPlay={() => setIsPreviewPlaying(true)}
-                  onPause={() => setIsPreviewPlaying(false)}
-                  onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)}
-                  onLoadedMetadata={(event) => {
-                    setPreviewDuration(event.currentTarget.duration || Number(activePreviewItem.duration) || 0);
-                    setPreviewTime(0);
-                  }}
-                  onEnded={() => setIsPreviewPlaying(false)}
-                />
+                <>
+                  <video
+                    ref={previewVideoRef}
+                    key={activePreviewItem.id}
+                    src={activePreviewItem.url}
+                    playsInline
+                    muted={previewMuted}
+                    className="h-full w-full object-contain"
+                    onPlay={() => setIsPreviewPlaying(true)}
+                    onPause={() => setIsPreviewPlaying(false)}
+                    onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)}
+                    onLoadedMetadata={(event) => {
+                      setPreviewDuration(event.currentTarget.duration || Number(activePreviewItem.duration) || 0);
+                      setPreviewTime(0);
+                    }}
+                    onEnded={() => setIsPreviewPlaying(false)}
+                  />
+                  <CaptionLayerOverlay
+                    words={aiStudioCaptionWords}
+                    currentTime={previewTime}
+                    styleId={captionStyleId}
+                    sizeScale={captionSizeScale}
+                    captionYPercent={captionYPercent}
+                    hideCaptions={hideCaptions}
+                  />
+                </>
               ) : activePreviewItem?.kind === 'Images' ? (
                 <img
                   src={activePreviewItem.url}
@@ -2108,23 +2245,38 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             {activePreviewItem && (
               <div className="mt-2.5 flex items-center justify-between gap-2">
                 {activePreviewItem.kind === 'Videos' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const video = previewVideoRef.current;
-                      if (!video) return;
-                      if (video.paused) video.play().catch(() => {});
-                      else video.pause();
-                    }}
-                    className="h-10 px-4 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition cursor-pointer shrink-0"
-                  >
-                    {isPreviewPlaying ? (
-                      <Pause size={13} />
-                    ) : (
-                      <Play size={13} className="fill-current" />
-                    )}
-                    <span>{isPreviewPlaying ? 'Pause' : 'Play'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const video = previewVideoRef.current;
+                        if (!video) return;
+                        if (video.paused) video.play().catch(() => {});
+                        else video.pause();
+                      }}
+                      className="h-10 px-4 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition cursor-pointer shrink-0"
+                    >
+                      {isPreviewPlaying ? (
+                        <Pause size={13} />
+                      ) : (
+                        <Play size={13} className="fill-current" />
+                      )}
+                      <span>{isPreviewPlaying ? 'Pause' : 'Play'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCCStudio((prev) => !prev)}
+                      className={`h-10 px-3.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer shrink-0 ${
+                        showCCStudio
+                          ? 'bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]'
+                          : 'bg-[#141722] border-[#262B3D] text-[#D5FF40]'
+                      }`}
+                      title="Open CC Subtitle Studio"
+                    >
+                      <MessageSquare size={13} />
+                      <span>CC</span>
+                    </button>
+                  </>
                 )}
 
                 <button
@@ -2466,22 +2618,30 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           </div>
           <audio ref={audioPreviewAudioRef} className="hidden" onEnded={() => setZ3dVoiceoverPlaying(false)} />
           <input ref={productPhotoInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => handleProductPhotoFile(event.target.files?.[0])} />
-          <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={productPhotoName} referenceImageUrl={productPhotoUrl} handleClearReferenceImage={clearProductPhoto} handleReferenceImageFile={handleProductPhotoFile} referenceImageInputRef={productPhotoInputRef} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-1.5"><button type="button" title="Upload a product photo to analyze and feature in the ad" onClick={() => productPhotoInputRef.current?.click()} className={`flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[10px] font-bold transition cursor-pointer ${productPhotoName ? 'border-[#d2ff58]/50 bg-[#d2ff58]/15 text-[#d2ff58]' : 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/50 hover:bg-emerald-500/15'}`}><ImagePlus className="w-3 h-3"/>{productPhotoName ? 'Product ✓' : 'Product'}</button><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 text-[10px] font-bold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15 cursor-pointer"><Icon3DScript className="w-3 h-3"/>Script</button><label title="Output video length" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-2.5 text-[10px] font-bold text-white transition hover:border-sky-400/50"><Icon3DClapper className="w-3 h-3"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
+          <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={productPhotoName} referenceImageUrl={productPhotoUrl} handleClearReferenceImage={clearProductPhoto} handleReferenceImageFile={handleProductPhotoFile} referenceImageInputRef={productPhotoInputRef} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-1.5"><button type="button" title="Upload a product photo to analyze and feature in the ad" onClick={() => productPhotoInputRef.current?.click()} className={`flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[10px] font-bold transition cursor-pointer ${productPhotoName ? 'border-[#d2ff58]/50 bg-[#d2ff58]/15 text-[#d2ff58]' : 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/50 hover:bg-emerald-500/15'}`}><ImagePlus className="w-3 h-3"/>{productPhotoName ? 'Product ✓' : 'Product'}</button><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 text-[10px] font-bold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15 cursor-pointer"><Icon3DScript className="w-3 h-3"/>Script</button><label title="Output video length" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-2.5 text-[10px] font-bold text-white transition hover:border-sky-400/50"><Icon3DClapper className="w-3 h-3"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label><label title="Video output resolution" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 text-[10px] font-bold text-violet-200 transition hover:border-violet-400/50"><select aria-label="Video output resolution" value={videoResolution} onChange={(event) => { setVideoResolution(event.target.value); updateWorkspace({ resolution: event.target.value }); }} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-violet-100 outline-none">{["720p","1080p"].map((res) => <option key={res} value={res} className="bg-[#17181a]">{res}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,resolution:videoResolution,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
         </div>
       </main>
       <aside className="hidden lg:flex relative h-full w-[390px] shrink-0 flex-col overflow-hidden border-l border-white/[.08] bg-[#0e0f11] xl:w-[420px]">
         <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-sky-400/[.08] blur-[80px]"/><div className="pointer-events-none absolute -bottom-24 -left-16 h-64 w-64 rounded-full bg-[#d2ff58]/[.07] blur-[80px]"/>
-        <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10"><Icon3DPlay className="w-3.5 h-3.5"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[300px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">9:16</span></div>
+        <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10"><Icon3DPlay className="w-3.5 h-3.5"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[180px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><div className="flex items-center gap-1.5">{activePreviewItem?.url && <button type="button" onClick={() => void handleMobileDownload(activePreviewItem)} title={activePreviewItem.kind === 'Images' ? 'Download Image' : 'Download Video MP4'} className="inline-flex items-center gap-1 rounded-lg border border-[#d5ff40]/40 bg-[#d5ff40]/15 px-2.5 py-1 text-[9px] font-bold text-[#d5ff40] transition hover:bg-[#d5ff40] hover:text-[#0a0b0e] cursor-pointer"><Download size={11}/><span>Download</span></button>}<button type="button" onClick={() => setShowCCStudio((prev) => !prev)} title="CC Subtitles: Change Style, Size & Position" className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9px] font-bold transition cursor-pointer ${showCCStudio ? 'border-[#d5ff40] bg-[#d5ff40] text-[#0a0b0e] shadow-[0_0_12px_rgba(213,255,64,.35)]' : 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:border-amber-400/60 hover:bg-amber-400/20'}`}><MessageSquare size={11}/><span>CC</span></button><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">9:16</span></div></div>
         <div className="custom-scrollbar relative min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {(() => { const item = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images'); return <>
             <div className="relative mx-auto w-full max-w-[360px] rounded-[26px] bg-gradient-to-br from-[#d2ff58]/50 via-sky-300/25 to-violet-400/35 p-px shadow-[0_0_36px_rgba(210,255,88,.09),0_20px_70px_rgba(0,0,0,.45)]">
               <div className="relative aspect-[9/16] overflow-hidden rounded-[25px] bg-black">
                 {item?.kind === 'Videos' ? <video ref={previewVideoRef} key={item.id} src={item.url} playsInline muted={previewMuted} onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="h-full w-full cursor-pointer object-contain" onPlay={() => setIsPreviewPlaying(true)} onPause={() => setIsPreviewPlaying(false)} onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { setPreviewDuration(event.currentTarget.duration || Number(item.duration) || 0); setPreviewTime(0); }} onEnded={() => setIsPreviewPlaying(false)} /> : item?.kind === 'Images' ? <img src={item.url} alt={item.title || 'Selected visual'} className="h-full w-full object-contain" /> : <div className="flex h-full flex-col items-center justify-center text-center text-[9px] text-white/35"><span className="grid h-12 w-12 place-items-center rounded-2xl border border-sky-400/25 bg-sky-500/10"><Icon3DClapper className="w-6 h-6"/></span><span className="mt-3">Your final video appears here</span><span className="mt-1 text-[7px] text-white/25">Generate a story to preview it</span></div>}
                 {item?.kind === 'Videos' && <>
+                  <CaptionLayerOverlay
+                    words={aiStudioCaptionWords}
+                    currentTime={previewTime}
+                    styleId={captionStyleId}
+                    sizeScale={captionSizeScale}
+                    captionYPercent={captionYPercent}
+                    hideCaptions={hideCaptions}
+                  />
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/85 via-black/45 to-transparent"/>
                   <div className="absolute inset-x-2.5 bottom-2.5 z-10 rounded-2xl border border-white/[.14] bg-[#0b0d12]/80 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,.6)] backdrop-blur-md">
                     <div className="flex items-center gap-2 text-[8px] text-white/65"><span className="tabular-nums">{formatClock(previewTime)}</span><input aria-label="Seek video" type="range" min="0" max={previewDuration || 0} step="0.05" value={Math.min(previewTime, previewDuration || 0)} onChange={(event) => { const value = Number(event.target.value); setPreviewTime(value); if (previewVideoRef.current) previewVideoRef.current.currentTime = value; }} className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full accent-[#d2ff58]" style={{background:`linear-gradient(to right,#d2ff58 ${previewDuration ? (previewTime / previewDuration) * 100 : 0}%,rgba(255,255,255,.2) 0)`}}/><span className="tabular-nums">{formatClock(previewDuration)}</span></div>
-                    <div className="mt-1.5 flex items-center justify-between"><div className="flex items-center gap-1"><button type="button" title="Back 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.max(0, video.currentTime - 5); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><RotateCcw size={13}/></button><button type="button" title="Play or pause" onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#d2ff58] to-[#10b981] text-[#090d05] shadow-[0_0_16px_rgba(210,255,88,.35)] transition hover:brightness-110">{isPreviewPlaying ? <Pause size={14} fill="currentColor"/> : <Icon3DPlay className="w-3.5 h-3.5"/>}</button><button type="button" title="Forward 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.min(previewDuration || video.duration, video.currentTime + 5); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><RotateCw size={13}/></button></div><span className="min-w-0 flex-1 truncate px-2 text-center text-[8px] font-medium text-white/65">{item.title}</span><div className="flex items-center gap-1"><button type="button" title={previewMuted ? 'Unmute' : 'Mute'} onClick={() => setPreviewMuted((muted) => !muted)} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white">{previewMuted ? <Icon3DMute className="w-3.5 h-3.5"/> : <Icon3DSoundWave className="w-3.5 h-3.5"/>}</button><button type="button" title="Fullscreen" onClick={() => { const video = previewVideoRef.current; if (video?.requestFullscreen) video.requestFullscreen().catch(() => {}); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><Maximize2 size={13}/></button></div></div>
+                    <div className="mt-1.5 flex items-center justify-between"><div className="flex items-center gap-1"><button type="button" title="Back 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.max(0, video.currentTime - 5); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><RotateCcw size={13}/></button><button type="button" title="Play or pause" onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#d2ff58] to-[#10b981] text-[#090d05] shadow-[0_0_16px_rgba(210,255,88,.35)] transition hover:brightness-110">{isPreviewPlaying ? <Pause size={14} fill="currentColor"/> : <Icon3DPlay className="w-3.5 h-3.5"/>}</button><button type="button" title="Forward 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.min(previewDuration || video.duration, video.currentTime + 5); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><RotateCw size={13}/></button></div><span className="min-w-0 flex-1 truncate px-2 text-center text-[8px] font-medium text-white/65">{item.title}</span><div className="flex items-center gap-1"><button type="button" title="CC Subtitles Studio" onClick={() => setShowCCStudio((prev) => !prev)} className={`flex h-7 items-center gap-1 rounded-xl border px-2 text-[9px] font-extrabold transition cursor-pointer ${showCCStudio ? 'border-[#d5ff40] bg-[#d5ff40] text-[#090d05]' : 'border-white/15 bg-white/[.08] text-[#d5ff40] hover:bg-white/[.15]'}`}><span>CC</span></button><button type="button" title="Download video" onClick={() => void handleMobileDownload(item)} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-[#d5ff40] cursor-pointer"><Download size={13}/></button><button type="button" title={previewMuted ? 'Unmute' : 'Mute'} onClick={() => setPreviewMuted((muted) => !muted)} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white">{previewMuted ? <Icon3DMute className="w-3.5 h-3.5"/> : <Icon3DSoundWave className="w-3.5 h-3.5"/>}</button><button type="button" title="Fullscreen" onClick={() => { const video = previewVideoRef.current; if (video?.requestFullscreen) video.requestFullscreen().catch(() => {}); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><Maximize2 size={13}/></button></div></div>
                   </div>
                 </>}
               </div>
@@ -2490,6 +2650,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           </>; })()}
         </div>
       </aside>
+      <TalkingHeadSubtitleDrawer studio={ccStudioAdapter} />
       {pendingRecreateBeat && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"><section role="dialog" aria-modal="true" aria-labelledby="recreate-scene-title" className="w-full max-w-lg rounded-2xl border border-white/[.12] bg-[#111215] p-5 shadow-[0_24px_100px_rgba(0,0,0,.7)]"><div className="text-[8px] font-semibold uppercase tracking-[.18em] text-[#d2ff58]">Regenerate one scene</div><h2 id="recreate-scene-title" className="mt-2 text-base font-semibold">What should change?</h2><p className="mt-1 text-[9px] leading-relaxed text-white/45">Only scene {pendingRecreateBeat.id} · {pendingRecreateBeat.duration}s will be regenerated, then the updated scene will be stitched back into the full video.</p><textarea autoFocus value={recreateInstructions} onChange={(event) => setRecreateInstructions(event.target.value)} rows={4} placeholder="Example: Make her look worried, pause before speaking, and keep the camera still." className="mt-4 w-full resize-y rounded-xl border border-white/10 bg-black/30 p-3 text-[10px] leading-relaxed text-white/85 outline-none focus:border-[#d2ff58]/45"/><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setPendingRecreateBeat(null)} className="rounded-lg border border-white/10 px-3 py-2 text-[8px] text-white/60 hover:text-white">Cancel</button><button type="button" disabled={!recreateInstructions.trim() || busy} onClick={confirmRecreateBeat} className="rounded-lg bg-[#d2ff58] px-3 py-2 text-[8px] font-bold text-[#15180b] disabled:opacity-40">Regenerate scene</button></div></section></div>}
     </div>
   );

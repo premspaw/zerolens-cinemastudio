@@ -80,21 +80,12 @@ Rule: **one impossible element maximum per clip.** Do not stack levitation + liq
 
 ---
 
-## 4. Runtime, Aspect Ratio & Pacing (Mandatory Step 3)
+## 4. Runtime, Aspect Ratio & Fast ~3s Keyframe Pacing (Mandatory Step 3)
 
 - **Aspect ratio**: default 9:16 vertical for Reels/Shorts. If the brief asks for 1:1 or 16:9, recompose (do not just crop) and keep the packshot callout space.
-- **Duration**: use the brief's runtime; otherwise default to 15 s.
-
-| Runtime | Structure | Beat durations (s) |
-| :--- | :--- | :--- |
-| 6–8 s | Compressed 3 beats: Hook + Hero/Macro + Packshot | 2 / 3–4 / 2 |
-| 10 s | 5 beats, tight | 1.5 / 2.5 / 2 / 2.5 / 1.5 |
-| 15 s (default) | 5 beats | 2 / 3 / 3 / 4 / 3 |
-| 30 s | 5 beats, 2 sub-shots each in Beats 2–4 | 3 / 6 / 6 / 8 / 7 |
-
-- Video models are most faithful at roughly 4–8 s per generated clip. Split any longer beat into two clips that share a continuity frame.
-- **One hero motion per clip.**
-- Hold the final packshot clean for at least 1.2 s so callout text can be read.
+- **High-Engagement ~3s Keyframe Pacing**: Do NOT lock the ad into a slow 5-seconds-per-scene template. Use the exact `timedBeats` schedule supplied in the request (~3 seconds per beat: e.g., 3 beats for 10s, 5 beats for 15s, 10 beats for 30s, 15 beats for 45s, 18 beats for 55s). Every 3-second beat gets its own dedicated commercial keyframe so longer ads (30s–55s) stay visually rich and fast-paced.
+- **One clear camera movement per beat** (zoom-in, zoom-out, push-in, pull-back, dolly pan, or smooth orbital arc).
+- Hold the final packshot clean at the end so callout text can be read.
 
 ---
 
@@ -135,26 +126,24 @@ Never write static, repetitive "person holds product and smiles" beats. Each bea
 
 ---
 
-## 6. Keyframe-to-Keyframe Handoff Rules
+## 6. Keyframe-to-Keyframe Camera Movement Rules (Zack D Technique)
 
-Every beat defines two stills:
-- **`startFramePrompt`**: the exact opening composition (a self-contained image prompt that begins with `productLock`).
-- **`endFramePrompt`**: the exact closing composition (also begins with `productLock`).
+Keyframe-to-keyframe video generation works by taking each beat's generated still image (`keyframe`) and **moving the camera continuously in 3D space from one keyframe composition to the next** — NOT by doing flash transitions, white/black wipes, or abrupt jump cuts.
 
-**Continuity rule**: Beat N's `endFrame` and Beat N+1's `startFrame` must match on **at least two** of: product screen position, product orientation, dominant color, light direction, camera height.
+- **Every beat's `visual` describes the clean opening keyframe composition** of that shot (in the same coherent studio/world, with consistent lighting and product placement).
+- **Every beat's `camera` describes a smooth, continuous physical camera move** connecting the current keyframe to the next keyframe:
 
-**Transition toolkit** (set `transitionOut` for every beat except the last):
-
-| Transition | How it works | Good between |
+| Camera Movement | How it connects Beat N keyframe → Beat N+1 keyframe | Best for |
 | :--- | :--- | :--- |
-| **Light-sweep wipe** | Rim light blooms to white or black, next beat resolves out of it | 1→2, 4→5 |
-| **Whip-pan / speed-ramp** | Fast pan with motion blur, lands on the next composition | 2→3, 3→4 |
-| **Shape / match cut** | A round or linear shape in one frame becomes the same shape in the next (dial → turntable disc, cap → lens) | 2→3, any in Metamorphosis |
-| **Push-through** | Camera pushes through an aperture (cap opening, lens, sole cavity) into the next world | 3→4 |
-| **Element wipe** | Splash, smoke or powder fills the frame, then clears onto the next shot | 1→2, 4→5 |
-| **Impact hard cut** | Straight cut on a physical impact or beat drop | 4→5 |
+| **Smooth Zoom-In / Push-In** | Camera glides smoothly from a full/medium product frame into an extreme macro detail on the product | Hero reveal → Macro material detail |
+| **Smooth Zoom-Out / Pull-Back** | Camera pulls back smoothly from a tight macro detail to reveal the full product silhouette or environment | Macro detail → Full product or packshot |
+| **Continuous Orbital Arc** | Camera orbits smoothly (e.g., 45°–90° clockwise) around the product on the same pedestal and lighting rig | Front hero → Profile / Three-quarter view |
+| **Smooth Dolly Pan / Pedestal Glide** | Camera glides laterally or vertically along the product's length while keeping rack focus on the surface | Toe-to-heel sneaker sweep, bottle base-to-cap glide |
+| **Motivated Tracking Follow** | Camera tracks smoothly alongside the product in use at constant speed and lighting | Lifestyle / performance action beats |
 
-Avoid default cross-dissolves and fades; they look cheap and break the energy.
+**Strict Camera Continuity Rules**:
+- **Never** write flash wipes, light-bloom whiteouts, smoke wipes, whip-pan blurs, or abrupt scene jumps inside `visual` or `camera` — those cause ugly flashing and broken transitions in keyframe-to-keyframe video models.
+- Keep consecutive beats within the same segment anchored in the same coherent studio/environment and lighting so the camera can zoom in, zoom out, pan, or orbit smoothly from one keyframe image to the next.
 
 ---
 

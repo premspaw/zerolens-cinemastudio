@@ -703,7 +703,7 @@ export default function createRouter(deps) {
                 : null;
             const resolvedVoiceProfile = requestedVoiceKey ? resolveVoiceProfile(requestedVoiceKey) : null;
             const voiceContinuityDirective = (generateAudio && (resolvedVoiceProfile || requestedSeed))
-                ? ` [Google Voice & Seed Continuity Lock: prebuilt voice="${resolvedVoiceProfile?.geminiVoice || 'Kore'}" (${resolvedVoiceProfile?.label || requestedVoiceKey || 'Default'})${requestedSeed ? `, seed=${requestedSeed}` : ''}. ${resolvedVoiceProfile?.directorNotes || ''} Maintain 100% identical speaker voice, vocal timbre, pitch, accent, and cadence across all clips.]`
+                ? ` [Google Voice & Seed Continuity Lock: prebuilt voice="${resolvedVoiceProfile?.geminiVoice || 'Kore'}"${requestedSeed ? `, seed=${requestedSeed}` : ''}. ${resolvedVoiceProfile?.directorNotes || ''} Maintain 100% identical speaker voice, vocal timbre, pitch, accent, and cadence across all clips.]`
                 : '';
             if (typeof audio === 'string' && audio.trim()) {
                 console.log(`[OMNI-I2V] Skipping raw audio input part (unsupported by Vertex Interactions API); using Google Voice & Seed lock (voice=${resolvedVoiceProfile?.geminiVoice || requestedVoiceKey || 'default'}, seed=${requestedSeed || 'auto'}).`);

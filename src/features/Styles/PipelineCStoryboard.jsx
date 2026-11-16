@@ -118,23 +118,7 @@ export default function PipelineCStoryboard({
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15"><Icon3DClapper className="w-4 h-4"/></span><div className="min-w-0"><div className="flex items-center gap-2"><h1 className="truncate text-[11px] font-semibold">AI Storyboard</h1><span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[7px] font-medium text-sky-200">{activeTemplate}</span></div><p className="mt-0.5 truncate text-[7px] text-white/40">{workspace.topic || 'Your story workspace is ready for a topic or script'}</p></div></div>
           <div className="flex shrink-0 items-center gap-2">
-            {(planTokens || generatedImagesCount > 0 || generatedVideoSeconds > 0) && (
-              <div className="hidden md:flex items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-2.5 py-1 text-[8px] text-white/70">
-                {planTokens && (
-                  <span>
-                    Tokens: <strong className="text-white">{Number(planTokens.inputTokens || 0).toLocaleString()}</strong> in +{' '}
-                    <strong className="text-white">{Number(planTokens.outputTokens || 0).toLocaleString()}</strong> out ={' '}
-                    <strong className="text-[#d2ff58]">{Number(planTokens.totalTokens || 0).toLocaleString()}</strong>
-                  </span>
-                )}
-                <span>· Images: <strong className="text-white">{generatedImagesCount}</strong></span>
-                <span>· Video: <strong className="text-white">{generatedVideoSeconds}s</strong></span>
-                <span className="rounded-full bg-[#d2ff58]/15 px-1.5 py-0.5 font-bold text-[#d2ff58]">
-                  {totalPipelineCShorts}⚡ (+30%)
-                </span>
-              </div>
-            )}
-            <div className={"flex min-w-0 max-w-[42%] items-center gap-1.5 text-right text-[8px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>{busy && <Loader2 size={10} className="shrink-0 animate-spin"/>}<span className="line-clamp-2">{workspace.status === "error" ? "Paused - see details below" : workspace.stageMessage || (workspace.topic ? "Story ready" : "Ready when you are")}</span></div>
+            <div className={"flex min-w-0 items-center gap-1.5 text-right text-[8px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>{busy && <Loader2 size={10} className="shrink-0 animate-spin"/>}<span className="line-clamp-2">{workspace.status === "error" ? "Paused - see details below" : workspace.stageMessage || (workspace.topic ? "Story ready" : "Ready when you are")}</span></div>
           </div>
         </div>
         {workspace.activeStoryId && showStorageNotice && <div role={storageSyncStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={"mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[7px] " + (storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/75' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/70' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/65')}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account...' : 'This story is saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
@@ -210,8 +194,26 @@ export default function PipelineCStoryboard({
         </div>
       </header>
 
-      <nav aria-label="AI storyboard tabs" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto border-b border-white/[.08] px-2 py-1.5 sm:px-3">
-        {TABS.map(([tab, Icon, activeCls]) => <button key={tab} type="button" onClick={() => setBoardTab(tab)} aria-pressed={boardTab === tab} className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] sm:text-[9px] font-medium transition ${boardTab === tab ? activeCls : 'border-transparent text-white/45 hover:bg-white/[.05] hover:text-white/80'}`}><Icon className="w-3 h-3 shrink-0"/>{tab}{tab === 'Scenes' || tab === 'Cuts' ? <span className="text-[9px] sm:text-[8px] opacity-60">{beats.length}</span> : null}</button>)}
+      <nav aria-label="AI storyboard tabs" className="no-scrollbar flex shrink-0 flex-wrap items-center justify-between gap-2 overflow-x-auto border-b border-white/[.08] px-2 py-1.5 sm:px-3">
+        <div className="flex shrink-0 items-center gap-1">
+          {TABS.map(([tab, Icon, activeCls]) => <button key={tab} type="button" onClick={() => setBoardTab(tab)} aria-pressed={boardTab === tab} className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] sm:text-[9px] font-medium transition ${boardTab === tab ? activeCls : 'border-transparent text-white/45 hover:bg-white/[.05] hover:text-white/80'}`}><Icon className="w-3 h-3 shrink-0"/>{tab}{tab === 'Scenes' || tab === 'Cuts' ? <span className="text-[9px] sm:text-[8px] opacity-60">{beats.length}</span> : null}</button>)}
+        </div>
+        {(planTokens || generatedImagesCount > 0 || generatedVideoSeconds > 0) && (
+          <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-black/35 px-2.5 py-1 text-[8px] text-white/75">
+            {planTokens && (
+              <span>
+                Tokens: <strong className="text-white">{Number(planTokens.inputTokens || 0).toLocaleString()}</strong> in +{' '}
+                <strong className="text-white">{Number(planTokens.outputTokens || 0).toLocaleString()}</strong> out ={' '}
+                <strong className="text-[#d2ff58]">{Number(planTokens.totalTokens || 0).toLocaleString()}</strong>
+              </span>
+            )}
+            <span>· Images: <strong className="text-white">{generatedImagesCount}</strong></span>
+            <span>· Video: <strong className="text-white">{generatedVideoSeconds}s</strong></span>
+            <span className="rounded-full bg-[#d2ff58]/15 px-1.5 py-0.5 font-bold text-[#d2ff58]">
+              {totalPipelineCShorts}⚡
+            </span>
+          </div>
+        )}
       </nav>
 
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
