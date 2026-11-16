@@ -1,6 +1,7 @@
 import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
 import { createRequire } from 'node:module';
 import { normalizeProductAdBrief, validateProductAdPlan } from './productAdContract.js';
+import { extractGeminiUsage, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
 
 const require = createRequire(import.meta.url);
 const PIPELINE_C_PROMPTS = require('./prompts.json');
@@ -288,5 +289,12 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   plan.title = String(plan.title || 'Untitled story');
   // Existing Pipeline C UI consumes scenes as timed beats; keep this view derived.
   plan.scenes = plan.beats.map((beat) => ({ ...beat, sceneNumber: Number(String(beat.storySceneId).match(/\d+/)?.[0]) || beat.beatId, label: beat.label || `BEAT ${beat.beatId}`, narration: beat.spokenLines.filter((line) => line.speakerId === 'narrator').map((line) => line.text).join(' '), dialogue: beat.spokenLines.filter((line) => line.speakerId !== 'narrator').map((line) => `${plan.characters.find((character) => character.characterId === line.speakerId)?.name || line.speakerId}: ${line.text}`).join(' '), visual: beat.visual, cameraMove: beat.camera, audio: [beat.ambience, ...beat.sfxCues.map((cue) => cue.description)].filter(Boolean).join('; ') }));
-  return { plan, modelUsed, schedule };
+  const tokenUsage = extractGeminiUsage(response, request.length, String(response?.text || '').length);
+  const costBreakdown = calculateVertexShortsCost({
+    model: modelUsed,
+    inputTokens: tokenUsage.inputTokens,
+    outputTokens: tokenUsage.outputTokens,
+    minShorts: 1,
+  });
+  return { plan, modelUsed, schedule, tokenUsage, costBreakdown };
 }

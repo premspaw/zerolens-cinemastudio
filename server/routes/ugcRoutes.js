@@ -1632,7 +1632,7 @@ Return ONLY valid JSON.`
             }
             const planningStartedAt = Date.now();
             console.info(`[PIPELINE-C] Planning request started: template=${templateId}, duration=${totalDuration}s, beats=${beatDurations.length}`);
-            const { plan, modelUsed, schedule } = await planPipelineCStory({
+            const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory({
                 input: input.trim(),
                 duration: totalDuration,
                 beatDurations: beatDurations.map(Number),
@@ -1647,8 +1647,15 @@ Return ONLY valid JSON.`
                 voiceEnabled: voiceEnabled !== false,
                 soundEffectsEnabled: soundEffectsEnabled !== false,
             });
-            console.info(`[PIPELINE-C] Planning request completed in ${Date.now() - planningStartedAt}ms: model=${modelUsed}, beats=${plan.beats.length}, clips=${schedule.clips.length}`);
-            return res.json({ plan, modelUsed, schedule });
+            if (req.user?.id && costBreakdown?.shortsDeducted > 0) {
+                try {
+                    await claimOrCreateSpend(req.user.id, costBreakdown.shortsDeducted, 'pipeline_c_plan_story');
+                } catch (credErr) {
+                    console.warn('[PIPELINE-C] Credit deduction warning:', credErr.message);
+                }
+            }
+            console.info(`[PIPELINE-C] Planning request completed in ${Date.now() - planningStartedAt}ms: model=${modelUsed}, beats=${plan.beats.length}, clips=${schedule.clips.length}, tokens=${tokenUsage?.totalTokens || 0}, shorts=${costBreakdown?.shortsDeducted || 0}`);
+            return res.json({ plan, modelUsed, schedule, tokenUsage, costBreakdown });
         } catch (error) {
             console.error('[PIPELINE-C] Argon story planning failed:', error);
             return res.status(error.status || 500).json({ error: error.message || 'Pipeline C story planning failed.' });

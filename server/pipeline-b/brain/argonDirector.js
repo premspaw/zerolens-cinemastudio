@@ -13,6 +13,7 @@ import {
   validateAndSanitizeManifest,
 } from './manifestSchema.js';
 import { buildWordDrivenCutEdl, buildCaptionSegments } from '../media/wordTranscriber.js';
+import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
 
 const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
 
@@ -342,13 +343,14 @@ INSTRUCTIONS (Wonder editorial contract):
         };
 
         let responseText = '';
+        let rawResponse = null;
         try {
-          const response = await client.models.generateContent({
+          rawResponse = await client.models.generateContent({
             model: modelName,
             contents,
             config,
           });
-          responseText = response.text;
+          responseText = rawResponse.text;
         } catch (schemaErr) {
           if (/RESOURCE_EXHAUSTED|429/i.test(schemaErr.message)) {
             onLog('RATE_LIMIT_BACKOFF_WAIT', { model: modelName, delayMs: 2500 });
@@ -356,7 +358,7 @@ INSTRUCTIONS (Wonder editorial contract):
           }
           // If responseSchema or thinkingConfig is rejected, retry with standard JSON response
           onLog('SCHEMA_ATTEMPT_FALLBACK', { model: modelName, error: schemaErr.message });
-          const response = await client.models.generateContent({
+          rawResponse = await client.models.generateContent({
             model: modelName,
             contents,
             config: {
@@ -364,9 +366,14 @@ INSTRUCTIONS (Wonder editorial contract):
               responseMimeType: 'application/json',
             },
           });
-          responseText = response.text;
+          responseText = rawResponse.text;
         }
 
+        const tokenUsage = extractGeminiUsage(
+          rawResponse,
+          JSON.stringify(contents).length,
+          String(responseText || '').length
+        );
         const parsed = JSON.parse(responseText);
         const { valid, manifest, errors } = validateAndSanitizeManifest(parsed, rawDuration);
 
@@ -376,8 +383,11 @@ INSTRUCTIONS (Wonder editorial contract):
           errorsCount: errors.length,
           totalDuration: manifest.totalDuration,
           segmentsCount: manifest.edlSegments.length,
+          tokenUsage,
         });
         manifest.fallbackUsed = false;
+        manifest.modelUsed = modelName;
+        manifest.tokenUsage = tokenUsage;
         return manifest;
       } catch (modelErr) {
         lastError = modelErr;

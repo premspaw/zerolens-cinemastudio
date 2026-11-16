@@ -100,8 +100,19 @@ export default function PipelineCStoryboard({
     }
     setShowSavedToast(true);
     const timeout = window.setTimeout(() => setShowSavedToast(false), 3200);
-    return () => window.clearTimeout(timeout);
+  return () => window.clearTimeout(timeout);
   }, [storageSyncStatus, workspace.activeStoryId]);
+
+  const activeStoryAssets = (assets || []).filter((a) => !workspace.activeStoryId || a.storyId === workspace.activeStoryId);
+  const generatedImagesCount = activeStoryAssets.filter((a) => a.kind === 'Images' && a.badge !== 'UPLOADED').length;
+  const generatedVideoSeconds = activeStoryAssets
+    .filter((a) => a.kind === 'Videos' && !String(a.badge || '').startsWith('FINAL CUT'))
+    .reduce((sum, a) => sum + Math.max(0, Number(a.duration) || 0), 0);
+  const planTokens = workspace.planTokenUsage || null;
+  const planShorts = Number(workspace.planCostBreakdown?.shortsDeducted || 0);
+  const imageShorts = generatedImagesCount * 1;
+  const videoShorts = generatedVideoSeconds > 0 ? Math.ceil(6 * 1.3 * generatedVideoSeconds) : 0;
+  const totalPipelineCShorts = planShorts + imageShorts + videoShorts;
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.08] bg-[#101113]/95 shadow-[0_18px_60px_rgba(0,0,0,.25)]">
@@ -109,6 +120,22 @@ export default function PipelineCStoryboard({
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15"><Icon3DClapper className="w-4 h-4"/></span><div className="min-w-0"><div className="flex items-center gap-2"><h1 className="truncate text-[11px] font-semibold">AI Storyboard</h1><span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[7px] font-medium text-sky-200">{activeTemplate}</span></div><p className="mt-0.5 truncate text-[7px] text-white/40">{workspace.topic || 'Your story workspace is ready for a topic or script'}</p></div></div>
           <div className="flex shrink-0 items-center gap-2">
+            {(planTokens || generatedImagesCount > 0 || generatedVideoSeconds > 0) && (
+              <div className="hidden md:flex items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-2.5 py-1 text-[8px] text-white/70">
+                {planTokens && (
+                  <span>
+                    Tokens: <strong className="text-white">{Number(planTokens.inputTokens || 0).toLocaleString()}</strong> in +{' '}
+                    <strong className="text-white">{Number(planTokens.outputTokens || 0).toLocaleString()}</strong> out ={' '}
+                    <strong className="text-[#d2ff58]">{Number(planTokens.totalTokens || 0).toLocaleString()}</strong>
+                  </span>
+                )}
+                <span>· Images: <strong className="text-white">{generatedImagesCount}</strong></span>
+                <span>· Video: <strong className="text-white">{generatedVideoSeconds}s</strong></span>
+                <span className="rounded-full bg-[#d2ff58]/15 px-1.5 py-0.5 font-bold text-[#d2ff58]">
+                  {totalPipelineCShorts}⚡ (+30%)
+                </span>
+              </div>
+            )}
             <div className={"flex min-w-0 max-w-[42%] items-center gap-1.5 text-right text-[8px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>{busy && <Loader2 size={10} className="shrink-0 animate-spin"/>}<span className="line-clamp-2">{workspace.status === "error" ? "Paused - see details below" : workspace.stageMessage || (workspace.topic ? "Story ready" : "Ready when you are")}</span></div>
           </div>
         </div>

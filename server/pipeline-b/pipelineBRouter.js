@@ -223,7 +223,11 @@ export default function createPipelineBRouter(deps = {}) {
         success: true, runId, ...status, motionCode: resolvedMotion, sparkCode: resolvedSpark,
         cleanVideoUrl: state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl || undefined,
         soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined),
-        soundEffectsUrl: resolvedSfxUrl, state,
+        soundEffectsUrl: resolvedSfxUrl,
+        tokenUsage: state?.tokenUsage || state?.editPlan?.tokenUsage || undefined,
+        costBreakdown: state?.costBreakdown || state?.editPlan?.costBreakdown || undefined,
+        shortsCharged: state?.shortsCharged ?? state?.costBreakdown?.shortsDeducted ?? undefined,
+        state,
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });

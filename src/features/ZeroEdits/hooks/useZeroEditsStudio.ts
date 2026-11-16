@@ -2593,6 +2593,19 @@ export function useZeroEditsStudio() {
           editPlan?.soundEffectsTrack ||
           (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined);
 
+        const resolvedTokenUsage =
+          statusData?.tokenUsage ||
+          st?.tokenUsage ||
+          editPlan?.tokenUsage ||
+          undefined;
+        const resolvedShortsCharged =
+          statusData?.shortsCharged ??
+          st?.shortsCharged ??
+          editPlan?.shortsCharged ??
+          statusData?.costBreakdown?.shortsDeducted ??
+          editPlan?.costBreakdown?.shortsDeducted ??
+          undefined;
+
         if (pausedForReview) {
           updateMessage(botMsgId, {
             generationStatus: "storyboarding",
@@ -2606,6 +2619,9 @@ export function useZeroEditsStudio() {
             soundEffectsTrack: resolvedSfxTrack,
             beats,
             editPlan,
+            ...(resolvedTokenUsage ? { tokenUsage: resolvedTokenUsage } : {}),
+            ...(resolvedShortsCharged !== undefined ? { shortsCharged: resolvedShortsCharged } : {}),
+            modelUsed: "gemini-4-argon",
             text: `✂️ Zee analyzed your cuts! Review candidate cuts in the storyboard above and click "Apply Cuts & Generate Reel".`,
           });
         } else {
@@ -2621,6 +2637,9 @@ export function useZeroEditsStudio() {
             soundEffectsTrack: resolvedSfxTrack,
             beats,
             editPlan,
+            ...(resolvedTokenUsage ? { tokenUsage: resolvedTokenUsage } : {}),
+            ...(resolvedShortsCharged !== undefined ? { shortsCharged: resolvedShortsCharged } : {}),
+            modelUsed: "gemini-4-argon",
             text: `✨ Zee finished your reel with Argon + Hydrogen!`,
           });
         }

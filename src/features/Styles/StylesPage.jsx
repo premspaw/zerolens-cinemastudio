@@ -118,7 +118,7 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
   }
   const plan = data.plan;
   if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length !== durations.length || (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue))) throw new Error('The story plan was incomplete. Please retry.');
-  return { plan, modelUsed: data.modelUsed || 'gemini-4-argon' };
+  return { plan, modelUsed: data.modelUsed || 'gemini-4-argon', tokenUsage: data.tokenUsage || null, costBreakdown: data.costBreakdown || null };
 }
 function waitForExport(taskId, onProgress) {
   return new Promise((resolve, reject) => {
@@ -764,7 +764,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const planned = options.plan
         ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-argon' }
         : await planStory(plannerInput, total, durations, activeTemplate, { templateSettings: template.settings, userOverrides: options.userOverrides, inputType: options.inputType, language: options.language, references: planningReferences, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, onWaiting: () => updateWorkspace({ status: 'planning', stageMessage: 'Still planning your story and scene timing...' }) });
-      const { plan, modelUsed } = planned;
+      const { plan, modelUsed, tokenUsage: planTokenUsage, costBreakdown: planCostBreakdown } = planned;
+      const resolvedTokenUsage = planTokenUsage || readWorkspace().planTokenUsage || null;
+      const resolvedCostBreakdown = planCostBreakdown || readWorkspace().planCostBreakdown || null;
       if (options.planOnly) {
         const isVerbatimScript = options.inputType === 'verbatim_script';
         const sourceScript = isVerbatimScript ? plannerInput : plan.voiceover || '';
@@ -772,7 +774,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const draftReadyMessage = isVerbatimScript
           ? 'Script analyzed. Review the dialogue and extracted cast, locations, and props before creating visual references.'
           : 'Script ready to review. Edit it or add visual references before creating character sheets.';
-        updateWorkspace({ status: 'draft', stageMessage: draftReadyMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, plan, durations, totalDuration: total, script: manualDraft.script, storyArc: manualDraft.storyArc, manualDraft, pendingProduction: null, history: [...(readWorkspace().history || []), { role: 'assistant', text: `${template.name} script draft ready. Review the narration and attach reference images before producing visuals.` }] });
+        updateWorkspace({ status: 'draft', stageMessage: draftReadyMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, plan, durations, totalDuration: total, script: manualDraft.script, storyArc: manualDraft.storyArc, manualDraft, pendingProduction: null, history: [...(readWorkspace().history || []), { role: 'assistant', text: `${template.name} script draft ready. Review the narration and attach reference images before producing visuals.` }] });
         if (isVerbatimScript) setManualScriptOpen(false);
         setBoardTab('Workflow');
         void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the reviewed draft:', saveFailure.message));
@@ -794,7 +796,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         return { ...character, appearance: savedIdentity.appearance || character.appearance, wardrobe: savedIdentity.wardrobe || character.wardrobe, voiceId: savedIdentity.voiceId || character.voiceId, voiceDirection: savedIdentity.voiceDirection || character.voiceDirection, id: stableId, ...(stableReusable ? { characterId: stableId } : {}), description: savedIdentity.description || [character.appearance, character.wardrobe, character.voiceDirection].filter(Boolean).join(' · ') || character.description || 'Consistent character design from the selected template.' };
       }) : [{ id: 'character-1', name: 'Lead character', description: `${activeTemplate === 'microDrama' ? 'Expressive dramatic protagonist' : activeTemplate === 'productAd' ? 'Natural lead character in a product advertisement' : 'Expressive 3D explainer character'} for ${topic}` }];
       const locationBible = plan.locationBible || (Array.isArray(plan.locations) && plan.locations.length ? plan.locations.map((location) => `${location.name || location.locationId}: ${location.description}`).join('\n') : `One coherent ${liveAction ? 'cinematic live-action story world' : 'miniature 3D explainer world'} for ${topic}, with stable layout, palette, and lighting.`);
-      updateWorkspace({ plan, durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), plan, modelUsed }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, manualDraft: null, history: [{ role: 'user', text: topic }, { role: 'assistant', text: `${template.name} beat map ready: ${beats.length} beats over ${total} seconds. ${lockContinuity ? 'Cast and world continuity are locked.' : 'Cast and world continuity are unlocked.'}` }] });
+      updateWorkspace({ plan, durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), plan, modelUsed }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, manualDraft: null, history: [{ role: 'user', text: topic }, { role: 'assistant', text: `${template.name} beat map ready: ${beats.length} beats over ${total} seconds. ${lockContinuity ? 'Cast and world continuity are locked.' : 'Cast and world continuity are unlocked.'}` }] });
       setBoardTab('Scenes');
 
       setStage('character', liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...');

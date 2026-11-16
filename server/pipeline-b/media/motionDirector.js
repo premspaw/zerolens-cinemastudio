@@ -8,6 +8,7 @@ import { generateCraftSvgSceneCode, detectVisualMetaphor } from './svgSceneLibra
 import { validateSceneCode, smokeTestSceneMath, checkBoundingBoxCompliance } from './motionCodeGate.js';
 import { computeHeroHash, getCachedHeroScene, saveCachedHeroScene } from './heroCache.js';
 import { analyzeSpeakerFraming, resolveScenePlacement } from './framingAnalyzer.js';
+import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
 
 export const HYDROGEN_MODEL = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
 
@@ -234,6 +235,8 @@ export async function invokeHydrogenSceneCoder({
           }),
           timeoutPromise,
         ]);
+        const usage = extractGeminiUsage(res, promptText.length + sceneSystemPrompt.length, (res?.text || '').length);
+        onLog('HYDROGEN_TOKEN_USAGE', { scene: sc.scene, model: modelName, ...usage });
         return cleanReturnedCode(res.text || '');
       } finally {
         if (timer) clearTimeout(timer);
@@ -255,6 +258,8 @@ export async function invokeHydrogenSceneCoder({
       temperature: tryNo === 1 ? 0.65 : 0.25,
       timeoutMs: 150000,
     });
+    const usage = extractGeminiUsage(res, promptText.length + sceneSystemPrompt.length, (res?.text || '').length);
+    onLog('HYDROGEN_TOKEN_USAGE', { scene: sc.scene, model: modelName, ...usage });
     return cleanReturnedCode(res?.text || '');
   };
 

@@ -18,6 +18,7 @@ import {
   buildCaptionSegments,
   buildWordDrivenCutEdl,
 } from './media/wordTranscriber.js';
+import { mergeTokenUsages, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
 
 export async function executePipelineBRun({
   runId,
@@ -191,7 +192,26 @@ export async function executePipelineBRun({
     logEvent('SFX_GENERATION_FAILED', { error: sfxErr.message });
   }
 
-  // Stage 8: Final Packaging & State Assembly
+  // Stage 8: Final Packaging, Token Accounting & +30% Margin Shorts Calculation
+  const hydrogenTokenEntries = logEntries
+    .filter((l) => l.event === 'HYDROGEN_TOKEN_USAGE')
+    .map((l) => l.meta);
+  const tokenUsage = mergeTokenUsages([manifest?.tokenUsage, ...hydrogenTokenEntries]);
+  const costBreakdown = calculateVertexShortsCost({
+    model: manifest?.modelUsed || 'gemini-4-argon',
+    inputTokens: tokenUsage.inputTokens,
+    outputTokens: tokenUsage.outputTokens,
+    minShorts: 2,
+  });
+
+  editPlan.tokenUsage = {
+    promptTokens: tokenUsage.inputTokens,
+    completionTokens: tokenUsage.outputTokens,
+    totalTokens: tokenUsage.totalTokens,
+    estimated: tokenUsage.estimated,
+  };
+  editPlan.costBreakdown = costBreakdown;
+  editPlan.shortsCharged = costBreakdown.shortsDeducted;
   editPlan.executionAudit = {
     argonMode: manifest?.fallbackUsed ? 'fallback' : 'ai',
     hydrogenHeroes: logEntries.filter((l) => l.event === 'HYDROGEN_HERO_SUCCESS').length,
@@ -213,6 +233,9 @@ export async function executePipelineBRun({
     soundEffectsTrack,
     motionCode,
     sparkCode: motionCode,
+    tokenUsage: editPlan.tokenUsage,
+    costBreakdown,
+    shortsCharged: costBreakdown.shortsDeducted,
     manifest,
     editPlan,
     metadata: probe,

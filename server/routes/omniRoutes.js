@@ -393,7 +393,7 @@ export default function createRouter(deps) {
                 } else { // 720p
                     costPerSec = generateAudio ? 6 : 5;
                 }
-                requiredCredits = Math.ceil(costPerSec * 1.1 * validDuration);
+                requiredCredits = Math.ceil(costPerSec * 1.3 * validDuration);
             } else if (modelLower.includes('omni')) {
                 requiredCredits = 3 * validDuration;
             }
