@@ -311,14 +311,21 @@ export class PipelineBJobQueue {
           const raw = await this.redisClient.get(`pipeline-b:job:${runId}`);
           if (raw) {
             const parsed = JSON.parse(raw);
+            const innerResult = parsed.result || (parsed.editPlan?.editPlan ? parsed.editPlan : null);
+            const resolvedEditPlan = innerResult?.editPlan || parsed.editPlan || null;
+            const resolvedState = {
+              ...parsed,
+              ...(innerResult || {}),
+              editPlan: resolvedEditPlan,
+            };
             return {
               runId,
               status: parsed.status || 'PROCESSING',
               currentStage: parsed.currentStage || 'PROCESSING',
               progress: parsed.progress ?? 10,
               error: parsed.error || null,
-              result: parsed.editPlan || null,
-              state: parsed,
+              result: innerResult || resolvedState,
+              state: resolvedState,
             };
           }
         } catch (_) {}
@@ -354,13 +361,20 @@ export class PipelineBJobQueue {
     // Fallback: Read state.json from disk
     const diskState = this.readStateFromDisk(runId);
     if (diskState) {
+      const innerResult = diskState.result || (diskState.editPlan?.editPlan ? diskState.editPlan : null);
+      const resolvedEditPlan = innerResult?.editPlan || diskState.editPlan || diskState.manifest || diskState;
+      const resolvedState = {
+        ...diskState,
+        ...(innerResult || {}),
+        editPlan: resolvedEditPlan,
+      };
       return {
         runId,
         status: diskState.status || 'COMPLETED',
         currentStage: diskState.currentStage || 'PREVIEW_READY',
         progress: diskState.progress || 100,
-        result: diskState.editPlan || diskState.manifest || diskState,
-        state: diskState,
+        result: innerResult || resolvedState,
+        state: resolvedState,
       };
     }
 
@@ -404,6 +418,7 @@ export class PipelineBJobQueue {
    * Saves state to disk and Redis (if connected).
    */
   async saveState(job) {
+    const resObj = job.result && typeof job.result === 'object' ? job.result : null;
     const payload = {
       runId: job.runId,
       status: job.status,
@@ -412,7 +427,17 @@ export class PipelineBJobQueue {
       userScript: job.userScript,
       templateId: job.templateId,
       error: job.error,
-      editPlan: job.result,
+      cleanVideoUrl: resObj?.cleanVideoUrl,
+      soundEffectsUrl: resObj?.soundEffectsUrl,
+      soundEffectsTrack: resObj?.soundEffectsTrack,
+      motionCode: resObj?.motionCode,
+      sparkCode: resObj?.sparkCode,
+      tokenUsage: resObj?.tokenUsage,
+      costBreakdown: resObj?.costBreakdown,
+      shortsCharged: resObj?.shortsCharged,
+      manifest: resObj?.manifest,
+      editPlan: resObj?.editPlan || resObj,
+      result: resObj,
       updatedAt: new Date().toISOString(),
     };
 

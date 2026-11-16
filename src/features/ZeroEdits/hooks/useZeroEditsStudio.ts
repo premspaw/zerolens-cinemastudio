@@ -392,7 +392,11 @@ export function useZeroEditsStudio() {
                     const st = data?.state || data?.result;
                     const isDone = (data?.status === "COMPLETED" || st?.status === "completed" || st?.currentStage === "PREVIEW_READY");
                     if (st && isDone && (st.editPlan || st.manifest)) {
-                      const editPlan = st.editPlan || st;
+                      const unwrappedSt =
+          st?.editPlan && typeof st.editPlan === "object" && st.editPlan.editPlan
+            ? { ...st, ...st.editPlan }
+            : st;
+        const editPlan = unwrappedSt?.editPlan || unwrappedSt;
                       if (editPlan.samBox) {
                         delete editPlan.samBox.frameMasks;
                       }
@@ -2536,7 +2540,11 @@ export function useZeroEditsStudio() {
           }, 800);
         });
 
-        const editPlan = st.editPlan || st;
+        const unwrappedSt =
+          st?.editPlan && typeof st.editPlan === "object" && st.editPlan.editPlan
+            ? { ...st, ...st.editPlan }
+            : st;
+        const editPlan = unwrappedSt?.editPlan || unwrappedSt;
         if (editPlan?.samBox) {
           delete editPlan.samBox.frameMasks;
         }
@@ -2560,6 +2568,8 @@ export function useZeroEditsStudio() {
         const resolvedSparkCode =
           statusData?.sparkCode ||
           statusData?.motionCode ||
+          unwrappedSt?.sparkCode ||
+          unwrappedSt?.motionCode ||
           st?.sparkCode ||
           st?.motionCode ||
           st?.editPlan?.sparkCode ||
