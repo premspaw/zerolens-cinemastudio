@@ -86,35 +86,69 @@ const fileAsDataUrl = (file) => new Promise((resolve, reject) => {
 
 async function planStory(topic, duration, durations, templateId, options = {}) {
   const controller = new AbortController();
-  // Leave room for the backend's Vertex timeout plus response serialization.
   const planningTimeoutMs = 14 * 60 * 1000;
   const timeout = window.setTimeout(() => controller.abort(), planningTimeoutMs);
   const waitingNotice = window.setTimeout(() => options.onWaiting?.(), 12_000);
-  let response;
+  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled });
+
+  let data = {};
   try {
-    response = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story'), {
+    // Use async start + polling to avoid Cloudflare's 100s HTTP 524 proxy timeout
+    const startRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story/start'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled }),
+      body: payload,
     });
+
+    if (startRes.status === 404) {
+      // Fallback to direct synchronous endpoint if server is older
+      const syncRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: payload,
+      });
+      const syncText = await syncRes.text();
+      try { data = syncText ? JSON.parse(syncText) : {}; } catch (e) { data = { parseError: e.message }; }
+      if (!syncRes.ok) {
+        const msg = data.error || data.message || syncText.replace(/<[^>]*>/g, ' ').trim().slice(0, 500) || `HTTP ${syncRes.status}`;
+        throw new Error(msg);
+      }
+    } else {
+      const startText = await startRes.text();
+      let startData = {};
+      try { startData = startText ? JSON.parse(startText) : {}; } catch {}
+      if (!startRes.ok || !startData.jobId) {
+        throw new Error(startData.error || startData.message || `Failed to start story planning (HTTP ${startRes.status})`);
+      }
+
+      const jobId = startData.jobId;
+      while (true) {
+        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        await new Promise((r) => setTimeout(r, 1500));
+        const statusRes = await fetch(getApiUrl(`/api/ugc/pipeline-c/plan-story/status/${encodeURIComponent(jobId)}`), {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const statusText = await statusRes.text();
+        let statusData = {};
+        try { statusData = statusText ? JSON.parse(statusText) : {}; } catch {}
+        if (!statusRes.ok || statusData.status === 'error') {
+          throw new Error(statusData.error || statusData.message || `Story planning failed (HTTP ${statusRes.status})`);
+        }
+        if (statusData.status === 'completed') {
+          data = statusData;
+          break;
+        }
+      }
+    }
   } catch (failure) {
     if (failure.name === 'AbortError') throw new Error('Story planning took more than 14 minutes. No images or video were generated. Please retry.');
-    throw new Error(`Could not connect to the story planner: ${failure.message}`);
+    throw new Error(failure.message || 'Could not connect to the story planner.');
   } finally {
     window.clearTimeout(timeout);
     window.clearTimeout(waitingNotice);
-  }
-  const responseText = await response.text();
-  let data = {};
-  try { data = responseText ? JSON.parse(responseText) : {}; } catch (parseError) { data = { parseError: parseError.message }; }
-  if (!response.ok) {
-    const responseBodySummary = responseText.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
-    const responseMessage = data.error || data.message || responseBodySummary || `The API returned an empty HTTP ${response.status} response.`;
-    const proxyUnavailable = response.status === 502 && /proxy|econnrefused|connect.*failed/i.test(responseMessage);
-    throw new Error(proxyUnavailable
-      ? `The local story service is unavailable. Start the app server and retry. (${responseMessage})`
-      : responseMessage);
   }
   const plan = data.plan;
   if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length !== durations.length || (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue))) throw new Error('The story plan was incomplete. Please retry.');

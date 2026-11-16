@@ -148,7 +148,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         contents: [{ role: 'user', parts: [{ text: request }] }],
         config: {
           systemInstruction: getPipelineCArgonSystemPrompt(templateId),
-          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'high' } } : {}),
+          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'medium' } } : {}),
           responseMimeType: 'application/json',
           ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
           maxOutputTokens: 12000,

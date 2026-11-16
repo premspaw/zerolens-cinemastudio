@@ -1617,22 +1617,22 @@ Return ONLY valid JSON.`
         }
     });
 
-    router.post('/pipeline-c/plan-story', localUgcAiAuth, async (req, res) => {
-        try {
-            const { input, duration, beatDurations, templateId, templateSettings, userOverrides, inputType, language, aspectRatio, references, voice, voiceEnabled = true, soundEffectsEnabled = true } = req.body || {};
-            const totalDuration = Number(duration);
-            if (typeof input !== 'string' || !input.trim() || input.length > 100_000) {
-                return res.status(400).json({ error: 'Enter a topic, brief, or script up to 100,000 characters.' });
-            }
-            if (!Number.isFinite(totalDuration) || totalDuration < 3 || totalDuration > 55) {
-                return res.status(400).json({ error: 'Pipeline C story duration must be between 3 and 55 seconds.' });
-            }
-            if (!Array.isArray(beatDurations) || beatDurations.length < 1 || beatDurations.length > 20 || beatDurations.some((item) => !Number.isFinite(Number(item)) || Number(item) < 3 || Number(item) > 15) || Math.abs(beatDurations.reduce((sum, item) => sum + Number(item), 0) - totalDuration) > 0.01) {
-                return res.status(400).json({ error: 'Provide valid timed beats that add up to the selected video duration.' });
-            }
-            const planningStartedAt = Date.now();
-            console.info(`[PIPELINE-C] Planning request started: template=${templateId}, duration=${totalDuration}s, beats=${beatDurations.length}`);
-            const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory({
+    const pipelineCPlanJobs = new Map();
+
+    function parsePipelineCPlanInput(body = {}) {
+        const { input, duration, beatDurations, templateId, templateSettings, userOverrides, inputType, language, aspectRatio, references, voice, voiceEnabled = true, soundEffectsEnabled = true } = body;
+        const totalDuration = Number(duration);
+        if (typeof input !== 'string' || !input.trim() || input.length > 100_000) {
+            return { errorStatus: 400, error: 'Enter a topic, brief, or script up to 100,000 characters.' };
+        }
+        if (!Number.isFinite(totalDuration) || totalDuration < 3 || totalDuration > 55) {
+            return { errorStatus: 400, error: 'Pipeline C story duration must be between 3 and 55 seconds.' };
+        }
+        if (!Array.isArray(beatDurations) || beatDurations.length < 1 || beatDurations.length > 20 || beatDurations.some((item) => !Number.isFinite(Number(item)) || Number(item) < 3 || Number(item) > 15) || Math.abs(beatDurations.reduce((sum, item) => sum + Number(item), 0) - totalDuration) > 0.01) {
+            return { errorStatus: 400, error: 'Provide valid timed beats that add up to the selected video duration.' };
+        }
+        return {
+            args: {
                 input: input.trim(),
                 duration: totalDuration,
                 beatDurations: beatDurations.map(Number),
@@ -1646,7 +1646,54 @@ Return ONLY valid JSON.`
                 voice: typeof voice === 'string' ? voice.slice(0, 80) : '',
                 voiceEnabled: voiceEnabled !== false,
                 soundEffectsEnabled: soundEffectsEnabled !== false,
-            });
+            },
+        };
+    }
+
+    router.post('/pipeline-c/plan-story/start', localUgcAiAuth, async (req, res) => {
+        const parsed = parsePipelineCPlanInput(req.body || {});
+        if (parsed.error) return res.status(parsed.errorStatus).json({ error: parsed.error });
+        const jobId = `pcplan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const planningStartedAt = Date.now();
+        pipelineCPlanJobs.set(jobId, { status: 'planning', createdAt: planningStartedAt });
+        setTimeout(() => pipelineCPlanJobs.delete(jobId), 30 * 60 * 1000).unref?.();
+        console.info(`[PIPELINE-C] Async planning started (${jobId}): template=${parsed.args.templateId}, duration=${parsed.args.duration}s, beats=${parsed.args.beatDurations.length}`);
+
+        (async () => {
+            try {
+                const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory(parsed.args);
+                if (req.user?.id && costBreakdown?.shortsDeducted > 0) {
+                    try {
+                        await claimOrCreateSpend(req.user.id, costBreakdown.shortsDeducted, 'pipeline_c_plan_story');
+                    } catch (credErr) {
+                        console.warn('[PIPELINE-C] Credit deduction warning:', credErr.message);
+                    }
+                }
+                console.info(`[PIPELINE-C] Async planning completed (${jobId}) in ${Date.now() - planningStartedAt}ms: model=${modelUsed}, tokens=${tokenUsage?.totalTokens || 0}, shorts=${costBreakdown?.shortsDeducted || 0}`);
+                pipelineCPlanJobs.set(jobId, { status: 'completed', plan, modelUsed, schedule, tokenUsage, costBreakdown, completedAt: Date.now() });
+            } catch (error) {
+                console.error(`[PIPELINE-C] Async Argon story planning failed (${jobId}):`, error);
+                pipelineCPlanJobs.set(jobId, { status: 'error', error: error.message || 'Pipeline C story planning failed.', errorStatus: error.status || 500 });
+            }
+        })();
+
+        return res.json({ jobId, status: 'planning' });
+    });
+
+    router.get('/pipeline-c/plan-story/status/:jobId', localUgcAiAuth, (req, res) => {
+        const job = pipelineCPlanJobs.get(req.params.jobId);
+        if (!job) return res.status(404).json({ error: 'Planning job not found or expired.' });
+        if (job.status === 'error') return res.status(job.errorStatus || 500).json({ status: 'error', error: job.error });
+        return res.json(job);
+    });
+
+    router.post('/pipeline-c/plan-story', localUgcAiAuth, async (req, res) => {
+        try {
+            const parsed = parsePipelineCPlanInput(req.body || {});
+            if (parsed.error) return res.status(parsed.errorStatus).json({ error: parsed.error });
+            const planningStartedAt = Date.now();
+            console.info(`[PIPELINE-C] Planning request started: template=${parsed.args.templateId}, duration=${parsed.args.duration}s, beats=${parsed.args.beatDurations.length}`);
+            const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory(parsed.args);
             if (req.user?.id && costBreakdown?.shortsDeducted > 0) {
                 try {
                     await claimOrCreateSpend(req.user.id, costBreakdown.shortsDeducted, 'pipeline_c_plan_story');
