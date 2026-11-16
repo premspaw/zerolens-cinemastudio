@@ -28,5 +28,6 @@ local_assets.json
 !server/**/*.py
 !earshot/**/*.py
 !.agents/**/*.py
+!src/features/ZeroEdits/lib/story-transcribe.py
 *.bat
 *.skill

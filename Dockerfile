@@ -32,15 +32,21 @@ FROM node:22-trixie-slim
 
 WORKDIR /app
 
-# Full FFmpeg + Python 3 audio stack (required for Reels text rendering & Earshot SFX renderer)
+# Full FFmpeg + Python 3 audio & transcription stack (Reels text rendering, Earshot SFX, faster-whisper)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     ffmpeg \
     python3 \
+    python3-pip \
     python3-numpy \
     python3-soundfile \
     curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir --break-system-packages faster-whisper
+
+ENV HF_HOME=/opt/hf-cache
+ENV HF_HUB_DISABLE_TELEMETRY=1
+RUN python3 -c "from faster_whisper import WhisperModel; WhisperModel('base', device='cpu', compute_type='int8')"
 
 # Copy package.json and install production dependencies
 COPY package*.json ./
@@ -66,6 +72,7 @@ COPY --from=builder /app/earshot ./earshot
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/src/services ./src/services
 COPY --from=builder /app/src/config ./src/config
+COPY --from=builder /app/src/features/ZeroEdits/lib/story-transcribe.py ./src/features/ZeroEdits/lib/story-transcribe.py
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/models_list.json ./models_list.json
 COPY --from=builder /app/cors.json ./cors.json
