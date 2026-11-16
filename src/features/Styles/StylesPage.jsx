@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Clock, Download, Film, FolderOpen, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Clock, Download, Film, FolderOpen, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
 import {
   Icon3DClapper,
   Icon3DFlame,
@@ -129,10 +129,16 @@ const fileAsDataUrl = (file) => new Promise((resolve, reject) => {
 
 async function planStory(topic, duration, durations, templateId, options = {}) {
   const controller = new AbortController();
+  const externalSignal = options.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   const planningTimeoutMs = 14 * 60 * 1000;
   const timeout = window.setTimeout(() => controller.abort(), planningTimeoutMs);
   const waitingNotice = window.setTimeout(() => options.onWaiting?.(), 12_000);
-  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled });
+  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: options.aspectRatio || '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled });
 
   let data = {};
   try {
@@ -216,28 +222,39 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
       }
     }
   } catch (failure) {
+    if (externalSignal?.aborted) throw new DOMException('Generation stopped by user.', 'AbortError');
     if (failure.name === 'AbortError') throw new Error('Story planning took more than 14 minutes. No images or video were generated. Please retry.');
     throw new Error(failure.message || 'Could not connect to the story planner.');
   } finally {
     window.clearTimeout(timeout);
     window.clearTimeout(waitingNotice);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
   }
   const plan = data.plan;
   if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length !== durations.length || (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue))) throw new Error('The story plan was incomplete. Please retry.');
   return { plan, modelUsed: data.modelUsed || 'gemini-4-argon', tokenUsage: data.tokenUsage || null, costBreakdown: data.costBreakdown || null };
 }
-function waitForExport(taskId, onProgress) {
+function waitForExport(taskId, onProgress, signal) {
   return new Promise((resolve, reject) => {
     let socket;
     let settled = false;
     let timeout;
+    const onAbort = () => finish(reject, new DOMException('Generation stopped by user.', 'AbortError'));
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
+      if (signal) signal.removeEventListener('abort', onAbort);
       if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
       fn(value);
     };
+    if (signal) {
+      if (signal.aborted) {
+        reject(new DOMException('Generation stopped by user.', 'AbortError'));
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
     timeout = setTimeout(() => finish(reject, new Error('Export timed out. Generated clips remain in the gallery.')), 10 * 60 * 1000);
     const connect = async () => {
       try {
@@ -320,6 +337,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [selected, setSelected] = useState(null);
   const [duration, setDuration] = useState(workspace.duration || '10 sec');
   const [videoResolution, setVideoResolution] = useState(workspace.resolution || '720p');
+  const [videoAspectRatio, setVideoAspectRatio] = useState(workspace.aspectRatio || '9:16');
   const [prompt, setPrompt] = useState('');
   const [z3dInput, setZ3dInput] = useState('');
   const [manualScriptOpen, setManualScriptOpen] = useState(false);
@@ -365,6 +383,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [savedStoriesError, setSavedStoriesError] = useState('');
   const [savedStoriesMenuOpen, setSavedStoriesMenuOpen] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [ratioMenuOpen, setRatioMenuOpen] = useState(false);
+  const [resMenuOpen, setResMenuOpen] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const templateMenuRef = useRef(null);
   const [startingNewStory, setStartingNewStory] = useState(false);
@@ -379,7 +399,19 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     document.addEventListener('pointerdown', handleOutside);
     return () => document.removeEventListener('pointerdown', handleOutside);
   }, [templateMenuOpen]);
+
+  useEffect(() => {
+    if (!ratioMenuOpen && !resMenuOpen) return undefined;
+    const handleOutside = (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (ratioMenuOpen && !target?.closest('[data-dropup-menu="ratio"]')) setRatioMenuOpen(false);
+      if (resMenuOpen && !target?.closest('[data-dropup-menu="res"]')) setResMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [ratioMenuOpen, resMenuOpen]);
   const [openingStoryId, setOpeningStoryId] = useState('');
+  const [deletingStoryId, setDeletingStoryId] = useState('');
   const [storageUserId, setStorageUserId] = useState(null);
   const [r2SyncStatus, setR2SyncStatus] = useState('idle');
   const [r2SyncError, setR2SyncError] = useState('');
@@ -388,6 +420,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [recreatingLocationId, setRecreatingLocationId] = useState(null);
   const [isUploadingReference, setIsUploadingReference] = useState(false);
   const busyRef = useRef(false);
+  const productionAbortRef = useRef(null);
+  const stopRequestedRef = useRef(false);
   const runProductionRef = useRef(null);
   const previewVideoRef = useRef(null);
   const audioFileInputRef = useRef(null);
@@ -539,6 +573,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setWorkspace(restored || {});
       setSelectedTemplate(restored?.templateId || localStorage.getItem(TEMPLATE_SELECTION_KEY) || 'zack3d');
       if (restored?.totalDuration) setDuration(`${restored.totalDuration} sec`);
+      if (restored?.resolution) setVideoResolution(restored.resolution);
+      if (restored?.aspectRatio) setVideoAspectRatio(restored.aspectRatio);
       if (restored?.voice) setZ3dVoice(restored.voice);
       setZ3dVoiceEnabled(restored?.voiceEnabled !== false);
       if (restored?.soundEffectsEnabled !== undefined) setSoundEffectsEnabled(restored.soundEffectsEnabled !== false);
@@ -814,7 +850,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const response = await fetch(getApiUrl('/api/ugc/compile-ad'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ script: { fullScript: current.script || current.storyArc || current.topic || 'AI Studio story edit' }, sceneVideos: clips.map((clip) => clip.url), sceneTrims: clips.map((clip) => clip.trim), nodeId: `pipeline_c_cuts_${Date.now()}`, storyId: current.activeStoryId, duration: totalDuration, nativeAudio: true }),
+        body: JSON.stringify({ script: { fullScript: current.script || current.storyArc || current.topic || 'AI Studio story edit' }, sceneVideos: clips.map((clip) => clip.url), sceneTrims: clips.map((clip) => clip.trim), nodeId: `pipeline_c_cuts_${Date.now()}`, storyId: current.activeStoryId, duration: totalDuration, nativeAudio: true, aspectRatio: current.aspectRatio || videoAspectRatio || '9:16', resolution: current.resolution || videoResolution || '720p' }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not apply the storyboard cuts.');
@@ -880,6 +916,14 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     const plannerInput = String(options.plannerInput || rawTopic || topic).trim();
     if (!topic || busyRef.current) return;
     busyRef.current = true;
+    stopRequestedRef.current = false;
+    const productionController = new AbortController();
+    productionAbortRef.current = productionController;
+    const throwIfStopped = () => {
+      if (stopRequestedRef.current || productionController.signal.aborted) {
+        throw new DOMException('Generation stopped by user.', 'AbortError');
+      }
+    };
     let total = Math.max(3, Math.min(55, Number(options.totalDuration) || parseInt(duration, 10) || 10));
     let durations = Array.isArray(options.durations) ? options.durations : [];
     const planDurations = timedDurationsFromPlan(options.plan);
@@ -898,6 +942,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     const storyId = options.storyId || (currentWorkspace.activeStoryId && !currentWorkspace.topic && currentWorkspace.status === 'idle' ? currentWorkspace.activeStoryId : `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
     setBoardTab('Workflow');
     setSelected(null);
+    const activeAspectRatio = options.aspectRatio || videoAspectRatio || '9:16';
+    const activeResolution = options.resolution || videoResolution || '720p';
     const recoveryOptions = {
       topic,
       plannerInput,
@@ -905,6 +951,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       totalDuration: total,
       durations,
       templateId: activeTemplate,
+      aspectRatio: activeAspectRatio,
+      resolution: activeResolution,
       voice: options.voice || z3dVoice,
       voiceEnabled: options.voiceEnabled !== false || Boolean(options.voiceoverFile || options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl),
       voiceReferenceUrl: options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || null,
@@ -995,7 +1043,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       ];
       const planned = options.plan
         ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-argon' }
-        : await planStory(plannerInput, total, durations, activeTemplate, { templateSettings: template.settings, userOverrides: options.userOverrides, inputType: options.inputType, language: options.language, references: planningReferences, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, onWaiting: () => updateWorkspace({ status: 'planning', stageMessage: 'Still planning your story and scene timing...' }) });
+        : await planStory(plannerInput, total, durations, activeTemplate, { templateSettings: template.settings, userOverrides: options.userOverrides, inputType: options.inputType, language: options.language, aspectRatio: activeAspectRatio, references: planningReferences, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, signal: productionController.signal, onWaiting: () => updateWorkspace({ status: 'planning', stageMessage: 'Still planning your story and scene timing...' }) });
+      throwIfStopped();
       const { plan, modelUsed, tokenUsage: planTokenUsage, costBreakdown: planCostBreakdown } = planned;
       const resolvedTokenUsage = planTokenUsage || readWorkspace().planTokenUsage || null;
       const resolvedCostBreakdown = planCostBreakdown || readWorkspace().planCostBreakdown || null;
@@ -1033,13 +1082,15 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
       setStage('character', liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...');
       const imageRequest = async (imagePrompt, refs = [], metadata = {}) => {
+        throwIfStopped();
         const { data: { session } = {} } = await supabase.auth.getSession();
         const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-        const body = JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs });
+        const body = JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: activeAspectRatio, resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs });
         let lastErr = null;
         for (let attempt = 1; attempt <= 5; attempt++) {
+          throwIfStopped();
           try {
-            const response = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers, body });
+            const response = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers, body, signal: productionController.signal });
             const data = await response.json().catch(() => ({}));
             if (response.ok && (data.url || data.imageUrl)) {
               return data.url || data.imageUrl;
@@ -1164,6 +1215,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setStage('motion', `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`}...`);
       const clips = new Array(segments.length);
       for (let index = 0; index < segments.length; index += 1) {
+        throwIfStopped();
         const segmentPlan = segments[index];
         const segmentFrames = segmentPlan.frames;
         const leadFrame = segmentFrames[0];
@@ -1253,14 +1305,13 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               : priorHandoff?.type === 'intentional_cut'
                 ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
                 : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
-        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in vertical 9:16. Keep speaker identity and delivery consistent across clips. No captions, on-screen text, logos, or watermark.`;
+        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity and delivery consistent across clips. No captions, on-screen text, logos, or watermark.`;
         const task = isLiveActionContinuation || useOpeningKeyframe
           ? 'image_to_video'
           : isMicroDrama
             ? (omniReferences.length ? 'reference_to_video' : 'text_to_video')
             : 'image_to_video';
-        const activeResolution = options.resolution || videoResolution || '720p';
-        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: '9:16', resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
+        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: activeAspectRatio, resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
         const data = await response.json().catch(() => ({}));
         const videoUrl = data.videoUrl || data.url || data.urls?.[0];
         if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);
@@ -1272,13 +1323,15 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const existingFinalAsset = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Videos' && asset.finalCut && /^https:\/\//i.test(asset.url || '')) : null;
       let finalVideoUrl = existingFinalAsset?.url || clips[0];
       if (!existingFinalAsset && clips.length > 1) {
+        throwIfStopped();
         setStage('voice', `Joining ${clips.length} video sections into one final video...`);
-        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || topic }, sceneVideos: clips, nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true }) });
+        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || topic }, sceneVideos: clips, nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true, aspectRatio: activeAspectRatio, resolution: activeResolution }) });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not stitch the Omni audiovisual segments.');
-        const finalVideo = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }));
+        const finalVideo = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }), productionController.signal);
         finalVideoUrl = finalVideo.url;
       }
+      throwIfStopped();
       const current = readWorkspace();
       const finalAsset = { id: `${Date.now()}-final`, storyId, kind: 'Videos', title: `${total}s - ${topic}`, url: finalVideoUrl, prompt: plan.voiceover || plan.storyArc, badge: 'FINAL CUT · OMNI AUDIO', assetRole: 'final-cut', finalCut: true, duration: total, nativeAudio: true };
       updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready with its voice and scene sounds.`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: [finalAsset, ...(current.assets || [])], history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready with its spoken lines and scene sounds${clips.length > 1 ? '. The video sections have been joined into one story.' : '.'}` }] });
@@ -1287,10 +1340,19 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the finished story:', saveFailure.message));
       setBoardTab('Scenes');
     } catch (failure) {
-      setError(failure.message || 'Z3D production failed.');
-      updateWorkspace({ status: 'error', stageMessage: failure.message || 'Pipeline C production failed.', error: failure.message || 'Z3D production failed.' });
-      void persistProjectSnapshot(readWorkspace()).catch(() => {});
-    } finally { busyRef.current = false; }
+      if (stopRequestedRef.current || failure?.name === 'AbortError' || productionController.signal.aborted) {
+        setError('');
+        updateWorkspace({ status: 'interrupted', stageMessage: 'Generation stopped. You can continue from here or delete this story.', error: '' });
+        void persistProjectSnapshot(readWorkspace()).catch(() => {});
+      } else {
+        setError(failure.message || 'Z3D production failed.');
+        updateWorkspace({ status: 'error', stageMessage: failure.message || 'Pipeline C production failed.', error: failure.message || 'Z3D production failed.' });
+        void persistProjectSnapshot(readWorkspace()).catch(() => {});
+      }
+    } finally {
+      if (productionAbortRef.current === productionController) productionAbortRef.current = null;
+      busyRef.current = false;
+    }
   };
 
   runProductionRef.current = runProduction;
@@ -1416,6 +1478,101 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     });
     projectSaveQueueRef.current = saveTask;
     await saveTask;
+  };
+
+  const stopProduction = useCallback(() => {
+    stopRequestedRef.current = true;
+    productionAbortRef.current?.abort();
+    productionAbortRef.current = null;
+    busyRef.current = false;
+    setError('');
+    updateWorkspace({
+      status: 'interrupted',
+      stageMessage: 'Generation stopped. You can continue from here or delete this story.',
+      error: '',
+    });
+  }, [updateWorkspace]);
+
+  const deleteStory = async (targetStoryId) => {
+    const current = readWorkspace();
+    const storyId = targetStoryId || current.activeStoryId;
+    if (deletingStoryId) return;
+    if (busyRef.current && storyId === current.activeStoryId) {
+      stopProduction();
+    }
+    setDeletingStoryId(storyId || 'active');
+    setError('');
+    setSavedStoriesError('');
+    try {
+      if (storyId) {
+        const { data: { session } = {} } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          const response = await fetch(getApiUrl(`/api/ugc/pipeline-c/project/${encodeURIComponent(storyId)}`), {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${session.access_token}` },
+          });
+          if (!response.ok && response.status !== 404) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || `Could not delete this story (HTTP ${response.status}).`);
+          }
+        }
+      }
+      setSavedStories((prev) => prev.filter((item) => item.storyId !== storyId));
+      setPersistedAssets((prev) => prev.filter((asset) => asset.storyId !== storyId));
+      const latest = readWorkspace();
+      const remainingAssets = (latest.assets || []).filter((asset) => asset.storyId !== storyId);
+      if (!storyId || storyId === latest.activeStoryId) {
+        const freshStoryId = `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const nextWorkspace = {
+          activeStoryId: freshStoryId,
+          topic: '',
+          templateId: selectedTemplate,
+          templateName: TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',
+          status: 'idle',
+          stageMessage: 'Ready when you are',
+          error: '',
+          plan: null,
+          storyArc: '',
+          script: '',
+          beats: [],
+          characters: [],
+          locationBible: '',
+          durations: [],
+          totalDuration: parseInt(duration, 10) || 10,
+          resolution: videoResolution,
+          aspectRatio: videoAspectRatio,
+          voice: z3dVoice,
+          voiceEnabled: z3dVoiceEnabled,
+          soundEffectsEnabled,
+          continuityLocked: true,
+          sceneEdits: {},
+          manualDraft: null,
+          pendingProduction: null,
+          history: [],
+          assets: remainingAssets,
+          reusableCharacters: latest.reusableCharacters || [],
+          clientUpdatedAt: Date.now(),
+        };
+        localStorage.setItem(activeWorkspaceStorageKey, JSON.stringify(nextWorkspace));
+        lastSavedProjectRef.current = '';
+        lastFailedProjectRef.current = '';
+        setWorkspace(nextWorkspace);
+        setSelected(null);
+        setBoardTab('Workflow');
+        setManualScriptOpen(false);
+        setManualScriptText('');
+        setManualScriptFileName('');
+        setPrompt('');
+        setZ3dInput('');
+        setR2SyncStatus('idle');
+      } else {
+        updateWorkspace({ assets: remainingAssets });
+      }
+    } catch (failure) {
+      setError(userFacingStoryError(failure.message || 'Could not delete this story.'));
+    } finally {
+      setDeletingStoryId('');
+    }
   };
 
   const startNewStory = async () => {
@@ -1687,7 +1844,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const beatLocationAssets = (beat.locationIds || []).map((locationId) => storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
           || storyAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
           || storyAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload')).filter(Boolean);
-        const imageResponse = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: current.activeStoryId, userId: session?.user?.id, assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id, referenceImages: [...(continuityLocked ? beatCastAssets.map((asset) => asset.url) : []), ...beatLocationAssets.map((asset) => asset.url), ...(beatKeyframe ? [beatKeyframe.url] : [])] }) });
+        const imageResponse = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: imagePrompt, aspect_ratio: current.aspectRatio || videoAspectRatio || '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: current.activeStoryId, userId: session?.user?.id, assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id, referenceImages: [...(continuityLocked ? beatCastAssets.map((asset) => asset.url) : []), ...beatLocationAssets.map((asset) => asset.url), ...(beatKeyframe ? [beatKeyframe.url] : [])] }) });
         const imageData = await imageResponse.json().catch(() => ({}));
         keyframe = imageData.url || imageData.imageUrl;
         if (!imageResponse.ok || !keyframe) throw new Error(imageData.error || 'Could not recreate this scene keyframe.');
@@ -1747,7 +1904,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const recreateTask = liveAction
         ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
         : 'image_to_video';
-      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: liveAction ? continuationFrame : keyframe, voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, seed: recreateVoiceSeed, ref_images: liveAction ? dramaRefs : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: liveAction ? dramaRefs.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: '9:16', resolution: videoResolution || '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate}_segment_${beat.id}_${Date.now()}` }) });
+      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: liveAction ? continuationFrame : keyframe, voice: selectedRecreateVoiceId, voiceName: recreateGoogleVoice, seed: recreateVoiceSeed, ref_images: liveAction ? dramaRefs : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: liveAction ? dramaRefs.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: current.aspectRatio || videoAspectRatio || '9:16', resolution: current.resolution || videoResolution || '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate}_segment_${beat.id}_${Date.now()}` }) });
       const videoData = await videoResponse.json().catch(() => ({}));
       const videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
       if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
@@ -1772,7 +1929,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const finalDuration = sceneClips.reduce((sum, clip) => sum + clip.duration, 0);
         let finalVideoUrl = sceneClips.length === 1 && sceneClips[0].trim.start === 0 && sceneClips[0].trim.end >= Number(sceneClips[0].asset.duration || 0) ? sceneClips[0].asset.url : null;
         if (!finalVideoUrl) {
-          const exportResponse = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: { fullScript: refreshed.script || refreshed.storyArc || beat.text }, sceneVideos: sceneClips.map((clip) => clip.asset.url), sceneTrims: sceneClips.map((clip) => clip.trim), nodeId: `pipeline_c_scene_export_${beat.id}_${Date.now()}`, storyId: refreshed.activeStoryId, duration: finalDuration, nativeAudio: true }) });
+          const exportResponse = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: { fullScript: refreshed.script || refreshed.storyArc || beat.text }, sceneVideos: sceneClips.map((clip) => clip.asset.url), sceneTrims: sceneClips.map((clip) => clip.trim), nodeId: `pipeline_c_scene_export_${beat.id}_${Date.now()}`, storyId: refreshed.activeStoryId, duration: finalDuration, nativeAudio: true, aspectRatio: refreshed.aspectRatio || videoAspectRatio || '9:16', resolution: refreshed.resolution || videoResolution || '720p' }) });
         const exportData = await exportResponse.json().catch(() => ({}));
           if (!exportResponse.ok || !exportData.taskId) throw new Error(exportData.error || 'Could not assemble the updated audiovisual segments.');
           const finalVideo = await waitForExport(exportData.taskId, (message) => updateWorkspace({ stageMessage: message }));
@@ -1831,7 +1988,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const response = await fetch(getApiUrl('/api/generate-image'), {
         method: 'POST',
         headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id, assetRole: 'character-sheet', assetTitle: `Character - ${character.name}`, characterId: character.id, referenceImages: uploadedReferenceUrl ? [uploadedReferenceUrl] : [previousSheet?.url].filter(Boolean) }),
+        body: JSON.stringify({ model: 'gemini-nano-banana-2.1', prompt: promptText, aspect_ratio: current.aspectRatio || videoAspectRatio || '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id, assetRole: 'character-sheet', assetTitle: `Character - ${character.name}`, characterId: character.id, referenceImages: uploadedReferenceUrl ? [uploadedReferenceUrl] : [previousSheet?.url].filter(Boolean) }),
       });
       const data = await response.json().catch(() => ({}));
       const imageUrl = data.url || data.imageUrl;
@@ -1951,7 +2108,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         method: 'POST',
         headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          model: 'gemini-nano-banana-2.1', prompt: promptText, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style',
+          model: 'gemini-nano-banana-2.1', prompt: promptText, aspect_ratio: current.aspectRatio || videoAspectRatio || '9:16', resolution: '1K', folder: 'z3d-style',
           projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: currentStoryId, userId: session?.user?.id,
           assetRole: 'location-reference', assetTitle: `Location - ${location.name || location.locationId}`,
           locationId: location.locationId,
@@ -2310,46 +2467,60 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                       const isCurrent = story.storyId === workspace.activeStoryId;
                       const isOpening = openingStoryId === story.storyId;
                       return (
-                        <button
+                        <div
                           key={story.storyId}
-                          type="button"
-                          disabled={busy || Boolean(openingStoryId)}
-                          onClick={() => {
-                            setMobileHistoryOpen(false);
-                            void openSavedStory(story.storyId);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl border text-left transition cursor-pointer disabled:opacity-50 ${
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition ${
                             isCurrent
                               ? 'bg-[#D5FF40]/12 border-[#D5FF40]'
-                              : 'bg-[#12151F] border-[#1F2433] hover:border-[#2E354B]'
+                              : 'bg-[#12151F] border-[#1F2433]'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${
-                                isCurrent
-                                  ? 'bg-[#D5FF40] text-[#0A0B0E]'
-                                  : 'bg-[#0A0B0E] text-[#C0C2B8] border border-[#262B3D]'
-                              }`}
-                            >
-                              {isOpening ? (
-                                <Loader2 size={11} className="animate-spin" />
-                              ) : (
-                                <Play size={11} className="fill-current ml-0.5" />
-                              )}
+                          <button
+                            type="button"
+                            disabled={busy || Boolean(openingStoryId) || Boolean(deletingStoryId)}
+                            onClick={() => {
+                              setMobileHistoryOpen(false);
+                              void openSavedStory(story.storyId);
+                            }}
+                            className="flex items-center justify-between gap-2.5 min-w-0 flex-1 text-left cursor-pointer disabled:opacity-50"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${
+                                  isCurrent
+                                    ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                                    : 'bg-[#0A0B0E] text-[#C0C2B8] border border-[#262B3D]'
+                                }`}
+                              >
+                                {isOpening ? (
+                                  <Loader2 size={11} className="animate-spin" />
+                                ) : (
+                                  <Play size={11} className="fill-current ml-0.5" />
+                                )}
+                              </span>
+                              <span
+                                className={`text-xs font-semibold truncate ${
+                                  isCurrent ? 'text-[#D5FF40]' : 'text-white'
+                                }`}
+                              >
+                                {story.topic || 'Untitled story'}
+                              </span>
+                            </div>
+                            <span className="mono text-[9.5px] text-[#8E97B0] shrink-0">
+                              {Number(story.totalDuration) > 0 ? `${story.totalDuration}s` : 'Saved'}
                             </span>
-                            <span
-                              className={`text-xs font-semibold truncate ${
-                                isCurrent ? 'text-[#D5FF40]' : 'text-white'
-                              }`}
-                            >
-                              {story.topic || 'Untitled story'}
-                            </span>
-                          </div>
-                          <span className="mono text-[9.5px] text-[#8E97B0] shrink-0">
-                            {Number(story.totalDuration) > 0 ? `${story.totalDuration}s` : 'Saved'}
-                          </span>
-                        </button>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(deletingStoryId)}
+                            onClick={() => void deleteStory(story.storyId)}
+                            title="Delete story"
+                            aria-label={`Delete ${story.topic || 'saved story'}`}
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/40 hover:bg-rose-500/20 hover:text-rose-200 transition cursor-pointer disabled:opacity-40"
+                          >
+                            {deletingStoryId === story.storyId ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -2480,8 +2651,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             continuityLocked={continuityLocked}
             toggleContinuity={() => updateWorkspace({ continuityLocked: !continuityLocked })}
             busy={busy}
+            onStop={stopProduction}
              canResume={Boolean(workspace.pendingProduction || workspace.plan || workspace.topic)}
              onResume={resumeProduction}
+            onDeleteStory={deleteStory}
+            deletingStoryId={deletingStoryId}
             recreatingBeatId={recreatingBeatId}
             onRecreateBeat={openRecreateDialog}
              recreatingCharacterId={recreatingCharacterId}
@@ -2556,35 +2730,227 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               )}
             </div>
 
-            <div className="flex shrink-0 rounded-lg border border-white/[.09] bg-black/40 p-0.5">
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={autoMode}
-                onClick={() => changeAutoMode(true)}
-                className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
-                  autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/55'
-                }`}
-              >
-                Auto
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={!autoMode}
-                onClick={() => changeAutoMode(false)}
-                className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
-                  !autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/55'
-                }`}
-              >
-                Manual
-              </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <div className="relative" data-dropup-menu="ratio">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-haspopup="listbox"
+                  aria-expanded={ratioMenuOpen}
+                  aria-label="Video aspect ratio"
+                  onClick={() => { setResMenuOpen(false); setRatioMenuOpen((prev) => !prev); }}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-400/25 bg-[#14161D] px-2 text-[10px] font-bold text-sky-200 transition hover:border-sky-400/50 cursor-pointer disabled:opacity-40"
+                >
+                  <span>{videoAspectRatio}</span>
+                  <ChevronUp size={10} className={`text-white/55 transition-transform ${ratioMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {ratioMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Video aspect ratio"
+                    className="absolute bottom-full right-0 mb-1.5 z-50 w-28 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                  >
+                    {['9:16', '16:9'].map((ratio) => {
+                      const active = videoAspectRatio === ratio;
+                      return (
+                        <button
+                          key={ratio}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            setVideoAspectRatio(ratio);
+                            updateWorkspace({ aspectRatio: ratio });
+                            setRatioMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition cursor-pointer ${
+                            active ? 'bg-sky-400/20 text-sky-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
+                          }`}
+                        >
+                          <span>{ratio}</span>
+                          {active && <Check size={11} className="text-sky-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="relative" data-dropup-menu="res">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-haspopup="listbox"
+                  aria-expanded={resMenuOpen}
+                  aria-label="Video output resolution"
+                  onClick={() => { setRatioMenuOpen(false); setResMenuOpen((prev) => !prev); }}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-violet-400/25 bg-[#14161D] px-2 text-[10px] font-bold text-violet-200 transition hover:border-violet-400/50 cursor-pointer disabled:opacity-40"
+                >
+                  <span>{videoResolution}</span>
+                  <ChevronUp size={10} className={`text-white/55 transition-transform ${resMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {resMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Video output resolution"
+                    className="absolute bottom-full right-0 mb-1.5 z-50 w-28 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                  >
+                    {['720p', '1080p'].map((res) => {
+                      const active = videoResolution === res;
+                      return (
+                        <button
+                          key={res}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            setVideoResolution(res);
+                            updateWorkspace({ resolution: res });
+                            setResMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition cursor-pointer ${
+                            active ? 'bg-violet-400/20 text-violet-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
+                          }`}
+                        >
+                          <span>{res}</span>
+                          {active && <Check size={11} className="text-violet-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {busy && (
+                <button
+                  type="button"
+                  onClick={stopProduction}
+                  title="Stop current generation"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 text-[9px] font-bold text-rose-200 transition hover:bg-rose-500/30 cursor-pointer"
+                >
+                  <Square size={9} className="fill-current" />
+                  <span>Stop</span>
+                </button>
+              )}
+              <div className="flex rounded-lg border border-white/[.09] bg-black/40 p-0.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={autoMode}
+                  onClick={() => changeAutoMode(true)}
+                  className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                    autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/55'
+                  }`}
+                >
+                  Auto
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={!autoMode}
+                  onClick={() => changeAutoMode(false)}
+                  className={`rounded-md px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                    !autoMode ? 'bg-[#d2ff58] text-[#171a0b]' : 'text-white/55'
+                  }`}
+                >
+                  Manual
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="hidden lg:flex flex-wrap items-center justify-between gap-3 px-3 pb-2 pt-1">
-            <div><div className="text-[8px] font-semibold text-white/70">Creation mode</div><div className="mt-0.5 text-[7px] text-white/35">{autoMode ? 'One click: script, references, and video.' : 'Review the script and cast sheets before video generation.'}</div></div>
+          <div className="hidden lg:flex flex-wrap items-center justify-end gap-2 px-3 pb-2 pt-1">
             <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <div className="relative" data-dropup-menu="ratio">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-haspopup="listbox"
+                  aria-expanded={ratioMenuOpen}
+                  aria-label="Video aspect ratio"
+                  onClick={() => { setResMenuOpen(false); setRatioMenuOpen((prev) => !prev); }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#14161D] px-2.5 text-[9px] font-bold text-sky-200 transition hover:border-sky-400/50 cursor-pointer disabled:opacity-40"
+                >
+                  <span>{videoAspectRatio}</span>
+                  <ChevronUp size={10} className={`text-white/50 transition-transform ${ratioMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {ratioMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Video aspect ratio"
+                    className="absolute bottom-full left-0 mb-1.5 z-50 w-32 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                  >
+                    {['9:16', '16:9'].map((ratio) => {
+                      const active = videoAspectRatio === ratio;
+                      return (
+                        <button
+                          key={ratio}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            setVideoAspectRatio(ratio);
+                            updateWorkspace({ aspectRatio: ratio });
+                            setRatioMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[9px] font-bold transition cursor-pointer ${
+                            active ? 'bg-sky-400/20 text-sky-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
+                          }`}
+                        >
+                          <span>{ratio}</span>
+                          {active && <Check size={11} className="text-sky-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="relative" data-dropup-menu="res">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-haspopup="listbox"
+                  aria-expanded={resMenuOpen}
+                  aria-label="Video output resolution"
+                  onClick={() => { setRatioMenuOpen(false); setResMenuOpen((prev) => !prev); }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-400/25 bg-[#14161D] px-2.5 text-[9px] font-bold text-violet-200 transition hover:border-violet-400/50 cursor-pointer disabled:opacity-40"
+                >
+                  <span>{videoResolution}</span>
+                  <ChevronUp size={10} className={`text-white/50 transition-transform ${resMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {resMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Video output resolution"
+                    className="absolute bottom-full left-0 mb-1.5 z-50 w-32 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                  >
+                    {['720p', '1080p'].map((res) => {
+                      const active = videoResolution === res;
+                      return (
+                        <button
+                          key={res}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            setVideoResolution(res);
+                            updateWorkspace({ resolution: res });
+                            setResMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[9px] font-bold transition cursor-pointer ${
+                            active ? 'bg-violet-400/20 text-violet-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
+                          }`}
+                        >
+                          <span>{res}</span>
+                          {active && <Check size={11} className="text-violet-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className="relative" ref={savedStoriesMenuRef}>
                 <button type="button" disabled={busy || Boolean(openingStoryId)} title="Choose a saved story to reopen" aria-haspopup="dialog" aria-expanded={savedStoriesMenuOpen} aria-controls="saved-stories-menu" onClick={() => {
                   const shouldOpen = !savedStoriesMenuOpen;
@@ -2593,7 +2959,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 }} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[.035] px-2.5 text-[8px] font-medium text-white/70 transition hover:border-sky-300/30 hover:bg-sky-300/[.06] hover:text-white disabled:opacity-40">{savedStoriesLoading ? <Loader2 size={11} className="animate-spin"/> : <FolderOpen size={11} className="text-sky-200"/>}<span>Saved stories</span>{savedStories.length > 0 && <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[7px] text-white/60">{savedStories.length}</span>}<ChevronDown size={10} className={`text-white/40 transition-transform ${savedStoriesMenuOpen ? 'rotate-180' : ''}`}/></button>
                 {savedStoriesMenuOpen && <section id="saved-stories-menu" role="dialog" aria-label="Saved stories" className="absolute bottom-full right-0 z-[100] mb-2 flex max-h-[min(60vh,26rem)] w-[22rem] max-w-[calc(100vw_-_1.5rem)] flex-col overflow-hidden rounded-2xl border border-white/[.12] bg-[#111317]/[.98] shadow-[0_20px_70px_rgba(0,0,0,.65)] backdrop-blur-xl">
                   <header className="flex shrink-0 items-center justify-between border-b border-white/[.08] px-3.5 py-3">
-                    <div><div className="text-[10px] font-semibold text-white/90">Saved stories <span className="ml-1 text-white/40">{savedStories.length}</span></div><p className="mt-0.5 text-[8px] text-white/40">Choose a story to reopen its storyboard.</p></div>
+                    <div><div className="text-[10px] font-semibold text-white/90">Saved stories <span className="ml-1 text-white/40">{savedStories.length}</span></div><p className="mt-0.5 text-[8px] text-white/40">Choose a story to reopen or delete.</p></div>
                     <button type="button" onClick={() => setSavedStoriesMenuOpen(false)} aria-label="Close saved stories" className="rounded-md px-2 py-1 text-[8px] text-white/45 transition hover:bg-white/[.07] hover:text-white">Close</button>
                   </header>
                   {savedStoriesError && <p role="alert" className="mx-3 mt-3 rounded-lg border border-rose-300/15 bg-rose-300/[.05] px-2.5 py-2 text-[8px] text-rose-100/80">{savedStoriesError}</p>}
@@ -2603,31 +2969,40 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                         : <div className="space-y-1">{savedStories.map((story) => {
                           const isCurrentStory = story.storyId === workspace.activeStoryId;
                           const isOpening = openingStoryId === story.storyId;
-                          return <button key={story.storyId} type="button" disabled={busy || Boolean(openingStoryId)} onClick={() => void openSavedStory(story.storyId)} className={`block w-full rounded-xl border px-3 py-2.5 text-left transition ${isCurrentStory ? 'border-[#d2ff58]/25 bg-[#d2ff58]/[.06]' : 'border-white/[.06] bg-white/[.025] hover:border-sky-300/25 hover:bg-sky-300/[.045]'} disabled:cursor-wait disabled:opacity-55`}>
-                            <span className="flex items-start justify-between gap-3"><span className="min-w-0 truncate text-[9px] font-semibold text-white/85">{story.topic || 'Untitled story'}</span>{isOpening ? <Loader2 size={11} className="shrink-0 animate-spin text-sky-200"/> : isCurrentStory ? <span className="shrink-0 rounded-full bg-[#d2ff58]/10 px-1.5 py-0.5 text-[7px] font-medium text-[#d2ff58]">Open now</span> : null}</span>
-                            <span className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[7px] text-white/45"><span>{story.templateName || 'Zack D 3D'}</span><span aria-hidden="true">·</span><span>{Number(story.totalDuration) > 0 ? `${story.totalDuration}s` : 'Duration not set'}</span><span aria-hidden="true">·</span><span>{savedStoryStatusLabel(story.status)}</span></span>
-                            <span className="mt-1 block text-[7px] text-white/30">Saved {formatSavedStoryDate(story.updatedAt)}</span>
-                          </button>;
+                          return <div key={story.storyId} className={`flex items-center gap-1.5 rounded-xl border px-2 py-2 transition ${isCurrentStory ? 'border-[#d2ff58]/25 bg-[#d2ff58]/[.06]' : 'border-white/[.06] bg-white/[.025] hover:border-sky-300/25 hover:bg-sky-300/[.045]'}`}>
+                            <button type="button" disabled={busy || Boolean(openingStoryId) || Boolean(deletingStoryId)} onClick={() => void openSavedStory(story.storyId)} className="block min-w-0 flex-1 px-1 py-0.5 text-left disabled:cursor-wait disabled:opacity-55 cursor-pointer">
+                              <span className="flex items-start justify-between gap-3"><span className="min-w-0 truncate text-[9px] font-semibold text-white/85">{story.topic || 'Untitled story'}</span>{isOpening ? <Loader2 size={11} className="shrink-0 animate-spin text-sky-200"/> : isCurrentStory ? <span className="shrink-0 rounded-full bg-[#d2ff58]/10 px-1.5 py-0.5 text-[7px] font-medium text-[#d2ff58]">Open now</span> : null}</span>
+                              <span className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[7px] text-white/45"><span>{story.templateName || 'Zack D 3D'}</span><span aria-hidden="true">·</span><span>{Number(story.totalDuration) > 0 ? `${story.totalDuration}s` : 'Duration not set'}</span><span aria-hidden="true">·</span><span>{savedStoryStatusLabel(story.status)}</span></span>
+                              <span className="mt-1 block text-[7px] text-white/30">Saved {formatSavedStoryDate(story.updatedAt)}</span>
+                            </button>
+                            <button type="button" disabled={Boolean(deletingStoryId)} onClick={() => void deleteStory(story.storyId)} title="Delete saved story" aria-label={`Delete ${story.topic || 'saved story'}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/40 transition hover:bg-rose-500/20 hover:text-rose-200 cursor-pointer disabled:opacity-40">{deletingStoryId === story.storyId ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}</button>
+                          </div>;
                         })}</div>}
                   </div>
                 </section>}
               </div>
+              {busy && (
+                <button type="button" onClick={stopProduction} title="Stop current generation" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 text-[8px] font-bold text-rose-200 transition hover:bg-rose-500/30 hover:text-white cursor-pointer">
+                  <Square size={9} className="fill-current" />
+                  <span>Stop</span>
+                </button>
+              )}
               <button type="button" disabled={busy || startingNewStory} onClick={startNewStory} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d2ff58]/30 bg-[#d2ff58]/[.06] px-2.5 text-[8px] font-semibold text-[#d2ff58] transition hover:border-sky-300/40 hover:bg-[#d2ff58]/[.1] disabled:opacity-40"><span className="grid h-5 w-5 place-items-center rounded-md bg-gradient-to-br from-[#e2ff79] via-[#b7ee48] to-sky-300 text-[#14170b] shadow-[0_0_9px_rgba(210,255,88,.2)]">{startingNewStory ? <Loader2 size={11} className="animate-spin"/> : <Plus size={12}/>}</span>New story</button>
               <div className="flex rounded-lg border border-white/[.09] bg-black/30 p-0.5"><button type="button" disabled={busy} aria-pressed={autoMode} onClick={() => changeAutoMode(true)} className={"rounded-md px-3 py-1.5 text-[8px] font-semibold transition " + (autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}>Auto</button><button type="button" disabled={busy} aria-pressed={!autoMode} onClick={() => changeAutoMode(false)} className={"rounded-md px-3 py-1.5 text-[8px] font-semibold transition " + (!autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}>Manual</button></div>
             </div>
           </div>
           <audio ref={audioPreviewAudioRef} className="hidden" onEnded={() => setZ3dVoiceoverPlaying(false)} />
           <input ref={productPhotoInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => handleProductPhotoFile(event.target.files?.[0])} />
-          <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={productPhotoName} referenceImageUrl={productPhotoUrl} handleClearReferenceImage={clearProductPhoto} handleReferenceImageFile={handleProductPhotoFile} referenceImageInputRef={productPhotoInputRef} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-1.5"><button type="button" title="Upload a product photo to analyze and feature in the ad" onClick={() => productPhotoInputRef.current?.click()} className={`flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[10px] font-bold transition cursor-pointer ${productPhotoName ? 'border-[#d2ff58]/50 bg-[#d2ff58]/15 text-[#d2ff58]' : 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/50 hover:bg-emerald-500/15'}`}><ImagePlus className="w-3 h-3"/>{productPhotoName ? 'Product ✓' : 'Product'}</button><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 text-[10px] font-bold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15 cursor-pointer"><Icon3DScript className="w-3 h-3"/>Script</button><label title="Output video length" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-2.5 text-[10px] font-bold text-white transition hover:border-sky-400/50"><Icon3DClapper className="w-3 h-3"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label><label title="Video output resolution" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 text-[10px] font-bold text-violet-200 transition hover:border-violet-400/50"><select aria-label="Video output resolution" value={videoResolution} onChange={(event) => { setVideoResolution(event.target.value); updateWorkspace({ resolution: event.target.value }); }} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-violet-100 outline-none">{["720p","1080p"].map((res) => <option key={res} value={res} className="bg-[#17181a]">{res}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,resolution:videoResolution,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
+          <StudioInputConsole alignRight hideStorytellerBanner inputAccessory={productPhotoUrl ? (<div className="relative mt-0.5 flex shrink-0 items-center gap-1.5 rounded-xl border border-[#d2ff58]/40 bg-[#d2ff58]/10 p-1 pr-2"><img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-9 w-9 rounded-lg object-cover border border-white/15" /><div className="min-w-0 max-w-[78px]"><div className="truncate text-[9px] font-bold text-[#d2ff58]">Product</div><div className="truncate text-[8px] text-white/60">{productPhotoName}</div></div><button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-black/60 text-white/75 hover:bg-rose-500/80 hover:text-white transition cursor-pointer"><X size={10} /></button></div>) : (<button type="button" onClick={() => productPhotoInputRef.current?.click()} title="Upload product photo (optional)" className="mt-0.5 flex h-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-emerald-400/35 bg-emerald-500/[.07] px-2.5 text-emerald-200 transition hover:border-emerald-400/70 hover:bg-emerald-500/[.14] cursor-pointer"><ImagePlus className="h-3.5 w-3.5" /><span className="text-[8px] font-bold leading-none">Product</span></button>)} inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Add a product photo or type any product to make it...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story or type any product to make it...' : 'Describe your Zack D 3D explainer or type any product to make it...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio={videoAspectRatio} setAspectRatio={(ratio) => { setVideoAspectRatio(ratio); updateWorkspace({ aspectRatio: ratio }); }} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={productPhotoName} referenceImageUrl={productPhotoUrl} handleClearReferenceImage={clearProductPhoto} handleReferenceImageFile={handleProductPhotoFile} referenceImageInputRef={productPhotoInputRef} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-1.5"><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 text-[10px] font-bold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15 cursor-pointer"><Icon3DScript className="w-3 h-3"/>Script</button><label title="Output video length" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-2.5 text-[10px] font-bold text-white transition hover:border-sky-400/50"><Icon3DClapper className="w-3 h-3"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,resolution:videoResolution,aspectRatio:videoAspectRatio,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
         </div>
       </main>
       <aside className="hidden lg:flex relative h-full w-[390px] shrink-0 flex-col overflow-hidden border-l border-white/[.08] bg-[#0e0f11] xl:w-[420px]">
         <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-sky-400/[.08] blur-[80px]"/><div className="pointer-events-none absolute -bottom-24 -left-16 h-64 w-64 rounded-full bg-[#d2ff58]/[.07] blur-[80px]"/>
-        <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10"><Icon3DPlay className="w-3.5 h-3.5"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[180px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><div className="flex items-center gap-1.5">{activePreviewItem?.url && <button type="button" onClick={() => void handleMobileDownload(activePreviewItem)} title={activePreviewItem.kind === 'Images' ? 'Download Image' : 'Download Video MP4'} className="inline-flex items-center gap-1 rounded-lg border border-[#d5ff40]/40 bg-[#d5ff40]/15 px-2.5 py-1 text-[9px] font-bold text-[#d5ff40] transition hover:bg-[#d5ff40] hover:text-[#0a0b0e] cursor-pointer"><Download size={11}/><span>Download</span></button>}<button type="button" onClick={() => setShowCCStudio((prev) => !prev)} title="CC Subtitles: Change Style, Size & Position" className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9px] font-bold transition cursor-pointer ${showCCStudio ? 'border-[#d5ff40] bg-[#d5ff40] text-[#0a0b0e] shadow-[0_0_12px_rgba(213,255,64,.35)]' : 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:border-amber-400/60 hover:bg-amber-400/20'}`}><MessageSquare size={11}/><span>CC</span></button><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">9:16</span></div></div>
+        <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10"><Icon3DPlay className="w-3.5 h-3.5"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[180px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><div className="flex items-center gap-1.5">{activePreviewItem?.url && <button type="button" onClick={() => void handleMobileDownload(activePreviewItem)} title={activePreviewItem.kind === 'Images' ? 'Download Image' : 'Download Video MP4'} className="inline-flex items-center gap-1 rounded-lg border border-[#d5ff40]/40 bg-[#d5ff40]/15 px-2.5 py-1 text-[9px] font-bold text-[#d5ff40] transition hover:bg-[#d5ff40] hover:text-[#0a0b0e] cursor-pointer"><Download size={11}/><span>Download</span></button>}<button type="button" onClick={() => setShowCCStudio((prev) => !prev)} title="CC Subtitles: Change Style, Size & Position" className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9px] font-bold transition cursor-pointer ${showCCStudio ? 'border-[#d5ff40] bg-[#d5ff40] text-[#0a0b0e] shadow-[0_0_12px_rgba(213,255,64,.35)]' : 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:border-amber-400/60 hover:bg-amber-400/20'}`}><MessageSquare size={11}/><span>CC</span></button><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">{videoAspectRatio} · {videoResolution}</span></div></div>
         <div className="custom-scrollbar relative min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {(() => { const item = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images'); return <>
-            <div className="relative mx-auto w-full max-w-[360px] rounded-[26px] bg-gradient-to-br from-[#d2ff58]/50 via-sky-300/25 to-violet-400/35 p-px shadow-[0_0_36px_rgba(210,255,88,.09),0_20px_70px_rgba(0,0,0,.45)]">
-              <div className="relative aspect-[9/16] overflow-hidden rounded-[25px] bg-black">
+            <div className={`relative mx-auto w-full ${videoAspectRatio === '16:9' ? 'max-w-full' : 'max-w-[360px]'} rounded-[26px] bg-gradient-to-br from-[#d2ff58]/50 via-sky-300/25 to-violet-400/35 p-px shadow-[0_0_36px_rgba(210,255,88,.09),0_20px_70px_rgba(0,0,0,.45)]`}>
+              <div className={`relative ${videoAspectRatio === '16:9' ? 'aspect-[16/9]' : 'aspect-[9/16]'} overflow-hidden rounded-[25px] bg-black`}>
                 {item?.kind === 'Videos' ? <video ref={previewVideoRef} key={item.id} src={item.url} playsInline muted={previewMuted} onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="h-full w-full cursor-pointer object-contain" onPlay={() => setIsPreviewPlaying(true)} onPause={() => setIsPreviewPlaying(false)} onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { setPreviewDuration(event.currentTarget.duration || Number(item.duration) || 0); setPreviewTime(0); }} onEnded={() => setIsPreviewPlaying(false)} /> : item?.kind === 'Images' ? <img src={item.url} alt={item.title || 'Selected visual'} className="h-full w-full object-contain" /> : <div className="flex h-full flex-col items-center justify-center text-center text-[9px] text-white/35"><span className="grid h-12 w-12 place-items-center rounded-2xl border border-sky-400/25 bg-sky-500/10"><Icon3DClapper className="w-6 h-6"/></span><span className="mt-3">Your final video appears here</span><span className="mt-1 text-[7px] text-white/25">Generate a story to preview it</span></div>}
                 {item?.kind === 'Videos' && <>
                   <CaptionLayerOverlay

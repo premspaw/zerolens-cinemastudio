@@ -20,6 +20,8 @@ export interface StudioInputConsoleProps {
   hideTimingPill?: boolean;
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
+  hideStorytellerBanner?: boolean;
+  inputAccessory?: React.ReactNode;
   composerAccessory?: React.ReactNode;
   activePopover: "format" | "engine" | "timing" | "voice" | null;
   setActivePopover: React.Dispatch<
@@ -90,6 +92,8 @@ export default function StudioInputConsole({
   hideTimingPill = false,
   hideFormatPill = false,
   hideEnginePill = false,
+  hideStorytellerBanner = false,
+  inputAccessory,
   composerAccessory,
   activePopover,
   setActivePopover,
@@ -244,22 +248,24 @@ export default function StudioInputConsole({
             )}
 
             {/* Image Storyteller Controller Banner */}
-            <ConsoleStorytellerBanner
-              studioMode={studioMode}
-              format={format}
-              audioVoiceoverName={audioVoiceoverName}
-              audioVoiceoverUrl={audioVoiceoverUrl}
-              audioVoiceoverDuration={audioVoiceoverDuration}
-              audioVoiceoverPlaying={audioVoiceoverPlaying}
-              toggleAudioVoiceoverPreview={toggleAudioVoiceoverPreview}
-              handleClearAudioVoiceover={handleClearAudioVoiceover}
-              audioFileInputRef={audioFileInputRef}
-              audioPreviewAudioRef={audioPreviewAudioRef}
-              referenceImageName={referenceImageName}
-              referenceImageUrl={referenceImageUrl}
-              handleClearReferenceImage={handleClearReferenceImage}
-              referenceImageInputRef={referenceImageInputRef}
-            />
+            {!hideStorytellerBanner && (
+              <ConsoleStorytellerBanner
+                studioMode={studioMode}
+                format={format}
+                audioVoiceoverName={audioVoiceoverName}
+                audioVoiceoverUrl={audioVoiceoverUrl}
+                audioVoiceoverDuration={audioVoiceoverDuration}
+                audioVoiceoverPlaying={audioVoiceoverPlaying}
+                toggleAudioVoiceoverPreview={toggleAudioVoiceoverPreview}
+                handleClearAudioVoiceover={handleClearAudioVoiceover}
+                audioFileInputRef={audioFileInputRef}
+                audioPreviewAudioRef={audioPreviewAudioRef}
+                referenceImageName={referenceImageName}
+                referenceImageUrl={referenceImageUrl}
+                handleClearReferenceImage={handleClearReferenceImage}
+                referenceImageInputRef={referenceImageInputRef}
+              />
+            )}
 
             {/* Top: Text Input + Pip + Clear button */}
             <div className="px-3.5 pt-2 pb-1 relative flex items-start gap-2.5">
@@ -285,6 +291,8 @@ export default function StudioInputConsole({
                   interactive={true}
                 />
               </div>
+
+              {inputAccessory}
 
               <textarea
                 ref={textareaRef as React.RefObject<HTMLTextAreaElement>}

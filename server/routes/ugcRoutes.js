@@ -760,7 +760,9 @@ Return ONLY valid JSON.`
     router.post('/compile-ad', async (req, res) => {
         try {
             const user=await requireAuth(req);
-            const { script, sceneVideos, bgMusicPath, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId } = req.body;
+            const { script, sceneVideos, bgMusicPath, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p' } = req.body;
+            const validAspectRatio = aspectRatio === '16:9' ? '16:9' : '9:16';
+            const validResolution = String(resolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p';
             validateExportInput({ script, sceneVideos, bgMusicPath, nodeId });
             if (!script || !sceneVideos || !sceneVideos.length) {
                 throw new Error("Missing script or scene videos for compilation");
@@ -798,13 +800,13 @@ Return ONLY valid JSON.`
                 nativeAudio === true,
                 sceneTrims,
                 user.id,
-                { pipelineC: String(nodeId || '').startsWith('pipeline_c_') }
+                { pipelineC: String(nodeId || '').startsWith('pipeline_c_'), aspectRatio: validAspectRatio, resolution: validResolution }
             ).then(async result => {
                 const isPipelineC = String(nodeId || '').startsWith('pipeline_c_');
                 if (isPipelineC && result?.url) {
                     if (!/^https:\/\//i.test(result.url)) throw Object.assign(new Error('FFmpeg completed the export, but the final video could not be saved to durable user storage.'), { status: 503 });
-                    const metadata = { aspect: '9:16', folder: 'generated', projectId: 'z3d-style', project_id: 'z3d-style', pipeline: 'pipeline-c', ...(storyId ? { storyId } : {}), nodeId, durationSec: Number(duration) || null, nativeAudio: nativeAudio === true, finalCut: true, assetRole: 'final-cut', assetTitle: `${Number(duration) || 0}s - ${script?.fullScript || 'Pipeline C final cut'}`.slice(0, 200) };
-                    const asset = { name: result.filename, type: 'video', url: result.url, user_id: user.id, project_id: 'z3d-style', aspect: '9:16', prompt: script?.fullScript || '', engine: 'Pipeline C FFmpeg', metadata };
+                    const metadata = { aspect: validAspectRatio, resolution: validResolution, folder: 'generated', projectId: 'z3d-style', project_id: 'z3d-style', pipeline: 'pipeline-c', ...(storyId ? { storyId } : {}), nodeId, durationSec: Number(duration) || null, nativeAudio: nativeAudio === true, finalCut: true, assetRole: 'final-cut', assetTitle: `${Number(duration) || 0}s - ${script?.fullScript || 'Pipeline C final cut'}`.slice(0, 200) };
+                    const asset = { name: result.filename, type: 'video', url: result.url, user_id: user.id, project_id: 'z3d-style', aspect: validAspectRatio, prompt: script?.fullScript || '', engine: 'Pipeline C FFmpeg', metadata };
                     try { saveLocalAsset?.(asset); } catch (saveError) { console.warn('[Pipeline C] Could not save final export to local asset index:', saveError.message); }
                     const dbClient = deps.supabaseAdmin || supabase;
                     if (dbClient && isValidUuid(user.id)) {
@@ -1614,6 +1616,31 @@ Return ONLY valid JSON.`
             console.error('[PIPELINE-C] Saved story restore failed:', error);
             const networkUnavailable = isR2UnavailableError(error);
             return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: error.message || 'Could not restore the Pipeline C story.' });
+        }
+    });
+
+    router.delete('/pipeline-c/project/:storyId', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser;
+            if (!user?.id) return res.status(401).json({ error: 'Sign in to delete a Pipeline C story.' });
+            if (!deps.storageService?.isR2Configured?.()) return res.status(503).json({ error: 'Cloudflare R2 is not configured; Pipeline C stories cannot be deleted.' });
+            const storyId = storageSegment(String(req.params.storyId || ''), 'story ID');
+            const key = `users/${user.id}/pipeline-c/projects/${storyId}.json`;
+            await deps.storageService.deleteAssetFromStorage(key);
+            const activeKey = `users/${user.id}/pipeline-c/active.json`;
+            try {
+                const activeProject = safeParseR2Project(await deps.storageService.readFromR2(activeKey));
+                if (activeProject?.ownerUserId === user.id && activeProject?.pipeline === 'pipeline-c' && (activeProject.storyId || activeProject.activeStoryId) === storyId) {
+                    await deps.storageService.deleteAssetFromStorage(activeKey);
+                }
+            } catch (activeError) {
+                if (!isR2NotFound(activeError)) throw activeError;
+            }
+            return res.json({ deleted: true, storyId });
+        } catch (error) {
+            console.error('[PIPELINE-C] Saved story delete failed:', error);
+            const networkUnavailable = isR2UnavailableError(error);
+            return res.status(networkUnavailable ? 503 : error.status || 500).json({ error: error.message || 'Could not delete the Pipeline C story.' });
         }
     });
 

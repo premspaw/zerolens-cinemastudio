@@ -564,8 +564,8 @@ export interface VoiceLanguageItem {
 }
 
 export const VOICE_LANGUAGES: VoiceLanguageItem[] = [
-  // Gemini Studio Multilingual 30 Voices
-  { id: "GEMINI", label: "Gemini Studio (30 Voices)", nativeLabel: "✨ Multilingual", flag: "✨", category: "international" },
+  // Multilingual Voices
+  { id: "GEMINI", label: "Voice", nativeLabel: "Multilingual", flag: "🎙️", category: "international" },
 
   // International Languages
   { id: "EN-US", label: "English (US)", flag: "🇺🇸", category: "international" },
@@ -594,37 +594,37 @@ export interface VoiceOptionItem {
 }
 
 export const VOICE_OPTIONS: VoiceOptionItem[] = [
-  // ── Gemini Studio Multilingual Voices (30 Google Gemini Prebuilts) ────────
-  { id: "GEMINI-PUCK", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Puck", persona: "Playful & Upbeat • Natural Multilingual", name: "Puck • Playful & Upbeat" },
-  { id: "GEMINI-AOEDE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Aoede", persona: "Breezy & Melodic • High Narrative Clarity", name: "Aoede • Breezy & Melodic" },
-  { id: "GEMINI-KORE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Kore", persona: "Firm & Professional • Clear Articulation", name: "Kore • Firm & Professional" },
-  { id: "GEMINI-FENRIR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Fenrir", persona: "Excitable & High-Energy • Dramatic Turn", name: "Fenrir • High Energy" },
-  { id: "GEMINI-CHARON", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Charon", persona: "Informative & Steady • Clear Cadence", name: "Charon • Informative & Clear" },
-  { id: "GEMINI-ZEPHYR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Zephyr", persona: "Bright & Velvety • Cinematic Documentary", name: "Zephyr • Cinematic & Bright" },
-  { id: "GEMINI-ORUS", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Orus", persona: "Firm & Authoritative • Resonant Tone", name: "Orus • Authoritative & Deep" },
-  { id: "GEMINI-LEDA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Leda", persona: "Youthful & Friendly • Relatable Creator", name: "Leda • Youthful & Friendly" },
-  { id: "GEMINI-ACHERNAR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Achernar", persona: "Soft & Gentle • Delicate Storytelling", name: "Achernar • Soft & Gentle" },
-  { id: "GEMINI-ACHIRD", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Achird", persona: "Friendly & Natural • Lower Middle Pitch", name: "Achird • Friendly & Natural" },
-  { id: "GEMINI-ALGENIB", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Algenib", persona: "Gravelly & Deep • Character Delivery", name: "Algenib • Gravelly & Deep" },
-  { id: "GEMINI-ALGIEBA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Algieba", persona: "Smooth & Warm • Rich Storytelling", name: "Algieba • Smooth & Warm" },
-  { id: "GEMINI-ALNILAM", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Alnilam", persona: "Firm & Steady • Grounded Delivery", name: "Alnilam • Firm & Steady" },
-  { id: "GEMINI-AUTONOE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Autonoe", persona: "Bright & Clear • Crisp Articulation", name: "Autonoe • Bright & Clear" },
-  { id: "GEMINI-CALLIRRHOE", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Callirrhoe", persona: "Easy-going & Conversational • Relatable", name: "Callirrhoe • Easy-going" },
-  { id: "GEMINI-DESPINA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Despina", persona: "Smooth & Intimate • Soft Pacing", name: "Despina • Smooth & Intimate" },
-  { id: "GEMINI-ENCELADUS", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Enceladus", persona: "Breathy & Close • Near-Mic Proximity", name: "Enceladus • Breathy & Close" },
-  { id: "GEMINI-ERINOME", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Erinome", persona: "Clear & Direct • Crisp Voice", name: "Erinome • Clear & Direct" },
-  { id: "GEMINI-GACRUX", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Gacrux", persona: "Mature & Deep • Resonant Authority", name: "Gacrux • Mature & Deep" },
-  { id: "GEMINI-IAPETUS", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Iapetus", persona: "Clear & Natural • Effortless Delivery", name: "Iapetus • Clear & Natural" },
-  { id: "GEMINI-LAOMEDEIA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Laomedeia", persona: "Upbeat & Friendly • Warm Enthusiasm", name: "Laomedeia • Upbeat & Friendly" },
-  { id: "GEMINI-PULCHERRIMA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Pulcherrima", persona: "Forward & Expressive • Dynamic Story", name: "Pulcherrima • Expressive" },
-  { id: "GEMINI-RASALGETHI", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Rasalgethi", persona: "Informative & Steady • Calm Pacing", name: "Rasalgethi • Steady Narrator" },
-  { id: "GEMINI-SADACHBIA", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Sadachbia", persona: "Lively & Low Pitch • Charismatic", name: "Sadachbia • Lively & Warm" },
-  { id: "GEMINI-SADALTAGER", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Sadaltager", persona: "Knowledgeable & Measured • Documentary", name: "Sadaltager • Knowledgeable" },
-  { id: "GEMINI-SCHEDAR", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Schedar", persona: "Even & Balanced • Neutral Tone", name: "Schedar • Balanced & Calm" },
-  { id: "GEMINI-SULAFAT", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Sulafat", persona: "Warm & Middle Pitch • Inviting Voice", name: "Sulafat • Warm & Inviting" },
-  { id: "GEMINI-UMBRIEL", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Umbriel", persona: "Easy-going & Casual • Lower Pitch", name: "Umbriel • Casual & Relaxed" },
-  { id: "GEMINI-VINDEMIATRIX", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Vindemiatrix", persona: "Gentle & Poised • Elegant Storytelling", name: "Vindemiatrix • Poised & Gentle" },
-  { id: "GEMINI-ZUBENELGENUBI", lang: "GEMINI", label: "GEMINI", flag: "✨", characterName: "Zubenelgenubi", persona: "Casual & Lower Middle Pitch • Conversational", name: "Zubenelgenubi • Casual & Grounded" },
+  // ── Multilingual Voices ────────────────────────────────────────────────────
+  { id: "GEMINI-PUCK", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Puck", persona: "Playful & Upbeat • Natural Multilingual", name: "Puck • Playful & Upbeat" },
+  { id: "GEMINI-AOEDE", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Aoede", persona: "Breezy & Melodic • High Narrative Clarity", name: "Aoede • Breezy & Melodic" },
+  { id: "GEMINI-KORE", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Kore", persona: "Firm & Professional • Clear Articulation", name: "Kore • Firm & Professional" },
+  { id: "GEMINI-FENRIR", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Fenrir", persona: "Excitable & High-Energy • Dramatic Turn", name: "Fenrir • High Energy" },
+  { id: "GEMINI-CHARON", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Charon", persona: "Informative & Steady • Clear Cadence", name: "Charon • Informative & Clear" },
+  { id: "GEMINI-ZEPHYR", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Zephyr", persona: "Bright & Velvety • Cinematic Documentary", name: "Zephyr • Cinematic & Bright" },
+  { id: "GEMINI-ORUS", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Orus", persona: "Firm & Authoritative • Resonant Tone", name: "Orus • Authoritative & Deep" },
+  { id: "GEMINI-LEDA", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Leda", persona: "Youthful & Friendly • Relatable Creator", name: "Leda • Youthful & Friendly" },
+  { id: "GEMINI-ACHERNAR", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Achernar", persona: "Soft & Gentle • Delicate Storytelling", name: "Achernar • Soft & Gentle" },
+  { id: "GEMINI-ACHIRD", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Achird", persona: "Friendly & Natural • Lower Middle Pitch", name: "Achird • Friendly & Natural" },
+  { id: "GEMINI-ALGENIB", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Algenib", persona: "Gravelly & Deep • Character Delivery", name: "Algenib • Gravelly & Deep" },
+  { id: "GEMINI-ALGIEBA", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Algieba", persona: "Smooth & Warm • Rich Storytelling", name: "Algieba • Smooth & Warm" },
+  { id: "GEMINI-ALNILAM", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Alnilam", persona: "Firm & Steady • Grounded Delivery", name: "Alnilam • Firm & Steady" },
+  { id: "GEMINI-AUTONOE", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Autonoe", persona: "Bright & Clear • Crisp Articulation", name: "Autonoe • Bright & Clear" },
+  { id: "GEMINI-CALLIRRHOE", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Callirrhoe", persona: "Easy-going & Conversational • Relatable", name: "Callirrhoe • Easy-going" },
+  { id: "GEMINI-DESPINA", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Despina", persona: "Smooth & Intimate • Soft Pacing", name: "Despina • Smooth & Intimate" },
+  { id: "GEMINI-ENCELADUS", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Enceladus", persona: "Breathy & Close • Near-Mic Proximity", name: "Enceladus • Breathy & Close" },
+  { id: "GEMINI-ERINOME", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Erinome", persona: "Clear & Direct • Crisp Voice", name: "Erinome • Clear & Direct" },
+  { id: "GEMINI-GACRUX", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Gacrux", persona: "Mature & Deep • Resonant Authority", name: "Gacrux • Mature & Deep" },
+  { id: "GEMINI-IAPETUS", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Iapetus", persona: "Clear & Natural • Effortless Delivery", name: "Iapetus • Clear & Natural" },
+  { id: "GEMINI-LAOMEDEIA", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Laomedeia", persona: "Upbeat & Friendly • Warm Enthusiasm", name: "Laomedeia • Upbeat & Friendly" },
+  { id: "GEMINI-PULCHERRIMA", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Pulcherrima", persona: "Forward & Expressive • Dynamic Story", name: "Pulcherrima • Expressive" },
+  { id: "GEMINI-RASALGETHI", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Rasalgethi", persona: "Informative & Steady • Calm Pacing", name: "Rasalgethi • Steady Narrator" },
+  { id: "GEMINI-SADACHBIA", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Sadachbia", persona: "Lively & Low Pitch • Charismatic", name: "Sadachbia • Lively & Warm" },
+  { id: "GEMINI-SADALTAGER", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Sadaltager", persona: "Knowledgeable & Measured • Documentary", name: "Sadaltager • Knowledgeable" },
+  { id: "GEMINI-SCHEDAR", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Schedar", persona: "Even & Balanced • Neutral Tone", name: "Schedar • Balanced & Calm" },
+  { id: "GEMINI-SULAFAT", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Sulafat", persona: "Warm & Middle Pitch • Inviting Voice", name: "Sulafat • Warm & Inviting" },
+  { id: "GEMINI-UMBRIEL", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Umbriel", persona: "Easy-going & Casual • Lower Pitch", name: "Umbriel • Casual & Relaxed" },
+  { id: "GEMINI-VINDEMIATRIX", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Vindemiatrix", persona: "Gentle & Poised • Elegant Storytelling", name: "Vindemiatrix • Poised & Gentle" },
+  { id: "GEMINI-ZUBENELGENUBI", lang: "GEMINI", label: "VOICE", flag: "🎙️", characterName: "Zubenelgenubi", persona: "Casual & Lower Middle Pitch • Conversational", name: "Zubenelgenubi • Casual & Grounded" },
 
   // ── English (India) ────────────────────────────────────────────────────────
   { id: "EN-IN", lang: "EN-IN", label: "EN-IN", flag: "🇮🇳", characterName: "Prabhat", persona: "Urban Indian Creator • Natural & Direct", name: "Prabhat • Urban Indian Creator" },

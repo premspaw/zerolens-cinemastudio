@@ -210,15 +210,15 @@ export const VOICES: Array<{ id: string; name: string; lang: string; isAvailable
   { id: "DE-CONRAD", name: "Conrad (German)", lang: "German (Confident)", isAvailable: true },
   { id: "DE-KATJA", name: "Katja (German)", lang: "German (Precise)", isAvailable: true },
 
-  // Gemini Studio Prebuilts (Multilingual)
-  { id: "GEMINI-PUCK", name: "Puck (Gemini)", lang: "✨ Gemini (Playful)", isAvailable: true },
-  { id: "GEMINI-AOEDE", name: "Aoede (Gemini)", lang: "✨ Gemini (Breezy)", isAvailable: true },
-  { id: "GEMINI-KORE", name: "Kore (Gemini)", lang: "✨ Gemini (Firm Pro)", isAvailable: true },
-  { id: "GEMINI-FENRIR", name: "Fenrir (Gemini)", lang: "✨ Gemini (High Energy)", isAvailable: true },
-  { id: "GEMINI-ZEPHYR", name: "Zephyr (Gemini)", lang: "✨ Gemini (Cinematic)", isAvailable: true },
-  { id: "GEMINI-CHARON", name: "Charon (Gemini)", lang: "✨ Gemini (Informative)", isAvailable: true },
-  { id: "GEMINI-ORUS", name: "Orus (Gemini)", lang: "✨ Gemini (Authoritative)", isAvailable: true },
-  { id: "GEMINI-LEDA", name: "Leda (Gemini)", lang: "✨ Gemini (Youthful)", isAvailable: true },
+  // Multilingual Voices
+  { id: "GEMINI-PUCK", name: "Puck", lang: "🎙️ Voice (Playful)", isAvailable: true },
+  { id: "GEMINI-AOEDE", name: "Aoede", lang: "🎙️ Voice (Breezy)", isAvailable: true },
+  { id: "GEMINI-KORE", name: "Kore", lang: "🎙️ Voice (Firm Pro)", isAvailable: true },
+  { id: "GEMINI-FENRIR", name: "Fenrir", lang: "🎙️ Voice (High Energy)", isAvailable: true },
+  { id: "GEMINI-ZEPHYR", name: "Zephyr", lang: "🎙️ Voice (Cinematic)", isAvailable: true },
+  { id: "GEMINI-CHARON", name: "Charon", lang: "🎙️ Voice (Informative)", isAvailable: true },
+  { id: "GEMINI-ORUS", name: "Orus", lang: "🎙️ Voice (Authoritative)", isAvailable: true },
+  { id: "GEMINI-LEDA", name: "Leda", lang: "🎙️ Voice (Youthful)", isAvailable: true },
 
   // Future Personal Clone
   { id: "AI-TWIN", name: "Personal AI Voice Clone", lang: "Trained on your mic", isAvailable: false },

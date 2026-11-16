@@ -118,17 +118,23 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             if (soundEffectsPath) command = command.input(soundEffectsPath);
 
             // Complex Filter for Concatenation + Audio Mixing
-            // [0:v][1:v][2:v][3:v] concat=n=4:v=1:a=0 [v_out]
-            // Ducking: Voiceover is loud, Music is low
-            const vInputs = videoPaths.map((_, i) => `[${i}:v]`).join('');
+            // Normalize every clip to the target aspectRatio & resolution so FFmpeg concat succeeds for both 9:16 and 16:9
+            const isLandscape = storageOptions?.aspectRatio === '16:9';
+            const is1080p = String(storageOptions?.resolution || '720p').toLowerCase() === '1080p';
+            const targetW = isLandscape ? (is1080p ? 1920 : 1280) : (is1080p ? 1080 : 720);
+            const targetH = isLandscape ? (is1080p ? 1080 : 720) : (is1080p ? 1920 : 1280);
+            const scalePadFilter = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
             const filters = [];
             if (nativeAudio) {
                 const videoAndAudioInputs = videoPaths.map((_, i) => {
                     const trim = sceneTrims[i];
-                    if (!trim) return `[${i}:v][${i}:a]`;
+                    if (!trim) {
+                        filters.push(`[${i}:v]${scalePadFilter}[v_norm_${i}]`);
+                        return `[v_norm_${i}][${i}:a]`;
+                    }
                     const start = Number(trim.start).toFixed(3);
                     const end = Number(trim.end).toFixed(3);
-                    filters.push(`[${i}:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS[v_trim_${i}]`);
+                    filters.push(`[${i}:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS,${scalePadFilter}[v_trim_${i}]`);
                     filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS[a_trim_${i}]`);
                     return `[v_trim_${i}][a_trim_${i}]`;
                 }).join('');
@@ -137,7 +143,11 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                 const voiceIdx = videoPaths.length;
                 const musicIdx = voiceIdx + 1;
                 const soundEffectsIdx = voiceIdx + 1 + (hasMusic ? 1 : 0);
-                filters.push(`${vInputs} concat=n=${videoPaths.length}:v=1:a=0 [v_out]`);
+                const normalizedVInputs = videoPaths.map((_, i) => {
+                    filters.push(`[${i}:v]${scalePadFilter}[v_norm_${i}]`);
+                    return `[v_norm_${i}]`;
+                }).join('');
+                filters.push(`${normalizedVInputs} concat=n=${videoPaths.length}:v=1:a=0 [v_out]`);
                 filters.push(`[${voiceIdx}:a] volume=1.0 [voice_main]`);
                 const mixInputs = ['[voice_main]'];
                 if (hasMusic) {
