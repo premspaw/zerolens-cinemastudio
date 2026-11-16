@@ -144,7 +144,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
 <script data-spark-runtime="React DOM" src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script data-spark-runtime="Framer Motion" src="https://unpkg.com/framer-motion@11.11.17/dist/framer-motion.js"></script>
 <script data-spark-runtime="Lucide icons" src="https://unpkg.com/lucide-react@0.468.0/dist/umd/lucide-react.min.js"></script>
-<script src="https://unpkg.com/three@0.160.1/build/three.min.js"></script>
+<script type="module">import * as THREE from 'https://unpkg.com/three@0.160.1/build/three.module.js'; window.THREE = THREE;</script>
 <script data-spark-runtime="the animation compiler" src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
 </head><body style=" background: transparent !important; background-color: transparent !important;"><div id="stage-container"><div id="root"></div></div>
 <script>

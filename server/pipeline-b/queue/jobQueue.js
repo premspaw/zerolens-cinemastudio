@@ -103,26 +103,7 @@ export class PipelineBJobQueue {
                   });
 
               if (!customRunner && result) {
-                try {
-                  const storage = await import('../../../services/storageService.js');
-                  if (typeof storage?.uploadToGCS === 'function') {
-                    const up = async (f, k, m) => (fs.existsSync(f) ? storage.uploadToGCS(fs.readFileSync(f), k, m).catch(() => null) : null);
-                    const [cleanCloud, sfxCloud] = await Promise.all([
-                      up(path.join(runFolder, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
-                      up(path.join(runFolder, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
-                    ]);
-                    if (cleanCloud) {
-                      result.cleanVideoUrl = cleanCloud;
-                      result.videoUrl = cleanCloud;
-                      if (result.editPlan) result.editPlan.cleanVideoUrl = cleanCloud;
-                    }
-                    if (sfxCloud) {
-                      result.soundEffectsUrl = sfxCloud;
-                      if (result.soundEffectsTrack) result.soundEffectsTrack.url = sfxCloud;
-                      if (result.editPlan) result.editPlan.soundEffectsUrl = sfxCloud;
-                    }
-                  }
-                } catch (_) {}
+                await this.uploadRunMediaToCloud(runId, result);
               }
 
               jobCtx.status = 'COMPLETED';
@@ -248,6 +229,10 @@ export class PipelineBJobQueue {
             onProgress,
           });
 
+      if (typeof job.runnerFn !== 'function' && result) {
+        await this.uploadRunMediaToCloud(job.runId, result);
+      }
+
       job.status = 'COMPLETED';
       job.currentStage = 'PREVIEW_READY';
       job.progress = 100;
@@ -265,6 +250,30 @@ export class PipelineBJobQueue {
       await this.saveState(job);
       setImmediate(() => this.processNext());
     }
+  }
+
+  async uploadRunMediaToCloud(runId, result) {
+    if (!runId || !result) return;
+    try {
+      const storage = await import('../../../services/storageService.js');
+      if (typeof storage?.uploadToGCS !== 'function') return;
+      const runFolder = path.join(this.runsDir, runId);
+      const up = async (f, k, m) => (fs.existsSync(f) ? storage.uploadToGCS(fs.readFileSync(f), k, m).catch(() => null) : null);
+      const [cleanCloud, sfxCloud] = await Promise.all([
+        up(path.join(runFolder, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
+        up(path.join(runFolder, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
+      ]);
+      if (cleanCloud) {
+        result.cleanVideoUrl = cleanCloud;
+        result.videoUrl = cleanCloud;
+        if (result.editPlan) result.editPlan.cleanVideoUrl = cleanCloud;
+      }
+      if (sfxCloud) {
+        result.soundEffectsUrl = sfxCloud;
+        if (result.soundEffectsTrack) result.soundEffectsTrack.url = sfxCloud;
+        if (result.editPlan) result.editPlan.soundEffectsUrl = sfxCloud;
+      }
+    } catch (_) {}
   }
 
   /**

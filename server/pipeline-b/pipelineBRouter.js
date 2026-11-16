@@ -265,7 +265,7 @@ export default function createPipelineBRouter(deps = {}) {
   /**
    * GET /api/pipeline-b/media/:runId/:type
    */
-  router.get('/media/:runId/:type', (req, res) => {
+  router.get('/media/:runId/:type', async (req, res) => {
     try {
       const { runId, type } = req.params;
       const runFolder = path.join(runsRoot, runId);
@@ -298,9 +298,38 @@ export default function createPipelineBRouter(deps = {}) {
 
       if (targetPath && fs.existsSync(targetPath)) return streamFileWithRange(targetPath, req, res, contentType);
       const stFile = path.join(runFolder, 'state.json');
-      const st = fs.existsSync(stFile) ? JSON.parse(fs.readFileSync(stFile, 'utf8')) : null;
-      const cloudUrl = type === 'sfx' ? st?.soundEffectsUrl : type === 'raw' ? st?.cloudVideoUrl : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl);
+      let st = fs.existsSync(stFile) ? JSON.parse(fs.readFileSync(stFile, 'utf8')) : null;
+      if (!st) {
+        const jobStatus = await globalPipelineBQueue.getJobStatus(runId).catch(() => null);
+        st = jobStatus?.state || jobStatus?.result || null;
+      }
+      const isSfx = type === 'sfx' || type === 'soundeffects' || type === 'sound-effects';
+      const cloudUrl = isSfx
+        ? st?.soundEffectsUrl || st?.soundEffectsTrack?.url
+        : type === 'raw'
+        ? st?.cloudVideoUrl
+        : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl);
       if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) return res.redirect(302, cloudUrl);
+
+      // Probe R2 CDN key directly in case container restarted and ephemeral state.json was cleared
+      try {
+        const storage = await import('../../services/storageService.js');
+        if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+          const r2Key = isSfx
+            ? `pipeline-b/${runId}/sfx.wav`
+            : type === 'final'
+            ? `pipeline-b/${runId}/final.mp4`
+            : type === 'clean'
+            ? `pipeline-b/${runId}/clean_video.mp4`
+            : null;
+          if (r2Key) {
+            const candidateUrl = storage.getPublicUrl(r2Key);
+            const head = await fetch(candidateUrl, { method: 'HEAD' }).catch(() => null);
+            if (head?.ok) return res.redirect(302, candidateUrl);
+          }
+        }
+      } catch (_) {}
+
       return res.status(404).json({ success: false, error: `Media (${type}) not ready yet or not found for run ${runId}` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
