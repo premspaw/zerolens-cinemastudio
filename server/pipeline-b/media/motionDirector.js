@@ -173,8 +173,8 @@ export async function invokeHydrogenSceneCoder({
   ].join(' ');
 
   const canvasRule = isFullScreen
-    ? `4. FULL-SCREEN CANVAS CONTRACT: Render ONE 1080x1920 full-stage animated visual scene. Root: <div style={{ position: "relative", width: 1080, height: 1920, overflow: "hidden" }}>. Rich dark backgrounds, floating particles, diagrams, and kinetic illustrations are allowed.`
-    : `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): Your component renders inside a ${box.width}x${box.height}px negative-space box (${box.zone}). Root: <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}>. Host places box at left:${box.x}, top:${box.y} and clips overflow. Keep artwork strictly within local 0..${box.width} x 0..${box.height} to protect speaker face.`;
+    ? `4. FULL-SCREEN CANVAS CONTRACT: Render ONE 1080x1920 full-stage animated visual scene tailored to the domain/concept (e.g., medical/biological cross-section, financial flow, software architecture, physical mechanism, or narrative metaphor — never a generic repeated card). Root: <div style={{ position: "relative", width: 1080, height: 1920, overflow: "hidden" }}>. Let the animation develop continuously and smoothly across the full ${dur.toFixed(2)}s duration with clean entrance & exit transitions (never freeze or cut off prematurely).`
+    : `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): Your component renders inside a ${box.width}x${box.height}px negative-space box (${box.zone}). Root: <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}>. Host places box at left:${box.x}, top:${box.y} and clips overflow. Choose a concept-appropriate visual language (avoid repeating the same widget/card style across scenes) and keep artwork strictly within local 0..${box.width} x 0..${box.height} to protect speaker face.`;
 
   const scenePrompt = [
     `Build ONE bespoke illustrated 60fps SVG animation for this Hero Beat:`,

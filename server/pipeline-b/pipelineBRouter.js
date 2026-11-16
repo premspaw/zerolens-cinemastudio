@@ -12,6 +12,7 @@ import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
 import { generateHydrogenVisualOverlay } from './media/motionDirector.js';
 import { callArgonSearchTool } from './brain/argonDirector.js';
+import { buildCaptionSegments } from './media/wordTranscriber.js';
 import { isAsyncJobRequest, runAsyncJob, getAsyncJob } from '../routes/edits/shared/asyncJobs.js';
 
 const upload = multer({
@@ -207,6 +208,28 @@ export default function createPipelineBRouter(deps = {}) {
         runId, status: status.status === 'COMPLETED' ? 'completed' : 'processing',
         currentStage: status.currentStage, progress: status.progress,
       };
+      const isDone =
+        status.status === 'COMPLETED' ||
+        state?.status === 'completed' ||
+        state?.currentStage === 'PREVIEW_READY';
+      if (!isDone) {
+        return res.json({
+          success: true,
+          runId,
+          status: status.status,
+          currentStage: state?.currentStage || status.currentStage,
+          progress: status.progress,
+          queuePosition: status.queuePosition,
+          error: status.error || state?.error || undefined,
+          state: {
+            runId,
+            status: state?.status || status.status,
+            currentStage: state?.currentStage || status.currentStage,
+            progress: state?.progress ?? status.progress,
+            error: state?.error || undefined,
+          },
+        });
+      }
       const { resolvedMotion, resolvedSpark, resolvedSfxUrl, resolvedCleanUrl, soundEffectsTrack } =
         resolveMediaFromState(runId, path.join(runsRoot, runId), state);
 
@@ -450,10 +473,41 @@ export default function createPipelineBRouter(deps = {}) {
           hasAudio: state.metadata?.hasAudio !== false,
         });
 
+        // Rebuild captions & surviving transcript words on the new editStart..editEnd timeline
+        const rawWordsPool = Array.isArray(state.rawWords) && state.rawWords.length
+          ? state.rawWords
+          : Array.isArray(state.editPlan?.transcript)
+            ? state.editPlan.transcript.flatMap((seg) => Array.isArray(seg.words) ? seg.words : [])
+            : [];
+        const mappedWords = [];
+        for (const w of rawWordsPool) {
+          const wStart = Number(w?.start);
+          const wEnd = Number(w?.end);
+          if (!Number.isFinite(wStart) || !Number.isFinite(wEnd)) continue;
+          const mid = (wStart + wEnd) / 2;
+          const seg = newSegments.find((s) => mid >= s.rawStart - 0.03 && mid <= s.rawEnd + 0.03);
+          if (!seg) continue;
+          const clampedStart = Math.max(seg.rawStart, wStart);
+          const clampedEnd = Math.min(seg.rawEnd, Math.max(clampedStart + 0.05, wEnd));
+          mappedWords.push({
+            word: String(w.word || w.text || '').trim(),
+            start: +(seg.editStart + (clampedStart - seg.rawStart)).toFixed(2),
+            end: +(seg.editStart + (clampedEnd - seg.rawStart)).toFixed(2),
+          });
+        }
+        const rebuiltCaptions = mappedWords.length
+          ? buildCaptionSegments(mappedWords).map((c) => ({
+              start: c.start,
+              end: c.end,
+              words: c.words.map((w) => w.word),
+            }))
+          : null;
+
         // Update state
         if (state.manifest) {
           state.manifest.edlSegments = newSegments;
           state.manifest.totalDuration = +runningEdit.toFixed(2);
+          if (rebuiltCaptions) state.manifest.captions = rebuiltCaptions;
         }
         if (state.editPlan) {
           state.editPlan.edlSegments = newSegments;
@@ -461,6 +515,8 @@ export default function createPipelineBRouter(deps = {}) {
           state.editPlan.cleanDuration = +runningEdit.toFixed(2);
           state.editPlan.totalDuration = +runningEdit.toFixed(2);
           state.editPlan.cutDuration = Math.max(0, +(rawDuration - runningEdit).toFixed(2));
+          if (rebuiltCaptions) state.editPlan.captions = rebuiltCaptions;
+          if (mappedWords.length) state.editPlan.words = mappedWords;
           state.editPlan.keepSegments = newSegments.map((s) => ({
             start: s.rawStart,
             end: s.rawEnd,
@@ -503,7 +559,7 @@ export default function createPipelineBRouter(deps = {}) {
         }
 
         if (typeof storage?.uploadToGCS === 'function' && fs.existsSync(cleanVideoPath)) {
-          const cleanCloud = await storage.uploadToGCS(fs.readFileSync(cleanVideoPath), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4').catch(() => null);
+          const cleanCloud = await storage.uploadToGCS(fs.readFileSync(cleanVideoPath), `pipeline-b/${runId}/clean_video_${Date.now()}.mp4`, 'video/mp4').catch(() => null);
           if (cleanCloud) {
             state.cleanVideoUrl = cleanCloud;
             state.videoUrl = cleanCloud;

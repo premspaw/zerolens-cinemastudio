@@ -1601,12 +1601,11 @@ export function useZeroEditsStudio() {
     const isSceneRecreateCmd =
       typeof (typeof overridePrompt === "string" ? overridePrompt : input) === "string" &&
       /^\s*Recreate\s+(?:scene|beat)\s+\d+/i.test(typeof overridePrompt === "string" ? overridePrompt : input);
-    if (studioMode === "create" && !isSceneRecreateCmd && canAfford && !(canAfford as any)("zeroedits_script_gen", reelShorts)) {
-      alert(`Not enough Shorts. This reel costs ${reelShorts} Shorts. Please top up your balance.`);
-      return;
-    }
-
     if (studioMode === "create") {
+      if (!isSceneRecreateCmd && canAfford && !(canAfford as any)("zeroedits_script_gen", reelShorts)) {
+        alert(`Not enough Shorts. This reel costs ${reelShorts} Shorts. Please top up your balance.`);
+        return;
+      }
       if (isGenerating || isGeneratingCode) return;
       const audioFile = audioVoiceoverFileRef.current;
       const refImgFile = referenceImageFileRef.current;
@@ -2101,6 +2100,40 @@ export function useZeroEditsStudio() {
           let totalReelDuration =
             Number((json.data.timing || effectiveTiming).replace("s", "")) || 15;
 
+          const groundingSources = (json.data.grounding?.groundingChunks || [])
+            .map((chunk: any) => chunk?.web)
+            .filter((web: any) => typeof web?.uri === "string" && /^https?:\/\//i.test(web.uri))
+            .filter((web: any, index: number, all: any[]) => all.findIndex((item) => item.uri === web.uri) === index)
+            .slice(0, 8);
+          const groundingNote = groundingSources.length
+            ? `\n\nResearch sources: ${groundingSources.map((web: any) => `${web.title || web.uri} (${web.uri})`).join("; ")}`
+            : "";
+
+          // Immediately display Aragon's storyboard output before TTS, SFX, and Hydrogen run
+          updateMessage(typingMessage.id, {
+            typing: false,
+            generationStatus: "rendering",
+            topic: trimmed,
+            format: lockedFormat,
+            theme: json.data.theme,
+            timing: `${Math.round(totalReelDuration)}s` as TimingType,
+            voice: json.data.voice || voice,
+            voiceEnabled: Boolean(voiceEnabled || activeVoiceTracks?.length),
+            voiceTracks: activeVoiceTracks,
+            beats: generatedBeats,
+            tokenUsage: json.data.tokenUsage || undefined,
+            storyboard: {
+              ...(json.data.storyboard || {}),
+              duration: totalReelDuration,
+              beats: generatedBeats,
+              theme: json.data.theme,
+              characterBible: json.data.characterBible || json.data.storyboard?.characterBible || null,
+              grounding: json.data.grounding || null,
+              urlContext: json.data.urlContext || null,
+            },
+            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Aragon). Synthesizing voiceover, sound & 60fps animation...${groundingNote}`,
+          });
+
           // Synthesize per-beat TTS voiceover if voiceEnabled and no uploaded audio
           if (voiceEnabled && !uploadedVoiceTracks && generatedBeats.length > 0) {
             try {
@@ -2183,15 +2216,6 @@ export function useZeroEditsStudio() {
               }
             } catch {}
           }
-
-          const groundingSources = (json.data.grounding?.groundingChunks || [])
-            .map((chunk: any) => chunk?.web)
-            .filter((web: any) => typeof web?.uri === "string" && /^https?:\/\//i.test(web.uri))
-            .filter((web: any, index: number, all: any[]) => all.findIndex((item) => item.uri === web.uri) === index)
-            .slice(0, 8);
-          const groundingNote = groundingSources.length
-            ? `\n\nResearch sources: ${groundingSources.map((web: any) => `${web.title || web.uri} (${web.uri})`).join("; ")}`
-            : "";
 
           updateMessage(typingMessage.id, {
             typing: false,

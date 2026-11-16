@@ -289,14 +289,21 @@ export async function analyzeVideoWithArgon({
       }
     }
 
-    // 2. Prepare user prompt with ground truth script
+    // 2. Prepare user prompt with ground truth script (strip scratched/crossed-out words so they are cut)
+    const rawUserScript = String(userScript || '').trim();
+    const cleanedGroundTruthScript = rawUserScript
+      .replace(/~~[\s\S]*?~~/g, ' ')
+      .replace(/<(?:del|s|strike)\b[^>]*>[\s\S]*?<\/(?:del|s|strike)>/gi, ' ')
+      .replace(/\[(?:scratch|cut|skip|omit)\s*:[^\]]*\]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
     const userPromptText = `
 Analyze this talking-head video and audio stream with frame-level accuracy.
 TOTAL RAW DURATION: ${rawDuration.toFixed(2)}s
 CLOUD MEDIA REFERENCE: ${cloudVideoUrl || 'workspace-local'}
 GROUND TRUTH SCRIPT:
 """
-${userScript || 'Deliver a punchy, confident, stumble-free explainer reel on the core subject.'}
+${cleanedGroundTruthScript || 'Deliver a punchy, confident, stumble-free explainer reel on the core subject.'}
 """
 
 ${wordTranscript ? `

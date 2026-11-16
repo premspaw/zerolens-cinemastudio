@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { RefreshCw, Scissors, Loader2 } from "lucide-react";
 import { useAppStore } from "../../../store";
 import { WonderStoryboardProps } from "./storyboard/storyboardTypes";
 import { useWonderStoryboardStudio } from "./storyboard/hooks/useWonderStoryboardStudio";
@@ -18,16 +17,6 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
   const isAdmin = Boolean(useAppStore((s: any) => s.isAdmin));
   const execAudit = (props.editPlan as any)?.executionAudit;
   const cuttingPace = (props.editPlan as any)?.cuttingPace || "normal";
-  const mobileSceneText = String(
-    studio.script ||
-      (studio.activeScene as any)?.headline ||
-      studio.voiceover ||
-      studio.visual ||
-      "Scene ready"
-  )
-    .replace(/\*\*/g, "")
-    .trim();
-  const isMobileRecreateOpen = studio.recreateOpenForScene === studio.activeIndex;
 
   return (
     <section
@@ -38,184 +27,8 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
           : "overflow-hidden rounded-[18px] border border-[#2A2E3D] bg-[#0A0B0E] text-white shadow-[0_4px_20px_-8px_rgba(70,45,20,0.06)] font-['Geist',sans-serif]"
       }
     >
-      {/* MOBILE ONLY (< lg) for Pipeline A: Compact Scene Card above Chat Bar */}
-      {!studio.isPipelineB && (
-      <div className="lg:hidden p-3 space-y-2.5 bg-[#0E1017]">
-        {props.beats.length > 0 && (
-          <>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
-                {props.beats.map((b, idx) => {
-                  const isActive = idx === studio.activeIndex;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        studio.setSelectedScene(idx);
-                        studio.setCycling(false);
-                        props.onSelectBeat?.(idx);
-                      }}
-                      className={`h-8 px-3 rounded-xl mono text-[11px] font-bold shrink-0 transition cursor-pointer flex items-center gap-1.5 ${
-                        isActive
-                          ? "bg-[#D5FF40] text-[#0A0B0E]"
-                          : "bg-[#161924] text-[#949EBA] border border-[#252A3A]"
-                      }`}
-                    >
-                      <span>S{idx + 1}</span>
-                      {b.duration ? (
-                        <span className="opacity-75 text-[10px]">
-                          {typeof b.duration === "number"
-                            ? `${Math.round(b.duration)}s`
-                            : String(b.duration).endsWith("s")
-                            ? b.duration
-                            : `${Math.round(parseFloat(String(b.duration)) || 0)}s`}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {props.onRecreateScene && (
-                <button
-                  type="button"
-                  disabled={props.disabled || studio.isRecreatingScene}
-                  onClick={() => {
-                    studio.setCycling(false);
-                    studio.setRecreateOpenForScene(
-                      isMobileRecreateOpen ? null : studio.activeIndex
-                    );
-                  }}
-                  className={`h-8 px-3 rounded-xl border mono text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer disabled:opacity-40 ${
-                    isMobileRecreateOpen
-                      ? "bg-[#D5FF40]/15 border-[#D5FF40] text-[#D5FF40]"
-                      : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8]"
-                  }`}
-                >
-                  <RefreshCw
-                    size={11}
-                    className={studio.isRecreatingScene ? "animate-spin" : ""}
-                  />
-                  <span>Recreate</span>
-                </button>
-              )}
-            </div>
-
-            <div className="rounded-xl bg-[#14161D] border border-[#222736] p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="mono text-[10px] font-bold text-[#D5FF40] uppercase tracking-wider">
-                  Scene {studio.activeIndex + 1} of {props.beats.length}
-                </span>
-                {studio.activeScene?.duration ? (
-                  <span className="mono text-[10px] text-[#8E97B0]">
-                    {typeof studio.activeScene.duration === "number"
-                      ? `${Math.round(studio.activeScene.duration)}s`
-                      : String(studio.activeScene.duration)}
-                  </span>
-                ) : null}
-              </div>
-
-              <p className="text-[13.5px] leading-relaxed text-[#E6E8F0]">
-                {mobileSceneText}
-              </p>
-
-              {studio.visual && studio.visual !== mobileSceneText && (
-                <p className="text-xs leading-relaxed text-[#949EBA] border-t border-[#222736] pt-2">
-                  <span className="mono text-[10px] font-semibold text-[#C0C2B8] uppercase mr-1.5">
-                    Visual:
-                  </span>
-                  {studio.visual}
-                </p>
-              )}
-
-              {isMobileRecreateOpen && (
-                <div className="mt-2 pt-2.5 border-t border-[#222736] flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={studio.recreatePrompt}
-                    onChange={(e) => studio.setRecreatePrompt(e.target.value)}
-                    placeholder={`Note for Scene ${studio.activeIndex + 1} (or tap Go)`}
-                    className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] text-base text-white placeholder-[#647087] focus:outline-none focus:border-[#D5FF40]"
-                  />
-                  <button
-                    type="button"
-                    disabled={studio.isRecreatingScene || props.disabled}
-                    onClick={() =>
-                      studio.regenerateSelectedScene(
-                        studio.recreatePrompt.trim() ||
-                          "Refresh this scene with cleaner visuals and pacing"
-                      )
-                    }
-                    className="h-9 px-3.5 rounded-xl bg-[#D5FF40] text-[#0A0B0E] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
-                  >
-                    {studio.isRecreatingScene ? (
-                      <Loader2 size={12} className="animate-spin" />
-                    ) : (
-                      <RefreshCw size={12} />
-                    )}
-                    <span>Go</span>
-                  </button>
-                </div>
-              )}
-
-              {studio.recreateError && (
-                <p className="mt-1 text-xs text-rose-400">{studio.recreateError}</p>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* Minimal Mobile Bottom Action Row */}
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          {studio.isBuilding || studio.isStoryboarding ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#D5FF40]">
-              <Loader2 size={12} className="animate-spin" />
-              <span>
-                {studio.isBuilding ? "Finishing video…" : "Analyzing speech & cuts…"}
-              </span>
-            </span>
-          ) : studio.isPipelineB && studio.totalCutDuration > 0 ? (
-            <span className="mono text-[10px] text-[#949EBA]">
-              {studio.cuts.length} cuts • -{studio.totalCutDuration.toFixed(1)}s trimmed
-            </span>
-          ) : (
-            <span className="mono text-[10px] text-[#949EBA]">
-              {props.beats.length} scenes • {props.timing || "15s"}
-            </span>
-          )}
-
-          <div className="flex items-center gap-1.5 ml-auto">
-            {props.status === "error" && props.onRetry && (
-              <button
-                type="button"
-                onClick={props.onRetry}
-                disabled={props.disabled}
-                className="h-7 px-3 rounded-full bg-rose-500 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw size={11} />
-                <span>Retry</span>
-              </button>
-            )}
-
-            {props.status === "storyboarding" && props.onApproveCuts && (
-              <button
-                type="button"
-                onClick={props.onApproveCuts}
-                disabled={props.disabled}
-                className="h-7 px-3 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Scissors size={11} />
-                <span>Apply Cuts</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-      )}
-
-      {/* Pipeline B: Responsive across Mobile & Desktop; Pipeline A: Desktop (lg+) */}
-      <div className={studio.isPipelineB ? "block" : "hidden lg:block"}>
+      {/* Full Storyboard Details across both Mobile & Desktop */}
+      <div className="block">
       {/* Header and Sub-Navigation Tabs */}
       <StoryboardHeaderNav
         unifiedMode={props.unifiedMode}

@@ -491,6 +491,10 @@ export default function StudioChatStream({
                                 ? `/api/pipeline-b/media/${rid}/final?t=${bust}`
                                 : message.finalDownloadUrl,
                               editPlan: updatedState?.editPlan || message.editPlan,
+                              storyboard: updatedState?.manifest
+                                ? { ...(message.storyboard || {}), ...updatedState.manifest }
+                                : message.storyboard,
+                              sparkCode: updatedState?.motionCode || updatedState?.sparkCode || message.sparkCode,
                             });
                           }}
                           unifiedMode={true}

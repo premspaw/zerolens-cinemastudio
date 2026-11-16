@@ -27,7 +27,7 @@ export const ExportMinimizedPill: React.FC<ExportMinimizedPillProps> = ({
   onCancel,
 }) => {
   return (
-    <div className="fixed bottom-4 right-4 z-[60] rounded-2xl border border-white/10 bg-[#0C0C0E]/95 backdrop-blur-md p-3 shadow-2xl flex items-center gap-3 font-['Poppins']">
+    <div className="fixed bottom-24 left-1/2 -translate-x-1/2 md:left-auto md:translate-x-0 md:bottom-4 md:right-4 z-[60] rounded-2xl border border-white/10 bg-[#0C0C0E]/95 backdrop-blur-md p-3 shadow-2xl flex items-center gap-3 font-['Poppins']">
       <div className="min-w-0">
         <p className="text-[10px] font-bold text-white">
           {exportComplete ? "Export ready" : exportError || "Exporting video"}

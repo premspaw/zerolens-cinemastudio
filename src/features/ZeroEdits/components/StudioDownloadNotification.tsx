@@ -21,7 +21,7 @@ export default function StudioDownloadNotification({
   if (!notification?.isOpen) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-[99999] max-w-sm w-full bg-[#14161D] text-white border-2 border-[#D5FF40] rounded-2xl p-4 shadow-[0_15px_50px_rgba(0,0,0,0.85)] animate-fade-in flex flex-col gap-2.5">
+    <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-w-sm md:top-auto md:left-auto md:translate-x-0 md:translate-y-0 md:bottom-6 md:right-6 md:w-full z-[99999] bg-[#14161D] text-white border-2 border-[#D5FF40] rounded-2xl p-4 shadow-[0_15px_50px_rgba(0,0,0,0.85)] animate-fade-in flex flex-col gap-2.5">
       <div className="flex items-center justify-between border-b border-[#2A2E3D] pb-2">
         <div className="flex items-center gap-2">
           {notification.status === "downloading" ? (
