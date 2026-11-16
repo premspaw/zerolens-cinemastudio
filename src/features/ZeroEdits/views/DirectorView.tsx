@@ -568,7 +568,7 @@ export default function DirectorView({
 
   return (
     <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#0A0B0E] text-white">
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-2.5 pt-2 lg:pt-2.5 sm:px-4 sm:pb-3">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-2.5 pt-2 lg:pt-[68px] sm:px-4 sm:pb-3">
         {/* MOBILE ONLY (< lg): TOP HEADER BAR ALIGNED NEXT TO TOP-LEFT APPLE DOCK */}
         <div className="flex shrink-0 items-center gap-1.5 pl-[60px] lg:hidden">
           <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#2A2E3D] bg-[#14161D] p-1">

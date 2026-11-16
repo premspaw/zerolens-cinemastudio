@@ -180,22 +180,22 @@ function DockItem({
     return val - bounds.x - bounds.width / 2;
   });
 
-  // Subtle fluid magnification when hovered open
-  const iconScaleSync = useTransform(distance, [-100, -50, 0, 50, 100], [1.0, 1.08, 1.18, 1.08, 1.0]);
-  const iconScale = useSpring(iconScaleSync, { mass: 0.08, stiffness: 260, damping: 18 });
+  // Smooth fluid magnification when hovered open
+  const iconScaleSync = useTransform(distance, [-110, -55, 0, 55, 110], [1.0, 1.1, 1.24, 1.1, 1.0]);
+  const iconScale = useSpring(iconScaleSync, { mass: 0.08, stiffness: 280, damping: 18 });
 
   const offset = index - activeIndex;
   const dist = Math.abs(offset);
   const spreadX = isMobileLeft
     ? index * 46
-    : (index - (totalCount - 1) / 2) * 48;
-  const stackedX = isMobileLeft
+    : (index - (totalCount - 1) / 2) * 54;
+  const restX = isMobileLeft
     ? isActive
       ? 0
       : Math.min(dist, 3) * 2
-    : isActive
-    ? 0
-    : Math.sign(offset) * Math.min(dist, 3) * 3.5;
+    : (index - (totalCount - 1) / 2) * 38;
+
+  const isInteractive = isMobileLeft ? isOpen || isActive : true;
 
   return (
     <motion.button
@@ -208,37 +208,61 @@ function DockItem({
       }}
       initial={false}
       animate={{
-        x: isOpen ? spreadX : stackedX,
-        y: isOpen ? 0 : isActive ? 0 : Math.min(dist, 3) * (isMobileLeft ? 0.3 : 0.6),
-        scale: isOpen ? 1 : isActive ? 1 : Math.max(0.76, 1 - dist * 0.06),
-        opacity: isOpen ? 1 : isActive ? 1 : dist <= 2 ? Math.max(0, 0.35 - dist * 0.12) : 0,
+        x: isOpen ? spreadX : restX,
+        y: isOpen ? 0 : isMobileLeft ? (isActive ? 0 : Math.min(dist, 3) * 0.3) : 0,
+        scale: isOpen
+          ? 1
+          : isMobileLeft
+          ? isActive
+            ? 1
+            : Math.max(0.76, 1 - dist * 0.06)
+          : isActive
+          ? 0.94
+          : 0.84,
+        opacity: isOpen
+          ? 1
+          : isMobileLeft
+          ? isActive
+            ? 1
+            : dist <= 2
+            ? Math.max(0, 0.35 - dist * 0.12)
+            : 0
+          : isActive
+          ? 1
+          : 0.8,
       }}
       transition={
         reducedMotion
           ? { duration: 0 }
           : {
               type: "spring",
-              stiffness: 360,
-              damping: 26,
-              mass: 0.78,
-              delay: isOpen ? dist * 0.018 : Math.max(0, 4 - dist) * 0.015,
+              stiffness: 340,
+              damping: 25,
+              mass: 0.75,
+              delay: isMobileLeft
+                ? isOpen
+                  ? dist * 0.018
+                  : Math.max(0, 4 - dist) * 0.015
+                : isOpen
+                ? dist * 0.012
+                : 0,
             }
       }
       style={{
         width: 44,
-        height: isMobileLeft ? 34 : 48,
+        height: isMobileLeft ? 34 : 46,
         zIndex: isActive ? 30 : 20 - dist,
-        pointerEvents: isOpen || isActive ? "auto" : "none",
+        pointerEvents: isInteractive ? "auto" : "none",
       }}
       whileTap={{ scale: 0.92 }}
       aria-current={isActive ? "page" : undefined}
       aria-label={`Open ${item.label} page`}
       title={`Open ${item.label}`}
-      tabIndex={isOpen || isActive ? 0 : -1}
+      tabIndex={isInteractive ? 0 : -1}
       className={`touch-manipulation absolute ${
         isMobileLeft
           ? "left-[4px] top-[2px] rounded-[10px] gap-0.5"
-          : "left-1/2 top-[5px] -ml-[22px] rounded-[12px] gap-1"
+          : "left-1/2 inset-y-0 my-auto -ml-[22px] rounded-[12px] gap-1"
       } flex flex-col items-center justify-center cursor-pointer select-none transition-colors duration-200 ${
         isActive
           ? "text-[#D5FF40]"
@@ -392,8 +416,8 @@ export default function AppleDockNav({
               borderRadius: 12,
             }
           : {
-              width: open ? visibleTabs.length * 48 + 12 : 66,
-              height: 58,
+              width: open ? visibleTabs.length * 54 + 20 : visibleTabs.length * 38 + 16,
+              height: open ? 58 : 48,
               borderBottomLeftRadius: open ? 18 : 15,
               borderBottomRightRadius: open ? 18 : 15,
             }

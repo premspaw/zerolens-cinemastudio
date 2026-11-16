@@ -38,7 +38,7 @@ export default function ScriptRoom(props: ScriptRoomProps) {
         transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
       />
 
-      <div className="relative mx-auto flex h-full max-w-[1560px] flex-col px-2.5 pb-0 pt-2.5 sm:px-3.5 lg:px-4">
+      <div className="relative mx-auto flex h-full max-w-[1560px] flex-col px-2.5 pb-0 pt-14 sm:px-3.5 lg:px-4 lg:pt-[68px]">
         {/* 3-Column Studio Grid Layout (Full Height — No Top Header) */}
         <div className={`grid min-h-0 flex-1 grid-cols-1 items-stretch gap-3 pb-2 ${room.railLayoutClass}`}>
           {/* Left: Memory Gallery & Tell Story (2 Tabs) */}
