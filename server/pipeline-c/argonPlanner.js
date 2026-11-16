@@ -2,6 +2,7 @@ import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
 import { createRequire } from 'node:module';
 import { normalizeProductAdBrief, validateProductAdPlan } from './productAdContract.js';
 import { extractGeminiUsage, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
+import { callGeminiModel } from '../routes/edits/shared/llm.js';
 
 const require = createRequire(import.meta.url);
 const PIPELINE_C_PROMPTS = require('./prompts.json');
@@ -143,28 +144,37 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     try {
       console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}`);
       const isThinking = /argon|thinking/i.test(model);
-      const baseCall = (useStrictSchema) => client.models.generateContent({
+      const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
         model,
         contents: [{ role: 'user', parts: [{ text: request }] }],
         config: {
           systemInstruction: getPipelineCArgonSystemPrompt(templateId),
-          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'medium' } } : {}),
-          responseMimeType: 'application/json',
+          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
+          ...(useJsonMime ? { responseMimeType: 'application/json' } : {}),
           ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
           maxOutputTokens: 12000,
         },
       });
       try {
-        response = await baseCall(true);
+        response = await baseCall(true, true);
       } catch (strictErr) {
         const sMsg = String(strictErr?.message || '');
         if (/RESOURCE_EXHAUSTED|429/i.test(sMsg) || strictErr?.status === 429) {
           console.warn(`[PIPELINE-C] ${model} rate-limited (429), backing off 3s before retry...`);
           await new Promise((r) => setTimeout(r, 3000));
-          response = await baseCall(true);
+          response = await baseCall(true, true);
         } else if (strictErr?.status === 400 || /INVALID_ARGUMENT/i.test(sMsg)) {
           console.warn(`[PIPELINE-C] ${model} rejected strict schema/thinking (400), retrying in relaxed JSON mode...`);
-          response = await baseCall(false);
+          try {
+            response = await baseCall(false, true);
+          } catch (relaxedErr) {
+            if (relaxedErr?.status === 400 || /INVALID_ARGUMENT/i.test(String(relaxedErr?.message || ''))) {
+              console.warn(`[PIPELINE-C] ${model} rejected responseMimeType (400), retrying in plain JSON text mode...`);
+              response = await baseCall(false, false);
+            } else {
+              throw relaxedErr;
+            }
+          }
         } else {
           throw strictErr;
         }
@@ -179,11 +189,27 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         throw fail(`Vertex model ${model} timed out while planning the story: ${providerDetail}`, 504);
       }
       if (model === candidateModels[candidateModels.length - 1]) {
-        const providerStatus = Number(providerError?.status || providerError?.statusCode);
-        const detail = providerDetail;
-        console.error(`[PIPELINE-C] All Argon candidate models failed:`, detail);
-        const responseStatus = Number.isFinite(providerStatus) && providerStatus >= 400 && providerStatus < 500 ? providerStatus : 502;
-        throw fail(`Gemini Argon request failed${Number.isFinite(providerStatus) ? ` (provider HTTP ${providerStatus})` : ''}: ${detail}`, responseStatus);
+        try {
+          console.warn('[PIPELINE-C] All direct @google/genai calls failed; attempting callGeminiModel REST fallback...');
+          const llmFallback = await callGeminiModel({
+            systemInstruction: getPipelineCArgonSystemPrompt(templateId),
+            userPrompt: request,
+            jsonMode: true,
+            thinkingLevel: 'medium',
+            maxOutputTokens: 12000,
+            preferredModels: candidateModels,
+            timeoutMs: plannerTimeoutMs,
+          });
+          response = { text: llmFallback.text, usageMetadata: llmFallback.usageMetadata || null };
+          modelUsed = llmFallback.modelUsed || model;
+          break;
+        } catch (restErr) {
+          const providerStatus = Number(restErr?.status || providerError?.status || providerError?.statusCode);
+          const detail = String(restErr?.message || providerDetail).slice(0, 1200);
+          console.error(`[PIPELINE-C] All Argon candidate models failed:`, detail);
+          const responseStatus = Number.isFinite(providerStatus) && providerStatus >= 400 && providerStatus < 500 ? providerStatus : 502;
+          throw fail(`Gemini Argon request failed${Number.isFinite(providerStatus) ? ` (provider HTTP ${providerStatus})` : ''}: ${detail}`, responseStatus);
+        }
       }
     }
   }
