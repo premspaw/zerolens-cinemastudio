@@ -60,79 +60,101 @@ export class PipelineBJobQueue {
         },
       });
 
-      this.bullWorker = new Worker(
-        'pipeline-b-jobs',
-        async (job) => {
-          const { runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer' } = job.data || {};
-          const jobCtx = {
-            runId,
-            videoPath,
-            userScript,
-            templateId,
-            status: 'PROCESSING',
-            currentStage: 'ANALYSIS_STARTED',
-            progress: 10,
-            startedAt: new Date().toISOString(),
-            extra: {},
-          };
+      const workerDisabled = process.env.PIPELINE_B_ROLE === 'web' || process.env.DISABLE_LOCAL_PIPELINE_B_WORKER === '1';
+      if (!workerDisabled) {
+        this.bullWorker = new Worker(
+          'pipeline-b-jobs',
+          async (job) => {
+            const { runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer' } = job.data || {};
+            const jobCtx = {
+              runId, videoPath, userScript, templateId,
+              status: 'PROCESSING', currentStage: 'ANALYSIS_STARTED', progress: 10,
+              startedAt: new Date().toISOString(), extra: {},
+            };
 
-          this.activeJobs.set(runId, jobCtx);
-          await this.saveState(jobCtx);
-          await job.updateProgress(10);
-
-          const onProgress = (stage, progress, extra = {}) => {
-            jobCtx.currentStage = stage;
-            jobCtx.progress = progress;
-            jobCtx.extra = { ...jobCtx.extra, ...extra };
-            void this.saveState(jobCtx);
-            void job.updateProgress(progress).catch(() => {});
-          };
-
-          try {
-            const customRunner = this._localRunnerMap.get(runId);
-            const result = customRunner
-              ? await customRunner(onProgress)
-              : await executePipelineBRun({
-                  runId,
-                  videoPath,
-                  cloudVideoUrl,
-                  userScript,
-                  templateId,
-                  onProgress,
-                });
-
-            jobCtx.status = 'COMPLETED';
-            jobCtx.currentStage = 'PREVIEW_READY';
-            jobCtx.progress = 100;
-            jobCtx.completedAt = new Date().toISOString();
-            jobCtx.result = result;
-            this.completedJobs.set(runId, jobCtx);
+            this.activeJobs.set(runId, jobCtx);
             await this.saveState(jobCtx);
-            return result;
-          } catch (err) {
-            jobCtx.status = 'FAILED';
-            jobCtx.error = err.message || 'Processing failed';
-            jobCtx.completedAt = new Date().toISOString();
-            this.completedJobs.set(runId, jobCtx);
-            await this.saveState(jobCtx);
-            throw err;
-          } finally {
-            this.activeJobs.delete(runId);
-            this._localRunnerMap.delete(runId);
-          }
-        },
-        {
-          connection: this.redisClient,
-          concurrency: this.maxConcurrent,
-        }
-      );
+            await job.updateProgress(10);
 
-      this.bullWorker.on('error', (err) => {
-        console.warn('[PIPELINE-B-WORKER] Worker notice:', err.message);
-      });
+            const onProgress = (stage, progress, extra = {}) => {
+              jobCtx.currentStage = stage;
+              jobCtx.progress = progress;
+              jobCtx.extra = { ...jobCtx.extra, ...extra };
+              void this.saveState(jobCtx);
+              void job.updateProgress(progress).catch(() => {});
+            };
+
+            try {
+              const runFolder = path.join(this.runsDir, runId);
+              if (!fs.existsSync(runFolder)) fs.mkdirSync(runFolder, { recursive: true });
+              let resolvedVideoPath = videoPath;
+              if ((!resolvedVideoPath || !fs.existsSync(resolvedVideoPath)) && cloudVideoUrl && /^https?:\/\//i.test(cloudVideoUrl)) {
+                resolvedVideoPath = path.join(runFolder, 'raw_video.mp4');
+                const dl = await fetch(cloudVideoUrl);
+                if (!dl.ok) throw new Error(`Failed to fetch source video from R2 (${dl.status})`);
+                fs.writeFileSync(resolvedVideoPath, Buffer.from(await dl.arrayBuffer()));
+              }
+
+              const customRunner = this._localRunnerMap.get(runId);
+              const result = customRunner
+                ? await customRunner(onProgress)
+                : await executePipelineBRun({
+                    runId, videoPath: resolvedVideoPath, cloudVideoUrl, userScript, templateId, onProgress,
+                  });
+
+              if (!customRunner && result) {
+                try {
+                  const storage = await import('../../../services/storageService.js');
+                  if (typeof storage?.uploadToGCS === 'function') {
+                    const up = async (f, k, m) => (fs.existsSync(f) ? storage.uploadToGCS(fs.readFileSync(f), k, m).catch(() => null) : null);
+                    const [cleanCloud, sfxCloud] = await Promise.all([
+                      up(path.join(runFolder, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
+                      up(path.join(runFolder, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
+                    ]);
+                    if (cleanCloud) {
+                      result.cleanVideoUrl = cleanCloud;
+                      result.videoUrl = cleanCloud;
+                      if (result.editPlan) result.editPlan.cleanVideoUrl = cleanCloud;
+                    }
+                    if (sfxCloud) {
+                      result.soundEffectsUrl = sfxCloud;
+                      if (result.soundEffectsTrack) result.soundEffectsTrack.url = sfxCloud;
+                      if (result.editPlan) result.editPlan.soundEffectsUrl = sfxCloud;
+                    }
+                  }
+                } catch (_) {}
+              }
+
+              jobCtx.status = 'COMPLETED';
+              jobCtx.currentStage = 'PREVIEW_READY';
+              jobCtx.progress = 100;
+              jobCtx.completedAt = new Date().toISOString();
+              jobCtx.result = result;
+              this.completedJobs.set(runId, jobCtx);
+              await this.saveState(jobCtx);
+              return result;
+            } catch (err) {
+              jobCtx.status = 'FAILED';
+              jobCtx.error = err.message || 'Processing failed';
+              jobCtx.completedAt = new Date().toISOString();
+              this.completedJobs.set(runId, jobCtx);
+              await this.saveState(jobCtx);
+              throw err;
+            } finally {
+              this.activeJobs.delete(runId);
+              this._localRunnerMap.delete(runId);
+            }
+          },
+          { connection: this.redisClient, concurrency: this.maxConcurrent }
+        );
+
+        this.bullWorker.on('error', (err) => {
+          console.warn('[PIPELINE-B-WORKER] Worker notice:', err.message);
+        });
+      }
 
       this.isBullActive = true;
-      console.log(`[PIPELINE-B-QUEUE] ✅ BullMQ + Redis active (concurrency: ${this.maxConcurrent})`);
+      console.log(`[PIPELINE-B-QUEUE] ✅ BullMQ + Redis active (${workerDisabled ? 'producer-only' : `concurrency: ${this.maxConcurrent}`})`);
     } catch (err) {
       console.warn('[PIPELINE-B-QUEUE] Could not init BullMQ, using in-memory fallback:', err.message);
     }
@@ -411,7 +433,35 @@ export class PipelineBJobQueue {
     } catch (_) {}
     return null;
   }
+
+  /**
+   * Prunes old local run folders (> maxAgeHours) so a mounted Railway Volume
+   * stays well under the 5 GB Hobby cap while keeping heroCache & recent runs intact.
+   */
+  pruneOldWorkspaceRuns(maxAgeHours = 48) {
+    try {
+      if (!fs.existsSync(this.runsDir)) return 0;
+      const cutoff = Date.now() - Math.max(1, maxAgeHours) * 3600 * 1000;
+      let removed = 0;
+      for (const entry of fs.readdirSync(this.runsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const full = path.join(this.runsDir, entry.name);
+        try {
+          if (fs.statSync(full).mtimeMs < cutoff) {
+            fs.rmSync(full, { recursive: true, force: true });
+            removed++;
+          }
+        } catch (_) {}
+      }
+      if (removed > 0) console.log(`[PIPELINE-B-CLEANUP] Pruned ${removed} expired run folder(s) > ${maxAgeHours}h from workspace.`);
+      return removed;
+    } catch (_) {
+      return 0;
+    }
+  }
 }
 
 // Global singleton instance for the server
 export const globalPipelineBQueue = new PipelineBJobQueue({ maxConcurrent: 4 });
+setTimeout(() => globalPipelineBQueue.pruneOldWorkspaceRuns(48), 5000).unref?.();
+setInterval(() => globalPipelineBQueue.pruneOldWorkspaceRuns(48), 6 * 3600 * 1000).unref?.();
