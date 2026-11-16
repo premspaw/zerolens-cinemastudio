@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
+import https from 'node:https';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { Storage } from '@google-cloud/storage';
 import { S3Client, PutObjectCommand, ListObjectsV2Command, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, PutBucketCorsCommand, GetBucketLifecycleConfigurationCommand, PutBucketLifecycleConfigurationCommand } from '@aws-sdk/client-s3';
+import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@supabase/supabase-js';
 
@@ -46,10 +48,16 @@ const R2_CONFIGURED = !!(R2_ACCOUNT_ID && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_K
 
 let r2Client = null;
 if (R2_CONFIGURED) {
+    const r2HttpsAgent = new https.Agent({
+        keepAlive: true,
+        minVersion: 'TLSv1.2',
+        maxVersion: 'TLSv1.2',
+    });
     r2Client = new S3Client({
         region: 'auto',
         endpoint: R2_ENDPOINT_URL,
         forcePathStyle: true,
+        requestHandler: new NodeHttpHandler({ httpsAgent: r2HttpsAgent }),
         credentials: {
             accessKeyId:     R2_ACCESS_KEY_ID,
             secretAccessKey: R2_SECRET_ACCESS_KEY,

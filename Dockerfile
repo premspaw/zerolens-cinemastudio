@@ -34,6 +34,7 @@ WORKDIR /app
 
 # Full FFmpeg + Python 3 audio stack (required for Reels text rendering & Earshot SFX renderer)
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
     ffmpeg \
     python3 \
     python3-numpy \
