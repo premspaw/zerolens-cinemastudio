@@ -367,10 +367,16 @@ export default function StudioHistorySidebar({
                           }
                           className="h-full w-full object-cover"
                         />
-                      ) : firstSceneImg ? (
+                      ) : firstSceneImg && !failedThumbUrls[firstSceneImg] ? (
                         <img
                           src={firstSceneImg}
                           alt={shortTitle}
+                          onError={() =>
+                            setFailedThumbUrls((prev) => ({
+                              ...prev,
+                              [firstSceneImg]: true,
+                            }))
+                          }
                           className="h-full w-full object-cover"
                           loading="lazy"
                         />

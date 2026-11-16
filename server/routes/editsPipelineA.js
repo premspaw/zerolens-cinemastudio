@@ -1650,8 +1650,32 @@ Return JSON with:
       cinematicV2: isStory2,
     });
 
-    const audioUrl = audioPath ? `/api/audio-story/media/${encodeURIComponent(runId)}?type=audio` : undefined;
-    const finalVideoUrl = renderedMp4 ? `/api/audio-story/media/${encodeURIComponent(runId)}?type=final` : undefined;
+    let audioUrl = audioPath ? `/api/audio-story/media/${encodeURIComponent(runId)}?type=audio` : undefined;
+    let finalVideoUrl = renderedMp4 ? `/api/audio-story/media/${encodeURIComponent(runId)}?type=final` : undefined;
+
+    // Persist Image Storyteller media to R2 so thumbnails/audio/video survive container restarts
+    try {
+      const storage = await import('../../services/storageService.js');
+      if (typeof storage?.uploadToGCS === 'function') {
+        const up = async (f, k, m) => (f && fs.existsSync(f) ? storage.uploadToGCS(fs.readFileSync(f), k, m).catch(() => null) : null);
+        const [audioCloud, finalCloud] = await Promise.all([
+          up(audioPath, `audio-stories/${runId}/voiceover${path.extname(audioPath || '.mp3') || '.mp3'}`, 'audio/mpeg'),
+          up(renderedMp4, `audio-stories/${runId}/final_cinematic_story.mp4`, 'video/mp4'),
+          ...completedScenes.map((sc) =>
+            sc?.localFilePath
+              ? up(sc.localFilePath, `audio-stories/${runId}/${path.basename(sc.localFilePath)}`, 'image/png').then((u) => {
+                  if (u) {
+                    sc.imageUrl = u;
+                    sc.assetUrl = u;
+                  }
+                })
+              : Promise.resolve()
+          ),
+        ]);
+        if (audioCloud) audioUrl = audioCloud;
+        if (finalCloud) finalVideoUrl = finalCloud;
+      }
+    } catch (_) {}
     const transcriptWords = buildEvenWordTimestamps(fullNarrationText, finalDuration);
 
     const usedStorySfx = new Set();
@@ -1736,12 +1760,27 @@ Return JSON with:
   }
 }
 
-export function handleAudioStoryMedia(req, res) {
+export async function handleAudioStoryMedia(req, res) {
   try {
     const safeRunId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const type = String(req.query.type || 'audio');
     const isDownload = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
     const runDir = path.join(process.cwd(), 'workspace', 'audio-stories', safeRunId);
+
+    const tryR2Redirect = async (r2Key) => {
+      try {
+        const storage = await import('../../services/storageService.js');
+        if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+          const candidateUrl = storage.getPublicUrl(r2Key);
+          const head = await fetch(candidateUrl, { method: 'HEAD' }).catch(() => null);
+          if (head?.ok) {
+            res.redirect(302, candidateUrl);
+            return true;
+          }
+        }
+      } catch (_) {}
+      return false;
+    };
 
     if (type === 'image') {
       const safeFile = path.basename(String(req.query.file || 'scene_1.png'));
@@ -1750,7 +1789,10 @@ export function handleAudioStoryMedia(req, res) {
         path.join(process.cwd(), 'public', 'assets', safeRunId, safeFile),
       ];
       const found = candidates.find((p) => fs.existsSync(p));
-      if (!found) return res.status(404).json({ error: 'Scene image not found' });
+      if (!found) {
+        if (await tryR2Redirect(`audio-stories/${safeRunId}/${safeFile}`)) return;
+        return res.status(404).json({ error: 'Scene image not found' });
+      }
       res.setHeader('Content-Type', safeFile.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
       res.setHeader('Cache-Control', 'public, max-age=3600');
       return fs.createReadStream(found).pipe(res);
@@ -1762,7 +1804,10 @@ export function handleAudioStoryMedia(req, res) {
         path.join(runDir, 'cinematic_story.mp4'),
       ];
       const found = candidates.find((p) => fs.existsSync(p));
-      if (!found) return res.status(404).json({ error: 'Rendered story MP4 not found' });
+      if (!found) {
+        if (await tryR2Redirect(`audio-stories/${safeRunId}/final_cinematic_story.mp4`)) return;
+        return res.status(404).json({ error: 'Rendered story MP4 not found' });
+      }
       const stat = fs.statSync(found);
       res.setHeader('Content-Type', 'video/mp4');
       res.setHeader('Content-Length', stat.size);
