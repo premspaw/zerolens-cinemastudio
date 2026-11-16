@@ -1162,10 +1162,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     const plan = savedPending.plan || current.plan || current.manualDraft?.plan;
     const planDurations = timedDurationsFromPlan(plan);
     const planTotal = planDurations.reduce((sum, value) => sum + Number(value || 0), 0);
-    const requestedTotal = Number(savedPending.totalDuration || current.totalDuration) || parseInt(duration, 10) || 10;
+    const requestedTotal = Math.max(3, Math.min(55, Number(savedPending.totalDuration || current.totalDuration) || parseInt(duration, 10) || 10));
     const savedDurations = savedPending.durations || current.durations || (current.beats || []).map((beat) => Number(beat.sourceDuration || beat.duration));
-    const resumeTotal = plan && isValidBeatSchedule(planDurations, planTotal) ? planTotal : requestedTotal;
-    const resumeDurations = plan && isValidBeatSchedule(planDurations, planTotal)
+    const clampedPlanTotal = Math.max(3, Math.min(55, planTotal || requestedTotal));
+    const resumeTotal = plan && isValidBeatSchedule(planDurations, clampedPlanTotal) ? clampedPlanTotal : requestedTotal;
+    const resumeDurations = plan && isValidBeatSchedule(planDurations, resumeTotal)
       ? planDurations
       : isValidBeatSchedule(savedDurations, resumeTotal) ? savedDurations.map(Number) : beatDurationsFor(resumeTotal);
     const resumeOptions = {
