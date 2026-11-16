@@ -81,7 +81,24 @@ export default function StudioHistorySidebar({
   onSetAutoEditTemplate,
 }: StudioHistorySidebarProps) {
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [failedThumbUrls, setFailedThumbUrls] = React.useState<Record<string, boolean>>({});
+  const [failedThumbUrls, setFailedThumbUrls] = React.useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("zeroedits_dead_thumbs");
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const markThumbDead = React.useCallback((url: string) => {
+    setFailedThumbUrls((prev) => {
+      if (prev[url]) return prev;
+      const next = { ...prev, [url]: true };
+      try {
+        localStorage.setItem("zeroedits_dead_thumbs", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   const validMessages = React.useMemo(() => {
     return messages.filter(
@@ -359,24 +376,14 @@ export default function StudioHistorySidebar({
                           muted
                           playsInline
                           preload="metadata"
-                          onError={() =>
-                            setFailedThumbUrls((prev) => ({
-                              ...prev,
-                              [thumbVideoUrl]: true,
-                            }))
-                          }
+                          onError={() => markThumbDead(thumbVideoUrl)}
                           className="h-full w-full object-cover"
                         />
                       ) : firstSceneImg && !failedThumbUrls[firstSceneImg] ? (
                         <img
                           src={firstSceneImg}
                           alt={shortTitle}
-                          onError={() =>
-                            setFailedThumbUrls((prev) => ({
-                              ...prev,
-                              [firstSceneImg]: true,
-                            }))
-                          }
+                          onError={() => markThumbDead(firstSceneImg)}
                           className="h-full w-full object-cover"
                           loading="lazy"
                         />
