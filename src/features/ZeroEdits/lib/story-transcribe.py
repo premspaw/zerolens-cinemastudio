@@ -12,6 +12,7 @@ def main() -> None:
         sys.exit(2)
     audio_path = sys.argv[1]
     model_name = sys.argv[2] if len(sys.argv) > 2 else "base"
+    initial_prompt = sys.argv[3].strip() if len(sys.argv) > 3 and sys.argv[3].strip() else None
 
     # Compatibility shim: PyAV >= 14 removed the `metadata_errors` kwarg that
     # faster-whisper still passes to av.open(). Drop it at the module level so
@@ -29,7 +30,15 @@ def main() -> None:
     from faster_whisper import WhisperModel
 
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
-    segments, info = model.transcribe(audio_path, word_timestamps=True)
+    transcribe_kwargs = {
+        "word_timestamps": True,
+        "vad_filter": True,
+        "vad_parameters": {"min_silence_duration_ms": 350},
+        "condition_on_previous_text": False,
+    }
+    if initial_prompt:
+        transcribe_kwargs["initial_prompt"] = initial_prompt[:800]
+    segments, info = model.transcribe(audio_path, **transcribe_kwargs)
 
     words = []
     texts = []

@@ -332,11 +332,9 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
     const base64Audio = audioBuffer.toString('base64');
     const res = await callGeminiModel({
       deps,
-      systemInstruction:
-        'You are a precision multilingual speech-to-text transcriber. Understand ANY spoken language or mixed/code-switched speech (English, Hindi, Tamil, Telugu, Kannada, Malayalam, Spanish, Arabic, etc.). Transcribe the spoken audio verbatim in its original language/script and return JSON: { "transcript": "full spoken text", "englishSummary": "concise English meaning if non-English, else empty string", "segments": [{ "start": 0.0, "end": 3.2, "text": "..." }] }',
-      userPrompt: `Transcribe this ${durationSec}s audio file accurately into JSON with "transcript", "englishSummary", and timed "segments".`,
+      userPrompt: `You are a precision multilingual speech-to-text transcriber. Understand ANY spoken language or mixed/code-switched speech (English, Hindi, Tamil, Telugu, Kannada, Malayalam, Spanish, Arabic, etc.). Listen carefully to the exact audio timing (including silences, SFX, and pauses before/between speech). Transcribe this ${durationSec}s audio file verbatim in its original language/script and return ONLY valid JSON (no markdown fences): { "transcript": "full spoken text", "englishSummary": "concise English meaning if non-English, else empty string", "segments": [{ "start": 0.4, "end": 1.6, "text": "short 1-4 word phrase" }], "words": [{ "word": "exact", "start": 0.4, "end": 0.7 }] }`,
       inlineMedia: [{ mimeType: mimeType || 'audio/mpeg', data: base64Audio }],
-      jsonMode: true,
+      jsonMode: false,
       temperature: 0.1,
       maxOutputTokens: 4096,
       preferredModels: [
@@ -351,15 +349,36 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
     const englishSummary = String(parsed?.englishSummary || '').trim();
     if (transcript) {
       const segments = Array.isArray(parsed?.segments) ? parsed.segments : [];
+      const rawWords = Array.isArray(parsed?.words)
+        ? parsed.words
+            .map((w) => ({
+              word: String(w?.word || w?.text || '').trim(),
+              start: Number(w?.start),
+              end: Number(w?.end),
+            }))
+            .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start)
+        : [];
       const segmentWords = buildSegmentWordTimestamps(segments);
+      const transcriptWordCount = transcript.split(/\s+/).filter(Boolean).length;
+      const lastSegEnd = segments.length ? Math.max(...segments.map((s) => Number(s?.end) || 0)) : 0;
+      const lastRawWordEnd = rawWords.length ? rawWords[rawWords.length - 1].end : 0;
+      const rawWordsComplete = rawWords.length >= Math.max(2, transcriptWordCount * 0.85) && (!lastSegEnd || lastRawWordEnd >= lastSegEnd * 0.8);
+      const bestWords = rawWordsComplete
+        ? rawWords
+        : segmentWords.length
+          ? segmentWords
+          : buildEvenWordTimestamps(transcript, durationSec);
       return {
         transcript,
         englishSummary,
-        // Prefer segment-anchored timings; fall back to labelled estimates.
-        words: segmentWords.length ? segmentWords : buildEvenWordTimestamps(transcript, durationSec),
+        words: bestWords,
         segments,
         language: detectTextLanguage(transcript),
-        timingSource: segmentWords.length ? 'transcriber-segments' : 'even-estimate',
+        timingSource: rawWordsComplete
+          ? 'transcriber-words'
+          : segmentWords.length
+            ? 'transcriber-segments'
+            : 'even-estimate',
       };
     }
   } catch (err) {

@@ -377,6 +377,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [showTranscriptPasteBox, setShowTranscriptPasteBox] = useState(false);
   const [customTranscriptInput, setCustomTranscriptInput] = useState('');
   const [customWords, setCustomWords] = useState(null);
+  const [transcribedWordsByUrl, setTranscribedWordsByUrl] = useState({});
+  const [transcribingVideoUrl, setTranscribingVideoUrl] = useState('');
+  const transcribedWordsRef = useRef({});
+  const transcribingUrlsRef = useRef(new Set());
   const [persistedAssets, setPersistedAssets] = useState([]);
   const [savedStories, setSavedStories] = useState([]);
   const [savedStoriesLoading, setSavedStoriesLoading] = useState(false);
@@ -448,8 +452,68 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const characters = Array.isArray(workspace.characters) ? workspace.characters : [];
   const continuityLocked = workspace.continuityLocked !== false;
   const busy = ['planning', 'beats', 'character', 'keyframes', 'motion', 'voice'].includes(workspace.status);
+  const activePreviewItem = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images');
+
+  useEffect(() => {
+    if (!isPreviewPlaying) return undefined;
+    let rafId = 0;
+    const syncTime = () => {
+      const video = previewVideoRef.current;
+      if (video && !video.paused) {
+        setPreviewTime(video.currentTime);
+      }
+      rafId = window.requestAnimationFrame(syncTime);
+    };
+    rafId = window.requestAnimationFrame(syncTime);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPreviewPlaying]);
+
+  const hasCustomWords = Array.isArray(customWords) && customWords.length > 0;
+  const activeVideoUrl = activePreviewItem?.kind === 'Videos' ? activePreviewItem.url : '';
+  const activeVideoDuration = Number(activePreviewItem?.duration) || 15;
+
+  useEffect(() => {
+    if (!activeVideoUrl || !/^https:\/\//i.test(activeVideoUrl)) return undefined;
+    if (hasCustomWords) return undefined;
+    if (transcribedWordsRef.current[activeVideoUrl] || transcribingUrlsRef.current.has(activeVideoUrl)) return undefined;
+    transcribingUrlsRef.current.add(activeVideoUrl);
+    setTranscribingVideoUrl(activeVideoUrl);
+    let cancelled = false;
+    (async () => {
+      try {
+        const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+        const response = await fetch(getApiUrl('/api/ugc/pipeline-c/transcribe-video'), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            videoUrl: activeVideoUrl,
+            durationSec: activeVideoDuration,
+            scriptHint: workspace.script || activePreviewItem?.prompt || '',
+          }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!cancelled && response.ok && Array.isArray(data.words) && data.words.length > 0) {
+          transcribedWordsRef.current[activeVideoUrl] = data.words;
+          setTranscribedWordsByUrl((prev) => ({ ...prev, [activeVideoUrl]: data.words }));
+        }
+      } catch (_) {
+        // Fallback beat timings remain active if transcription fails.
+      } finally {
+        transcribingUrlsRef.current.delete(activeVideoUrl);
+        setTranscribingVideoUrl((prev) => (prev === activeVideoUrl ? '' : prev));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeVideoUrl, activeVideoDuration, hasCustomWords, workspace.script, activePreviewItem?.prompt]);
+
   const aiStudioCaptionWords = useMemo(() => {
     if (Array.isArray(customWords) && customWords.length > 0) return customWords;
+    if (activeVideoUrl && Array.isArray(transcribedWordsByUrl[activeVideoUrl]) && transcribedWordsByUrl[activeVideoUrl].length > 0) {
+      return transcribedWordsByUrl[activeVideoUrl];
+    }
+    if (activeVideoUrl && transcribingVideoUrl === activeVideoUrl) {
+      return [];
+    }
     const words = [];
     let cursorSec = 0;
     const pushTimedPhrase = (phrase, startSec, endSec) => {
@@ -465,16 +529,24 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         });
       });
     };
-    const beatList = Array.isArray(workspace.beats) ? workspace.beats : [];
+    const allBeats = Array.isArray(workspace.beats) ? workspace.beats : [];
+    const isSingleClip = activePreviewItem?.kind === 'Videos' && !activePreviewItem.finalCut && (Array.isArray(activePreviewItem.beatIds) || activePreviewItem.beatId != null);
+    const clipBeatIds = isSingleClip ? new Set((activePreviewItem.beatIds || [activePreviewItem.beatId]).map(String)) : null;
+    const beatList = clipBeatIds ? allBeats.filter((beat) => clipBeatIds.has(String(beat.id))) : allBeats;
     if (beatList.length > 0) {
       for (const beat of beatList) {
         const beatDur = Math.max(1, Number(beat.duration || beat.sourceDuration) || 3);
         const spokenLines = Array.isArray(beat.spokenLines) ? beat.spokenLines.filter((l) => String(l?.text || '').trim()) : [];
         if (spokenLines.length > 0) {
           for (const line of spokenLines) {
-            const localStart = Number.isFinite(Number(line.startSec)) ? Math.max(0, Number(line.startSec)) : 0;
-            const localEnd = Number.isFinite(Number(line.endSec)) && Number(line.endSec) > localStart ? Math.min(beatDur, Number(line.endSec)) : beatDur;
-            pushTimedPhrase(line.text, cursorSec + localStart, cursorSec + localEnd);
+            const rawStart = Number(line.startSec);
+            const rawEnd = Number(line.endSec);
+            const looksGlobal = !isSingleClip && Number.isFinite(rawStart) && (rawStart >= beatDur || (cursorSec > 0 && rawStart >= cursorSec - 0.1));
+            const start = looksGlobal ? Math.max(0, rawStart) : cursorSec + (Number.isFinite(rawStart) ? Math.max(0, rawStart) : 0);
+            const end = looksGlobal
+              ? (Number.isFinite(rawEnd) && rawEnd > start ? rawEnd : start + beatDur / spokenLines.length)
+              : cursorSec + (Number.isFinite(rawEnd) && rawEnd > (Number.isFinite(rawStart) ? rawStart : 0) ? Math.min(beatDur, rawEnd) : beatDur);
+            pushTimedPhrase(line.text, start, end);
           }
         } else {
           const fallbackText = String(beat.narration || beat.dialogue || '').trim();
@@ -488,7 +560,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       pushTimedPhrase(workspace.script, 0, totalDur);
     }
     return words;
-  }, [customWords, workspace.beats, workspace.script, workspace.totalDuration, previewDuration, duration]);
+  }, [customWords, activePreviewItem, activeVideoUrl, transcribingVideoUrl, transcribedWordsByUrl, workspace.beats, workspace.script, workspace.totalDuration, previewDuration, duration]);
   const ccStudioAdapter = useMemo(() => ({
     showCCStudio,
     setShowCCStudio,
@@ -2244,8 +2316,6 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const manualActionLabel = manualDraft?.stage !== 'references_ready' ? (manualDraft?.inputType === 'verbatim_script' ? 'Create cast & location sheets' : 'Create character sheets') : manualScriptChanged || manualVisualChange || manualNeedsReferenceRefresh ? 'Rebuild character sheets' : 'Generate video';
   const manualUploadedReferences = manualDraft ? (workspace.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId)) : [];
   const [mobileAiTab, setMobileAiTab] = useState('chat');
-  const activePreviewItem = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images');
-
   const handleMobileDownload = async (targetItem = activePreviewItem) => {
     const itemToDownload = targetItem?.url ? targetItem : activePreviewItem;
     if (!itemToDownload?.url) return;

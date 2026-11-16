@@ -74,7 +74,7 @@ export function buildCaptionPages(
 
   for (let i = 0; i < pages.length; i++) {
     const n = pages[i + 1];
-    pages[i].end = n && n.start - pages[i].end < 0.4 ? n.start : pages[i].end + 0.12;
+    pages[i].end = n && n.start - pages[i].end < 1.2 ? n.start : pages[i].end + 0.25;
   }
   return pages;
 }

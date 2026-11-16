@@ -3,7 +3,11 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import ffmpeg from 'fluent-ffmpeg';
+
+const execFileAsync = promisify(execFile);
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -17,6 +21,7 @@ import { isValidUuid } from '../utils/validateUuid.js';
 import { validateExportInput } from '../utils/exportTemp.js';
 import { planPipelineCStory } from '../pipeline-c/argonPlanner.js';
 import { storageSegment } from '../utils/storageInput.js';
+import { transcribeAudioBuffer } from './edits/shared/media.js';
 
 import { createUtilityAuth, validateUtilityInput } from '../utils/utilityAuth.js';
 
@@ -1821,6 +1826,66 @@ Return ONLY valid JSON.`
         }
     });
 
+    router.post('/pipeline-c/transcribe-video', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let outputPath;
+        try {
+            const videoUrl = String(req.body?.videoUrl || '');
+            if (!/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, { maxBytes: 120 * 1024 * 1024, timeoutMs: 60000 });
+            if (!String(contentType).toLowerCase().startsWith('video/')) return res.status(415).json({ error: 'The source is not a video.' });
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-transcribe-${suffix}.mp4`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-transcribe-${suffix}.mp3`);
+            await fs.promises.writeFile(inputPath, buffer);
+            await new Promise((resolve, reject) => ffmpeg(inputPath)
+                .noVideo()
+                .audioCodec('libmp3lame')
+                .audioChannels(1)
+                .audioFrequency(16000)
+                .audioBitrate('48k')
+                .output(outputPath)
+                .on('end', resolve)
+                .on('error', reject)
+                .run());
+            const audioBuffer = await fs.promises.readFile(outputPath);
+            if (!audioBuffer.length) return res.json({ transcript: '', words: [], segments: [], timingSource: 'empty-audio' });
+            const durationSec = Math.max(1, Number(req.body?.durationSec) || 15);
+            const scriptHint = String(req.body?.scriptHint || '').trim().slice(0, 800);
+            try {
+                const scriptPath = path.resolve(process.cwd(), 'src/features/ZeroEdits/lib/story-transcribe.py');
+                if (fs.existsSync(scriptPath)) {
+                    const args = [scriptPath, outputPath, 'base', ...(scriptHint ? [scriptHint] : [])];
+                    const { stdout } = await execFileAsync('python', args, { timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
+                    const parsed = JSON.parse(String(stdout || '').trim().split('\n').pop() || '{}');
+                    if (Array.isArray(parsed.words) && parsed.words.length > 0) {
+                        const lastEnd = parsed.words[parsed.words.length - 1].end;
+                        console.log(`[PIPELINE-C] faster-whisper transcribed ${durationSec}s video: words=${parsed.words.length}, lastEnd=${lastEnd}s, lang=${parsed.language || 'auto'}`);
+                        return res.json({
+                            transcript: parsed.text || '',
+                            words: parsed.words,
+                            segments: [],
+                            language: parsed.language || '',
+                            timingSource: 'faster-whisper',
+                        });
+                    }
+                }
+            } catch (whisperErr) {
+                console.warn('[PIPELINE-C] faster-whisper fallback to Gemini transcriber:', whisperErr.message);
+            }
+            const result = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec });
+            const lastEnd = result.words?.length ? result.words[result.words.length - 1].end : 0;
+            console.log(`[PIPELINE-C] Transcribed ${durationSec}s video: source=${result.timingSource}, words=${result.words?.length || 0}, segments=${result.segments?.length || 0}, lastEnd=${lastEnd}s`);
+            return res.json(result);
+        } catch (error) {
+            console.warn('[PIPELINE-C] Video transcription failed:', error.message);
+            return res.status(422).json({ error: error.message || 'Could not transcribe video audio.' });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
     // Reuse the first clip's generated voice as an audio conditioning reference
     // for later independent Omni calls. The audio is never used as a replacement
     // soundtrack; Omni still generates speech and scene audio for every clip.
@@ -1853,6 +1918,66 @@ Return ONLY valid JSON.`
         } catch (error) {
             console.warn('[PIPELINE-C] Voice reference extraction failed:', error.message);
             return res.status(422).json({ error: error.message || 'Could not prepare a voice continuity reference.' });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    router.post('/pipeline-c/transcribe-video', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let outputPath;
+        try {
+            const videoUrl = String(req.body?.videoUrl || '');
+            if (!/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, { maxBytes: 120 * 1024 * 1024, timeoutMs: 60000 });
+            if (!String(contentType).toLowerCase().startsWith('video/')) return res.status(415).json({ error: 'The source is not a video.' });
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-transcribe-${suffix}.mp4`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-transcribe-${suffix}.mp3`);
+            await fs.promises.writeFile(inputPath, buffer);
+            await new Promise((resolve, reject) => ffmpeg(inputPath)
+                .noVideo()
+                .audioCodec('libmp3lame')
+                .audioChannels(1)
+                .audioFrequency(16000)
+                .audioBitrate('48k')
+                .output(outputPath)
+                .on('end', resolve)
+                .on('error', reject)
+                .run());
+            const audioBuffer = await fs.promises.readFile(outputPath);
+            if (!audioBuffer.length) return res.json({ transcript: '', words: [], segments: [], timingSource: 'empty-audio' });
+            const durationSec = Math.max(1, Number(req.body?.durationSec) || 15);
+            const scriptHint = String(req.body?.scriptHint || '').trim().slice(0, 800);
+            try {
+                const scriptPath = path.resolve(process.cwd(), 'src/features/ZeroEdits/lib/story-transcribe.py');
+                if (fs.existsSync(scriptPath)) {
+                    const args = [scriptPath, outputPath, 'base', ...(scriptHint ? [scriptHint] : [])];
+                    const { stdout } = await execFileAsync('python', args, { timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
+                    const parsed = JSON.parse(String(stdout || '').trim().split('\n').pop() || '{}');
+                    if (Array.isArray(parsed.words) && parsed.words.length > 0) {
+                        const lastEnd = parsed.words[parsed.words.length - 1].end;
+                        console.log(`[PIPELINE-C] faster-whisper transcribed ${durationSec}s video: words=${parsed.words.length}, lastEnd=${lastEnd}s, lang=${parsed.language || 'auto'}`);
+                        return res.json({
+                            transcript: parsed.text || '',
+                            words: parsed.words,
+                            segments: [],
+                            language: parsed.language || '',
+                            timingSource: 'faster-whisper',
+                        });
+                    }
+                }
+            } catch (whisperErr) {
+                console.warn('[PIPELINE-C] faster-whisper fallback to Gemini transcriber:', whisperErr.message);
+            }
+            const result = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec });
+            const lastEnd = result.words?.length ? result.words[result.words.length - 1].end : 0;
+            console.log(`[PIPELINE-C] Transcribed ${durationSec}s video: source=${result.timingSource}, words=${result.words?.length || 0}, segments=${result.segments?.length || 0}, lastEnd=${lastEnd}s`);
+            return res.json(result);
+        } catch (error) {
+            console.warn('[PIPELINE-C] Video transcription failed:', error.message);
+            return res.status(422).json({ error: error.message || 'Could not transcribe video audio.' });
         } finally {
             if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
             if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});

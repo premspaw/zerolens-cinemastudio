@@ -123,19 +123,21 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             const is1080p = String(storageOptions?.resolution || '720p').toLowerCase() === '1080p';
             const targetW = isLandscape ? (is1080p ? 1920 : 1280) : (is1080p ? 1080 : 720);
             const targetH = isLandscape ? (is1080p ? 1080 : 720) : (is1080p ? 1920 : 1280);
-            const scalePadFilter = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
+            const scalePadFilter = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p`;
+            const audioNormFilter = 'aformat=sample_rates=48000:channel_layouts=stereo';
             const filters = [];
             if (nativeAudio) {
                 const videoAndAudioInputs = videoPaths.map((_, i) => {
                     const trim = sceneTrims[i];
                     if (!trim) {
                         filters.push(`[${i}:v]${scalePadFilter}[v_norm_${i}]`);
-                        return `[v_norm_${i}][${i}:a]`;
+                        filters.push(`[${i}:a]${audioNormFilter}[a_norm_${i}]`);
+                        return `[v_norm_${i}][a_norm_${i}]`;
                     }
                     const start = Number(trim.start).toFixed(3);
                     const end = Number(trim.end).toFixed(3);
                     filters.push(`[${i}:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS,${scalePadFilter}[v_trim_${i}]`);
-                    filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS[a_trim_${i}]`);
+                    filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}[a_trim_${i}]`);
                     return `[v_trim_${i}][a_trim_${i}]`;
                 }).join('');
                 filters.push(`${videoAndAudioInputs} concat=n=${videoPaths.length}:v=1:a=1 [v_out][a_out]`);
