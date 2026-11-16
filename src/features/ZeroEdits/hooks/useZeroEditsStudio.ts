@@ -2415,13 +2415,14 @@ export function useZeroEditsStudio() {
           pausedForReview?: boolean;
           statusData?: any;
         }>((resolve, reject) => {
-          let pollAttempts = 0;
+          let activePollAttempts = 0;
+          let queuePollAttempts = 0;
           let consecutiveErrors = 0;
+          let consecutiveNotFound = 0;
           let pollInFlight = false;
           pollTimer = setInterval(async () => {
             if (pollInFlight) return;
             pollInFlight = true;
-            pollAttempts++;
             try {
               const statusRes = await fetch(`/api/pipeline-b/status/${runId}`);
               if (!statusRes.ok) {
@@ -2441,34 +2442,53 @@ export function useZeroEditsStudio() {
                 st?.status === "completed" ||
                 curStage === "PREVIEW_READY";
 
+              if (statusData?.status === "NOT_FOUND") {
+                consecutiveNotFound++;
+                if (consecutiveNotFound >= 12) {
+                  if (pollTimer) clearInterval(pollTimer);
+                  reject(new Error("Video editing job was not found on the server. Please retry."));
+                }
+                return;
+              }
+              consecutiveNotFound = 0;
+
               if (statusData?.status === "FAILED" || st?.status === "error" || statusData?.error) {
                 if (pollTimer) clearInterval(pollTimer);
                 reject(new Error(statusData?.error || st?.error || "Pipeline B execution failed"));
                 return;
               }
 
-              if (curStage === "QUEUED" || curStage === "WAITING_IN_QUEUE") {
+              const isQueued =
+                statusData?.status === "QUEUED" ||
+                curStage === "QUEUED" ||
+                curStage === "WAITING_IN_QUEUE";
+
+              if (isQueued) {
+                queuePollAttempts++;
                 const pos = statusData?.queuePosition;
                 setGeneratingStep(pos ? `Queued (#${pos} in line)...` : "Queued for processing...");
-              } else if (curStage === "MEDIA_PROBING") {
-                setGeneratingStep("Checking media metadata & audio tracks...");
-              } else if (curStage === "ARGON_ANALYZING") {
-                setGeneratingStep("Gemini 4 Argon: Analyzing speech boundaries & story structure...");
-              } else if (curStage === "CUTTING_CLEAN_VIDEO") {
-                setGeneratingStep("Frame-accurate cutting clean video & removing stumbles...");
-              } else if (curStage === "QA_AUDITING") {
-                setGeneratingStep("Auditing 1:1 timeline duration & QA gates...");
-              } else if (curStage === "EDIT_PLANNED" || st?.status === "paused") {
-                if (st?.editPlan || st?.manifest) {
-                  if (pollTimer) clearInterval(pollTimer);
-                  resolve({ st, rId: st?.runId || runId, pausedForReview: true, statusData });
-                }
-              } else if (curStage === "PREVIEW_READY" || isDone) {
-                if (isDone && (st?.editPlan || st?.manifest)) {
-                  if (pollTimer) clearInterval(pollTimer);
-                  resolve({ st, rId: st?.runId || runId, pausedForReview: false, statusData });
-                } else {
-                  setGeneratingStep("Finalizing your video preview...");
+              } else {
+                activePollAttempts++;
+                if (curStage === "MEDIA_PROBING") {
+                  setGeneratingStep("Checking media metadata & audio tracks...");
+                } else if (curStage === "ARGON_ANALYZING") {
+                  setGeneratingStep("Gemini 4 Argon: Analyzing speech boundaries & story structure...");
+                } else if (curStage === "CUTTING_CLEAN_VIDEO") {
+                  setGeneratingStep("Frame-accurate cutting clean video & removing stumbles...");
+                } else if (curStage === "QA_AUDITING") {
+                  setGeneratingStep("Auditing 1:1 timeline duration & QA gates...");
+                } else if (curStage === "EDIT_PLANNED" || st?.status === "paused") {
+                  if (st?.editPlan || st?.manifest) {
+                    if (pollTimer) clearInterval(pollTimer);
+                    resolve({ st, rId: st?.runId || runId, pausedForReview: true, statusData });
+                  }
+                } else if (curStage === "PREVIEW_READY" || isDone) {
+                  if (isDone && (st?.editPlan || st?.manifest)) {
+                    if (pollTimer) clearInterval(pollTimer);
+                    resolve({ st, rId: st?.runId || runId, pausedForReview: false, statusData });
+                  } else {
+                    setGeneratingStep("Finalizing your video preview...");
+                  }
                 }
               }
             } catch {
@@ -2476,9 +2496,16 @@ export function useZeroEditsStudio() {
             } finally {
               pollInFlight = false;
             }
-            if (pollAttempts > 1125) {
+            // Queue-aware timeout: up to 30m in busy multi-user queue, 15m of active processing
+            if (queuePollAttempts > 2250 || activePollAttempts > 1125) {
               if (pollTimer) clearInterval(pollTimer);
-              reject(new Error("Video editing timed out after 15 minutes."));
+              reject(
+                new Error(
+                  queuePollAttempts > 2250
+                    ? "Video editing queue is busy and timed out waiting after 30 minutes."
+                    : "Video editing timed out after 15 minutes."
+                )
+              );
             }
           }, 800);
         });

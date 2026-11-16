@@ -99,6 +99,7 @@ export async function buildCleanCutVideo({
     '-pix_fmt', 'yuv420p',
     '-preset', 'veryfast',
     '-crf', '22',
+    '-threads', process.env.FFMPEG_THREADS || '2',
     ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : []),
     '-movflags', '+faststart',
     outputPath,

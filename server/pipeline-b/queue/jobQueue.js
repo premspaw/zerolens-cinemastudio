@@ -145,7 +145,13 @@ export class PipelineBJobQueue {
               this._localRunnerMap.delete(runId);
             }
           },
-          { connection: this.redisClient, concurrency: this.maxConcurrent }
+          {
+            connection: this.redisClient,
+            concurrency: this.maxConcurrent,
+            lockDuration: 600000,
+            stalledInterval: 120000,
+            maxStalledCount: 2,
+          }
         );
 
         this.bullWorker.on('error', (err) => {
