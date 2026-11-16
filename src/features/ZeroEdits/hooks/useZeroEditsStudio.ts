@@ -2416,6 +2416,7 @@ export function useZeroEditsStudio() {
           statusData?: any;
         }>((resolve, reject) => {
           let pollAttempts = 0;
+          let consecutiveErrors = 0;
           let pollInFlight = false;
           pollTimer = setInterval(async () => {
             if (pollInFlight) return;
@@ -2423,7 +2424,15 @@ export function useZeroEditsStudio() {
             pollAttempts++;
             try {
               const statusRes = await fetch(`/api/pipeline-b/status/${runId}`);
-              if (!statusRes.ok) return;
+              if (!statusRes.ok) {
+                consecutiveErrors++;
+                if (consecutiveErrors >= 20) {
+                  if (pollTimer) clearInterval(pollTimer);
+                  reject(new Error(`Lost connection to video editor job (HTTP ${statusRes.status}). Please retry.`));
+                }
+                return;
+              }
+              consecutiveErrors = 0;
               const statusData = await statusRes.json();
               const curStage = statusData?.state?.currentStage || statusData?.currentStage;
               const st = statusData?.state || statusData?.result;
@@ -2431,6 +2440,12 @@ export function useZeroEditsStudio() {
                 statusData?.status === "COMPLETED" ||
                 st?.status === "completed" ||
                 curStage === "PREVIEW_READY";
+
+              if (statusData?.status === "FAILED" || st?.status === "error" || statusData?.error) {
+                if (pollTimer) clearInterval(pollTimer);
+                reject(new Error(statusData?.error || st?.error || "Pipeline B execution failed"));
+                return;
+              }
 
               if (curStage === "QUEUED" || curStage === "WAITING_IN_QUEUE") {
                 const pos = statusData?.queuePosition;
@@ -2455,18 +2470,15 @@ export function useZeroEditsStudio() {
                 } else {
                   setGeneratingStep("Finalizing your video preview...");
                 }
-              } else if (statusData?.status === "FAILED" || statusData?.error) {
-                if (pollTimer) clearInterval(pollTimer);
-                reject(new Error(statusData.error || "Pipeline B execution failed"));
               }
             } catch {
               // network glitch, continue polling
             } finally {
               pollInFlight = false;
             }
-            if (pollAttempts > 600) {
+            if (pollAttempts > 1125) {
               if (pollTimer) clearInterval(pollTimer);
-              reject(new Error("Video editing timed out after 8 minutes."));
+              reject(new Error("Video editing timed out after 15 minutes."));
             }
           }, 800);
         });

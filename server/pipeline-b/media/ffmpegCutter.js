@@ -122,9 +122,9 @@ export async function buildCleanCutVideo({
         fs.copyFileSync(rawVideoPath, outputPath);
         resolve({ outputPath, cutCount: cuttableSegments.length, fallbackUsed: true });
       } catch (copyErr) {
-        reject(new Error('FFmpeg cut timed out after 120s and copy failed'));
+        reject(new Error('FFmpeg cut timed out after 300s and copy failed'));
       }
-    }, 120000);
+    }, 300000);
 
     child.on('close', (code) => {
       clearTimeout(timeout);
