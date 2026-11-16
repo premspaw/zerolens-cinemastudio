@@ -231,7 +231,7 @@ export async function callGeminiModel({
               'Content-Type': 'application/json',
             },
             body: JSON.stringify(buildPayload(modelId, true)),
-            signal: AbortSignal.timeout(timeoutMs || 90000),
+            signal: AbortSignal.timeout(timeoutMs || 180000),
           });
           const activeAuthHeaders = authHeaders;
           let res = await request(activeAuthHeaders);
@@ -245,7 +245,7 @@ export async function callGeminiModel({
                   'Content-Type': 'application/json',
                 },
                 body: JSON.stringify(buildPayload(modelId, false)),
-                signal: AbortSignal.timeout(timeoutMs || 90000),
+                signal: AbortSignal.timeout(timeoutMs || 180000),
               });
             } else {
               throw new Error(`Vertex Gemini (${modelId}) HTTP 400: ${err400.slice(0, 240)}`);

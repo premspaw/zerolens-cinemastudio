@@ -580,6 +580,7 @@ ${structureInstructions}
       preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || referenceImage),
       enableGoogleSearch: true,
       enableUrlContext: sourceUrls.length > 0,
+      timeoutMs: 240000,
     });
 
     let parsedRaw = extractJsonObject(llmResult?.text);
@@ -1389,6 +1390,7 @@ Return JSON with:
       temperature: 0.65,
       preferGemini: true,
       enableGoogleSearch: isInternetSearch,
+      timeoutMs: 240000,
     });
 
     const directed = extractJsonObject(directorRes.text) || {};
@@ -1881,6 +1883,7 @@ Ensure captions and scenes span 0s to ${targetDuration}s with vivid spoken narra
       maxOutputTokens: 6144,
       temperature: 0.6,
       preferGemini: true,
+      timeoutMs: 240000,
     });
 
     const rawScript = extractJsonObject(llmRes.text) || {};
