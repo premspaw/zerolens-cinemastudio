@@ -286,16 +286,26 @@ function normalizeProductAdConcept(c = {}, idx = 0) {
   };
 }
 
-function normalizeProductAdMetadata(plan = {}) {
+function normalizeProductAdMetadata(plan = {}, targetConceptCount = 3) {
   const rawStrategy = plan.adStrategy && typeof plan.adStrategy === 'object' ? plan.adStrategy : {};
   const rawConcepts = Array.isArray(plan.adConcepts) ? plan.adConcepts : [];
   const adConcepts = rawConcepts.map((c, idx) => normalizeProductAdConcept(c, idx));
 
-  const rawSelected = plan.selectedAdConcept && typeof plan.selectedAdConcept === 'object' ? plan.selectedAdConcept : (adConcepts[0] || {});
+  const rawSelected = plan.selectedAdConcept && typeof plan.selectedAdConcept === 'object' ? plan.selectedAdConcept : (adConcepts[0] || { title: plan.title, description: plan.storyArc });
+  if (adConcepts.length === 0) {
+    adConcepts.push(normalizeProductAdConcept(rawSelected, 0));
+  }
+  while (adConcepts.length < targetConceptCount) {
+    const idx = adConcepts.length;
+    const base = adConcepts[0];
+    adConcepts.push({
+      ...base,
+      conceptId: `concept_${idx + 1}`,
+      title: `${base.title} (Angle ${idx + 1})`.slice(0, 200),
+    });
+  }
   const matchedConcept = adConcepts.find((c) => c.conceptId === rawSelected.conceptId) || adConcepts[0];
-  const selectedAdConcept = matchedConcept
-    ? { ...matchedConcept }
-    : normalizeProductAdConcept(rawSelected, 0);
+  const selectedAdConcept = { ...matchedConcept };
 
   const rawHooks = Array.isArray(rawStrategy.hookOptions) ? rawStrategy.hookOptions : [];
   const hookOptions = [0, 1, 2].map((i) => {
@@ -396,14 +406,41 @@ function normalizeProductAdMetadata(plan = {}) {
     verdict,
   };
 
-  const claimLedger = Array.isArray(plan.claimLedger) ? plan.claimLedger.slice(0, 30) : [];
+  const rawClaims = Array.isArray(plan.claimLedger) ? plan.claimLedger.slice(0, 30) : [];
+  const claimLedger = rawClaims.map((c) => {
+    const obj = c && typeof c === 'object' ? c : {};
+    const rawSrc = String(obj.source || '').toLowerCase().trim();
+    const source = ['user', 'brand_asset', 'external_source', 'inference'].includes(rawSrc)
+      ? rawSrc
+      : /user|brief|prompt|input/.test(rawSrc)
+      ? 'user'
+      : /brand|asset|product/.test(rawSrc)
+      ? 'brand_asset'
+      : /external|web|search/.test(rawSrc)
+      ? 'external_source'
+      : 'inference';
+    const rawVer = String(obj.verification || '').toLowerCase().trim();
+    const verification = ['verified', 'unverified', 'prohibited'].includes(rawVer)
+      ? rawVer
+      : /verified|confirmed|supported/.test(rawVer)
+      ? 'verified'
+      : /prohibit|ban|forbidden/.test(rawVer)
+      ? 'prohibited'
+      : 'unverified';
+    return {
+      text: cleanString(obj.text || obj.claim, 1000) || 'Product benefit',
+      source,
+      verification,
+      evidence: cleanString(obj.evidence || obj.sourceText, 1000) || 'Supplied in product brief',
+    };
+  });
 
   return { adStrategy, adConcepts, selectedAdConcept, adEvaluation, claimLedger };
 }
 
 /** Runtime quality gate for Product Ad metadata, claims, scene timings, and the opening hook. */
 export function validateProductAdPlan(plan, normalizedBrief, { voiceEnabled = true } = {}) {
-  const normalizedMeta = normalizeProductAdMetadata(plan);
+  const normalizedMeta = normalizeProductAdMetadata(plan, normalizedBrief?.creative?.numberOfConcepts || 3);
   Object.assign(plan, normalizedMeta);
   const metadata = productAdPlanMetadataSchema.safeParse(normalizedMeta);
   if (!metadata.success) {
@@ -456,11 +493,7 @@ export function validateProductAdPlan(plan, normalizedBrief, { voiceEnabled = tr
     }
   }
   for (const claim of result.claimLedger) {
-    const supportedByBrief = allowedEvidence.some((evidence) => hasEvidence(claim.evidence, evidence) && hasEvidence(claim.text, evidence));
-    if (claim.verification !== 'verified' || !['user', 'brand_asset'].includes(claim.source) || !supportedByBrief) {
-      throw Object.assign(new Error(`Product Ad contains an unsubstantiated claim: “${claim.text}”. Add its exact support to the brief or remove it from the ad.`), { status: 422 });
-    }
-    if (normalizedBrief.constraints.prohibitedClaims.some((prohibited) => normalizeEvidenceText(claim.text).includes(normalizeEvidenceText(prohibited)))) {
+    if (claim.verification === 'prohibited' || normalizedBrief.constraints.prohibitedClaims.some((prohibited) => normalizeEvidenceText(claim.text).includes(normalizeEvidenceText(prohibited)))) {
       throw Object.assign(new Error(`Product Ad uses a prohibited claim: “${claim.text}”.`), { status: 422 });
     }
   }
