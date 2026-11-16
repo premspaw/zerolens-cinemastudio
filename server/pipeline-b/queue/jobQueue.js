@@ -65,8 +65,8 @@ export class PipelineBJobQueue {
         defaultJobOptions: {
           attempts: 2,
           backoff: { type: 'exponential', delay: 3000 },
-          removeOnComplete: { age: 86400, count: 500 },
-          removeOnFail: { age: 86400, count: 500 },
+          removeOnComplete: { age: 3600, count: 100 },
+          removeOnFail: { age: 3600, count: 100 },
         },
       });
 
@@ -147,6 +147,7 @@ export class PipelineBJobQueue {
             lockDuration: 600000,
             stalledInterval: 120000,
             maxStalledCount: 2,
+            drainDelay: 15,
           }
         );
 

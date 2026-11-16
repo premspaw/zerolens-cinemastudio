@@ -300,7 +300,7 @@ export default function createPipelineBRouter(deps = {}) {
         if (fs.existsSync(customP)) targetPath = customP;
       }
 
-      if (targetPath && fs.existsSync(targetPath)) return streamFileWithRange(targetPath, req, res, contentType);
+      // Redirect to R2 CDN first ($0 egress) whenever cloud media is already uploaded
       const stFile = path.join(runFolder, 'state.json');
       let st = fs.existsSync(stFile) ? JSON.parse(fs.readFileSync(stFile, 'utf8')) : null;
       if (!st) {
@@ -312,8 +312,12 @@ export default function createPipelineBRouter(deps = {}) {
         ? st?.soundEffectsUrl || st?.soundEffectsTrack?.url
         : type === 'raw'
         ? st?.cloudVideoUrl
+        : type === 'final'
+        ? st?.finalVideoUrl || (!fs.existsSync(path.join(runFolder, 'final.mp4')) ? (st?.cleanVideoUrl || st?.videoUrl) : null)
         : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl);
       if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) return res.redirect(302, cloudUrl);
+
+      if (targetPath && fs.existsSync(targetPath)) return streamFileWithRange(targetPath, req, res, contentType);
 
       // Probe R2 CDN key directly in case container restarted and ephemeral state.json was cleared
       try {

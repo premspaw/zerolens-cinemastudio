@@ -1784,13 +1784,13 @@ export async function handleAudioStoryMedia(req, res) {
 
     if (type === 'image') {
       const safeFile = path.basename(String(req.query.file || 'scene_1.png'));
+      if (await tryR2Redirect(`audio-stories/${safeRunId}/${safeFile}`)) return;
       const candidates = [
         path.join(runDir, 'assets', safeFile),
         path.join(process.cwd(), 'public', 'assets', safeRunId, safeFile),
       ];
       const found = candidates.find((p) => fs.existsSync(p));
       if (!found) {
-        if (await tryR2Redirect(`audio-stories/${safeRunId}/${safeFile}`)) return;
         return res.status(404).json({ error: 'Scene image not found' });
       }
       res.setHeader('Content-Type', safeFile.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
@@ -1799,6 +1799,7 @@ export async function handleAudioStoryMedia(req, res) {
     }
 
     if (type === 'final' || type === 'video') {
+      if (!isDownload && await tryR2Redirect(`audio-stories/${safeRunId}/final_cinematic_story.mp4`)) return;
       const candidates = [
         path.join(runDir, 'final_cinematic_story.mp4'),
         path.join(runDir, 'cinematic_story.mp4'),
