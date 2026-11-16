@@ -34,6 +34,8 @@ import {
 import { voiceDirector } from "./mobile-director/voiceDirector";
 import "./styles/zeroedits.css";
 
+const MAX_RECORD_SECONDS = 150;
+
 type Beat = {
   spokenLine: string;
   deliveryCue?: string;
@@ -336,7 +338,15 @@ export default function MobileRecordPage() {
 
     const timer = window.setInterval(() => {
       const elapsed = (performance.now() - start) / 1000;
-      setSeconds(Math.floor(elapsed));
+      const floored = Math.floor(elapsed);
+      setSeconds(Math.min(floored, MAX_RECORD_SECONDS));
+      if (floored >= MAX_RECORD_SECONDS && recorder.current && recorder.current.state === "recording") {
+        clearInterval(timer);
+        setError(`Reached ${MAX_RECORD_SECONDS}s max take limit. Send this take or retake a beat.`);
+        try {
+          recorder.current.stop();
+        } catch {}
+      }
     }, 200);
 
     return () => {
@@ -1707,9 +1717,15 @@ export default function MobileRecordPage() {
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {recording ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-red-600/95 border border-red-400 px-2 py-0.5 font-mono text-[9px] font-black uppercase text-white animate-pulse">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] font-black uppercase text-white animate-pulse ${
+                            seconds >= 130
+                              ? "bg-amber-600/95 border-amber-300"
+                              : "bg-red-600/95 border-red-400"
+                          }`}
+                        >
                           <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                          REC {seconds}s
+                          REC {seconds}s / {MAX_RECORD_SECONDS}s
                         </span>
                       ) : (
                         <span

@@ -88,29 +88,15 @@ function splitDeterministicChunks(rawWords: string[]): string[][] {
 
   for (let i = 0; i < rawWords.length; i++) {
     const word = rawWords[i];
-    const norm = normalizeToken(word);
-    const remaining = rawWords.length - i;
-
-    const shouldBreakBefore =
-      current.length >= 3 &&
-      remaining >= 2 &&
-      (CLAUSE_PIVOTS.has(norm) || (current.length >= 4 && CONJUNCTION_PIVOTS.has(norm)));
-
-    if (shouldBreakBefore) {
-      chunks.push(current);
-      current = [];
-    }
-
+    const remaining = rawWords.length - i - 1;
     current.push(word);
 
     const endsSentence = TERMINAL_PUNCT.test(word);
-    const endsClauseMark = CLAUSE_BREAK_PUNCT.test(word) && current.length >= 2;
-    const nextEndsSentence = i + 1 < rawWords.length && TERMINAL_PUNCT.test(rawWords[i + 1]);
-    const endsComma = COMMA_PUNCT.test(word) && current.length >= 5 && !nextEndsSentence;
-    const hitsMax = current.length >= 6 && !nextEndsSentence;
+    const endsClauseMark = CLAUSE_BREAK_PUNCT.test(word) && current.length >= 4 && remaining >= 3;
+    const isVeryLongCommaBreak = COMMA_PUNCT.test(word) && current.length >= 20 && remaining >= 5;
     const isLast = i === rawWords.length - 1;
 
-    if (!isLast && (endsSentence || endsClauseMark || endsComma || hitsMax)) {
+    if (!isLast && (endsSentence || endsClauseMark || isVeryLongCommaBreak)) {
       chunks.push(current);
       current = [];
     }
@@ -120,16 +106,10 @@ function splitDeterministicChunks(rawWords: string[]): string[][] {
     chunks.push(current);
   }
 
-  // Avoid dangling 1-word final chunks only when not a complete short sentence
-  if (chunks.length >= 2 && chunks[chunks.length - 1].length === 1) {
-    const prev = chunks[chunks.length - 2];
-    const lastWord = chunks[chunks.length - 1][0];
-    if (prev.length <= 6 && !TERMINAL_PUNCT.test(prev[prev.length - 1])) {
-      prev.push(lastWord);
-      chunks.pop();
-    } else if (prev.length >= 4 && !TERMINAL_PUNCT.test(prev[prev.length - 1])) {
-      chunks[chunks.length - 1].unshift(prev.pop()!);
-    }
+  // Never leave a tiny 1-2 word trailing fragment
+  if (chunks.length >= 2 && chunks[chunks.length - 1].length <= 2) {
+    const lastChunk = chunks.pop()!;
+    chunks[chunks.length - 1].push(...lastChunk);
   }
 
   return chunks;

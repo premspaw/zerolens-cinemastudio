@@ -133,20 +133,41 @@ interface DirectorViewProps {
 }
 
 function getBeatLines(rawScript: string): string[] {
-  const cleaned = String(rawScript || "").trim();
+  const cleaned = String(rawScript || "")
+    .replace(/\r\n/g, "\n")
+    .trim();
   if (!cleaned) return [];
 
-  const blocks = cleaned
-    .split(/\n+/)
-    .map((line) => line.trim())
+  // Split into paragraphs on blank lines; within each paragraph, unwrap soft line breaks
+  // that do not end with sentence punctuation so complete sentences stay intact.
+  const paragraphs = cleaned
+    .split(/\n\s*\n+/)
+    .map((para) => {
+      const lines = para
+        .split("\n")
+        .map((l) => l.replace(/[ \t]+/g, " ").trim())
+        .filter(Boolean);
+      const merged: string[] = [];
+      for (const line of lines) {
+        if (merged.length > 0 && !/[.!?…:]$/.test(merged[merged.length - 1])) {
+          merged[merged.length - 1] = `${merged[merged.length - 1]} ${line}`;
+        } else {
+          merged.push(line);
+        }
+      }
+      return merged.join(" ");
+    })
     .filter(Boolean);
 
-  if (blocks.length > 1) return blocks;
-
-  return cleaned
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const sentences: string[] = [];
+  for (const para of paragraphs) {
+    const parts = para
+      .split(/(?<=[.!?…])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    sentences.push(...parts);
+  }
+  return sentences;
 }
 
 function splitScriptToBeats(
