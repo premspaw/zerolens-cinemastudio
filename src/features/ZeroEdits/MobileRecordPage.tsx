@@ -34,7 +34,7 @@ import {
 import { voiceDirector } from "./mobile-director/voiceDirector";
 import "./styles/zeroedits.css";
 
-const MAX_RECORD_SECONDS = 150;
+const MAX_RECORD_SECONDS = 200;
 
 type Beat = {
   spokenLine: string;
@@ -1719,7 +1719,7 @@ export default function MobileRecordPage() {
                       {recording ? (
                         <span
                           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] font-black uppercase text-white animate-pulse ${
-                            seconds >= 130
+                            seconds >= 175
                               ? "bg-amber-600/95 border-amber-300"
                               : "bg-red-600/95 border-red-400"
                           }`}
