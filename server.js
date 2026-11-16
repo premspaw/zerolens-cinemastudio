@@ -1757,33 +1757,52 @@ async function handleGoogle(req, res) {
                     let restResp = null;
                     const systemKey = process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
 
-                    // 1. Try Vertex AI REST endpoint (global first, then us-central1 gemini-2.5-flash-image)
+                    // 1. Try Vertex AI REST endpoint (global: primary -> gemini-3.1-flash-image -> gemini-3.1-flash-lite-image, then us-central1 gemini-2.5-flash-image)
                     if (token) {
-                        try {
-                            const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${activeModel}:generateContent`;
+                        const vertexGlobalModels = [...new Set(
+                            activeModel === 'gemini-3.1-flash-lite-image'
+                                ? ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image']
+                                : [activeModel, 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image']
+                        )];
+                        for (const vModel of vertexGlobalModels) {
+                            if (success) break;
+                            try {
+                                const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
+                                const isLiteFallback = vModel === 'gemini-3.1-flash-lite-image';
+                                const vPayload = isLiteFallback && restPayload.generationConfig?.imageConfig?.imageSize !== '1K'
+                                    ? {
+                                        ...restPayload,
+                                        generationConfig: {
+                                            ...restPayload.generationConfig,
+                                            imageConfig: { ...restPayload.generationConfig.imageConfig, imageSize: '1K', outputMimeType: 'image/jpeg' },
+                                        },
+                                    }
+                                    : restPayload;
 
-                            console.log(`[handleGoogle] [REST Vertex PRIMARY] Calling ${vertexUrl}`);
-                            restResp = await fetch(vertexUrl, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                                body: JSON.stringify(restPayload)
-                            });
-                            if (!restResp.ok) {
-                                const errTxt = await restResp.text().catch(() => '');
-                                lastVertexError = `${restResp.status} ${errTxt}`.slice(0, 300);
-                            } else {
-                                const restData = await restResp.json();
-                                const candidate = restData.candidates?.[0];
-                                const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
-                                if (inlineData && inlineData.data) {
-                                    b64 = inlineData.data;
-                                    success = true;
-                                    console.log(`[handleGoogle] [REST Vertex PRIMARY] Image generated successfully (${b64.length} base64 chars)`);
+                                console.log(`[handleGoogle] [REST Vertex${vModel === activeModel ? ' PRIMARY' : ' LITE/NB2 FALLBACK'}] Calling ${vertexUrl}`);
+                                restResp = await fetch(vertexUrl, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                                    body: JSON.stringify(vPayload)
+                                });
+                                if (!restResp.ok) {
+                                    const errTxt = await restResp.text().catch(() => '');
+                                    lastVertexError = `${restResp.status} ${errTxt}`.slice(0, 300);
+                                } else {
+                                    const restData = await restResp.json();
+                                    const candidate = restData.candidates?.[0];
+                                    const inlineData = candidate?.content?.parts?.find(p => p.inlineData)?.inlineData;
+                                    if (inlineData && inlineData.data) {
+                                        b64 = inlineData.data;
+                                        success = true;
+                                        console.log(`[handleGoogle] [REST Vertex (${vModel})] Image generated successfully (${b64.length} base64 chars)`);
+                                        break;
+                                    }
                                 }
+                            } catch (vRestErr) {
+                                lastVertexError = vRestErr.message;
+                                console.warn(`[handleGoogle] [REST Vertex (${vModel})] Failed:`, vRestErr.message);
                             }
-                        } catch (vRestErr) {
-                            lastVertexError = vRestErr.message;
-                            console.warn('[handleGoogle] [REST Vertex PRIMARY] Failed:', vRestErr.message);
                         }
 
                         // 1b. If global failed, try us-central1 with gemini-2.5-flash-image on Vertex
@@ -1857,7 +1876,7 @@ async function handleGoogle(req, res) {
                     const studioKey = (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : systemKey;
                     if (!success && studioKey) {
                         console.log(`[handleGoogle] [AI Studio FALLBACK] Vertex AI did not produce an image. Falling back to Google AI Studio...`);
-                        const studioCandidateModels = [activeModel, 'gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
+                        const studioCandidateModels = [...new Set([activeModel, 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'])];
                         for (const studioModel of studioCandidateModels) {
                             try {
                                 const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${studioModel}:generateContent?key=${studioKey}`;
