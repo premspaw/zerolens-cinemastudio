@@ -42,6 +42,7 @@ export default function ZeroEditsPage() {
   }, [isAdmin, studio.activeHeaderTab, studio.setActiveHeaderTab]);
 
   const [phoneError,setPhoneError]=React.useState("");
+  const [isImportingPhoneTake, setIsImportingPhoneTake] = React.useState(false);
   const [mobileEditTab, setMobileEditTab] = React.useState<"chat" | "preview">("chat");
 
   // When a storyboard/chat action triggers mobile preview open, switch straight to the Preview & Gallery tab
@@ -57,7 +58,7 @@ export default function ZeroEditsPage() {
               studio.setEditVideoName(videoFile.name);
               studio.setEditVideoDuration(duration);
               studio.setEditScript(fullScriptText);
-              studio.setShowEditScript(true);
+              studio.setShowEditScript(false);
               studio.setStudioMode("autoEdit");
               studio.setAutoEditTemplate("storyExplainer");
               studio.setInput(title);
@@ -78,6 +79,8 @@ export default function ZeroEditsPage() {
     if (params.has("phoneTake")) {
       window.history.replaceState({}, "", "/edits");
     }
+    setIsImportingPhoneTake(true);
+    studio.setActiveHeaderTab("edit");
     const controller=new AbortController();
     async function restore() {
       const url="/api/script-session?sessionId="+encodeURIComponent(id!);
@@ -91,7 +94,9 @@ export default function ZeroEditsPage() {
       receive.current(file,(session.beats || []).map((b:{spokenLine:string})=>b.spokenLine).join("\n"),session.title || "Live Reel Take",session.takeSeconds || 28);
       sessionStorage.removeItem("zeroLens.phoneTake");
     }
-    restore().catch(e=>{if (!controller.signal.aborted) setPhoneError(e.message);});
+    restore()
+      .catch(e=>{if (!controller.signal.aborted) setPhoneError(e.message);})
+      .finally(()=>{if (!controller.signal.aborted) setIsImportingPhoneTake(false);});
     return ()=>controller.abort();
   },[]);
 
@@ -108,6 +113,28 @@ export default function ZeroEditsPage() {
       style={{ paddingTop: 0 }}
     >
       {phoneError && <p role="alert">{phoneError}</p>}
+      {isImportingPhoneTake && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-[9998] flex items-center justify-center bg-[#0A0B0E]/80 backdrop-blur-md px-4"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-[#D5FF40]/35 bg-[#12141C] p-6 text-center shadow-[0_20px_60px_rgba(0,0,0,0.65)]">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#D5FF40]/30 bg-[#D5FF40]/10">
+              <Film className="h-7 w-7 animate-pulse text-[#D5FF40]" />
+            </div>
+            <h3 className="text-base font-bold text-white">
+              Your video is on the way...
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#C0C2B8]">
+              Syncing your teleprompter take and script into ZeroEdits Studio.
+            </p>
+            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div className="h-full w-1/2 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-[#D5FF40] to-[#00FF87]" />
+            </div>
+          </div>
+        </div>
+      )}
       {/* Mobile Drawer */}
       <StudioMobileDrawer
         isOpen={studio.isMobileDrawerOpen}

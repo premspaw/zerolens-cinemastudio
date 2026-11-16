@@ -362,7 +362,9 @@ export default function DirectorView({
     setStatusError("");
     setLaunching(true);
     try {
-      await ensureSessionSaved(sessionId);
+      if (!sessionSynced || !beats.length) {
+        await ensureSessionSaved(sessionId);
+      }
       window.location.assign(`/mobile-record?session=${encodeURIComponent(sessionId)}`);
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Could not open teleprompter.");

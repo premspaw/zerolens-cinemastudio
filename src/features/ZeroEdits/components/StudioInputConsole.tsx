@@ -1,5 +1,5 @@
 import React from "react";
-import { Sparkles, X, Send } from "lucide-react";
+import { Sparkles, X, Send, ChevronDown } from "lucide-react";
 import Pip, { inferPipMoodFromContext } from "./Pip";
 import {
   type EngineType,
@@ -202,13 +202,24 @@ export default function StudioInputConsole({
                     <div className="mono text-[10px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
                       Pipeline B Script — AI matches speech to this
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveHeaderTab("script")}
-                      className="mono text-[10px] font-bold text-[#D5FF40] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Sparkles size={11} /> Browse Script Cards
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveHeaderTab("script")}
+                        className="mono text-[10px] font-bold text-[#D5FF40] hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <Sparkles size={11} /> Browse Script Cards
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowEditScript(false)}
+                        title="Collapse script box"
+                        aria-label="Collapse script box"
+                        className="flex h-5 w-5 items-center justify-center rounded-md border border-white/10 bg-[#14161D] text-[#C0C2B8] hover:border-[#D5FF40]/40 hover:text-white transition cursor-pointer"
+                      >
+                        <ChevronDown size={12} />
+                      </button>
+                    </div>
                   </div>
                   <textarea
                     value={editScript}

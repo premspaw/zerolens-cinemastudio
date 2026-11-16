@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FlipHorizontal,
   Hand,
+  Loader2,
   RotateCcw,
   Send,
   Sliders,
@@ -2101,10 +2102,19 @@ export default function MobileRecordPage() {
                 type="button"
                 onClick={() => runAction(sendTakeToEdit)}
                 disabled={busy}
-                className="inline-flex flex-[2] items-center justify-center gap-2 rounded-2xl bg-[#D5FF40] py-3.5 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-xl shadow-[#D5FF40]/25 transition hover:bg-[#C0EC2B] active:scale-95 disabled:opacity-50 cursor-pointer"
+                className="inline-flex flex-[2] items-center justify-center gap-2 rounded-2xl bg-[#D5FF40] py-3.5 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-xl shadow-[#D5FF40]/25 transition hover:bg-[#C0EC2B] active:scale-95 disabled:opacity-60 cursor-pointer"
               >
-                <Send size={14} />
-                <span>Send 9:16 Take to Studio</span>
+                {busy ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Sending to ZeroEdits...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send size={14} />
+                    <span>Send 9:16 Take to Studio</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
