@@ -286,6 +286,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const [z3dVoiceoverUrl, setZ3dVoiceoverUrl] = useState(null);
   const [z3dVoiceoverDuration, setZ3dVoiceoverDuration] = useState(0);
   const [z3dVoiceoverPlaying, setZ3dVoiceoverPlaying] = useState(false);
+  const [productPhotoFile, setProductPhotoFile] = useState(null);
+  const [productPhotoName, setProductPhotoName] = useState(null);
+  const [productPhotoUrl, setProductPhotoUrl] = useState(null);
   const [soundEffectsEnabled, setSoundEffectsEnabled] = useState(true);
   const [boardTab, setBoardTab] = useState('Workflow');
   const [recreatingBeatId, setRecreatingBeatId] = useState(null);
@@ -334,9 +337,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const runProductionRef = useRef(null);
   const previewVideoRef = useRef(null);
   const audioFileInputRef = useRef(null);
+  const productPhotoInputRef = useRef(null);
   const audioPreviewAudioRef = useRef(null);
   const savedStoriesMenuRef = useRef(null);
   const voiceoverObjectUrlRef = useRef(null);
+  const productPhotoObjectUrlRef = useRef(null);
   const projectSaveQueueRef = useRef(Promise.resolve());
   const lastSavedProjectRef = useRef('');
   const lastFailedProjectRef = useRef('');
@@ -821,11 +826,29 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const savedStage = readWorkspace().pipelineStage || 'character';
         updateWorkspace({ status: savedStage, pipelineStage: savedStage, stageMessage: 'Restoring the saved plan and completed assets...', error: '' });
       }
-      else setStage('planning', 'Planning your story and scene timing...');
+      else setStage('planning', options.productPhotoFile ? 'Analyzing your product photo & planning the ad...' : 'Planning your story and scene timing...');
+      if (options.productPhotoFile) {
+        const uploadedProductUrl = await uploadReferenceImage(options.productPhotoFile, {
+          storyId,
+          referenceType: 'product',
+          referenceTarget: 'auto',
+          assetRole: 'reference-upload',
+          assetTitle: options.productPhotoFile.name,
+        });
+        addAsset({
+          kind: 'Images',
+          title: options.productPhotoFile.name,
+          url: uploadedProductUrl,
+          badge: 'UPLOADED',
+          referenceType: 'product',
+          referenceTarget: 'auto',
+          assetRole: 'reference-upload',
+        });
+      }
       const workspaceAtPlanning = readWorkspace();
       const planningReferences = options.references || [
-        ...(workspaceAtPlanning.reusableCharacters || []).map((saved, index) => ({ referenceId: `saved-character-${index + 1}`, kind: 'character', description: `Preserve this saved recurring character in the new project: ${saved.character?.name || 'Character'}. ${saved.character?.description || ''}`, sourceAssetIds: [String(saved.sourceAssetId || saved.characterId)] })),
-        ...(workspaceAtPlanning.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === storyId)).map((asset, index) => ({ referenceId: `uploaded-reference-${index + 1}`, kind: asset.referenceType === 'location' ? 'location' : asset.referenceType === 'product' ? 'product' : 'character', description: `${asset.title} ${asset.referenceTarget && asset.referenceTarget !== 'auto' ? `for ${asset.referenceTarget}` : ''}`, sourceAssetIds: [String(asset.id)] })),
+        ...(workspaceAtPlanning.reusableCharacters || []).map((saved, index) => ({ referenceId: `saved-character-${index + 1}`, kind: 'character', url: saved.url, description: `Preserve this saved recurring character in the new project: ${saved.character?.name || 'Character'}. ${saved.character?.description || ''}`, sourceAssetIds: [String(saved.sourceAssetId || saved.characterId)] })),
+        ...(workspaceAtPlanning.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === storyId)).map((asset, index) => ({ referenceId: `uploaded-reference-${index + 1}`, kind: asset.referenceType === 'location' ? 'location' : asset.referenceType === 'product' ? 'product' : 'character', url: asset.url, description: `${asset.title} ${asset.referenceTarget && asset.referenceTarget !== 'auto' ? `for ${asset.referenceTarget}` : ''}`, sourceAssetIds: [String(asset.id)] })),
       ];
       const planned = options.plan
         ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-argon' }
@@ -1439,6 +1462,36 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setIsUploadingReference(false);
     }
   };
+
+  const clearProductPhoto = useCallback(() => {
+    if (productPhotoObjectUrlRef.current) {
+      URL.revokeObjectURL(productPhotoObjectUrlRef.current);
+      productPhotoObjectUrlRef.current = null;
+    }
+    setProductPhotoFile(null);
+    setProductPhotoName(null);
+    setProductPhotoUrl(null);
+    if (productPhotoInputRef.current) productPhotoInputRef.current.value = '';
+  }, []);
+
+  const handleProductPhotoFile = useCallback((file) => {
+    if (!file) return;
+    if (!String(file.type || '').startsWith('image/')) {
+      setError('Please upload an image file (PNG, JPG, WEBP) for the product photo.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Product photo must be 10 MB or smaller.');
+      return;
+    }
+    setError('');
+    if (productPhotoObjectUrlRef.current) URL.revokeObjectURL(productPhotoObjectUrlRef.current);
+    const previewUrl = URL.createObjectURL(file);
+    productPhotoObjectUrlRef.current = previewUrl;
+    setProductPhotoFile(file);
+    setProductPhotoName(file.name);
+    setProductPhotoUrl(previewUrl);
+  }, []);
 
   const clearZ3DVoiceover = () => {
     setZ3dVoiceoverFile(null);
@@ -2398,7 +2451,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             </div>
           </div>
           <audio ref={audioPreviewAudioRef} className="hidden" onEnded={() => setZ3dVoiceoverPlaying(false)} />
-          <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={null} referenceImageUrl={null} handleClearReferenceImage={() => {}} handleReferenceImageFile={() => {}} referenceImageInputRef={null} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-1.5"><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 text-[10px] font-bold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15 cursor-pointer"><Icon3DScript className="w-3 h-3"/>Script</button><label title="Output video length" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-2.5 text-[10px] font-bold text-white transition hover:border-sky-400/50"><Icon3DClapper className="w-3 h-3"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const topic = (embedded ? z3dInput : prompt).trim(); if (!topic || busyRef.current) return; if (embedded) setZ3dInput(""); else setPrompt(""); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
+          <input ref={productPhotoInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => handleProductPhotoFile(event.target.files?.[0])} />
+          <StudioInputConsole alignRight inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe the product, audience, benefit, and ad idea...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story and the choice that changes it...' : 'Describe your Zack D 3D explainer...'} hideModeSwitch hideTimingPill hideFormatPill hideEnginePill activePopover={activePopover} setActivePopover={setActivePopover} studioMode="create" setStudioMode={() => {}} autoEditTemplate="auto" setAutoEditTemplate={() => {}} engine={z3dEngine} setEngine={setZ3dEngine} format="clay3d" setFormat={() => {}} currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}} timing="auto" setTiming={() => {}} voice={z3dVoice} setVoice={setZ3dVoice} voiceEnabled={z3dVoiceEnabled} setVoiceEnabled={setZ3dVoiceEnabled} soundEffectsEnabled={soundEffectsEnabled} setSoundEffectsEnabled={setSoundEffectsEnabled} aspectRatio="9:16" setAspectRatio={() => {}} audioVoiceoverName={z3dVoiceoverName} audioVoiceoverUrl={z3dVoiceoverUrl} audioVoiceoverDuration={z3dVoiceoverDuration} audioVoiceoverPlaying={z3dVoiceoverPlaying} audioVoiceoverOverLimit={false} toggleAudioVoiceoverPreview={toggleVoiceoverPreview} handleClearAudioVoiceover={clearZ3DVoiceover} handleAudioVoiceoverFile={handleZ3DVoiceoverFile} audioPreviewAudioRef={audioPreviewAudioRef} audioFileInputRef={audioFileInputRef} referenceImageName={productPhotoName} referenceImageUrl={productPhotoUrl} handleClearReferenceImage={clearProductPhoto} handleReferenceImageFile={handleProductPhotoFile} referenceImageInputRef={productPhotoInputRef} showEditScript={false} setShowEditScript={() => {}} editScript="" setEditScript={() => {}} setActiveHeaderTab={() => {}} editVideoName={null} editVideoDuration={0} editFileInputRef={null} editVideoFileRef={null} handleEditVideoFile={() => {}} composerAccessory={<div className="flex items-center gap-1.5"><button type="button" title="Upload a product photo to analyze and feature in the ad" onClick={() => productPhotoInputRef.current?.click()} className={`flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[10px] font-bold transition cursor-pointer ${productPhotoName ? 'border-[#d2ff58]/50 bg-[#d2ff58]/15 text-[#d2ff58]' : 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/50 hover:bg-emerald-500/15'}`}><ImagePlus className="w-3 h-3"/>{productPhotoName ? 'Product ✓' : 'Product'}</button><button type="button" title="Paste or upload your own script" onClick={() => { setError(''); setManualScriptOpen(true); }} className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 text-[10px] font-bold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15 cursor-pointer"><Icon3DScript className="w-3 h-3"/>Script</button><label title="Output video length" className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-2.5 text-[10px] font-bold text-white transition hover:border-sky-400/50"><Icon3DClapper className="w-3 h-3"/><select aria-label="Output video length" value={duration} onChange={(event) => setDuration(event.target.value)} className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-white outline-none">{["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}</select><ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50"/></label></div>} input={embedded ? z3dInput : prompt} setInput={embedded ? setZ3dInput : setPrompt} textareaRef={null} handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,soundEffectsEnabled}); }} isGenerating={busy} isGeneratingCode={false} generatingStep={workspace.stageMessage||"Ready"} isInternetEnabled={false} audioStyle="" />
         </div>
       </main>
       <aside className="hidden lg:flex relative h-full w-[390px] shrink-0 flex-col overflow-hidden border-l border-white/[.08] bg-[#0e0f11] xl:w-[420px]">

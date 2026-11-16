@@ -22,6 +22,45 @@ export const getPipelineCArgonSystemPrompt = (templateId) => [
 
 const parseJson = (text) => JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
+
+const isSafePublicImageUrl = (rawUrl) => {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.local')) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return false;
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function resolveReferenceImagePart(rawUrl) {
+  const value = String(rawUrl || '').trim();
+  if (!value) return null;
+  const dataMatch = value.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (dataMatch) {
+    return { inlineData: { mimeType: dataMatch[1], data: dataMatch[2] } };
+  }
+  if (!isSafePublicImageUrl(value)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(value, { signal: controller.signal });
+    if (!resp.ok) return null;
+    const contentType = String(resp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+    if (!contentType.startsWith('image/')) return null;
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (!buf.length || buf.length > 6 * 1024 * 1024) return null;
+    return { inlineData: { mimeType: contentType, data: buf.toString('base64') } };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const PIPELINE_C_PLAN_SCHEMA = {
   type: 'OBJECT', required: ['status', 'title', 'templateId', 'storyArc', 'hookSuggestions', 'voiceover', 'characters', 'locations', 'props', 'references', 'clips', 'beats'],
   properties: {
@@ -136,17 +175,33 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     throw Object.assign(new Error(`Pipeline C could not initialize Vertex AI: ${authDetail}`), { status: 503 });
   }
   const schedule = buildClipSchedule(Number(duration), beatDurations.map(Number));
-  const request = JSON.stringify({ mode: 'PLAN', template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, timedBeats: schedule.beats, references, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
+  const prioritizedRefs = [
+    ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind === 'product' && (ref?.url || ref?.imageUrl)),
+    ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind !== 'product' && (ref?.url || ref?.imageUrl)),
+  ].slice(0, 4);
+  const resolvedRefParts = (await Promise.all(prioritizedRefs.map(async (ref) => {
+    const part = await resolveReferenceImagePart(ref.url || ref.imageUrl);
+    return part ? { ref, part } : null;
+  }))).filter(Boolean);
+  const request = JSON.stringify({ mode: 'PLAN', template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, timedBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
+  const userParts = [
+    ...resolvedRefParts.map(({ part }) => part),
+    {
+      text: resolvedRefParts.length
+        ? `Analyze the ${resolvedRefParts.length} attached reference image(s) deeply (exact product shape, materials, colors, visible branding/label, texture, and design details) and use those exact visual facts to craft the script, ad concepts, and detailed keyframe/camera prompts.\n\n${request}`
+        : request,
+    },
+  ];
   const candidateModels = [process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
   let response;
   let modelUsed = candidateModels[0];
   for (const model of candidateModels) {
     try {
-      console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}`);
+      console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}`);
       const isThinking = /argon|thinking/i.test(model);
       const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
         model,
-        contents: [{ role: 'user', parts: [{ text: request }] }],
+        contents: [{ role: 'user', parts: userParts }],
         config: {
           systemInstruction: getPipelineCArgonSystemPrompt(templateId),
           ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
