@@ -36,10 +36,11 @@ const CDN_BASE = (process.env.GCS_CDN_BASE_URL || 'https://pub-05a4fe33e706492e8
 
 // ── Cloudflare R2 client (S3-compatible) ─────────────────────────────────────
 // Runtime credentials only. Configure these in Railway variables.
-const R2_ACCOUNT_ID     = process.env.R2_ACCOUNT_ID;
-const R2_ACCESS_KEY_ID  = process.env.R2_ACCESS_KEY_ID;
-const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY;
-const R2_ENDPOINT_URL   = process.env.R2_ENDPOINT || `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
+const cleanEnv = (v) => String(v || '').trim().replace(/^['"]|['"]$/g, '');
+const R2_ACCOUNT_ID        = cleanEnv(process.env.R2_ACCOUNT_ID);
+const R2_ACCESS_KEY_ID     = cleanEnv(process.env.R2_ACCESS_KEY_ID);
+const R2_SECRET_ACCESS_KEY = cleanEnv(process.env.R2_SECRET_ACCESS_KEY);
+const R2_ENDPOINT_URL      = (cleanEnv(process.env.R2_ENDPOINT) || `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`).replace(/\/+$/, '');
 
 const R2_CONFIGURED = !!(R2_ACCOUNT_ID && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY);
 
@@ -48,13 +49,14 @@ if (R2_CONFIGURED) {
     r2Client = new S3Client({
         region: 'auto',
         endpoint: R2_ENDPOINT_URL,
+        forcePathStyle: true,
         credentials: {
             accessKeyId:     R2_ACCESS_KEY_ID,
             secretAccessKey: R2_SECRET_ACCESS_KEY,
         },
     });
     console.log('[R2] ✅ Cloudflare R2 client initialised — primary storage active');
-    console.log('[R2] Bucket:', R2_BUCKET);
+    console.log('[R2] Bucket:', R2_BUCKET, '| Endpoint:', R2_ENDPOINT_URL);
     console.log('[R2] CDN Base:', CDN_BASE);
 
     // Ensure R2 Bucket permits CORS for local dev and web client streaming
