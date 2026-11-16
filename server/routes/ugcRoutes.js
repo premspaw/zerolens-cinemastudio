@@ -1662,9 +1662,10 @@ Return ONLY valid JSON.`
         (async () => {
             try {
                 const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory(parsed.args);
-                if (req.user?.id && costBreakdown?.shortsDeducted > 0) {
+                const billingUserId = req.utilityUser?.id || req.user?.id;
+                if (billingUserId && billingUserId !== 'local_dev' && costBreakdown?.shortsDeducted > 0) {
                     try {
-                        await claimOrCreateSpend(req.user.id, costBreakdown.shortsDeducted, 'pipeline_c_plan_story');
+                        await claimOrCreateSpend(billingUserId, costBreakdown.shortsDeducted, 'pipeline_c_plan_story');
                     } catch (credErr) {
                         console.warn('[PIPELINE-C] Credit deduction warning:', credErr.message);
                     }
@@ -1695,9 +1696,10 @@ Return ONLY valid JSON.`
             const planningStartedAt = Date.now();
             console.info(`[PIPELINE-C] Planning request started: template=${parsed.args.templateId}, duration=${parsed.args.duration}s, beats=${parsed.args.beatDurations.length}`);
             const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory(parsed.args);
-            if (req.user?.id && costBreakdown?.shortsDeducted > 0) {
+            const billingUserId = req.utilityUser?.id || req.user?.id;
+            if (billingUserId && billingUserId !== 'local_dev' && costBreakdown?.shortsDeducted > 0) {
                 try {
-                    await claimOrCreateSpend(req.user.id, costBreakdown.shortsDeducted, 'pipeline_c_plan_story');
+                    await claimOrCreateSpend(billingUserId, costBreakdown.shortsDeducted, 'pipeline_c_plan_story');
                 } catch (credErr) {
                     console.warn('[PIPELINE-C] Credit deduction warning:', credErr.message);
                 }

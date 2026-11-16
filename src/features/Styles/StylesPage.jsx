@@ -93,10 +93,14 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
 
   let data = {};
   try {
+    const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+    const authTokenHeader = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
+    const authJsonHeaders = { 'Content-Type': 'application/json', ...authTokenHeader };
+    const authGetHeaders = { ...authTokenHeader };
     // Use async start + polling to avoid Cloudflare's 100s HTTP 524 proxy timeout
     const startRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story/start'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authJsonHeaders,
       signal: controller.signal,
       body: payload,
     });
@@ -105,7 +109,7 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
       // Fallback to direct synchronous endpoint if server is older
       const syncRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authJsonHeaders,
         signal: controller.signal,
         body: payload,
       });
@@ -118,20 +122,20 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
     } else {
       const startText = await startRes.text();
       let startData = {};
-      try { startData = startText ? JSON.parse(startText) : {}; } catch {}
+      try { startData = startText ? JSON.parse(startText) : {}; } catch (parseErr) { startData = { parseError: parseErr.message }; }
       if (!startRes.ok || !startData.jobId) {
         throw new Error(startData.error || startData.message || `Failed to start story planning (HTTP ${startRes.status})`);
       }
 
       const jobId = startData.jobId;
       let transientErrors = 0;
-      while (true) {
-        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      while (!controller.signal.aborted) {
         await new Promise((r) => setTimeout(r, 1500));
         let statusRes;
         try {
           statusRes = await fetch(getApiUrl(`/api/ugc/pipeline-c/plan-story/status/${encodeURIComponent(jobId)}`), {
             cache: 'no-store',
+            headers: authGetHeaders,
             signal: controller.signal,
           });
         } catch (netErr) {
@@ -146,7 +150,7 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
         }
         const statusText = await statusRes.text();
         let statusData = {};
-        try { statusData = statusText ? JSON.parse(statusText) : {}; } catch {}
+        try { statusData = statusText ? JSON.parse(statusText) : {}; } catch (parseErr) { statusData = { parseError: parseErr.message }; }
         if (!statusRes.ok || statusData.status === 'error') {
           throw new Error(statusData.error || statusData.message || `Story planning failed (HTTP ${statusRes.status})`);
         }
@@ -155,6 +159,9 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
           data = statusData;
           break;
         }
+      }
+      if (controller.signal.aborted && !data.plan) {
+        throw new DOMException('Aborted', 'AbortError');
       }
     }
   } catch (failure) {
@@ -225,6 +232,9 @@ function buildPipelineCProjectCheckpoint(source) {
     topic: source.topic,
     templateId: source.templateId,
     templateName: source.templateName,
+    plannerModel: source.plannerModel,
+    planTokenUsage: source.planTokenUsage,
+    planCostBreakdown: source.planCostBreakdown,
     status: source.status,
     pipelineStage: source.pipelineStage,
     plan: source.plan,
