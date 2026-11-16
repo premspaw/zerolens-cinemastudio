@@ -2,6 +2,7 @@
 
 import React from "react";
 import { RefreshCw, Scissors, Loader2 } from "lucide-react";
+import { useAppStore } from "../../../store";
 import { WonderStoryboardProps } from "./storyboard/storyboardTypes";
 import { useWonderStoryboardStudio } from "./storyboard/hooks/useWonderStoryboardStudio";
 import StoryboardHeaderNav from "./storyboard/components/StoryboardHeaderNav";
@@ -14,6 +15,9 @@ import StudioSoundDesignPanel from "../components/StudioSoundDesignPanel";
 
 export default function WonderStoryboard(props: WonderStoryboardProps) {
   const studio = useWonderStoryboardStudio(props);
+  const isAdmin = Boolean(useAppStore((s: any) => s.isAdmin));
+  const execAudit = (props.editPlan as any)?.executionAudit;
+  const cuttingPace = (props.editPlan as any)?.cuttingPace || "normal";
   const mobileSceneText = String(
     studio.script ||
       (studio.activeScene as any)?.headline ||
@@ -243,6 +247,31 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
         voiceTracks={props.voiceTracks}
         soundEffectsTrack={props.soundEffectsTrack}
       />
+
+      {/* ADMIN-ONLY: Pipeline B AI vs Fallback Diagnostic Strip */}
+      {studio.isPipelineB && isAdmin && execAudit && (
+        <div className="px-4 py-2 bg-[#0B0D14] border-b border-white/10 flex flex-wrap items-center gap-1.5 mono text-[10px]">
+          <span className="text-white/40 uppercase tracking-wider mr-1">Admin Audit:</span>
+          <span className={`px-2 py-0.5 rounded-full border ${execAudit.argonMode === "ai" ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" : "bg-amber-500/15 text-amber-300 border-amber-500/35"}`}>
+            Argon: {execAudit.argonMode === "ai" ? "AI" : "Fallback"}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full border ${execAudit.framingMode === "ai" ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" : "bg-amber-500/15 text-amber-300 border-amber-500/35"}`}>
+            Framing: {execAudit.framingMode === "ai" ? "AI Head/Chin" : "Default"}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full border ${execAudit.hydrogenHeroes > 0 && execAudit.hydrogenFallbacks === 0 ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" : "bg-amber-500/15 text-amber-300 border-amber-500/35"}`}>
+            Hydrogen: {execAudit.hydrogenHeroes} Hero{execAudit.hydrogenFallbacks > 0 ? ` (${execAudit.hydrogenFallbacks} Fallback)` : ""}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full border ${!execAudit.ffmpegFallback ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" : "bg-rose-500/15 text-rose-300 border-rose-500/35"}`}>
+            FFmpeg: {!execAudit.ffmpegFallback ? "CFR Clean" : "Source Copy"}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full border ${!execAudit.sfxFallback ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" : "bg-amber-500/15 text-amber-300 border-amber-500/35"}`}>
+            SFX: {!execAudit.sfxFallback ? "Earshot" : "PCM Fallback"}
+          </span>
+          <span className="px-2 py-0.5 rounded-full border bg-white/5 text-white/70 border-white/15">
+            Pace: {cuttingPace}
+          </span>
+        </div>
+      )}
 
       {/* TAB 1: APPROVED CUTS & REDUCTIONS BOARD */}
       {studio.isPipelineB && studio.activeBoardTab === "cuts" && (

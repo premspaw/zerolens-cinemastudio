@@ -534,6 +534,8 @@ export default function ZeroEditsPage() {
                 setStudioMode={studio.setStudioMode}
                 autoEditTemplate={studio.autoEditTemplate}
                 setAutoEditTemplate={studio.setAutoEditTemplate}
+                cuttingPace={studio.cuttingPace}
+                setCuttingPace={studio.setCuttingPace}
                 engine={studio.engine}
                 setEngine={studio.setEngine}
                 format={studio.format}

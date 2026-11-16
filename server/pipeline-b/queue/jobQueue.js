@@ -65,7 +65,7 @@ export class PipelineBJobQueue {
         this.bullWorker = new Worker(
           'pipeline-b-jobs',
           async (job) => {
-            const { runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer' } = job.data || {};
+            const { runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer', cuttingPace = 'normal' } = job.data || {};
             const jobCtx = {
               runId, videoPath, userScript, templateId,
               status: 'PROCESSING', currentStage: 'ANALYSIS_STARTED', progress: 10,
@@ -99,7 +99,7 @@ export class PipelineBJobQueue {
               const result = customRunner
                 ? await customRunner(onProgress)
                 : await executePipelineBRun({
-                    runId, videoPath: resolvedVideoPath, cloudVideoUrl, userScript, templateId, onProgress,
+                    runId, videoPath: resolvedVideoPath, cloudVideoUrl, userScript, templateId, cuttingPace, onProgress,
                   });
 
               if (!customRunner && result) {
@@ -163,7 +163,7 @@ export class PipelineBJobQueue {
   /**
    * Registers or enqueues a new video processing job.
    */
-  async enqueueJob({ runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer', runnerFn }) {
+  async enqueueJob({ runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer', cuttingPace = 'normal', runnerFn }) {
     if (!runId) throw new Error('runId is required to enqueue a job');
     await this._initPromise;
 
@@ -173,6 +173,7 @@ export class PipelineBJobQueue {
       cloudVideoUrl,
       userScript,
       templateId,
+      cuttingPace,
       status: 'QUEUED',
       currentStage: 'WAITING_IN_QUEUE',
       progress: 5,
@@ -190,7 +191,7 @@ export class PipelineBJobQueue {
       await this.saveState(initialJob);
       await this.bullQueue.add(
         'process-video',
-        { runId, videoPath, cloudVideoUrl, userScript, templateId },
+        { runId, videoPath, cloudVideoUrl, userScript, templateId, cuttingPace },
         { jobId: runId }
       );
       return await this.getJobStatus(runId);

@@ -25,6 +25,7 @@ export async function executePipelineBRun({
   cloudVideoUrl = '',
   userScript = '',
   templateId = 'storyExplainer',
+  cuttingPace = 'normal',
   onProgress = () => {},
 }) {
   const runDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', runId);
@@ -56,6 +57,7 @@ export async function executePipelineBRun({
     rawDuration: probe.duration,
     wordTranscript: rawWords.length ? formatWordsForPrompt(rawWords) : '',
     rawWords,
+    cuttingPace,
     onLog: (ev, meta) => logEvent(ev, meta),
   });
 
@@ -65,7 +67,7 @@ export async function executePipelineBRun({
       (s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart
     );
     if (cuttableNow.length <= 1 && rawWords.length >= 6) {
-      const wordEdl = buildWordDrivenCutEdl(rawWords, probe.duration);
+      const wordEdl = buildWordDrivenCutEdl(rawWords, probe.duration, undefined, cuttingPace);
       if (wordEdl.length > 1) {
         const tail = (manifest.edlSegments || []).filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
         manifest.edlSegments = [...wordEdl, ...tail];
@@ -134,6 +136,7 @@ export async function executePipelineBRun({
     probe,
     runId,
     templateId,
+    cuttingPace,
     logEntries,
     qaReport,
   });
@@ -189,6 +192,15 @@ export async function executePipelineBRun({
   }
 
   // Stage 8: Final Packaging & State Assembly
+  editPlan.executionAudit = {
+    argonMode: manifest?.fallbackUsed ? 'fallback' : 'ai',
+    hydrogenHeroes: logEntries.filter((l) => l.event === 'HYDROGEN_HERO_SUCCESS').length,
+    hydrogenFallbacks: logEntries.filter((l) => l.event === 'HERO_BEAT_TIER2_FALLBACK').length,
+    framingMode: logEntries.some((l) => l.event === 'FRAMING_ANALYSIS_SUCCESS') ? 'ai' : 'fallback',
+    ffmpegFallback: Boolean(cutResult?.fallbackUsed),
+    sfxFallback: logEntries.some((l) => l.event === 'SFX_GENERATION_FAILED') || !soundEffectsTrack,
+  };
+
   const finalState = {
     runId,
     status: 'completed',
@@ -223,6 +235,7 @@ export function deriveFullEditorialPlan({
   probe,
   runId,
   templateId = 'storyExplainer',
+  cuttingPace = 'normal',
   logEntries = [],
   qaReport = null,
 }) {
@@ -513,6 +526,7 @@ export function deriveFullEditorialPlan({
   return {
     runId,
     templateId,
+    cuttingPace,
     title: manifest?.scenes?.[0]?.title || 'ZeroLens Reel',
     hookLine: manifest?.scenes?.[0]?.subtitle || 'Instant Clarity',
     cleanDuration: cleanDuration || manifest?.totalDuration || 30.0,

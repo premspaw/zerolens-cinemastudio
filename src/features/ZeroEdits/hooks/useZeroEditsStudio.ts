@@ -179,6 +179,7 @@ export function useZeroEditsStudio() {
   const [autoEditTemplate, setAutoEditTemplate] = useState<
     "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery"
   >("storyExplainer");
+  const [cuttingPace, setCuttingPace] = useState<"fast" | "normal" | "slow">("normal");
   const [timing, setTiming] = useState<TimingType>("15s");
   const [voice, setVoice] = useState<VoiceType>("EN-IN");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
@@ -2373,6 +2374,7 @@ export function useZeroEditsStudio() {
           "templateId",
           autoEditTemplate === "auto" ? "storyExplainer" : autoEditTemplate
         );
+        formData.append("cuttingPace", cuttingPace);
         if (autoEditTemplate === "gallery") {
           for (const clip of galleryClips) {
             const file = galleryFilesByIdRef.current.get(clip.id);
@@ -2796,6 +2798,8 @@ export function useZeroEditsStudio() {
     setAspectRatio,
     autoEditTemplate,
     setAutoEditTemplate,
+    cuttingPace,
+    setCuttingPace,
     timing,
     setTiming,
     voice,

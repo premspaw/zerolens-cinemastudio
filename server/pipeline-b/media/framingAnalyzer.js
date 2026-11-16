@@ -115,7 +115,7 @@ export async function analyzeSpeakerFraming({
       systemInstruction: 'You are a precise computer-vision film director that returns strict JSON coordinates.',
       userPrompt: prompt,
       inlineMedia: [{ mimeType: 'image/jpeg', data: referenceFrame.toString('base64') }],
-      timeoutMs: 8000,
+      timeoutMs: 30000,
       temperature: 0.1,
     });
 

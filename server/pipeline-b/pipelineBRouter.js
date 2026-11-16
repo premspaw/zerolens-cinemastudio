@@ -141,6 +141,7 @@ export default function createPipelineBRouter(deps = {}) {
 
       const userScript = String(req.body?.script || req.body?.userScript || '').trim();
       const templateId = String(req.body?.templateId || 'storyExplainer').trim();
+      const cuttingPace = ['fast', 'normal', 'slow'].includes(req.body?.cuttingPace) ? req.body.cuttingPace : 'normal';
 
       // Enqueue the job immediately into our BullMQ / concurrency controller
       const queueStatus = await globalPipelineBQueue.enqueueJob({
@@ -149,9 +150,10 @@ export default function createPipelineBRouter(deps = {}) {
         cloudVideoUrl: publicUrl,
         userScript,
         templateId,
+        cuttingPace,
         runnerFn: async (onProgress) => {
           const result = await executePipelineBRun({
-            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, onProgress,
+            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, onProgress,
           });
           if (typeof storage?.uploadToGCS === 'function') {
             const up = async (file, key, mime) => (fs.existsSync(file) ? storage.uploadToGCS(fs.readFileSync(file), key, mime).catch(() => null) : null);

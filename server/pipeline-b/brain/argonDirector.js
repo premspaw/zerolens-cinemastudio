@@ -106,13 +106,13 @@ export async function callArgonSearchTool(query) {
  * Generates an EditManifest tailored to the user's script and video duration
  * when the external AI endpoint is unreachable.
  */
-function createScriptCalibratedFallback(userScript, rawDuration = 30, rawWords = []) {
+function createScriptCalibratedFallback(userScript, rawDuration = 30, rawWords = [], cuttingPace = 'normal') {
   const fallback = JSON.parse(JSON.stringify(CALIBRATED_DEFAULT_MANIFEST));
   const cleanScript = String(userScript || '').trim();
   const safeDur = Math.max(1.5, Number(rawDuration) || 30);
 
   if (Array.isArray(rawWords) && rawWords.length > 0) {
-    const wordEdl = buildWordDrivenCutEdl(rawWords, safeDur);
+    const wordEdl = buildWordDrivenCutEdl(rawWords, safeDur, undefined, cuttingPace);
     if (wordEdl.length > 0) {
       fallback.edlSegments = wordEdl;
       fallback.scenes = wordEdl.map((seg, i) => {
@@ -190,14 +190,17 @@ export async function analyzeVideoWithArgon({
   rawDuration = 30,
   wordTranscript = '',
   rawWords = [],
+  cuttingPace = 'normal',
   onLog = () => {},
 }) {
-  onLog('ARGON_ANALYSIS_STARTED', { videoPath, cloudVideoUrl, hasScript: !!userScript, rawDuration });
+  onLog('ARGON_ANALYSIS_STARTED', { videoPath, cloudVideoUrl, hasScript: !!userScript, rawDuration, cuttingPace });
 
   const { client, mode } = await getArgonGenAIClient();
   if (!client) {
     onLog('ARGON_CLIENT_UNCONFIGURED', { reason: 'No valid Vertex or Gemini API key found' });
-    return createScriptCalibratedFallback(userScript, rawDuration, rawWords);
+    const fb = createScriptCalibratedFallback(userScript, rawDuration, rawWords, cuttingPace);
+    fb.fallbackUsed = true;
+    return fb;
   }
 
   let tempAudioPath = null;
@@ -308,7 +311,8 @@ INSTRUCTIONS (Wonder editorial contract):
 4. NEVER cut inside a kept sentence — never drop meaningful words. Every word of every kept take must survive.
 5. EDL rawStart/rawEnd MUST land exactly on word timestamps from the transcript (rawStart = first kept word's start, rawEnd = last kept word's end).
 6. Each scene's subtitle must quote the exact kept words of its segment (no paraphrasing), and each scene must carry a specific motion idea for those words.
-7. Output strict 1:1 duration EDL segments, alternating layout pacing, captions and sound effects.
+7. CUTTING PACE DIRECTIVE (${String(cuttingPace).toUpperCase()}): ${cuttingPace === 'fast' ? 'Fast energetic cuts: trim any dead air >= 0.22s with tight word edges.' : cuttingPace === 'slow' ? 'Slow clean phrasing: WAIT for the speaker to clearly finish every word and complete sentence/thought before cutting; keep 95ms+ breath tails and only cut dead air >= 0.70s.' : 'Normal natural pace: cut awkward pauses >= 0.38s while preserving natural 50ms breath tails.'}
+8. Output strict 1:1 duration EDL segments, alternating layout pacing, captions and sound effects.
 `.trim();
 
     const contents = [
@@ -373,6 +377,7 @@ INSTRUCTIONS (Wonder editorial contract):
           totalDuration: manifest.totalDuration,
           segmentsCount: manifest.edlSegments.length,
         });
+        manifest.fallbackUsed = false;
         return manifest;
       } catch (modelErr) {
         lastError = modelErr;
@@ -387,7 +392,9 @@ INSTRUCTIONS (Wonder editorial contract):
   } catch (err) {
     onLog('ARGON_DIRECTOR_FAILED', { error: err.message, fallbackUsed: true });
     console.warn('[ARGON-DIRECTOR] Fallback activated due to error:', err.message);
-    return createScriptCalibratedFallback(userScript, rawDuration, rawWords);
+    const fb = createScriptCalibratedFallback(userScript, rawDuration, rawWords, cuttingPace);
+    fb.fallbackUsed = true;
+    return fb;
   } finally {
     if (tempAudioPath && fs.existsSync(tempAudioPath)) {
       try { fs.unlinkSync(tempAudioPath); } catch {}

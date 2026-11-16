@@ -197,11 +197,12 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
             playbackIsPlaying={isPlaying}
             onRegisterSeek={registerSparkSeek}
             transparent
+            externalLayerEditMode={isEditMode}
             previewCropRatio={previewCropRatio}
             theme={{ bg: "transparent", ink: "#FFFFFF" }}
             topic={activeVisualSegment?.spokenReference || topic}
             showControls={false}
-            className="pointer-events-none absolute inset-0 z-20 !h-full !w-full !aspect-auto !rounded-none !border-0 !shadow-none"
+            className={`${isEditMode ? "pointer-events-auto" : "pointer-events-none"} absolute inset-0 z-20 !h-full !w-full !aspect-auto !rounded-none !border-0 !shadow-none`}
             onError={(message) => setExportError(`Spark overlay: ${message}`)}
           />
         )}

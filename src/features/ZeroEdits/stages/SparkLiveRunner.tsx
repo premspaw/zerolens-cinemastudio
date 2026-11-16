@@ -30,6 +30,7 @@ interface SparkLiveRunnerProps {
   onTogglePlay?: () => void;
   onPlayStateChange?: (playing: boolean) => void;
   onRegisterSeek?: (seekFn: ((time: number) => void) | null) => void;
+  externalLayerEditMode?: boolean;
 }
 
 export default function SparkLiveRunner({
@@ -57,6 +58,7 @@ export default function SparkLiveRunner({
   onTogglePlay,
   onPlayStateChange,
   onRegisterSeek,
+  externalLayerEditMode,
 }: SparkLiveRunnerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoAreaRef = useRef<HTMLDivElement>(null);
@@ -350,6 +352,17 @@ export default function SparkLiveRunner({
       else await containerRef.current.requestFullscreen();
     } catch {}
   };
+  useEffect(() => {
+    if (typeof externalLayerEditMode !== "boolean") return;
+    layerEditModeRef.current = externalLayerEditMode;
+    setIsLayerEditMode(externalLayerEditMode);
+    if (!externalLayerEditMode) {
+      setSelectedLayerKey(null);
+      setSelectedLayerText("");
+    }
+    iframeRef.current?.contentWindow?.postMessage({ type: "EDIT_LAYERS", previewId, enabled: externalLayerEditMode }, "*");
+  }, [externalLayerEditMode, previewId]);
+
   const toggleLayerEditMode = () => {
     const enabled = !isLayerEditMode;
     layerEditModeRef.current = enabled;

@@ -29,6 +29,8 @@ export interface StudioInputConsoleProps {
   setStudioMode: React.Dispatch<React.SetStateAction<"create" | "autoEdit">>;
   autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
   setAutoEditTemplate: (t: any) => void;
+  cuttingPace?: "fast" | "normal" | "slow";
+  setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;
   engine?: EngineType;
   setEngine?: (e: EngineType) => void;
   format: FormatType;
@@ -95,6 +97,8 @@ export default function StudioInputConsole({
   setStudioMode,
   autoEditTemplate,
   setAutoEditTemplate,
+  cuttingPace = "normal",
+  setCuttingPace,
   engine = "gemini",
   setEngine,
   format,
@@ -331,6 +335,8 @@ export default function StudioInputConsole({
                 engine={engine}
                 format={format}
                 autoEditTemplate={autoEditTemplate}
+                cuttingPace={cuttingPace}
+                setCuttingPace={setCuttingPace}
                 currentFormat={currentFormat}
                 aspectRatio={aspectRatio}
                 setAspectRatio={setAspectRatio}

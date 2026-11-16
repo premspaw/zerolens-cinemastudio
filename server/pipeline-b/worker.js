@@ -32,3 +32,4 @@ startWorker().catch((err) => {
   console.error('[PIPELINE-B-WORKER] Fatal startup error:', err);
   process.exit(1);
 });
+

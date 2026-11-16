@@ -70,7 +70,8 @@ function runEarshotPythonScript(payload, timeoutMs = 35000) {
       return resolve({ success: false, error: 'earshotRenderer.py not found' });
     }
 
-    const child = spawn('python', [scriptPath], {
+    const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+    const child = spawn(pyBin, [scriptPath], {
       cwd: process.cwd(),
       stdio: ['pipe', 'pipe', 'pipe'],
     });

@@ -281,8 +281,14 @@ const YAPPING_ZOOM_CYCLE = [1.0, 1.15, 1.04, 1.18, 1.0, 1.13];
  * Builds crisp jump-cut & Yapping zoom EDL segments directly from real Whisper words
  * when Argon falls back or returns no cuts, removing silences >= 0.24s & hesitant fillers.
  */
-export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels = YAPPING_ZOOM_CYCLE) {
+export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels = YAPPING_ZOOM_CYCLE, cuttingPace = 'normal') {
   const safeDur = Math.max(0.5, Number(rawDuration) || 30);
+  const paceCfg = cuttingPace === 'fast'
+    ? { gapThreshold: 0.22, pad: 0.025, sentMin: 1.4, maxSpan: 3.2 }
+    : cuttingPace === 'slow'
+      ? { gapThreshold: 0.70, pad: 0.095, sentMin: 2.4, maxSpan: 6.5 }
+      : { gapThreshold: 0.38, pad: 0.05, sentMin: 1.8, maxSpan: 4.5 };
+
   const kept = (words || []).filter((w, idx, arr) => {
     const clean = String(w?.word || '').trim().replace(/[^a-z']/gi, '');
     if (!clean) return false;
@@ -305,8 +311,7 @@ export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels =
     const gap = prev ? w.start - prev.end : 0;
     const span = prev ? w.end - cur[0].start : 0;
     const endsSentence = prev && /[.!?]$/.test(prev.word);
-    // Cut dead air (>= 0.24s) or split long continuous speech for Yapping punch-ins
-    if (cur.length > 0 && (gap >= 0.24 || (endsSentence && span >= 1.6) || (span >= 2.8 && gap >= 0.08) || span >= 3.4)) {
+    if (cur.length > 0 && (gap >= paceCfg.gapThreshold || (endsSentence && span >= paceCfg.sentMin) || (span >= paceCfg.maxSpan - 0.6 && gap >= 0.12) || span >= paceCfg.maxSpan)) {
       groups.push(cur);
       cur = [];
     }
@@ -316,8 +321,8 @@ export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels =
 
   let cursor = 0;
   return groups.map((grp, idx) => {
-    const rawStart = Math.max(0, +(grp[0].start - 0.025).toFixed(3));
-    const rawEnd = Math.min(safeDur, +(grp[grp.length - 1].end + 0.025).toFixed(3));
+    const rawStart = Math.max(0, +(grp[0].start - paceCfg.pad).toFixed(3));
+    const rawEnd = Math.min(safeDur, +(grp[grp.length - 1].end + paceCfg.pad).toFixed(3));
     const segDur = Math.max(0.2, +(rawEnd - rawStart).toFixed(3));
     const editStart = +cursor.toFixed(3);
     const editEnd = +(cursor + segDur).toFixed(3);
