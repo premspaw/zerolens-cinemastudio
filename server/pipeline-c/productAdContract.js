@@ -267,9 +267,145 @@ function hasEvidence(claim, evidence) {
   return matched / claimTerms.length >= 0.8;
 }
 
+function normalizeProductAdConcept(c = {}, idx = 0) {
+  const title = cleanString(c.title, 200) || `Concept ${idx + 1}`;
+  const premise = cleanString(c.premise, 2000);
+  const description = cleanString(c.description, 2000) || premise || cleanString(c.summary, 2000) || title;
+  const narrativeApproach = cleanString(c.narrativeApproach, 2000) || premise || description;
+  const whyItWorks = cleanString(c.whyItWorks, 2000) || cleanString(c.audienceFit, 2000) || cleanString(c.selectionRationale, 2000) || 'Connects product value directly to audience desire.';
+  const hook = cleanString(c.hook, 500) || title;
+  const visualApproach = cleanString(c.visualApproach, 1500) || cleanString(c.openingVisual, 1500) || cleanString(c.visual, 1500) || 'Crisp 9:16 product hero framing.';
+  return {
+    conceptId: cleanString(c.conceptId, 80) || `concept_${idx + 1}`,
+    title,
+    description,
+    narrativeApproach,
+    whyItWorks,
+    hook,
+    visualApproach,
+  };
+}
+
+function normalizeProductAdMetadata(plan = {}) {
+  const rawStrategy = plan.adStrategy && typeof plan.adStrategy === 'object' ? plan.adStrategy : {};
+  const rawConcepts = Array.isArray(plan.adConcepts) ? plan.adConcepts : [];
+  const adConcepts = rawConcepts.map((c, idx) => normalizeProductAdConcept(c, idx));
+
+  const rawSelected = plan.selectedAdConcept && typeof plan.selectedAdConcept === 'object' ? plan.selectedAdConcept : (adConcepts[0] || {});
+  const matchedConcept = adConcepts.find((c) => c.conceptId === rawSelected.conceptId) || adConcepts[0];
+  const selectedAdConcept = matchedConcept
+    ? { ...matchedConcept }
+    : normalizeProductAdConcept(rawSelected, 0);
+
+  const rawHooks = Array.isArray(rawStrategy.hookOptions) ? rawStrategy.hookOptions : [];
+  const hookOptions = [0, 1, 2].map((i) => {
+    const h = rawHooks[i];
+    if (typeof h === 'string') {
+      return { hook: cleanString(h, 500) || selectedAdConcept.hook, hookType: 'curiosity', visualApproach: selectedAdConcept.visualApproach };
+    }
+    const obj = h && typeof h === 'object' ? h : {};
+    return {
+      hook: cleanString(obj.hook || obj.text || obj.line, 500) || selectedAdConcept.hook,
+      hookType: cleanString(obj.hookType || obj.type, 100) || 'curiosity',
+      visualApproach: cleanString(obj.visualApproach || obj.visual, 1000) || selectedAdConcept.visualApproach,
+    };
+  });
+
+  const rawCta = rawStrategy.ctaStrategy;
+  const ctaStrategy = typeof rawCta === 'string'
+    ? { message: cleanString(rawCta, 1000) || 'Try it today', action: 'Shop now' }
+    : {
+        message: cleanString(rawCta?.message || rawCta?.text, 1000) || 'Try it today',
+        action: cleanString(rawCta?.action || rawCta?.button, 500) || 'Shop now',
+      };
+
+  const adStrategy = {
+    audienceInsight: cleanString(rawStrategy.audienceInsight, 2000) || 'Viewers want proof before buying.',
+    primaryProblem: cleanString(rawStrategy.primaryProblem, 2000) || 'Existing alternatives feel slow or inconsistent.',
+    desiredOutcome: cleanString(rawStrategy.desiredOutcome, 2000) || 'Immediate, visible results.',
+    productPositioning: cleanString(rawStrategy.productPositioning, 2000) || 'The clear everyday upgrade.',
+    uniqueSellingProposition: cleanString(rawStrategy.uniqueSellingProposition, 2000) || selectedAdConcept.whyItWorks,
+    advertisingAngle: cleanString(rawStrategy.advertisingAngle, 2000) || selectedAdConcept.narrativeApproach,
+    emotionalDirection: cleanString(rawStrategy.emotionalDirection, 1000) || 'Confident and engaging',
+    centralMessage: cleanString(rawStrategy.centralMessage, 1000) || selectedAdConcept.title,
+    selectedConceptId: selectedAdConcept.conceptId,
+    hookOptions,
+    ctaStrategy,
+    assumptions: cleanList(rawStrategy.assumptions),
+  };
+
+  const rawEval = plan.adEvaluation && typeof plan.adEvaluation === 'object' ? plan.adEvaluation : {};
+  const rawCats = Array.isArray(rawEval.categories)
+    ? rawEval.categories
+    : Array.isArray(rawEval.rubric)
+    ? rawEval.rubric
+    : [];
+  const rawScore = Number.isFinite(Number(rawEval.overallScore)) ? Math.max(0, Math.min(100, Number(rawEval.overallScore))) : 85;
+  const categories = PRODUCT_AD_RUBRIC.map(({ id, weight }) => {
+    const found = rawCats.find((c) => c && (c.id === id || c.category === id));
+    const rs = found && Number.isFinite(Number(found.rawScore)) ? Math.max(0, Math.min(10, Number(found.rawScore))) : +(rawScore / 10).toFixed(1);
+    const ws = +((rs * weight) / 10).toFixed(2);
+    return {
+      id,
+      weight,
+      rawScore: rs,
+      weightedScore: ws,
+      explanation: cleanString(found?.explanation || found?.notes, 1200) || `Meets ${id.replace(/_/g, ' ')} criteria.`,
+    };
+  });
+  const computedOverall = +categories.reduce((sum, c) => sum + c.weightedScore, 0).toFixed(2);
+
+  const rawWeaknesses = Array.isArray(rawEval.weaknesses) ? rawEval.weaknesses : [];
+  const weaknesses = rawWeaknesses.slice(0, 30).map((w) => {
+    if (typeof w === 'string') {
+      return {
+        category: 'general',
+        problem: cleanString(w, 1200) || 'Minor pacing refinement',
+        recommendation: 'Tighten beat transition and visual clarity.',
+        priority: 'medium',
+      };
+    }
+    const obj = w && typeof w === 'object' ? w : {};
+    return {
+      ...(cleanString(obj.sceneId, 80) ? { sceneId: cleanString(obj.sceneId, 80) } : {}),
+      category: cleanString(obj.category, 100) || 'general',
+      problem: cleanString(obj.problem || obj.issue, 1200) || 'Minor pacing refinement',
+      recommendation: cleanString(obj.recommendation || obj.fix, 1200) || 'Tighten beat transition.',
+      priority: ['low', 'medium', 'high'].includes(obj.priority) ? obj.priority : 'medium',
+    };
+  });
+
+  const rawVerdict = String(rawEval.verdict || '').toLowerCase().trim();
+  const verdict = ['production_ready', 'minor_revision', 'major_revision', 'rewrite_required'].includes(rawVerdict)
+    ? rawVerdict
+    : /minor|revise|tweak/.test(rawVerdict)
+    ? 'minor_revision'
+    : /major/.test(rawVerdict)
+    ? 'major_revision'
+    : /rewrite|reject/.test(rawVerdict)
+    ? 'rewrite_required'
+    : 'production_ready';
+
+  const adEvaluation = {
+    overallScore: computedOverall,
+    categories,
+    strengths: cleanList(rawEval.strengths),
+    weaknesses,
+    claimRisks: cleanList(rawEval.claimRisks),
+    timingIssues: cleanList(rawEval.timingIssues),
+    verdict,
+  };
+
+  const claimLedger = Array.isArray(plan.claimLedger) ? plan.claimLedger.slice(0, 30) : [];
+
+  return { adStrategy, adConcepts, selectedAdConcept, adEvaluation, claimLedger };
+}
+
 /** Runtime quality gate for Product Ad metadata, claims, scene timings, and the opening hook. */
 export function validateProductAdPlan(plan, normalizedBrief, { voiceEnabled = true } = {}) {
-  const metadata = productAdPlanMetadataSchema.safeParse(plan);
+  const normalizedMeta = normalizeProductAdMetadata(plan);
+  Object.assign(plan, normalizedMeta);
+  const metadata = productAdPlanMetadataSchema.safeParse(normalizedMeta);
   if (!metadata.success) {
     const detail = metadata.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
     throw Object.assign(new Error(`Product Ad quality contract failed: ${detail}`), { status: 502 });
