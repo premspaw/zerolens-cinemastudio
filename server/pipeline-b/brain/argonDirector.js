@@ -20,19 +20,28 @@ const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
  * Returns an authenticated GoogleGenAI client (Vertex AI or API Key).
  */
 export async function getArgonGenAIClient({ vertexLocation, requireVertex = false, timeoutMs } = {}) {
-  const apiKey =
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.GOOGLE_CLOUD_API_KEY;
-
-  // 1. Try Vertex AI with service account credentials
+  const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
   const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
   let vertexSetupError = null;
-  if (fs.existsSync(keyFilePath)) {
+  let authOptions = null;
+
+  if (rawJson) {
     try {
-      process.env.GOOGLE_APPLICATION_CREDENTIALS = keyFilePath;
+      const credentials = JSON.parse(rawJson.replace(/^['"]|['"]$/g, ''));
+      if (credentials.private_key) credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
+      authOptions = { credentials };
+    } catch (e) {
+      vertexSetupError = e;
+    }
+  } else if (fs.existsSync(keyFilePath)) {
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = keyFilePath;
+    authOptions = { keyFilename: keyFilePath };
+  }
+
+  if (authOptions) {
+    try {
       const auth = new GoogleAuth({
-        keyFile: keyFilePath,
+        ...(authOptions.credentials ? { credentials: authOptions.credentials } : { keyFile: authOptions.keyFilename }),
         scopes: ['https://www.googleapis.com/auth/cloud-platform'],
       });
       const client = await auth.getClient();
@@ -42,9 +51,9 @@ export async function getArgonGenAIClient({ vertexLocation, requireVertex = fals
         return {
           client: new GoogleGenAI({
             vertexai: true,
-            project: process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api',
+            project: process.env.GOOGLE_PROJECT_ID || authOptions.credentials?.project_id || 'new-zerolens-api',
             location: vertexLocation || 'global', // gemini-4-argon is only published under 'global'
-            googleAuthOptions: { keyFilename: keyFilePath },
+            googleAuthOptions: authOptions,
             ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
               ? { httpOptions: { timeout: Number(timeoutMs) } }
               : {}),
@@ -57,8 +66,8 @@ export async function getArgonGenAIClient({ vertexLocation, requireVertex = fals
       vertexSetupError = vertexErr;
       console.warn('[ARGON-DIRECTOR] Vertex client setup notice:', vertexErr.message);
     }
-  } else {
-    vertexSetupError = new Error('The configured service-account JSON file was not found.');
+  } else if (!vertexSetupError) {
+    vertexSetupError = new Error('Neither GOOGLE_APPLICATION_CREDENTIALS_JSON nor service-account JSON file was found.');
   }
 
   // Vertex AI only: Google AI Studio / API-key fallback is intentionally disabled.

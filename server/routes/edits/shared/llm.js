@@ -28,21 +28,32 @@ export async function getSharedVertexToken(deps = {}) {
       return null;
     }
   }
+  const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
   const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), 'new-zerolens-api.json');
-  if (fs.existsSync(keyPath)) {
-    try {
-      if (!cachedVertexAuth) {
+  try {
+    if (!cachedVertexAuth) {
+      if (rawJson) {
+        let clean = rawJson.replace(/^['"]|['"]$/g, '');
+        const credentials = JSON.parse(clean);
+        if (credentials.private_key) credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
+        cachedVertexAuth = new GoogleAuth({
+          credentials,
+          scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+        });
+      } else if (fs.existsSync(keyPath)) {
         cachedVertexAuth = new GoogleAuth({
           keyFile: keyPath,
           scopes: ['https://www.googleapis.com/auth/cloud-platform'],
         });
       }
+    }
+    if (cachedVertexAuth) {
       const client = await cachedVertexAuth.getClient();
       const tokenRes = await client.getAccessToken();
       return tokenRes.token || tokenRes;
-    } catch (e) {
-      console.warn('[SharedVertexToken] Auth error:', e?.message || e);
     }
+  } catch (e) {
+    console.warn('[SharedVertexToken] Auth error:', e?.message || e);
   }
   return null;
 }
