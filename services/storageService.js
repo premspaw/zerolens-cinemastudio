@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { Storage } from '@google-cloud/storage';
-import { S3Client, PutObjectCommand, ListObjectsV2Command, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, PutBucketCorsCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, ListObjectsV2Command, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, PutBucketCorsCommand, GetBucketLifecycleConfigurationCommand, PutBucketLifecycleConfigurationCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@supabase/supabase-js';
 
@@ -76,6 +76,34 @@ if (R2_CONFIGURED) {
     }).catch(corsErr => {
         console.warn('[R2] ⚠️ Could not verify CORS rules:', corsErr.message);
     });
+
+    // Ensure 30-day auto-expiry lifecycle rule on temporary pipeline-b/ renders to stay within R2 free tier
+    (async () => {
+        try {
+            const existing = await r2Client.send(new GetBucketLifecycleConfigurationCommand({ Bucket: R2_BUCKET }))
+                .catch(() => ({ Rules: [] }));
+            const rules = Array.isArray(existing?.Rules) ? existing.Rules : [];
+            if (!rules.some((r) => r.ID === 'pipeline-b-30d-expiry')) {
+                await r2Client.send(new PutBucketLifecycleConfigurationCommand({
+                    Bucket: R2_BUCKET,
+                    LifecycleConfiguration: {
+                        Rules: [
+                            ...rules,
+                            {
+                                ID: 'pipeline-b-30d-expiry',
+                                Filter: { Prefix: 'pipeline-b/' },
+                                Status: 'Enabled',
+                                Expiration: { Days: 30 },
+                            },
+                        ],
+                    },
+                }));
+                console.log('[R2] ✅ 30-day lifecycle expiry rule enabled for pipeline-b/');
+            }
+        } catch (lcErr) {
+            console.warn('[R2] ⚠️ Could not verify lifecycle rule:', lcErr.message);
+        }
+    })();
     if (REELS_PRIVATE_R2_BUCKET) {
         const allowedOrigins = String(process.env.REELS_R2_CORS_ORIGINS || process.env.APP_ORIGIN || '*')
             .split(',').map((origin) => origin.trim()).filter(Boolean);
