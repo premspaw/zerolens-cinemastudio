@@ -293,6 +293,41 @@ export function useZeroEditsStudio() {
   const skipSelectedPersistRef = useRef(true);
   const autoUpgradedHistoryIdsRef = useRef<Set<string>>(new Set());
 
+  const isDeadLegacyMediaUrl = (u?: unknown) =>
+    typeof u === "string" &&
+    !u.startsWith("https://") &&
+    /\/api\/(?:pipeline-b\/media\/run-b-2026-11-(?:15|16T0[0-8])|audio-story\/media\/story-2026-11-15)/i.test(u);
+
+  const filterValidHydratedReel = (m: any) => {
+    if (!m || typeof m !== "object") return false;
+    if (m?.typing) return false;
+    if (typeof m?.proceduralStory?.sceneScript === "string") return false;
+    if (typeof m?.sparkCode === "string" && m.sparkCode.includes("Most people get")) return false;
+    if (typeof m?.sparkCode === "string" && m.sparkCode.includes("const SCENE_SCRIPT =")) return false;
+    const rawVideo = m?.videoUrl || m?.editPlan?.cleanVideoUrl;
+    const hasHttpsVideo = typeof rawVideo === "string" && rawVideo.startsWith("https://");
+    if (!hasHttpsVideo) {
+      if (
+        isDeadLegacyMediaUrl(m?.videoUrl) ||
+        isDeadLegacyMediaUrl(m?.finalDownloadUrl) ||
+        isDeadLegacyMediaUrl(m?.soundEffectsTrack?.url) ||
+        isDeadLegacyMediaUrl(m?.editPlan?.cleanVideoUrl) ||
+        (m?.pipeline === "pipeline-b" &&
+          !m?.videoUrl &&
+          /^run-b-2026-11-(?:15|16T0[0-8])/i.test(String(m?.pipelineBRunId || "")))
+      ) {
+        return false;
+      }
+    }
+    if (
+      isDeadLegacyMediaUrl(m?.audioStory?.finalVideoUrl) ||
+      isDeadLegacyMediaUrl(m?.audioStory?.scenes?.[0]?.assetUrl)
+    ) {
+      return false;
+    }
+    return true;
+  };
+
   // Load persisted history safely on client mount
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -329,25 +364,7 @@ export function useZeroEditsStudio() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const isDeadLegacyMediaUrl = (u?: unknown) =>
-            typeof u === "string" &&
-            !u.startsWith("https://") &&
-            /\/api\/(?:pipeline-b\/media\/run-b-2026-11-(?:15|16T0[0-8])|audio-story\/media\/story-2026-11-15)/i.test(u);
-          const cleaned = parsed.filter((m: any) => {
-            if (m?.typing) return false;
-            if (typeof m?.proceduralStory?.sceneScript === "string") return false;
-            if (typeof m?.sparkCode === "string" && m.sparkCode.includes("Most people get")) return false;
-            if (typeof m?.sparkCode === "string" && m.sparkCode.includes("const SCENE_SCRIPT =")) return false;
-            if (
-              isDeadLegacyMediaUrl(m?.videoUrl) ||
-              isDeadLegacyMediaUrl(m?.finalDownloadUrl) ||
-              isDeadLegacyMediaUrl(m?.audioStory?.finalVideoUrl) ||
-              isDeadLegacyMediaUrl(m?.audioStory?.scenes?.[0]?.assetUrl)
-            ) {
-              return false;
-            }
-            return true;
-          });
+          const cleaned = parsed.filter(filterValidHydratedReel);
           const repaired = cleaned.map((m: any) => {
             const cleanedText =
               typeof m?.text === "string"
@@ -513,12 +530,7 @@ export function useZeroEditsStudio() {
       .then((json) => {
         if (!json?.success) return;
         const cloud: any[] = Array.isArray(json.data) ? json.data : [];
-        const cleaned = cloud.filter(
-          (m: any) =>
-            !m?.typing &&
-            typeof m?.proceduralStory?.sceneScript !== "string" &&
-            !(typeof m?.sparkCode === "string" && m.sparkCode.includes("Most people get"))
-        );
+        const cleaned = cloud.filter(filterValidHydratedReel);
         cloudReelsJsonRef.current = JSON.stringify(
           slimReelsForStorage(cleaned.filter(isRealReel))
         );

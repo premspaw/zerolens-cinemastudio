@@ -144,51 +144,17 @@ export default function createPipelineBRouter(deps = {}) {
       const cuttingPace = ['fast', 'normal', 'slow'].includes(req.body?.cuttingPace) ? req.body.cuttingPace : 'normal';
 
       // Enqueue the job immediately into our BullMQ / concurrency controller
+      const uploadToCloud = typeof storage?.uploadToGCS === 'function' ? storage.uploadToGCS.bind(storage) : null;
       const queueStatus = await globalPipelineBQueue.enqueueJob({
-        runId,
-        videoPath: rawVideoPath,
-        cloudVideoUrl: publicUrl,
-        userScript,
-        templateId,
-        cuttingPace,
-        runnerFn: async (onProgress) => {
-          const result = await executePipelineBRun({
-            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, onProgress,
-          });
-          if (typeof storage?.uploadToGCS === 'function') {
-            const up = async (file, key, mime) => (fs.existsSync(file) ? storage.uploadToGCS(fs.readFileSync(file), key, mime).catch(() => null) : null);
-            const [cleanCloud, sfxCloud] = await Promise.all([
-              up(path.join(runFolder, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
-              up(path.join(runFolder, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
-            ]);
-            if (cleanCloud) {
-              result.cleanVideoUrl = cleanCloud;
-              result.videoUrl = cleanCloud;
-              if (result.editPlan) result.editPlan.cleanVideoUrl = cleanCloud;
-            }
-            if (sfxCloud) {
-              result.soundEffectsUrl = sfxCloud;
-              if (result.soundEffectsTrack) result.soundEffectsTrack.url = sfxCloud;
-              if (result.editPlan) result.editPlan.soundEffectsUrl = sfxCloud;
-            }
-            try { fs.writeFileSync(path.join(runFolder, 'state.json'), JSON.stringify(result, null, 2)); } catch (_) {}
-          }
-          return result;
-        },
+        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace,
+        runnerFn: async (onProgress) => executePipelineBRun({
+          runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, onProgress, uploadToCloud,
+        }),
       });
 
       return res.json({
-        success: true,
-        runId,
-        status: queueStatus.status,
-        currentStage: queueStatus.currentStage,
-        queuePosition: queueStatus.queuePosition,
-        state: {
-          runId,
-          status: queueStatus.status.toLowerCase(),
-          currentStage: queueStatus.currentStage,
-          progress: queueStatus.progress || 10,
-        },
+        success: true, runId, status: queueStatus.status, currentStage: queueStatus.currentStage, queuePosition: queueStatus.queuePosition,
+        state: { runId, status: queueStatus.status.toLowerCase(), currentStage: queueStatus.currentStage, progress: queueStatus.progress || 10 },
         videoUrl: publicUrl || `/api/pipeline-b/media/${runId}/clean`,
       });
     } catch (err) {
@@ -196,6 +162,26 @@ export default function createPipelineBRouter(deps = {}) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
+
+  const resolveMediaFromState = (runId, runFolder, state) => {
+    const reelTsxPath = path.join(runFolder, 'TalkingHeadReel.tsx');
+    const diskMotionCode = fs.existsSync(reelTsxPath) ? fs.readFileSync(reelTsxPath, 'utf8') : '';
+    const resolvedMotion = state?.motionCode || state?.editPlan?.motionCode || diskMotionCode || '';
+    const resolvedSpark = state?.sparkCode || state?.editPlan?.sparkCode || resolvedMotion || '';
+    const sfxExists = fs.existsSync(path.join(runFolder, 'sfx.wav'));
+    const cleanExists = fs.existsSync(path.join(runFolder, 'clean_video.mp4')) || fs.existsSync(path.join(runFolder, 'clean.mp4'));
+    const rawSfx = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || state?.soundEffectsTrack?.url;
+    const resolvedSfxUrl = rawSfx && (/^https?:\/\//i.test(rawSfx) || sfxExists)
+      ? rawSfx
+      : (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+    const rawClean = state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl;
+    const resolvedCleanUrl = rawClean && (/^https?:\/\//i.test(rawClean) || cleanExists)
+      ? rawClean
+      : (cleanExists ? `/api/pipeline-b/media/${runId}/clean` : undefined);
+    const rawTrack = state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack;
+    const soundEffectsTrack = resolvedSfxUrl ? { ...(rawTrack || {}), url: resolvedSfxUrl } : undefined;
+    return { resolvedMotion, resolvedSpark, resolvedSfxUrl, resolvedCleanUrl, soundEffectsTrack };
+  };
 
   /**
    * GET /api/pipeline-b/status/:runId
@@ -205,25 +191,15 @@ export default function createPipelineBRouter(deps = {}) {
       const { runId } = req.params;
       const status = await globalPipelineBQueue.getJobStatus(runId);
       const state = status.state || status.result || {
-        runId,
-        status: status.status === 'COMPLETED' ? 'completed' : 'processing',
-        currentStage: status.currentStage,
-        progress: status.progress,
+        runId, status: status.status === 'COMPLETED' ? 'completed' : 'processing',
+        currentStage: status.currentStage, progress: status.progress,
       };
-      const runFolder = path.join(runsRoot, runId);
-      const reelTsxPath = path.join(runFolder, 'TalkingHeadReel.tsx');
-      const diskMotionCode = fs.existsSync(reelTsxPath) ? fs.readFileSync(reelTsxPath, 'utf8') : '';
-      const resolvedMotion = state?.motionCode || state?.editPlan?.motionCode || diskMotionCode || '';
-      const resolvedSpark = state?.sparkCode || state?.editPlan?.sparkCode || resolvedMotion || '';
-
-      const sfxExists = fs.existsSync(path.join(runFolder, 'sfx.wav'));
-      const resolvedSfxUrl = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+      const { resolvedMotion, resolvedSpark, resolvedSfxUrl, resolvedCleanUrl, soundEffectsTrack } =
+        resolveMediaFromState(runId, path.join(runsRoot, runId), state);
 
       return res.json({
         success: true, runId, ...status, motionCode: resolvedMotion, sparkCode: resolvedSpark,
-        cleanVideoUrl: state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl || undefined,
-        soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined),
-        soundEffectsUrl: resolvedSfxUrl,
+        cleanVideoUrl: resolvedCleanUrl, soundEffectsTrack, soundEffectsUrl: resolvedSfxUrl,
         tokenUsage: state?.tokenUsage || state?.editPlan?.tokenUsage || undefined,
         costBreakdown: state?.costBreakdown || state?.editPlan?.costBreakdown || undefined,
         shortsCharged: state?.shortsCharged ?? state?.costBreakdown?.shortsDeducted ?? undefined,
@@ -242,20 +218,12 @@ export default function createPipelineBRouter(deps = {}) {
       const { runId } = req.params;
       const status = await globalPipelineBQueue.getJobStatus(runId);
       const state = status.result || status;
-      const runFolder = path.join(runsRoot, runId);
-      const reelTsxPath = path.join(runFolder, 'TalkingHeadReel.tsx');
-      const diskMotionCode = fs.existsSync(reelTsxPath) ? fs.readFileSync(reelTsxPath, 'utf8') : '';
-      const resolvedMotion = state?.motionCode || state?.editPlan?.motionCode || diskMotionCode || '';
-      const resolvedSpark = state?.sparkCode || state?.editPlan?.sparkCode || resolvedMotion || '';
-
-      const sfxExists = fs.existsSync(path.join(runFolder, 'sfx.wav'));
-      const resolvedSfxUrl = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+      const { resolvedMotion, resolvedSpark, resolvedSfxUrl, resolvedCleanUrl, soundEffectsTrack } =
+        resolveMediaFromState(runId, path.join(runsRoot, runId), state);
 
       return res.json({
         success: true, motionCode: resolvedMotion, sparkCode: resolvedSpark,
-        cleanVideoUrl: state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl || undefined,
-        soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined),
-        soundEffectsUrl: resolvedSfxUrl, state,
+        cleanVideoUrl: resolvedCleanUrl, soundEffectsTrack, soundEffectsUrl: resolvedSfxUrl, state,
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
@@ -521,18 +489,24 @@ export default function createPipelineBRouter(deps = {}) {
           } catch {}
         }
 
+        if (typeof storage?.uploadToGCS === 'function' && fs.existsSync(cleanVideoPath)) {
+          const cleanCloud = await storage.uploadToGCS(fs.readFileSync(cleanVideoPath), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4').catch(() => null);
+          if (cleanCloud) {
+            state.cleanVideoUrl = cleanCloud;
+            state.videoUrl = cleanCloud;
+            if (state.editPlan) state.editPlan.cleanVideoUrl = cleanCloud;
+          }
+        }
         state.updatedAt = new Date().toISOString();
         fs.writeFileSync(stateFile, JSON.stringify(state, null, 2), 'utf8');
       }
 
+      const { resolvedMotion, resolvedSpark, resolvedSfxUrl, resolvedCleanUrl, soundEffectsTrack } =
+        resolveMediaFromState(runId, runFolder, state);
+
       return res.json({
-        success: true,
-        runId,
-        motionCode: state.motionCode || '',
-        sparkCode: state.sparkCode || state.motionCode || '',
-        soundEffectsTrack: state.soundEffectsTrack || (fs.existsSync(path.join(runFolder, 'sfx.wav')) ? { url: `/api/pipeline-b/media/${runId}/sfx` } : undefined),
-        soundEffectsUrl: state.soundEffectsUrl || `/api/pipeline-b/media/${runId}/sfx`,
-        state,
+        success: true, runId, motionCode: resolvedMotion, sparkCode: resolvedSpark,
+        cleanVideoUrl: resolvedCleanUrl, soundEffectsTrack, soundEffectsUrl: resolvedSfxUrl, state,
       });
     } catch (err) {
       console.error('[PIPELINE-B-RESUME] Rebuild failed:', err);
@@ -583,43 +557,26 @@ export default function createPipelineBRouter(deps = {}) {
         } catch (_) {}
       }
 
-      return res.json({
-        success: true,
-        runId,
-        downloadUrl: exported.downloadUrl,
-      });
+      return res.json({ success: true, runId, downloadUrl: exported.downloadUrl });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }
   };
 
   router.post('/export', (req, res) => {
-    if (isAsyncJobRequest(req)) {
-      return runAsyncJob('pipeline-b', req, res, 'export', handleExportPipelineB);
-    }
+    if (isAsyncJobRequest(req)) return runAsyncJob('pipeline-b', req, res, 'export', handleExportPipelineB);
     return handleExportPipelineB(req, res);
   });
 
   router.get('/jobs/:jobId', (req, res) => {
     const job = getAsyncJob('pipeline-b', req.params.jobId);
-    if (!job) {
-      return res.status(404).json({ success: false, error: 'Job not found or expired. Please retry.' });
-    }
+    if (!job) return res.status(404).json({ success: false, error: 'Job not found or expired. Please retry.' });
     return res.json({
-      success: true,
-      jobId: job.jobId,
-      stage: job.stage,
-      status: job.status,
-      httpStatus: job.httpStatus,
-      result: job.result,
-      error: job.error,
-      elapsedMs: Date.now() - job.createdAt,
+      success: true, jobId: job.jobId, stage: job.stage, status: job.status,
+      httpStatus: job.httpStatus, result: job.result, error: job.error, elapsedMs: Date.now() - job.createdAt,
     });
   });
 
-  /**
-   * GET /api/pipeline-b/jobs (Queue diagnostic dashboard)
-   */
   router.get('/jobs', async (req, res) => {
     const metrics = await globalPipelineBQueue.getQueueMetrics();
     res.json(metrics);

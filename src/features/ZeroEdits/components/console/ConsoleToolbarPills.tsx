@@ -554,7 +554,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }`}
           >
             <Upload size={12} className="shrink-0" />
-            <span>{audioVoiceoverName ? "Audio ✓" : "Audio / Video"}</span>
+            <span>{audioVoiceoverName ? "Audio ✓" : "Audio"}</span>
             {audioVoiceoverName && (
               <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
             )}

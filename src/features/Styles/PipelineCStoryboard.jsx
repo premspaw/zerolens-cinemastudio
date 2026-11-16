@@ -81,8 +81,6 @@ export default function PipelineCStoryboard({
   const matchingStageIndex = activeStages.findIndex(([key]) => key === stageKey);
   const stageIndex = matchingStageIndex < 0 && busy ? 0 : matchingStageIndex;
   const isComplete = workspace.status === 'complete';
-  const progressPercent = isComplete ? 100 : stageIndex > 0 ? stageIndex / (activeStages.length - 1) * 100 : 0;
-  const lineInset = `calc(${50 / activeStages.length}% + 16px)`;
   const errorMessage = workspace.error || (workspace.status === 'error' ? workspace.stageMessage : '');
   const currentStoryIsSaved = savedStories.some((story) => story.storyId === workspace.activeStoryId);
   const showStorageNotice = storageSyncStatus === 'saving' || storageSyncStatus === 'error' || (storageSyncStatus === 'saved' && showSavedToast);
@@ -159,28 +157,54 @@ export default function PipelineCStoryboard({
         )}
 
         <div className="relative isolate mt-3 px-1 pb-1">
-          <div aria-hidden="true" className={"pipeline-c-stage-track pointer-events-none absolute top-[15px] z-0 h-[2px] rounded-full " + (busy ? "is-busy" : isComplete ? "is-complete" : "")} style={{ left: lineInset, right: lineInset }}>
-            <div className="absolute inset-0 rounded-full bg-gradient-to-r from-sky-300/20 via-white/15 to-sky-300/20" />
-            <div className="relative h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: progressPercent + "%" }}>
-              {busy && <div className="absolute -inset-y-[2px] inset-x-0 rounded-full bg-gradient-to-r from-[#d2ff58]/25 to-sky-300/25 opacity-65 blur-[3px]" />}
-              <div className="absolute inset-0 rounded-full bg-gradient-to-r from-[#b7ee48] via-[#d2ff58] to-[#76d9ff] shadow-[0_0_3px_rgba(210,255,88,.45)]" />
-              {busy && progressPercent > 0 && <span className="motion-safe:animate-pulse absolute -right-[3px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[#eaffab] shadow-[0_0_5px_1px_rgba(210,255,88,.55)]" />}
-            </div>
-          </div>
           <div className={"relative z-10 grid gap-1 " + (activeStages.length === 4 ? "grid-cols-4" : "grid-cols-5")}>
             {activeStages.map(([key, label, Icon], index) => {
               const active = busy && stageIndex === index;
               const failed = workspace.status === "error" && stageIndex === index;
-              const reached = isComplete || stageIndex > index || workspace.status === "draft" && index === 0;
-              const nodeStyle = failed ? "border-rose-300/70 bg-rose-400/10 text-rose-200 shadow-[0_0_18px_rgba(251,113,133,.22)]" : active ? "border-[#d2ff58]/75 text-[#e3ff9a] shadow-[0_0_16px_rgba(210,255,88,.2)]" : reached ? "border-[#d2ff58]/55 bg-[#d2ff58]/10 text-[#d2ff58]" : "border-white/10 text-white/30";
-              const labelStyle = failed ? "text-rose-200" : active ? "font-semibold text-[#d2ff58]" : reached ? "text-white/65" : "text-white/40";
-              return <div key={key} aria-current={active || failed ? "step" : undefined} className="flex min-w-0 flex-col items-center text-center">
-                <span className={"relative z-20 grid h-8 w-8 place-items-center rounded-full border bg-[#101113] transition-all duration-500 " + nodeStyle}>
-                  {active && <span aria-hidden="true" className="pointer-events-none absolute -inset-[5px] z-30 animate-spin rounded-full border-2 border-transparent border-t-[#d2ff58] border-r-sky-300/70" style={{ animationDuration: "3s" }} />}
-                  {failed ? <AlertCircle size={14} /> : reached ? <Check size={14} /> : <Icon className={`w-3.5 h-3.5 ${active ? "animate-pulse" : ""}`} />}
-                </span>
-                <span className={"mt-1.5 max-w-full text-[7px] leading-tight sm:text-[8px] " + labelStyle}>{label}</span>
-              </div>;
+              const reached = isComplete || stageIndex > index || (workspace.status === "draft" && index === 0);
+              const nextReached = isComplete || stageIndex > index;
+              const segmentActive = busy && stageIndex === index;
+              const nodeStyle = failed
+                ? "border-rose-400 bg-gradient-to-br from-rose-500 to-rose-700 text-white shadow-[0_0_20px_rgba(244,63,94,.55)]"
+                : active
+                  ? "border-[#d5ff40] bg-gradient-to-br from-[#232b12] via-[#131d24] to-[#111318] text-[#d5ff40] shadow-[0_0_22px_rgba(213,255,64,.48)]"
+                  : reached
+                    ? "border-[#eaff99] bg-gradient-to-br from-[#d5ff40] via-[#b8f528] to-[#10b981] text-[#090d05] shadow-[0_0_18px_rgba(213,255,64,.42)]"
+                    : "border-white/15 bg-[#14161c] text-white/35";
+              const labelStyle = failed
+                ? "font-semibold text-rose-300"
+                : active
+                  ? "font-bold text-[#d5ff40] drop-shadow-[0_0_8px_rgba(213,255,64,.35)]"
+                  : reached
+                    ? "font-semibold text-[#d5ff40]"
+                    : "text-white/40";
+              return (
+                <div key={key} aria-current={active || failed ? "step" : undefined} className="relative flex min-w-0 flex-col items-center text-center">
+                  {index < activeStages.length - 1 && (
+                    <div
+                      aria-hidden="true"
+                      className={`pipeline-c-stage-segment pointer-events-none absolute top-[14.5px] left-[calc(50%+22px)] right-[calc(-50%+22px)] z-0 h-[3px] rounded-full bg-white/[.09] ${
+                        segmentActive ? "is-active" : nextReached ? "is-filled" : ""
+                      }`}
+                    >
+                      <div
+                        className={`h-full rounded-full transition-all duration-700 ease-out ${
+                          nextReached
+                            ? "w-full bg-gradient-to-r from-[#d5ff40] via-[#2dd4bf] to-[#38bdf8] shadow-[0_0_10px_rgba(213,255,64,.55)]"
+                            : segmentActive
+                              ? "w-1/2 bg-gradient-to-r from-[#d5ff40] to-[#38bdf8] shadow-[0_0_10px_rgba(213,255,64,.5)]"
+                              : "w-0"
+                        }`}
+                      />
+                    </div>
+                  )}
+                  <span className={"relative z-20 grid h-8 w-8 place-items-center rounded-full border ring-4 ring-[#101113] transition-all duration-500 " + nodeStyle}>
+                    {active && <span aria-hidden="true" className="pointer-events-none absolute -inset-[5px] z-30 animate-spin rounded-full border-2 border-transparent border-t-[#d5ff40] border-r-[#38bdf8]" style={{ animationDuration: "2.2s" }} />}
+                    {failed ? <AlertCircle size={14} /> : reached ? <Check size={14} strokeWidth={3} /> : <Icon className={`w-3.5 h-3.5 ${active ? "animate-pulse" : ""}`} />}
+                  </span>
+                  <span className={"mt-1.5 max-w-full text-[7px] leading-tight sm:text-[8px] transition-colors duration-300 " + labelStyle}>{label}</span>
+                </div>
+              );
             })}
           </div>
         </div>
@@ -229,16 +253,27 @@ export default function PipelineCStoryboard({
               const locationId = String(location.locationId || 'location-1');
               const reference = assets.find((asset) => String(asset.locationId) === locationId && asset.assetRole === 'location-reference');
               const isRecreating = String(recreatingLocationId) === locationId;
-              return <article key={locationId} className="rounded-lg border border-white/[.08] bg-black/20 p-2.5">
-                <div className="flex items-center gap-1.5 text-[8px] font-semibold text-white/75"><MapPin size={10} className="text-[#d2ff58]"/>{location.name || locationId}</div>
-                <input key={`${locationId}-name-${location.name || ''}`} defaultValue={location.name || ''} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, { name: event.currentTarget.value.trim() || locationId })} placeholder="Location name" className="mt-2 w-full rounded-lg border border-white/10 bg-[#090a0c] px-2 py-1.5 text-[8px] text-white/70 outline-none focus:border-[#d2ff58]/35 disabled:opacity-50"/>
-                <textarea key={`${locationId}-${location.description || ''}`} defaultValue={location.description || ''} rows={3} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, event.currentTarget.value)} placeholder="Describe architecture, layout, lighting, and landmarks..." className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#090a0c] p-2 text-[8px] leading-relaxed text-white/70 outline-none focus:border-[#d2ff58]/35 disabled:opacity-50"/>
-                {beats.length > 0 && <div className="mt-2"><div className="mb-1 text-[7px] text-white/40">Use this location in</div><div className="flex flex-wrap gap-1">{beats.map((beat) => <label key={beat.id} className="inline-flex items-center gap-1 rounded-md border border-white/[.07] px-1.5 py-1 text-[7px] text-white/55"><input type="checkbox" checked={(beat.locationIds || []).some((id) => String(id) === locationId)} disabled={busy || isRecreating} onChange={(event) => onToggleLocationScene(locationId, beat.id, event.target.checked)} className="accent-[#d2ff58]"/>Scene {beat.sceneNumber || beat.id}</label>)}</div></div>}
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <button type="button" disabled={busy || isRecreating} onClick={() => onRecreateLocation(location)} className="inline-flex items-center gap-1 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2 py-1.5 text-[7px] font-semibold text-violet-200 disabled:opacity-40">{isRecreating ? <Loader2 size={9} className="animate-spin"/> : <Icon3DSwap className="w-2.5 h-2.5"/>} {isRecreating ? 'Rebuilding...' : 'Recreate location'}</button>
-                  <label className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/10 px-2 py-1.5 text-[7px] text-white/60 hover:text-white ${busy || isRecreating ? 'pointer-events-none opacity-40' : ''}`}><Icon3DUpload className="w-2.5 h-2.5"/>Upload & rebuild<input type="file" accept="image/*" className="hidden" disabled={busy || isRecreating} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onRecreateLocation(location, file); }}/></label>
+              return <article key={locationId} className="grid gap-3 rounded-xl border border-white/[.08] bg-black/25 p-3 sm:grid-cols-[minmax(0,1fr)_180px] items-start">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[8px] font-semibold text-white/75"><MapPin size={10} className="text-[#d2ff58]"/>{location.name || locationId}</div>
+                  <input key={`${locationId}-name-${location.name || ''}`} defaultValue={location.name || ''} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, { name: event.currentTarget.value.trim() || locationId })} placeholder="Location name" className="mt-2 w-full rounded-lg border border-white/10 bg-[#090a0c] px-2 py-1.5 text-[8px] text-white/70 outline-none focus:border-[#d2ff58]/35 disabled:opacity-50"/>
+                  <textarea key={`${locationId}-${location.description || ''}`} defaultValue={location.description || ''} rows={3} disabled={busy || isRecreating} onBlur={(event) => onUpdateLocation(locationId, event.currentTarget.value)} placeholder="Describe architecture, layout, lighting, and landmarks..." className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-[#090a0c] p-2 text-[8px] leading-relaxed text-white/70 outline-none focus:border-[#d2ff58]/35 disabled:opacity-50"/>
+                  {beats.length > 0 && <div className="mt-2"><div className="mb-1 text-[7px] text-white/40">Use this location in</div><div className="flex flex-wrap gap-1">{beats.map((beat) => <label key={beat.id} className="inline-flex items-center gap-1 rounded-md border border-white/[.07] px-1.5 py-1 text-[7px] text-white/55"><input type="checkbox" checked={(beat.locationIds || []).some((id) => String(id) === locationId)} disabled={busy || isRecreating} onChange={(event) => onToggleLocationScene(locationId, beat.id, event.target.checked)} className="accent-[#d2ff58]"/>Scene {beat.sceneNumber || beat.id}</label>)}</div></div>}
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    <button type="button" disabled={busy || isRecreating} onClick={() => onRecreateLocation(location)} className="inline-flex items-center gap-1 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2 py-1.5 text-[7px] font-semibold text-violet-200 disabled:opacity-40">{isRecreating ? <Loader2 size={9} className="animate-spin"/> : <Icon3DSwap className="w-2.5 h-2.5"/>} {isRecreating ? 'Rebuilding...' : 'Recreate location'}</button>
+                    <label className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/10 px-2 py-1.5 text-[7px] text-white/60 hover:text-white ${busy || isRecreating ? 'pointer-events-none opacity-40' : ''}`}><Icon3DUpload className="w-2.5 h-2.5"/>Upload & rebuild<input type="file" accept="image/*" className="hidden" disabled={busy || isRecreating} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onRecreateLocation(location, file); }}/></label>
+                  </div>
                 </div>
-                {reference && <img src={reference.url} alt={`${location.name || locationId} reference`} className="mt-2 max-h-32 w-full rounded-lg bg-black object-contain"/>}
+                {reference ? (
+                  <button type="button" onClick={() => setSelected(reference)} className="group relative overflow-hidden rounded-lg border border-white/10 bg-black">
+                    <img src={reference.url} alt={`${location.name || locationId} reference`} className="max-h-40 w-full rounded-lg bg-black object-contain transition group-hover:scale-[1.02]"/>
+                  </button>
+                ) : (
+                  <div className="flex h-32 w-full flex-col items-center justify-center rounded-lg border border-dashed border-white/10 bg-black/30 px-2 text-center text-[7px] text-white/35">
+                    <MapPin size={14} className="mb-1 text-[#d2ff58]/50"/>
+                    <span>Location reference appears here</span>
+                  </div>
+                )}
               </article>;
             })}
           </section>

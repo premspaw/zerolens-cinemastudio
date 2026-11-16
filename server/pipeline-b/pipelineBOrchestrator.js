@@ -28,6 +28,7 @@ export async function executePipelineBRun({
   templateId = 'storyExplainer',
   cuttingPace = 'normal',
   onProgress = () => {},
+  uploadToCloud = null,
 }) {
   const runDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', runId);
   if (!fs.existsSync(runDir)) fs.mkdirSync(runDir, { recursive: true });
@@ -193,9 +194,7 @@ export async function executePipelineBRun({
   }
 
   // Stage 8: Final Packaging, Token Accounting & +30% Margin Shorts Calculation
-  const hydrogenTokenEntries = logEntries
-    .filter((l) => l.event === 'HYDROGEN_TOKEN_USAGE')
-    .map((l) => l.meta);
+  const hydrogenTokenEntries = logEntries.filter((l) => l.event === 'HYDROGEN_TOKEN_USAGE').map((l) => l.meta);
   const tokenUsage = mergeTokenUsages([manifest?.tokenUsage, ...hydrogenTokenEntries]);
   const costBreakdown = calculateVertexShortsCost({
     model: manifest?.modelUsed || 'gemini-4-argon',
@@ -221,29 +220,38 @@ export async function executePipelineBRun({
     sfxFallback: logEntries.some((l) => l.event === 'SFX_GENERATION_FAILED') || !soundEffectsTrack,
   };
 
+  const sfxPath = path.join(runDir, 'sfx.wav');
+  const sfxExists = fs.existsSync(sfxPath);
+  let resolvedCleanUrl = `/api/pipeline-b/media/${runId}/clean`;
+  let resolvedSfxUrl = soundEffectsTrack?.url || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+
+  if (typeof uploadToCloud === 'function') {
+    const up = async (file, key, mime) => (fs.existsSync(file) ? uploadToCloud(fs.readFileSync(file), key, mime).catch(() => null) : null);
+    const [cleanCloud, sfxCloud] = await Promise.all([
+      up(cleanVideoPath, `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
+      sfxExists ? up(sfxPath, `pipeline-b/${runId}/sfx.wav`, 'audio/wav') : null,
+    ]);
+    if (cleanCloud) resolvedCleanUrl = cleanCloud;
+    if (sfxCloud) {
+      resolvedSfxUrl = sfxCloud;
+      if (soundEffectsTrack) soundEffectsTrack.url = sfxCloud;
+    }
+  }
+  editPlan.cleanVideoUrl = resolvedCleanUrl;
+  if (resolvedSfxUrl) editPlan.soundEffectsUrl = resolvedSfxUrl;
+
   const finalState = {
-    runId,
-    status: 'completed',
-    currentStage: 'PREVIEW_READY',
-    progress: 100,
-    rawVideoPath: videoPath,
-    cleanVideoPath,
-    cleanVideoUrl: `/api/pipeline-b/media/${runId}/clean`,
-    soundEffectsUrl: soundEffectsTrack ? soundEffectsTrack.url : `/api/pipeline-b/media/${runId}/sfx`,
-    soundEffectsTrack,
-    motionCode,
-    sparkCode: motionCode,
-    tokenUsage: editPlan.tokenUsage,
-    costBreakdown,
-    shortsCharged: costBreakdown.shortsDeducted,
-    manifest,
-    editPlan,
-    metadata: probe,
-    updatedAt: new Date().toISOString(),
+    runId, status: 'completed', currentStage: 'PREVIEW_READY', progress: 100,
+    rawVideoPath: videoPath, cleanVideoPath, cleanVideoUrl: resolvedCleanUrl, videoUrl: resolvedCleanUrl,
+    ...(resolvedSfxUrl ? { soundEffectsUrl: resolvedSfxUrl } : {}),
+    soundEffectsTrack: soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : null),
+    motionCode, sparkCode: motionCode, tokenUsage: editPlan.tokenUsage,
+    costBreakdown, shortsCharged: costBreakdown.shortsDeducted,
+    manifest, editPlan, metadata: probe, updatedAt: new Date().toISOString(),
   };
 
   fs.writeFileSync(path.join(runDir, 'state.json'), JSON.stringify(finalState, null, 2), 'utf8');
-  onProgress('PREVIEW_READY', 100, { cleanVideoUrl: finalState.cleanVideoUrl });
+  onProgress('PREVIEW_READY', 100, { cleanVideoUrl: finalState.cleanVideoUrl, soundEffectsUrl: finalState.soundEffectsUrl });
 
   return finalState;
 }
@@ -547,35 +555,20 @@ export function deriveFullEditorialPlan({
   });
 
   return {
-    runId,
-    templateId,
-    cuttingPace,
+    runId, templateId, cuttingPace,
     title: manifest?.scenes?.[0]?.title || 'ZeroLens Reel',
     hookLine: manifest?.scenes?.[0]?.subtitle || 'Instant Clarity',
     cleanDuration: cleanDuration || manifest?.totalDuration || 30.0,
     totalDuration: manifest?.totalDuration || 30.0,
-    cutDuration: totalCutDuration,
-    cutSilenceDuration,
-    cutFillerDuration,
-    cutRepetitionDuration,
-    cutSilenceSegmentsCount,
-    cutFillersCount,
-    cutRepetitionsCount,
-    cuts,
-    candidateCuts,
-    protectedRanges,
-    transcript,
-    editedTranscript: resolvedEditedTranscript,
-    editWords: resolvedEditWords,
-    keepSegments,
-    edlSegments: manifest?.edlSegments || [],
-    scenes: manifest?.scenes || [],
-    visualSegments,
-    captions: manifest?.captions || [],
-    sfxEvents: manifest?.sfxEvents || [],
+    cutDuration: totalCutDuration, cutSilenceDuration, cutFillerDuration, cutRepetitionDuration,
+    cutSilenceSegmentsCount, cutFillersCount, cutRepetitionsCount,
+    cuts, candidateCuts, protectedRanges, transcript,
+    editedTranscript: resolvedEditedTranscript, editWords: resolvedEditWords,
+    keepSegments, edlSegments: manifest?.edlSegments || [],
+    scenes: manifest?.scenes || [], visualSegments,
+    captions: manifest?.captions || [], sfxEvents: manifest?.sfxEvents || [],
     notes: 'Gemini 4 Argon & Zee Editorial Director analyzed candidate speech boundaries, preserved key rhetorical delivery, and removed dead-air silences and hesitations.',
-    qaReport,
-    logs: logEntries,
+    qaReport, logs: logEntries,
   };
 }
 
@@ -589,18 +582,9 @@ export async function exportPipelineBFinalVideo({ runId }) {
   const finalPath = path.join(runDir, 'final.mp4');
 
   if (fs.existsSync(cleanPath)) {
-    await compositeHydrogenFinalMp4({
-      runDir,
-      cleanPath,
-      sfxPath,
-      outputPath: finalPath,
-    });
+    await compositeHydrogenFinalMp4({ runDir, cleanPath, sfxPath, outputPath: finalPath });
   }
 
-  return {
-    runId,
-    finalVideoPath: finalPath,
-    downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1`,
-  };
+  return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };
 }
 

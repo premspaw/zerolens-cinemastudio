@@ -146,8 +146,9 @@ export function useTalkingHeadStudio({
     (finalVideoUrl ? finalVideoUrl.match(/run-b-[^/?#&]+/)?.[0] : undefined);
 
   const serverFinalUrl = runId ? `/api/pipeline-b/media/${runId}/final` : finalVideoUrl;
-  const normalizedCleanUrl = cleanVideoUrl
-    ? cleanVideoUrl.replace(/\/final(\?.*)?$/, "/clean$1")
+  const rawCleanSource = cleanVideoUrl || (editPlan as any)?.cleanVideoUrl;
+  const normalizedCleanUrl = rawCleanSource
+    ? rawCleanSource.replace(/\/final(\?.*)?$/, "/clean$1")
     : undefined;
   const serverCleanUrl =
     normalizedCleanUrl || (runId ? `/api/pipeline-b/media/${runId}/clean` : undefined);

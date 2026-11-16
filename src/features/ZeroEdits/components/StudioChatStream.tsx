@@ -480,11 +480,13 @@ export default function StudioChatStream({
                           onRebuildCuts={(_customCuts, updatedState) => {
                             const bust = Date.now();
                             const rid = message.pipelineBRunId;
+                            const rebuiltClean =
+                              updatedState?.cleanVideoUrl ||
+                              updatedState?.editPlan?.cleanVideoUrl ||
+                              (rid ? `/api/pipeline-b/media/${rid}/clean?t=${bust}` : message.videoUrl);
                             updateMessage(message.id, {
                               generationStatus: "ready",
-                              videoUrl: rid
-                                ? `/api/pipeline-b/media/${rid}/clean?t=${bust}`
-                                : message.videoUrl,
+                              videoUrl: rebuiltClean,
                               finalDownloadUrl: rid
                                 ? `/api/pipeline-b/media/${rid}/final?t=${bust}`
                                 : message.finalDownloadUrl,

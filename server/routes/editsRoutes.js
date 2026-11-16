@@ -240,9 +240,76 @@ export default function createEditsRouter(deps = {}) {
     return data;
   };
 
+  const sanitizeAndFilterReels = (list) => {
+    if (!Array.isArray(list)) return { cleaned: [], changed: false };
+    let changed = false;
+    const cleaned = [];
+    for (const r of list) {
+      if (!r || typeof r !== 'object') {
+        changed = true;
+        continue;
+      }
+      if (
+        typeof r?.audioStory?.finalVideoUrl === 'string' &&
+        !r.audioStory.finalVideoUrl.startsWith('https://') &&
+        /\/api\/audio-story\/media\/story-2026-11-15/i.test(r.audioStory.finalVideoUrl)
+      ) {
+        changed = true;
+        continue;
+      }
+      const isPipelineB = r.pipeline === 'pipeline-b' || Boolean(r.pipelineBRunId);
+      if (isPipelineB) {
+        const runId =
+          r.pipelineBRunId ||
+          r.editPlan?.runId ||
+          (typeof r.videoUrl === 'string' ? r.videoUrl.match(/run-b-[^/?#&]+/)?.[0] : '') ||
+          '';
+        const rawVideoUrl = r.videoUrl || r.editPlan?.cleanVideoUrl || '';
+        const hasHttpsVideo = typeof rawVideoUrl === 'string' && /^https?:\/\//i.test(rawVideoUrl);
+        const runFolder = runId ? path.join(RUNS_ROOT, String(runId)) : '';
+        const localCleanExists =
+          Boolean(runFolder) &&
+          (fs.existsSync(path.join(runFolder, 'clean_video.mp4')) ||
+            fs.existsSync(path.join(runFolder, 'clean.mp4')));
+        const isLegacyDeadRun = /^run-b-2026-11-(?:15|16T0[0-8])/i.test(String(runId));
+        const isActivelyRunning =
+          r.generationStatus === 'rendering' || r.generationStatus === 'storyboarding';
+        if (!hasHttpsVideo && !localCleanExists && (isLegacyDeadRun || !isActivelyRunning)) {
+          changed = true;
+          continue;
+        }
+        const sfxUrl = r.soundEffectsTrack?.url || r.editPlan?.soundEffectsUrl || '';
+        const hasHttpsSfx = typeof sfxUrl === 'string' && /^https?:\/\//i.test(sfxUrl);
+        const localSfxExists = Boolean(runFolder) && fs.existsSync(path.join(runFolder, 'sfx.wav'));
+        let nextReel = r;
+        if (!hasHttpsVideo && typeof r.editPlan?.cleanVideoUrl === 'string' && /^https?:\/\//i.test(r.editPlan.cleanVideoUrl)) {
+          nextReel = { ...nextReel, videoUrl: r.editPlan.cleanVideoUrl };
+          changed = true;
+        }
+        if (sfxUrl && !hasHttpsSfx && !localSfxExists) {
+          nextReel = { ...nextReel, soundEffectsTrack: undefined };
+          if (nextReel.editPlan && typeof nextReel.editPlan === 'object') {
+            const { soundEffectsUrl: _s, soundEffectsTrack: _t, ...restPlan } = nextReel.editPlan;
+            nextReel.editPlan = restPlan;
+          }
+          changed = true;
+        }
+        cleaned.push(nextReel);
+        continue;
+      }
+      cleaned.push(r);
+    }
+    return { cleaned, changed };
+  };
+
   const readUserReels = async (userId) => {
     const parsed = await readUserJson(userId, 'zeroedits-reels', []);
-    return Array.isArray(parsed) ? parsed : [];
+    const rawList = Array.isArray(parsed) ? parsed : [];
+    const { cleaned, changed } = sanitizeAndFilterReels(rawList);
+    if (changed) {
+      writeUserJson(userId, 'zeroedits-reels', cleaned).catch(() => {});
+    }
+    return cleaned;
   };
 
   router.get('/zeroedits/reels', async (req, res) => {
@@ -351,7 +418,7 @@ export default function createEditsRouter(deps = {}) {
             : r
         );
       }
-      const reels = Array.from(mergedMap.values()).slice(-100);
+      const reels = sanitizeAndFilterReels(Array.from(mergedMap.values())).cleaned.slice(-100);
       await writeUserJson(userId, 'zeroedits-reels', reels);
       console.log(`[EDITS-API] 💾 Saved ${reels.length} reels (disk${r2JsonReady() ? '+R2' : ''}) for user ${userId}`);
       return res.json({ success: true, userId, count: reels.length, path: reelsDbPath(userId), reels });

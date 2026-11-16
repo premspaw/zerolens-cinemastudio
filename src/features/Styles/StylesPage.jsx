@@ -434,21 +434,41 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   }, []);
 
   const uploadReferenceImage = async (file, options = {}) => {
-    const type = file?.type?.startsWith('audio/') ? 'audio' : file?.type?.startsWith('image/') ? 'image' : null;
+    const fileType = String(file?.type || '').toLowerCase();
+    const isAudioByExt = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(String(file?.name || ''));
+    const isVideoForVoice = options.assetRole === 'voice-reference' && (fileType.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(String(file?.name || '')));
+    const type = (fileType.startsWith('audio/') || isAudioByExt) ? 'audio' : isVideoForVoice ? 'video' : fileType.startsWith('image/') ? 'image' : null;
     if (!type) throw new Error('Choose an image or audio reference.');
-    if (file.size > (type === 'audio' ? 20 : 18) * 1024 * 1024) throw new Error(type === 'audio' ? 'Voice reference audio must be 20 MB or smaller.' : 'Reference images must be 18 MB or smaller.');
+    if (file.size > (type === 'video' ? 80 : type === 'audio' ? 20 : 18) * 1024 * 1024) throw new Error(type === 'video' ? 'Voice reference video must be 80 MB or smaller.' : type === 'audio' ? 'Voice reference audio must be 20 MB or smaller.' : 'Reference images must be 18 MB or smaller.');
     const image = await fileAsDataUrl(file);
-    const extension = String(file.name || '').match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toLowerCase() || (type === 'audio' ? 'mp3' : 'png');
+    const extension = String(file.name || '').match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toLowerCase() || (type === 'video' ? 'mp4' : type === 'audio' ? 'mp3' : 'png');
     const storageFilename = `pipeline-c-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
     const { data: { session } = {} } = await supabase.auth.getSession();
     if (!session?.access_token || !session.user?.id) throw new Error('Sign in again to upload a reference.');
     const response = await fetch(getApiUrl('/api/upload-asset'), {
       method: 'POST',
       headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ image, type, filename: storageFilename, folder: 'reference', userId: session.user.id, projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: options.storyId || readWorkspace().activeStoryId, assetRole: options.assetRole || (type === 'audio' ? 'voice-reference' : 'reference-upload'), assetTitle: options.assetTitle || file.name, referenceType: options.referenceType, referenceTarget: options.referenceTarget, characterId: options.characterId || (options.referenceType === 'character' && options.referenceTarget !== 'auto' ? options.referenceTarget : undefined), locationId: options.locationId || (options.referenceType === 'location' && options.referenceTarget !== 'auto' ? options.referenceTarget : undefined) }),
+      body: JSON.stringify({ image, type, filename: storageFilename, folder: 'reference', userId: session.user.id, projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: options.storyId || readWorkspace().activeStoryId, assetRole: options.assetRole || (type === 'audio' || isVideoForVoice ? 'voice-reference' : 'reference-upload'), assetTitle: options.assetTitle || file.name, referenceType: options.referenceType, referenceTarget: options.referenceTarget, characterId: options.characterId || (options.referenceType === 'character' && options.referenceTarget !== 'auto' ? options.referenceTarget : undefined), locationId: options.locationId || (options.referenceType === 'location' && options.referenceTarget !== 'auto' ? options.referenceTarget : undefined) }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.url || !/^https:\/\//i.test(data.url)) throw new Error(data.error || 'Could not save the uploaded reference to durable storage.');
+    if (isVideoForVoice) {
+      const voiceResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), {
+        method: 'POST',
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ videoUrl: data.url }),
+      });
+      const voiceData = await voiceResponse.json().catch(() => ({}));
+      if (!voiceResponse.ok || !voiceData.audio) throw new Error(voiceData.error || 'Could not extract audio from the uploaded video.');
+      const audioFilename = storageFilename.replace(/\.[a-z0-9]+$/i, '.mp3');
+      const audioUploadResp = await fetch(getApiUrl('/api/upload-asset'), {
+        method: 'POST',
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ image: voiceData.audio, type: 'audio', filename: audioFilename, folder: 'reference', userId: session.user.id, projectId: 'z3d-style', pipeline: 'pipeline-c', storyId: options.storyId || readWorkspace().activeStoryId, assetRole: 'voice-reference', assetTitle: options.assetTitle || file.name }),
+      });
+      const audioUploadData = await audioUploadResp.json().catch(() => ({}));
+      return (audioUploadResp.ok && /^https:\/\//i.test(audioUploadData.url || '')) ? audioUploadData.url : voiceData.audio;
+    }
     return data.url;
   };
 
@@ -767,7 +787,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       durations,
       templateId: activeTemplate,
       voice: options.voice || z3dVoice,
-      voiceEnabled: options.voiceEnabled !== false,
+      voiceEnabled: options.voiceEnabled !== false || Boolean(options.voiceoverFile || options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl),
+      voiceReferenceUrl: options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || null,
       soundEffectsEnabled: options.soundEffectsEnabled !== false,
       inputType: options.inputType,
       language: options.language,
@@ -982,7 +1003,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             ? characters.filter((item) => beat.characterIds.includes(item.id))
             : characters;
           const imagePrompt = isProductAd
-            ? `Create an agency-grade vertical 9:16 commercial product shoot keyframe for beat ${beat.id} of ${beats.length} (${beat.label}) for "${plan.title || topic}". Shot & visual choreography: ${beat.text}. Camera, lens & angle: ${beat.cameraMove}. ${productBible ? `Locked product specification from visual forensics: ${productBible}. ` : ''}Preserve the exact product shape, silhouette, materials, colors, logo, and proportions from the attached product reference(s). ${beatCharacters.length ? `Include only needed cast matching the attached cast sheet: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Pure tabletop/studio commercial product frame with no human actors.'} Studio/world & lighting: ${locationBible}. Render with 3-point commercial lighting (sculpted key, controlled fill, crisp edge rim highlights, authentic material shaders/reflections, macro surface fidelity, and balanced negative space for brief-grounded commercial ad copy/callout framing where appropriate). This is the exact opening composition of the shot. No watermarks.`
+            ? `${productBible ? `Product Lock: Exactly one ${productBible}. ` : ''}Create an agency-grade vertical 9:16 commercial product shoot keyframe for beat ${beat.id} of ${beats.length} (${beat.label}) for "${plan.title || topic}". Shot & visual choreography: ${beat.text}. Camera, lens & angle: ${beat.cameraMove}. Preserve the exact product shape, silhouette, materials, colors, logo placement, and real-world scale from the attached product reference(s). ${beatCharacters.length ? `Include only needed cast matching the attached cast sheet: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Pure tabletop/studio commercial product frame with no human actors.'} Studio/world & lighting rig: ${locationBible}. Render with 3-point commercial lighting (sculpted key, controlled fill, crisp edge rim highlights, authentic material shaders/reflections, macro surface fidelity, and clean negative space in safe zones for post-production callout overlays). Negative Lock: no second or duplicated product, no morphing or melting shape, no mirrored or garbled logo, no generated sentences/taglines/prices inside the image, no watermark.`
             : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
           const existingKeyframe = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Images' && Number(asset.beatId) === Number(beat.id) && (asset.assetRole === 'keyframe' || String(asset.badge || '').includes('KEYFRAME'))) : null;
           const currentAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
@@ -997,9 +1018,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         }
       }
 
-      let voiceReference = readWorkspace().voiceReferenceUrl || null;
+      let voiceReference = options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.assetRole === 'voice-reference' && (asset.url?.startsWith('data:audio/') || /^https:\/\//i.test(asset.url || '')))?.url || null;
       if (options.voiceoverFile) {
-        if (options.voiceoverFile.size > 20 * 1024 * 1024) throw new Error('Voice reference audio must be 20 MB or smaller.');
+        const isVideoVoice = String(options.voiceoverFile.type || '').startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(String(options.voiceoverFile.name || ''));
+        if (options.voiceoverFile.size > (isVideoVoice ? 80 : 20) * 1024 * 1024) throw new Error(isVideoVoice ? 'Voice reference video must be 80 MB or smaller.' : 'Voice reference audio must be 20 MB or smaller.');
         const savedWorkspace = readWorkspace();
         if (!voiceReference || savedWorkspace.voiceReferenceFileName !== options.voiceoverFile.name) {
           voiceReference = await uploadReferenceImage(options.voiceoverFile, { storyId, assetRole: 'voice-reference', assetTitle: `Voice reference - ${options.voiceoverFile.name}` });
@@ -1007,6 +1029,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           updateWorkspace({ voiceReferenceUrl: voiceReference, voiceReferenceFileName: options.voiceoverFile.name });
         }
       }
+      const effectiveVoiceEnabled = options.voiceEnabled !== false || Boolean(voiceReference);
       const segments = [];
       let segment = { frames: [], duration: 0 };
       for (const frame of frames) {
@@ -1034,10 +1057,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           updateWorkspace({ stageMessage: `Restored saved video section ${index + 1} of ${segments.length}.` });
           continue;
         }
-        if (index > 0 && options.voiceEnabled !== false && !voiceReference && !generatedVoiceReference && clips[0]) {
+        if (index > 0 && effectiveVoiceEnabled && !voiceReference && !generatedVoiceReference && clips[0]) {
           updateWorkspace({ stageMessage: 'Keeping the same speaking voice across scenes...' });
           try {
-            const voiceResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoUrl: clips[0] }) });
+            const voiceResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ videoUrl: clips[0] }) });
             const voiceData = await voiceResponse.json().catch(() => ({}));
             if (voiceResponse.ok) generatedVoiceReference = voiceData.audio || null;
             if (!generatedVoiceReference) console.warn('[Pipeline C] Clip 1 audio could not be used as a voice reference; later clips will use the selected voice direction only.');
@@ -1056,7 +1079,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const voiceReferenceDirection = generatedVoiceReference && !voiceReference
           ? 'An attached audio-only reference is sampled from the first generated clip. Match that same speaker timbre, pitch range, accent, cadence, and vocal texture. Use it only to keep voice identity consistent; ignore its words and do not repeat its dialogue or sound effects.'
           : voiceReference ? 'An attached audio sample is a voice identity reference only. Match its timbre, pitch range, accent, cadence, and vocal texture; do not repeat its words.' : '';
-        const audioDirection = options.voiceEnabled === false
+        const audioDirection = !effectiveVoiceEnabled
           ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
           : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use the selected ${voiceDirection} voice consistently across every line and clip: preserve its vocal identity, accent and pronunciation; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. ${voiceReferenceDirection} Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
         const visualDirection = activeTemplate === 'microDrama'
@@ -1124,7 +1147,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 : priorHandoff?.type === 'intentional_cut'
                   ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
                   : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
-        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in vertical 9:16. Keep speaker identity and delivery consistent across clips. ${activeTemplate === 'productAd' ? 'No watermarks.' : 'No captions, on-screen text, logos, or watermark.'}`;
+        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in vertical 9:16. Keep speaker identity and delivery consistent across clips. ${activeTemplate === 'productAd' ? 'Negative Lock: no second or duplicated product, no morphing or melting shape, no mirrored or garbled logo, no generated sentences/captions/taglines/prices rendered inside the video, no watermarks.' : 'No captions, on-screen text, logos, or watermark.'}`;
         const task = isLiveActionContinuation || useOpeningKeyframe
           ? 'image_to_video'
           : liveAction
@@ -1440,7 +1463,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
   const handleZ3DVoiceoverFile = async (file) => {
     if (!file) return;
-    if (!file.type.startsWith('audio/')) { setError('Choose an audio file for voiceover.'); return; }
+    const fType = String(file.type || '').toLowerCase();
+    const isMedia = fType.startsWith('audio/') || fType.startsWith('video/') || /\.(mp3|wav|m4a|aac|ogg|flac|opus|mp4|mov|m4v|webm|mkv)$/i.test(String(file.name || ''));
+    if (!isMedia) { setError('Choose an audio or video file for voiceover.'); return; }
+    setZ3dVoiceEnabled(true);
     setZ3dVoiceoverFile(file);
     setZ3dVoiceoverName(file.name);
     const audioUrl = URL.createObjectURL(file);
@@ -2466,14 +2492,16 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           {(() => { const item = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images'); return <>
             <div className="relative mx-auto w-full max-w-[360px] rounded-[26px] bg-gradient-to-br from-[#d2ff58]/50 via-sky-300/25 to-violet-400/35 p-px shadow-[0_0_36px_rgba(210,255,88,.09),0_20px_70px_rgba(0,0,0,.45)]">
               <div className="relative aspect-[9/16] overflow-hidden rounded-[25px] bg-black">
-              {item?.kind === 'Videos' ? <video ref={previewVideoRef} key={item.id} src={item.url} playsInline muted={previewMuted} className="h-full w-full object-contain" onPlay={() => setIsPreviewPlaying(true)} onPause={() => setIsPreviewPlaying(false)} onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { setPreviewDuration(event.currentTarget.duration || Number(item.duration) || 0); setPreviewTime(0); }} onEnded={() => setIsPreviewPlaying(false)} /> : item?.kind === 'Images' ? <img src={item.url} alt={item.title || 'Selected visual'} className="h-full w-full object-contain" /> : <div className="flex h-full flex-col items-center justify-center text-center text-[9px] text-white/35"><span className="grid h-12 w-12 place-items-center rounded-2xl border border-sky-400/25 bg-sky-500/10"><Icon3DClapper className="w-6 h-6"/></span><span className="mt-3">Your final video appears here</span><span className="mt-1 text-[7px] text-white/25">Generate a story to preview it</span></div>}
-              {item?.kind === 'Videos' && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/50 to-transparent"/>}
+                {item?.kind === 'Videos' ? <video ref={previewVideoRef} key={item.id} src={item.url} playsInline muted={previewMuted} onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="h-full w-full cursor-pointer object-contain" onPlay={() => setIsPreviewPlaying(true)} onPause={() => setIsPreviewPlaying(false)} onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { setPreviewDuration(event.currentTarget.duration || Number(item.duration) || 0); setPreviewTime(0); }} onEnded={() => setIsPreviewPlaying(false)} /> : item?.kind === 'Images' ? <img src={item.url} alt={item.title || 'Selected visual'} className="h-full w-full object-contain" /> : <div className="flex h-full flex-col items-center justify-center text-center text-[9px] text-white/35"><span className="grid h-12 w-12 place-items-center rounded-2xl border border-sky-400/25 bg-sky-500/10"><Icon3DClapper className="w-6 h-6"/></span><span className="mt-3">Your final video appears here</span><span className="mt-1 text-[7px] text-white/25">Generate a story to preview it</span></div>}
+                {item?.kind === 'Videos' && <>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/85 via-black/45 to-transparent"/>
+                  <div className="absolute inset-x-2.5 bottom-2.5 z-10 rounded-2xl border border-white/[.14] bg-[#0b0d12]/80 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,.6)] backdrop-blur-md">
+                    <div className="flex items-center gap-2 text-[8px] text-white/65"><span className="tabular-nums">{formatClock(previewTime)}</span><input aria-label="Seek video" type="range" min="0" max={previewDuration || 0} step="0.05" value={Math.min(previewTime, previewDuration || 0)} onChange={(event) => { const value = Number(event.target.value); setPreviewTime(value); if (previewVideoRef.current) previewVideoRef.current.currentTime = value; }} className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full accent-[#d2ff58]" style={{background:`linear-gradient(to right,#d2ff58 ${previewDuration ? (previewTime / previewDuration) * 100 : 0}%,rgba(255,255,255,.2) 0)`}}/><span className="tabular-nums">{formatClock(previewDuration)}</span></div>
+                    <div className="mt-1.5 flex items-center justify-between"><div className="flex items-center gap-1"><button type="button" title="Back 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.max(0, video.currentTime - 5); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><RotateCcw size={13}/></button><button type="button" title="Play or pause" onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#d2ff58] to-[#10b981] text-[#090d05] shadow-[0_0_16px_rgba(210,255,88,.35)] transition hover:brightness-110">{isPreviewPlaying ? <Pause size={14} fill="currentColor"/> : <Icon3DPlay className="w-3.5 h-3.5"/>}</button><button type="button" title="Forward 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.min(previewDuration || video.duration, video.currentTime + 5); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><RotateCw size={13}/></button></div><span className="min-w-0 flex-1 truncate px-2 text-center text-[8px] font-medium text-white/65">{item.title}</span><div className="flex items-center gap-1"><button type="button" title={previewMuted ? 'Unmute' : 'Mute'} onClick={() => setPreviewMuted((muted) => !muted)} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white">{previewMuted ? <Icon3DMute className="w-3.5 h-3.5"/> : <Icon3DSoundWave className="w-3.5 h-3.5"/>}</button><button type="button" title="Fullscreen" onClick={() => { const video = previewVideoRef.current; if (video?.requestFullscreen) video.requestFullscreen().catch(() => {}); }} className="grid h-7 w-7 place-items-center rounded-xl text-white/70 transition hover:bg-white/[.12] hover:text-white"><Maximize2 size={13}/></button></div></div>
+                  </div>
+                </>}
               </div>
             </div>
-            {item?.kind === 'Videos' && <div className="mx-auto mt-3 w-full max-w-[360px] rounded-2xl border border-white/[.09] bg-gradient-to-br from-white/[.07] to-white/[.025] p-3 shadow-[0_12px_40px_rgba(0,0,0,.25)] backdrop-blur-xl">
-              <div className="flex items-center gap-2 text-[8px] text-white/45"><span className="tabular-nums">{formatClock(previewTime)}</span><input aria-label="Seek video" type="range" min="0" max={previewDuration || 0} step="0.05" value={Math.min(previewTime, previewDuration || 0)} onChange={(event) => { const value = Number(event.target.value); setPreviewTime(value); if (previewVideoRef.current) previewVideoRef.current.currentTime = value; }} className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full accent-[#d2ff58]" style={{background:`linear-gradient(to right,#d2ff58 ${previewDuration ? (previewTime / previewDuration) * 100 : 0}%,rgba(255,255,255,.14) 0)`}}/><span className="tabular-nums">{formatClock(previewDuration)}</span></div>
-              <div className="mt-2 flex items-center justify-between"><div className="flex items-center gap-1"><button type="button" title="Back 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.max(0, video.currentTime - 5); }} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white"><RotateCcw size={14}/></button><button type="button" title="Play or pause" onClick={() => { const video = previewVideoRef.current; if (!video) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }} className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-[#d2ff58] to-[#a9df3d] text-[#14170b] shadow-[0_0_18px_rgba(210,255,88,.18)] transition hover:brightness-110">{isPreviewPlaying ? <Pause size={15} fill="currentColor"/> : <Icon3DPlay className="w-4 h-4"/>}</button><button type="button" title="Forward 5 seconds" onClick={() => { const video = previewVideoRef.current; if (video) video.currentTime = Math.min(previewDuration || video.duration, video.currentTime + 5); }} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white"><RotateCw size={14}/></button></div><span className="min-w-0 flex-1 truncate px-2 text-center text-[8px] text-white/45">{item.title}</span><div className="flex items-center gap-1"><button type="button" title={previewMuted ? 'Unmute' : 'Mute'} onClick={() => setPreviewMuted((muted) => !muted)} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white">{previewMuted ? <Icon3DMute className="w-3.5 h-3.5"/> : <Icon3DSoundWave className="w-3.5 h-3.5"/>}</button><button type="button" title="Fullscreen" onClick={() => { const video = previewVideoRef.current; if (video?.requestFullscreen) video.requestFullscreen().catch(() => {}); }} className="grid h-8 w-8 place-items-center rounded-xl text-white/55 transition hover:bg-white/[.08] hover:text-white"><Maximize2 size={14}/></button></div></div>
-            </div>}
             {workspace.stageMessage && <p className="mx-auto mt-3 max-w-[360px] text-[8px] leading-relaxed text-white/40">{workspace.stageMessage}</p>}
           </>; })()}
         </div>
