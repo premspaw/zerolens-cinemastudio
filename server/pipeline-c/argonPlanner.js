@@ -219,7 +219,6 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   if (!plan || plan.status !== 'ready' || !Array.isArray(plan.beats) || plan.beats.length !== schedule.beats.length || !Array.isArray(plan.clips) || plan.clips.length !== schedule.clips.length) {
     throw fail('Gemini 4 Argon returned a plan that does not match the requested beat and clip schedule.');
   }
-  if (templateId === 'productAd' && !(plan.characters || []).length) throw fail('The Product Ad plan needs at least one defined character for its story.', 502);
   if (templateId === 'productAd' && !(plan.props || []).length) throw fail('The Product Ad plan needs the advertised product declared as a continuity prop.', 502);
   for (let index = 0; index < schedule.beats.length; index += 1) {
     const expected = schedule.beats[index];

@@ -107,18 +107,26 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
 
     if (startRes.status === 404) {
       // Fallback to direct synchronous endpoint if server is older
-      const syncRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story'), {
-        method: 'POST',
-        headers: authJsonHeaders,
-        signal: controller.signal,
-        body: payload,
-      });
-      const syncText = await syncRes.text();
-      try { data = syncText ? JSON.parse(syncText) : {}; } catch (e) { data = { parseError: e.message }; }
-      if (!syncRes.ok) {
+      let syncErr = null;
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const syncRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story'), {
+          method: 'POST',
+          headers: authJsonHeaders,
+          signal: controller.signal,
+          body: payload,
+        });
+        const syncText = await syncRes.text();
+        try { data = syncText ? JSON.parse(syncText) : {}; } catch (e) { data = { parseError: e.message }; }
+        if (syncRes.ok) {
+          syncErr = null;
+          break;
+        }
         const msg = data.error || data.message || syncText.replace(/<[^>]*>/g, ' ').trim().slice(0, 500) || `HTTP ${syncRes.status}`;
-        throw new Error(msg);
+        syncErr = new Error(msg);
+        if (![502, 503, 504].includes(syncRes.status) || attempt === 3) break;
+        await new Promise((r) => setTimeout(r, attempt * 2500));
       }
+      if (syncErr) throw syncErr;
     } else {
       const startText = await startRes.text();
       let startData = {};
@@ -863,7 +871,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
         const body = JSON.stringify({ model: 'nano-banana-2', prompt: imagePrompt, aspect_ratio: '9:16', resolution: '1K', folder: 'z3d-style', projectId: 'z3d-style', pipeline: 'pipeline-c', storyId, userId: session?.user?.id, ...metadata, referenceImages: refs });
         let lastErr = null;
-        for (let attempt = 1; attempt <= 3; attempt++) {
+        for (let attempt = 1; attempt <= 5; attempt++) {
           try {
             const response = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers, body });
             const data = await response.json().catch(() => ({}));
@@ -872,12 +880,12 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             }
             const retryable = [429, 502, 503, 504].includes(response.status);
             lastErr = new Error(data.error || `Could not create the visual reference (HTTP ${response.status}).`);
-            if (!retryable || attempt === 3) break;
+            if (!retryable || attempt === 5) break;
           } catch (netErr) {
             lastErr = netErr;
-            if (attempt === 3) break;
+            if (attempt === 5) break;
           }
-          await new Promise((r) => setTimeout(r, attempt * 2500));
+          await new Promise((r) => setTimeout(r, Math.min(10000, attempt * 2500)));
         }
         throw lastErr || new Error('Could not create the visual reference.');
       };
@@ -905,8 +913,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         : characterPrompt;
       const directedCharacterPrompt = options.visualNotes ? `${characterPromptWithReferences}\nUser visual direction: ${options.visualNotes}` : characterPromptWithReferences;
       const previousCharacterSheet = options.reuseReferences ? storyAssetsAtReferenceStage.find((asset) => asset.storyId === storyId && asset.title === 'Character + visual bible') : null;
-      const character = previousCharacterSheet?.url || await imageRequest(directedCharacterPrompt, characterSheetReferenceUrls, { assetRole: 'character-bible', assetTitle: 'Character + visual bible' });
-      if (!previousCharacterSheet) addAsset({ kind: 'Images', title: 'Character + visual bible', url: character, prompt: directedCharacterPrompt, assetRole: 'character-bible', badge: 'NANO BANANA' });
+      const skipCharacterSheet = activeTemplate === 'productAd' && (!Array.isArray(plan.characters) || plan.characters.length === 0) && characterSheetReferenceUrls.length === 0;
+      const character = skipCharacterSheet ? null : (previousCharacterSheet?.url || await imageRequest(directedCharacterPrompt, characterSheetReferenceUrls, { assetRole: 'character-bible', assetTitle: 'Character + visual bible' }));
+      if (!skipCharacterSheet && !previousCharacterSheet) addAsset({ kind: 'Images', title: 'Character + visual bible', url: character, prompt: directedCharacterPrompt, assetRole: 'character-bible', badge: 'NANO BANANA' });
 
       const locationReferences = new Map();
       if (liveAction) {
@@ -1032,7 +1041,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const currentStoryAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
         const usedCharacterIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.characterIds || []))];
         const individualCharacterSheets = usedCharacterIds.map((characterId) => currentStoryAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
-        const lockedCharacterSheets = individualCharacterSheets.length ? individualCharacterSheets : [{ url: character, role: 'cast bible' }];
+        const lockedCharacterSheets = individualCharacterSheets.length ? individualCharacterSheets : (character ? [{ url: character, role: 'cast bible' }] : []);
         if (liveAction) {
           if (lockContinuity) for (const sheet of lockedCharacterSheets) {
             const identity = characters.find((item) => String(item.id) === String(sheet.characterId));
