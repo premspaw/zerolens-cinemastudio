@@ -77,33 +77,34 @@ if (R2_CONFIGURED) {
         console.warn('[R2] ⚠️ Could not verify CORS rules:', corsErr.message);
     });
 
-    // Ensure 30-day auto-expiry lifecycle rule on temporary pipeline-b/ renders to stay within R2 free tier
-    (async () => {
+    // Ensure 30-day auto-expiry lifecycle rules ONLY on large editing-video prefixes (never on saved images/assets)
+    const ensureR2ExpiryRules = async (bucketName, wantedRules) => {
         try {
-            const existing = await r2Client.send(new GetBucketLifecycleConfigurationCommand({ Bucket: R2_BUCKET }))
+            const existing = await r2Client.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName }))
                 .catch(() => ({ Rules: [] }));
             const rules = Array.isArray(existing?.Rules) ? existing.Rules : [];
-            if (!rules.some((r) => r.ID === 'pipeline-b-30d-expiry')) {
+            const missing = wantedRules.filter((w) => !rules.some((r) => r.ID === w.ID));
+            if (missing.length > 0) {
                 await r2Client.send(new PutBucketLifecycleConfigurationCommand({
-                    Bucket: R2_BUCKET,
-                    LifecycleConfiguration: {
-                        Rules: [
-                            ...rules,
-                            {
-                                ID: 'pipeline-b-30d-expiry',
-                                Filter: { Prefix: 'pipeline-b/' },
-                                Status: 'Enabled',
-                                Expiration: { Days: 30 },
-                            },
-                        ],
-                    },
+                    Bucket: bucketName,
+                    LifecycleConfiguration: { Rules: [...rules, ...missing] },
                 }));
-                console.log('[R2] ✅ 30-day lifecycle expiry rule enabled for pipeline-b/');
+                console.log(`[R2] ✅ 30-day lifecycle expiry enabled on ${bucketName}: ${missing.map((m) => m.Filter.Prefix).join(', ')}`);
             }
         } catch (lcErr) {
-            console.warn('[R2] ⚠️ Could not verify lifecycle rule:', lcErr.message);
+            console.warn(`[R2] ⚠️ Could not verify lifecycle rules on ${bucketName}:`, lcErr.message);
         }
-    })();
+    };
+    const videoExpiryRule = (id, prefix) => ({ ID: id, Filter: { Prefix: prefix }, Status: 'Enabled', Expiration: { Days: 30 } });
+    ensureR2ExpiryRules(R2_BUCKET, [
+        videoExpiryRule('pipeline-b-30d-expiry', 'pipeline-b/'),
+        videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/'),
+    ]);
+    if (REELS_PRIVATE_R2_BUCKET) {
+        ensureR2ExpiryRules(REELS_PRIVATE_R2_BUCKET, [
+            videoExpiryRule('zeroedits-uploads-30d-expiry', 'zeroedits/uploads/'),
+        ]);
+    }
     if (REELS_PRIVATE_R2_BUCKET) {
         const allowedOrigins = String(process.env.REELS_R2_CORS_ORIGINS || process.env.APP_ORIGIN || '*')
             .split(',').map((origin) => origin.trim()).filter(Boolean);
