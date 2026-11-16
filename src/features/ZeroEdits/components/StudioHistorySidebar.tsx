@@ -81,6 +81,7 @@ export default function StudioHistorySidebar({
   onSetAutoEditTemplate,
 }: StudioHistorySidebarProps) {
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [failedThumbUrls, setFailedThumbUrls] = React.useState<Record<string, boolean>>({});
 
   const validMessages = React.useMemo(() => {
     return messages.filter(
@@ -352,12 +353,18 @@ export default function StudioHistorySidebar({
                           : "border-[#262B3B] group-hover:border-[#D5FF40]/60 shadow-sm"
                       }`}
                     >
-                      {thumbVideoUrl ? (
+                      {thumbVideoUrl && !failedThumbUrls[thumbVideoUrl] ? (
                         <video
                           src={`${thumbVideoUrl}#t=0.1`}
                           muted
                           playsInline
                           preload="metadata"
+                          onError={() =>
+                            setFailedThumbUrls((prev) => ({
+                              ...prev,
+                              [thumbVideoUrl]: true,
+                            }))
+                          }
                           className="h-full w-full object-cover"
                         />
                       ) : firstSceneImg ? (
