@@ -1901,6 +1901,9 @@ export function useZeroEditsStudio() {
                 : "2.5D Ken Burns camera"
             }, Gemini TTS voiceover & AI-judged SFX.`,
             beats,
+            ...(data.tokenUsage ? { tokenUsage: data.tokenUsage } : {}),
+            ...(data.shortsCharged !== undefined ? { shortsCharged: data.shortsCharged } : {}),
+            modelUsed: data.imageModel || "gemini-4-argon",
             audioStory: {
               runId: data.runId,
               audioUrl: data.audioUrl,

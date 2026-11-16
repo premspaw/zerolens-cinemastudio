@@ -103,6 +103,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   const [isRatioOpen, setIsRatioOpen] = useState(false);
   const [ratioPos, setRatioPos] = useState<{ left: number; bottom: number }>({ left: 0, bottom: 0 });
   const ratioDropdownRef = useRef<HTMLDivElement>(null);
+  const audioUploadInputId = React.useId();
   const isAdmin = useAppStore(
     (state: any) => Boolean(state?.isAdmin) || state?.userProfile?.role === "admin"
   );
@@ -528,13 +529,10 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
+          <label
+            htmlFor={audioUploadInputId}
             data-console-pill="audio-upload"
-            onClick={() => {
-              setIsRatioOpen(false);
-              audioFileInputRef?.current?.click();
-            }}
+            onClick={() => setIsRatioOpen(false)}
             aria-label={
               audioVoiceoverName
                 ? `Audio/Video: ${audioVoiceoverName}`
@@ -560,12 +558,13 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             {audioVoiceoverName && (
               <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
             )}
-          </button>
+          </label>
           <input
+            id={audioUploadInputId}
             ref={audioFileInputRef as React.RefObject<HTMLInputElement>}
             type="file"
             accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.webm,.flac,.mp4,.mov,.m4v,.mkv"
-            className="hidden"
+            className="sr-only"
             onChange={(e) => {
               handleAudioVoiceoverFile(e.target.files?.[0]);
               e.target.value = "";

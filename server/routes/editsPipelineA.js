@@ -81,6 +81,7 @@ import { renderServerSideStoryMp4 } from './edits/storyteller/storytellerRender.
 
 export { renderServerSideStoryMp4 };
 import { estimateTokensFromText, buildTokenUsage, addTokenUsage } from './edits/shared/tokenUsage.js';
+import { calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
 
 export { estimateTokensFromText, buildTokenUsage, addTokenUsage };
 import {
@@ -662,11 +663,18 @@ ${llmResult?.text || userDirectorPrompt}`,
         userPrompt: userDirectorPrompt,
         outputText: llmResult.text || '',
       });
+    const costBreakdown = calculateVertexShortsCost({
+      model: llmResult.modelUsed || 'gemini-4-argon',
+      inputTokens: tokenUsage?.promptTokens || 0,
+      outputTokens: tokenUsage?.completionTokens || 0,
+      minShorts: 1,
+    });
     const generationLogId = await logGenerationLog(deps, {
       req,
       engine,
       stage: 'planning',
       tokenUsage,
+      credits: costBreakdown.shortsDeducted,
       status: 'ready',
       topic: cleanPrompt,
     });
@@ -689,6 +697,8 @@ ${llmResult?.text || userDirectorPrompt}`,
         grounding: llmResult.groundingMetadata || null,
         urlContext: llmResult.urlContextMetadata || null,
         tokenUsage,
+        costBreakdown,
+        shortsCharged: costBreakdown.shortsDeducted,
         generationLogId,
         zAnimator: {
           activeSkills: zBrain.activeSkillNames,
@@ -1106,11 +1116,19 @@ MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)
     const reelHtml = buildClayReelHtml({ storyboard: normalizedSb });
     const qa = runPipelineAQA({ storyboard: normalizedSb, code: candidateCode, reelHtml, duration: durationNum });
 
+    const costBreakdown = calculateVertexShortsCost({
+      model: modelUsed || 'gemini-4-argon',
+      inputTokens: totalTokenUsage?.promptTokens || 0,
+      outputTokens: totalTokenUsage?.completionTokens || 0,
+      minShorts: 1,
+    });
+
     const generationLogId = await logGenerationLog(deps, {
       req,
       engine,
       stage: 'creating',
       tokenUsage: totalTokenUsage,
+      credits: costBreakdown.shortsDeducted,
       status: 'ready',
       topic: topic || storyboard?.title || '',
     });
@@ -1135,6 +1153,8 @@ MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)
         qa,
         qualityNote,
         tokenUsage: totalTokenUsage,
+        costBreakdown,
+        shortsCharged: costBreakdown.shortsDeducted,
         generationLogId,
       },
     });
@@ -1662,6 +1682,19 @@ Return JSON with:
       };
     });
 
+    const storyTokenUsage = buildTokenUsage({
+      systemInstruction: 'Image Storyteller Director',
+      userPrompt: `${prompt || ''} ${spokenTranscript || ''}`,
+      outputText: JSON.stringify(directed || {}),
+    });
+    const storyCostBreakdown = calculateVertexShortsCost({
+      model: 'gemini-4-argon',
+      inputTokens: storyTokenUsage.promptTokens,
+      outputTokens: storyTokenUsage.completionTokens,
+      ttsSeconds: finalDuration,
+      minShorts: Math.max(2, completedScenes.length),
+    });
+
     return res.json({
       success: true,
       runId,
@@ -1675,6 +1708,9 @@ Return JSON with:
       scenes: completedScenes.map(({ localFilePath, ...rest }) => rest),
       transcriptWords,
       beats,
+      tokenUsage: storyTokenUsage,
+      costBreakdown: storyCostBreakdown,
+      shortsCharged: storyCostBreakdown.shortsDeducted,
       imageModel: completedScenes[0]?.modelUsed || 'gemini-3.1-flash-image (nano-banana-2)',
       ...(isStory2
         ? {
