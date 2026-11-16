@@ -28,7 +28,7 @@ export async function getSharedVertexToken(deps = {}) {
       return null;
     }
   }
-  const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
+  const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.GOOGLE_APPLICATION_CREDENTIALS_J || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
   const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), 'new-zerolens-api.json');
   try {
     if (!cachedVertexAuth) {

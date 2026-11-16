@@ -20,7 +20,7 @@ const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
  * Returns an authenticated GoogleGenAI client (Vertex AI or API Key).
  */
 export async function getArgonGenAIClient({ vertexLocation, requireVertex = false, timeoutMs } = {}) {
-  const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
+  const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.GOOGLE_APPLICATION_CREDENTIALS_J || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
   const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
   let vertexSetupError = null;
   let authOptions = null;
