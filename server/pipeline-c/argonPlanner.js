@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
 import { createRequire } from 'node:module';
 import { normalizeProductAdBrief, validateProductAdPlan } from './productAdContract.js';
@@ -5,19 +8,33 @@ import { extractGeminiUsage, calculateVertexShortsCost } from '../lib/vertexToke
 import { callGeminiModel } from '../routes/edits/shared/llm.js';
 
 const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PIPELINE_C_PROMPTS = require('./prompts.json');
+
+const loadSkillContent = (relativeSkillPath) => {
+  try {
+    const fullPath = path.resolve(__dirname, '../..', relativeSkillPath);
+    const raw = fs.readFileSync(fullPath, 'utf8');
+    return raw.replace(/^---[\s\S]*?---\s*/, '').trim();
+  } catch {
+    return '';
+  }
+};
+
+const PRODUCT_AD_SKILL_PROMPT = loadSkillContent('.agents/skills/product-ad-commercial-director/SKILL.md');
 
 // Pipeline C owns this registry. Other pipelines may use different templates and prompts.
 export const PIPELINE_C_TEMPLATES = Object.freeze({
   zack3d: Object.freeze({ id: 'zack3d', name: 'Zack D 3D', style: 'curiosity-led educational explainer; stylized expressive 3D, tactile clay/plastic materials, warm key light, contrasting rim light, macro depth of field, accurate cutaways when relevant' }),
   microDrama: Object.freeze({ id: 'microDrama', name: 'Micro Drama', style: 'character-led cinematic short with a clear want, obstacle, rising stakes, turning point and visible payoff; grounded photoreal human appearance, natural skin texture and tone, restrained emotionally specific acting, physically correct anatomy, stable faces/wardrobe/locations, motivated camera and lighting' }),
-  productAd: Object.freeze({ id: 'productAd', name: 'Product Ad', style: PIPELINE_C_PROMPTS.templates.productAd.style, settings: PIPELINE_C_PROMPTS.templates.productAd.settings }),
+  productAd: Object.freeze({ id: 'productAd', name: 'Product Ad', style: PIPELINE_C_PROMPTS.templates.productAd.style, settings: PIPELINE_C_PROMPTS.templates.productAd.settings, skill: '.agents/skills/product-ad-commercial-director/SKILL.md' }),
 });
 
 export const PIPELINE_C_ARGON_SYSTEM_PROMPT = PIPELINE_C_PROMPTS.baseSystemPrompt.join('\n\n');
 export const getPipelineCArgonSystemPrompt = (templateId) => [
   ...PIPELINE_C_PROMPTS.baseSystemPrompt,
   ...(PIPELINE_C_PROMPTS.templates[templateId]?.systemPrompt || []),
+  ...(templateId === 'productAd' && PRODUCT_AD_SKILL_PROMPT ? [PRODUCT_AD_SKILL_PROMPT] : []),
 ].join('\n\n');
 
 const parseJson = (text) => JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
