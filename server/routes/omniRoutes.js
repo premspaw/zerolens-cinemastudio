@@ -9,6 +9,7 @@ import os from 'os';
 import { GoogleAuth } from 'google-auth-library';
 import { Storage } from '@google-cloud/storage';
 import { getEmbeddedVertexCredentials } from '../config/vertexAuth.js';
+import { resolveVoiceProfile } from './edits/shared/voiceProfiles.js';
 
 ffmpeg.setFfmpegPath(ffmpegStatic);
 
@@ -692,26 +693,27 @@ export default function createRouter(deps) {
                 }
             }
 
-            // A single speaker reference is reused for every generated scene so
-            // voice identity and delivery do not drift between stitched clips.
-            let voiceReferenceResolved = null;
-            if (typeof audio === 'string' && (audio.startsWith('data:audio/') || /^https:\/\//i.test(audio))) {
-                voiceReferenceResolved = await resolveMediaToBase64(audio);
-                if (voiceReferenceResolved?.mimeType?.startsWith('audio/')) {
-                    inputParts.push({
-                        type: 'audio',
-                        data: voiceReferenceResolved.data,
-                        mime_type: voiceReferenceResolved.mimeType
-                    });
-                    console.log(`[OMNI-I2V] Added audio voice reference (${voiceReferenceResolved.mimeType}, ${voiceReferenceResolved.data.length} chars)`);
-                }
+            // Vertex AI Interactions API (gemini-omni-1.2-flash) does not support `{ type: 'audio' }`
+            // input parts (returns HTTP 400 "This model does not support audio input").
+            // Instead, voice continuity across clips is locked via the selected Google TTS / Gemini
+            // prebuilt voice name + deterministic seed in the prompt and generation config.
+            const requestedVoiceKey = String(req.body.voice || req.body.voiceName || '').trim();
+            const requestedSeed = Number.isFinite(Number(req.body.seed)) && Number(req.body.seed) > 0
+                ? Math.abs(Math.trunc(Number(req.body.seed)))
+                : null;
+            const resolvedVoiceProfile = requestedVoiceKey ? resolveVoiceProfile(requestedVoiceKey) : null;
+            const voiceContinuityDirective = (generateAudio && (resolvedVoiceProfile || requestedSeed))
+                ? ` [Google Voice & Seed Continuity Lock: prebuilt voice="${resolvedVoiceProfile?.geminiVoice || 'Kore'}" (${resolvedVoiceProfile?.label || requestedVoiceKey || 'Default'})${requestedSeed ? `, seed=${requestedSeed}` : ''}. ${resolvedVoiceProfile?.directorNotes || ''} Maintain 100% identical speaker voice, vocal timbre, pitch, accent, and cadence across all clips.]`
+                : '';
+            if (typeof audio === 'string' && audio.trim()) {
+                console.log(`[OMNI-I2V] Skipping raw audio input part (unsupported by Vertex Interactions API); using Google Voice & Seed lock (voice=${resolvedVoiceProfile?.geminiVoice || requestedVoiceKey || 'default'}, seed=${requestedSeed || 'auto'}).`);
             }
 
             // 2. Middle Prompt (Directives and scene motion instructions)
             const secFormatted = validDuration < 10 ? `0${validDuration}` : `${validDuration}`;
-            const sfxDirective = (generateAudio && !compiledPrompt.includes('[Audio:'))
+            const sfxDirective = `${voiceContinuityDirective}${(generateAudio && !compiledPrompt.includes('[Audio:'))
                 ? ' [Audio: Realistic synchronized environmental sound effects, natural foley, and ambient room tones ONLY. Strictly NO background music, NO BGM, NO soundtrack, NO musical instruments, NO melody, NO singing. High-fidelity diegetic sound effects only.]'
-                : '';
+                : ''}`;
             let middlePromptText = '';
             if (requestedTask === 'extend') {
                 const actionPart = compiledPrompt?.trim()
@@ -1011,6 +1013,7 @@ export default function createRouter(deps) {
                 generation_config: {
                     video_config: {
                         task: apiVideoTask,
+                        ...(requestedSeed ? { seed: requestedSeed } : {}),
                     }
                 }
             };
@@ -1077,14 +1080,30 @@ export default function createRouter(deps) {
                     }
 
                     let interaction = null;
+                    const callVertexInteractionWithSeedFallback = async (params) => {
+                        try {
+                            return await createVertexOmniInteraction(params, token);
+                        } catch (err) {
+                            if (err?.status === 400 && params.generation_config?.video_config?.seed && /seed|unknown|invalid_argument/i.test(String(err.message || ''))) {
+                                console.warn('[OMNI-I2V] Vertex Interactions rejected video_config.seed (400); retrying with seed in prompt only...');
+                                const restVideoConfig = { ...params.generation_config.video_config };
+                                delete restVideoConfig.seed;
+                                return await createVertexOmniInteraction({
+                                    ...params,
+                                    generation_config: { ...params.generation_config, video_config: restVideoConfig },
+                                }, token);
+                            }
+                            throw err;
+                        }
+                    };
                     try {
-                        interaction = await createVertexOmniInteraction(interactionParams, token);
+                        interaction = await callVertexInteractionWithSeedFallback(interactionParams);
                     } catch (primaryModelErr) {
                         const unsupportedModel = primaryModelErr?.status === 404 && /model|interaction/i.test(primaryModelErr.message);
                         if (unsupportedModel) {
                             console.warn(`[OMNI-I2V] Model gemini-omni-1.2-flash failed, retrying with gemini-omni-1.2-flash-preview...`);
                             interactionParams.model = 'gemini-omni-1.2-flash-preview';
-                            interaction = await createVertexOmniInteraction(interactionParams, token);
+                            interaction = await callVertexInteractionWithSeedFallback(interactionParams);
                         } else {
                             throw primaryModelErr;
                         }

@@ -23,6 +23,15 @@ const TEMPLATE_SELECTION_KEY = 'zerolens.pipeline-c.selected-template.v1';
 const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
 const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
 const isLiveActionTemplate = (templateId) => templateId === 'microDrama' || templateId === 'productAd';
+const computeStoryVoiceSeed = (storyId = '', voiceId = 'EN-IN') => {
+  const input = `${storyId || 'story'}:${voiceId || 'EN-IN'}`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (Math.abs(hash) % 2000000000) + 100000;
+};
 const userFacingAssetBadge = (badge = '') => {
   const value = String(badge).toLowerCase();
   if (value.includes('final cut')) return 'Final video';
@@ -841,8 +850,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     };
     try {
       const template = TEMPLATES.find((item) => item.id === activeTemplate) || TEMPLATES[0];
-      const voiceOption = VOICE_OPTIONS.find((item) => item.id === (options.voice || z3dVoice));
-      const voiceDirection = voiceOption ? `${voiceOption.characterName}, ${voiceOption.persona}, ${voiceOption.label} accent` : (options.voice || z3dVoice);
+      const selectedVoiceId = options.voice || z3dVoice || 'EN-IN';
+      const voiceOption = VOICE_OPTIONS.find((item) => item.id === selectedVoiceId);
+      const storyVoiceSeed = computeStoryVoiceSeed(storyId, selectedVoiceId);
+      const voiceDirection = voiceOption ? `${voiceOption.characterName} (Google TTS ID: ${voiceOption.id}, ${voiceOption.persona}, ${voiceOption.label} accent, seed: ${storyVoiceSeed})` : `${selectedVoiceId} (seed: ${storyVoiceSeed})`;
       if (options.resume) {
         const savedStage = readWorkspace().pipelineStage || 'character';
         updateWorkspace({ status: savedStage, pipelineStage: savedStage, stageMessage: 'Restoring the saved plan and completed assets...', error: '' });
@@ -1041,34 +1052,22 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
       setStage('motion', `Creating ${segments.length === 1 ? 'your video' : `${segments.length} video sections`}...`);
       const clips = new Array(segments.length);
-      let generatedVoiceReference = null;
       for (let index = 0; index < segments.length; index += 1) {
         const segmentPlan = segments[index];
         const segmentFrames = segmentPlan.frames;
         const leadFrame = segmentFrames[0];
         const segmentBeatIds = segmentFrames.map((item) => String(item.beat.id));
         const existingSegment = options.resume ? (readWorkspace().assets || []).find((asset) => {
-          if (asset.storyId !== storyId || asset.kind !== 'Videos' || !asset.nativeAudio || asset.finalCut || String(asset.badge || '').includes('FINAL CUT')) return false;
+          if (asset.storyId !== storyId || asset.kind !== 'Videos' || asset.finalCut || String(asset.badge || '').includes('FINAL CUT')) return false;
           const savedBeatIds = (asset.beatIds || [asset.beatId]).filter((id) => id != null).map(String);
-          return savedBeatIds.length === segmentBeatIds.length && savedBeatIds.every((id, savedIndex) => id === segmentBeatIds[savedIndex]);
+          if (savedBeatIds.length === segmentBeatIds.length && savedBeatIds.every((id, savedIndex) => id === segmentBeatIds[savedIndex])) return true;
+          return Number(asset.clipIndex) === index + 1;
         }) : null;
         if (existingSegment?.url) {
           clips[index] = existingSegment.url;
           updateWorkspace({ stageMessage: `Restored saved video section ${index + 1} of ${segments.length}.` });
           continue;
         }
-        if (index > 0 && effectiveVoiceEnabled && !voiceReference && !generatedVoiceReference && clips[0]) {
-          updateWorkspace({ stageMessage: 'Keeping the same speaking voice across scenes...' });
-          try {
-            const voiceResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ videoUrl: clips[0] }) });
-            const voiceData = await voiceResponse.json().catch(() => ({}));
-            if (voiceResponse.ok) generatedVoiceReference = voiceData.audio || null;
-            if (!generatedVoiceReference) console.warn('[Pipeline C] Clip 1 audio could not be used as a voice reference; later clips will use the selected voice direction only.');
-          } catch (voiceError) {
-            console.warn('[Pipeline C] Could not load the voice continuity reference:', voiceError.message);
-          }
-        }
-        const segmentVoiceReference = voiceReference || generatedVoiceReference;
         let elapsed = 0;
         const timeline = segmentFrames.map(({ beat }) => {
           const lineDirections = (beat.spokenLines || []).map((line) => `${line.speakerId} says "${line.text}" with ${line.delivery || 'natural, emotionally truthful delivery'}`).join('; ');
@@ -1076,12 +1075,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           elapsed += beat.duration;
           return item;
         }).join('\n');
-        const voiceReferenceDirection = generatedVoiceReference && !voiceReference
-          ? 'An attached audio-only reference is sampled from the first generated clip. Match that same speaker timbre, pitch range, accent, cadence, and vocal texture. Use it only to keep voice identity consistent; ignore its words and do not repeat its dialogue or sound effects.'
-          : voiceReference ? 'An attached audio sample is a voice identity reference only. Match its timbre, pitch range, accent, cadence, and vocal texture; do not repeat its words.' : '';
         const audioDirection = !effectiveVoiceEnabled
           ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
-          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use the selected ${voiceDirection} voice consistently across every line and clip: preserve its vocal identity, accent and pronunciation; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. ${voiceReferenceDirection} Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
+          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use the selected Google TTS voice ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to voice="${voiceOption?.characterName || selectedVoiceId}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
         const visualDirection = activeTemplate === 'microDrama'
           ? `Grounded photoreal vertical micro-drama, never glossy or airbrushed. Natural skin tones with fine visible skin texture, realistic hair and fabric, and motivated photographic lighting. Follow every beat's explicit dialogue delivery with matching facial expression, eye focus, posture, and gesture; expressions evolve naturally through the line and reaction. Preserve the cast's face, anatomy, exactly two arms/hands and five plausible fingers per visible hand, wardrobe, props, location geography, light direction, and screen direction. Keep hands and prop ownership physically correct. Use stable motion and framing, motivated camera movement, and only motivated cuts. Prevent face/body morphs, extra/duplicated/fused limbs or fingers, distorted eyes/teeth, floating props, flicker, ghosting, texture melting, sudden framing/location jumps, and wardrobe or complexion drift.`
           : activeTemplate === 'productAd'
@@ -1151,9 +1147,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         const task = isLiveActionContinuation || useOpeningKeyframe
           ? 'image_to_video'
           : liveAction
-            ? (omniReferences.length || segmentVoiceReference ? 'reference_to_video' : 'text_to_video')
+            ? (omniReferences.length ? 'reference_to_video' : 'text_to_video')
             : 'image_to_video';
-        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, audio: segmentVoiceReference || undefined, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
+        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: voiceOption?.characterName || selectedVoiceId, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
         const data = await response.json().catch(() => ({}));
         const videoUrl = data.videoUrl || data.url || data.urls?.[0];
         if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);
@@ -1630,29 +1626,17 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       const motionPrompt = liveAction
         ? `${visualDirection}\nRecreate only dramatic scene ${beat.sceneNumber || beat.id}, beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while retaining all other story facts.\nAct the line delivery precisely through face, eyes, posture and gesture; allow believable anticipation and reaction. Use attached character and location reference sheets strictly as identity and set references; do not show the sheets as an opening frame. ${continuationFrame ? 'Continue from the supplied actual frame of the preceding beat, preserving blocking, prop ownership, eyelines, emotion, wardrobe, and light. Do not repeat prior action or dialogue.' : 'Stage a fresh shot using the locked cast and location references.'}\nKeep body movement anatomically plausible and stable, with correct hands and prop contact. Avoid extra limbs/fingers, malformed hands, face/body morphing, flicker, ghosting, texture melting, floating props, sudden framing/location jumps, and unmotivated cuts. [Audio: ${speechDirection}]\nGenerate exactly ${segmentDuration} seconds in vertical 9:16. No captions, text or watermark.`
         : `${visualDirection}\nRecreate beat ${beat.id}. Existing action: ${timeline}\nRequired change from the user: ${changeRequest}. Apply it only to this beat while preserving the rest of the storyboard.\n[Audio: ${speechDirection}]\nAnimate from the supplied opening keyframe, preserve cast and location references, and generate exactly ${segmentDuration} seconds in vertical 9:16. No captions, text or watermark.`;
-      let audioReference = current.voiceReferenceUrl || undefined;
-      if (z3dVoiceoverFile && current.voiceReferenceFileName !== z3dVoiceoverFile.name) {
-        audioReference = await uploadReferenceImage(z3dVoiceoverFile, { storyId: current.activeStoryId, assetRole: 'voice-reference', assetTitle: `Voice reference - ${z3dVoiceoverFile.name}` });
-        updateWorkspace({ voiceReferenceUrl: audioReference, voiceReferenceFileName: z3dVoiceoverFile.name });
-      }
-      if (!audioReference && current.voiceEnabled !== false) {
-        const voiceSource = storyAssets.find((asset) => asset.kind === 'Videos' && asset.nativeAudio && String(asset.badge || '').startsWith('OMNI FLASH'));
-        if (voiceSource) {
-          try {
-            const voiceResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoUrl: voiceSource.url }) });
-            const voiceData = await voiceResponse.json().catch(() => ({}));
-            if (voiceResponse.ok) audioReference = voiceData.audio || undefined;
-          } catch (voiceError) { console.warn('[Pipeline C] Could not reuse the current voice for scene recreation:', voiceError.message); }
-        }
-      }
-      const finalMotionPrompt = audioReference && current.voiceEnabled !== false
-        ? `${motionPrompt}\n[Voice continuity] The attached audio is a voice identity reference only. Match its speaker timbre, pitch range, accent, cadence, and vocal texture, while following the selected ${voiceDirection} direction. Ignore the reference words and sounds; do not repeat them. Generate this scene's speech and effects natively.`
+      const selectedRecreateVoiceId = current.voice || z3dVoice || 'EN-IN';
+      const recreateVoiceOption = VOICE_OPTIONS.find((item) => item.id === selectedRecreateVoiceId);
+      const recreateVoiceSeed = computeStoryVoiceSeed(current.activeStoryId, selectedRecreateVoiceId);
+      const finalMotionPrompt = current.voiceEnabled !== false
+        ? `${motionPrompt}\n[Voice continuity] Lock vocal identity, timbre, pitch range, accent, and cadence to Google TTS voice "${recreateVoiceOption?.characterName || selectedRecreateVoiceId}" (ID: ${selectedRecreateVoiceId}, seed: ${recreateVoiceSeed}) following the selected ${voiceDirection} direction. Generate this scene's speech and effects natively.`
         : motionPrompt;
       const dramaReferences = liveAction ? dramaRefs : [];
       const recreateTask = liveAction
-        ? (dramaReferences.length || audioReference ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
+        ? (dramaReferences.length ? 'reference_to_video' : continuationFrame ? 'image_to_video' : 'text_to_video')
         : 'image_to_video';
-      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: liveAction ? continuationFrame : keyframe, audio: audioReference, ref_images: liveAction ? dramaRefs : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: liveAction ? dramaRefs.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate}_segment_${beat.id}_${Date.now()}` }) });
+      const videoResponse = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task: recreateTask, image: liveAction ? continuationFrame : keyframe, voice: selectedRecreateVoiceId, voiceName: recreateVoiceOption?.characterName || selectedRecreateVoiceId, seed: recreateVoiceSeed, ref_images: liveAction ? dramaRefs : continuityLocked ? beatCastAssets.map((asset, slot) => ({ url: asset.url, slot, tag: `@image${slot + 1}` })) : [], multiReferenceMode: liveAction ? dramaRefs.length > 0 : Boolean(beatCastAssets.length && continuityLocked), prompt: finalMotionPrompt, motionPrompt: finalMotionPrompt, duration: segmentDuration, aspectRatio: '9:16', resolution: '720p', generateAudio: true, storyId: current.activeStoryId, assetRole: 'omni-segment', assetTitle: `Scene ${beat.id} recreated`, beatIds: [beat.id], nodeId: `pipeline_c_${activeTemplate}_segment_${beat.id}_${Date.now()}` }) });
       const videoData = await videoResponse.json().catch(() => ({}));
       const videoUrl = videoData.videoUrl || videoData.url || videoData.urls?.[0];
       if (!videoResponse.ok || !videoUrl) throw new Error(videoData.error || 'Could not recreate this scene motion.');
