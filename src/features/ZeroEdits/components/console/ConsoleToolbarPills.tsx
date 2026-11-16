@@ -411,14 +411,20 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               : "Voiceover OFF (Click to configure)"
           }
           className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
-            activePopover === "voice"
-              ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/60"
-              : voiceEnabled
-              ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
-              : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8] hover:border-emerald-400/40"
+            voiceEnabled
+              ? activePopover === "voice"
+                ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/60"
+                : "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
+              : activePopover === "voice"
+              ? "bg-white/10 border-white/25 text-white"
+              : "bg-[#14161D] border-[#2A2E3D] text-[#7A7E8F] hover:border-white/25 hover:text-[#C0C2B8]"
           }`}
         >
-          <Icon3DSoundWave className="size-3.5 shrink-0" />
+          {voiceEnabled ? (
+            <Icon3DSoundWave className="size-3.5 shrink-0" />
+          ) : (
+            <Icon3DMute className="size-3.5 shrink-0 opacity-65 grayscale" />
+          )}
           <span>
             {voiceEnabled
               ? `${currentLangObj.flag} ${currentVoiceObj.characterName}`
@@ -447,15 +453,15 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           className={`h-6.5 sm:h-7 px-2 rounded-full border flex items-center gap-1 mono text-[10px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             soundEffectsEnabled
               ? "bg-teal-500/15 border-teal-400/45 text-teal-200 hover:bg-teal-500/25"
-              : "bg-[#14161D] border-[#2A2E3D] text-rose-300/80 hover:border-rose-400/50 hover:text-rose-200"
+              : "bg-[#14161D] border-[#2A2E3D] text-[#7A7E8F] hover:border-white/25 hover:text-[#C0C2B8]"
           }`}
         >
           {soundEffectsEnabled ? (
             <Icon3DSoundWave className="size-3.5 shrink-0" />
           ) : (
-            <Icon3DMute className="size-3.5 shrink-0" />
+            <Icon3DMute className="size-3.5 shrink-0 opacity-65 grayscale" />
           )}
-          <span>{soundEffectsEnabled ? "SFX" : "SFX OFF"}</span>
+          <span>SFX</span>
         </button>
       )}
 
