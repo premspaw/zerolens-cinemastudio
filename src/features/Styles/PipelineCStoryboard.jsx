@@ -76,7 +76,7 @@ export default function PipelineCStoryboard({
   const locations = Array.isArray(workspace.plan?.locations) && workspace.plan.locations.length
     ? workspace.plan.locations
     : [{ locationId: 'location-1', name: 'Primary location', description: workspace.locationBible || 'Describe this location’s layout, materials, lighting, and defining landmarks.' }];
-  const activeStages = ['microDrama', 'productAd'].includes(currentTemplateId) ? STAGES.filter(([key]) => key !== 'keyframes') : STAGES;
+  const activeStages = currentTemplateId === 'microDrama' ? STAGES.filter(([key]) => key !== 'keyframes') : STAGES;
   const stageKey = workspace.pipelineStage || workspace.status;
   const matchingStageIndex = activeStages.findIndex(([key]) => key === stageKey);
   const stageIndex = matchingStageIndex < 0 && busy ? 0 : matchingStageIndex;
