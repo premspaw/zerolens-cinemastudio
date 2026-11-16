@@ -218,14 +218,10 @@ export default function createPipelineBRouter(deps = {}) {
       const resolvedSfxUrl = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
 
       return res.json({
-        success: true,
-        runId,
-        ...status,
-        motionCode: resolvedMotion,
-        sparkCode: resolvedSpark,
+        success: true, runId, ...status, motionCode: resolvedMotion, sparkCode: resolvedSpark,
+        cleanVideoUrl: state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl || undefined,
         soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined),
-        soundEffectsUrl: resolvedSfxUrl,
-        state,
+        soundEffectsUrl: resolvedSfxUrl, state,
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
@@ -250,12 +246,10 @@ export default function createPipelineBRouter(deps = {}) {
       const resolvedSfxUrl = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
 
       return res.json({
-        success: true,
-        motionCode: resolvedMotion,
-        sparkCode: resolvedSpark,
+        success: true, motionCode: resolvedMotion, sparkCode: resolvedSpark,
+        cleanVideoUrl: state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl || undefined,
         soundEffectsTrack: state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : undefined),
-        soundEffectsUrl: resolvedSfxUrl,
-        state,
+        soundEffectsUrl: resolvedSfxUrl, state,
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });

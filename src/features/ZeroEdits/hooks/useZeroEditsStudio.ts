@@ -398,6 +398,8 @@ export function useZeroEditsStudio() {
                       const beats = buildBeatsFromEditPlan(editPlan);
                       const rId = st.runId || m.pipelineBRunId;
                       const bust = Date.now();
+                      const resolvedCleanUrl = data?.cleanVideoUrl || st?.cleanVideoUrl || editPlan?.cleanVideoUrl || `/api/pipeline-b/media/${rId}/clean?t=${bust}`;
+                      const resolvedSfx = data?.soundEffectsUrl || st?.soundEffectsUrl || editPlan?.soundEffectsUrl;
                       setMessages((prev) =>
                         prev.map((msg) =>
                           msg.id === m.id
@@ -407,10 +409,10 @@ export function useZeroEditsStudio() {
                                 generationError: undefined,
                                 pipeline: "pipeline-b",
                                 pipelineBRunId: rId,
-                                videoUrl: `/api/pipeline-b/media/${rId}/clean?t=${bust}`,
-                                finalDownloadUrl: `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+                                videoUrl: resolvedCleanUrl,
+                                finalDownloadUrl: data?.finalVideoUrl || st?.finalVideoUrl || `/api/pipeline-b/media/${rId}/final?t=${bust}`,
                                 sparkCode: data?.sparkCode || data?.motionCode || st?.sparkCode || st?.motionCode || st?.editPlan?.sparkCode || st?.editPlan?.motionCode || editPlan?.sparkCode || editPlan?.motionCode || msg.sparkCode || "",
-                                soundEffectsTrack: data?.soundEffectsTrack || st?.soundEffectsTrack || editPlan?.soundEffectsTrack || msg.soundEffectsTrack || { url: data?.soundEffectsUrl || st?.soundEffectsUrl || `/api/pipeline-b/media/${rId}/sfx?t=${bust}` },
+                                soundEffectsTrack: data?.soundEffectsTrack || st?.soundEffectsTrack || editPlan?.soundEffectsTrack || msg.soundEffectsTrack || (resolvedSfx ? { url: resolvedSfx } : undefined),
                                 editPlan,
                                 beats: beats.length > 0 ? beats : msg.beats,
                                 text:
@@ -1346,8 +1348,9 @@ export function useZeroEditsStudio() {
 
       const state = data.state || {};
       const bust = Date.now();
-      const cleanVideoUrl = `/api/pipeline-b/media/${runId}/clean?t=${bust}`;
-      const finalVideoUrl = `/api/pipeline-b/media/${runId}/final?t=${bust}`;
+      const cleanVideoUrl = data.cleanVideoUrl || state.cleanVideoUrl || state.editPlan?.cleanVideoUrl || `/api/pipeline-b/media/${runId}/clean?t=${bust}`;
+      const finalVideoUrl = data.finalVideoUrl || state.finalVideoUrl || `/api/pipeline-b/media/${runId}/final?t=${bust}`;
+      const resolvedSfx = data.soundEffectsUrl || state.soundEffectsUrl || state.editPlan?.soundEffectsUrl;
       const beats = buildBeatsFromEditPlan(state.editPlan || state);
 
       const resolvedSparkCode =
@@ -1368,7 +1371,7 @@ export function useZeroEditsStudio() {
         videoUrl: cleanVideoUrl,
         finalDownloadUrl: finalVideoUrl,
         sparkCode: resolvedSparkCode,
-        soundEffectsTrack: data.soundEffectsTrack || state.soundEffectsTrack || state.editPlan?.soundEffectsTrack || message.soundEffectsTrack || { url: data.soundEffectsUrl || state.soundEffectsUrl || `/api/pipeline-b/media/${runId}/sfx?t=${bust}` },
+        soundEffectsTrack: data.soundEffectsTrack || state.soundEffectsTrack || state.editPlan?.soundEffectsTrack || message.soundEffectsTrack || (resolvedSfx ? { url: resolvedSfx } : undefined),
         beats: beats.length > 0 ? beats : message.beats,
         editPlan: state.editPlan,
         text: `✨ Zee finished your reel! Trimmed ${
@@ -2499,13 +2502,23 @@ export function useZeroEditsStudio() {
           "";
 
 
+        const resolvedCleanUrl =
+          statusData?.cleanVideoUrl ||
+          st?.cleanVideoUrl ||
+          editPlan?.cleanVideoUrl ||
+          `/api/pipeline-b/media/${rId}/clean?t=${bust}`;
+
+        const resolvedFinalUrl =
+          statusData?.finalVideoUrl ||
+          st?.finalVideoUrl ||
+          `/api/pipeline-b/media/${rId}/final?t=${bust}`;
+
         const resolvedSfxUrl =
           statusData?.soundEffectsUrl ||
           st?.soundEffectsUrl ||
           st?.soundEffectsTrack?.url ||
           editPlan?.soundEffectsUrl ||
-          editPlan?.soundEffectsTrack?.url ||
-          `/api/pipeline-b/media/${rId}/sfx?t=${bust}`;
+          editPlan?.soundEffectsTrack?.url;
 
         const resolvedSfxTrack =
           statusData?.soundEffectsTrack ||
@@ -2520,8 +2533,8 @@ export function useZeroEditsStudio() {
             pipeline: "pipeline-b",
             pipelineBRunId: rId,
             aspectRatio: st.aspectRatio || aspectRatio,
-            videoUrl: `/api/pipeline-b/media/${rId}/clean?t=${bust}`,
-            finalDownloadUrl: `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+            videoUrl: resolvedCleanUrl,
+            finalDownloadUrl: resolvedFinalUrl,
             sparkCode: resolvedSparkCode,
             soundEffectsTrack: resolvedSfxTrack,
             beats,
@@ -2535,8 +2548,8 @@ export function useZeroEditsStudio() {
             pipeline: "pipeline-b",
             pipelineBRunId: rId,
             aspectRatio: st.aspectRatio || aspectRatio,
-            videoUrl: `/api/pipeline-b/media/${rId}/clean?t=${bust}`,
-            finalDownloadUrl: `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+            videoUrl: resolvedCleanUrl,
+            finalDownloadUrl: resolvedFinalUrl,
             sparkCode: resolvedSparkCode,
             soundEffectsTrack: resolvedSfxTrack,
             beats,
