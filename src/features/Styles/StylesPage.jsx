@@ -124,19 +124,33 @@ async function planStory(topic, duration, durations, templateId, options = {}) {
       }
 
       const jobId = startData.jobId;
+      let transientErrors = 0;
       while (true) {
         if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         await new Promise((r) => setTimeout(r, 1500));
-        const statusRes = await fetch(getApiUrl(`/api/ugc/pipeline-c/plan-story/status/${encodeURIComponent(jobId)}`), {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
+        let statusRes;
+        try {
+          statusRes = await fetch(getApiUrl(`/api/ugc/pipeline-c/plan-story/status/${encodeURIComponent(jobId)}`), {
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+        } catch (netErr) {
+          if (netErr?.name === 'AbortError') throw netErr;
+          transientErrors++;
+          if (transientErrors >= 6) throw netErr;
+          continue;
+        }
+        if ([502, 503, 504].includes(statusRes.status) && transientErrors < 6) {
+          transientErrors++;
+          continue;
+        }
         const statusText = await statusRes.text();
         let statusData = {};
         try { statusData = statusText ? JSON.parse(statusText) : {}; } catch {}
         if (!statusRes.ok || statusData.status === 'error') {
           throw new Error(statusData.error || statusData.message || `Story planning failed (HTTP ${statusRes.status})`);
         }
+        transientErrors = 0;
         if (statusData.status === 'completed') {
           data = statusData;
           break;

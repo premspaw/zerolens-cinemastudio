@@ -136,7 +136,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   }
   const schedule = buildClipSchedule(Number(duration), beatDurations.map(Number));
   const request = JSON.stringify({ mode: 'PLAN', template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, timedBeats: schedule.beats, references, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
-  const candidateModels = [process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon', 'gemini-2.5-flash'];
+  const candidateModels = [process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
   let response;
   let modelUsed = candidateModels[0];
   for (const model of candidateModels) {
@@ -158,7 +158,11 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         response = await baseCall(true);
       } catch (strictErr) {
         const sMsg = String(strictErr?.message || '');
-        if (strictErr?.status === 400 || /INVALID_ARGUMENT/i.test(sMsg)) {
+        if (/RESOURCE_EXHAUSTED|429/i.test(sMsg) || strictErr?.status === 429) {
+          console.warn(`[PIPELINE-C] ${model} rate-limited (429), backing off 3s before retry...`);
+          await new Promise((r) => setTimeout(r, 3000));
+          response = await baseCall(true);
+        } else if (strictErr?.status === 400 || /INVALID_ARGUMENT/i.test(sMsg)) {
           console.warn(`[PIPELINE-C] ${model} rejected strict schema/thinking (400), retrying in relaxed JSON mode...`);
           response = await baseCall(false);
         } else {

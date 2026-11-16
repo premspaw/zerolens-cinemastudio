@@ -1682,8 +1682,9 @@ Return ONLY valid JSON.`
 
     router.get('/pipeline-c/plan-story/status/:jobId', localUgcAiAuth, (req, res) => {
         const job = pipelineCPlanJobs.get(req.params.jobId);
-        if (!job) return res.status(404).json({ error: 'Planning job not found or expired.' });
-        if (job.status === 'error') return res.status(job.errorStatus || 500).json({ status: 'error', error: job.error });
+        if (!job) return res.status(404).json({ status: 'error', error: 'Planning job not found or expired.' });
+        // Always return HTTP 200 for tracked job states (including 'error') so statusData.error
+        // is surfaced cleanly instead of generating noisy 502/500 polling errors in DevTools.
         return res.json(job);
     });
 
