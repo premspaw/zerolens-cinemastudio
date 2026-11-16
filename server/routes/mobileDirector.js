@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
+import { mountMobileTakeUpload } from './mobileTakeUpload.js';
 
 async function synthesizeDirectorAudio(text, voiceName = 'Kore') {
   if (!text || typeof text !== 'string') return null;
@@ -30,7 +31,7 @@ async function synthesizeDirectorAudio(text, voiceName = 'Kore') {
   return null;
 }
 
-export function mountMobileDirector(router, { root, getSession, updateSession, analyze, project, location, keyFile }) {
+export function mountMobileDirector(router, { root, getSession, updateSession, analyze, project, location, keyFile, storage }) {
   const takeDir = path.join(root, 'mobile-takes');
   fs.mkdirSync(takeDir, { recursive: true });
   const take = multer({ dest: takeDir, limits: { files: 1, fileSize: 100 * 1024 ** 2 } });
@@ -66,11 +67,16 @@ export function mountMobileDirector(router, { root, getSession, updateSession, a
     if (!getSession(req.recordSession).hasVideo) updateSession(req.recordSession, { status });
     res.json({ success: true });
   });
+  mountMobileTakeUpload(router, { known, getSession, updateSession, storage });
   router.post('/mobile-director/take', known, handleUpload(take.single('video')), (req, res) => {
     if (!req.file) return res.sendStatus(400);
     const id = req.recordSession;
     try {
       if (getSession(id).hasVideo) { fs.unlinkSync(req.file.path); return res.json({ success: true }); }
+      if (getSession(id).phoneUpload) {
+        fs.unlinkSync(req.file.path);
+        return res.status(409).json({ error: 'Resume the active private recording upload.' });
+      }
       if (!req.file.size) {
         fs.unlinkSync(req.file.path);
         return res.status(400).json({ error: 'Empty recording received. Please retake.' });
@@ -244,7 +250,13 @@ Return ONLY valid JSON:
       return res.status(502).json({ error: err.message });
     }
   });
-  return (session, res) => {
+  return async (session, res) => {
+    if (session?.takeStorage === 'r2') {
+      try {
+        const url = await storage.createPrivateR2ReadUrl({ key: session.mediaKey, contentType: session.videoType });
+        return res.redirect(302, url);
+      } catch { return res.status(503).json({ error: 'Recording storage is temporarily unavailable.' }); }
+    }
     if (!/^[a-f0-9]{32}$/.test(session?.mediaKey || '')) return res.sendStatus(404);
     return res.type(session.videoType).sendFile(path.resolve(takeDir, session.mediaKey));
   };

@@ -1,5 +1,6 @@
 "use client";
 
+import { supabase } from "../../../../../lib/supabase";
 import { phoneLink } from "../../../mobile-director/phoneLink";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
@@ -677,9 +678,12 @@ export function useStoryBankStudio({
   const pushSessionUpdate = useCallback(
     async (beatIdx: number, playing: boolean) => {
       try {
+        const auth = (await supabase?.auth.getSession())?.data;
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (auth?.session?.access_token) headers.Authorization = "Bearer " + auth.session.access_token;
         const res = await fetch("/api/script-session", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({
             sessionId,
             userName,
@@ -754,6 +758,10 @@ export function useStoryBankStudio({
         if (sess.status === "completed" && sess.hasVideo) {
           active = false;
           clearInterval(poll);
+          if (sess.takeStorage === "r2") {
+            window.location.assign("/edits?stored=1&phoneTake=" + encodeURIComponent(sessionId));
+            return;
+          }
           const mediaRes = await fetch(
             `/api/script-session?sessionId=${encodeURIComponent(
               sessionId

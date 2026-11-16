@@ -191,6 +191,11 @@ function splitScriptToBeats(
   });
 }
 
+function newDirectorSessionId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return "dir-" + Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export default function DirectorView({
   initialScript,
   onCompleteRecordingToStudio,
@@ -210,7 +215,7 @@ export default function DirectorView({
   const [mobilePane, setMobilePane] = useState<"script" | "preview">("script");
 
   const [sessionId, setSessionId] = useState(
-    () => `dir-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    () => newDirectorSessionId()
   );
   const [referenceUrl, setReferenceUrl] = useState("");
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
@@ -437,6 +442,10 @@ export default function DirectorView({
         if (sess?.status === "completed" && sess?.hasVideo) {
           handledTakeRef.current = true;
           clearInterval(timer);
+          if (sess.takeStorage === "r2") {
+            window.location.assign("/edits?stored=1&phoneTake=" + encodeURIComponent(sessionId));
+            return;
+          }
           const mediaRes = await fetch(
             `/api/script-session?sessionId=${encodeURIComponent(sessionId)}&media=1`,
             { cache: "no-store" }
@@ -526,7 +535,7 @@ export default function DirectorView({
     setSessionSynced(false);
     handledTakeRef.current = false;
     setSessionId(
-      `dir-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      newDirectorSessionId()
     );
   };
 

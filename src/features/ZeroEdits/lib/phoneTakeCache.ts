@@ -7,6 +7,7 @@ export interface CachedPhoneTake {
   title: string;
   duration: number;
   savedAt: number;
+  nonce?: string;
 }
 
 const DB_NAME = "zeroLensPhoneTakeCache";

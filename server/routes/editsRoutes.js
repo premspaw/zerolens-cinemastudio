@@ -857,7 +857,7 @@ export default function createEditsRouter(deps = {}) {
     keyFile: mobileDirectorKeyFile,
   };
   const sendTake = mountMobileDirector(router, {
-    root: STORYBANK_DIR, getSession,
+    root: STORYBANK_DIR, getSession, storage,
     project: mobileDirectorProject,
     location: process.env.MOBILE_DIRECTOR_LIVE_REGION || deps.VERTEX_REGION || (deps.VERTEX_LOCATION && deps.VERTEX_LOCATION !== 'global' ? deps.VERTEX_LOCATION : '') || 'us-central1',
     keyFile: mobileDirectorKeyFile,
@@ -878,7 +878,7 @@ export default function createEditsRouter(deps = {}) {
     }
     res.set('Cache-Control', 'no-store');
     if (req.query.media === '1') return sendTake(session, res);
-    const { mediaKey, creatorId, ...visible } = session;
+    const { mediaKey, creatorId, phoneUpload, takeNonce, ...visible } = session;
     return res.json({ success: true, session: visible });
   });
 
@@ -905,7 +905,7 @@ export default function createEditsRouter(deps = {}) {
       memorySessions.set(sid, sessionData);
       scheduleSessionsFlush();
 
-      const { mediaKey, creatorId, ...visible } = sessionData;
+      const { mediaKey, creatorId, phoneUpload, takeNonce, ...visible } = sessionData;
       return res.json({ success: true, session: visible });
     } catch (err) {
       return res.status(err?.status || 500).json({ success: false, error: err.message });

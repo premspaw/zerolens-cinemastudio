@@ -32,7 +32,9 @@ import {
   type TeleprompterPhraseInput,
 } from "./mobile-director/teleprompterFormatter";
 import { voiceDirector } from "./mobile-director/voiceDirector";
-import { savePhoneTakeToCache } from "./lib/phoneTakeCache";
+import { loadPhoneTakeFromCache, savePhoneTakeToCache } from "./lib/phoneTakeCache";
+import { uploadMissingPhoneParts } from "./lib/phoneMultipart";
+import { getApiUrl } from "../../config/apiConfig";
 import "./styles/zeroedits.css";
 
 const MAX_RECORD_SECONDS = 200;
@@ -56,7 +58,7 @@ const session = new URLSearchParams(location.search).get("session") || "";
 const query = "?session=" + encodeURIComponent(session);
 
 async function request(url: string, options?: RequestInit) {
-  const response = await fetch(url + query, options);
+  const response = await fetch(getApiUrl(url + query), options);
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw Error(result.error || `Request failed (${response.status}). Try again.`);
@@ -77,6 +79,9 @@ export default function MobileRecordPage() {
   const [title, setTitle] = useState("Camera Director");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const uploadInFlight = useRef(false);
+  const takeNonce = useRef("");
   const [camera, setCamera] = useState(false);
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -262,7 +267,7 @@ export default function MobileRecordPage() {
     } else {
       voiceDirector.setSession(session);
       request("/api/script-session")
-        .then(({ session: s }) => {
+        .then(async ({ session: s }) => {
           if (!valid) return;
           setCues(s.performanceCues || []);
           setStyleBlueprint(s.styleBlueprint || null);
@@ -272,6 +277,13 @@ export default function MobileRecordPage() {
           setSent(!!s.hasVideo);
           if (!s.hasVideo) {
             updateSessionStatus("mobile_connected").catch(() => {});
+            const cached = await loadPhoneTakeFromCache(session);
+            if (valid && cached?.nonce && !takeRef.current && !recordingRef.current && !stream.current) {
+              takeNonce.current = cached.nonce;
+              setTake(cached.blob);
+              setSeconds(cached.duration);
+              setDirectorPhase("review");
+            }
           }
         })
         .catch((e) => {
@@ -899,8 +911,9 @@ export default function MobileRecordPage() {
         // Review screen voice commands ("Send", "Keep", "Retake")
         if (currentTake && !recordingRef.current) {
           const lower = cmdTranscript.toLowerCase();
-          if (lower.includes("send") || lower.includes("keep") || lower.includes("save")) {
-            void sendTakeToEdit();
+          if (uploadInFlight.current) return;
+          if (/^(?:send|send (?:it|take|to (?:studio|ai edit)))[.!?]*$/.test(lower)) {
+            void runAction(sendTakeToEdit);
           } else if (lower.includes("retake") || lower.includes("again") || lower.includes("redo")) {
             void (async () => {
               await enableCamera();
@@ -1448,6 +1461,7 @@ export default function MobileRecordPage() {
       }
 
       if (chunks.length) {
+        takeNonce.current = crypto.randomUUID();
         setTake(new Blob(chunks, { type: r.mimeType || type }));
         voiceDirector.playCutTone();
         voiceDirector.speak("Cut! Preview your take or tap Send to Studio.", "immediate");
@@ -1480,8 +1494,7 @@ export default function MobileRecordPage() {
       setError("Recording is empty. Please retake.");
       return;
     }
-    const form = new FormData();
-    form.append("duration", String(Math.max(1, seconds)));
+    if (uploadInFlight.current) return;
     const rawMime = (take.type || "").split(";")[0].trim().toLowerCase();
     const isMp4 = rawMime.includes("mp4") || rawMime.includes("m4v");
     const isMov = rawMime.includes("quicktime");
@@ -1500,33 +1513,47 @@ export default function MobileRecordPage() {
         : isMkv
           ? "take.mkv"
           : "take.webm";
-    const uploadPart =
+    const legacyFile = () =>
       typeof File !== "undefined"
         ? new File([take], fileName, { type: normalizedMime })
         : rawMime === normalizedMime
           ? take
           : new Blob([take], { type: normalizedMime });
-    form.append("video", uploadPart, fileName);
-    const takeDuration = Math.max(1, seconds);
-    const takeScript = beats.map((b) => b.spokenLine).join("\n");
-    await Promise.all([
-      request("/api/mobile-director/take", { method: "POST", body: form }),
-      savePhoneTakeToCache({
-        sessionId: session,
-        blob: take,
-        fileName,
-        mimeType: normalizedMime,
-        script: takeScript,
-        title,
-        duration: takeDuration,
-      }),
-    ]);
+    uploadInFlight.current = true;
+    setUploadPercent(0);
+    const duration = Math.max(1, seconds);
+    const nonce = takeNonce.current || (takeNonce.current = crypto.randomUUID());
+    const post = (action: string, body: object) => request("/api/mobile-director/take/" + action, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
     try {
-      sessionStorage.setItem("zeroLens.phoneTake", session);
-    } catch {}
-    setSent(true);
-    setTake(null);
-    location.assign(`/edits?phoneTake=${encodeURIComponent(session)}`);
+      void savePhoneTakeToCache({ sessionId: session, blob: take, fileName, mimeType: normalizedMime,
+        script: beats.map((beat) => beat.spokenLine).join("\n"), title, duration, nonce });
+      const plan = await post("prepare", { size: take.size, type: normalizedMime, nonce, duration });
+      let privateTake = Boolean(plan.privateTake);
+      if (plan.legacy) {
+        if (take.size > plan.maxBytes) throw Error("This take exceeds the local upload limit. Use a signed-in recording session with private Reels storage enabled.");
+        const form = new FormData();
+        form.append("video", legacyFile(), fileName);
+        form.append("duration", String(duration));
+        await request("/api/mobile-director/take", { method: "POST", body: form });
+      } else if (!plan.complete) {
+        await uploadMissingPhoneParts(take, plan, setUploadPercent);
+        const receipt = await post("finish", { nonce });
+        if (!receipt.complete) throw Error("Recording was not confirmed. Tap Send to retry.");
+        privateTake = receipt.privateTake;
+      }
+      try {
+        sessionStorage.setItem("zeroLens.phoneTake", session);
+        sessionStorage.setItem("zeroLens.startPhoneEdit", session);
+      } catch {}
+      setSent(true);
+      setTake(null);
+      location.assign(`/edits?phoneTake=${encodeURIComponent(session)}${privateTake ? "&stored=1" : ""}`);
+    } finally {
+      uploadInFlight.current = false;
+    }
+
   }
 
   const beat = beats[index];
@@ -1647,8 +1674,7 @@ export default function MobileRecordPage() {
             <button
               type="button"
               onClick={() => {
-                sessionStorage.setItem("zeroLens.phoneTake", session);
-                location.assign("/edits");
+                location.assign("/edits?phoneTake=" + encodeURIComponent(session));
               }}
               className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#D5FF40] py-3.5 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-lg shadow-[#D5FF40]/20 hover:bg-[#C0EC2B] transition active:scale-98 cursor-pointer"
             >
@@ -2115,6 +2141,7 @@ export default function MobileRecordPage() {
             <div className="flex w-full items-center gap-2.5">
               <button
                 type="button"
+                disabled={busy}
                 onClick={() =>
                   runAction(async () => {
                     await enableCamera();
@@ -2137,12 +2164,12 @@ export default function MobileRecordPage() {
                 {busy ? (
                   <>
                     <Loader2 size={14} className="animate-spin" />
-                    <span>Sending to ZeroEdits...</span>
+                    <span>{uploadPercent === 100 ? "Confirming take…" : `Sending… ${uploadPercent}%`}</span>
                   </>
                 ) : (
                   <>
                     <Send size={14} />
-                    <span>Send 9:16 Take to Studio</span>
+                    <span>Send to AI Edit · 5 Shorts</span>
                   </>
                 )}
               </button>

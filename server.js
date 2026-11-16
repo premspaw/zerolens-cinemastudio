@@ -2633,9 +2633,6 @@ app.use('/api', createMotionStudioRouter(deps));
 // ── Pipeline B (Gemini 4 Argon Autonomous Video Editor & 100-User Queue) ─────
 app.use('/api/pipeline-b', createPipelineBRouter(deps));
 
-// ── EDITS Studio (ZeroEdits / Paper Studio Engine) ───────────────────────────
-app.use('/api', createEditsRouter(deps));
-
 // ── Health & Queue Diagnostics (Railway + 100-User Monitoring) ───────────────
 app.get('/api/health', (req, res) => {
     res.json({

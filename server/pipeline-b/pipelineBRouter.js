@@ -6,7 +6,7 @@ import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { globalPipelineBQueue } from './queue/jobQueue.js';
+import { globalPipelineBQueue, stagePrivateRecording } from './queue/jobQueue.js';
 import { executePipelineBRun, exportPipelineBFinalVideo } from './pipelineBOrchestrator.js';
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
@@ -111,14 +111,24 @@ export default function createPipelineBRouter(deps = {}) {
   router.post('/upload', upload.single('video'), async (req, res) => {
     try {
       const requestedRunId = String(req.body?.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-      const runId = requestedRunId || `run-b-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      const phoneSession = req.body?.phoneSession;
+      if (phoneSession && (req.file || req.body.r2Key)) return res.status(400).json({ error: 'Supply one recording source.' });
+      const runId = (phoneSession ? crypto.randomUUID() : requestedRunId) || `run-b-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
       const runFolder = path.join(runsRoot, runId);
       if (!fs.existsSync(runFolder)) fs.mkdirSync(runFolder, { recursive: true });
 
       const rawVideoPath = path.join(runFolder, 'raw_video.mp4');
-      const sourceR2Key = String(req.body?.r2Key || '').trim();
+      let sourceR2Key = String(req.body?.r2Key || '').trim();
+      if (sourceR2Key.startsWith('zeroedits/uploads/phone/')) return res.sendStatus(403);
+      if (phoneSession) {
+        const take = deps.mobileDirectorCtx?.getSession(phoneSession);
+        if (!take?.hasVideo || take.takeStorage !== 'r2') return res.status(404).json({ error: 'Confirmed phone recording not found.' });
+        sourceR2Key = take.mediaKey;
+      }
 
-      if (req.file?.buffer) {
+      if (phoneSession) {
+        if (!storage?.downloadPrivateR2ToFile) return res.status(503).json({ error: 'Private storage is unavailable.' });
+      } else if (req.file?.buffer) {
         fs.writeFileSync(rawVideoPath, req.file.buffer);
       } else if (
         sourceR2Key.startsWith('zeroedits/uploads/') &&
@@ -131,7 +141,7 @@ export default function createPipelineBRouter(deps = {}) {
 
       // Remote CDN upload (Cloudflare R2 or Google Cloud Storage)
       let publicUrl = '';
-      if (sourceR2Key) {
+      if (sourceR2Key && !phoneSession) {
         publicUrl = `https://cdn.zerolens.in/${sourceR2Key}`;
       } else if (req.file?.buffer && typeof storage?.uploadToGCS === 'function') {
         try {
@@ -146,10 +156,13 @@ export default function createPipelineBRouter(deps = {}) {
       // Enqueue the job immediately into our BullMQ / concurrency controller
       const uploadToCloud = typeof storage?.uploadToGCS === 'function' ? storage.uploadToGCS.bind(storage) : null;
       const queueStatus = await globalPipelineBQueue.enqueueJob({
-        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace,
-        runnerFn: async (onProgress) => executePipelineBRun({
-          runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, onProgress, uploadToCloud,
-        }),
+        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, privateSourceKey: phoneSession ? sourceR2Key : '', userScript, templateId, cuttingPace,
+        runnerFn: async (onProgress) => {
+          if (phoneSession) await stagePrivateRecording(sourceR2Key, rawVideoPath, storage.downloadPrivateR2ToFile);
+          return executePipelineBRun({
+            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, onProgress, uploadToCloud,
+          });
+        },
       });
 
       return res.json({

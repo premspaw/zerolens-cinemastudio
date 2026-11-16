@@ -1430,6 +1430,10 @@ export function useScriptRoom({
         if (!session) return;
         setMobileStatus(session.status);
         if (session.status === "completed" && session.hasVideo) {
+          if (session.takeStorage === "r2") {
+            window.location.assign("/edits?stored=1&phoneTake=" + encodeURIComponent(mobileSessionId));
+            return;
+          }
           const mediaResponse = await fetch(
             `/api/script-session?sessionId=${encodeURIComponent(mobileSessionId)}&media=1`,
             { cache: "no-store" }

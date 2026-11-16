@@ -9,6 +9,16 @@ import path from 'path';
 import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from '../../lib/redisConfig.js';
 import { executePipelineBRun } from '../pipelineBOrchestrator.js';
 
+export async function stagePrivateRecording(key, file, download) {
+  const temp = file + '.partial';
+  try {
+    await download(key, temp);
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
 export class PipelineBJobQueue {
   constructor(options = {}) {
     this.maxConcurrent = Math.max(1, parseInt(process.env.PIPELINE_B_CONCURRENCY || String(options.maxConcurrent || 4), 10));
@@ -88,6 +98,12 @@ export class PipelineBJobQueue {
               const runFolder = path.join(this.runsDir, runId);
               if (!fs.existsSync(runFolder)) fs.mkdirSync(runFolder, { recursive: true });
               let resolvedVideoPath = videoPath;
+              const customRunner = this._localRunnerMap.get(runId);
+              if (job.data.privateSourceKey && !customRunner) {
+                const { downloadPrivateR2ToFile } = await import('../../../services/storageService.js');
+                resolvedVideoPath = path.join(runFolder, 'raw_video.mp4');
+                await stagePrivateRecording(job.data.privateSourceKey, resolvedVideoPath, downloadPrivateR2ToFile);
+              }
               if ((!resolvedVideoPath || !fs.existsSync(resolvedVideoPath)) && cloudVideoUrl && /^https?:\/\//i.test(cloudVideoUrl)) {
                 resolvedVideoPath = path.join(runFolder, 'raw_video.mp4');
                 const dl = await fetch(cloudVideoUrl);
@@ -95,7 +111,6 @@ export class PipelineBJobQueue {
                 fs.writeFileSync(resolvedVideoPath, Buffer.from(await dl.arrayBuffer()));
               }
 
-              const customRunner = this._localRunnerMap.get(runId);
               const result = customRunner
                 ? await customRunner(onProgress)
                 : await executePipelineBRun({
@@ -150,7 +165,7 @@ export class PipelineBJobQueue {
   /**
    * Registers or enqueues a new video processing job.
    */
-  async enqueueJob({ runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer', cuttingPace = 'normal', runnerFn }) {
+  async enqueueJob({ runId, videoPath, cloudVideoUrl = '', privateSourceKey = '', userScript = '', templateId = 'storyExplainer', cuttingPace = 'normal', runnerFn }) {
     if (!runId) throw new Error('runId is required to enqueue a job');
     await this._initPromise;
 
@@ -178,7 +193,7 @@ export class PipelineBJobQueue {
       await this.saveState(initialJob);
       await this.bullQueue.add(
         'process-video',
-        { runId, videoPath, cloudVideoUrl, userScript, templateId, cuttingPace },
+        { runId, videoPath, cloudVideoUrl, privateSourceKey, userScript, templateId, cuttingPace },
         { jobId: runId }
       );
       return await this.getJobStatus(runId);

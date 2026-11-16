@@ -212,6 +212,8 @@ export function useZeroEditsStudio() {
   const [showEditScript, setShowEditScript] = useState(false);
   const [editVideoName, setEditVideoName] = useState<string | null>(null);
   const [editVideoDuration, setEditVideoDuration] = useState<number | null>(null);
+  const autoEditInFlight = useRef(false);
+  const phoneSourceRef = useRef<{ sessionId: string; fileName: string } | null>(null);
   const editVideoFileRef = useRef<File | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const [audioVoiceoverName, setAudioVoiceoverName] = useState<string | null>(null);
@@ -1242,6 +1244,7 @@ export function useZeroEditsStudio() {
     if (!file) return;
     if (!file.type.startsWith("video/") && !/\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(file.name))
       return;
+    phoneSourceRef.current = null;
     editVideoFileRef.current = file;
     setEditVideoName(file.name.length > 28 ? `${file.name.slice(0, 25)}...` : file.name);
     setEditVideoDuration(null);
@@ -1598,7 +1601,7 @@ export function useZeroEditsStudio() {
     const isSceneRecreateCmd =
       typeof (typeof overridePrompt === "string" ? overridePrompt : input) === "string" &&
       /^\s*Recreate\s+(?:scene|beat)\s+\d+/i.test(typeof overridePrompt === "string" ? overridePrompt : input);
-    if (!isSceneRecreateCmd && canAfford && !(canAfford as any)("zeroedits_script_gen", reelShorts)) {
+    if (studioMode === "create" && !isSceneRecreateCmd && canAfford && !(canAfford as any)("zeroedits_script_gen", reelShorts)) {
       alert(`Not enough Shorts. This reel costs ${reelShorts} Shorts. Please top up your balance.`);
       return;
     }
@@ -2304,9 +2307,10 @@ export function useZeroEditsStudio() {
     }
 
     if (studioMode === "autoEdit") {
-      if (isGenerating || isGeneratingCode) return;
+      if (isGenerating || isGeneratingCode || autoEditInFlight.current) return;
       const videoFile = editVideoFileRef.current;
-      if (!videoFile) {
+      const phoneSource = videoFile ? null : phoneSourceRef.current;
+      if (!videoFile && !phoneSource) {
         editFileInputRef.current?.click();
         return;
       }
@@ -2324,8 +2328,10 @@ export function useZeroEditsStudio() {
         return;
       }
 
-      const autoEditSpend = await (spend as any)("zeroedits_story_render");
+      autoEditInFlight.current = true;
+      const autoEditSpend = await Promise.resolve().then(() => spend("zeroedits_story_render")).catch(() => null);
       if (!autoEditSpend?.success) {
+        autoEditInFlight.current = false;
         setMessages((prev) => [
           ...prev,
           {
@@ -2341,6 +2347,7 @@ export function useZeroEditsStudio() {
       setIsGenerating(true);
       setGeneratingStep("Analyzing your video...");
 
+      const sourceName = videoFile?.name || phoneSource!.fileName;
       const userNote = input.trim();
       const userScriptContent = editScript.trim();
       const userMsgId = Date.now().toString();
@@ -2349,7 +2356,7 @@ export function useZeroEditsStudio() {
       const stagedUser: ChatMessageItem = {
         id: userMsgId,
         role: "user",
-        text: `🎬 Auto-Edit: ${videoFile.name} (${Math.round(
+        text: `🎬 Auto-Edit: ${sourceName} (${Math.round(
           editVideoDuration || 0
         )}s)${userScriptContent ? " • Script provided" : ""}${
           userNote ? ` • Note: ${userNote}` : ""
@@ -2363,7 +2370,7 @@ export function useZeroEditsStudio() {
         id: botMsgId,
         role: "assistant",
         text: "Hey, I’m Zee! Analyzing your talking-head video & script to craft your best clean cut...",
-        topic: userNote || userScriptContent || videoFile.name,
+        topic: userNote || userScriptContent || sourceName,
         generationStatus: "rendering",
         pipeline: "pipeline-b",
         pipelineBRunId: clientRunId,
@@ -2379,7 +2386,7 @@ export function useZeroEditsStudio() {
       try {
         let r2Key: string | null = null;
 
-        if (videoFile.size > 4 * 1024 * 1024) {
+        if (videoFile && videoFile.size > 4 * 1024 * 1024) {
           try {
             setGeneratingStep("Uploading video to Cloudflare R2 CDN...");
             const r2Init = await fetch("/api/r2", {
@@ -2409,9 +2416,11 @@ export function useZeroEditsStudio() {
         }
 
         const formData = new FormData();
-        if (r2Key) {
+        if (phoneSource) {
+          formData.append("phoneSession", phoneSource.sessionId);
+        } else if (r2Key) {
           formData.append("r2Key", r2Key);
-        } else {
+        } else if (videoFile) {
           formData.append("video", videoFile);
         }
         formData.append("runId", clientRunId);
@@ -2737,6 +2746,7 @@ export function useZeroEditsStudio() {
         });
       } finally {
         if (pollTimer) clearInterval(pollTimer);
+        autoEditInFlight.current = false;
         setIsGenerating(false);
         setGeneratingStep("");
       }
@@ -2988,6 +2998,7 @@ export function useZeroEditsStudio() {
     editVideoDuration,
     setEditVideoDuration,
     editVideoFileRef,
+    phoneSourceRef,
     editFileInputRef,
     audioVoiceoverName,
     audioVoiceoverDuration,

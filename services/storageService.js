@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { Storage } from '@google-cloud/storage';
+import { CreateMultipartUploadCommand, UploadPartCommand, ListPartsCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 import { S3Client, PutObjectCommand, ListObjectsV2Command, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, PutBucketCorsCommand, GetBucketLifecycleConfigurationCommand, PutBucketLifecycleConfigurationCommand } from '@aws-sdk/client-s3';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -59,6 +60,8 @@ if (R2_CONFIGURED) {
         region: 'auto',
         endpoint: R2_ENDPOINT_URL,
         forcePathStyle: true,
+        // Presigned part URLs are created before the phone supplies the bytes.
+        requestChecksumCalculation: 'WHEN_REQUIRED',
         requestHandler: new NodeHttpHandler({ httpsAgent: r2HttpsAgent }),
         credentials: {
             accessKeyId:     R2_ACCESS_KEY_ID,
@@ -400,6 +403,37 @@ export const deletePrivateR2Object = async (key) => {
 };
 
 export const isR2Configured = () => Boolean(r2Client);
+// Phone recordings use the private Reels bucket and its existing CORS policy.
+const phoneMultipart = ({ key, uploadId }) => ({ Bucket: REELS_PRIVATE_R2_BUCKET, Key: key, UploadId: uploadId });
+export async function startPhoneMultipart(key, type) {
+    if (REELS_PRIVATE_R2_BUCKET === R2_BUCKET) {
+        throw Object.assign(new Error('Configure a separate private Reels bucket for phone recordings.'), { status: 503 });
+    }
+    const result = await r2Client.send(new CreateMultipartUploadCommand({
+        Bucket: REELS_PRIVATE_R2_BUCKET, Key: key, ContentType: type, CacheControl: 'private, no-store',
+    }));
+    return result.UploadId;
+}
+export async function listPhoneParts(upload) {
+    const result = await r2Client.send(new ListPartsCommand(phoneMultipart(upload)));
+    return result.Parts || [];
+}
+export function signPhonePart(upload, number, size) {
+    // The browser sets Content-Length from the actual Blob slice.
+    return getSignedUrl(r2Client, new UploadPartCommand({
+        ...phoneMultipart(upload), PartNumber: number, ContentLength: size,
+    }), { expiresIn: 900 });
+}
+export function completePhoneMultipart(upload, parts) {
+    return r2Client.send(new CompleteMultipartUploadCommand({
+        ...phoneMultipart(upload), MultipartUpload: { Parts: parts },
+    }));
+}
+export async function abortPhoneMultipart(upload) {
+    try { await r2Client.send(new AbortMultipartUploadCommand(phoneMultipart(upload))); }
+    catch (err) { if (err.name !== 'NoSuchUpload') throw err; }
+}
+
 export const isReelsPrivateR2Configured = () => Boolean(r2Client && REELS_PRIVATE_R2_BUCKET);
 
 /**

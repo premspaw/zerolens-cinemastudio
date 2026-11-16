@@ -71,6 +71,7 @@ export default function ZeroEditsPage() {
   };
 
   const openRecordedTake = (videoFile: File, fullScriptText: string, title: string, duration = 28) => {
+    studio.phoneSourceRef.current = null;
     studio.editVideoFileRef.current = videoFile;
     studio.setEditVideoName(videoFile.name);
     applySessionMetadata(fullScriptText, title, duration);
@@ -83,6 +84,7 @@ export default function ZeroEditsPage() {
   };
   const receive = React.useRef(openRecordedTake);
   receive.current = openRecordedTake;
+  const [readyForAutoEdit, setReadyForAutoEdit] = React.useState("");
   const applyMetaRef = React.useRef(applySessionMetadata);
   applyMetaRef.current = applySessionMetadata;
 
@@ -90,7 +92,7 @@ export default function ZeroEditsPage() {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("phoneTake") || sessionStorage.getItem("zeroLens.phoneTake");
     if (!id) return;
-    if (params.has("phoneTake")) {
+    if (params.has("phoneTake") && params.get("stored") !== "1") {
       window.history.replaceState({}, "", "/edits");
     }
     setIsImportingPhoneTake(true);
@@ -143,12 +145,13 @@ export default function ZeroEditsPage() {
 
     async function restore() {
       // Fast path: same-device IndexedDB handoff avoids re-downloading the video.
-      const cached = await loadPhoneTakeFromCache(id!);
+      const cached = params.get("stored") === "1" ? null : await loadPhoneTakeFromCache(id!);
       if (controller.signal.aborted) return;
-      if (cached) {
+      if (cached && !cached.nonce) {
         const cachedFile = new File([cached.blob], cached.fileName || "phone-take.webm", {
           type: cached.mimeType || cached.blob.type || "video/webm",
         });
+        setReadyForAutoEdit(id!);
         receive.current(cachedFile, cached.script, cached.title || "Live Reel Take", cached.duration || 28);
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
@@ -182,6 +185,23 @@ export default function ZeroEditsPage() {
         return;
       }
 
+      if (session.takeStorage === "r2") {
+        studio.editVideoFileRef.current = null;
+        studio.phoneSourceRef.current = { sessionId: id!, fileName: session.videoFileName };
+        studio.setEditVideoName(session.videoFileName);
+        setReadyForAutoEdit(id!);
+        sessionStorage.removeItem("zeroLens.phoneTake");
+        void deletePhoneTakeFromCache(id!);
+        return;
+      }
+      if (cached) {
+        const file = new File([cached.blob], cached.fileName, { type: cached.mimeType });
+        setReadyForAutoEdit(id!);
+        receive.current(file, scriptText, takeTitle, takeDuration);
+        sessionStorage.removeItem("zeroLens.phoneTake");
+        void deletePhoneTakeFromCache(id!);
+        return;
+      }
       const mediaUrl = getApiUrl(`/api/script-session?sessionId=${encodeURIComponent(id!)}&media=1`);
       const mediaRes = await fetchWithTimeout(mediaUrl, 90000);
       if (!mediaRes.ok) {
@@ -194,6 +214,7 @@ export default function ZeroEditsPage() {
       const file = new File([blob], session.videoFileName || "phone-take.webm", {
         type: blob.type || session.videoType || "video/webm",
       });
+      setReadyForAutoEdit(id!);
       receive.current(file, scriptText, takeTitle, takeDuration);
       sessionStorage.removeItem("zeroLens.phoneTake");
     }
@@ -209,7 +230,7 @@ export default function ZeroEditsPage() {
         setPhoneError(e instanceof Error ? e.message : "Could not load the phone take.");
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted || controller.signal.reason?.message === "timeout") {
           setIsImportingPhoneTake(false);
           setPhoneImportBackground(false);
           setPhoneImportProgress(null);
@@ -218,6 +239,18 @@ export default function ZeroEditsPage() {
 
     return () => controller.abort();
   }, []);
+
+  React.useEffect(() => {
+    if (!readyForAutoEdit || studio.studioMode !== "autoEdit" || !studio.editVideoName) return;
+    if (sessionStorage.getItem("zeroLens.startPhoneEdit") !== readyForAutoEdit) return;
+    if (!userProfile?.id && !isAdmin) {
+      setPhoneError("Your take is saved. Sign in with your creator account to start AI Edit.");
+      return;
+    }
+    setPhoneError("");
+    sessionStorage.removeItem("zeroLens.startPhoneEdit");
+    void studio.handleSend();
+  }, [readyForAutoEdit, studio.studioMode, studio.editVideoName, studio.handleSend, userProfile?.id, isAdmin]);
 
   const importPercent =
     phoneImportProgress?.total && phoneImportProgress.total > 0
