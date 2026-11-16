@@ -141,6 +141,23 @@ export default function PipelineCStoryboard({
         </div>
         {workspace.activeStoryId && showStorageNotice && <div role={storageSyncStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={"mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[7px] " + (storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/75' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/70' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/65')}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account...' : 'This story is saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
 
+        {(workspace.status === 'error' || workspace.status === 'interrupted') && canResume && !busy && (
+          <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-500/[.08] px-3 py-2 text-[8px]">
+            <div className="min-w-0 flex-1 text-rose-100/90">
+              <span className="font-semibold text-rose-200">Stopped at {activeStages[Math.max(0, stageIndex)]?.[1] || 'current step'}:</span>{' '}
+              <span>{errorMessage || 'Completed scenes and references are saved.'}</span>
+            </div>
+            <button
+              type="button"
+              onClick={onResume}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#d2ff58] px-3 py-1.5 text-[8px] font-bold text-[#101113] shadow-[0_0_16px_rgba(210,255,88,.25)] transition hover:brightness-110 active:scale-95 cursor-pointer"
+            >
+              <Icon3DPlay className="w-3 h-3" />
+              <span>Continue from here</span>
+            </button>
+          </div>
+        )}
+
         <div className="relative isolate mt-3 px-1 pb-1">
           <div aria-hidden="true" className={"pipeline-c-stage-track pointer-events-none absolute top-[15px] z-0 h-[2px] rounded-full " + (busy ? "is-busy" : isComplete ? "is-complete" : "")} style={{ left: lineInset, right: lineInset }}>
             <div className="absolute inset-0 rounded-full bg-gradient-to-r from-sky-300/20 via-white/15 to-sky-300/20" />

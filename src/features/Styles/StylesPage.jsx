@@ -919,7 +919,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           const previousLocationSheet = options.reuseReferences ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && String(asset.locationId) === String(location.locationId) && asset.assetRole === 'location-reference') : null;
           const image = previousLocationSheet?.url || await imageRequest(locationPrompt, locationReferenceUrls, { assetRole: 'location-reference', assetTitle: `Location - ${location.locationId}`, locationId: location.locationId });
           locationReferences.set(String(location.locationId), image);
-          addAsset({ kind: 'Images', title: `Location - ${location.locationId}`, url: image, prompt: locationPrompt, locationId: location.locationId, assetRole: 'location-reference', badge: 'LOCATION REFERENCE · NANO BANANA 2' });
+          if (!previousLocationSheet) {
+            addAsset({ kind: 'Images', title: `Location - ${location.locationId}`, url: image, prompt: locationPrompt, locationId: location.locationId, assetRole: 'location-reference', badge: 'LOCATION REFERENCE · NANO BANANA 2' });
+          }
         }
       }
 
@@ -1098,6 +1100,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     } catch (failure) {
       setError(failure.message || 'Z3D production failed.');
       updateWorkspace({ status: 'error', stageMessage: failure.message || 'Pipeline C production failed.', error: failure.message || 'Z3D production failed.' });
+      void persistProjectSnapshot(readWorkspace()).catch(() => {});
     } finally { busyRef.current = false; }
   };
 
