@@ -2550,11 +2550,8 @@ app.get([
   '/.well-known/openid-configuration',
   '/.well-known/oauth-authorization-server/api/mcp'
 ], (req, res) => {
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-  const host = req.get('host') || 'zerolens.in';
-  const baseUrl = `${protocol}://${host}`;
   res.setHeader('Content-Type', 'application/json');
-  res.json(getOAuthMetadata(baseUrl));
+  res.json(getOAuthMetadata());
 });
 
 // RFC 9728 protected resource metadata for ChatGPT/Codex OAuth discovery.

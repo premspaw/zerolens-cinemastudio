@@ -31,11 +31,8 @@ export default function createMcpRouter(deps = {}) {
   // OAUTH 2.0 & OIDC DISCOVERY (RFC 8414)
   // ─────────────────────────────────────────────────────────────
   const sendOAuthDiscovery = (req, res) => {
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-    const host = req.get('host') || 'zerolens.in';
-    const baseUrl = process.env.PUBLIC_APP_URL || 'https://zerolens.in';
     res.setHeader('Content-Type', 'application/json');
-    res.json(getOAuthMetadata(baseUrl));
+    res.json(getOAuthMetadata());
   };
 
   router.get([

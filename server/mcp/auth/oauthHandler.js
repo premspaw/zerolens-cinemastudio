@@ -4,7 +4,8 @@ import {createClient} from '@supabase/supabase-js';
 // Single-process grants. Restarts revoke grants; use a shared transactional store before scaling.
 const authCodes=new Map(), refreshTokens=new Map(), clients=new Map();
 const TTL=900, MAX_ENTRIES=1000;
-export const MCP_ISSUER=(process.env.PUBLIC_APP_URL||'https://zerolens.in').replace(/\/+$/,'');
+const publicAppUrl = (process.env.PUBLIC_APP_URL || 'https://zerolens.in').replace(/\/+$/, '');
+export const MCP_ISSUER = publicAppUrl === 'https://www.zerolens.in' ? 'https://zerolens.in' : publicAppUrl;
 export const MCP_RESOURCE=MCP_ISSUER+'/api/mcp';
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const random=()=>crypto.randomBytes(32).toString('base64url');
