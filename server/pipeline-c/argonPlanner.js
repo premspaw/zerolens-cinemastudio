@@ -142,17 +142,28 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     try {
       console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}`);
       const isThinking = /argon|thinking/i.test(model);
-      response = await client.models.generateContent({
+      const baseCall = (useStrictSchema) => client.models.generateContent({
         model,
         contents: [{ role: 'user', parts: [{ text: request }] }],
         config: {
           systemInstruction: getPipelineCArgonSystemPrompt(templateId),
-          ...(isThinking ? { thinkingConfig: { thinkingLevel: 'high' } } : {}),
+          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'high' } } : {}),
           responseMimeType: 'application/json',
-          responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA,
+          ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
           maxOutputTokens: 12000,
         },
       });
+      try {
+        response = await baseCall(true);
+      } catch (strictErr) {
+        const sMsg = String(strictErr?.message || '');
+        if (strictErr?.status === 400 || /INVALID_ARGUMENT/i.test(sMsg)) {
+          console.warn(`[PIPELINE-C] ${model} rejected strict schema/thinking (400), retrying in relaxed JSON mode...`);
+          response = await baseCall(false);
+        } else {
+          throw strictErr;
+        }
+      }
       modelUsed = model;
       break;
     } catch (providerError) {
