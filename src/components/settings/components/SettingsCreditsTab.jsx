@@ -74,7 +74,7 @@ export default function SettingsCreditsTab({
             </span>
           </div>
           <span className="text-xs font-mono text-zinc-400 tabular-nums">
-            {pack.perCredit}
+            {pack.validity}
           </span>
         </div>
 
@@ -131,7 +131,7 @@ export default function SettingsCreditsTab({
               </span>
             </div>
             <p className="text-xs text-zinc-400 text-pretty">
-              1 Short equals roughly ₹1. Credits never expire and work across Reels, Video Studio, and Image tools.
+              Shorts credits work across UGC Ads, Product Shoots, Video Studio, Remix, and Image tools.
             </p>
           </div>
 

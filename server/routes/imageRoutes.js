@@ -120,16 +120,22 @@ export default function createRouter(deps) {
             if (client && targetUserId) {
                 const { data } = await client
                     .from('profiles')
-                    .select('shorts_balance, brand_voice, tier, role, email')
+                    .select('*')
                     .eq('id', targetUserId)
                     .maybeSingle();
                 profile = data;
             }
 
+            const isLiteModel = modelLower === 'nano-banana-2-lite' || modelLower === 'nb2-lite' || modelLower === 'gemini-3.1-flash-lite' || modelLower === 'gemini-3.1-flash-lite-image';
+            const hasActiveUnlimitedLite = Boolean(isLiteModel && profile?.unlimited_lite_until && new Date(profile.unlimited_lite_until) > new Date());
+            if (hasActiveUnlimitedLite) {
+                requiredCredits = 0;
+            }
+
             const isFreeTier = (!profile?.tier || profile?.tier === 'FREE' || profile?.tier === 'free') && profile?.role !== 'admin' && profile?.email !== 'premspaw@gmail.com';
             const isGptModel = modelLower.includes('gpt') || modelLower.includes('sunburst') || modelLower.includes('flare') || modelLower.includes('dall') || modelLower.includes('openai');
 
-            if (isFreeTier) {
+            if (isFreeTier && !hasActiveUnlimitedLite) {
                 const brandVoice = profile?.brand_voice || {};
                 const gptUsed = brandVoice.free_gpt_images_used || 0;
                 
@@ -150,7 +156,7 @@ export default function createRouter(deps) {
                 }
             }
 
-            if (targetUserId) {
+            if (targetUserId && requiredCredits > 0) {
                 const creditReason = req.body.creditReason || 'cinematic_image_generation';
                 console.log(`[Generate Image] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} using model: ${model} (reason: ${creditReason})`);
                 await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);

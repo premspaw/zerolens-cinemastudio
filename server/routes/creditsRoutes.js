@@ -69,9 +69,13 @@ export default function createRouter(deps) {
             // 1. Fetch current balance (server-side, bypasses RLS intentionally)
             let { data: profile } = await client
                 .from('profiles')
-                .select('shorts_balance, brand_voice, tier, role')
+                .select('*')
                 .eq('id', user.id)
                 .maybeSingle();
+
+            if (profile && profile.role !== 'admin' && user.email !== 'premspaw@gmail.com' && profile.credits_expires_at && new Date(profile.credits_expires_at) < new Date()) {
+                return res.status(402).json({ error: 'Your Shorts credits have expired. Please purchase a pack to continue.', balance: 0 });
+            }
 
             if (!profile) {
                 const initialBal = user.email === 'premspaw@gmail.com' ? 15000 : 60;
@@ -221,6 +225,8 @@ export default function createRouter(deps) {
             let newTier = null;
             let priceAmount = 0;
             let planName = 'TOP-UP';
+            let validityDays = 90;
+            let unlimitedLiteDays = 0;
 
             switch (planId.toLowerCase()) {
                 case 'starter':
@@ -230,10 +236,11 @@ export default function createRouter(deps) {
                 case '299':
                 case '300':
                 case '399':
-                    creditsToAdd = 250;
+                    creditsToAdd = 300;
                     newTier = 'STARTER';
                     priceAmount = 299;
                     planName = 'Starter Fuel';
+                    validityDays = 90;
                     break;
                 case 'creator':
                 case 'creator-pro':
@@ -245,6 +252,7 @@ export default function createRouter(deps) {
                     newTier = null;
                     priceAmount = 999;
                     planName = 'Creator Pro';
+                    validityDays = 180;
                     break;
                 case 'influencer':
                 case 'studio':
@@ -260,6 +268,8 @@ export default function createRouter(deps) {
                     newTier = 'INFLUENCER';
                     priceAmount = 2499;
                     planName = 'Studio Master';
+                    validityDays = 365;
+                    unlimitedLiteDays = 7;
                     break;
                 case 'director':
                 case 'enterprise-bulk':
@@ -272,6 +282,8 @@ export default function createRouter(deps) {
                     newTier = 'DIRECTOR';
                     priceAmount = 4999;
                     planName = 'Enterprise Bulk';
+                    validityDays = 365;
+                    unlimitedLiteDays = 7;
                     break;
                 case 'enterprise':
                 case 'business':
@@ -286,6 +298,8 @@ export default function createRouter(deps) {
                     newTier = 'ENTERPRISE';
                     priceAmount = 9999;
                     planName = 'Agency Max';
+                    validityDays = 365;
+                    unlimitedLiteDays = 7;
                     break;
                 default:
                     return res.status(400).json({ error: "Invalid plan ID" });
@@ -293,7 +307,7 @@ export default function createRouter(deps) {
 
             const { data: profile, error: err1 } = await supabase
                 .from('profiles')
-                .select('shorts_balance')
+                .select('*')
                 .eq('id', userId)
                 .single();
 
@@ -302,17 +316,35 @@ export default function createRouter(deps) {
                 return res.status(500).json({ error: "Could not fetch user profile" });
             }
 
-            const newBalance = profile.shorts_balance + creditsToAdd;
+            const nowMs = Date.now();
+            const isExpired = Boolean(profile.credits_expires_at && new Date(profile.credits_expires_at).getTime() < nowMs);
+            const newBalance = (isExpired ? 0 : (profile.shorts_balance ?? 0)) + creditsToAdd;
+            const validityBaseMs = (profile.credits_expires_at && new Date(profile.credits_expires_at).getTime() > nowMs)
+                ? new Date(profile.credits_expires_at).getTime()
+                : nowMs;
+            const nextExpiresAt = new Date(validityBaseMs + validityDays * 86400000).toISOString();
 
-            const profileUpdate = { shorts_balance: newBalance };
+            const profileUpdate = {
+                shorts_balance: newBalance,
+                credits_expires_at: nextExpiresAt,
+                ...(unlimitedLiteDays > 0
+                    ? { unlimited_lite_until: new Date(nowMs + unlimitedLiteDays * 86400000).toISOString() }
+                    : {})
+            };
             if (newTier) {
                 profileUpdate.tier = newTier;
             }
 
-            const { error: err2 } = await supabase
+            let { error: err2 } = await supabase
                 .from('profiles')
                 .update(profileUpdate)
                 .eq('id', userId);
+
+            if (err2) {
+                // Fallback if validity migration columns aren't created yet
+                const fallbackUpdate = { shorts_balance: newBalance, ...(newTier ? { tier: newTier } : {}) };
+                ({ error: err2 } = await supabase.from('profiles').update(fallbackUpdate).eq('id', userId));
+            }
 
             if (err2) {
                 console.error("[SERVER] Pricing Update Error (Update):", err2);

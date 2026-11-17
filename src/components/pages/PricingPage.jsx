@@ -36,27 +36,29 @@ const PricingPage = () => {
     const plans = [
         {
             name: "Starter",
-            monthlyPrice: 399,
-            yearlyPrice: 319,
-            originalPrice: 799,
-            discount: "50% OFF",
+            monthlyPrice: 299,
+            yearlyPrice: 299,
+            originalPrice: 399,
+            discount: "25% OFF",
             period: "/3mo",
-            yearlyText: "One-time · No renewal",
-            creditsSummary: "400 Shorts Credits",
-            description: "An affordable kickstart with a 6-Month setup value layout!",
+            yearlyText: "One-time · 3 Months Validity",
+            creditsSummary: "300 Shorts Credits",
+            description: "Quick kickstart with 3 months credit validity and all AI tools.",
             image: "https://jdepbrbujambxvtdiwla.supabase.co/storage/v1/object/public/templates/2a3c4c1e-fd65-4909-bfee-36190c085d94.png",
             outputSummary: [
-                { label: "10s UGC Video Ads", count: "~13 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Commercial Video Ads", count: "~8 HD Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Master Photos", count: "~400 Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
+                { label: "5–10s UGC Video Ads", count: "4–6 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
+                { label: "Product Ads (5–10s)", count: "4–5 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
+                { label: "AI Studio Images", count: "300+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
             ],
             features: [
-                "400 High-Speed Renders (Credits)",
-                "Up to 13 UGC Video Ads (10s)",
-                "Up to 400 Nano Banana Images",
+                "300 High-Speed Renders (Credits)",
+                "4–6 UGC Video Ads (5–10s)",
+                "4–5 Product Shoot Ads (5–10s)",
+                "300+ AI Studio Images",
                 "Highest Quality Editing Images (GPT 2.5)",
                 "Remix Studio (Remix any video or style)",
                 "Object Swap Studio (AI Object replacement)",
+                "Credits valid for 3 Months",
                 "Standard Text-to-Speech (TTS)",
                 "Seedance Video Mode Access",
                 "Standard Motion Control (Presets)",
@@ -66,7 +68,6 @@ const PricingPage = () => {
                 "Standard Reference Board",
                 "Storyboard in a click",
                 "Angles in a click",
-                "Starter Consistent Character",
                 "2 Concurrent Jobs",
                 "Standard Support"
             ],
@@ -82,25 +83,27 @@ const PricingPage = () => {
             name: "Influencer",
             monthlyPrice: 2499,
             yearlyPrice: 1999,
-            originalPrice: 4999,
-            discount: "50% OFF",
-            period: "/3mo",
-            yearlyText: "One-time · No renewal",
+            originalPrice: 3499,
+            discount: "29% OFF",
+            period: "/1yr",
+            yearlyText: "One-time · 1 Year Validity",
             creditsSummary: "2,600 Shorts Credits",
             description: "The choice for professional creators and growing visual brands.",
             image: "/pricing/influencer.png",
             outputSummary: [
-                { label: "10s UGC Video Ads", count: "~86 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Commercial Video Ads", count: "~52 HD Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Master Photos", count: "~2,600 Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
+                { label: "5–10s UGC Video Ads", count: "~37 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
+                { label: "Product Ads (5–10s)", count: "~37 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
+                { label: "AI Studio Images", count: "2,600+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
             ],
             features: [
                 "2,600 High-Speed Renders (Credits)",
-                "Up to 86 UGC Video Ads (10s)",
-                "Up to 2,600 Nano Banana Images",
+                "Unlimited Nano Banana Lite Images for 7 Days",
+                "~37 UGC / Product Ads (5–10s, ~70⚡ avg)",
+                "2,600+ AI Studio Images",
                 "Highest Quality Editing Images (GPT 2.5)",
                 "Remix Studio (Remix any video or scene)",
                 "Object Swap Studio (AI Object replacement)",
+                "Credits valid for 1 Year",
                 "Premium TTS Voice Output",
                 "Standard Motion Control & Presets",
                 "Influencer Seedance Video Mode",
@@ -110,8 +113,6 @@ const PricingPage = () => {
                 "Commercial Ads Creator",
                 "Reference Board for Cinematic",
                 "Standard Soul Images & Video",
-                "Storyboard in a click",
-                "Angles in a click (Standard)",
                 "3 Consistent Characters",
                 "4 Concurrent Jobs",
                 "Priority Support"
@@ -128,25 +129,27 @@ const PricingPage = () => {
             name: "Director",
             monthlyPrice: 4999,
             yearlyPrice: 3999,
-            originalPrice: 9999,
-            discount: "50% OFF",
-            period: "/6mo",
-            yearlyText: "One-time · No renewal",
+            originalPrice: 6999,
+            discount: "29% OFF",
+            period: "/1yr",
+            yearlyText: "One-time · 1 Year Validity",
             creditsSummary: "5,500 Shorts Credits",
             description: "Advanced horsepower for Agencies and Power Users.",
             image: "/pricing/director.png",
             outputSummary: [
-                { label: "10s UGC Video Ads", count: "~183 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Commercial Video Ads", count: "~114 HD Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Master Photos", count: "~5,500 Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
+                { label: "5–10s UGC Video Ads", count: "~78 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
+                { label: "Product Ads (5–10s)", count: "~78 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
+                { label: "AI Studio Images", count: "5,500+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
             ],
             features: [
                 "5,500 High-Speed Renders (Credits)",
                 "Unlimited Nano Banana Lite Images for 7 Days",
-                "Up to 183 UGC Video Ads (10s)",
+                "~78 UGC / Product Ads (5–10s, ~70⚡ avg)",
+                "5,500+ AI Studio Images",
                 "Highest Quality Editing Images (GPT 2.5)",
                 "Remix Studio (Remix any video or style)",
                 "Object Swap Studio (AI Object replacement)",
+                "Credits valid for 1 Year",
                 "Voice Cloning & Custom TTS Profiles",
                 "Advanced Motion Control & Emotions",
                 "Director Seedance & Cinematic Modes",
@@ -158,7 +161,6 @@ const PricingPage = () => {
                 "Director Soul Images & Video",
                 "Collab Storyboard in a click",
                 "Camera Angles in a click (All)",
-                "AI Agent Autopilot Mode (1 Agent)",
                 "10 Consistent Characters",
                 "8 Concurrent Jobs",
                 "24/7 Dedicated Support"
@@ -169,42 +171,42 @@ const PricingPage = () => {
             iconColor: "text-[#D4FF00]",
             buttonText: "Go Professional",
             popular: true,
-            link: "https://rzp.io/rzp/bFVSdvM9"
+            link: "https://rzp.io/rzp/bcCR05bt"
         },
         {
             name: "Enterprise",
             monthlyPrice: 9999,
             yearlyPrice: 7999,
-            originalPrice: 19999,
-            discount: "50% OFF",
-            period: "/6mo",
-            yearlyText: "One-time · No renewal",
+            originalPrice: 14999,
+            discount: "33% OFF",
+            period: "/1yr",
+            yearlyText: "One-time · 1 Year Validity",
             creditsSummary: "11,000 Shorts Credits",
             description: "Maximum cinematic Enterprise Tier for Commercial workflows and large volumes.",
             image: "/pricing/enterprise.png",
             outputSummary: [
-                { label: "10s UGC Video Ads", count: "~366 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Commercial Video Ads", count: "~229 HD Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Master Photos", count: "~11,000 Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
+                { label: "5–10s UGC Video Ads", count: "~157 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
+                { label: "Product Ads (5–10s)", count: "~157 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
+                { label: "AI Studio Images", count: "11,000+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
             ],
             features: [
                 "11,000 High-Speed Renders (Credits)",
                 "Unlimited Nano Banana Lite Images for 7 Days",
-                "Up to 366 UGC Video Ads (10s)",
+                "~157 UGC / Product Ads (5–10s, ~70⚡ avg)",
+                "11,000+ AI Studio Images",
                 "Highest Quality Editing Images (GPT 2.5)",
                 "Remix Studio (Full Remix Engine)",
                 "Object Swap Studio (AI Object replacement)",
+                "Credits valid for 1 Year",
                 "Unlimited Custom TTS & Voice Cloning",
                 "Full Motion Control & Emotion Syncing",
                 "Seedance & Cinematic 4K Video Production",
                 "Marketing Mode Bulk Turnarounds",
                 "Enterprise UGC Autopilot Renders (No Prompting)",
                 "Enterprise Preloaded Templates",
-                "Unlimited Commercial Ads Production",
                 "Collab Reference Board for Cinematic",
-                "Studio Soul Images & Video Unlimited",
                 "Enterprise Storyboard in a click",
-                "Bulk Angles in a click (Unlimited)",
+                "Bulk Angles in a click",
                 "AI Agent Team Collaboration (All Agents)",
                 "Unlimited Consistent Characters",
                 "16 Concurrent Jobs",
@@ -216,7 +218,7 @@ const PricingPage = () => {
             iconColor: "text-purple-400",
             buttonText: "Get Enterprise",
             popular: false,
-            link: "https://rzp.io/rzp/bK6mnEe"
+            link: "https://rzp.io/rzp/fLdtNkEx"
         }
     ];
 
@@ -227,19 +229,20 @@ const PricingPage = () => {
             price: '₹299',
             originalPrice: '₹399',
             discount: '25% OFF',
-            credits: 250,
+            credits: 300,
             originalCredits: null,
-            desc: 'Quick Boost · 250 Shorts',
+            desc: 'Quick Boost · 300 Shorts · 3 Months',
             link: 'https://rzp.io/rzp/WhaNtMa',
             popular: false,
             badge: 'Quick Boost',
             deliverables: [
-                { icon: '📱', label: '10s UGC Video Ads', value: '~8 Ads' },
-                { icon: '📸', label: 'AI Master Images', value: '~250 - 500 Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Remix Any Video or Style' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'Instant Object Replacement' },
+                { icon: '📱', label: '5–10s UGC Video Ads', value: '4–6 Ads' },
+                { icon: '🎬', label: 'Product Ads (5–10s)', value: '4–5 Ads' },
+                { icon: '📸', label: 'AI Studio Images', value: '300+ Photos' },
+                { icon: '✨', label: 'Remix Studio', value: 'Included' },
+                { icon: '🔄', label: 'Object Swap Studio', value: 'Included' },
                 { icon: '🎨', label: 'Highest Quality Editing', value: 'GPT 2.5 Available' },
-                { icon: '⚡', label: 'Credits Validity', value: 'Never Expires' }
+                { icon: '⚡', label: 'Credits Validity', value: '3 Months' }
             ]
         },
         {
@@ -250,17 +253,18 @@ const PricingPage = () => {
             discount: '33% OFF',
             credits: 1000,
             originalCredits: null,
-            desc: '1:1 Standard · 1,000 Shorts',
+            desc: '1,000 Shorts · 6 Months Validity',
             link: 'https://rzp.io/rzp/4U0cJGRV',
             popular: true,
             badge: 'MOST POPULAR',
             deliverables: [
-                { icon: '📱', label: '10s UGC Video Ads', value: '~33 Ads' },
-                { icon: '📸', label: 'AI Master Images', value: '~1,000 - 2,000 Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Remix Any Video or Style' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'Instant Object Replacement' },
+                { icon: '📱', label: '5–10s UGC Video Ads', value: '~14 Ads' },
+                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~14 Ads' },
+                { icon: '📸', label: 'AI Studio Images', value: '1,000+ Photos' },
+                { icon: '✨', label: 'Remix Studio', value: 'Included' },
+                { icon: '🔄', label: 'Object Swap Studio', value: 'Included' },
                 { icon: '🎨', label: 'Highest Quality Editing', value: 'GPT 2.5 Available' },
-                { icon: '⚡', label: 'Credits Validity', value: 'Never Expires' }
+                { icon: '⚡', label: 'Credits Validity', value: '6 Months' }
             ]
         },
         {
@@ -271,19 +275,19 @@ const PricingPage = () => {
             discount: '29% OFF',
             credits: 2600,
             originalCredits: 2500,
-            desc: '+100 Bonus Shorts (2,600 Total)',
+            desc: '+100 Bonus Shorts · 1 Year Validity',
             bonus: '+100 BONUS',
             link: 'https://rzp.io/rzp/nM3CK28p',
             popular: false,
             badge: 'PRO STUDIO · 2,600 SHORTS',
             deliverables: [
-                { icon: '📱', label: '10s UGC Video Ads', value: '~86 Ads' },
+                { icon: '📱', label: '5–10s UGC Video Ads', value: '~37 Ads' },
+                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~37 Ads' },
                 { icon: '🎁', label: 'Nano Banana Lite', value: 'UNLIMITED 7 Days', highlight: true },
-                { icon: '📸', label: 'AI Master Images', value: '~2,600 - 5,200 Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Remix Any Video or Scene' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'AI Object Replacement' },
-                { icon: '🎨', label: 'Highest Quality Editing', value: 'GPT 2.5 Available' },
-                { icon: '⚡', label: 'Bonus Shorts', value: '+100 Extra Included' }
+                { icon: '📸', label: 'AI Studio Images', value: '2,600+ Photos' },
+                { icon: '✨', label: 'Remix Studio', value: 'Included' },
+                { icon: '🔄', label: 'Object Swap Studio', value: 'Included' },
+                { icon: '⚡', label: 'Credits Validity', value: '1 Year' }
             ]
         },
         {
@@ -294,19 +298,19 @@ const PricingPage = () => {
             discount: '29% OFF',
             credits: 5500,
             originalCredits: 5000,
-            desc: '+500 Bonus Shorts (5,500 Total)',
+            desc: '+500 Bonus Shorts · 1 Year Validity',
             bonus: '+500 BONUS',
             link: 'https://rzp.io/rzp/bcCR05bt',
             popular: false,
             badge: 'BEST VALUE · +500 BONUS',
             deliverables: [
-                { icon: '📱', label: '10s UGC Video Ads', value: '~183 Ads' },
+                { icon: '📱', label: '5–10s UGC Video Ads', value: '~78 Ads' },
+                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~78 Ads' },
                 { icon: '🎁', label: 'Nano Banana Lite', value: 'UNLIMITED 7 Days', highlight: true },
-                { icon: '📸', label: 'AI Master Images', value: '~5,500 - 11,000 Photos' },
+                { icon: '📸', label: 'AI Studio Images', value: '5,500+ Photos' },
                 { icon: '✨', label: 'Remix Studio', value: 'Full Remix Engine' },
                 { icon: '🔄', label: 'Object Swap Studio', value: 'Full Object Replacement' },
-                { icon: '🎨', label: 'Highest Quality Editing', value: 'GPT 2.5 Available' },
-                { icon: '⚡', label: 'Bonus Shorts', value: '+500 Extra Included' }
+                { icon: '⚡', label: 'Credits Validity', value: '1 Year' }
             ]
         },
         {
@@ -317,19 +321,19 @@ const PricingPage = () => {
             discount: '33% OFF',
             credits: 11000,
             originalCredits: 10000,
-            desc: '+1,000 Bonus Shorts (11k Total)',
+            desc: '+1,000 Bonus Shorts · 1 Year Validity',
             bonus: '+1,000 BONUS',
             link: 'https://rzp.io/rzp/fLdtNkEx',
             popular: false,
             badge: 'MAX VOLUME · +1,000 BONUS',
             deliverables: [
-                { icon: '📱', label: '10s UGC Video Ads', value: '~366 Ads' },
+                { icon: '📱', label: '5–10s UGC Video Ads', value: '~157 Ads' },
+                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~157 Ads' },
                 { icon: '🎁', label: 'Nano Banana Lite', value: 'UNLIMITED 7 Days', highlight: true },
-                { icon: '📸', label: 'AI Master Images', value: '~11,000 - 22,000 Photos' },
+                { icon: '📸', label: 'AI Studio Images', value: '11,000+ Photos' },
                 { icon: '✨', label: 'Remix Studio', value: 'Agency Remix Engine' },
                 { icon: '🔄', label: 'Object Swap Studio', value: 'Agency Object Swap' },
-                { icon: '🎨', label: 'Highest Quality Editing', value: 'GPT 2.5 Available' },
-                { icon: '⚡', label: 'Bonus Shorts', value: '+1,000 Extra Included' }
+                { icon: '⚡', label: 'Credits Validity', value: '1 Year' }
             ]
         }
     ];
@@ -350,7 +354,6 @@ const PricingPage = () => {
                         <span className="px-2 py-0.5 rounded-full bg-[#D4FF00]/10 border border-[#D4FF00]/30 text-[#D4FF00] font-mono text-[9px] font-black uppercase tracking-wider">
                             ⚡ ZeroLens Studio Packs
                         </span>
-                        <span className="text-[10px] text-zinc-400 font-mono">1 Short ≈ ₹1</span>
                     </div>
                     <h1 className="text-xl sm:text-2xl md:text-3xl font-black uppercase tracking-tight text-white flex items-center gap-2">
                         Studio Production Plans
@@ -596,11 +599,11 @@ const PricingPage = () => {
                                 Instant Shorts Top-Up Packs
                             </h2>
                             <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[9px] font-black uppercase tracking-wider">
-                                Never Expire
+                                3M – 1Y Validity
                             </span>
                         </div>
                         <p className="text-[11px] text-zinc-400 mt-1">
-                            <strong className="text-white">Why Shorts?</strong> One universal credit for all ZeroLens tools — Video Ads, AI Photos, Remix, Voice &amp; Edits. Top up anytime at <strong className="text-[#D4FF00]">1 Short ≈ ₹1</strong> + volume bonus Shorts.
+                            <strong className="text-white">Why Shorts?</strong> One universal credit for all ZeroLens tools — Video Ads, AI Photos, Remix, Voice &amp; Edits, plus volume bonus Shorts.
                         </p>
                     </div>
                 </div>

@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, X, RefreshCw } from 'lucide-react';
-import { CATEGORIES } from '../templatesConstants';
+import { Upload, X, RefreshCw, Film, Image as ImageIcon, Plus, Cpu, Sparkles } from 'lucide-react';
+import { CATEGORIES, IMAGE_TEMPLATE_MODELS } from '../templatesConstants';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 
@@ -9,6 +9,8 @@ export function TemplateAdminUploadModal({
   showAdminUpload,
   setShowAdminUpload,
   handleAdminUploadSubmit,
+  uploadMediaType,
+  setUploadMediaType,
   fileInputRef,
   handleFileChange,
   uploadPreview,
@@ -20,8 +22,18 @@ export function TemplateAdminUploadModal({
   setUploadCategory,
   uploadPrompt,
   setUploadPrompt,
+  uploadDefaultModel,
+  setUploadDefaultModel,
+  uploadUseTemplateAsRef,
+  setUploadUseTemplateAsRef,
+  uploadExtraRefs,
+  handleAddExtraRefFiles,
+  handleRemoveExtraRef,
   isUploading,
 }) {
+  const extraRefInputRef = useRef(null);
+  const isImageMode = uploadMediaType === 'image';
+
   return (
     <AnimatePresence>
       {showAdminUpload && (
@@ -30,27 +42,29 @@ export function TemplateAdminUploadModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={() => setShowAdminUpload(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto"
+          className="fixed inset-0 z-[120] flex items-center justify-center p-2.5 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto"
         >
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.95, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-lg bg-[#0C0C0E] border border-[#2A2E3D] rounded-3xl p-4 sm:p-6 shadow-[0_25px_60px_rgba(0,0,0,0.95)] space-y-4 my-auto"
+            className="relative w-full max-w-lg bg-[#0C0C0E] border border-[#2A2E3D] rounded-3xl p-4 sm:p-6 shadow-[0_25px_60px_rgba(0,0,0,0.95)] space-y-4 my-auto max-h-[92dvh] overflow-y-auto custom-scrollbar"
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-[#2A2E3D] pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-[#D5FF40]/15 border border-[#D5FF40]/30 flex items-center justify-center text-[#D5FF40]">
-                  <Upload size={16} />
+                  {isImageMode ? <ImageIcon size={16} /> : <Upload size={16} />}
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-black uppercase text-white tracking-tight">
-                    Upload 9:16 Video Template
+                    {isImageMode ? 'Add Image Template' : 'Upload 9:16 Video Template'}
                   </h3>
                   <p className="text-[10px] text-[#C0C2B8] font-mono">
-                    Add a new template to the public viral library
+                    {isImageMode
+                      ? 'Add a trending image, prompt & default AI model'
+                      : 'Add a new video template to the public viral library'}
                   </p>
                 </div>
               </div>
@@ -63,12 +77,44 @@ export function TemplateAdminUploadModal({
               </button>
             </div>
 
+            {/* Template Type Toggle (Video vs Image) */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-black/60 border border-[#2A2E3D]">
+              <button
+                type="button"
+                onClick={() => setUploadMediaType('video')}
+                className={cn(
+                  'py-2 px-3 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                  !isImageMode
+                    ? 'bg-[#D5FF40] text-[#0C0C0E] shadow-sm'
+                    : 'text-[#C0C2B8] hover:text-white'
+                )}
+              >
+                <Film size={13} />
+                <span>Video Template</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUploadMediaType('image')}
+                className={cn(
+                  'py-2 px-3 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+                  isImageMode
+                    ? 'bg-[#D5FF40] text-[#0C0C0E] shadow-sm'
+                    : 'text-[#C0C2B8] hover:text-white'
+                )}
+              >
+                <ImageIcon size={13} />
+                <span>Image Template</span>
+              </button>
+            </div>
+
             {/* Form */}
             <form onSubmit={handleAdminUploadSubmit} className="space-y-3.5">
-              {/* Video Picker (File or URL) */}
+              {/* Media Picker (File or URL) */}
               <div className="space-y-1.5">
                 <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] block">
-                  1. Video File or Direct URL (9:16 Vertical)
+                  {isImageMode
+                    ? '1. Trending Photo or Image URL (9:16 Recommended)'
+                    : '1. Video File or Direct URL (9:16 Vertical)'}
                 </label>
 
                 {/* File Upload Box */}
@@ -79,26 +125,42 @@ export function TemplateAdminUploadModal({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="video/mp4,video/quicktime,video/webm"
+                    accept={
+                      isImageMode
+                        ? 'image/jpeg,image/png,image/webp,image/*'
+                        : 'video/mp4,video/quicktime,video/webm'
+                    }
                     onChange={handleFileChange}
                     className="hidden"
                   />
 
                   {uploadPreview ? (
                     <div className="relative aspect-[9/16] max-h-48 mx-auto rounded-xl overflow-hidden bg-black">
-                      <video
-                        src={
-                          uploadPreview.startsWith('blob:')
-                            ? uploadPreview
-                            : resolveUrl(uploadPreview)
-                        }
-                        autoPlay
-                        loop
-                        muted
-                        playsInline
-                        className="w-full h-full object-cover"
-                      />
-                      <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] font-mono bg-black/70 px-2 py-0.5 rounded text-[#D5FF40]">
+                      {isImageMode ? (
+                        <img
+                          src={
+                            uploadPreview.startsWith('blob:') || uploadPreview.startsWith('data:')
+                              ? uploadPreview
+                              : resolveUrl(uploadPreview)
+                          }
+                          alt="Template preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <video
+                          src={
+                            uploadPreview.startsWith('blob:')
+                              ? uploadPreview
+                              : resolveUrl(uploadPreview)
+                          }
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          className="w-full h-full object-cover"
+                        />
+                      )}
+                      <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] font-mono bg-black/75 px-2 py-0.5 rounded text-[#D5FF40]">
                         Tap to replace
                       </span>
                     </div>
@@ -106,10 +168,14 @@ export function TemplateAdminUploadModal({
                     <div className="space-y-1.5 py-2">
                       <Upload size={24} className="text-[#D5FF40] mx-auto animate-bounce" />
                       <p className="text-xs font-bold text-white">
-                        Tap to upload video from phone / PC
+                        {isImageMode
+                          ? 'Tap to upload trending image from phone / PC'
+                          : 'Tap to upload video from phone / PC'}
                       </p>
                       <p className="text-[10px] font-mono text-[#C0C2B8]">
-                        MP4, MOV, WebM (Recommended: 9:16 ratio)
+                        {isImageMode
+                          ? 'JPG, PNG, WebP (Recommended: 9:16 ratio)'
+                          : 'MP4, MOV, WebM (Recommended: 9:16 ratio)'}
                       </p>
                     </div>
                   )}
@@ -120,14 +186,92 @@ export function TemplateAdminUploadModal({
                   <input
                     type="url"
                     value={uploadVideoUrl}
-                    onChange={(e) => {
-                      setUploadVideoUrl(e.target.value);
-                    }}
-                    placeholder="Or paste direct video URL (https://...)"
+                    onChange={(e) => setUploadVideoUrl(e.target.value)}
+                    placeholder={
+                      isImageMode
+                        ? 'Or paste direct image URL (https://...)'
+                        : 'Or paste direct video URL (https://...)'
+                    }
                     className="w-full px-3 py-2 rounded-xl bg-black/60 border border-[#2A2E3D] text-xs font-mono text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]/60 transition-colors"
                   />
                 </div>
               </div>
+
+              {/* Image Reference Options (Image Mode Only) */}
+              {isImageMode && (
+                <div className="rounded-2xl bg-black/40 border border-[#2A2E3D] p-3 space-y-2.5">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold text-white block">
+                        Send template photo as AI reference
+                      </span>
+                      <span className="text-[10px] text-[#C0C2B8] block">
+                        Like ChatGPT, sends this photo along with the prompt &amp; user&apos;s photo
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={uploadUseTemplateAsRef}
+                      onChange={(e) => setUploadUseTemplateAsRef(e.target.checked)}
+                      className="w-4 h-4 accent-[#D5FF40] rounded cursor-pointer shrink-0"
+                    />
+                  </label>
+
+                  {/* Optional Extra Reference Images */}
+                  <div className="pt-1 border-t border-white/5 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#C0C2B8]">
+                        Extra Style / Prop Refs (Optional, {uploadExtraRefs.length}/8)
+                      </span>
+                      {uploadExtraRefs.length < 8 && (
+                        <button
+                          type="button"
+                          onClick={() => extraRefInputRef.current?.click()}
+                          className="text-[10px] font-bold text-[#D5FF40] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus size={11} /> Add Ref
+                        </button>
+                      )}
+                      <input
+                        ref={extraRefInputRef}
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,image/*"
+                        onChange={(e) => {
+                          if (e.target.files?.length) {
+                            handleAddExtraRefFiles(e.target.files);
+                            e.target.value = '';
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </div>
+                    {uploadExtraRefs.length > 0 && (
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                        {uploadExtraRefs.map((ref) => (
+                          <div
+                            key={ref.id}
+                            className="relative w-12 h-12 rounded-lg overflow-hidden border border-[#2A2E3D] shrink-0 bg-black"
+                          >
+                            <img
+                              src={ref.preview || resolveUrl(ref.url)}
+                              alt="Ref"
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveExtraRef(ref.id)}
+                              className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                            >
+                              <X size={10} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Template Title */}
               <div className="space-y-1">
@@ -139,7 +283,11 @@ export function TemplateAdminUploadModal({
                   required
                   value={uploadTitle}
                   onChange={(e) => setUploadTitle(e.target.value)}
-                  placeholder="e.g. Neon Birthday Sparkle, Wedding Sunset Walk"
+                  placeholder={
+                    isImageMode
+                      ? 'e.g. Old Money Editorial, Neon Cyberpunk Portrait'
+                      : 'e.g. Neon Birthday Sparkle, Wedding Sunset Walk'
+                  }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-[#2A2E3D] text-xs text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]/60 transition-colors"
                 />
               </div>
@@ -149,7 +297,7 @@ export function TemplateAdminUploadModal({
                 <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] block">
                   3. Folder / Category
                 </label>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {CATEGORIES.filter((c) => c.id !== 'all').map((cat) => {
                     const Icon = cat.icon;
                     const isSelected = uploadCategory === cat.id;
@@ -177,20 +325,79 @@ export function TemplateAdminUploadModal({
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] block">
-                    4. Universal Remix Prompt
+                    4. Universal {isImageMode ? 'Image' : 'Remix'} Prompt
                   </label>
                   <span className="text-[9px] font-mono text-[#D5FF40]">
-                    Pre-populates in Remix box
+                    {isImageMode ? 'Sent with user photo + refs' : 'Pre-populates in Remix box'}
                   </span>
                 </div>
                 <textarea
                   rows={3}
                   value={uploadPrompt}
                   onChange={(e) => setUploadPrompt(e.target.value)}
-                  placeholder="Enter the prompt that guides the AI when a user remixes this template (e.g. 'Transform subject from Image 1 with cinematic lighting...')"
+                  placeholder={
+                    isImageMode
+                      ? "Enter the prompt for this look (e.g. 'Place the person from the uploaded photo into this exact golden-hour editorial portrait style...')"
+                      : "Enter the prompt that guides the AI when a user remixes this template (e.g. 'Transform subject from Image 1 with cinematic lighting...')"
+                  }
                   className="w-full p-2.5 rounded-xl bg-black/60 border border-[#2A2E3D] text-xs text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]/60 transition-colors resize-none leading-relaxed"
                 />
               </div>
+
+              {/* Default Model Selection (Image Mode Only) */}
+              {isImageMode && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] flex items-center gap-1.5">
+                      <Cpu size={12} className="text-[#D5FF40]" />
+                      <span>5. Default AI Model</span>
+                    </label>
+                    <span className="text-[9px] font-mono text-[#C0C2B8]">
+                      Pre-selected for users
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {IMAGE_TEMPLATE_MODELS.map((m) => {
+                      const active = uploadDefaultModel === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setUploadDefaultModel(m.id)}
+                          className={cn(
+                            'p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5',
+                            active
+                              ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white shadow-[0_0_12px_rgba(213,255,64,0.2)]'
+                              : 'bg-black/40 border-[#2A2E3D] text-[#C0C2B8] hover:text-white'
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-black truncate flex items-center gap-1">
+                              {active && <Sparkles size={10} className="text-[#D5FF40] shrink-0" />}
+                              <span className="truncate">{m.label}</span>
+                            </div>
+                            <div className="text-[9px] font-mono text-[#C0C2B8]/80 truncate">
+                              {m.provider} · {m.cost}⚡
+                            </div>
+                          </div>
+                          {m.badge && (
+                            <span
+                              className={cn(
+                                'text-[8px] font-mono font-black uppercase px-1.5 py-0.5 rounded shrink-0',
+                                active
+                                  ? 'bg-[#D5FF40] text-[#0C0C0E]'
+                                  : 'bg-white/10 text-[#C0C2B8]'
+                              )}
+                            >
+                              {m.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Submit Button */}
               <div className="pt-2">
@@ -207,7 +414,11 @@ export function TemplateAdminUploadModal({
                   ) : (
                     <>
                       <Upload size={15} className="text-[#0C0C0E]" />
-                      <span>Publish Template to Library</span>
+                      <span>
+                        {isImageMode
+                          ? 'Publish Image Template'
+                          : 'Publish Template to Library'}
+                      </span>
                     </>
                   )}
                 </button>
