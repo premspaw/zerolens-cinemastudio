@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "zerolens-ai-studio",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "Draft Instagram Reels scripts, get guidance for editing in ZeroEdits, create AI images and videos with ZeroLens, and find your saved assets.",
   "author": {
     "name": "ZeroLens AI Studio",

@@ -111,7 +111,7 @@ export async function handleAuthorizeGet(req,res){
   if(!authorizeParams(p)||(p.resource&&p.resource!==MCP_RESOURCE))return res.status(400).send('Invalid OAuth client, resource, redirect URI or S256 challenge.');
   try{
     const nonce=random(),expires=Date.now()+600000,csrf=nonce+'.'+expires+'.'+formSignature(p,nonce,expires);
-    res.setHeader('Set-Cookie','__Host-zerolens-oauth='+csrf+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600');
+    res.setHeader('Set-Cookie','__Host-zerolens-oauth='+csrf+'; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=600');
     res.setHeader('Content-Type','text/html; charset=utf-8');
     res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     const fields={client_id:p.client_id,redirect_uri:p.redirect_uri,state:p.state||'',resource:p.resource,
@@ -133,7 +133,10 @@ export async function handleAuthorizePost(req,res,deps={}){
     const cookie=(req.headers?.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('__Host-zerolens-oauth='))?.slice(22);
     const [nonce,expires,signature]=String(p.csrf||'').split('.');
     if(!constantEqual(cookie,p.csrf)||!nonce||!Number.isFinite(Number(expires))||Number(expires)<Date.now()
-      ||!constantEqual(signature,formSignature(p,nonce,Number(expires))))return res.status(403).send('Invalid CSRF token.');
+      ||!constantEqual(signature,formSignature(p,nonce,Number(expires)))){
+      console.warn('[MCP OAuth] CSRF check failed:', { hasCookie: Boolean(cookie), cookieMatch: constantEqual(cookie,p.csrf), expired: Number(expires)<Date.now() });
+      return res.status(403).send('Invalid CSRF token.');
+    }
     if(typeof p.email!=='string'||p.email.length>254||typeof p.password!=='string'||p.password.length>1024)
       return res.status(400).send('Invalid email or password.');
     const url=(process.env.SUPABASE_URL||process.env.VITE_SUPABASE_URL||'').trim();
@@ -148,7 +151,7 @@ export async function handleAuthorizePost(req,res,deps={}){
       redirectUri:p.redirect_uri,challenge:p.code_challenge,resource:p.resource,expiresAt:Date.now()+300000});
     const target=new URL(p.redirect_uri);target.searchParams.set('code',code);if(p.state)target.searchParams.set('state',p.state);
     target.searchParams.set('iss',MCP_ISSUER);
-    res.setHeader('Set-Cookie','__Host-zerolens-oauth=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0');
+    res.setHeader('Set-Cookie','__Host-zerolens-oauth=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0');
     return res.redirect(target.toString());
   }catch{return res.status(503).send('Authorization unavailable. Please retry.');}
 }

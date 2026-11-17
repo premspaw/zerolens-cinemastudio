@@ -8,8 +8,12 @@
         "com.openai": {
           "auth": {
             "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            },
             "authorizationUrl": "https://zerolens.in/api/mcp/auth/authorize",
-            "tokenUrl": "https://zerolens.in/api/mcp/auth/token"
+            "tokenUrl": "https://zerolens.in/api/mcp/auth/token",
+            "registrationUrl": "https://zerolens.in/api/mcp/auth/register"
           }
         }
       }
