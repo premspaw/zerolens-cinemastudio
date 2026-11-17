@@ -18,6 +18,7 @@ import {
 import Pip from "@zeroedits/components/Pip";
 import type { HeaderTab } from "@zeroedits/components/AppleDockNav";
 import { useZeeBrain } from "@zeroedits/lib/zee-brain";
+import { useAppStore } from "../../../store";
 
 interface ZeeViewProps {
   onSwitchToTab: (tab: HeaderTab) => void;
@@ -93,8 +94,8 @@ export default function ZeeView({
       title: "Style, Captions & SFX",
       summary:
         "Adds word-synced captions, motion-graphic cutaways, Z3D stylized scenes, and scene-matched sound effects.",
-      tab: "ai",
-      action: "Open AI Studio",
+      tab: "edit",
+      action: "Open Edit Studio",
       accent: "#F59E0B",
       icon: <Sparkles size={17} />,
     },
@@ -163,8 +164,8 @@ export default function ZeeView({
         "Keeps characters, palette, and typography consistent across scenes",
         "Inspect and edit Script, Cast, Scenes, Cuts, and Audio per beat",
       ],
-      tab: "ai",
-      cta: "Explore AI Studio",
+      tab: "edit",
+      cta: "Open Edit Studio",
       icon: <Layers size={18} />,
     },
     {
@@ -241,10 +242,10 @@ export default function ZeeView({
 
               <button
                 type="button"
-                onClick={() => onSwitchToTab("ai")}
+                onClick={() => useAppStore.getState().setActiveTab("ai")}
                 className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#D5FF40] hover:text-[#D5FF40] cursor-pointer"
               >
-                <Sparkles size={16} /> AI Studio
+                <Sparkles size={16} /> AI
               </button>
             </div>
           </div>
@@ -414,10 +415,10 @@ export default function ZeeView({
           )}
           <button
             type="button"
-            onClick={() => onSwitchToTab("ai")}
+            onClick={() => useAppStore.getState().setActiveTab("ai")}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A2E3D] bg-[#0D0F14] px-3.5 py-2 text-xs font-semibold text-white transition hover:border-[#D5FF40] hover:text-[#D5FF40] cursor-pointer"
           >
-            AI Studio
+            AI
           </button>
           <button
             type="button"

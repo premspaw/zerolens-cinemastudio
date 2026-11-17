@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
-import { SHORTS_COST } from '../../../config/shortsConfig';
+import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { extractVideoFrame, downloadDirect, getVideoDuration } from '../../../lib/videoUtils';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import {
@@ -751,13 +751,7 @@ export function useStudioPageState() {
     }
     if (panelTab === 'transition') {
       if (activeEngine.includes('omni') || activeEngine.includes('flash')) {
-        let costPerSec = 5;
-        const resLower = (resolution || '720p').toLowerCase();
-        if (resLower === '4k') costPerSec = generateAudio ? 19 : 15;
-        else if (resLower === '1080p') costPerSec = generateAudio ? 8 : 6;
-        else if (resLower === '360p') costPerSec = generateAudio ? 5 : 4;
-        else costPerSec = generateAudio ? 6 : 5;
-        return Math.ceil(costPerSec * 1.1 * duration);
+        return getOmniFlashRatePerSec(resolution) * (Number(duration) || 5);
       }
       const resLower = (resolution || '720p').toLowerCase();
       const isMini = activeEngine === 'seedance-mini';
@@ -783,13 +777,7 @@ export function useStudioPageState() {
       return Math.ceil(costPerSec * (Number(duration) || 5));
     }
     if (panelTab === 'omni' || panelTab === 'omni-multi' || activeEngine.includes('omni')) {
-      let costPerSec = 5;
-      const resLower = (resolution || '720p').toLowerCase();
-      if (resLower === '4k') costPerSec = generateAudio ? 19 : 15;
-      else if (resLower === '1080p') costPerSec = generateAudio ? 8 : 6;
-      else if (resLower === '360p') costPerSec = generateAudio ? 5 : 4;
-      else costPerSec = generateAudio ? 6 : 5; // 720p
-      return Math.ceil(costPerSec * 1.1 * duration);
+      return getOmniFlashRatePerSec(resolution) * (Number(duration) || 5);
     }
     return Math.round(duration * 2.5 * (generateAudio ? 1.5 : 1));
   }, [panelTab, activeEngine, resolution, generateAudio, duration, motionMode, motionRefVideoDuration]);
@@ -905,7 +893,7 @@ export function useStudioPageState() {
 
     const resolvedVideoSrc = resolveUrl(rawVideo);
     const durSec = Number(overrideOpts?.duration || extensionDuration) || 4;
-    const reqCredits = durSec * 5;
+    const reqCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
 
     if (userCredits < reqCredits) {
       const showToast = useAppStore.getState().showToast;
@@ -976,7 +964,7 @@ export function useStudioPageState() {
           ref_images: resolvedOmniImgs,
           resolution: resolution === '4k' ? '1080p' : resolution,
           generateAudio: generateAudio,
-          model: 'gemini-omni-1.1-flash',
+          model: 'gemini-omni-1.2-flash',
           userId,
           projectId: activeProjectId,
           creditReason: 'omni_video_extension'
@@ -1091,7 +1079,7 @@ export function useStudioPageState() {
     }
 
     const durSec = Number(overrideOpts?.duration || duration || 5);
-    const reqCredits = durSec * 5;
+    const reqCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
 
     if (userCredits < reqCredits) {
       const showToast = useAppStore.getState().showToast;
@@ -1120,7 +1108,7 @@ export function useStudioPageState() {
       type: 'video',
       status: 'generating',
       loading: true,
-      prompt: `Omni 1.1 Edit: ${finalPrompt}`,
+      prompt: `Omni 1.2 Edit: ${finalPrompt}`,
       aspect: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
       aspectRatio: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
       timestamp: Date.now(),
@@ -1163,7 +1151,7 @@ export function useStudioPageState() {
           ref_images: resolvedOmniImgs,
           resolution: resolution === '4k' ? '1080p' : resolution,
           generateAudio: generateAudio,
-          model: 'gemini-omni-1.1-flash',
+          model: 'gemini-omni-1.2-flash',
           userId,
           projectId: activeProjectId,
           creditReason: 'omni_video_edit'
@@ -1206,7 +1194,7 @@ export function useStudioPageState() {
             type: 'video',
             prompt: finalPrompt,
             aspect: tempItem.aspectRatio,
-            engine: 'gemini-omni-1.1-flash',
+            engine: 'gemini-omni-1.2-flash',
             userId,
             projectId: activeProjectId
           })
@@ -1228,7 +1216,7 @@ export function useStudioPageState() {
 
       if (refreshShorts) refreshShorts();
       const showToast = useAppStore.getState().showToast;
-      if (showToast) showToast("Omni 1.1 Video Edit finished successfully!", "success");
+      if (showToast) showToast("Omni 1.2 Video Edit finished successfully!", "success");
     } catch (err) {
       console.error('[StudioPage] Video Edit error:', err);
       if (refreshShorts) refreshShorts();
@@ -1303,7 +1291,7 @@ export function useStudioPageState() {
       engineToUse === 'omni-flash-pro' || 
       engineToUse.includes('vortex') || 
       engineToUse.includes('wan') || 
-      customOptions?.multiRefEngine === 'vortex-3.0'
+      (panelTab === 'omni-multi' && customOptions?.multiRefEngine === 'vortex-3.0')
     );
     const isOmni = !isRemix && !isMotion && !isFlashPro && (
       engineToUse.includes('omni') || 
@@ -1389,7 +1377,7 @@ export function useStudioPageState() {
         : isFlashPro
         ? 'Flash Pro'
         : isOmni 
-        ? 'Omni Flash 1.1'
+        ? 'Omni Flash 1.2'
         : isSeedance 
         ? (engineToUse.includes('fast') ? 'Seedance Fast' : engineToUse.includes('mini') ? 'Seedance Mini' : engineToUse.includes('2.5') ? 'Seedance 2.5 Pro' : 'Seedance 2.0')
         : engineToUse;
@@ -1681,7 +1669,7 @@ export function useStudioPageState() {
                 resolution: validRes,
                 aspectRatio: activeRatio,
                 generateAudio: !!activeAudio,
-                model: 'gemini-omni-1.1-flash',
+                model: 'gemini-omni-1.2-flash',
                 userId,
                 projectId: targetProj
               })
@@ -2017,7 +2005,7 @@ export function useStudioPageState() {
           payload = {
             prompt: directedPrompt,
             motionPrompt: directedPrompt,
-            model: 'gemini-omni-1.1-flash',
+            model: 'gemini-omni-1.2-flash',
             task: taskToUse,
             duration: activeDuration,
             aspectRatio: activeRatio,
@@ -2478,9 +2466,9 @@ export function useStudioPageState() {
       dur = await getVideoDuration(item.url);
     }
 
-    if (dur > 10.05) {
+    if (dur > 15.05) {
       const formattedDur = Math.round(dur * 10) / 10;
-      const errMsg = `Video reference exceeds 10s limit (${formattedDur}s detected). Only clips up to 10s are allowed.`;
+      const errMsg = `Video reference exceeds 15s limit (${formattedDur}s detected). Only clips up to 15s are allowed.`;
       if (showToast) showToast(errMsg, "error");
       else alert(errMsg);
       return;
@@ -2664,7 +2652,8 @@ export function useStudioPageState() {
         }
       } else {
         if (spendShorts && userId) {
-          const spendResult = await spendShorts(userId, 2, 'image_upscale_4k');
+          const upscaleCost = SHORTS_COST.image_upscale_4k || 13;
+          const spendResult = await spendShorts(userId, upscaleCost, 'image_upscale_4k');
           if (!spendResult.success) {
             if (showToast) showToast("Insufficient Shorts for 2K upscale.", "error");
             return;

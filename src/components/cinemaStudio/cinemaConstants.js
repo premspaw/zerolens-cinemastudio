@@ -94,7 +94,7 @@ export const LOADING_MESSAGES = [
 
 export const ENGINES = [
   { id: 'vortex-3.0',                    label: 'Flash Pro',       icon: '🌀', desc: 'Wan 3.0 · 4 Slots · Up to 30s (5.8–23⚡/s)', cost: 11.5 },
-  { id: 'omni-flash',                    label: 'Omni Flash 1.1',  icon: '✨', desc: 'Google Gemini Omni Flash 1.1 — Multimodal Camera & Voice (5⚡/s)', cost: 5 },
+  { id: 'omni-flash',                    label: 'Omni Flash 1.2',  icon: '✨', desc: 'Google Gemini Omni 1.2 Flash — 9⚡/s HD (3–27⚡/s)', cost: 9 },
   { id: 'seedance-2.5',                  label: 'Seedance 2.5',    icon: '⚡', desc: 'ByteDance — 8⚡/s (480p) / 10⚡/s (720p)', cost: 10 },
   { id: 'seedance-fast',                 label: 'Seedance Fast',   icon: '🚀', desc: 'ByteDance — 5⚡/s (480p) / 12⚡/s (720p)', cost: 5 },
   { id: 'seedace',                       label: 'Seedance 2.0',    icon: '🎯', desc: 'ByteDance — 15⚡/s (720p) / 35⚡/s (1080p)', cost: 15 },
@@ -103,12 +103,12 @@ export const ENGINES = [
 ];
 
 export const IMAGE_ENGINES = [
-  { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', icon: '☀️', desc: 'OpenAI 2.5 — Editing precision & highest quality — 2.5⚡ flat rate', cost: 2.5 },
-  { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    icon: '✨', desc: 'OpenAI 2.5 — Ultra-fast everyday image gen — 1.5⚡ flat rate',       cost: 1.5 },
-  { id: 'nano-banana-2-lite',     label: 'NB2 Lite',         icon: '⚡', desc: 'Google ultra-fast lite engine — 0.5⚡ flat rate',                    cost: 0.5 },
-  { id: 'nano-banana-2',          label: 'NB2',              icon: '🎨', desc: 'Google highest-fidelity photo gen — 1⚡ flat rate',                  cost: 1 },
-  { id: 'nano-banana-pro',        label: 'NB2 Pro',          icon: '💎', desc: 'Google maximum fidelity image engine — 3⚡ flat rate',               cost: 3 },
-  { id: 'gpt-image-2',            label: 'GPT Image Pro',    icon: '🤖', desc: 'OpenAI layout & text design — 2⚡ flat rate',                         cost: 2 },
+  { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', icon: '☀️', desc: 'OpenAI 2.5 — 8⚡ (1K) · 22⚡ (2K) · 30⚡ (4K)', cost: 8 },
+  { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    icon: '✨', desc: 'OpenAI 2.5 — 6⚡ (1K) · 18⚡ (2K) · 25⚡ (4K)', cost: 6 },
+  { id: 'nano-banana-2-lite',     label: 'NB2 Lite',         icon: '⚡', desc: 'Google ultra-fast lite engine — 5⚡ (1K)',       cost: 5 },
+  { id: 'nano-banana-2',          label: 'NB2',              icon: '🎨', desc: 'Google photo engine — 9⚡ (1K) · 13⚡ (2K) · 20⚡ (4K)', cost: 9 },
+  { id: 'nano-banana-pro',        label: 'NB2 Pro',          icon: '💎', desc: 'Google Pro studio — 19⚡ (1K) · 27⚡ (2K) · 40⚡ (4K)', cost: 19 },
+  { id: 'gpt-image-2',            label: 'GPT Image Pro',    icon: '🤖', desc: 'OpenAI layout & text — 7⚡ (1K) · 20⚡ (2K) · 27⚡ (4K)', cost: 7 },
 ];
 
 export const STYLE_OPTIONS = [

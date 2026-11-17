@@ -34,7 +34,7 @@ export default function SettingsPreferencesTab({
             onChange={(e) => setDefaultEngine(e.target.value)}
             className="w-full bg-[#0a0a10] border border-white/15 focus:border-[#D5FF40] rounded-xl p-3 text-xs text-white outline-none font-medium cursor-pointer"
           >
-            <option value="gemini-omni-1.1-flash">Google Gemini Omni 1.1 Flash (Multimodal Keyframes)</option>
+            <option value="gemini-omni-1.2-flash">Google Gemini Omni 1.2 Flash (Multimodal Keyframes)</option>
             <option value="kling-motion">Kling 3.0 Motion Control (Subject Image + Motion Driver)</option>
             <option value="veo-3.1-preview">Veo 3.1 Cinema Engine (High-Fidelity)</option>
           </select>

@@ -7,6 +7,9 @@ export function KeyframeTab({
   panelTab,
   transitionSubTab,
   setTransitionSubTab,
+  setActiveEngine,
+  resolution,
+  setResolution,
   duration,
   gallery = [],
   setGalleryPickerSlot,
@@ -35,7 +38,11 @@ export function KeyframeTab({
         <div className="p-1 bg-black/60 rounded-2xl border border-white/[0.08] flex items-center gap-1 shadow-inner">
           <button
             type="button"
-            onClick={() => setTransitionSubTab('sequence')}
+            onClick={() => {
+              setTransitionSubTab('sequence');
+              setActiveEngine?.('seedance-2.5');
+              if (resolution === '4k') setResolution?.('1080p');
+            }}
             className={cn(
               "flex-1 py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all text-center cursor-pointer",
               transitionSubTab === 'sequence'
@@ -47,7 +54,10 @@ export function KeyframeTab({
           </button>
           <button
             type="button"
-            onClick={() => setTransitionSubTab('omni-keyframe')}
+            onClick={() => {
+              setTransitionSubTab('omni-keyframe');
+              setActiveEngine?.('gemini-omni-1.2-flash');
+            }}
             className={cn(
               "flex-1 py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all text-center cursor-pointer",
               transitionSubTab === 'omni-keyframe'
@@ -55,7 +65,7 @@ export function KeyframeTab({
                 : "text-zinc-400 hover:text-zinc-200"
             )}
           >
-            Omni Keyframe
+            Omni 1.2 Keyframe
           </button>
         </div>
       )}
@@ -67,7 +77,7 @@ export function KeyframeTab({
             <ImageIcon className="size-3 text-[#c8f135]" />
             <span>
               {panelTab === 'transition' && transitionSubTab === 'omni-keyframe'
-                ? 'Omni Flash 1.1 Keyframe Conditioning'
+                ? 'Omni Flash 1.2 Keyframe Conditioning'
                 : panelTab === 'transition'
                 ? 'Seedance 2.5 Transition Keyframes'
                 : 'Keyframe Conditioning'}
@@ -217,7 +227,7 @@ export function KeyframeTab({
         </div>
       </div>
 
-      {/* Driving Reference Video (Omni 1.1 + Omni Keyframe sub-tab) */}
+      {/* Driving Reference Video (Omni 1.2 + Omni Keyframe sub-tab) */}
       {(panelTab === 'omni' || (panelTab === 'transition' && transitionSubTab === 'omni-keyframe')) && (
         <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.08] hover:border-cyan-500/40 transition-all flex flex-col gap-1.5 relative shadow-md">
           <div className="flex items-center justify-between">
@@ -263,7 +273,7 @@ export function KeyframeTab({
               className="aspect-video w-full rounded-lg border border-dashed border-white/15 hover:border-cyan-400/50 bg-white/[0.01] hover:bg-cyan-500/[0.04] transition-all flex flex-col items-center justify-center gap-0.5 text-zinc-500 hover:text-cyan-300 cursor-pointer select-none p-1"
             >
               <Upload size={12} className="text-cyan-400/70" />
-              <span className="text-[8px] font-bold uppercase tracking-wider">Driving Video (Max 10s)</span>
+              <span className="text-[8px] font-bold uppercase tracking-wider">Driving Video (Max 15s)</span>
             </button>
           )}
         </div>
@@ -274,7 +284,7 @@ export function KeyframeTab({
         panelTab === 'transition' && transitionSubTab === 'sequence'
           ? "Describe how the scene transforms from @Image1 to @Image2 smoothly"
           : (panelTab === 'transition' && transitionSubTab === 'omni-keyframe')
-          ? "Describe keyframe transition with Omni 1.1 Flash using <START_FRAME> and <END_FRAME>"
+          ? "Describe keyframe transition with Omni 1.2 Flash using <START_FRAME> and <END_FRAME>"
           : "Describe keyframe transition"
       )}
     </div>

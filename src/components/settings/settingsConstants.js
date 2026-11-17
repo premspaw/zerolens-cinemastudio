@@ -3,7 +3,7 @@ export const SHORTS_RATE_GUIDE = [
     id: 'ugc_ad',
     label: 'UGC / Product Ad (5–10s)',
     cost: '~70⚡ avg',
-    detail: 'Omni Flash / Seedance',
+    detail: 'Omni Flash 1.2 (9⚡/s HD) / Seedance',
     color: 'text-cyan-300 bg-cyan-500/10 border-cyan-500/25'
   },
   {
@@ -16,8 +16,8 @@ export const SHORTS_RATE_GUIDE = [
   {
     id: 'image',
     label: 'AI Studio Image',
-    cost: '0.5–3⚡',
-    detail: 'Nano Banana / GPT 2.5',
+    cost: '5–27⚡',
+    detail: 'Lite 5⚡ · NB2 9⚡ · GPT 6–8⚡',
     color: 'text-violet-300 bg-violet-500/10 border-violet-500/25'
   },
   {

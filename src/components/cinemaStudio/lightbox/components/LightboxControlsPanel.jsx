@@ -192,13 +192,13 @@ export function LightboxControlsPanel({
             </button>
           )}
 
-          {/* 4. EDIT VIDEO (OMNI 1.1) */}
+          {/* 4. EDIT VIDEO (OMNI 1.2) */}
           {lightboxItem.type !== 'image' && (
             <button
               type="button"
               onClick={handleRemixScene}
               className="col-span-2 flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#D5FF40]/35 bg-[#D5FF40]/15 hover:bg-[#D5FF40]/25 backdrop-blur-md text-[#D5FF40] hover:text-white transition-all group cursor-pointer shadow-sm active:scale-[0.98]"
-              title="Edit video with Omni 1.1"
+              title="Edit video with Omni 1.2"
             >
               <Sparkles size={13} className="text-[#D5FF40] shrink-0" />
               <span className="text-[10px] font-bold uppercase tracking-wider text-white">🎨 Edit Video</span>

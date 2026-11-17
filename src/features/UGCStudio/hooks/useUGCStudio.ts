@@ -10,7 +10,7 @@ import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import { cn } from '../../../lib/utils';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
-import { calculateEngineCredits } from '../../../config/shortsConfig';
+import { calculateEngineCredits, calculateImageEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
 import { buildNicheHookContext } from '../constants/hookLibrary';
@@ -2993,6 +2993,7 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
             userId: currentUserId,
             folder: activeProjectId || 'default',
             projectId: activeProjectId || 'default',
+            creditReason: 'veo_fast',
             referenceImages: refImages,
             ...(refImages[0] && { image: refImages[0] }),
             ...(refImages[1] && { secondImage: refImages[1] })
@@ -3067,6 +3068,7 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
             userId: currentUserId,
             folder: activeProjectId || 'default',
             projectId: activeProjectId || 'default',
+            creditReason: 'veo_fast',
             referenceImages: refImages,
             ...(refImages[0] && { image: refImages[0] }),
             ...(refImages[1] && { secondImage: refImages[1] })
@@ -3515,12 +3517,8 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
   };
 
   const getImageCost = () => {
-    if (imgEngine === 'gpt-image-2.5-sunburst') return 2.5;
-    if (imgEngine === 'gpt-image-2.5-flare') return 1.5;
-    if (imgEngine === 'gpt2') return 2;
-    if (imgEngine === 'nb2-lite') return 0.5;
-    if (imgEngine === 'nano_banana' || imgEngine === 'nano-banana-pro') return 3;
-    return 1;
+    const resolvedId = imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nano_banana' ? 'nano-banana-pro' : imgEngine;
+    return calculateImageEngineCredits(resolvedId, { quality: gpt2Quality || 'medium' });
   };
 
   const getCurrentCost = (isMontage = false, customDuration?: number) => {
@@ -3553,8 +3551,7 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
       });
     }
 
-    const costPerSec = audioOn ? 6 : 5;
-    return Math.ceil(costPerSec * 1.1 * duration);
+    return getOmniFlashRatePerSec(videoResolution || '720p') * duration;
   };
 
   // ─── GENERATE ALL SHOTS (multi-cut loop) ───────────────────────────────
@@ -4223,6 +4220,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
             userId: currentUserId,
             folder: activeProjectId || 'default',
             projectId: activeProjectId || 'default',
+            creditReason: 'veo_fast',
             referenceImages: allRefImages,
             ...(primaryImage && { image: primaryImage }),
             ...(secondaryImage && { secondImage: secondaryImage }),
@@ -4261,6 +4259,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
             userId: currentUserId,
             folder: activeProjectId || 'default',
             projectId: activeProjectId || 'default',
+            creditReason: 'veo_fast',
             referenceImages: refImages,
           }),
         });

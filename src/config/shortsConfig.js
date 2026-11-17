@@ -1,10 +1,11 @@
 export const SHORTS_COST = {
-    // Image Gen
-    image_nano_banana: 1,
-    image_nano_banana_2: 2,
-    image_nano_banana_pro: 3,
-    image_upscale_4k: 2,
-    image_grid_multishot: 2,
+    // Image Gen (1K / standard +30% margin @ ₹96/USD)
+    image_nano_banana: 9,
+    image_nano_banana_lite: 5,
+    image_nano_banana_2: 9,
+    image_nano_banana_pro: 19,
+    image_upscale_4k: 13, // 2K NB2 refinement (40 for NB Pro 4K)
+    image_grid_multishot: 9,
 
     // UGC
     ugc_product_scan: 0.5,
@@ -80,11 +81,11 @@ export const SHORTS_COST = {
     // AI Influencer (Higgsfield AI Influencer - $0.05 wholesale + 30% margin = ₹6 / 6 Shorts)
     ai_influencer: 6,
 
-    // Ads Studio (Higgsfield Ads Studio v1.0 & Multi-Engine Commercial Workflows)
-    ads_studio_higgsfield: 3,
-    ads_studio_sunburst: 2.5,
-    ads_studio_flare: 1.5,
-    ads_studio_nano_banana: 1,
+    // Ads Studio (Higgsfield Ads Studio v1.0 & Multi-Engine Commercial Workflows, +30% margin)
+    ads_studio_higgsfield: 9,
+    ads_studio_sunburst: 8,
+    ads_studio_flare: 6,
+    ads_studio_nano_banana: 19,
 
     // ZeroEdits Studio (Tactile Story & Editorial AI)
     zeroedits_script_gen: 2,
@@ -98,6 +99,66 @@ export const SHORTS_COST = {
     script_brain_gen: 1,
     script_transcribe: 1,
 };
+
+/**
+ * Gemini Omni 1.2 Flash per-second credit rate (+30% margin @ ₹96/USD,
+ * accounting for $1.50/1M input + $9.00/1M text output + $12.00/1M video output).
+ */
+export function getOmniFlashRatePerSec(resolution = '720p') {
+    const resLower = String(resolution || '720p').toLowerCase();
+    if (resLower === '4k') return 27;
+    if (resLower === '1080p') return 14;
+    if (resLower === '360p') return 3;
+    return 9; // 720p default
+}
+
+/**
+ * Image generation credit rate (+30% margin @ ₹96/USD, factoring input prompt/ref tokens,
+ * thinking/text output tokens, and image output tokens across Google & OpenAI engines).
+ */
+export function calculateImageEngineCredits(engineId, options = {}) {
+    const engLower = String(engineId || 'nano-banana-2').toLowerCase();
+    const resHint = String(options.imageSize || options.resolution || '720p').toLowerCase();
+    const qHint = String(options.quality || '').toLowerCase();
+
+    const is4K = resHint.includes('4k') || resHint.includes('4096') || qHint === 'max';
+    const is2K = !is4K && (resHint.includes('2k') || resHint.includes('2048') || resHint.includes('1080p') || qHint === 'high' || qHint === 'hd' || qHint === 'xhigh');
+    const isLow = qHint === 'low' || qHint === 'sd' || (!qHint && resHint.includes('480p'));
+
+    if (engLower.includes('sunburst')) {
+        if (qHint === 'xhigh' || qHint === 'max' || is4K) return 30;
+        if (qHint === 'high' || is2K) return 22;
+        if (isLow) return 4;
+        return 8; // medium / auto (1K)
+    }
+    if (engLower.includes('flare')) {
+        if (qHint === 'xhigh' || qHint === 'max' || is4K) return 25;
+        if (qHint === 'high' || is2K) return 18;
+        if (isLow) return 4;
+        return 6; // medium / auto (1K)
+    }
+    if (engLower === 'gpt-image-2' || engLower === 'gpt-image-pro' || engLower === 'gpt2' || engLower === 'gpt-image' || engLower === 'gpt-image-standard' || engLower === 'gpt-image-hd') {
+        if (engLower === 'gpt-image-hd' || qHint === 'high' || is2K) return 20;
+        if (qHint === 'xhigh' || qHint === 'max' || is4K) return 27;
+        if (isLow) return 4;
+        return 7; // medium / auto (1K)
+    }
+    if (engLower.includes('lite')) {
+        return 5; // NB2 Lite (1K capped)
+    }
+    if (engLower === 'nano-banana-2-open' || engLower === 'nb2-open') {
+        return 9; // NB2 Open (1K capped)
+    }
+    if (engLower.includes('pro') || engLower === 'nano_banana') {
+        if (is4K) return 40;
+        if (is2K) return 27;
+        return 19; // 1K
+    }
+    // Nano Banana 2 / 2.1 (gemini-3.1-flash-image)
+    if (is4K) return 20;
+    if (is2K) return 13;
+    return 9; // 1K
+}
 
 /**
  * Calculates the exact credit cost for any studio engine based on user parameters
@@ -127,18 +188,7 @@ export function calculateEngineCredits(engineId, options = {}) {
     } = options;
 
     if (activeTab === 'image') {
-        const imgMap = {
-            'nano-banana': 1,
-            'nano-banana-2': 2,
-            'nano-banana-2.1': 2,
-            'nano-banana-pro': 3,
-            'gpt-image-standard': 2,
-            'gpt-image-hd': 4,
-            'gpt-image': 2,
-            'sunburst': 2,
-            'flare': 2
-        };
-        return imgMap[engineId] || 1;
+        return calculateImageEngineCredits(engineId, options);
     }
 
     const dur = Number(duration) || 5;
@@ -153,32 +203,22 @@ export function calculateEngineCredits(engineId, options = {}) {
             const rate = (resLower === '1080p' || motionMode === 'pro' || motionMode === '1080p') ? 18 : 14;
             return rate * klingDur;
         }
-        // Motion Control Easy (Omni Flash 1.1 - 10s fixed)
+        // Motion Control Easy (Omni 1.2 Flash - 10s fixed)
         const motionDur = 10;
-        let costPerSec = 5;
-        if (resLower === '1080p' || motionMode === 'pro' || motionMode === '1080p') {
-            costPerSec = generateAudio ? 8 : 6;
-        } else {
-            costPerSec = generateAudio ? 6 : 5; // 720p HD
-        }
-        return Math.ceil(costPerSec * 1.1 * motionDur);
+        const motionRes = (resLower === '1080p' || motionMode === 'pro' || motionMode === '1080p') ? '1080p' : resLower;
+        return getOmniFlashRatePerSec(motionRes) * motionDur;
     }
 
-    // 2. Video Extension (Gemini Omni 1.1 Flash)
+    // 2. Video Extension (Gemini Omni 1.2 Flash)
     if ((panelTab === 'omni-multi' && extensionSourceVideo) || engLower === 'omni_video_extension') {
-        return (Number(extensionDuration) || 4) * 5;
+        return getOmniFlashRatePerSec(resLower) * (Number(extensionDuration) || 4);
     }
 
     // 3. Video Transition
     if (panelTab === 'transition') {
         const isOmniKeyframe = transitionSubTab === 'omni-keyframe' || engLower.includes('omni');
         if (isOmniKeyframe) {
-            let costPerSec = 5;
-            if (resLower === '4k') costPerSec = generateAudio ? 19 : 15;
-            else if (resLower === '1080p') costPerSec = generateAudio ? 8 : 6;
-            else if (resLower === '360p') costPerSec = generateAudio ? 5 : 4;
-            else costPerSec = generateAudio ? 6 : 5;
-            return Math.ceil(costPerSec * 1.1 * dur);
+            return getOmniFlashRatePerSec(resLower) * dur;
         }
         const isMini = engLower.includes('mini') || seedanceSubModel === 'seedance-mini';
         const costPerSec = isMini
@@ -187,7 +227,7 @@ export function calculateEngineCredits(engineId, options = {}) {
         return Math.ceil(costPerSec * dur);
     }
 
-    // 4. Video Edit Studio (Omni 1.1 Video Edit)
+    // 4. Video Edit Studio (Omni 1.2 Video Edit)
     if (engLower.includes('ai-influencer') || engLower.includes('influencer')) {
         return SHORTS_COST.ai_influencer || 6;
     }
@@ -196,7 +236,7 @@ export function calculateEngineCredits(engineId, options = {}) {
             return SHORTS_COST.ai_influencer || 6;
         }
         const remixDur = Math.max(4, Math.min(10, Math.round(Number(motionRefVideoDuration) || dur || 5)));
-        return remixDur * 5;
+        return getOmniFlashRatePerSec(resLower) * remixDur;
     }
 
     // 4.5. Flash Pro (Wan 3.0 via Higgsfield with +20% margin @ ₹96)
@@ -209,14 +249,9 @@ export function calculateEngineCredits(engineId, options = {}) {
         return Math.ceil(costPerSec * dur);
     }
 
-    // 5. Gemini Omni Flash (omni-flash, gemini-omni-1.1-flash, omni)
+    // 5. Gemini Omni 1.2 Flash (omni-flash, gemini-omni-1.2-flash, gemini-omni-1.1-flash, omni)
     if (panelTab === 'omni' || panelTab === 'omni-multi' || engLower.includes('omni')) {
-        let costPerSec = 5;
-        if (resLower === '4k') costPerSec = generateAudio ? 19 : 15;
-        else if (resLower === '1080p') costPerSec = generateAudio ? 8 : 6;
-        else if (resLower === '360p') costPerSec = generateAudio ? 5 : 4;
-        else costPerSec = generateAudio ? 6 : 5; // 720p
-        return Math.ceil(costPerSec * 1.1 * dur);
+        return getOmniFlashRatePerSec(resLower) * dur;
     }
 
     // 6. Veo 3.1 (veo-3.1-generate-preview, veo-3.1-fast-generate-preview, veo-3.1-lite-generate-preview, veo3)

@@ -206,7 +206,7 @@ export function useSidePanelState(props) {
   const handleExtensionGenerate = propHandleExtensionGenerate;
   const handleOmniEditGenerate = propHandleOmniEditGenerate;
 
-  // Video Edit Engine State (Omni 1.1)
+  // Video Edit Engine State (Omni 1.2)
   const storeRemixEngine = useAppStore(state => state.remixEngine);
   const storeSetRemixEngine = useAppStore(state => state.setRemixEngine);
   const [localRemixEngine, setLocalRemixEngine] = useState('omni');
@@ -227,7 +227,7 @@ export function useSidePanelState(props) {
   const [seedanceAddMenuOpen, setSeedanceAddMenuOpen] = useState(false);
   // Sub-tab state for the Transition main tab
   const [transitionSubTab, setTransitionSubTab] = useState('sequence'); // 'sequence' | 'omni-keyframe'
-  // Multi-Ref Engine State (Vortex 3.0 Pro vs Omni Flash 1.1)
+  // Multi-Ref Engine State (Vortex 3.0 Pro vs Omni Flash 1.2)
   const [multiRefEngine, setMultiRefEngine] = useState('vortex-3.0');
 
   const handlePickSeedanceImage = (item, slotIdx) => {
@@ -317,9 +317,9 @@ export function useSidePanelState(props) {
 
   const handlePickGalleryVideo = (item, slotIdx) => {
     const dur = Number(item.duration) || 0;
-    if (dur > 10.05) {
+    if (dur > 15.05) {
       const showToast = useAppStore.getState().showToast;
-      const msg = `Video exceeds 10s limit (${Math.round(dur * 10) / 10}s). Please use a clip up to 10 seconds.`;
+      const msg = `Video exceeds 15s limit (${Math.round(dur * 10) / 10}s). Please use a clip up to 15 seconds.`;
       if (showToast) showToast(msg, "error");
       else alert(msg);
       return;
@@ -1333,11 +1333,11 @@ export function useSidePanelState(props) {
     tempVideo.src = blobUrl;
     tempVideo.onloadedmetadata = () => {
       const dur = tempVideo.duration || 0;
-      if (dur > 10.05) {
+      if (dur > 15.05) {
         URL.revokeObjectURL(blobUrl);
         if (multiVideoRefs[slotIdx]?.current) multiVideoRefs[slotIdx].current.value = '';
         const showToast = useAppStore.getState().showToast;
-        const msg = `Video reference must be 10 seconds or shorter (${Math.round(dur * 10) / 10}s detected).`;
+        const msg = `Video reference must be 15 seconds or shorter (${Math.round(dur * 10) / 10}s detected).`;
         if (showToast) {
           showToast(msg, "error");
         } else {
@@ -1398,7 +1398,7 @@ export function useSidePanelState(props) {
   };
 
   const isVeoEngine = activeEngine.startsWith('veo-3.1') || activeEngine === 'veo3';
-  const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
+  const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.2' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.2-flash' || activeEngine === 'gemini-omni-1.2-flash-preview' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
   const isSeedanceEngine = activeEngine.startsWith('seedan') || activeEngine === 'seedace';
 
   // Dynamic Credits calculation aligned with Vertex AI / Omni backend, Seedance 2.0, and Kling Motion Control
@@ -1481,8 +1481,8 @@ export function useSidePanelState(props) {
     }
 
     startCooldown(8);
-    const isVortex = multiRefEngine === 'vortex-3.0';
-    const engineToUse = isVortex ? 'vortex-3.0' : 'gemini-omni-1.1-flash';
+    const isVortex = panelTab === 'omni-multi' && multiRefEngine === 'vortex-3.0';
+    const engineToUse = isVortex ? 'vortex-3.0' : 'gemini-omni-1.2-flash';
     setPromptText(localPrompt);
     setActiveTab('video');
     setActiveEngine(engineToUse);
@@ -1540,7 +1540,7 @@ export function useSidePanelState(props) {
       omniMultiImages: resolvedMultiImgs,
       multiImageSlots,
       multiReferenceMode: isMultiReference,
-      multiRefEngine,
+      multiRefEngine: panelTab === 'omni-multi' ? multiRefEngine : 'gemini-omni-1.2-flash',
       omniMultiVideos: resolvedMultiVids,
       multiVideoSlots: resolvedMultiVids,
       omniRefVideoPreview: resolvedRefVid,
@@ -1733,7 +1733,7 @@ export function useSidePanelState(props) {
 
     const rawVid = motionRefVideo || motionRefVideoPreview || videoPreview || (seedanceVideos && seedanceVideos[0]);
     if (!rawVid) {
-      const msg = "Please upload or select a Source Video to Edit with Omni 1.1.";
+      const msg = "Please upload or select a Source Video to Edit with Omni 1.2.";
       if (showToast) showToast(msg, "error");
       else alert(msg);
       return;
@@ -1760,7 +1760,7 @@ export function useSidePanelState(props) {
         sourceVideo: rawVid,
         prompt: finalPrompt,
         images: rawImgs,
-        duration: motionRefVideoDuration ? Math.max(4, Math.min(10, Math.round(motionRefVideoDuration))) : 5,
+        duration: motionRefVideoDuration ? Math.max(4, Math.min(15, Math.round(motionRefVideoDuration))) : 5,
         resolution: resolution === '4k' ? '1080p' : (resolution || '720p'),
         aspectRatio,
         generateAudio
@@ -1773,7 +1773,7 @@ export function useSidePanelState(props) {
       Promise.all(rawImgs.map(img => resolveBlobToBase64(img)))
     ]);
 
-    const engineToUse = 'gemini-omni-1.1-flash';
+    const engineToUse = 'gemini-omni-1.2-flash';
     setActiveTab('video');
     setActiveEngine(engineToUse);
     handleGenerate(finalPrompt, engineToUse, {
@@ -1956,13 +1956,13 @@ export function useSidePanelState(props) {
     });
 
     const dur = await checkDuration();
-    if (dur > 10.05) {
+    if (dur > 15.05) {
       setIsVideoUploading(false);
       if (videoInputRef.current) videoInputRef.current.value = '';
       URL.revokeObjectURL(blobUrl);
 
       const showToast = useAppStore.getState().showToast;
-      const msg = `Video reference must be 10 seconds or shorter (${Math.round(dur * 10) / 10}s detected).`;
+      const msg = `Video reference must be 15 seconds or shorter (${Math.round(dur * 10) / 10}s detected).`;
       if (showToast) {
         showToast(msg, "error");
       } else {
@@ -2209,7 +2209,8 @@ export function useSidePanelState(props) {
     { value: 5, label: '5 Seconds', desc: 'Quick burst (5s)' },
     { value: 6, label: '6 Seconds', desc: 'Standard shot (6s)' },
     { value: 8, label: '8 Seconds', desc: 'Extended clip (8s)' },
-    { value: 10, label: '10 Seconds', desc: 'Long sequence (10s)' }
+    { value: 10, label: '10 Seconds', desc: 'Long sequence (10s)' },
+    { value: 15, label: '15 Seconds', desc: 'Maximum duration (15s)' }
   ], []);
 
   const transition25DurationOptions = useMemo(() => [
@@ -2243,7 +2244,7 @@ export function useSidePanelState(props) {
 
   const multiRefEngineOptions = useMemo(() => [
     { value: 'vortex-3.0', label: 'Flash Pro', desc: 'Wan 3.0 · Up to 30s · Audio & Thinking' },
-    { value: 'gemini-omni-1.1-flash', label: 'Omni Flash 1.1', desc: 'Google Omni · Up to 10s · 5⚡/s' }
+    { value: 'gemini-omni-1.2-flash', label: 'Omni Flash 1.2', desc: 'Google Omni 1.2 · Up to 15s · 9⚡/s HD' }
   ], []);
 
   const seedanceDurationOptions = useMemo(() => [
@@ -2290,6 +2291,13 @@ export function useSidePanelState(props) {
   }, [seedanceProvider]);
 
   const resolutionOptions = useMemo(() => {
+    if (panelTab === 'remix') {
+      return [
+        { value: '360p', label: '360p SD', desc: '3⚡/s · Fast edit preview' },
+        { value: '720p', label: '720p HD', desc: '9⚡/s · Crisp HD edit (Default)' },
+        { value: '1080p', label: '1080p FHD', desc: '14⚡/s · High-def master' }
+      ];
+    }
     if ((panelTab === 'omni' || panelTab === 'omni-multi') && multiRefEngine === 'vortex-3.0') {
       return [
         { value: '480p', label: '480p SD', desc: '5.8⚡/s · Fast & Budget (29⚡/5s)' },
@@ -2299,10 +2307,10 @@ export function useSidePanelState(props) {
     }
     if ((panelTab === 'transition' && transitionSubTab === 'omni-keyframe') || panelTab === 'omni' || panelTab === 'omni-multi' || (activeEngine && (activeEngine.includes('omni') || activeEngine.includes('flash')))) {
       return [
-        { value: '360p', label: '360p SD', desc: 'Fast preview' },
-        { value: '720p', label: '720p HD', desc: 'Crisp render' },
-        { value: '1080p', label: '1080p FHD', desc: 'High-def master' },
-        { value: '4k', label: '4K UHD', desc: 'Cinema quality' }
+        { value: '360p', label: '360p SD', desc: '3⚡/s · Fast preview' },
+        { value: '720p', label: '720p HD', desc: '9⚡/s · Crisp HD render' },
+        { value: '1080p', label: '1080p FHD', desc: '14⚡/s · High-def master' },
+        { value: '4k', label: '4K UHD', desc: '27⚡/s · Cinema quality' }
       ];
     }
     if (panelTab === 'transition') {
@@ -2350,28 +2358,6 @@ export function useSidePanelState(props) {
       return [
         { value: '480p', label: '480p SD', desc: '15 cr/s · Fast preview' },
         { value: '720p', label: '720p HD', desc: '25 cr/s · Standard HD' }
-      ];
-    }
-    if (panelTab === 'remix') {
-      return [
-        { value: '480p', label: '480p SD', desc: '5 Shorts · Fast motion render' },
-        { value: '720p', label: '720p HD', desc: '8 Shorts · Standard HD' },
-        { value: '1080p', label: '1080p FHD', desc: '12 Shorts · High-def cinematic' }
-      ];
-    }
-    if (panelTab === 'omni-multi' && multiRefEngine === 'vortex-3.0') {
-      return [
-        { value: '480p', label: '480p SD', desc: '3⚡/s · Fast & Budget (15⚡/5s)' },
-        { value: '720p', label: '720p HD', desc: '6.2⚡/s · Crisp HD Master (31⚡/5s)' },
-        { value: '1080p', label: '1080p FHD', desc: '12.4⚡/s · Cinematic Pro FHD (62⚡/5s)' }
-      ];
-    }
-    if (panelTab === 'omni' || panelTab === 'omni-multi') {
-      return [
-        { value: '360p', label: '360p SD', desc: 'Fast preview' },
-        { value: '720p', label: '720p HD', desc: 'Crisp render' },
-        { value: '1080p', label: '1080p FHD', desc: 'High-def master' },
-        { value: '4k', label: '4K UHD', desc: 'Cinema quality' }
       ];
     }
     return [

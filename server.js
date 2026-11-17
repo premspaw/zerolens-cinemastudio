@@ -2565,6 +2565,7 @@ import createMcpRouter from './server/routes/mcpRoutes.js';
 import createMotionStudioRouter from './server/routes/motionStudioRoutes.js';
 import createEditsRouter from './server/routes/editsRoutes.js';
 import createPipelineBRouter from './server/pipeline-b/pipelineBRouter.js';
+import createPrismRouter from './server/prism-agent/prismRouter.js';
 import { upload as argonUpload, handleArgonAutoEditRequest, DEFAULT_PHOTOSYNTHESIS_MANIFEST } from './server/argonAutoEdit.js';
 import { getOAuthMetadata } from './server/mcp/auth/oauthHandler.js';
 import { MCP_ISSUER, MCP_RESOURCE } from './server/mcp/auth/oauthHandler.js';
@@ -2666,6 +2667,9 @@ app.use('/api', createMotionStudioRouter(deps));
 
 // ── Pipeline B (Gemini 4 Argon Autonomous Video Editor & 100-User Queue) ─────
 app.use('/api/pipeline-b', createPipelineBRouter(deps));
+
+// ── PRISM Agent Sandbox Lab (Isolated from Pipeline B & C) ───────────────────
+app.use('/api/prism-agent', createPrismRouter());
 
 // ── Health & Queue Diagnostics (Railway + 100-User Monitoring) ───────────────
 app.get('/api/health', (req, res) => {

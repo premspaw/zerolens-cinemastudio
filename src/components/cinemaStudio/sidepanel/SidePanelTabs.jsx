@@ -50,7 +50,7 @@ export function SidePanelTabs({
               "p-1.5 sm:p-2 rounded-xl text-neutral-400 hover:text-neutral-100 transition-colors border border-transparent hover:border-white/10 hover:bg-white/[0.05] cursor-pointer focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
               showDocs && "bg-white/[0.08] text-[#c8f135] border-white/15"
             )}
-            title="Omni 1.1 Docs"
+            title="Omni 1.2 Docs"
           >
             <Info size={15} />
           </button>
@@ -145,7 +145,7 @@ export function SidePanelTabs({
               setPanelTab('transition');
               setActiveTab('video');
               if (transitionSubTab === 'omni-keyframe') {
-                setActiveEngine('gemini-omni-1.1-flash');
+                setActiveEngine('gemini-omni-1.2-flash');
               } else {
                 setActiveEngine('seedance-2.5');
                 setDuration(5);
@@ -169,7 +169,7 @@ export function SidePanelTabs({
               setPanelTab('remix');
               setActiveTab('video');
               setRemixEngine('omni');
-              setActiveEngine('gemini-omni-1.1-flash');
+              setActiveEngine('gemini-omni-1.2-flash');
               if (resolution === '4k') setResolution('1080p');
             }}
             className={cn(

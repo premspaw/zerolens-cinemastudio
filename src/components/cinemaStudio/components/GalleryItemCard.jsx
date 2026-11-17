@@ -302,7 +302,7 @@ export const GalleryItemCard = React.memo(function GalleryItemCard({
                         onExtendVideo(item);
                       }}
                       className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#c8f135]/10 border border-[#c8f135]/30 text-[7px] font-black uppercase tracking-wider text-[#c8f135] hover:bg-[#c8f135]/25 hover:border-[#c8f135]/50 transition-all active:scale-95 shrink-0"
-                      title="Extend video length with Omni 1.1 Flash (+4s / +8s)"
+                      title="Extend video length with Omni 1.2 Flash (+4s / +8s)"
                     >
                       <Zap size={7} className="fill-current text-[#c8f135]" /> Extend
                     </button>

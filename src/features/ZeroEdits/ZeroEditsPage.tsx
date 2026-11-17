@@ -22,7 +22,6 @@ import StudioCreditNotification from "./components/StudioCreditNotification";
 import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
 import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
 import { useZeeBrain } from "./lib/zee-brain";
-import StylesPage from "../Styles/StylesPage";
 import { useAppStore } from "../../store";
 import { getApiUrl } from "../../config/apiConfig";
 import { loadPhoneTakeFromCache, deletePhoneTakeFromCache } from "./lib/phoneTakeCache";
@@ -291,8 +290,7 @@ export default function ZeroEditsPage() {
       suppressHydrationWarning
       className={`edits-studio-root w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40] ${
         studio.activeHeaderTab === "edit" ||
-        studio.activeHeaderTab === "director" ||
-        studio.activeHeaderTab === "ai"
+        studio.activeHeaderTab === "director"
           ? "fixed inset-x-0 top-0 bottom-[calc(72px+env(safe-area-inset-bottom,0px))] md:static md:h-[100dvh] overflow-hidden flex flex-col"
           : "min-h-dvh pb-[env(safe-area-inset-bottom)]"
       }`}
@@ -469,10 +467,6 @@ export default function ZeroEditsPage() {
             onSwitchToTab={studio.setActiveHeaderTab}
           />
         </div>
-      ) : studio.activeHeaderTab === "ai" ? (
-        <div className="w-full flex-1 min-h-0 h-full overflow-hidden flex flex-col">
-          <StylesPage layoutMode="template-studio" />
-        </div>
       ) : studio.activeHeaderTab === "post" && !isAdmin ? (
         <div className="flex min-h-[calc(100dvh-2rem)] w-full items-center justify-center px-4 pt-16 pb-10">
           <div className="w-full max-w-lg rounded-[28px] border border-[#2A2E3D] bg-[#14161D]/95 p-8 text-center shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
@@ -499,13 +493,6 @@ export default function ZeroEditsPage() {
                 className="rounded-xl border border-[#2A2E3D] bg-[#191E2C] px-4 py-2.5 text-xs font-semibold text-white transition hover:border-[#D5FF40]/50"
               >
                 Open Edit Studio
-              </button>
-              <button
-                type="button"
-                onClick={() => studio.setActiveHeaderTab("ai")}
-                className="rounded-xl border border-[#2A2E3D] bg-[#191E2C] px-4 py-2.5 text-xs font-semibold text-white transition hover:border-[#D5FF40]/50"
-              >
-                Open AI Studio
               </button>
             </div>
           </div>

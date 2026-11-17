@@ -378,25 +378,20 @@ export default function createRouter(deps) {
             );
             console.log(`[OMNI-I2V] Task: ${requestedTask || 'auto'} | CreditReason: ${req.body.creditReason || 'default'} | HasVideo: ${hasAnyVideo} | RefImages: ${(req.body.ref_images || req.body.refImages || []).length}`);
 
-            // Deduct credits: omni/omni-flash are cost-per-second
+            // Deduct credits: Gemini Omni 1.2 Flash billed per second (+30% margin @ ₹96/USD,
+            // accounting for $1.50/1M input + $9.00/1M text output + $12.00/1M video output)
             let requiredCredits = 10; // Default
             const modelLower = (model || '').toLowerCase();
-            if (requestedTask === 'extend' || requestedTask === 'edit') {
-                requiredCredits = validDuration * 5;
-            } else if (modelLower.includes('omni-flash') || modelLower.includes('flash')) {
-                let costPerSec = 5; // default 720p
+            if (requestedTask === 'extend' || requestedTask === 'edit' || modelLower.includes('omni-flash') || modelLower.includes('flash') || modelLower.includes('omni')) {
+                let costPerSec = 9; // default 720p (₹6.77/s wholesale × 1.30 = ₹8.80/s → 9⚡/s)
                 if (validResolution === '4k') {
-                    costPerSec = generateAudio ? 19 : 15;
+                    costPerSec = 27; // ₹20.12/s wholesale × 1.30 = ₹26.15/s → 27⚡/s
                 } else if (validResolution === '1080p') {
-                    costPerSec = generateAudio ? 8 : 6;
+                    costPerSec = 14; // ₹10.11/s wholesale × 1.30 = ₹13.14/s → 14⚡/s
                 } else if (validResolution === '360p') {
-                    costPerSec = generateAudio ? 5 : 4;
-                } else { // 720p
-                    costPerSec = generateAudio ? 6 : 5;
+                    costPerSec = 3;  // ₹2.32/s wholesale × 1.30 = ₹3.02/s → 3⚡/s
                 }
-                requiredCredits = Math.ceil(costPerSec * 1.3 * validDuration);
-            } else if (modelLower.includes('omni')) {
-                requiredCredits = 3 * validDuration;
+                requiredCredits = Math.ceil(costPerSec * validDuration);
             }
 
             // Client-supplied credit amounts never override server pricing.

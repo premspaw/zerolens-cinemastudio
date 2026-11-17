@@ -2,6 +2,7 @@ import React from 'react';
 import { ImageIcon, Upload, Trash2, Video, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
+import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 
 export function OmniMultiTab({
   omniMultiImages = [],
@@ -15,12 +16,14 @@ export function OmniMultiTab({
   setExtensionSourceVideo,
   extensionDuration,
   setExtensionDuration,
+  resolution = '720p',
   handleClearMultiVideo,
   multiVideoRefs = [],
   handleMultiVideoSelect,
   renderPromptStudio,
   omniMultiVideos = []
 }) {
+  const extRatePerSec = getOmniFlashRatePerSec(resolution);
   return (
     <div className="space-y-3">
       {/* 4 Image Reference Slots */}
@@ -170,7 +173,7 @@ export function OmniMultiTab({
             <div className="flex items-center justify-between text-[9px] font-semibold text-neutral-300">
               <span>Extension Length</span>
               <span className="font-mono tabular-nums text-[#c8f135] font-black">
-                {(Number(extensionDuration) || 4) * 5} Shorts
+                {(Number(extensionDuration) || 4) * extRatePerSec} Shorts
               </span>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
@@ -192,7 +195,7 @@ export function OmniMultiTab({
                   >
                     <div>+{dur}s</div>
                     <div className={cn("text-[7.5px] tabular-nums", isSelected ? "text-black/80 font-bold" : "text-neutral-500")}>
-                      {dur * 5} Cr
+                      {dur * extRatePerSec} Cr
                     </div>
                   </button>
                 );

@@ -76,6 +76,7 @@ const TemplatesPage = lazyWithRetry(() => import('./components/pages/TemplatesPa
 const StylesPage = lazyWithRetry(() => import('./features/Styles/StylesPage'));
 const EditsPage = lazyWithRetry(() => import('./features/ZeroEdits'));
 const EditsMobileRecordPage = lazyWithRetry(() => import('./features/ZeroEdits/MobileRecordPage'));
+const PrismLabPage = lazyWithRetry(() => import('./features/PrismLab/PrismLabPage'));
 const ScriptWriterPage = lazyWithRetry(() => import('./components/pages/ScriptWriterPage'));
 
 
@@ -209,6 +210,7 @@ const FULL_HEIGHT_TABS = new Set([
   'mcp-connection',
   'templates',
   'styles',
+  'ai',
   'ai-create',
   'pipeline-c',
   'design',
@@ -251,6 +253,7 @@ function App() {
         'ads-studio',
         'templates',
         'styles',
+        'ai',
         'ai-create',
         'pipeline-c',
         'remix',
@@ -500,6 +503,7 @@ function App() {
         return <TemplatesPage />;
       case 'styles':
         return <StylesPage />;
+      case 'ai':
       case 'ai-create':
         return <StylesPage layoutMode="template-studio" />;
       case 'pipeline-c':
@@ -611,8 +615,12 @@ function App() {
 }
 
 export default function ZeroLensEntry() {
-  if (window.location.pathname.replace(/\/+$/, '') === '/mobile-record') {
+  const cleanPath = window.location.pathname.replace(/\/+$/, '');
+  if (cleanPath === '/mobile-record') {
     return <React.Suspense fallback={null}><EditsMobileRecordPage /></React.Suspense>;
+  }
+  if (cleanPath === '/prism-lab') {
+    return <React.Suspense fallback={null}><PrismLabPage /></React.Suspense>;
   }
   return <App />;
 }
