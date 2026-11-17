@@ -113,8 +113,8 @@ export async function handleAuthorizePost(req,res,deps={}){
       ||!constantEqual(signature,formSignature(p,nonce,Number(expires))))return res.status(403).send('Invalid CSRF token.');
     if(typeof p.email!=='string'||p.email.length>254||typeof p.password!=='string'||p.password.length>1024)
       return res.status(400).send('Invalid email or password.');
-    const url=process.env.SUPABASE_URL;
-    const key=process.env.SUPABASE_ANON_KEY||process.env.SUPABASE_KEY;
+    const url=(process.env.SUPABASE_URL||process.env.VITE_SUPABASE_URL||'').trim();
+    const key=(process.env.SUPABASE_ANON_KEY||process.env.VITE_SUPABASE_ANON_KEY||process.env.SUPABASE_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||'').trim();
     // Do not mutate the shared server Supabase session by signing a user into it.
     const auth=deps.createOAuthAuthClient?.() || (url&&key?createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}}):null);
     if(!auth)return res.status(503).send('Authentication is not configured.');

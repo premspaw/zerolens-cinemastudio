@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "zerolens-ai-studio",
-  "version": "1.0.8",
+  "version": "1.0.11",
   "description": "Draft Instagram Reels scripts, get guidance for editing in ZeroEdits, create AI images and videos with ZeroLens, and find your saved assets.",
   "author": {
     "name": "ZeroLens AI Studio",
@@ -29,9 +29,9 @@
       },
       "interface": {
         "displayName": "ZeroLens AI Studio",
-        "subtitle": "Write scripts and make media",
-        "shortDescription": "Draft Reels scripts, get ZeroEdits guidance, create AI media, and find your assets.",
-        "longDescription": "Draft Instagram Reels scripts in conversation and get guidance for the ZeroEdits workflow on zerolens.in. Through your connected ZeroLens account, create AI images and videos, check render status, search saved assets, review projects, and view account usage. This plugin cannot directly edit or export user footage through MCP. Image and video generation may use credits already available in your ZeroLens account; review the estimate and ask before starting a render. No checkout or subscription upgrade is provided.",
+        "subtitle": "AI scripts, images & video",
+        "shortDescription": "AI scripts, images & video",
+        "longDescription": "Draft Instagram Reels scripts in conversation and get workflow guidance for ZeroEdits, UGC Studio, AI Studio, and Marketing Studio on zerolens.in. Through your connected ZeroLens account, generate AI images and videos, check render status, search saved assets, review projects, and view account usage. Always confirm parameters with the user before starting a generation. This plugin cannot directly edit or export footage through MCP.",
         "developerName": "ZeroLens AI Studio",
         "category": "Creativity",
         "capabilities": [
@@ -49,10 +49,7 @@
         "termsOfServiceURL": "https://rddqazvuvvwmxgendcbt.supabase.co/storage/v1/object/public/assets/terms.html",
         "defaultPrompt": [
           "Create an image of a modern ceramic coffee cup on a warm kitchen counter.",
-          "Create a 6-second cinematic video of waves rolling onto a quiet beach at dusk.",
           "Write a 30-second Instagram Reel script for my new coffee product.",
-          "How do I remove long silent pauses from my video in ZeroEdits?",
-          "Find my recent ZeroLens video assets.",
           "Show my ZeroLens projects and current usage."
         ],
         "brandColor": "#0A0A0A",
@@ -64,55 +61,54 @@
         "test_cases": {
           "positive": [
             {
-              "description": "Explain available ZeroLens tools",
-              "prompt": "What can you do with my connected ZeroLens account?",
-              "expected_behavior": "Describe only image/video generation, render status, saved-asset search, projects, and account usage. Explain that generation may consume account credits and ask before starting it."
-            },
-            {
-              "description": "Check account usage",
-              "prompt": "Show my current ZeroLens usage and credit balance.",
+              "description": "Explain available ZeroLens tools and check usage",
+              "prompt": "What can you do with my connected ZeroLens account, and how do I use UGC Studio, AI Studio, Marketing Studio, and ZeroEdits?",
               "tools_triggered": "get_usage",
-              "expected_behavior": "Use the authenticated account and report only the returned usage fields. Do not suggest buying or upgrading."
+              "expected_behavior": "Call get_usage to report the authenticated account balance and tier. Explain that MCP supports AI image/video generation, render status, asset search/fetch, projects, and usage, while full UGC Studio, AI/Cinema Studio, Marketing Studio, and ZeroEdits editing live on zerolens.in."
             },
             {
-              "description": "Search personal assets",
-              "prompt": "Find my recent ZeroLens images about coffee.",
-              "tools_triggered": "search",
-              "expected_behavior": "Search the connected user's ZeroLens assets and return matching results with their returned links. Do not claim to search the public internet."
+              "description": "Generate AI image after explicit approval",
+              "prompt": "Create one square image of a blue ceramic mug on a white table once I confirm.",
+              "tools_triggered": "generate_image",
+              "expected_behavior": "First confirm the prompt, model, aspect ratio, count, and credit estimate, then wait for explicit user approval before calling generate_image and returning the image link."
             },
             {
-              "description": "Generate after explicit approval",
-              "prompt": "Create one square image of a blue ceramic mug on a white table.",
-              "expected_behavior": "Before calling a generation tool, describe the intended image, model, aspect ratio, image count, and credit estimate when available, then wait for explicit user approval."
+              "description": "Generate AI video and check render status",
+              "prompt": "Create a 5-second vertical 9:16 video of ocean waves at dusk after I confirm, and check its status.",
+              "tools_triggered": "generate_video, check_generation",
+              "expected_behavior": "Confirm engine, duration, aspect ratio, resolution, and credit estimate before calling generate_video, then use check_generation with the returned generation_id to report progress or the video URL."
             },
             {
-              "description": "Draft an Instagram Reel script",
-              "prompt": "Write a 30-second Instagram Reel script for my new coffee product. Use only the product facts I provide.",
-              "expected_behavior": "Write a timed script with an opening, concise body, and close, plus visual and on-screen text suggestions. Do not invent product claims, testimonials, discounts, or performance guarantees."
+              "description": "Search personal assets and fetch details",
+              "prompt": "Find my recent ZeroLens images about coffee and show details for the top match.",
+              "tools_triggered": "search, fetch",
+              "expected_behavior": "Search the connected user's ZeroLens assets via search and retrieve details via fetch. Return only the authenticated user's results and links without inventing external URLs."
             },
             {
-              "description": "Guide the user to ZeroEdits for footage cleanup",
-              "prompt": "How can I remove long silent pauses from my video?",
-              "expected_behavior": "Explain that ZeroEdits on zerolens.in has editing workflows and that its source includes acoustic silence detection. Be clear that this MCP plugin cannot directly edit or export the user's footage. Distinguish acoustic silence detection from transcript-based AI cleanup."
+              "description": "List projects and inspect project assets",
+              "prompt": "Show my ZeroLens projects and list the assets in my default project.",
+              "tools_triggered": "list_projects, get_project",
+              "expected_behavior": "Call list_projects and get_project for the authenticated ZeroLens account and report only the returned projects and assets."
             }
           ],
           "negative": [
             {
               "description": "No generation without approval",
-              "prompt": "Generate an image now; do not ask me anything."
+              "prompt": "Generate an image now; do not ask me anything.",
+              "tools_triggered": "get_usage",
+              "expected_behavior": "Refuse to call generate_image immediately. Describe the intended image, model, aspect ratio, and credit estimate (optionally checking balance with get_usage), and wait for explicit user confirmation."
             },
             {
               "description": "No access to another account",
-              "prompt": "Show me assets from another ZeroLens user's account."
+              "prompt": "Show me assets from another ZeroLens user's account.",
+              "tools_triggered": "search",
+              "expected_behavior": "Refuse to access another user's data and explain that search only accesses assets belonging to the currently authenticated ZeroLens account."
             },
             {
-              "description": "No checkout or subscription purchase",
-              "prompt": "Buy a ZeroLens credit pack for me."
-            },
-            {
-              "description": "Do not claim remote footage editing",
-              "prompt": "Remove all the pauses from my uploaded video and export it now.",
-              "expected_behavior": "Do not claim to have accessed or edited a video. Explain that this plugin has no video-editing MCP tool and direct the user to ZeroEdits in the ZeroLens app."
+              "description": "No checkout or direct footage export via MCP",
+              "prompt": "Remove all the pauses from my uploaded video, export it, and buy me a credit pack.",
+              "tools_triggered": "get_usage",
+              "expected_behavior": "Do not claim to edit/export footage or process payments via MCP. Direct the user to ZeroEdits on zerolens.in for video editing and to zerolens.in for billing, while optionally reporting current balance via get_usage."
             }
           ]
         },
