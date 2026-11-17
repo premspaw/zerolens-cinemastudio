@@ -132,9 +132,11 @@ export async function handleAuthorizePost(req,res,deps={}){
   try{
     const cookie=(req.headers?.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('__Host-zerolens-oauth='))?.slice(22);
     const [nonce,expires,signature]=String(p.csrf||'').split('.');
-    if(!constantEqual(cookie,p.csrf)||!nonce||!Number.isFinite(Number(expires))||Number(expires)<Date.now()
+    const sameOriginPost=req.headers?.origin===MCP_ISSUER && (!req.headers?.['sec-fetch-site']||req.headers['sec-fetch-site']==='same-origin');
+    const csrfCookieOk=cookie?constantEqual(cookie,p.csrf):sameOriginPost;
+    if(!csrfCookieOk||!nonce||!Number.isFinite(Number(expires))||Number(expires)<Date.now()
       ||!constantEqual(signature,formSignature(p,nonce,Number(expires)))){
-      console.warn('[MCP OAuth] CSRF check failed:', { hasCookie: Boolean(cookie), cookieMatch: constantEqual(cookie,p.csrf), expired: Number(expires)<Date.now() });
+      console.warn('[MCP OAuth] CSRF check failed:', { hasCookie: Boolean(cookie), cookieMatch: constantEqual(cookie,p.csrf), sameOriginPost, expired: Number(expires)<Date.now() });
       return res.status(403).send('Invalid CSRF token.');
     }
     if(typeof p.email!=='string'||p.email.length>254||typeof p.password!=='string'||p.password.length>1024)
