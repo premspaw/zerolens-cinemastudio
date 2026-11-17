@@ -14,7 +14,7 @@ export function createMcpAuthMiddleware(deps = {}) {
   return async (req,res,next)=>{
     const user=await resolveMcpUser(req,deps);
     if(!user){
-      const metadataUrl=`${new URL(MCP_RESOURCE).origin}/.well-known/oauth-protected-resource`;
+      const metadataUrl=`${new URL(MCP_RESOURCE).origin}/.well-known/oauth-protected-resource/api/mcp`;
       const challenge=`Bearer resource_metadata="${metadataUrl}", resource="${MCP_RESOURCE}", error="invalid_token", error_description="Connect your ZeroLens account to continue."`;
       res.setHeader('WWW-Authenticate', challenge);
       if(req.body?.method==='tools/call' && req.body?.id!==undefined){

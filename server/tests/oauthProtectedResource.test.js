@@ -3,15 +3,18 @@ import assert from 'node:assert/strict';
 import { MCP_ISSUER, MCP_RESOURCE, getOAuthMetadata, getProtectedResourceMetadata, handleJwksGet } from '../mcp/auth/oauthHandler.js';
 import { protectedResourceChallengeMiddleware } from '../mcp/auth/mcpAuthMiddleware.js';
 
-test('getProtectedResourceMetadata conforms to RFC 9728 and matches AS issuer', () => {
-    const prm = getProtectedResourceMetadata();
+test('getProtectedResourceMetadata conforms to RFC 9728 for root and /api/mcp resources', () => {
+    const rootPrm = getProtectedResourceMetadata(MCP_ISSUER);
+    const mcpPrm = getProtectedResourceMetadata();
     const asMeta = getOAuthMetadata();
 
-    assert.equal(prm.resource, MCP_RESOURCE);
-    assert.deepEqual(prm.authorization_servers, [MCP_ISSUER]);
-    assert.equal(prm.authorization_servers[0], asMeta.issuer);
-    assert.ok(Array.isArray(prm.scopes_supported) && prm.scopes_supported.length > 0);
-    assert.deepEqual(prm.bearer_methods_supported, ['header']);
+    assert.equal(rootPrm.resource, MCP_ISSUER);
+    assert.deepEqual(rootPrm.authorization_servers, [MCP_ISSUER]);
+    assert.equal(mcpPrm.resource, MCP_RESOURCE);
+    assert.deepEqual(mcpPrm.authorization_servers, [MCP_ISSUER]);
+    assert.equal(mcpPrm.authorization_servers[0], asMeta.issuer);
+    assert.ok(Array.isArray(mcpPrm.scopes_supported) && mcpPrm.scopes_supported.length > 0);
+    assert.deepEqual(mcpPrm.bearer_methods_supported, ['header']);
 
     assert.equal(asMeta.authorization_endpoint, `${MCP_ISSUER}/api/mcp/auth/authorize`);
     assert.equal(asMeta.token_endpoint, `${MCP_ISSUER}/api/mcp/auth/token`);

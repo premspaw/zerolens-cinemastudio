@@ -2621,13 +2621,15 @@ app.get([
   res.json(getOAuthMetadata());
 });
 
-// RFC 9728 protected resource metadata for ChatGPT/Codex OAuth discovery.
-app.get([
-  '/.well-known/oauth-protected-resource',
-  '/.well-known/oauth-protected-resource/api/mcp'
-], (req, res) => {
+// RFC 9728 protected resource metadata for root origin and ChatGPT/Codex MCP OAuth discovery.
+app.get('/.well-known/oauth-protected-resource', (_req, res) => {
   res.setHeader('Content-Type', 'application/json');
-  res.json(getProtectedResourceMetadata());
+  res.json(getProtectedResourceMetadata(MCP_ISSUER));
+});
+
+app.get('/.well-known/oauth-protected-resource/api/mcp', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.json(getProtectedResourceMetadata(MCP_RESOURCE));
 });
 
 // RFC 9727 API Catalog discovery document (application/linkset+json)

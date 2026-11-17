@@ -79,6 +79,8 @@ export function generateAccessToken(payload,expiresInSeconds=TTL){
   });
   return unsigned+'.'+crypto.createHmac('sha256',getOAuthSecret()).update(unsigned).digest('base64url');
 }
+const isAllowedResource = (resource) => resource === MCP_RESOURCE || resource === MCP_ISSUER;
+
 export function verifyAccessToken(token){
   try{
     if(typeof token!=='string'||token.length>16384)return null;
@@ -88,7 +90,7 @@ export function verifyAccessToken(token){
     if(!constantEqual(s,signature))return null;
     const header=JSON.parse(Buffer.from(h,'base64url')),payload=JSON.parse(Buffer.from(p,'base64url'));
     const now=Math.floor(Date.now()/1000);
-    if(header.alg!=='HS256'||header.typ!=='at+jwt'||payload.iss!==MCP_ISSUER||(payload.aud!==MCP_RESOURCE&&payload.aud!=='zerolens-mcp')
+    if(header.alg!=='HS256'||header.typ!=='at+jwt'||payload.iss!==MCP_ISSUER||(!isAllowedResource(payload.aud)&&payload.aud!=='zerolens-mcp')
       ||typeof payload.sub!=='string'||!payload.sub||!Number.isFinite(payload.exp)||payload.exp<=now
       ||!Number.isFinite(payload.iat)||payload.iat>now+30)return null;
     return payload;
@@ -108,7 +110,7 @@ function redirectOAuthError(res,p,error){
 export async function handleAuthorizeGet(req,res){
   noStore(res);
   const p=req.query||{};
-  if(!authorizeParams(p)||(p.resource&&p.resource!==MCP_RESOURCE))return res.status(400).send('Invalid OAuth client, resource, redirect URI or S256 challenge.');
+  if(!authorizeParams(p)||(p.resource&&!isAllowedResource(p.resource)))return res.status(400).send('Invalid OAuth client, resource, redirect URI or S256 challenge.');
   try{
     const nonce=random(),expires=Date.now()+600000,csrf=nonce+'.'+expires+'.'+formSignature(p,nonce,expires);
     res.setHeader('Set-Cookie','__Host-zerolens-oauth='+csrf+'; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=600');
@@ -143,7 +145,7 @@ export async function handleAuthorizeGet(req,res){
 }
 export async function handleAuthorizePost(req,res,deps={}){
   noStore(res);const p=req.body||{};
-  if(!authorizeParams(p)||(p.resource&&p.resource!==MCP_RESOURCE))return res.status(400).send('Invalid OAuth request.');
+  if(!authorizeParams(p)||(p.resource&&!isAllowedResource(p.resource)))return res.status(400).send('Invalid OAuth request.');
   try{
     const cookie=(req.headers?.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('__Host-zerolens-oauth='))?.slice(22);
     const [nonce,expires,signature]=String(p.csrf||'').split('.');
@@ -196,7 +198,7 @@ export async function handleTokenPost(req,res){
     getOAuthSecret();
     const client=requestClient(req);
     if(!client)return res.status(401).json({error:'invalid_client'});
-    if(p.resource&&p.resource!==MCP_RESOURCE)return res.status(400).json({error:'invalid_target'});
+    if(p.resource&&!isAllowedResource(p.resource))return res.status(400).json({error:'invalid_target'});
     if(p.grant_type==='authorization_code'){
       const key=hash(String(p.code||'')),data=authCodes.get(key);
       const verifier=typeof p.code_verifier==='string'&&/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier);
@@ -240,10 +242,10 @@ export function getOAuthMetadata(baseUrl=MCP_ISSUER){
     token_endpoint_auth_methods_supported:['client_secret_post','client_secret_basic','none'],code_challenge_methods_supported:['S256'],scopes_supported:['generate_image','generate_video','check_generation','list_projects','get_project','get_usage','search','fetch'],
     agent_auth:{skill:base+'/auth.md',register_uri:base+'/api/mcp/auth/register',identity_types_supported:['identity_assertion'],identity_assertion:{assertion_types_supported:['urn:ietf:params:oauth:token-type:id-jag'],credential_types_supported:['bearer']}}};
 }
-export function getProtectedResourceMetadata(baseUrl=MCP_ISSUER){
+export function getProtectedResourceMetadata(resource=MCP_RESOURCE, baseUrl=MCP_ISSUER){
   const base=baseUrl.replace(/\/+$/,'');
   return {
-    resource:base+'/api/mcp',
+    resource,
     authorization_servers:[base],
     scopes_supported:['generate_image','generate_video','check_generation','list_projects','get_project','get_usage','search','fetch'],
     bearer_methods_supported:['header'],
