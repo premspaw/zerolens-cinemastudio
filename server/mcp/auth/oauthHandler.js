@@ -114,17 +114,31 @@ export async function handleAuthorizeGet(req,res){
     res.setHeader('Set-Cookie','__Host-zerolens-oauth='+csrf+'; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=600');
     res.setHeader('Content-Type','text/html; charset=utf-8');
     const redirectOrigin=new URL(p.redirect_uri).origin;
-    res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${MCP_ISSUER} ${redirectOrigin} https://chatgpt.com https://platform.openai.com; frame-ancestors 'none'; base-uri 'none'`);
+    res.setHeader('Content-Security-Policy',`default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self' ${MCP_ISSUER} ${redirectOrigin} https://chatgpt.com https://platform.openai.com; frame-ancestors 'none'; base-uri 'none'`);
     const fields={client_id:p.client_id,redirect_uri:p.redirect_uri,state:p.state||'',resource:p.resource,
       code_challenge:p.code_challenge,code_challenge_method:'S256',csrf};
-    return res.send('<!doctype html><html lang="en"><meta charset="utf-8"><title>Authorize ZeroLens</title>'+
-      '<style>body{font:16px system-ui;background:#101525;color:white;max-width:440px;margin:10vh auto;padding:24px}label,input,button{display:block;margin:12px 0}input,button{padding:12px;width:100%;box-sizing:border-box}</style>'+
-      '<h1>Connect ZeroLens</h1><p>Allow this client to use your credits, create media, and access your projects.</p>'+
+    const cancelUrl=new URL(p.redirect_uri);cancelUrl.searchParams.set('error','access_denied');if(p.state)cancelUrl.searchParams.set('state',p.state);
+    return res.send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize ZeroLens</title>'+
+      '<style>*{box-sizing:border-box;margin:0;padding:0}body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#050505;background-image:radial-gradient(circle at 25% 15%,rgba(200,241,53,.12),transparent 48%),radial-gradient(circle at 75% 15%,rgba(16,163,127,.14),transparent 48%);color:#f4f5f7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}'+
+      '.card{width:100%;max-width:440px;background:rgba(15,18,26,.92);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:36px 30px;box-shadow:0 30px 60px -15px rgba(0,0,0,.85)}'+
+      '.bridge{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:24px}.brand{display:flex;flex-direction:column;align-items:center;gap:7px}'+
+      '.logo{width:58px;height:58px;border-radius:16px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:6px}.logo.zl{background:rgba(200,241,53,.1);border:1.5px solid rgba(200,241,53,.4);box-shadow:0 0 22px rgba(200,241,53,.22)}.logo.gpt{background:rgba(16,163,127,.14);border:1.5px solid rgba(16,163,127,.4);box-shadow:0 0 22px rgba(16,163,127,.22)}'+
+      '.logo img{width:100%;height:100%;object-fit:contain;display:block}.tag{font-size:10px;font-weight:800;letter-spacing:.9px;text-transform:uppercase}.tag.zl{color:#c8f135}.tag.gpt{color:#34d399}.sep{color:#64748b;font-size:18px;margin-bottom:18px}'+
+      'h1{font-size:22px;font-weight:800;text-align:center;margin-bottom:8px;letter-spacing:-.3px}p.sub{font-size:13px;color:#94a3b8;text-align:center;margin-bottom:22px}'+
+      '.perms{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:14px 16px;margin-bottom:22px;font-size:12.5px;color:#cbd5e1}.perm{display:flex;gap:10px;margin-bottom:8px}.perm:last-child{margin-bottom:0}.chk{color:#c8f135;font-weight:900}'+
+      'label{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;margin-bottom:6px}input{width:100%;padding:12px 14px;margin-bottom:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:11px;color:#fff;font-size:14px;outline:none}input:focus{border-color:#c8f135;box-shadow:0 0 0 3px rgba(200,241,53,.2)}'+
+      'button{width:100%;padding:14px;border:0;border-radius:11px;background:linear-gradient(135deg,#c8f135,#a3d917);color:#090d02;font-size:14px;font-weight:800;cursor:pointer;margin-top:4px}button:hover{opacity:.95}'+
+      '.cancel{display:block;text-align:center;color:#94a3b8;font-size:12.5px;text-decoration:none;margin-top:12px}.cancel:hover{color:#fff}.foot{text-align:center;font-size:11px;color:#64748b;margin-top:18px}</style>'+
+      '<div class="card"><div class="bridge"><div class="brand"><div class="logo zl"><img src="/zerolens-logo.png" alt="ZeroLens"></div><span class="tag zl">ZeroLens</span></div><span class="sep">⇄</span><div class="brand"><div class="logo gpt"><img src="/chatgpt-logo.png" alt="ChatGPT"></div><span class="tag gpt">ChatGPT</span></div></div>'+
+      '<h1>Connect ZeroLens</h1><p class="sub">Allow this client to use your credits, create media, and access your projects.</p>'+
+      '<div class="perms"><div class="perm"><span class="chk">✓</span><span>Generate AI images &amp; videos with your account</span></div><div class="perm"><span class="chk">✓</span><span>Check render progress &amp; retrieve assets</span></div><div class="perm"><span class="chk">✓</span><span>View your projects and account usage</span></div></div>'+
       '<form method="POST" action="/api/mcp/auth/authorize">'+
       Object.entries(fields).map(([k,v])=>'<input type="hidden" name="'+k+'" value="'+escapeHtml(v)+'">').join('')+
-      '<label>Email<input name="email" type="email" autocomplete="username" required></label>'+
-      '<label>Password<input name="password" type="password" autocomplete="current-password" required></label>'+
-      '<button>Authorize access</button></form></html>');
+      '<label>Email<input name="email" type="email" autocomplete="username" placeholder="you@example.com" required></label>'+
+      '<label>Password<input name="password" type="password" autocomplete="current-password" placeholder="••••••••" required></label>'+
+      '<button>Authorize Access</button></form>'+
+      '<a class="cancel" href="'+escapeHtml(cancelUrl.toString())+'">Cancel and Return</a>'+
+      '<div class="foot">ZeroLens AI Studio • Secure OAuth 2.0</div></div></html>');
   }catch{return res.status(503).send('OAuth is not configured.');}
 }
 export async function handleAuthorizePost(req,res,deps={}){
