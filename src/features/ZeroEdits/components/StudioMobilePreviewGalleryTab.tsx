@@ -202,14 +202,14 @@ export default function StudioMobilePreviewGalleryTab({
       {/* 1. VIDEO PREVIEW STAGE */}
       <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
         <div
-          className={`relative w-full mx-auto flex-1 min-h-[260px] rounded-xl overflow-y-auto overflow-x-hidden border border-[#1E2330] bg-[#050608] flex items-center justify-center ${
+          className={`relative w-full mx-auto flex-1 min-h-0 rounded-xl overflow-y-auto overflow-x-hidden border border-[#1E2330] bg-[#050608] flex flex-col items-center justify-start p-2 ${
             (effectiveMessage?.aspectRatio || aspectRatio) === "16:9"
               ? "aspect-video my-auto flex-none max-h-full"
               : ""
           }`}
         >
           {hasActivePreview ? (
-            <div className="w-full h-full flex items-center justify-center">
+            <div className="w-full my-auto flex items-center justify-center">
               <PreviewCard
                 aspectRatio={effectiveMessage?.aspectRatio || aspectRatio}
                 beats={effectiveBeats}

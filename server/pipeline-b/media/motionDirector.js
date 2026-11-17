@@ -471,7 +471,7 @@ export async function generateHydrogenVisualOverlay({
     if (sc.tier === 'tier1_rhythm' || sc.shouldAnimate === false || sc.placement === 'none') {
       generatedCodes[i] = `function Scene${sc.scene}({ t, p }) { return null; }`;
     } else if (sc.tier === 'tier2_callout') {
-      generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
+      generatedCodes[i] = generateTier2ComponentCode({ ...sc, allowTextOnlyFallback: false }, i, sc.safeBox);
     }
   });
 
@@ -531,7 +531,7 @@ export async function generateHydrogenVisualOverlay({
           sc.fallbackUsed = true;
           sc.heroFailed = true;
           onLog('HERO_BEAT_TIER2_FALLBACK', { scene: sc.scene, headline: sc.headline });
-          generatedCodes[idx] = generateTier2ComponentCode(sc, idx, sc.safeBox);
+          generatedCodes[idx] = generateTier2ComponentCode({ ...sc, allowTextOnlyFallback: false }, idx, sc.safeBox);
         }
       });
     } catch (aiErr) {
@@ -542,7 +542,7 @@ export async function generateHydrogenVisualOverlay({
   // Fill any remaining nulls cleanly with Tier 2 SVG fallbacks
   scenes.forEach((sc, i) => {
     if (!generatedCodes[i]) {
-      generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
+      generatedCodes[i] = generateTier2ComponentCode({ ...sc, allowTextOnlyFallback: false }, i, sc.safeBox);
     }
   });
 

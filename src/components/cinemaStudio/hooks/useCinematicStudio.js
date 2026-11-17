@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useShorts } from '../../../hooks/useShorts';
-import { SHORTS_COST, calculateEngineCredits } from '../../../config/shortsConfig';
+import { SHORTS_COST, calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
@@ -181,15 +181,16 @@ export function useCinematicStudio() {
   // Adjust resolution & duration options dynamically for Seedance, Veo 3.1 & Omni engines
   useEffect(() => {
     const isSeed = activeEngine === 'seedance-fast' || activeEngine === 'seedace' || activeEngine === 'seedance-mini' || activeEngine === 'seedance-2.5';
-    const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
+    const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.2' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.2-flash' || activeEngine === 'gemini-omni-1.2-flash-preview' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
     const isVeo3 = activeEngine.startsWith('veo-3.1');
     
     if (isOmniEngine) {
-      if (![4, 6, 8, 10].includes(duration)) {
+      if (![4, 5, 6, 8, 10, 15].includes(duration)) {
         if (duration < 5) setDuration(4);
         else if (duration < 7) setDuration(6);
         else if (duration < 9) setDuration(8);
-        else setDuration(10);
+        else if (duration < 13) setDuration(10);
+        else setDuration(15);
       }
       if (activeEngine === 'omni-flash' && resolution === '4k') {
         setResolution('1080p');
@@ -604,11 +605,12 @@ export function useCinematicStudio() {
           throw new Error("Video upscale API returned no URL.");
         }
       } else {
-        const spendResult = await spendShorts(userId, 2, 'image_upscale_4k');
+        const upscaleCost = SHORTS_COST.image_upscale_4k || 13;
+        const spendResult = await spendShorts(userId, upscaleCost, 'image_upscale_4k');
         if (!spendResult.success) {
           if (spendResult.reason === 'unauthenticated') {
             useAppStore.getState().setShowingAuthModal(true);
-          } else if (spendResult.reason === 'insufficient_funds' || userCredits < 2) {
+          } else if (spendResult.reason === 'insufficient_funds' || userCredits < upscaleCost) {
             if (showToast) showToast("Insufficient Shorts! Redirecting to pricing...", "info");
             useAppStore.getState().setActiveTab('pricing');
           } else {
@@ -1833,7 +1835,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
   };
 
   const getCompiledPrompt = () => {
-    const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
+    const isOmniEngine = activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.2' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.2-flash' || activeEngine === 'gemini-omni-1.2-flash-preview' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview';
     const domVal = textareaRef?.current?.value;
     let basePrompt = (domVal !== undefined && domVal !== '') ? domVal.trim() : (isOmniEngine ? omniPromptText.trim() : promptText.trim());
     const firstPreview = isOmniEngine ? omniFirstFramePreview : firstFramePreview;
@@ -2083,7 +2085,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
       }
 
       let targetModel = activeEngine;
-      if (activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview') targetModel = 'gemini-omni-1.1-flash';
+      if (activeEngine === 'omni' || activeEngine === 'omni-flash' || activeEngine === 'omni-flash-1.2' || activeEngine === 'omni-flash-1.1' || activeEngine === 'gemini-omni-1.2-flash' || activeEngine === 'gemini-omni-1.2-flash-preview' || activeEngine === 'gemini-omni-1.1-flash' || activeEngine === 'gemini-omni-1.1-flash-preview') targetModel = 'gemini-omni-1.2-flash';
 
       const identity_images = taggedItems.map(item => item.imageUrl).filter(Boolean);
       const identity_gcs_uris = taggedItems.map(item => ({ name: item.name, uri: item.imageUrl }));
@@ -2187,7 +2189,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
       ? overridePrompt.trim()
       : (domVal !== undefined && domVal !== '')
         ? domVal
-        : ((resolvedEngine === 'omni' || resolvedEngine === 'omni-flash' || resolvedEngine === 'omni-flash-1.1' || resolvedEngine === 'gemini-omni-1.1-flash' || resolvedEngine === 'gemini-omni-1.1-flash-preview') ? omniPromptText.trim() : promptText.trim());
+        : ((resolvedEngine === 'omni' || resolvedEngine === 'omni-flash' || resolvedEngine === 'omni-flash-1.2' || resolvedEngine === 'omni-flash-1.1' || resolvedEngine === 'gemini-omni-1.2-flash' || resolvedEngine === 'gemini-omni-1.2-flash-preview' || resolvedEngine === 'gemini-omni-1.1-flash' || resolvedEngine === 'gemini-omni-1.1-flash-preview') ? omniPromptText.trim() : promptText.trim());
 
     const effectiveHasInput = Boolean(resolvedPrompt || hasInput || activeFirstFramePreview || hasRefBoardMedia);
     if (!effectiveHasInput) {
@@ -2237,7 +2239,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
 
     // Instant optimistic gallery placeholder update (0ms latency, eliminates loading card delay/flash!)
     const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
-    const activeVarCount = (activeTab === 'image' || resolvedEngine.startsWith('veo-3.1') || resolvedEngine === 'omni' || resolvedEngine === 'omni-flash' || resolvedEngine === 'omni-flash-1.1' || resolvedEngine === 'gemini-omni-1.1-flash' || resolvedEngine === 'gemini-omni-1.1-flash-preview') ? variationCount : 1;
+    const activeVarCount = (activeTab === 'image' || resolvedEngine.startsWith('veo-3.1') || resolvedEngine === 'omni' || resolvedEngine === 'omni-flash' || resolvedEngine === 'omni-flash-1.2' || resolvedEngine === 'omni-flash-1.1' || resolvedEngine === 'gemini-omni-1.2-flash' || resolvedEngine === 'gemini-omni-1.2-flash-preview' || resolvedEngine === 'gemini-omni-1.1-flash' || resolvedEngine === 'gemini-omni-1.1-flash-preview') ? variationCount : 1;
     const tempItems = Array.from({ length: activeVarCount }).map((_, idx) => ({
       id: `temp-${activeTab}-${Date.now()}-${idx}`,
       type: activeTab === 'image' ? 'image' : 'video',
@@ -2316,7 +2318,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
             const tweakedPrompt = `${finalPrompt} [seed: ${seedVal}]`;
 
             const resVal = resolution === '480p' ? 'SD' : resolution === '720p' ? '1K' : resolution === '1080p' ? '2K' : '4K';
-            const qualityVal = resolution === '4k' ? 'max' : resolution === '1080p' ? 'xhigh' : resolution === '720p' ? 'high' : 'medium';
+            const qualityVal = resolution === '4k' ? 'max' : resolution === '1080p' ? 'high' : resolution === '720p' ? 'medium' : 'low';
 
             const _adminTrialOn = localStorage.getItem('useAdminTrialApiKey') === 'true';
             const _adminKey = localStorage.getItem('adminTrialApiKey') || '';
@@ -2400,14 +2402,14 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
       }
 
       if (resolvedEngine !== 'seedace' && resolvedEngine !== 'seedance-fast' && resolvedEngine !== 'seedance-mini' && resolvedEngine !== 'seedance-2.5' && resolvedEngine !== 'vortex-3.0' && !resolvedEngine.includes('vortex') && resolvedEngine !== 'kling/v3-turbo-image-to-video' && resolvedEngine !== 'kling-motion' && resolvedEngine !== 'omni-motion' && resolvedEngine !== 'motion-easy' && resolvedEngine !== 'remix-motion-transfer') {
-        const isOmniEngine = resolvedEngine === 'omni' || resolvedEngine === 'omni-flash' || resolvedEngine === 'omni-flash-1.1' || resolvedEngine === 'gemini-omni-1.1-flash' || resolvedEngine === 'gemini-omni-1.1-flash-preview';
+        const isOmniEngine = resolvedEngine === 'omni' || resolvedEngine === 'omni-flash' || resolvedEngine === 'omni-flash-1.2' || resolvedEngine === 'omni-flash-1.1' || resolvedEngine === 'gemini-omni-1.2-flash' || resolvedEngine === 'gemini-omni-1.2-flash-preview' || resolvedEngine === 'gemini-omni-1.1-flash' || resolvedEngine === 'gemini-omni-1.1-flash-preview';
         try {
           let targetModel = resolvedEngine;
-          let engineLabel = ENGINES.find(e => e.id === resolvedEngine)?.label || (isOmniEngine ? 'Omni' : 'Veo 3.1');
+          let engineLabel = ENGINES.find(e => e.id === resolvedEngine)?.label || (isOmniEngine ? 'Omni Flash 1.2' : 'Veo 3.1');
           
-          if (resolvedEngine === 'omni' || resolvedEngine === 'omni-flash' || resolvedEngine === 'omni-flash-1.1' || resolvedEngine === 'gemini-omni-1.1-flash' || resolvedEngine === 'gemini-omni-1.1-flash-preview') {
-            targetModel = 'gemini-omni-1.1-flash';
-            engineLabel = 'Omni';
+          if (isOmniEngine) {
+            targetModel = 'gemini-omni-1.2-flash';
+            engineLabel = 'Omni Flash 1.2';
           }
 
           const activeDuration = overrideOptions?.duration !== undefined ? overrideOptions.duration : duration;
@@ -2809,7 +2811,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
               resolution: validRes,
               aspectRatio: reqAspectRatio,
               generateAudio: !!generateAudio,
-              model: 'gemini-omni-1.1-flash',
+              model: 'gemini-omni-1.2-flash',
               userId,
               projectId: activeProjectId,
               creditCost: singleCost,
@@ -3134,7 +3136,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
     const resolvedVideoSrc = resolveUrl(rawVideo);
 
     const durSec = Number(overrideOpts?.duration || extensionDuration) || 4;
-    const requiredCredits = durSec * 5;
+    const requiredCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
     if (userCredits < requiredCredits) {
       const showToast = useAppStore.getState().showToast;
       if (showToast) {
@@ -3206,7 +3208,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
           ref_images: resolvedOmniImgs,
           resolution: resolution === '4k' ? '1080p' : resolution,
           generateAudio: generateAudio,
-          model: 'gemini-omni-1.1-flash',
+          model: 'gemini-omni-1.2-flash',
           userId,
           projectId: activeProjectId,
           creditReason: 'omni_video_extension'
@@ -3318,7 +3320,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
     }
 
     const durSec = Number(overrideOpts?.duration || duration || 5);
-    const requiredCredits = durSec * 5;
+    const requiredCredits = getOmniFlashRatePerSec(overrideOpts?.resolution || resolution || '720p') * durSec;
 
     if (userCredits < requiredCredits) {
       const showToast = useAppStore.getState().showToast;
@@ -3347,7 +3349,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
       type: 'video',
       status: 'generating',
       loading: true,
-      prompt: `Omni 1.1 Edit: ${finalPrompt}`,
+      prompt: `Omni 1.2 Edit: ${finalPrompt}`,
       aspect: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
       aspectRatio: targetSource?.aspect || targetSource?.aspectRatio || aspectRatio || '16:9',
       timestamp: Date.now(),
@@ -3386,7 +3388,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
           ref_images: resolvedOmniImgs,
           resolution: resolution === '4k' ? '1080p' : resolution,
           generateAudio: generateAudio,
-          model: 'gemini-omni-1.1-flash',
+          model: 'gemini-omni-1.2-flash',
           userId,
           projectId: activeProjectId,
           creditReason: 'omni_video_edit'
@@ -3443,7 +3445,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
             type: 'video',
             prompt: finalPrompt,
             aspect: tempItem.aspectRatio,
-            engine: 'gemini-omni-1.1-flash',
+            engine: 'gemini-omni-1.2-flash',
             userId,
             projectId: activeProjectId
           })
@@ -3454,7 +3456,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
 
       if (refreshShorts) refreshShorts();
       const showToast = useAppStore.getState().showToast;
-      if (showToast) showToast("Omni 1.1 Video Edit finished successfully!", "success");
+      if (showToast) showToast("Omni 1.2 Video Edit finished successfully!", "success");
     } catch (err) {
       console.error('[CinematicStudio] Video Edit error:', err);
       if (refreshShorts) refreshShorts();

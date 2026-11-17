@@ -1,10 +1,12 @@
 import express from 'express';
+import crypto from 'crypto';
 import {createUtilityAuth} from '../utils/utilityAuth.js';
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import { createHiggsfieldClient } from '@higgsfield/client/v2';
 import { isValidUuid } from '../utils/validateUuid.js';
+import { assertSafeMediaContentType } from '../utils/storageInput.js';
 
 function sanitizeServerError(rawMsg) {
     if (!rawMsg) return 'High server demand or temporary service interruption. Any deducted Shorts have been refunded. Please try again or contact support at support@zerolens.in.';
@@ -879,8 +881,57 @@ export default function createRouter(deps) {
         }
     }
 
-    // ── 9:16 Remix Video Templates API ────────────────────────────────────────
-    // Cloudflare R2 Video Upload
+    const inferTemplateExtension = (mimeType = '', originalName = '') => {
+        const mime = String(mimeType).split(';')[0].trim().toLowerCase();
+        const map = {
+            'image/jpeg': 'jpg',
+            'image/jpg': 'jpg',
+            'image/png': 'png',
+            'image/webp': 'webp',
+            'image/gif': 'gif',
+            'image/avif': 'avif',
+            'video/mp4': 'mp4',
+            'video/quicktime': 'mov',
+            'video/webm': 'webm',
+        };
+        if (map[mime]) return map[mime];
+        const rawExt = String(originalName).split('.').pop()?.toLowerCase()?.replace(/[^a-z0-9]/g, '');
+        return rawExt || (mime.startsWith('image/') ? 'png' : 'mp4');
+    };
+
+    const normalizeTemplateItem = (raw = {}) => {
+        const meta = (typeof raw.metadata === 'object' && raw.metadata) ? raw.metadata : {};
+        const merged = { ...meta, ...raw };
+        const rawVideo = merged.video_url || (merged.media_type !== 'image' ? merged.url : null) || null;
+        const rawImage = merged.image_url || merged.thumbnail_url || (merged.media_type === 'image' ? merged.url : null) || null;
+        const looksLikeImage = merged.media_type === 'image' || (!rawVideo && Boolean(rawImage)) || (typeof rawVideo === 'string' && /\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(rawVideo));
+        const mediaType = looksLikeImage ? 'image' : 'video';
+        const finalImageUrl = mediaType === 'image' ? (merged.image_url || rawImage || rawVideo) : (merged.thumbnail_url || null);
+        const finalVideoUrl = mediaType === 'video' ? rawVideo : null;
+
+        return {
+            id: merged.id,
+            title: merged.title || merged.name || 'Template',
+            media_type: mediaType,
+            video_url: finalVideoUrl,
+            image_url: finalImageUrl,
+            thumbnail_url: merged.thumbnail_url || finalImageUrl || null,
+            prompt: merged.prompt || '',
+            category: merged.category || 'trending',
+            aspect_ratio: merged.aspect_ratio || '9:16',
+            duration: mediaType === 'video' ? (merged.duration || '5s') : null,
+            default_model: merged.default_model || merged.model || (mediaType === 'image' ? 'gpt-image-2.5-sunburst' : null),
+            use_template_as_reference: merged.use_template_as_reference !== false,
+            reference_images: Array.isArray(merged.reference_images) ? merged.reference_images.filter(Boolean).slice(0, 9) : [],
+            remix_count: merged.remix_count || 1,
+            badge: merged.badge || null,
+            created_by: merged.created_by || 'admin',
+            created_at: merged.created_at || new Date().toISOString()
+        };
+    };
+
+    // ── 9:16 Remix Video & Image Templates API ────────────────────────────────
+    // Cloudflare R2 Media Upload (Video or Image)
     router.post('/templates/upload', requireTemplateAdmin, uploadMiddleware.single('file'), async (req, res) => {
         try {
             let buffer = null;
@@ -894,17 +945,23 @@ export default function createRouter(deps) {
             } else if (req.body.data || req.body.file || req.body.image) {
                 const raw = req.body.data || req.body.file || req.body.image;
                 const match = raw.match(/^data:([^;]+);base64,/);
-                if (match) mimeType = match[1];
+                if (match) {
+                    mimeType = match[1];
+                } else if (req.body.image) {
+                    mimeType = 'image/png';
+                }
                 const base64Str = raw.replace(/^data:[^;]+;base64,/, '');
                 buffer = Buffer.from(base64Str, 'base64');
             }
 
             if (!buffer || buffer.length === 0) {
-                return res.status(400).json({ error: 'No video file provided for upload' });
+                return res.status(400).json({ error: 'No media file provided for upload' });
             }
 
-            const ext = originalName.split('.').pop() || 'mp4';
-            const cleanFileName = `templates/template_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
+            assertSafeMediaContentType(mimeType);
+            const ext = inferTemplateExtension(mimeType, originalName);
+            const prefix = mimeType.startsWith('image/') ? 'templates/images' : 'templates';
+            const cleanFileName = `${prefix}/template_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
 
             // Upload directly to Cloudflare R2 bucket (zerolensbucket-cdn)
             let publicUrl = null;
@@ -913,68 +970,56 @@ export default function createRouter(deps) {
             }
 
             if (!publicUrl) {
-                throw new Error('Failed to upload video to Cloudflare R2 storage');
+                throw new Error('Failed to upload media to Cloudflare R2 storage');
             }
 
-            console.log(`[CLOUDFLARE-R2] ✅ Template video uploaded to R2 bucket: ${publicUrl}`);
+            console.log(`[CLOUDFLARE-R2] ✅ Template media uploaded to R2 bucket: ${publicUrl}`);
             return res.json({
                 success: true,
                 url: publicUrl,
-                path: cleanFileName
+                path: cleanFileName,
+                media_type: mimeType.startsWith('image/') ? 'image' : 'video'
             });
         } catch (err) {
             console.error('[CLOUDFLARE-R2] Error uploading template to R2:', err);
-            return res.status(500).json({ error: err.message || 'Upload to Cloudflare R2 failed' });
+            return res.status(err.status || 500).json({ error: err.message || 'Upload to Cloudflare R2 failed' });
         }
     });
 
     router.get('/templates', async (req, res) => {
         try {
-            let dbTemplates = [];
+            let tableTemplates = [];
+            let assetTemplates = [];
             const client = supabaseAdmin || supabase;
 
-            // 1. Try fetching from remix_templates table if it exists
             if (client) {
+                // 1. Fetch from remix_templates table if it exists
                 try {
                     const { data, error } = await client
                         .from('remix_templates')
                         .select('*')
                         .order('created_at', { ascending: false });
-                    if (!error && Array.isArray(data) && data.length > 0) {
-                        dbTemplates = data;
+                    if (!error && Array.isArray(data)) {
+                        tableTemplates = data.map(row => normalizeTemplateItem(row));
                     }
                 } catch (_) {
                     // Table might not exist yet
                 }
 
-                // 2. Fallback: check assets table for type = 'remix_template'
-                if (dbTemplates.length === 0) {
-                    try {
-                        const { data, error } = await client
-                            .from('assets')
-                            .select('*')
-                            .eq('type', 'remix_template')
-                            .order('created_at', { ascending: false });
-                        if (!error && Array.isArray(data)) {
-                            dbTemplates = data.map(row => {
-                                const meta = (typeof row.metadata === 'object' && row.metadata) ? row.metadata : {};
-                                return {
-                                    id: row.id,
-                                    title: row.name || meta.title || 'Template',
-                                    video_url: row.url,
-                                    thumbnail_url: meta.thumbnail_url || null,
-                                    prompt: meta.prompt || '',
-                                    category: meta.category || 'trending',
-                                    aspect_ratio: meta.aspect_ratio || '9:16',
-                                    duration: meta.duration || '5s',
-                                    remix_count: meta.remix_count || 1,
-                                    created_by: meta.created_by || 'admin',
-                                    created_at: row.created_at
-                                };
-                            });
-                        }
-                    } catch (_) {}
-                }
+                // 2. Always also check assets table for type = 'remix_template' (holds image & fallback templates)
+                try {
+                    const { data, error } = await client
+                        .from('assets')
+                        .select('*')
+                        .eq('type', 'remix_template')
+                        .order('created_at', { ascending: false });
+                    if (!error && Array.isArray(data)) {
+                        assetTemplates = data.map(row => normalizeTemplateItem({
+                            ...row,
+                            title: row.name || row.metadata?.title || 'Template'
+                        }));
+                    }
+                } catch (_) {}
             }
 
             // 3. Fallback: read from local_assets.json
@@ -985,25 +1030,13 @@ export default function createRouter(deps) {
                     const raw = JSON.parse(fs.readFileSync(localFile, 'utf8'));
                     fileTemplates = raw
                         .filter(a => a && (a.type === 'remix_template' || a.category === 'remix_template'))
-                        .map(a => ({
-                            id: a.id,
-                            title: a.title || a.name || 'Template',
-                            video_url: a.video_url || a.url,
-                            thumbnail_url: a.thumbnail_url || null,
-                            prompt: a.prompt || '',
-                            category: a.category || 'trending',
-                            aspect_ratio: a.aspect_ratio || '9:16',
-                            duration: a.duration || '5s',
-                            remix_count: a.remix_count || 1,
-                            created_by: a.created_by || 'admin',
-                            created_at: a.created_at || new Date().toISOString()
-                        }));
+                        .map(a => normalizeTemplateItem(a));
                 }
             } catch (_) {}
 
-            // Merge & deduplicate
+            // Merge & deduplicate (assets metadata first so rich image fields aren't lost, then tableTemplates, then local)
             const map = new Map();
-            [...dbTemplates, ...fileTemplates].forEach(item => {
+            [...assetTemplates, ...tableTemplates, ...fileTemplates].forEach(item => {
                 if (item && item.id && !map.has(item.id)) {
                     map.set(item.id, item);
                 }
@@ -1021,20 +1054,55 @@ export default function createRouter(deps) {
 
     router.post('/templates', requireTemplateAdmin, async (req, res) => {
         try {
-            const { title, video_url, thumbnail_url, prompt, category, aspect_ratio, duration, created_by } = req.body;
-            if (!title || !video_url) {
-                return res.status(400).json({ error: 'title and video_url are required' });
+            const {
+                title,
+                media_type,
+                video_url,
+                image_url,
+                thumbnail_url,
+                prompt,
+                category,
+                aspect_ratio,
+                duration,
+                default_model,
+                use_template_as_reference,
+                reference_images,
+                created_by
+            } = req.body;
+
+            const resolvedMediaType = media_type === 'image' ? 'image' : 'video';
+            const primaryUrl = resolvedMediaType === 'image'
+                ? String(image_url || thumbnail_url || video_url || '').trim()
+                : String(video_url || '').trim();
+
+            if (!title || !primaryUrl) {
+                return res.status(400).json({
+                    error: resolvedMediaType === 'image'
+                        ? 'title and image_url are required'
+                        : 'title and video_url are required'
+                });
             }
 
+            const cleanedRefs = Array.isArray(reference_images)
+                ? reference_images.map(r => (typeof r === 'string' ? r.trim() : r?.url?.trim())).filter(Boolean).slice(0, 9)
+                : [];
+
             const templateData = {
-                id: req.body.id || `tpl_${Date.now()}`,
+                id: req.body.id || crypto.randomUUID(),
                 title: title.trim(),
-                video_url: video_url.trim(),
-                thumbnail_url: thumbnail_url || null,
-                prompt: prompt || 'Transform subject with cinematic lighting and flawless motion transfer',
+                media_type: resolvedMediaType,
+                video_url: resolvedMediaType === 'video' ? primaryUrl : null,
+                image_url: resolvedMediaType === 'image' ? primaryUrl : null,
+                thumbnail_url: thumbnail_url || (resolvedMediaType === 'image' ? primaryUrl : null),
+                prompt: prompt || (resolvedMediaType === 'image'
+                    ? 'Recreate this trending aesthetic using the uploaded person/subject photo with crisp studio lighting and realistic likeness'
+                    : 'Transform subject with cinematic lighting and flawless motion transfer'),
                 category: category || 'trending',
                 aspect_ratio: aspect_ratio || '9:16',
-                duration: duration || '5s',
+                duration: resolvedMediaType === 'video' ? (duration || '5s') : null,
+                default_model: resolvedMediaType === 'image' ? (default_model || 'gpt-image-2.5-sunburst') : null,
+                use_template_as_reference: resolvedMediaType === 'image' ? (use_template_as_reference !== false) : true,
+                reference_images: resolvedMediaType === 'image' ? cleanedRefs : [],
                 remix_count: 1,
                 created_by: created_by || 'admin',
                 created_at: new Date().toISOString()
@@ -1044,20 +1112,40 @@ export default function createRouter(deps) {
             let savedToDb = false;
 
             if (client) {
-                // Try remix_templates table
+                // 1. Try full insert into remix_templates (works once 20261117_image_templates.sql is applied)
                 try {
                     const { error } = await client.from('remix_templates').insert([templateData]);
                     if (!error) savedToDb = true;
                 } catch (_) {}
 
-                // If not saved, try assets table
+                // 2. For video templates on pre-migration schema, try legacy remix_templates column subset
+                if (!savedToDb && resolvedMediaType === 'video') {
+                    try {
+                        const videoRow = {
+                            id: templateData.id,
+                            title: templateData.title,
+                            video_url: templateData.video_url,
+                            thumbnail_url: templateData.thumbnail_url,
+                            prompt: templateData.prompt,
+                            category: templateData.category,
+                            aspect_ratio: templateData.aspect_ratio,
+                            remix_count: templateData.remix_count,
+                            created_by: templateData.created_by,
+                            created_at: templateData.created_at
+                        };
+                        const { error } = await client.from('remix_templates').insert([videoRow]);
+                        if (!error) savedToDb = true;
+                    } catch (_) {}
+                }
+
+                // 3. Fallback: store full rich metadata in assets table
                 if (!savedToDb) {
                     try {
                         const { error } = await client.from('assets').insert([{
                             id: templateData.id,
                             name: templateData.title,
                             type: 'remix_template',
-                            url: templateData.video_url,
+                            url: primaryUrl,
                             metadata: templateData,
                             user_id: null
                         }]);
@@ -1070,6 +1158,7 @@ export default function createRouter(deps) {
             if (typeof saveLocalAsset === 'function') {
                 saveLocalAsset({
                     ...templateData,
+                    url: primaryUrl,
                     type: 'remix_template'
                 });
             }
@@ -1093,6 +1182,18 @@ export default function createRouter(deps) {
                 try { await client.from('remix_templates').delete().eq('id', id); } catch (_) {}
                 try { await client.from('assets').delete().eq('id', id).eq('type', 'remix_template'); } catch (_) {}
             }
+            const localFile = path.join(process.cwd(), 'local_assets.json');
+            try {
+                if (fs.existsSync(localFile)) {
+                    const raw = JSON.parse(fs.readFileSync(localFile, 'utf8'));
+                    if (Array.isArray(raw)) {
+                        const filtered = raw.filter(item => item?.id !== id);
+                        if (filtered.length !== raw.length) {
+                            fs.writeFileSync(localFile, JSON.stringify(filtered, null, 2));
+                        }
+                    }
+                }
+            } catch (_) {}
             return res.json({ success: true, id });
         } catch (err) {
             return res.status(500).json({ error: err.message });

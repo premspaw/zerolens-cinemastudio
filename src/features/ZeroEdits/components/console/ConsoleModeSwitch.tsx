@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Plus, Check, RefreshCw } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Plus, Check, RefreshCw, ChevronUp } from "lucide-react";
 import { useAppStore } from "../../../../store";
 import {
   Icon3DClapper,
@@ -58,6 +58,19 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   );
   const [brainStatus, setBrainStatus] = useState<ZAnimatorStatus | null>(null);
   const [isBrainOpen, setIsBrainOpen] = useState(false);
+  const [isPaceOpen, setIsPaceOpen] = useState(false);
+  const paceMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isPaceOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (paceMenuRef.current && !paceMenuRef.current.contains(e.target as Node)) {
+        setIsPaceOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [isPaceOpen]);
   const [trainRuleInput, setTrainRuleInput] = useState("");
   const [isTraining, setIsTraining] = useState(false);
   const [trainSuccess, setTrainSuccess] = useState(false);
@@ -156,58 +169,88 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
           </button>
         </div>
 
-        {/* Editing Pace selector (Fast / Normal / Slow) — directly next to Z Editor above chat bar */}
-        {studioMode === "autoEdit" && setCuttingPace && (
-          <div
-            className="h-8 rounded-full border border-[#2A2E3D] overflow-hidden flex items-center bg-[#14161D]"
-            role="radiogroup"
-            aria-label="Z Editor editing pace"
-          >
-            {(
-              [
-                {
-                  id: "fast",
-                  label: "⚡ Fast",
-                  title: "Fast editing: tight jump cuts (>= 0.22s) and snappy, energetic visual pacing",
-                  activeClass: "bg-amber-500/20 text-amber-200 border-amber-400/40",
-                },
-                {
-                  id: "normal",
-                  label: "Normal",
-                  title: "Normal editing: balanced natural cuts (>= 0.38s) and editorial animation rhythm",
-                  activeClass: "bg-emerald-500/20 text-emerald-200 border-emerald-400/40",
-                },
-                {
-                  id: "slow",
-                  label: "🐢 Slow",
-                  title: "Slow editing: waits for full word/thought completion (>= 0.70s) with unhurried visuals",
-                  activeClass: "bg-indigo-500/20 text-indigo-200 border-indigo-400/40",
-                },
-              ] as const
-            ).map((opt, idx) => {
-              const isActive = cuttingPace === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isActive}
-                  onClick={() => setCuttingPace(opt.id)}
-                  title={opt.title}
-                  className={`h-full px-2.5 sm:px-3 flex items-center mono text-[10.5px] sm:text-[11px] font-bold transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                    idx > 0 ? "border-l border-[#2A2E3D]" : ""
-                  } ${
-                    isActive
-                      ? opt.activeClass
-                      : "text-[#C0C2B8] hover:text-white hover:bg-[#0A0B0E]"
-                  }`}
+        {/* Editing Pace drop-up selector (Fast / Normal / Slow) */}
+        {studioMode === "autoEdit" && setCuttingPace && (() => {
+          const paceOptions = [
+            {
+              id: "fast" as const,
+              label: "⚡ Fast",
+              desc: "Tight jump cuts & snappy energy",
+              title: "Fast editing: tight jump cuts (>= 0.22s) and snappy, energetic visual pacing",
+              activeClass: "bg-amber-500/20 text-amber-200 border-amber-400/40",
+            },
+            {
+              id: "normal" as const,
+              label: "Normal",
+              desc: "Balanced natural editorial rhythm",
+              title: "Normal editing: balanced natural cuts (>= 0.38s) and editorial animation rhythm",
+              activeClass: "bg-emerald-500/20 text-emerald-200 border-emerald-400/40",
+            },
+            {
+              id: "slow" as const,
+              label: "🐢 Slow",
+              desc: "Full thoughts & unhurried visuals",
+              title: "Slow editing: waits for full word/thought completion (>= 0.70s) with unhurried visuals",
+              activeClass: "bg-indigo-500/20 text-indigo-200 border-indigo-400/40",
+            },
+          ];
+          const activePace = paceOptions.find((o) => o.id === cuttingPace) || paceOptions[0];
+          return (
+            <div ref={paceMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsPaceOpen((prev) => !prev)}
+                aria-haspopup="listbox"
+                aria-expanded={isPaceOpen}
+                aria-label="Z Editor editing pace"
+                title={activePace.title}
+                className={`h-8 px-3 rounded-full border flex items-center gap-1.5 mono text-[10.5px] sm:text-[11px] font-bold transition active:scale-95 cursor-pointer whitespace-nowrap ${activePace.activeClass}`}
+              >
+                <span>{activePace.label}</span>
+                <ChevronUp
+                  size={12}
+                  className={`transition-transform duration-150 ${isPaceOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {isPaceOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Choose editing pace"
+                  className="absolute bottom-full left-0 mb-1.5 w-52 rounded-2xl border border-[#2A2E3D] bg-[#14161D]/98 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.65)] p-1.5 z-50 flex flex-col gap-1"
                 >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
+                  {paceOptions.map((opt) => {
+                    const isActive = cuttingPace === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        onClick={() => {
+                          setCuttingPace(opt.id);
+                          setIsPaceOpen(false);
+                        }}
+                        title={opt.title}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 transition cursor-pointer ${
+                          isActive
+                            ? `${opt.activeClass} border`
+                            : "text-[#C0C2B8] hover:text-white hover:bg-[#1C1F2B] border border-transparent"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="mono text-[11px] font-bold leading-tight">{opt.label}</div>
+                          <div className="text-[9.5px] opacity-75 truncate">{opt.desc}</div>
+                        </div>
+                        {isActive && <Check size={12} className="shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {isAdmin && studioMode === "create" && (
           <button

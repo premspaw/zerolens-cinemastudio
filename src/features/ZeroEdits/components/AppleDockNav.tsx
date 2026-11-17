@@ -18,7 +18,7 @@ import {
   Icon3DZee,
 } from "./SketchDirectorIcons";
 
-export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "ai" | "post";
+export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "post";
 
 export interface DockTabItem {
   id: HeaderTab;
@@ -106,22 +106,6 @@ export const DOCK_TABS: DockTabItem[] = [
         className={`shrink-0 transition-transform duration-200 ${
           isActive
             ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(244,63,94,0.45)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
-        }`}
-      />
-    ),
-    accent: "#D5FF40",
-  },
-  {
-    id: "ai",
-    label: "AI Studio",
-    sublabel: "Z3D video production",
-    badge: "Z3D",
-    icon: (isActive) => (
-      <Icon3DSparkles
-        className={`shrink-0 transition-transform duration-200 ${
-          isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(213,255,64,0.45)]"
             : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />

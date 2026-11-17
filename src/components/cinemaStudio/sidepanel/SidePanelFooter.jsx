@@ -40,7 +40,7 @@ export function SidePanelFooter({
           <span className={cn("size-1.5 sm:size-2 rounded-full animate-pulse shrink-0", (panelTab === 'seedance' || panelTab === 'seedance-2.5') ? "bg-amber-400" : "bg-[#c8f135]")} />
           <span className="text-[9px] sm:text-[9.5px] font-black text-neutral-300 uppercase tracking-widest truncate">
             {panelTab === 'transition' && transitionSubTab === 'omni-keyframe'
-              ? 'Omni Keyframe Ready'
+              ? 'Omni 1.2 Keyframe Ready'
               : panelTab === 'transition'
               ? `${activeEngine === 'seedance-mini' ? 'Seedance Mini' : 'Seedance 2.5'} Transition Ready`
               : panelTab === 'seedance-2.5'
@@ -48,7 +48,7 @@ export function SidePanelFooter({
               : panelTab === 'seedance'
               ? `${activeEngine === 'seedace' ? 'Seedance 2.0 Pro' : activeEngine === 'seedance-mini' ? 'Seedance Mini' : 'Seedance Fast'} Ready`
               : panelTab === 'remix'
-              ? 'Omni 1.1 Video Edit Ready'
+              ? 'Omni 1.2 Video Edit Ready'
               : panelTab === 'omni'
               ? 'Omni Ready'
               : panelTab === 'omni-multi'
@@ -141,7 +141,7 @@ export function SidePanelFooter({
               {panelTab === 'omni-multi' && extensionSourceVideo
                 ? `Extend Video (+${extensionDuration || 4}s)`
                 : panelTab === 'remix'
-                ? 'Edit Video (Omni 1.1)'
+                ? 'Edit Video (Omni 1.2)'
                 : panelTab === 'motion'
                 ? 'Transfer Motion (10s)'
                 : 'Generate Video'}

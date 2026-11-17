@@ -269,12 +269,21 @@ export default function StoryboardHeaderNav({
             </div>
 
             {!unifiedMode && (
-              <div
-                className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 mono text-[9.5px] text-amber-300 font-semibold"
-                title={`Tokens: ${tokenUsage?.totalTokens ? tokenUsage.totalTokens.toLocaleString() : "Estimated"}`}
-              >
-                <Icon3DCoins className="size-3.5" />
-                <span>{cost.shorts} Shorts</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {Boolean(tokenUsage?.totalTokens) && (
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2A2E3D] bg-[#14161D] px-2.5 py-0.5 mono text-[9.5px] text-white font-semibold">
+                    <span>{tokenUsage!.totalTokens.toLocaleString()} tok</span>
+                    <span className="text-[#C0C2B8]">·</span>
+                    <span className="text-emerald-300">₹{cost.totalInr.toFixed(2)}</span>
+                  </div>
+                )}
+                <div
+                  className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 mono text-[9.5px] text-amber-300 font-semibold"
+                  title={`Tokens: ${tokenUsage?.totalTokens ? tokenUsage.totalTokens.toLocaleString() : "Estimated"} | Cost: $${cost.totalUsd.toFixed(4)} USD (~₹${cost.totalInr.toFixed(2)})`}
+                >
+                  <Icon3DCoins className="size-3.5" />
+                  <span>{cost.shorts} Shorts</span>
+                </div>
               </div>
             )}
           </div>

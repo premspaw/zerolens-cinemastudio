@@ -202,13 +202,16 @@ export async function executePipelineBRun({
     logEvent('SFX_GENERATION_FAILED', { error: sfxErr.message });
   }
 
-  // Stage 8: Final Packaging, Token Accounting & +30% Margin Shorts Calculation
+  // Stage 8: Final Packaging, Token Accounting & +50% Margin Shorts Calculation
   const hydrogenTokenEntries = logEntries.filter((l) => l.event === 'HYDROGEN_TOKEN_USAGE').map((l) => l.meta);
   const tokenUsage = mergeTokenUsages([manifest?.tokenUsage, ...hydrogenTokenEntries]);
   const costBreakdown = calculateVertexShortsCost({
     model: manifest?.modelUsed || 'gemini-4-argon',
     inputTokens: tokenUsage.inputTokens,
     outputTokens: tokenUsage.outputTokens,
+    asrSeconds: Number(probe?.duration) || 0,
+    asrProvider: asr?.source === 'whisper' ? 'whisper' : 'deepgram',
+    infraSeconds: Number(probe?.duration) || 0,
     minShorts: 2,
   });
 

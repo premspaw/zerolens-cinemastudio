@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { calculateImageEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
 import {
   ENGINES,
@@ -394,16 +395,10 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const getRequiredCredits = (engineId, customDuration) => {
         const duration = customDuration ?? videoDuration;
         if (generateMode === 'image') {
-            if (engineId === 'gpt-image-2') {
-                if (quality === 'low') return 1;
-                if (quality === 'high') return 5;
-                return 3; // default medium (HD)
-            }
-            return IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
+            return calculateImageEngineCredits(engineId, { quality });
         }
         if (engineId === 'omni-flash') {
-            const costPerSec = generateAudio ? 8 : 6; // halved from 15 : 12
-            return Math.ceil(costPerSec * 1.1 * duration);
+            return getOmniFlashRatePerSec('1080p') * duration;
         }
         if (engineId.startsWith('veo-3.1') || engineId === 'veo3') {
             let costPerSec = 5;
@@ -617,7 +612,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         setIsGenerating(true);
         
         const costKey = 'image_upscale_4k';
-        const requiredCredits = targetRes === '4K' ? 5 : 2;
+        const requiredCredits = targetRes === '4K' ? 40 : 13;
 
         try {
             // Check if user can afford
@@ -650,7 +645,8 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 resolution: targetRes,
                 referenceImages: [item.url], // Pass URL directly — let backend download
                 userId: currentUserId,
-                folder: 'marketing'
+                folder: 'marketing',
+                creditReason: 'image_upscale_4k'
             };
 
             const resp = await fetch(getApiUrl('/api/generate-image'), {
@@ -1132,7 +1128,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
                         '1024x1792': '9:16',
                         '1792x1024': '16:9'
                     };
-                    const targetModel = 'gemini-omni-1.1-flash';
+                    const targetModel = 'gemini-omni-1.2-flash';
 
                     // Convert staged reference images to expected structure
                     const ref_images = referenceImages.map(img => ({

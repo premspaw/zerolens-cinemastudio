@@ -88,6 +88,12 @@ export function useTalkingHeadStudio({
   // INTERACTIVE EDITING STATE
   // =========================================================================
   const [isEditMode, setIsEditMode] = useState(false);
+
+  useEffect(() => {
+    if (isEditMode && videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+  }, [isEditMode]);
   const [hiddenCalloutIds, setHiddenCalloutIds] = useState<Set<string>>(new Set());
   const [captionPosition, setCaptionPosition] = useState<"bottom" | "center" | "top">("bottom");
   const [captionYPercent, setCaptionYPercent] = useState<number>(84.6);

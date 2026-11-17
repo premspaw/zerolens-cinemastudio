@@ -8,7 +8,8 @@ import { motion } from 'framer-motion';
 export function MobileNav({ activeTab, setActiveTab }) {
     const mainNavItems = [
         { id: 'edits', label: 'EDITS', icon: NotePencil, color: 'text-[#E4491B]', glow: 'rgba(228,73,27,0.35)' },
-        { id: 'templates', label: 'Templates', icon: MagicWand, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
+        { id: 'ai', label: 'AI', icon: MagicWand, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
+        { id: 'templates', label: 'Templates', icon: Palette, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
         { id: 'remix', label: 'Remix', icon: ArrowsClockwise, color: 'text-[#D4FF00]', glow: 'rgba(212,255,0,0.35)' },
         { id: 'ugc', label: 'UGC', icon: UsersThree, color: 'text-amber-400', glow: 'rgba(251,191,36,0.15)' },
         { id: 'studio', label: 'Studio', icon: VideoCamera, color: 'text-violet-400', glow: 'rgba(167,139,250,0.25)' },

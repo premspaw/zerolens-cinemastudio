@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { resolveUrl } from '../../config/apiConfig';
+import { getOmniFlashRatePerSec } from '../../config/shortsConfig';
 
 export const VideoExtensionPanel = ({
   sourceVideo, // { url, prompt, aspect } or string URL
@@ -62,7 +63,7 @@ export const VideoExtensionPanel = ({
             <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
               <span>Scene Extension Mode</span>
               <span className="text-[8px] font-mono px-1.5 py-0.2 rounded-full bg-[#c8f135]/20 text-[#c8f135] border border-[#c8f135]/30">
-                Omni 1.1 Flash
+                Omni 1.2 Flash
               </span>
             </h3>
             <p className="text-[9px] text-zinc-400 font-mono">
@@ -149,7 +150,7 @@ export const VideoExtensionPanel = ({
               <Zap size={11} className={extensionDuration === 4 ? "fill-current" : ""} />
               <span>+4 Seconds</span>
             </span>
-            <span className="text-[9px] font-mono font-bold">20⚡</span>
+            <span className="text-[9px] font-mono font-bold">{4 * getOmniFlashRatePerSec(resolution)}⚡</span>
           </button>
 
           <button
@@ -166,7 +167,7 @@ export const VideoExtensionPanel = ({
               <Zap size={11} className={extensionDuration === 8 ? "fill-current" : ""} />
               <span>+8 Seconds</span>
             </span>
-            <span className="text-[9px] font-mono font-bold">40⚡</span>
+            <span className="text-[9px] font-mono font-bold">{8 * getOmniFlashRatePerSec(resolution)}⚡</span>
           </button>
         </div>
       </div>

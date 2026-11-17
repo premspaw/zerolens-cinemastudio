@@ -1,26 +1,35 @@
 import React from 'react';
-import { Film, Plus, Loader2 } from 'lucide-react';
+import { Film, Image as ImageIcon, Plus, Loader2 } from 'lucide-react';
 import { useTemplatesPageState } from '../templates/hooks/useTemplatesPageState';
 import { TemplatesHeader } from '../templates/components/TemplatesHeader';
 import { CategoryChipsBar } from '../templates/components/CategoryChipsBar';
 import { TemplateCard } from '../templates/components/TemplateCard';
 import { TemplatePreviewModal } from '../templates/components/TemplatePreviewModal';
 import { TemplateAdminUploadModal } from '../templates/components/TemplateAdminUploadModal';
+import { ImageTemplateRemixModal } from '../templates/components/ImageTemplateRemixModal';
 
 export default function TemplatesPage() {
   const {
     isAdmin,
+    activeMediaTab,
+    setActiveMediaTab,
+    videoCount,
+    imageCount,
+    scopedTemplates,
     selectedCategory,
     setSelectedCategory,
     searchQuery,
     setSearchQuery,
-    templates,
     isLoading,
     filteredTemplates,
     visibleTemplates,
     displayLimit,
     loadMoreRef,
     handleRemix,
+    handleOpenImageTemplate,
+    handleDeleteTemplate,
+    activeImageTemplate,
+    setActiveImageTemplate,
     activePreview,
     setActivePreview,
     previewMuted,
@@ -38,6 +47,9 @@ export default function TemplatesPage() {
     copyPromptText,
     showAdminUpload,
     setShowAdminUpload,
+    openAdminUpload,
+    uploadMediaType,
+    setUploadMediaType,
     uploadTitle,
     setUploadTitle,
     uploadCategory,
@@ -47,11 +59,20 @@ export default function TemplatesPage() {
     uploadVideoUrl,
     setUploadVideoUrl,
     uploadPreview,
+    uploadDefaultModel,
+    setUploadDefaultModel,
+    uploadUseTemplateAsRef,
+    setUploadUseTemplateAsRef,
+    uploadExtraRefs,
+    handleAddExtraRefFiles,
+    handleRemoveExtraRef,
     isUploading,
     fileInputRef,
     handleFileChange,
     handleAdminUploadSubmit,
   } = useTemplatesPageState();
+
+  const isImageTab = activeMediaTab === 'image';
 
   return (
     <div className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-[#0C0C0E] text-white relative select-none font-['Poppins',sans-serif]">
@@ -62,19 +83,23 @@ export default function TemplatesPage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 pt-3 sm:pt-6 pb-28 relative z-10 space-y-3.5 sm:space-y-6">
-        {/* 1. Header with search and admin upload */}
+        {/* 1. Header with Video/Image tabs, search and admin upload */}
         <TemplatesHeader
           isAdmin={isAdmin}
+          activeMediaTab={activeMediaTab}
+          setActiveMediaTab={setActiveMediaTab}
+          videoCount={videoCount}
+          imageCount={imageCount}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
-          onOpenAdminUpload={() => setShowAdminUpload(true)}
+          onOpenAdminUpload={openAdminUpload}
         />
 
         {/* 2. Category Chips Bar */}
         <CategoryChipsBar
           selectedCategory={selectedCategory}
           setSelectedCategory={setSelectedCategory}
-          templates={templates}
+          templates={scopedTemplates}
         />
 
         {/* 3. Dense 9:16 Templates Grid */}
@@ -94,21 +119,29 @@ export default function TemplatesPage() {
             ))}
           </div>
         ) : filteredTemplates.length === 0 ? (
-          <div className="p-12 text-center rounded-3xl bg-[#14161F]/40 border border-dashed border-[#2A2E3D] space-y-3">
-            <Film className="w-12 h-12 text-[#C0C2B8]/40 mx-auto" />
-            <h3 className="text-base font-bold text-white uppercase">No Templates Found</h3>
+          <div className="p-10 sm:p-12 text-center rounded-3xl bg-[#14161F]/40 border border-dashed border-[#2A2E3D] space-y-3">
+            {isImageTab ? (
+              <ImageIcon className="w-12 h-12 text-[#C0C2B8]/40 mx-auto" />
+            ) : (
+              <Film className="w-12 h-12 text-[#C0C2B8]/40 mx-auto" />
+            )}
+            <h3 className="text-base font-bold text-white uppercase">
+              {isImageTab ? 'No Image Templates Found' : 'No Video Templates Found'}
+            </h3>
             <p className="text-xs text-[#C0C2B8] max-w-sm mx-auto">
-              {templates.length === 0
-                ? 'No remix templates uploaded yet. Upload a template to get started.'
+              {scopedTemplates.length === 0
+                ? isImageTab
+                  ? 'No trending image templates uploaded yet. Add an image template to get started.'
+                  : 'No remix video templates uploaded yet. Upload a template to get started.'
                 : 'No templates match your selected category or search filter.'}
             </p>
-            {templates.length === 0 && isAdmin ? (
+            {scopedTemplates.length === 0 && isAdmin ? (
               <button
                 type="button"
-                onClick={() => setShowAdminUpload(true)}
+                onClick={openAdminUpload}
                 className="px-4 py-2 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] text-xs font-black uppercase transition-all shadow-[0_0_15px_rgba(213,255,64,0.3)] cursor-pointer"
               >
-                Upload First Template
+                {isImageTab ? 'Upload First Image Template' : 'Upload First Video Template'}
               </button>
             ) : (
               <button
@@ -130,8 +163,11 @@ export default function TemplatesPage() {
                 <TemplateCard
                   key={template.id}
                   template={template}
+                  isAdmin={isAdmin}
                   onRemix={(customTemplate, e) => handleRemix(customTemplate || template, e)}
                   onPreview={() => setActivePreview(template)}
+                  onImageSelect={handleOpenImageTemplate}
+                  onDelete={handleDeleteTemplate}
                 />
               ))}
             </div>
@@ -164,11 +200,21 @@ export default function TemplatesPage() {
         handleRemix={handleRemix}
       />
 
-      {/* 5. Admin Upload Modal */}
+      {/* 5. Mobile-Responsive Image Template Chat Remix Studio */}
+      {activeImageTemplate && (
+        <ImageTemplateRemixModal
+          template={activeImageTemplate}
+          onClose={() => setActiveImageTemplate(null)}
+        />
+      )}
+
+      {/* 6. Admin Upload Modal (Video & Image) */}
       <TemplateAdminUploadModal
         showAdminUpload={showAdminUpload}
         setShowAdminUpload={setShowAdminUpload}
         handleAdminUploadSubmit={handleAdminUploadSubmit}
+        uploadMediaType={uploadMediaType}
+        setUploadMediaType={setUploadMediaType}
         fileInputRef={fileInputRef}
         handleFileChange={handleFileChange}
         uploadPreview={uploadPreview}
@@ -180,15 +226,22 @@ export default function TemplatesPage() {
         setUploadCategory={setUploadCategory}
         uploadPrompt={uploadPrompt}
         setUploadPrompt={setUploadPrompt}
+        uploadDefaultModel={uploadDefaultModel}
+        setUploadDefaultModel={setUploadDefaultModel}
+        uploadUseTemplateAsRef={uploadUseTemplateAsRef}
+        setUploadUseTemplateAsRef={setUploadUseTemplateAsRef}
+        uploadExtraRefs={uploadExtraRefs}
+        handleAddExtraRefFiles={handleAddExtraRefFiles}
+        handleRemoveExtraRef={handleRemoveExtraRef}
         isUploading={isUploading}
       />
 
       {/* Floating Action Button for Mobile Admin */}
       {isAdmin && (
-        <div className="sm:hidden fixed bottom-16 right-4 z-40">
+        <div className="sm:hidden fixed bottom-20 right-4 z-40">
           <button
             type="button"
-            onClick={() => setShowAdminUpload(true)}
+            onClick={openAdminUpload}
             className="w-12 h-12 rounded-full bg-[#D5FF40] text-[#0C0C0E] font-black flex items-center justify-center shadow-[0_0_25px_rgba(213,255,64,0.6)] active:scale-95 cursor-pointer"
             title="Upload Template"
           >

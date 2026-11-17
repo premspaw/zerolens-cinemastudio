@@ -49,8 +49,36 @@ export function estimateReelCost(message: {
   voiceEnabled?: boolean;
   voiceTracks?: Array<{ duration?: number; hasAudio?: boolean; provider?: string }>;
   beats?: Array<{ recreated?: boolean; script?: string }>;
+  editPlan?: {
+    costBreakdown?: {
+      llmUsd?: number;
+      asrUsd?: number;
+      infraUsd?: number;
+      wholesaleUsd?: number;
+      totalWithMarginUsd?: number;
+      totalInr?: number;
+      shortsDeducted?: number;
+    };
+  };
 }): ReelCostBreakdown {
   const u = message.tokenUsage;
+  const recreations = (message.beats || []).filter((b) => b.recreated).length;
+  const cb = message.editPlan?.costBreakdown;
+  if (cb && typeof cb.totalWithMarginUsd === "number" && typeof cb.totalInr === "number") {
+    return {
+      totalTokens: u?.totalTokens || 0,
+      llmUsd: cb.llmUsd ?? cb.wholesaleUsd ?? 0,
+      voiceUsd: 0,
+      totalUsd: cb.totalWithMarginUsd,
+      totalInr: cb.totalInr,
+      voiceInr: 0,
+      shorts:
+        (message.shortsCharged ?? cb.shortsDeducted ?? SHORTS_PER_REEL) +
+        recreations * SHORTS_PER_SCENE_RECREATE,
+      estimated: Boolean(u?.estimated),
+    };
+  }
+
   const rate =
     MODEL_RATES.find((r) => r.match.test(`${message.modelUsed || ""} ${message.engine || ""}`)) ||
     DEFAULT_RATE;
@@ -68,23 +96,23 @@ export function estimateReelCost(message: {
       (Math.ceil(chars / 4) * TTS_TEXT_USD_PER_MTOK) / 1_000_000;
   }
 
-  const recreations = (message.beats || []).filter((b) => b.recreated).length;
-  const totalUsd = llmUsd + voiceUsd;
+  const wholesaleUsd = llmUsd + voiceUsd;
+  const totalUsd = wholesaleUsd * SHORTS_MARGIN;
   return {
     totalTokens: u?.totalTokens || 0,
     llmUsd,
     voiceUsd,
     totalUsd,
     totalInr: totalUsd * USD_TO_INR,
-    voiceInr: voiceUsd * USD_TO_INR,
+    voiceInr: voiceUsd * SHORTS_MARGIN * USD_TO_INR,
     shorts: (message.shortsCharged ?? SHORTS_PER_REEL) + recreations * SHORTS_PER_SCENE_RECREATE,
     estimated: Boolean(u?.estimated),
   };
 }
 
 // Shorts pricing (1 Short is about Rs 1, same convention as shortsConfig.js)
-/** Margin over wholesale AI cost, matching the 30% used for other studios. */
-export const SHORTS_MARGIN = 1.3;
+/** Margin over wholesale AI cost (+50% margin). */
+export const SHORTS_MARGIN = 1.5;
 export const MIN_REEL_SHORTS = 2;
 
 /** USD / 1M tokens by engine id (spark = free Meta engine). */

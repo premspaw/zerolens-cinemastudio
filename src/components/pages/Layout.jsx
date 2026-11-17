@@ -32,6 +32,8 @@ const FULL_BLEED_TABS = new Set([
     'scriptwriter',
     'templates',
     'styles',
+    'ai',
+    'ai-create',
     'remix',
     'object-swap',
     'ai-influencer',

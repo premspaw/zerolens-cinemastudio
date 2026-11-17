@@ -403,9 +403,16 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
     }
     if (layerEditMode) {
       rootEl.querySelectorAll('*').forEach(function(node) {
-        node.style.cursor = 'pointer';
+        if (!node.style) return;
+        const isStageWrapper = node.hasAttribute && node.hasAttribute('data-master-stage');
+        if (node.dataset.editPtr !== '1') {
+          node.dataset.prevPtr = node.style.pointerEvents || '';
+          node.dataset.editPtr = '1';
+        }
+        node.style.pointerEvents = isStageWrapper ? 'none' : 'auto';
+        node.style.cursor = isStageWrapper ? '' : 'grab';
         if (!selectedLayerKey || getLayerPath(node)?.join('.') !== selectedLayerKey) {
-          if (node.style && node.style.outline && node.style.outline.indexOf('00F0FF') !== -1) {
+          if (node.style.outline && node.style.outline.indexOf('00F0FF') !== -1) {
             node.style.outline = '';
             node.style.outlineOffset = '';
           }
@@ -413,8 +420,14 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
       });
     } else if (rootEl.dataset.hadLayerCursor === '1') {
       rootEl.querySelectorAll('*').forEach(function(node) {
+        if (!node.style) return;
         node.style.cursor = '';
-        if (node.style && node.style.outline && node.style.outline.indexOf('00F0FF') !== -1) {
+        if (node.dataset.editPtr === '1') {
+          node.style.pointerEvents = node.dataset.prevPtr || '';
+          delete node.dataset.prevPtr;
+          delete node.dataset.editPtr;
+        }
+        if (node.style.outline && node.style.outline.indexOf('00F0FF') !== -1) {
           node.style.outline = '';
           node.style.outlineOffset = '';
         }
@@ -505,6 +518,7 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
         currentTag === 'TEXT' || currentTag === 'TSPAN' || hasDirectText;
       const isMediaOrGroup = currentTag === 'IMG' || currentTag === 'IMAGE' || currentTag === 'SVG' ||
         currentTag === 'G' || currentTag === 'CANVAS' || currentTag === 'VIDEO' ||
+        (node.parentElement && node.parentElement.hasAttribute && node.parentElement.hasAttribute('data-master-stage')) ||
         (node.style && node.style.backgroundImage && node.style.backgroundImage !== 'none');
 
       if (isText || isMediaOrGroup) return node;

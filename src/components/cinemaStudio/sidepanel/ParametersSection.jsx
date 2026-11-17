@@ -43,8 +43,15 @@ export function ParametersSection({
   return (
     <div className="space-y-3 pt-2.5 border-t border-white/[0.08]">
       {panelTab === 'transition' && transitionSubTab === 'omni-keyframe' ? (
-        /* Omni Keyframe Parameters (Aspect Ratio, Duration, Resolution, Audio) */
+        /* Omni Flash 1.2 Keyframe Parameters (Aspect Ratio, Duration up to 15s, Resolution, Audio) */
         <div className="space-y-3">
+          <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-400/25">
+            <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+              <Sparkles className="size-3 text-cyan-300" />
+              Engine: Omni Flash 1.2
+            </span>
+            <span className="text-[9px] font-mono text-cyan-200/80">9⚡/s HD · Up to 15s</span>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <GlassSelect
               label="Aspect Ratio"
@@ -57,13 +64,7 @@ export function ParametersSection({
               label="Clip Duration"
               value={duration}
               onChange={(val) => setDuration(Number(val))}
-              options={[
-                { value: 4, label: '4 Seconds', desc: 'Fast preview (4s)' },
-                { value: 5, label: '5 Seconds', desc: 'Quick burst (5s)' },
-                { value: 6, label: '6 Seconds', desc: 'Standard shot (6s)' },
-                { value: 8, label: '8 Seconds', desc: 'Extended clip (8s)' },
-                { value: 10, label: '10 Seconds', desc: 'Long sequence (10s)' }
-              ]}
+              options={durationOptions}
               align="up"
             />
           </div>
@@ -465,7 +466,7 @@ export function ParametersSection({
       ) : (
         /* Standard 4 Controls for Veo / Omni */
         <>
-          {/* Engine Dropdown for Flash Pro (Wan 3.0) and Omni Flash 1.1 (Vertex) */}
+          {/* Engine Dropdown for Flash Pro (Wan 3.0) and Omni Flash 1.2 (Vertex) */}
           {(panelTab === 'omni' || panelTab === 'omni-multi') && (
             <div className="w-full">
               <GlassSelect
@@ -479,7 +480,7 @@ export function ParametersSection({
                     if (duration > 30) setDuration(30);
                     if (resolution === '4k' || resolution === '360p') setResolution('720p');
                   } else {
-                    if (duration > 10) setDuration(10);
+                    if (duration > 15) setDuration(15);
                   }
                 }}
                 options={multiRefEngineOptions}

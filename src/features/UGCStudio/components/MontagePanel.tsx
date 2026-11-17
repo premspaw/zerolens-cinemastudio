@@ -136,8 +136,7 @@ export const MontagePanel: React.FC = () => {
     // Use a custom calculation for montage cost:
     // duration * (veo_fast rate). Fast rate is 10s audio off, 12s audio on
     const duration = parseInt(montageDuration);
-    const costPerSec = montageAudioEnabled ? 12 : 10;
-    const unitCost = costPerSec * duration;
+    const unitCost = getCurrentCost(true);
 
     if (!isAdmin && !isGlobalAdmin) {
       const spendRes = await spend('veo_fast', unitCost as any);
@@ -196,7 +195,7 @@ export const MontagePanel: React.FC = () => {
           model: 'gemini-omni-1.2-flash',
           userId: currentUserId,
           generateAudio: montageAudioEnabled,
-          creditReason: 'ugc_video_generation'
+          creditReason: 'veo_fast'
         })
       });
 

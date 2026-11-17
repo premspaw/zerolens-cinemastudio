@@ -197,9 +197,9 @@ export default function TalkingHeadCanvasHotspots({
           <div className="flex items-center justify-between bg-[#0C0C0E]/90 backdrop-blur-md rounded-xl p-2 border border-[#D5FF40]/40 pointer-events-auto shadow-xl">
             <div className="flex items-center gap-1.5 text-[10px] text-[#D5FF40]">
               <span className="w-2 h-2 rounded-full bg-[#D5FF40] animate-ping inline-block" />
-              <span className="font-bold">Interactive Edit Mode</span>
+              <span className="font-bold">Edit Mode</span>
               <span className="text-[#C0C2B8]">
-                (Scene {activeSceneIndex + 1}/{activeScenes.length})
+                · Drag any animation or CC
               </span>
             </div>
             {hiddenCalloutIds.size > 0 && (

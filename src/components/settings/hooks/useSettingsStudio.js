@@ -63,7 +63,7 @@ export function useSettingsStudio() {
   const [sendingReset, setSendingReset] = useState(false);
 
   // Studio Preferences
-  const [defaultEngine, setDefaultEngine] = useState(() => localStorage.getItem('pref_default_engine') || 'gemini-omni-1.1-flash');
+  const [defaultEngine, setDefaultEngine] = useState(() => localStorage.getItem('pref_default_engine') || 'gemini-omni-1.2-flash');
   const [defaultAspect, setDefaultAspect] = useState(() => localStorage.getItem('pref_default_aspect') || '16:9');
   const [defaultRes, setDefaultRes] = useState(() => localStorage.getItem('pref_default_res') || '720p');
   const [autoAudio, setAutoAudio] = useState(() => localStorage.getItem('pref_auto_audio') !== 'false');

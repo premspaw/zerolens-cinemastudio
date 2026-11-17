@@ -1,9 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, Wand2, Zap, Loader2 } from 'lucide-react';
+import { Play, Pause, Wand2, Zap, Loader2, Sparkles, Trash2 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
+import { getImageModelMeta } from '../templatesConstants';
 
-export function TemplateCard({ template, onRemix, onPreview }) {
+export function TemplateCard({
+  template,
+  isAdmin = false,
+  onRemix,
+  onPreview,
+  onImageSelect,
+  onDelete,
+}) {
+  const isImageTemplate =
+    template.media_type === 'image' ||
+    (!template.video_url && Boolean(template.image_url || template.thumbnail_url));
+
   const containerRef = useRef(null);
   const videoRef = useRef(null);
   const [hasEnteredView, setHasEnteredView] = useState(false);
@@ -21,13 +33,13 @@ export function TemplateCard({ template, onRemix, onPreview }) {
         isInViewRef.current = entry.isIntersecting;
         if (entry.isIntersecting) {
           setHasEnteredView(true);
-          if (videoRef.current) {
+          if (!isImageTemplate && videoRef.current) {
             videoRef.current
               .play()
               .then(() => setIsPlaying(true))
               .catch(() => {});
           }
-        } else {
+        } else if (!isImageTemplate) {
           if (videoRef.current && !videoRef.current.paused) {
             videoRef.current.pause();
             setIsPlaying(false);
@@ -41,7 +53,7 @@ export function TemplateCard({ template, onRemix, onPreview }) {
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [isImageTemplate]);
 
   const handleCanPlay = () => {
     setIsLoaded(true);
@@ -67,14 +79,18 @@ export function TemplateCard({ template, onRemix, onPreview }) {
     }
   };
 
-  const cleanVideoUrl = resolveUrl(template.video_url);
+  const cleanVideoUrl = !isImageTemplate ? resolveUrl(template.video_url) : '';
+  const cleanImageUrl = isImageTemplate
+    ? resolveUrl(template.image_url || template.thumbnail_url)
+    : resolveUrl(template.thumbnail_url);
+  const modelMeta = isImageTemplate ? getImageModelMeta(template.default_model) : null;
 
   return (
     <div
       ref={containerRef}
-      onClick={onPreview}
+      onClick={() => (isImageTemplate ? onImageSelect?.(template) : onPreview?.(template))}
       onMouseEnter={() => {
-        if (videoRef.current && videoRef.current.paused) {
+        if (!isImageTemplate && videoRef.current && videoRef.current.paused) {
           videoRef.current
             .play()
             .then(() => setIsPlaying(true))
@@ -95,43 +111,61 @@ export function TemplateCard({ template, onRemix, onPreview }) {
           </div>
         )}
 
-        {/* Thumbnail image if available */}
-        {template.thumbnail_url && (
-          <img
-            src={template.thumbnail_url}
-            alt={template.title}
-            loading="lazy"
-            decoding="async"
-            className={cn(
-              'absolute inset-0 w-full h-full object-cover transition-opacity duration-300',
-              isLoaded ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        {/* Image Template OR Video Thumbnail */}
+        {isImageTemplate ? (
+          hasEnteredView && cleanImageUrl && (
+            <img
+              src={cleanImageUrl}
+              alt={template.title}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setIsLoaded(true)}
+              onError={() => setIsLoaded(true)}
+              className={cn(
+                'absolute inset-0 w-full h-full object-cover transition-all duration-500 group-hover:scale-105',
+                isLoaded ? 'opacity-100' : 'opacity-0'
+              )}
+            />
+          )
+        ) : (
+          <>
+            {cleanImageUrl && (
+              <img
+                src={cleanImageUrl}
+                alt={template.title}
+                loading="lazy"
+                decoding="async"
+                className={cn(
+                  'absolute inset-0 w-full h-full object-cover transition-opacity duration-300',
+                  isLoaded ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                )}
+              />
             )}
-          />
-        )}
 
-        {/* Background Video */}
-        {hasEnteredView && (
-          <video
-            ref={videoRef}
-            src={cleanVideoUrl}
-            loop
-            muted
-            playsInline
-            preload="metadata"
-            onLoadedData={handleCanPlay}
-            onCanPlay={handleCanPlay}
-            onPlaying={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
-            onLoadedMetadata={(e) => {
-              if (e.currentTarget?.duration && !isNaN(e.currentTarget.duration)) {
-                setLiveDuration(`${Math.max(1, Math.round(e.currentTarget.duration))}s`);
-              }
-            }}
-            className={cn(
-              'absolute inset-0 w-full h-full object-cover transition-opacity duration-500 group-hover:scale-105',
-              isLoaded ? 'opacity-100' : 'opacity-0'
+            {hasEnteredView && (
+              <video
+                ref={videoRef}
+                src={cleanVideoUrl}
+                loop
+                muted
+                playsInline
+                preload="metadata"
+                onLoadedData={handleCanPlay}
+                onCanPlay={handleCanPlay}
+                onPlaying={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onLoadedMetadata={(e) => {
+                  if (e.currentTarget?.duration && !isNaN(e.currentTarget.duration)) {
+                    setLiveDuration(`${Math.max(1, Math.round(e.currentTarget.duration))}s`);
+                  }
+                }}
+                className={cn(
+                  'absolute inset-0 w-full h-full object-cover transition-opacity duration-500 group-hover:scale-105',
+                  isLoaded ? 'opacity-100' : 'opacity-0'
+                )}
+              />
             )}
-          />
+          </>
         )}
 
         {/* Ambient Overlay Vignette */}
@@ -140,25 +174,46 @@ export function TemplateCard({ template, onRemix, onPreview }) {
         {/* Top Badges Row */}
         <div className="relative z-10 p-2 sm:p-2.5 flex items-center justify-between gap-1">
           {template.badge ? (
-            <span className="text-[8px] sm:text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded-md bg-[#D5FF40] text-[#0C0C0E] shadow-md">
+            <span className="text-[8px] sm:text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded-md bg-[#D5FF40] text-[#0C0C0E] shadow-md truncate max-w-[58%]">
               {template.badge}
             </span>
           ) : (
-            <span className="text-[8px] sm:text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/70 text-[#C0C2B8] border border-[#2A2E3D]">
+            <span className="text-[8px] sm:text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/75 text-[#C0C2B8] border border-[#2A2E3D] truncate max-w-[58%]">
               {template.category}
             </span>
           )}
 
-          <div className="flex items-center gap-1">
-            <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/70 text-[#C0C2B8] border border-[#2A2E3D] flex items-center gap-1">
-              <Zap size={9} className="text-[#D5FF40]" />
-              <span>{liveDuration || template.duration || '5s'}</span>
-            </span>
+          <div className="flex items-center gap-1 shrink-0">
+            {isImageTemplate ? (
+              <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/75 text-[#D5FF40] border border-[#D5FF40]/30 flex items-center gap-1">
+                <Sparkles size={9} />
+                <span>{modelMeta?.shortLabel || 'GPT 2.5'}</span>
+              </span>
+            ) : (
+              <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/75 text-[#C0C2B8] border border-[#2A2E3D] flex items-center gap-1">
+                <Zap size={9} className="text-[#D5FF40]" />
+                <span>{liveDuration || template.duration || '5s'}</span>
+              </span>
+            )}
+
+            {isAdmin && onDelete && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(template, e);
+                }}
+                className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-black/75 hover:bg-red-500 text-white/70 hover:text-white border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
+                title="Delete Template"
+              >
+                <Trash2 size={10} />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Center Play Button Overlay */}
-        {!isPlaying && isLoaded && (
+        {/* Center Play Button Overlay (Video only) */}
+        {!isImageTemplate && !isPlaying && isLoaded && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
             <button
               type="button"
@@ -179,38 +234,56 @@ export function TemplateCard({ template, onRemix, onPreview }) {
                 {template.title}
               </h4>
               <p className="text-[9px] sm:text-[10px] text-[#C0C2B8] font-mono line-clamp-1">
-                {template.remix_count
+                {isImageTemplate
+                  ? 'Tap to upload photo & create'
+                  : template.remix_count
                   ? `${template.remix_count.toLocaleString()} remixes`
                   : 'New template'}
               </p>
             </div>
 
-            {/* Quick Play/Pause button on card corner */}
-            <button
-              type="button"
-              onClick={togglePlay}
-              className="w-6 h-6 rounded-lg bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
-              title={isPlaying ? 'Pause' : 'Play'}
-            >
-              {isPlaying ? (
-                <Pause size={10} className="fill-current" />
-              ) : (
-                <Play size={10} className="fill-current translate-x-0.2" />
-              )}
-            </button>
+            {/* Quick Play/Pause button on card corner (Video only) */}
+            {!isImageTemplate && (
+              <button
+                type="button"
+                onClick={togglePlay}
+                className="w-6 h-6 rounded-lg bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
+                title={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isPlaying ? (
+                  <Pause size={10} className="fill-current" />
+                ) : (
+                  <Play size={10} className="fill-current translate-x-0.2" />
+                )}
+              </button>
+            )}
           </div>
 
           {/* Action Button: REMIX */}
           <button
             type="button"
-            onClick={(e) =>
-              onRemix({ ...template, duration: liveDuration || template.duration || '5s' }, e)
-            }
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isImageTemplate) {
+                onImageSelect?.(template);
+              } else {
+                onRemix?.({ ...template, duration: liveDuration || template.duration || '5s' }, e);
+              }
+            }}
             className="w-full py-1.5 sm:py-2 px-2 rounded-lg sm:rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_15px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer"
-            title="Use this template in Remix Studio"
+            title={isImageTemplate ? 'Remix this image template' : 'Use this template in Remix Studio'}
           >
-            <Wand2 size={12} className="fill-[#0C0C0E] text-[#0C0C0E]" />
-            <span>Remix</span>
+            {isImageTemplate ? (
+              <>
+                <Sparkles size={12} className="text-[#0C0C0E]" />
+                <span>Use Template</span>
+              </>
+            ) : (
+              <>
+                <Wand2 size={12} className="fill-[#0C0C0E] text-[#0C0C0E]" />
+                <span>Remix</span>
+              </>
+            )}
           </button>
         </div>
       </div>

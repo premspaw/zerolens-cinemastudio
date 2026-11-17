@@ -2,7 +2,29 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useAppStore } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl } from '../../../config/apiConfig';
-import { SEED_TEMPLATES } from '../templatesConstants';
+import {
+  SEED_TEMPLATES,
+  DEFAULT_IMAGE_TEMPLATE_MODEL,
+  compressImageFileToDataUrl,
+} from '../templatesConstants';
+
+const createTemplateUuid = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+};
+
+const isImageItem = (item) =>
+  Boolean(
+    item &&
+      (item.media_type === 'image' ||
+        (!item.video_url && (item.image_url || item.thumbnail_url)))
+  );
 
 export function useTemplatesPageState() {
   const setActiveTabGlobal = useAppStore((state) => state.setActiveTab);
@@ -11,6 +33,7 @@ export function useTemplatesPageState() {
   const showToast = useAppStore((state) => state.showToast);
 
   const [authUser, setAuthUser] = useState(null);
+  const [activeMediaTab, setActiveMediaTabState] = useState('video'); // 'video' | 'image'
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [templates, setTemplates] = useState([]);
@@ -18,7 +41,7 @@ export function useTemplatesPageState() {
   const [displayLimit, setDisplayLimit] = useState(18);
   const loadMoreRef = useRef(null);
 
-  // Preview Modal
+  // Video Preview Modal
   const [activePreview, setActivePreview] = useState(null);
   const [previewMuted, setPreviewMuted] = useState(true);
   const [previewIsPlaying, setPreviewIsPlaying] = useState(true);
@@ -28,8 +51,12 @@ export function useTemplatesPageState() {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const previewVideoRef = useRef(null);
 
+  // Image Remix Modal
+  const [activeImageTemplate, setActiveImageTemplate] = useState(null);
+
   // Admin Upload Modal
   const [showAdminUpload, setShowAdminUpload] = useState(false);
+  const [uploadMediaType, setUploadMediaTypeState] = useState('video'); // 'video' | 'image'
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState('trending');
   const [uploadPrompt, setUploadPrompt] = useState('');
@@ -37,6 +64,9 @@ export function useTemplatesPageState() {
   const [uploadFile, setUploadFile] = useState(null);
   const [uploadPreview, setUploadPreview] = useState('');
   const [uploadDuration, setUploadDuration] = useState('5s');
+  const [uploadDefaultModel, setUploadDefaultModel] = useState(DEFAULT_IMAGE_TEMPLATE_MODEL);
+  const [uploadUseTemplateAsRef, setUploadUseTemplateAsRef] = useState(true);
+  const [uploadExtraRefs, setUploadExtraRefs] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -53,6 +83,33 @@ export function useTemplatesPageState() {
       if (data?.user) setAuthUser(data.user);
     });
   }, []);
+
+  const setActiveMediaTab = (tab) => {
+    setActiveMediaTabState(tab === 'image' ? 'image' : 'video');
+    setSelectedCategory('all');
+    setDisplayLimit(18);
+  };
+
+  const setUploadMediaType = (type) => {
+    const next = type === 'image' ? 'image' : 'video';
+    setUploadMediaTypeState(next);
+    setUploadFile(null);
+    setUploadPreview('');
+    setUploadVideoUrl('');
+  };
+
+  const openAdminUpload = () => {
+    setUploadMediaTypeState(activeMediaTab);
+    setUploadFile(null);
+    setUploadPreview('');
+    setUploadVideoUrl('');
+    setUploadTitle('');
+    setUploadPrompt('');
+    setUploadDefaultModel(DEFAULT_IMAGE_TEMPLATE_MODEL);
+    setUploadUseTemplateAsRef(true);
+    setUploadExtraRefs([]);
+    setShowAdminUpload(true);
+  };
 
   // Fetch templates from API and merge with seeds + localStorage
   const fetchTemplates = async () => {
@@ -98,7 +155,7 @@ export function useTemplatesPageState() {
     fetchTemplates();
   }, []);
 
-  // Handle direct Remix button click
+  // Handle direct Video Remix button click
   const handleRemix = (template, e) => {
     if (e) e.stopPropagation();
     if (!template?.video_url) return;
@@ -118,9 +175,30 @@ export function useTemplatesPageState() {
     setActiveTabGlobal('remix');
   };
 
-  // Filter templates
+  // Handle Image Template selection -> open inline Image Chat Remix UI
+  const handleOpenImageTemplate = (template) => {
+    if (!template) return;
+    setActiveImageTemplate(template);
+  };
+
+  const { videoCount, imageCount, scopedTemplates } = useMemo(() => {
+    let vCount = 0;
+    let iCount = 0;
+    const scoped = [];
+    for (const item of templates) {
+      const img = isImageItem(item);
+      if (img) iCount += 1;
+      else vCount += 1;
+      if ((activeMediaTab === 'image' && img) || (activeMediaTab === 'video' && !img)) {
+        scoped.push(item);
+      }
+    }
+    return { videoCount: vCount, imageCount: iCount, scopedTemplates: scoped };
+  }, [templates, activeMediaTab]);
+
+  // Filter templates within active tab
   const filteredTemplates = useMemo(() => {
-    return templates.filter((item) => {
+    return scopedTemplates.filter((item) => {
       const matchesCat = selectedCategory === 'all' || item.category === selectedCategory;
       const matchesSearch =
         !searchQuery.trim() ||
@@ -128,7 +206,7 @@ export function useTemplatesPageState() {
         item.prompt?.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCat && matchesSearch;
     });
-  }, [templates, selectedCategory, searchQuery]);
+  }, [scopedTemplates, selectedCategory, searchQuery]);
 
   // Progressive lazy loading slice for high-performance rendering
   const visibleTemplates = useMemo(() => {
@@ -153,11 +231,20 @@ export function useTemplatesPageState() {
   // Handle file pick for Admin upload
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setUploadFile(file);
-      const url = URL.createObjectURL(file);
-      setUploadPreview(url);
+    if (!file) return;
 
+    const isImgFile = file.type.startsWith('image/');
+    if (isImgFile && uploadMediaType !== 'image') {
+      setUploadMediaTypeState('image');
+    } else if (file.type.startsWith('video/') && uploadMediaType !== 'video') {
+      setUploadMediaTypeState('video');
+    }
+
+    setUploadFile(file);
+    const url = URL.createObjectURL(file);
+    setUploadPreview(url);
+
+    if (!isImgFile) {
       const v = document.createElement('video');
       v.preload = 'metadata';
       v.onloadedmetadata = () => {
@@ -167,66 +254,111 @@ export function useTemplatesPageState() {
         }
       };
       v.src = url;
-
-      if (!uploadTitle) {
-        const nameWithoutExt = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-        setUploadTitle(nameWithoutExt.charAt(0).toUpperCase() + nameWithoutExt.slice(1));
-      }
     }
+
+    if (!uploadTitle) {
+      const nameWithoutExt = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+      setUploadTitle(nameWithoutExt.charAt(0).toUpperCase() + nameWithoutExt.slice(1));
+    }
+  };
+
+  const handleAddExtraRefFiles = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    const remaining = 8 - uploadExtraRefs.length;
+    if (remaining <= 0) return;
+
+    const added = await Promise.all(
+      files.slice(0, remaining).map(async (file, idx) => {
+        const preview = await compressImageFileToDataUrl(file, 1024, 0.85);
+        return {
+          id: `aref_${Date.now()}_${idx}`,
+          file,
+          preview,
+          url: '',
+        };
+      })
+    );
+    setUploadExtraRefs((prev) => [...prev, ...added].slice(0, 8));
+  };
+
+  const handleRemoveExtraRef = (id) => {
+    setUploadExtraRefs((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const uploadSingleMediaFile = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const uploadRes = await fetch(getApiUrl('/api/remix/templates/upload'), {
+      method: 'POST',
+      body: formData,
+    });
+    if (!uploadRes.ok) {
+      const errData = await uploadRes.json().catch(() => ({}));
+      throw new Error(errData.error || 'Failed to upload media to Cloudflare R2 bucket.');
+    }
+    const uploadData = await uploadRes.json();
+    if (!uploadData?.url) {
+      throw new Error('Cloudflare R2 returned an empty URL.');
+    }
+    return uploadData.url;
   };
 
   // Admin template upload submit
   const handleAdminUploadSubmit = async (e) => {
     e.preventDefault();
+    const isImage = uploadMediaType === 'image';
     if (!uploadTitle.trim()) {
       alert('Please enter a template title.');
       return;
     }
     if (!uploadFile && !uploadVideoUrl.trim()) {
-      alert('Please upload a video file or enter a video URL.');
+      alert(isImage ? 'Please upload a photo or enter an image URL.' : 'Please upload a video file or enter a video URL.');
       return;
     }
 
     setIsUploading(true);
-    let finalVideoUrl = uploadVideoUrl.trim();
+    let finalMediaUrl = uploadVideoUrl.trim();
 
     try {
       if (uploadFile) {
-        const formData = new FormData();
-        formData.append('file', uploadFile);
-
-        const uploadRes = await fetch(getApiUrl('/api/remix/templates/upload'), {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!uploadRes.ok) {
-          const errData = await uploadRes.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to upload video to Cloudflare R2 bucket.');
-        }
-
-        const uploadData = await uploadRes.json();
-        if (!uploadData?.url) {
-          throw new Error('Cloudflare R2 returned an empty URL.');
-        }
-
-        finalVideoUrl = uploadData.url;
+        finalMediaUrl = await uploadSingleMediaFile(uploadFile);
       }
 
-      if (!finalVideoUrl) {
-        throw new Error('Could not resolve video URL.');
+      if (!finalMediaUrl) {
+        throw new Error('Could not resolve media URL.');
+      }
+
+      let uploadedExtraRefUrls = [];
+      if (isImage && uploadExtraRefs.length > 0) {
+        uploadedExtraRefUrls = await Promise.all(
+          uploadExtraRefs.map(async (ref) => {
+            if (ref.url) return ref.url;
+            if (ref.file) return await uploadSingleMediaFile(ref.file);
+            return null;
+          })
+        );
+        uploadedExtraRefUrls = uploadedExtraRefUrls.filter(Boolean);
       }
 
       const newTemplate = {
-        id: `tpl_${Date.now()}`,
+        id: createTemplateUuid(),
         title: uploadTitle.trim(),
+        media_type: isImage ? 'image' : 'video',
         category: uploadCategory,
-        video_url: finalVideoUrl,
+        video_url: isImage ? null : finalMediaUrl,
+        image_url: isImage ? finalMediaUrl : null,
+        thumbnail_url: isImage ? finalMediaUrl : null,
         prompt:
           uploadPrompt.trim() ||
-          'Transform subject with cinematic lighting and flawless motion transfer',
+          (isImage
+            ? 'Recreate this trending aesthetic using the uploaded person photo with realistic likeness and crisp lighting'
+            : 'Transform subject with cinematic lighting and flawless motion transfer'),
         aspect_ratio: '9:16',
-        duration: uploadDuration || '5s',
+        duration: isImage ? null : uploadDuration || '5s',
+        default_model: isImage ? uploadDefaultModel : null,
+        use_template_as_reference: isImage ? uploadUseTemplateAsRef : true,
+        reference_images: isImage ? uploadedExtraRefUrls : [],
         remix_count: 1,
         created_by: userProfile?.email || authUser?.email || 'admin',
         created_at: new Date().toISOString(),
@@ -242,17 +374,24 @@ export function useTemplatesPageState() {
         throw new Error(saveError.error || 'Template could not be saved. Please check your session and admin access.');
       }
 
+      const saveJson = await saveRes.json().catch(() => ({}));
+      const savedTemplate = saveJson?.template || newTemplate;
+
       try {
         const existing = JSON.parse(localStorage.getItem('custom_remix_templates') || '[]');
-        localStorage.setItem('custom_remix_templates', JSON.stringify([newTemplate, ...existing]));
-      } catch (e) {
-        console.debug('[Templates] local storage write:', e);
+        localStorage.setItem('custom_remix_templates', JSON.stringify([savedTemplate, ...existing]));
+      } catch (err) {
+        console.debug('[Templates] local storage write:', err);
       }
 
-      setTemplates((prev) => [newTemplate, ...prev]);
+      setTemplates((prev) => [savedTemplate, ...prev]);
+      setActiveMediaTabState(isImage ? 'image' : 'video');
 
       if (showToast) {
-        showToast('Template published successfully!', 'success');
+        showToast(
+          isImage ? 'Image template published!' : 'Template published successfully!',
+          'success'
+        );
       }
 
       setUploadTitle('');
@@ -260,12 +399,42 @@ export function useTemplatesPageState() {
       setUploadVideoUrl('');
       setUploadFile(null);
       setUploadPreview('');
+      setUploadExtraRefs([]);
       setShowAdminUpload(false);
     } catch (err) {
       console.error('[Upload error]:', err);
       alert(`Failed to save template: ${err.message || 'Unknown error'}`);
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (template, e) => {
+    if (e) e.stopPropagation();
+    if (!template?.id || !isAdmin) return;
+    if (!window.confirm(`Delete template "${template.title}"?`)) return;
+
+    try {
+      const res = await fetch(getApiUrl(`/api/remix/templates/${encodeURIComponent(template.id)}`), {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Delete failed');
+      }
+      setTemplates((prev) => prev.filter((item) => item.id !== template.id));
+      try {
+        const existing = JSON.parse(localStorage.getItem('custom_remix_templates') || '[]');
+        localStorage.setItem(
+          'custom_remix_templates',
+          JSON.stringify(existing.filter((item) => item?.id !== template.id))
+        );
+      } catch (storageErr) {
+        console.debug('[Templates] local storage delete cleanup:', storageErr);
+      }
+      showToast?.('Template deleted.', 'info');
+    } catch (err) {
+      alert(`Could not delete template: ${err.message}`);
     }
   };
 
@@ -278,6 +447,11 @@ export function useTemplatesPageState() {
 
   return {
     isAdmin,
+    activeMediaTab,
+    setActiveMediaTab,
+    videoCount,
+    imageCount,
+    scopedTemplates,
     selectedCategory,
     setSelectedCategory,
     searchQuery,
@@ -289,6 +463,10 @@ export function useTemplatesPageState() {
     displayLimit,
     loadMoreRef,
     handleRemix,
+    handleOpenImageTemplate,
+    handleDeleteTemplate,
+    activeImageTemplate,
+    setActiveImageTemplate,
     activePreview,
     setActivePreview,
     previewMuted,
@@ -306,6 +484,9 @@ export function useTemplatesPageState() {
     copyPromptText,
     showAdminUpload,
     setShowAdminUpload,
+    openAdminUpload,
+    uploadMediaType,
+    setUploadMediaType,
     uploadTitle,
     setUploadTitle,
     uploadCategory,
@@ -317,6 +498,13 @@ export function useTemplatesPageState() {
     uploadFile,
     uploadPreview,
     uploadDuration,
+    uploadDefaultModel,
+    setUploadDefaultModel,
+    uploadUseTemplateAsRef,
+    setUploadUseTemplateAsRef,
+    uploadExtraRefs,
+    handleAddExtraRefFiles,
+    handleRemoveExtraRef,
     isUploading,
     fileInputRef,
     handleFileChange,

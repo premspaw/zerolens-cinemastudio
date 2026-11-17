@@ -813,16 +813,22 @@ async function consumeCredits(userId, cost, reason = 'generation') {
 
     const client = supabaseAdmin || supabase;
 
-    // Fetch current profile with balance, brand_voice, tier, and role
+    // Fetch current profile with balance, brand_voice, tier, role, and validity
     const { data: profile, error: fetchErr } = await client
         .from('profiles')
-        .select('shorts_balance, brand_voice, tier, role')
+        .select('*')
         .eq('id', userId)
         .single();
 
     if (fetchErr) {
         const err = new Error('Unable to deduct credits');
         err.status = 500;
+        throw err;
+    }
+
+    if (profile?.role !== 'admin' && profile?.credits_expires_at && new Date(profile.credits_expires_at) < new Date()) {
+        const err = new Error('Your Shorts credits have expired. Please purchase a pack to continue.');
+        err.status = 402;
         throw err;
     }
 
@@ -2365,26 +2371,28 @@ app.post('/api/webhook/razorpay',
                 let creditsToAdd = 0;
                 let targetTier = null;
                 let planName = 'TOP-UP';
+                let validityDays = 90;
+                let unlimitedLiteDays = 0;
 
-                // Exact Match Checks (Plans & Top-Ups) - 1 Short ≈ ₹1 ratio with volume bonuses
+                // Exact Match Checks (Plans & Top-Ups)
                 if (amount_in_rs === 9999 || amount_in_rs === 10000 || amount_in_rs === 7999) {
-                    creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max';
+                    creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 7;
                 } else if (amount_in_rs === 4999 || amount_in_rs === 5000 || amount_in_rs === 3999) {
-                    creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk';
+                    creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk'; validityDays = 365; unlimitedLiteDays = 7;
                 } else if (amount_in_rs === 2499 || amount_in_rs === 2500 || amount_in_rs === 1999) {
-                    creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master';
+                    creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 7;
                 } else if (amount_in_rs === 999 || amount_in_rs === 1000) {
-                    creditsToAdd = 1000; targetTier = null; planName = 'Creator Pro';
+                    creditsToAdd = 1000; targetTier = null; planName = 'Creator Pro'; validityDays = 180;
                 } else if (amount_in_rs === 299 || amount_in_rs === 300 || amount_in_rs === 399 || amount_in_rs === 319) {
-                    creditsToAdd = 400; targetTier = 'STARTER'; planName = 'Starter Fuel';
+                    creditsToAdd = 300; targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90;
                 }
                 
                 // Fallback Range Checks
-                else if (amount_in_rs >= 7500) { creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; }
-                else if (amount_in_rs >= 3500) { creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk'; }
-                else if (amount_in_rs >= 1500) { creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; }
-                else if (amount_in_rs >= 700)  { creditsToAdd = 1000; targetTier = null; planName = 'Creator Pro'; }
-                else if (amount_in_rs >= 200)  { creditsToAdd = 400;  targetTier = 'STARTER'; planName = 'Starter Fuel'; }
+                else if (amount_in_rs >= 7500) { creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 7; }
+                else if (amount_in_rs >= 3500) { creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk'; validityDays = 365; unlimitedLiteDays = 7; }
+                else if (amount_in_rs >= 1500) { creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 7; }
+                else if (amount_in_rs >= 700)  { creditsToAdd = 1000; targetTier = null; planName = 'Creator Pro'; validityDays = 180; }
+                else if (amount_in_rs >= 200)  { creditsToAdd = 300;  targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90; }
 
                 if (creditsToAdd > 0 && supabaseAdmin) {
                     const { data: existingPayment } = await supabaseAdmin
@@ -2398,13 +2406,39 @@ app.post('/api/webhook/razorpay',
                         return res.status(200).json({ success: true, duplicate: true });
                     }
 
-                    const { data: profile } = await supabaseAdmin.from('profiles').select('shorts_balance, full_name, email').eq('id', userId).single();
-                    const new_balance = (profile?.shorts_balance ?? 0) + creditsToAdd;
+                    const { data: profile } = await supabaseAdmin.from('profiles').select('*').eq('id', userId).single();
+                    const nowMs = Date.now();
+                    const isCurrentlyExpired = Boolean(profile?.credits_expires_at && new Date(profile.credits_expires_at).getTime() < nowMs);
+                    const baseBalance = isCurrentlyExpired ? 0 : (profile?.shorts_balance ?? 0);
+                    const new_balance = baseBalance + creditsToAdd;
 
-                    const profileUpdate = { shorts_balance: new_balance, last_payment_at: new Date().toISOString() };
+                    const validityBaseMs = (profile?.credits_expires_at && new Date(profile.credits_expires_at).getTime() > nowMs)
+                        ? new Date(profile.credits_expires_at).getTime()
+                        : nowMs;
+                    const nextExpiresAt = new Date(validityBaseMs + validityDays * 86400000).toISOString();
+
+                    const liteBaseMs = (profile?.unlimited_lite_until && new Date(profile.unlimited_lite_until).getTime() > nowMs)
+                        ? new Date(profile.unlimited_lite_until).getTime()
+                        : nowMs;
+                    const nextUnlimitedLiteUntil = unlimitedLiteDays > 0
+                        ? new Date(liteBaseMs + unlimitedLiteDays * 86400000).toISOString()
+                        : null;
+
+                    const profileUpdate = {
+                        shorts_balance: new_balance,
+                        last_payment_at: new Date(nowMs).toISOString(),
+                        credits_expires_at: nextExpiresAt,
+                        ...(nextUnlimitedLiteUntil ? { unlimited_lite_until: nextUnlimitedLiteUntil } : {})
+                    };
                     if (targetTier) profileUpdate.tier = targetTier;
 
-                    await supabaseAdmin.from('profiles').update(profileUpdate).eq('id', userId);
+                    const { error: upErr } = await supabaseAdmin.from('profiles').update(profileUpdate).eq('id', userId);
+                    if (upErr) {
+                        // Graceful fallback if 20261117_credit_validity_and_plans.sql has not been applied yet
+                        const baseUpdate = { shorts_balance: new_balance, last_payment_at: new Date(nowMs).toISOString() };
+                        if (targetTier) baseUpdate.tier = targetTier;
+                        await supabaseAdmin.from('profiles').update(baseUpdate).eq('id', userId);
+                    }
                     await supabaseAdmin.from('billing_history').insert({ user_id: userId, plan_name: planName, amount: amount_in_rs, status: 'SUCCESS', transaction_id });
                     await supabaseAdmin.from('shorts_transactions').insert({ user_id: userId, amount: creditsToAdd, action_type: 'razorpay_payment', reason: `Purchase: ${planName}` });
 
@@ -2531,6 +2565,7 @@ import createMcpRouter from './server/routes/mcpRoutes.js';
 import createMotionStudioRouter from './server/routes/motionStudioRoutes.js';
 import createEditsRouter from './server/routes/editsRoutes.js';
 import createPipelineBRouter from './server/pipeline-b/pipelineBRouter.js';
+import createPrismRouter from './server/prism-agent/prismRouter.js';
 import { upload as argonUpload, handleArgonAutoEditRequest, DEFAULT_PHOTOSYNTHESIS_MANIFEST } from './server/argonAutoEdit.js';
 import { getOAuthMetadata } from './server/mcp/auth/oauthHandler.js';
 import { MCP_ISSUER, MCP_RESOURCE } from './server/mcp/auth/oauthHandler.js';
@@ -2632,6 +2667,9 @@ app.use('/api', createMotionStudioRouter(deps));
 
 // ── Pipeline B (Gemini 4 Argon Autonomous Video Editor & 100-User Queue) ─────
 app.use('/api/pipeline-b', createPipelineBRouter(deps));
+
+// ── PRISM Agent Sandbox Lab (Isolated from Pipeline B & C) ───────────────────
+app.use('/api/prism-agent', createPrismRouter());
 
 // ── Health & Queue Diagnostics (Railway + 100-User Monitoring) ───────────────
 app.get('/api/health', (req, res) => {

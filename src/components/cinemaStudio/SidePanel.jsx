@@ -170,6 +170,7 @@ export const SidePanel = React.memo((props) => {
             setExtensionSourceVideo={setExtensionSourceVideo}
             extensionDuration={extensionDuration}
             setExtensionDuration={setExtensionDuration}
+            resolution={resolution}
             handleClearMultiVideo={state.handleClearMultiVideo}
             multiVideoRefs={state.multiVideoRefs}
             handleMultiVideoSelect={state.handleMultiVideoSelect}
@@ -232,6 +233,9 @@ export const SidePanel = React.memo((props) => {
             panelTab={panelTab}
             transitionSubTab={state.transitionSubTab}
             setTransitionSubTab={state.setTransitionSubTab}
+            setActiveEngine={setActiveEngine}
+            resolution={resolution}
+            setResolution={setResolution}
             duration={duration}
             gallery={gallery}
             setGalleryPickerSlot={state.setGalleryPickerSlot}

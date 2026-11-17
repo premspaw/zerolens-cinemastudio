@@ -87,6 +87,10 @@ For every animated scene, write a rich \`motionIntent\` describing:
 - The **continuous choreography** from start to end of the segment (enter -> develop with spoken phrases -> settle -> smooth fade out),
 - Why this pacing fits \`fast\` / \`normal\` / \`slow\`.
 
+**STRICT NO-SLOP ANIMATION RULES:**
+- **NO TEXT-ONLY / SIMPLE TEXT ANIMATIONS**: Never create an animation that only displays text/words (e.g., a box showing "Drop it into ZeroLens"). CC captions already display the spoken words. If a beat does not have a concrete visual metaphor, diagram, chart, UI mockup, or illustrated action, leave it EMPTY (\`layout: "jump_cut_only"\`, \`placement: "none"\`, \`shouldAnimate: false\`, \`tier: "tier1_rhythm"\`).
+- **NO SMALL FILLER ANIMATIONS ON EVERY PHRASE**: Do NOT put small animations on routine sentences, conversational transitions, or one-take filler. Leave those beats empty (\`shouldAnimate: false\`, \`placement: "none"\`, \`tier: "tier1_rhythm"\`). Only animate high-value visual beats.
+
 ---
 
 ## 5. KARAOKE CAPTIONS & SOUND EFFECTS
