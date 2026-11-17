@@ -233,22 +233,43 @@ export async function fetchGenerationWithPolling(
   const headers = new Headers(init.headers || {});
   headers.set("x-async-job", "1");
 
-  const response = await fetch(asyncUrl, { ...init, headers });
-  const initialPayload = await response.json().catch(() => null);
-
-  // Synchronous fallback if an older server or proxy returned a direct result
-  if (response.status !== 202 || !initialPayload?.async || !initialPayload?.jobId) {
-    if (!response.ok || !initialPayload?.success) {
-      if (!initialPayload?.error && response.status >= 500) {
-        throw new Error(`${stage} failed: the API server isn't responding properly (HTTP ${response.status}). Restart the server (npm run server) and check its console for a startup error, then retry.`);
-      }
-      throw new Error(initialPayload?.error || `${stage} request failed (HTTP ${response.status}). Please retry.`);
-    }
-    return initialPayload;
+  // Resume the same silent reel after a lost connection or tab reload.
+  let resumeKey = "";
+  let savedJob = "";
+  if (url === "/api/generate" && typeof init.body === "string" && JSON.parse(init.body).chainSilentAnimation) {
+    try {
+      const input = new TextEncoder().encode(JSON.stringify([headers.get("x-user-id"), init.body]));
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
+      resumeKey = "zeroedits-job-" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+      savedJob = sessionStorage.getItem(resumeKey) || "";
+    } catch { /* Storage may be unavailable in a private browser. */ }
   }
+  const remember = (id: string) => {
+    try {
+      if (resumeKey && id) sessionStorage.setItem(resumeKey, id);
+      else if (resumeKey) sessionStorage.removeItem(resumeKey);
+    } catch { /* Polling also works without session storage. */ }
+  };
+  let jobId = savedJob;
+  if (!jobId) {
+    const response = await fetch(asyncUrl, { ...init, headers });
+    const initialPayload = await response.json().catch(() => null);
 
-  const jobId: string = initialPayload.jobId;
-  const maxWaitMs = 6 * 60 * 1000;
+    // Synchronous fallback if an older server or proxy returned a direct result
+    if (response.status !== 202 || !initialPayload?.async || !initialPayload?.jobId) {
+      if (!response.ok || !initialPayload?.success) {
+        if (!initialPayload?.error && response.status >= 500) {
+          throw new Error(`${stage} failed: the API server isn't responding properly (HTTP ${response.status}). Restart the server (npm run server) and check its console for a startup error, then retry.`);
+        }
+        throw new Error(initialPayload?.error || `${stage} request failed (HTTP ${response.status}). Please retry.`);
+      }
+      return initialPayload;
+    }
+
+    jobId = initialPayload.jobId;
+    remember(jobId);
+  }
+  const maxWaitMs = resumeKey ? 30 * 60 * 1000 : 6 * 60 * 1000;
   const startedAt = Date.now();
   let consecutivePollErrors = 0;
 
@@ -284,6 +305,7 @@ export async function fetchGenerationWithPolling(
     if (!pollRes.ok || !pollJson?.success) {
       // 404 means the server restarted mid-job or the job expired
       if (pollRes.status === 404) {
+        remember("");
         throw new Error(`${stage} failed: the server restarted or the job expired. Please retry.`);
       }
       consecutivePollErrors += 1;
@@ -299,6 +321,7 @@ export async function fetchGenerationWithPolling(
       continue;
     }
 
+    remember("");
     const finalPayload = pollJson.result;
     const finalStatus = Number(pollJson.httpStatus) || (pollJson.status === "completed" ? 200 : 500);
     if (pollJson.status === "failed" || finalStatus >= 400 || !finalPayload?.success) {
@@ -312,6 +335,6 @@ export async function fetchGenerationWithPolling(
     return finalPayload;
   }
 
-  throw new Error(`${stage} timed out after 6 minutes. Please retry with a shorter duration or simpler prompt.`);
+  throw new Error(`${stage} is still awaiting a result. Please retry.`);
 }
 

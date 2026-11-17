@@ -2057,6 +2057,7 @@ export function useZeroEditsStudio() {
               voiceEnabled: Boolean(voiceEnabled || audioFile),
               voiceoverEnabled: Boolean(voiceEnabled || audioFile),
               soundEffectsEnabled: Boolean(soundEffectsEnabled),
+              chainSilentAnimation: !soundEffectsEnabled && !voiceEnabled && !audioFile,
               referenceImage: refImageDataUri,
               aiVisualDirection: aiVisualDirection || undefined,
               aiReferenceAnalysis: aiReferenceAnalysis || undefined,
@@ -2248,7 +2249,7 @@ export function useZeroEditsStudio() {
           setGeneratingStep(`Coding 60fps ${lockedFormat} animations...`);
 
           try {
-            const codeJson = await fetchGenerationWithPolling(
+            const codeJson = json.animationResult ?? await fetchGenerationWithPolling(
               "/api/code",
               {
                 method: "POST",

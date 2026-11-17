@@ -60,7 +60,7 @@ const EDITS_JOB_TTL_MS = 15 * 60 * 1000;
 function pruneExpiredEditsJobs() {
   const cutoff = Date.now() - EDITS_JOB_TTL_MS;
   for (const [id, job] of EDITS_ASYNC_JOBS.entries()) {
-    if (job.updatedAt < cutoff) {
+    if (job.status !== 'running' && job.updatedAt < cutoff) {
       EDITS_ASYNC_JOBS.delete(id);
     }
   }
@@ -117,7 +117,7 @@ function runAsyncEditsJob(req, res, stage, handler) {
   };
 
   Promise.resolve()
-    .then(() => handler(req, captureRes))
+    .then(() => handler(req, captureRes, job))
     .catch((err) => {
       if (settled) return;
       settled = true;
@@ -2438,7 +2438,8 @@ export default function createEditsRouter(deps = {}) {
       httpStatus: job.httpStatus,
       result: job.result,
       error: job.error,
-      elapsedMs: Date.now() - job.createdAt,
+      elapsedMs: (job.status === 'running' ? Date.now() : job.updatedAt) - job.createdAt,
+      timings: job.timings,
     });
   });
 
@@ -2448,6 +2449,39 @@ export default function createEditsRouter(deps = {}) {
       // Pass through to Veo/Omni if this is an image-to-video or model-specific request from another studio
       if (body.image || body.model || body.motionPrompt || body.nodeId) {
         return next();
+      }
+      if (isAsyncJobRequest(req) && body.chainSilentAnimation === true &&
+          body.voiceEnabled === false && body.voiceoverEnabled === false && body.soundEffectsEnabled === false) {
+        return runAsyncEditsJob(req, res, 'storyboard', async (jobReq, jobRes, job) => {
+          const capture = () => ({
+            statusCode: 200, payload: null,
+            status(code) { this.statusCode = code; return this; },
+            json(payload) { this.payload = payload; return this; },
+          });
+          const plan = capture();
+          await handleGenerateStoryboard(jobReq, plan, deps);
+          job.timings = { storyboardMs: Date.now() - job.createdAt };
+          if (!plan.payload?.success) return jobRes.status(plan.statusCode || 500).json(plan.payload);
+          const data = plan.payload.data;
+          const duration = parseFloat(data.timing || body.timing) || 15;
+          const beats = data.beats.map(b => ({ ...b, tone: b.tone || 'tension', motionBeats: b.motionBeats ?? b.motion_beats }));
+          const format = data.format || body.format;
+          const storyboard = { ...data.storyboard, duration, beats, format, theme: data.theme,
+            characterBible: data.characterBible || data.storyboard?.characterBible || null };
+          job.stage = 'animation';
+          const codeStart = Date.now();
+          const code = capture();
+          const codeReq = Object.create(jobReq);
+          codeReq.body = { storyboard, beats, duration, timing: Math.round(duration) + 's',
+            format, engine: body.engine, theme: data.theme, topic: body.prompt };
+          try {
+            await handleGenerateSparkCode(codeReq, code, deps);
+          } catch (err) {
+            code.payload = { success: false, error: err.message };
+          }
+          job.timings.animationMs = Date.now() - codeStart;
+          return jobRes.json({ ...plan.payload, animationResult: code.payload || { success: false, error: 'Animation generation returned no result.' }, timings: job.timings });
+        });
       }
       if (isAsyncJobRequest(req)) {
         return runAsyncEditsJob(req, res, 'generate', (jobReq, jobRes) =>

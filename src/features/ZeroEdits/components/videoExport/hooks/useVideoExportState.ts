@@ -76,6 +76,7 @@ export const useVideoExportState = ({
   const [currentFrame, setCurrentFrame] = useState(0);
   const [totalFrames, setTotalFrames] = useState(0);
   const [exportComplete, setExportComplete] = useState(false);
+  const previousExport = useRef<{ body: string; blob: Blob } | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportFormat, setExportFormat] = useState<"mp4" | "webm">("mp4");
@@ -294,10 +295,7 @@ export const useVideoExportState = ({
         setPhase("rendering");
         setProgress(0);
         const mobileFriendly = typeof window !== "undefined" && window.innerWidth < 1024;
-        const resp = await fetch("/api/render-video", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const renderBody = JSON.stringify({
             sparkCode: codeToRender,
             storyboard,
             beats: activeBeatsList,
@@ -323,7 +321,14 @@ export const useVideoExportState = ({
               .filter((t) => t?.hasAudio && t?.url)
               .map((t) => ({ url: t.url, start: t.start })),
             soundEffectsUrl: (soundEffectsEnabled && !pipelineBVideoUrl) ? effectsUrlForExport : undefined,
-          }),
+          });
+        const reuseExport = !pipelineBVideoUrl && !soundEffectsEnabled && !voiceTracks?.some(track => track.hasAudio)
+          && !galleryBrollSegments.some(segment => segment.assetUrl);
+        const cached = reuseExport && previousExport.current?.body === renderBody ? previousExport.current.blob : null;
+        const resp = cached ? new Response(cached) : await fetch("/api/render-video", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: renderBody,
           signal: abortController.signal,
         });
 
@@ -335,8 +340,8 @@ export const useVideoExportState = ({
 
         if (contentType.includes("video/mp4")) {
           // Direct server-rendered MP4 binary response
-          const mp4Buffer = await resp.arrayBuffer();
-          const blob = new Blob([mp4Buffer], { type: "video/mp4" });
+          const blob = cached || await resp.blob();
+          if (reuseExport && blob.size) previousExport.current = { body: renderBody, blob };
           const url = URL.createObjectURL(blob);
           setDownloadUrl(url);
           setExportFormat("mp4");
@@ -432,6 +437,7 @@ export const useVideoExportState = ({
             return copy.buffer;
           });
           const blob = new Blob(blobParts, { type: "video/mp4" });
+          if (reuseExport && blob.size) previousExport.current = { body: renderBody, blob };
           const url = URL.createObjectURL(blob);
           setDownloadUrl(url);
           setExportFormat("mp4");
