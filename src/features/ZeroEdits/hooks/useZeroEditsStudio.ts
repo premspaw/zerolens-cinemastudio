@@ -185,9 +185,9 @@ export function useZeroEditsStudio() {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [soundEffectsEnabled, setSoundEffectsEnabled] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("zeroedits_sfx_enabled") !== "false";
+      return localStorage.getItem("zeroedits_sfx_enabled") === "true";
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -1879,38 +1879,12 @@ export function useZeroEditsStudio() {
             sfxCues: b.sfxCues,
           }));
 
-          let storySfxTrack: ChatMessageItem["soundEffectsTrack"] = undefined;
-          if (soundEffectsEnabled) {
-            try {
-              const sfxRes = await fetch("/api/create-sound-effects", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-                body: JSON.stringify({
-                  duration: data.duration || Number(timing.replace("s", "")) || 15,
-                  beats,
-                  format: isStory2 ? "imageStory2" : "imageStory",
-                  topic: trimmedPrompt,
-                  voiceEnabled: Boolean(voiceEnabled),
-                }),
-              });
-              const sfxJson = await sfxRes.json().catch(() => null);
-              if (sfxRes.ok && sfxJson?.data?.url) {
-                storySfxTrack = {
-                  url: sfxJson.data.url,
-                  count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
-                  cues: sfxJson.data.cues || [],
-                };
-              }
-            } catch {}
-          }
-
           updateMessage(botMsgId, {
             typing: false,
             generationStatus: "ready",
             generationError: undefined,
             format: isStory2 ? "imageStory2" : "imageStory",
             aspectRatio: data.aspectRatio || aspectRatio,
-            soundEffectsTrack: storySfxTrack,
             text: `✨ ${
               format === "auto" ? `AI Decides → ${storyLabel}: ` : ""
             }Illustrated ${data.scenes?.length || 4} character-consistent ${
@@ -1925,7 +1899,7 @@ export function useZeroEditsStudio() {
               isStory2
                 ? "story-driven timing, per-scene cinematic camera & parallax"
                 : "2.5D Ken Burns camera"
-            }, Gemini TTS voiceover & AI-judged SFX.`,
+            }, Gemini TTS voiceover.`,
             beats,
             ...(data.tokenUsage ? { tokenUsage: data.tokenUsage } : {}),
             ...(data.shortsCharged !== undefined ? { shortsCharged: data.shortsCharged } : {}),
@@ -1947,6 +1921,33 @@ export function useZeroEditsStudio() {
               style: data.style || "cinematic",
             },
           });
+
+          if (soundEffectsEnabled) {
+            void fetch("/api/create-sound-effects", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+              body: JSON.stringify({
+                duration: data.duration || Number(timing.replace("s", "")) || 15,
+                beats,
+                format: isStory2 ? "imageStory2" : "imageStory",
+                topic: trimmedPrompt,
+                voiceEnabled: Boolean(voiceEnabled),
+              }),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((sfxJson) => {
+                if (sfxJson?.data?.url) {
+                  updateMessage(botMsgId, {
+                    soundEffectsTrack: {
+                      url: sfxJson.data.url,
+                      count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
+                      cues: sfxJson.data.cues || [],
+                    },
+                  });
+                }
+              })
+              .catch(() => {});
+          }
         } catch (err: any) {
           updateMessage(botMsgId, {
             typing: false,
@@ -2189,32 +2190,34 @@ export function useZeroEditsStudio() {
             }
           }
 
-          // Synthesize procedural SFX track (skipped if sound effects are toggled OFF in chat bar)
-          let sfxUrl: string | undefined = soundEffectsEnabled ? json.data.soundEffectsTrack?.url : undefined;
-          let sfxTrack: ChatMessageItem["soundEffectsTrack"] = soundEffectsEnabled ? json.data.soundEffectsTrack : undefined;
+          // Launch optional SFX synthesis in parallel with /api/code so it never blocks animation codegen
+          const sfxUrl: string | undefined = soundEffectsEnabled ? json.data.soundEffectsTrack?.url : undefined;
+          const sfxTrack: ChatMessageItem["soundEffectsTrack"] = soundEffectsEnabled ? json.data.soundEffectsTrack : undefined;
           if (soundEffectsEnabled) {
-            try {
-              const sfxRes = await fetch("/api/create-sound-effects", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-                body: JSON.stringify({
-                  duration: totalReelDuration,
-                  beats: generatedBeats,
-                  format: lockedFormat,
-                  topic: trimmed,
-                  voiceEnabled: Boolean(voiceEnabled || activeVoiceTracks?.length),
-                }),
-              });
-              const sfxJson = await sfxRes.json().catch(() => null);
-              if (sfxRes.ok && sfxJson?.data?.url) {
-                sfxUrl = sfxJson.data.url;
-                sfxTrack = {
-                  url: sfxJson.data.url,
-                  count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
-                  cues: sfxJson.data.cues || [],
-                };
-              }
-            } catch {}
+            void fetch("/api/create-sound-effects", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+              body: JSON.stringify({
+                duration: totalReelDuration,
+                beats: generatedBeats,
+                format: lockedFormat,
+                topic: trimmed,
+                voiceEnabled: Boolean(voiceEnabled || activeVoiceTracks?.length),
+              }),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((sfxJson) => {
+                if (sfxJson?.data?.url) {
+                  updateMessage(typingMessage.id, {
+                    soundEffectsTrack: {
+                      url: sfxJson.data.url,
+                      count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
+                      cues: sfxJson.data.cues || [],
+                    },
+                  });
+                }
+              })
+              .catch(() => {});
           }
 
           updateMessage(typingMessage.id, {

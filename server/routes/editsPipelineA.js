@@ -483,14 +483,15 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       .map((s) => s.trim())
       .filter((s) => s.length > 8);
 
-    // Instagram Reel fast pacing: ~2.6s per visual cut for 16s-60s reels (never 4-6s static shots)
-    const targetSecPerBeat = durationNum > 15 ? 2.6 : 3.2;
-    const naturalBeatCount = Math.max(2, Math.round(durationNum / targetSecPerBeat));
+    // Scale pacing cleanly so 30s-60s reels stay crisp (~8-14 beats with rich mid-beat motionBeats)
+    // instead of 23+ scenes that double LLM storyboard & codegen latency.
+    const targetSecPerBeat = durationNum >= 45 ? 4.3 : durationNum > 20 ? 3.4 : durationNum > 15 ? 2.8 : 3.2;
+    const naturalBeatCount = Math.max(2, Math.min(14, Math.round(durationNum / targetSecPerBeat)));
 
     const targetBeatCount = isExplicitSingleScene
       ? 1
       : scriptLines.length >= 2
-        ? Math.max(2, Math.min(Math.round(durationNum / 2.5), scriptLines.length))
+        ? Math.max(2, Math.min(14, Math.round(durationNum / 3.0), scriptLines.length))
         : naturalBeatCount;
 
     // Build Z Animator Skill-Aware + Persistent Memory Context
@@ -812,11 +813,16 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       format: resolvedFormat,
     });
 
-    const characterBible = storyboard?.characterBible || await deepResearchCharacterAndWorld({
-      deps,
-      prompt: topic || storyboard?.title || '',
-      format: resolvedFormat,
-    });
+    const hasCheckedCharacterBible = Boolean(
+      storyboard && Object.prototype.hasOwnProperty.call(storyboard, 'characterBible')
+    );
+    const characterBible = hasCheckedCharacterBible
+      ? storyboard.characterBible
+      : await deepResearchCharacterAndWorld({
+          deps,
+          prompt: topic || storyboard?.title || '',
+          format: resolvedFormat,
+        });
 
     const isExplicitSingleSceneCode = Boolean(
       beats.length <= 1 &&
@@ -926,6 +932,8 @@ ${
     let totalTokenUsage = null;
 
     // Attempt 1: Gemini 4 Hydrogen is the Pipeline A code-writing model.
+    // Use low thinking on 30s-60s multi-beat reels to avoid long pre-token latency.
+    const codegenThinkingEffort = (durationNum >= 30 || beats.length >= 8) ? 'low' : 'medium';
     let primaryErr = null;
     try {
       const res1 = await callUnifiedDirectorLLM({
@@ -934,7 +942,7 @@ ${
         engine: resolvedEngine,
         systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
         userPrompt: userCodePrompt,
-        reasoningEffort: 'medium',
+        reasoningEffort: codegenThinkingEffort,
         maxOutputTokens: 32768,
         temperature: 0.55,
         preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
@@ -2123,13 +2131,33 @@ export async function handleVoiceover(req, res) {
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
 
     const profile = resolveVoiceProfile(voice);
+    const TTS_CONCURRENCY = 5;
+    const synthResults = new Array(beats.length);
+    let nextIdx = 0;
+
+    const runWorker = async () => {
+      while (nextIdx < beats.length) {
+        const i = nextIdx++;
+        const b = beats[i] || {};
+        const text = String(b.script || b.text || b.voiceover?.script || '').trim();
+        const outPath = path.join(tmpDir, `beat_${i + 1}.wav`);
+        if (!text) {
+          synthResults[i] = { b, text: '', outPath, synth: null };
+          continue;
+        }
+        const synth = await synthesizeEdgeTtsAudio({ text, voice, slangNotes, outputPath: outPath });
+        synthResults[i] = { b, text, outPath, synth };
+      }
+    };
+
+    const workerCount = Math.min(TTS_CONCURRENCY, Math.max(1, beats.length));
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
     const tracks = [];
     let cursor = 0;
-    for (let i = 0; i < beats.length; i++) {
-      const b = beats[i] || {};
-      const text = String(b.script || b.text || b.voiceover?.script || '').trim();
-      const outPath = path.join(tmpDir, `beat_${i + 1}.wav`);
-      if (!text) {
+    for (let i = 0; i < synthResults.length; i++) {
+      const { b, text, outPath, synth } = synthResults[i];
+      if (!text || !synth) {
         const dur = Number(b.durNum) || 2.5;
         const start = +cursor.toFixed(2);
         const end = +(start + dur).toFixed(2);
@@ -2148,7 +2176,6 @@ export async function handleVoiceover(req, res) {
         continue;
       }
 
-      const synth = await synthesizeEdgeTtsAudio({ text, voice, slangNotes, outputPath: outPath });
       const dur = synth.duration || Number(b.durNum) || 2.5;
       const start = +cursor.toFixed(2);
       const end = +(start + dur).toFixed(2);

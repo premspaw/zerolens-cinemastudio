@@ -51,10 +51,30 @@ export default function ZeroEditsPage() {
     total: number | null;
   } | null>(null);
   const [mobileEditTab, setMobileEditTab] = React.useState<"chat" | "preview">("chat");
+  const [hasOpenedMobilePreview, setHasOpenedMobilePreview] = React.useState(false);
+  const [isDesktopViewport, setIsDesktopViewport] = React.useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 1024px)").matches : true
+  );
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const syncViewport = () => setIsDesktopViewport(mq.matches);
+    syncViewport();
+    mq.addEventListener("change", syncViewport);
+    return () => mq.removeEventListener("change", syncViewport);
+  }, []);
+
+  React.useEffect(() => {
+    if (mobileEditTab === "preview") {
+      setHasOpenedMobilePreview(true);
+    }
+  }, [mobileEditTab]);
 
   // When a storyboard/chat action triggers mobile preview open, switch straight to the Preview & Gallery tab
   React.useEffect(() => {
     if (studio.isMobilePreviewOpen && studio.activeHeaderTab === "edit") {
+      setHasOpenedMobilePreview(true);
       setMobileEditTab("preview");
       studio.setIsMobilePreviewOpen(false);
     }
@@ -659,61 +679,70 @@ export default function ZeroEditsPage() {
             </div>
 
             {/* MOBILE ONLY (< lg): Tab 2 — Preview Area + Scene Controls + Download + Gallery */}
-            {mobileEditTab === "preview" && (
-              <StudioMobilePreviewGalleryTab
-                activeMessage={studio.activeMessage || null}
-                messages={studio.messages}
-                aspectRatio={studio.aspectRatio}
-                currentBeats={studio.currentBeats}
-                activeBeat={studio.activeBeat}
-                setActiveBeat={studio.setActiveBeat}
-                isPlaying={
-                  studio.isPlaying &&
-                  !studio.isCodeModalOpen &&
-                  !studio.isExportModalOpen
+            {!isDesktopViewport && (hasOpenedMobilePreview || mobileEditTab === "preview") && (
+              <div
+                className={
+                  mobileEditTab === "preview"
+                    ? "lg:hidden flex-1 min-h-0 flex flex-col"
+                    : "hidden"
                 }
-                setIsPlaying={studio.setIsPlaying}
-                format={studio.format}
-                voice={studio.voice}
-                timing={studio.timing}
-                currentTheme={studio.currentTheme || TEMPLATES.procedural}
-                isGenerating={studio.isGenerating}
-                isGeneratingCode={studio.isGeneratingCode}
-                generatingStep={studio.generatingStep}
-                currentSparkCode={studio.currentSparkCode}
-                currentStoryboard={studio.currentStoryboard}
-                input={studio.input}
-                sparkError={studio.sparkError}
-                handleRetrySpark={studio.handleRetrySpark}
-                handlePreviewReady={studio.handlePreviewReady}
-                handlePreviewError={studio.handlePreviewError}
-                setIsExportModalOpen={studio.setIsExportModalOpen}
-                triggerUserDownload={studio.triggerUserDownload}
-                galleryClips={studio.galleryClips}
-                setGalleryClips={studio.setGalleryClips}
-                galleryFolderName={studio.galleryFolderName || ""}
-                galleryFolderInputRef={studio.galleryFolderInputRef}
-                galleryFilesInputRef={studio.galleryFilesInputRef}
-                editFileInputRef={studio.editFileInputRef}
-                studioMode={studio.studioMode}
-                autoEditTemplate={studio.autoEditTemplate}
-                onSetStudioMode={studio.setStudioMode}
-                onSetAutoEditTemplate={studio.setAutoEditTemplate}
-                onSelectHistoryItem={studio.handleSelectHistoryItem}
-                onDeleteHistoryItem={studio.handleDeleteHistoryItem}
-                onNewReel={studio.handleNewReel}
-                onSwitchToChatTab={() => setMobileEditTab("chat")}
-                handleApproveCuts={studio.handleApproveCuts}
-                handleRecreateSingleScene={studio.handleRecreateSingleScene}
-                soundEffectsEnabled={studio.soundEffectsEnabled}
-                onSoundTrackGenerated={(track) => {
-                  if (studio.activeMessage) {
-                    studio.updateMessage(studio.activeMessage.id, {
-                      soundEffectsTrack: track,
-                    });
+              >
+                <StudioMobilePreviewGalleryTab
+                  activeMessage={studio.activeMessage || null}
+                  messages={studio.messages}
+                  aspectRatio={studio.aspectRatio}
+                  currentBeats={studio.currentBeats}
+                  activeBeat={studio.activeBeat}
+                  setActiveBeat={studio.setActiveBeat}
+                  isPlaying={
+                    studio.isPlaying &&
+                    mobileEditTab === "preview" &&
+                    !studio.isCodeModalOpen &&
+                    !studio.isExportModalOpen
                   }
-                }}
-              />
+                  setIsPlaying={studio.setIsPlaying}
+                  format={studio.format}
+                  voice={studio.voice}
+                  timing={studio.timing}
+                  currentTheme={studio.currentTheme || TEMPLATES.procedural}
+                  isGenerating={studio.isGenerating}
+                  isGeneratingCode={studio.isGeneratingCode}
+                  generatingStep={studio.generatingStep}
+                  currentSparkCode={studio.currentSparkCode}
+                  currentStoryboard={studio.currentStoryboard}
+                  input={studio.input}
+                  sparkError={studio.sparkError}
+                  handleRetrySpark={studio.handleRetrySpark}
+                  handlePreviewReady={studio.handlePreviewReady}
+                  handlePreviewError={studio.handlePreviewError}
+                  setIsExportModalOpen={studio.setIsExportModalOpen}
+                  triggerUserDownload={studio.triggerUserDownload}
+                  galleryClips={studio.galleryClips}
+                  setGalleryClips={studio.setGalleryClips}
+                  galleryFolderName={studio.galleryFolderName || ""}
+                  galleryFolderInputRef={studio.galleryFolderInputRef}
+                  galleryFilesInputRef={studio.galleryFilesInputRef}
+                  editFileInputRef={studio.editFileInputRef}
+                  studioMode={studio.studioMode}
+                  autoEditTemplate={studio.autoEditTemplate}
+                  onSetStudioMode={studio.setStudioMode}
+                  onSetAutoEditTemplate={studio.setAutoEditTemplate}
+                  onSelectHistoryItem={studio.handleSelectHistoryItem}
+                  onDeleteHistoryItem={studio.handleDeleteHistoryItem}
+                  onNewReel={studio.handleNewReel}
+                  onSwitchToChatTab={() => setMobileEditTab("chat")}
+                  handleApproveCuts={studio.handleApproveCuts}
+                  handleRecreateSingleScene={studio.handleRecreateSingleScene}
+                  soundEffectsEnabled={studio.soundEffectsEnabled}
+                  onSoundTrackGenerated={(track) => {
+                    if (studio.activeMessage) {
+                      studio.updateMessage(studio.activeMessage.id, {
+                        soundEffectsTrack: track,
+                      });
+                    }
+                  }}
+                />
+              </div>
             )}
 
             {/* Center Chat View — premium editable-canvas backdrop: faint grid + warm lime glow behind the chat bar */}
@@ -823,45 +852,47 @@ export default function ZeroEditsPage() {
               />
             </main>
 
-            {/* Right Desktop Preview Sidebar */}
-            <StudioPreviewSidebar
-              activeMessage={studio.activeMessage || null}
-              aspectRatio={studio.aspectRatio}
-              currentBeats={studio.currentBeats}
-              activeBeat={studio.activeBeat}
-              setActiveBeat={studio.setActiveBeat}
-              isPlaying={
-                studio.isPlaying &&
-                !studio.isCodeModalOpen &&
-                !studio.isExportModalOpen &&
-                !studio.isMobilePreviewOpen &&
-                mobileEditTab !== "preview"
-              }
-              setIsPlaying={studio.setIsPlaying}
-              format={studio.format}
-              voice={studio.voice}
-              timing={studio.timing}
-              currentTheme={studio.currentTheme || TEMPLATES.procedural}
-              isGenerating={studio.isGenerating}
-              isGeneratingCode={studio.isGeneratingCode}
-              generatingStep={studio.generatingStep}
-              currentSparkCode={studio.currentSparkCode}
-              currentStoryboard={studio.currentStoryboard}
-              input={studio.input}
-              sparkError={studio.sparkError}
-              handleRetrySpark={studio.handleRetrySpark}
-              handlePreviewReady={studio.handlePreviewReady}
-              handlePreviewError={studio.handlePreviewError}
-              setIsExportModalOpen={studio.setIsExportModalOpen}
-              galleryClips={studio.galleryClips}
-              soundEffectsEnabled={studio.soundEffectsEnabled}
-              onSoundTrackGenerated={(track) => {
-                if (studio.activeMessage) {
-                  studio.updateMessage(studio.activeMessage.id, { soundEffectsTrack: track });
+            {/* Right Desktop Preview Sidebar (mounted only on lg+ viewports to avoid duplicate iframe/Babel work on mobile) */}
+            {isDesktopViewport && (
+              <StudioPreviewSidebar
+                activeMessage={studio.activeMessage || null}
+                aspectRatio={studio.aspectRatio}
+                currentBeats={studio.currentBeats}
+                activeBeat={studio.activeBeat}
+                setActiveBeat={studio.setActiveBeat}
+                isPlaying={
+                  studio.isPlaying &&
+                  !studio.isCodeModalOpen &&
+                  !studio.isExportModalOpen &&
+                  !studio.isMobilePreviewOpen &&
+                  mobileEditTab !== "preview"
                 }
-              }}
-              handleRecreateSingleScene={studio.handleRecreateSingleScene}
-            />
+                setIsPlaying={studio.setIsPlaying}
+                format={studio.format}
+                voice={studio.voice}
+                timing={studio.timing}
+                currentTheme={studio.currentTheme || TEMPLATES.procedural}
+                isGenerating={studio.isGenerating}
+                isGeneratingCode={studio.isGeneratingCode}
+                generatingStep={studio.generatingStep}
+                currentSparkCode={studio.currentSparkCode}
+                currentStoryboard={studio.currentStoryboard}
+                input={studio.input}
+                sparkError={studio.sparkError}
+                handleRetrySpark={studio.handleRetrySpark}
+                handlePreviewReady={studio.handlePreviewReady}
+                handlePreviewError={studio.handlePreviewError}
+                setIsExportModalOpen={studio.setIsExportModalOpen}
+                galleryClips={studio.galleryClips}
+                soundEffectsEnabled={studio.soundEffectsEnabled}
+                onSoundTrackGenerated={(track) => {
+                  if (studio.activeMessage) {
+                    studio.updateMessage(studio.activeMessage.id, { soundEffectsTrack: track });
+                  }
+                }}
+                handleRecreateSingleScene={studio.handleRecreateSingleScene}
+              />
+            )}
           </div>
         </>
       )}

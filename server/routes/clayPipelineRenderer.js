@@ -672,7 +672,7 @@ export async function renderClayReelToMp4({
     '-i', '-',
   ];
   const videoEncodeArgs = mobileFriendly
-    ? ['-c:v', 'libx264', '-profile:v', 'high', '-crf', '24', '-preset', 'veryfast', '-threads', '0', '-pix_fmt', 'yuv420p']
+    ? ['-c:v', 'libx264', '-profile:v', 'high', '-crf', '23', '-preset', 'ultrafast', '-threads', '0', '-pix_fmt', 'yuv420p']
     : ['-c:v', 'libx264', '-crf', '19', '-preset', 'ultrafast', '-threads', '0', '-pix_fmt', 'yuv420p'];
   const audioBitrate = mobileFriendly ? '128k' : '160k';
 
@@ -785,7 +785,7 @@ export async function renderClayReelToMp4({
             if (typeof window.renderFrame === 'function') {
               window.renderFrame(timeSec);
             }
-            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
           }, t);
           frames[i] = await p.screenshot({ type: 'jpeg', quality: 82 });
           completedFrames++;

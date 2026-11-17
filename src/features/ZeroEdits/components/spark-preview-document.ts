@@ -54,6 +54,8 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
       ? trimmedCode.replace('</body>', `${bridgeScript}</body>`)
       : `${trimmedCode}\n${bridgeScript}`;
   }
+  const cleanedCode = cleanAnimationSource(options.code || '');
+  const usesThree = /\bTHREE\b|from\s+['"]three['"]|require\(\s*['"]three['"]\s*\)/.test(cleanedCode);
   return `<!doctype html>
 <html style=" background: transparent !important; background-color: transparent !important;"><head>
 <meta charset="utf-8">
@@ -144,7 +146,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
 <script data-spark-runtime="React DOM" src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script data-spark-runtime="Framer Motion" src="https://unpkg.com/framer-motion@11.11.17/dist/framer-motion.js"></script>
 <script data-spark-runtime="Lucide icons" src="https://unpkg.com/lucide-react@0.468.0/dist/umd/lucide-react.min.js"></script>
-<script type="module">import * as THREE from 'https://unpkg.com/three@0.160.1/build/three.module.js'; window.THREE = THREE;</script>
+${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/three@0.160.1/build/three.module.js'; window.THREE = THREE;</script>` : ''}
 <script data-spark-runtime="the animation compiler" src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
 </head><body style=" background: transparent !important; background-color: transparent !important;"><div id="stage-container"><div id="root"></div></div>
 <script>
@@ -220,7 +222,7 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
     };
   } catch(e) {}
 
-  const rawCode = ${scriptValue(cleanAnimationSource(options.code))};
+  const rawCode = ${scriptValue(cleanedCode)};
   const rawDuration = Number(${scriptValue(options.duration)});
   const TOTAL_DURATION = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 15;
   const FPS = Number(${scriptValue(options.fps || 60)}) || 60;
@@ -394,15 +396,34 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
   }
 
   function applyLayerOffsets() {
-    rootEl.querySelectorAll('*').forEach(function(node) {
-      node.style.cursor = layerEditMode ? 'pointer' : '';
-      if (!selectedLayerKey || getLayerPath(node)?.join('.') !== selectedLayerKey) {
+    const hasActiveOffsets = Object.keys(layerOffsets).length > 0;
+    const hasDeletedLayers = Object.keys(deletedLayers).length > 0;
+    if (!layerEditMode && !hideCaptions && !hasActiveOffsets && !hasDeletedLayers) {
+      return;
+    }
+    if (layerEditMode) {
+      rootEl.querySelectorAll('*').forEach(function(node) {
+        node.style.cursor = 'pointer';
+        if (!selectedLayerKey || getLayerPath(node)?.join('.') !== selectedLayerKey) {
+          if (node.style && node.style.outline && node.style.outline.indexOf('00F0FF') !== -1) {
+            node.style.outline = '';
+            node.style.outlineOffset = '';
+          }
+        }
+      });
+    } else if (rootEl.dataset.hadLayerCursor === '1') {
+      rootEl.querySelectorAll('*').forEach(function(node) {
+        node.style.cursor = '';
         if (node.style && node.style.outline && node.style.outline.indexOf('00F0FF') !== -1) {
           node.style.outline = '';
           node.style.outlineOffset = '';
         }
-      }
-    });
+      });
+      delete rootEl.dataset.hadLayerCursor;
+    }
+    if (layerEditMode) {
+      rootEl.dataset.hadLayerCursor = '1';
+    }
 
     // 1. Translation offsets
     Object.keys(layerOffsets).forEach(function(key) {
@@ -806,6 +827,9 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
     sendPreviewMessage('SPARK_TIME_UPDATE', { currentTime: currentTime, isPlaying: isPlaying });
   }
 
+  let lastNormalizedTopEl = null;
+  let lastStageScrubAt = -Infinity;
+
   function renderFrame() {
     if (previewFailed || !rootInstance) return;
     try {
@@ -825,7 +849,13 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
           })
         ));
       });
-      normalizeFullBleedStage();
+      const nowPerf = performance.now();
+      const topEl = rootEl ? rootEl.firstElementChild : null;
+      if (topEl !== lastNormalizedTopEl || nowPerf - lastStageScrubAt >= 350) {
+        lastNormalizedTopEl = topEl;
+        lastStageScrubAt = nowPerf;
+        normalizeFullBleedStage();
+      }
       applyLayerOffsets();
     } catch (error) { failPreview(error); }
   }
@@ -856,7 +886,8 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
       render() { return this.state.failed ? null : this.props.children; }
     };
     const transformed = Babel.transform(rawCode, {
-      presets: [['env', { modules: 'commonjs', targets: { chrome: '100' } }], ['react', { runtime: 'classic' }], 'typescript'],
+      presets: [['env', { modules: 'commonjs', targets: { chrome: '115' } }], ['react', { runtime: 'classic' }], 'typescript'],
+      compact: true,
       filename: 'animation.tsx'
     }).code;
     const animationModule = { exports: {} };
