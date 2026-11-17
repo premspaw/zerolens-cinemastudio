@@ -74,6 +74,17 @@ function updateSessionStatus(value: string) {
   });
 }
 
+export type MobileQualityPreset = "hd24" | "fhd24" | "fhd30";
+
+const CAMERA_QUALITY_PRESETS: Record<
+  MobileQualityPreset,
+  { label: string; sub: string; width: number; height: number; fps: number; bitrate: number }
+> = {
+  hd24: { label: "HD · 24fps", sub: "Lightest · Best for Mobile", width: 1280, height: 720, fps: 24, bitrate: 2_200_000 },
+  fhd24: { label: "1080p · 24fps", sub: "Sharp · Film Motion", width: 1920, height: 1080, fps: 24, bitrate: 3_800_000 },
+  fhd30: { label: "1080p · 30fps", sub: "Standard High Res", width: 1920, height: 1080, fps: 30, bitrate: 5_500_000 },
+};
+
 export default function MobileRecordPage() {
   const [beats, setBeats] = useState<Beat[]>([]);
   const [title, setTitle] = useState("Camera Director");
@@ -86,6 +97,13 @@ export default function MobileRecordPage() {
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const [qualityPreset, setQualityPreset] = useState<MobileQualityPreset>(() => {
+    try {
+      const saved = localStorage.getItem("zeroLens.mobileQualityPreset");
+      if (saved === "hd24" || saved === "fhd24" || saved === "fhd30") return saved;
+    } catch {}
+    return "hd24";
+  });
   const [language, setLanguage] = useState("en-IN");
 
   // Hands-free Countdown & Auto-Record State
@@ -1279,13 +1297,14 @@ export default function MobileRecordPage() {
     };
   }, [camera, take, sent]);
 
-  async function enableCamera(facing: "user" | "environment" = facingMode) {
+  async function enableCamera(facing: "user" | "environment" = facingMode, presetOverride?: MobileQualityPreset) {
     try { voiceDirector.unlock(); } catch {}
     if (!navigator.mediaDevices?.getUserMedia) {
       throw Error("Open the HTTPS phone link to use your camera.");
     }
     stream.current?.getTracks().forEach((t) => t.stop());
     setCamera(false);
+    const activePreset = CAMERA_QUALITY_PRESETS[presetOverride || qualityPreset] || CAMERA_QUALITY_PRESETS.hd24;
 
     // Increment camera session ID & reset framing check on every camera open or switch
     cameraSessionIdRef.current += 1;
@@ -1314,8 +1333,9 @@ export default function MobileRecordPage() {
         next = await getMediaWithTimeout({
           video: {
             facingMode: facing,
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: activePreset.width },
+            height: { ideal: activePreset.height },
+            frameRate: { ideal: activePreset.fps, max: activePreset.fps },
           },
           audio: {
             echoCancellation: true,
@@ -1407,7 +1427,13 @@ export default function MobileRecordPage() {
     await voiceDirector.waitUntilIdle(3500);
     voiceDirector.stop();
 
-    const r = new MediaRecorder(stream.current, { mimeType: type });
+    const activePreset = CAMERA_QUALITY_PRESETS[qualityPreset] || CAMERA_QUALITY_PRESETS.hd24;
+    let r: MediaRecorder;
+    try {
+      r = new MediaRecorder(stream.current, { mimeType: type, videoBitsPerSecond: activePreset.bitrate });
+    } catch {
+      r = new MediaRecorder(stream.current, { mimeType: type });
+    }
     recorder.current = r;
     const chunks: Blob[] = [];
 
@@ -1496,7 +1522,8 @@ export default function MobileRecordPage() {
     }
     if (uploadInFlight.current) return;
     const rawMime = (take.type || "").split(";")[0].trim().toLowerCase();
-    const isMp4 = rawMime.includes("mp4") || rawMime.includes("m4v");
+    const isAppleBrowser = typeof navigator !== "undefined" && /iPad|iPhone|iPod|Macintosh/i.test(navigator.userAgent) && !/Chrome|Android/i.test(navigator.userAgent);
+    const isMp4 = rawMime.includes("mp4") || rawMime.includes("m4v") || (!rawMime && isAppleBrowser);
     const isMov = rawMime.includes("quicktime");
     const isMkv = rawMime.includes("matroska");
     const normalizedMime = isMp4
@@ -1526,22 +1553,40 @@ export default function MobileRecordPage() {
     const post = (action: string, body: object) => request("/api/mobile-director/take/" + action, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
+    const sendLegacyDirectUpload = async (maxBytesLimit = 100 * 1024 * 1024) => {
+      if (take.size > maxBytesLimit) {
+        throw Error("This take exceeds the upload limit. Switch to HD · 24fps in Settings or trim under 100 MB.");
+      }
+      const form = new FormData();
+      form.append("video", legacyFile(), fileName);
+      form.append("duration", String(duration));
+      setUploadPercent(45);
+      await request("/api/mobile-director/take", { method: "POST", body: form });
+      setUploadPercent(100);
+    };
     try {
       void savePhoneTakeToCache({ sessionId: session, blob: take, fileName, mimeType: normalizedMime,
         script: beats.map((beat) => beat.spokenLine).join("\n"), title, duration, nonce });
-      const plan = await post("prepare", { size: take.size, type: normalizedMime, nonce, duration });
-      let privateTake = Boolean(plan.privateTake);
-      if (plan.legacy) {
-        if (take.size > plan.maxBytes) throw Error("This take exceeds the local upload limit. Use a signed-in recording session with private Reels storage enabled.");
-        const form = new FormData();
-        form.append("video", legacyFile(), fileName);
-        form.append("duration", String(duration));
-        await request("/api/mobile-director/take", { method: "POST", body: form });
-      } else if (!plan.complete) {
-        await uploadMissingPhoneParts(take, plan, setUploadPercent);
-        const receipt = await post("finish", { nonce });
-        if (!receipt.complete) throw Error("Recording was not confirmed. Tap Send to retry.");
-        privateTake = receipt.privateTake;
+      let privateTake = false;
+      try {
+        const plan = await post("prepare", { size: take.size, type: normalizedMime, nonce, duration });
+        privateTake = Boolean(plan.privateTake);
+        if (plan.legacy) {
+          await sendLegacyDirectUpload(plan.maxBytes || 100 * 1024 * 1024);
+        } else if (!plan.complete) {
+          await uploadMissingPhoneParts(take, plan, setUploadPercent);
+          const receipt = await post("finish", { nonce });
+          if (!receipt.complete) throw Error("Recording was not confirmed. Tap Send to retry.");
+          privateTake = Boolean(receipt.privateTake);
+        }
+      } catch (r2Err) {
+        if (take.size <= 95 * 1024 * 1024) {
+          console.warn("[MobileRecordPage] Private R2 upload failed, falling back to direct relay:", r2Err);
+          await sendLegacyDirectUpload(95 * 1024 * 1024);
+          privateTake = false;
+        } else {
+          throw r2Err;
+        }
       }
       try {
         sessionStorage.setItem("zeroLens.phoneTake", session);
@@ -2047,6 +2092,43 @@ export default function MobileRecordPage() {
             </div>
 
             <div className="space-y-3 text-xs">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-semibold text-white">
+                    Video Quality &amp; FPS
+                  </label>
+                  <span className="font-mono text-[10px] text-[#D5FF40]">
+                    {CAMERA_QUALITY_PRESETS[qualityPreset].sub}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(Object.keys(CAMERA_QUALITY_PRESETS) as MobileQualityPreset[]).map((key) => {
+                    const p = CAMERA_QUALITY_PRESETS[key];
+                    const active = qualityPreset === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => {
+                          setQualityPreset(key);
+                          try { localStorage.setItem("zeroLens.mobileQualityPreset", key); } catch {}
+                          if (camera && !recording) {
+                            void runAction(() => enableCamera(facingMode, key));
+                          }
+                        }}
+                        className={`rounded-xl border px-2 py-2 text-center transition cursor-pointer ${
+                          active
+                            ? "border-[#D5FF40] bg-[#D5FF40]/15 text-[#D5FF40]"
+                            : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+                        }`}
+                      >
+                        <div className="font-mono text-[10.5px] font-bold">{p.label}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">
                   Reading Pace ({pace}×)

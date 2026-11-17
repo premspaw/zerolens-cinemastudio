@@ -7,7 +7,8 @@ import {
   VolumeX, 
   MessageSquare, 
   Download, 
-  Loader2 
+  Loader2,
+  Layers
 } from "lucide-react";
 
 interface TalkingHeadPlaybackControlsProps {
@@ -20,6 +21,8 @@ interface TalkingHeadPlaybackControlsProps {
   isMuted: boolean;
   currentTime: number;
   duration: number;
+  isEditMode?: boolean;
+  setIsEditMode?: React.Dispatch<React.SetStateAction<boolean>>;
   showCCStudio: boolean;
   setShowCCStudio: React.Dispatch<React.SetStateAction<boolean>>;
   handleDownloadMp3: () => void;
@@ -38,6 +41,8 @@ export default function TalkingHeadPlaybackControls({
   isMuted,
   currentTime,
   duration,
+  isEditMode = false,
+  setIsEditMode,
   showCCStudio,
   setShowCCStudio,
   handleDownloadMp3,
@@ -86,8 +91,25 @@ export default function TalkingHeadPlaybackControls({
         </span>
       </div>
 
-      {/* 4. Controls: CC Studio & Downloads */}
+      {/* 4. Controls: Edit Layer, CC Studio & Downloads */}
       <div className="flex items-center gap-1">
+        {setIsEditMode && (
+          <button
+            type="button"
+            onClick={() => setIsEditMode((p) => !p)}
+            aria-label="Edit Layers"
+            title="Edit text, captions & visual overlay layers"
+            className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+              isEditMode
+                ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40] shadow-[0_0_12px_rgba(213,255,64,0.35)]"
+                : "bg-[#0C0C0E] border-[#2A2E3D] text-white/80 hover:text-white hover:border-[#D5FF40]/60"
+            }`}
+          >
+            <Layers size={11} />
+            <span>{isEditMode ? "Done" : "Edit"}</span>
+          </button>
+        )}
+
         {/* CC Subtitles Studio Button */}
         <button
           type="button"

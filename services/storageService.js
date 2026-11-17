@@ -121,13 +121,14 @@ if (R2_CONFIGURED) {
         ]);
     }
     if (REELS_PRIVATE_R2_BUCKET) {
-        const allowedOrigins = String(process.env.REELS_R2_CORS_ORIGINS || process.env.APP_ORIGIN || '*')
-            .split(',').map((origin) => origin.trim()).filter(Boolean);
+        const allowedOrigins = process.env.REELS_R2_CORS_ORIGINS
+            ? String(process.env.REELS_R2_CORS_ORIGINS).split(',').map((origin) => origin.trim()).filter(Boolean)
+            : ['*'];
         r2Client.send(new PutBucketCorsCommand({
             Bucket: REELS_PRIVATE_R2_BUCKET,
             CORSConfiguration: {
                 CORSRules: [{
-                    AllowedHeaders: ['content-type', 'range', 'x-amz-*'],
+                    AllowedHeaders: ['*'],
                     AllowedMethods: ['PUT', 'GET', 'HEAD'],
                     AllowedOrigins: allowedOrigins,
                     ExposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'ETag'],

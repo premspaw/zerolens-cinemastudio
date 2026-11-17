@@ -28,6 +28,7 @@ import { fetchGenerationWithPolling, addTokenUsage } from "../lib/studio-generat
 import { calcReelShorts } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
+import type { CreditNotificationState } from "../components/StudioCreditNotification";
 
 export type StudioMode = "create" | "autoEdit";
 
@@ -179,7 +180,7 @@ export function useZeroEditsStudio() {
   const [autoEditTemplate, setAutoEditTemplate] = useState<
     "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery"
   >("storyExplainer");
-  const [cuttingPace, setCuttingPace] = useState<"fast" | "normal" | "slow">("normal");
+  const [cuttingPace, setCuttingPace] = useState<"fast" | "normal" | "slow">("fast");
   const [timing, setTiming] = useState<TimingType>("15s");
   const [voice, setVoice] = useState<VoiceType>("EN-IN");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
@@ -686,6 +687,41 @@ export function useZeroEditsStudio() {
     downloadUrl: string;
     message?: string;
   } | null>(null);
+  const [creditNotification, setCreditNotification] = useState<CreditNotificationState | null>(null);
+  const creditNotifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const notifyCredits = useCallback(
+    (params: {
+      type: "spent" | "refunded" | "error";
+      amount: number;
+      reason: string;
+      message?: string;
+    }) => {
+      if (creditNotifyTimerRef.current) {
+        clearTimeout(creditNotifyTimerRef.current);
+      }
+      const latestBalance = (useAppStore.getState() as any)?.userShorts;
+      setCreditNotification({
+        id: Date.now(),
+        isOpen: true,
+        type: params.type,
+        amount: params.amount,
+        balance: typeof latestBalance === "number" ? latestBalance : shortsData?.shorts,
+        reason: params.reason,
+        message: params.message,
+      });
+      creditNotifyTimerRef.current = setTimeout(() => {
+        setCreditNotification((prev) => (prev ? { ...prev, isOpen: false } : null));
+      }, 5000);
+    },
+    [shortsData?.shorts]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (creditNotifyTimerRef.current) clearTimeout(creditNotifyTimerRef.current);
+    };
+  }, []);
 
   const triggerUserDownload = useCallback((url: string, filename: string, title?: string) => {
     setActiveDownloadNotification({
@@ -721,41 +757,47 @@ export function useZeroEditsStudio() {
           return;
         }
 
-        // 2. For same-origin / relative / HTTP URLs, fetch as blob to guarantee native file save dialog
+        // 2. For mobile devices or same-origin /api/ attachment URLs, avoid loading huge MP4s into JS RAM
         const downloadUrl = url.includes("?")
           ? (!url.includes("download=") ? `${url}&download=1` : url)
           : `${url}?download=1`;
+        const isMobileBrowser =
+          typeof navigator !== "undefined" &&
+          /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+        const isSameOriginApi = downloadUrl.startsWith("/") || (typeof window !== "undefined" && downloadUrl.startsWith(window.location.origin));
 
-        try {
-          const res = await fetch(downloadUrl);
-          if (res.ok) {
-            const blob = await res.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = blobUrl;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => {
-              try { document.body.removeChild(a); } catch {}
-              // Revoke after 60s so user can also click Save in notification card if needed
-              setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 60000);
-            }, 1000);
+        if (!(isMobileBrowser && isSameOriginApi)) {
+          try {
+            const res = await fetch(downloadUrl);
+            if (res.ok) {
+              const blob = await res.blob();
+              const blobUrl = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = blobUrl;
+              a.download = filename;
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(() => {
+                try { document.body.removeChild(a); } catch {}
+                // Revoke after 60s so user can also click Save in notification card if needed
+                setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 60000);
+              }, 1000);
 
-            setActiveDownloadNotification((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    status: "ready",
-                    downloadUrl: blobUrl,
-                    message: "Download ready! If not saved automatically, click below to save:",
-                  }
-                : null
-            );
-            return;
+              setActiveDownloadNotification((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      status: "ready",
+                      downloadUrl: blobUrl,
+                      message: "Download ready! If not saved automatically, click below to save:",
+                    }
+                  : null
+              );
+              return;
+            }
+          } catch (fetchErr) {
+            console.warn("[triggerUserDownload] blob fetch failed, falling back to direct navigation:", fetchErr);
           }
-        } catch (fetchErr) {
-          console.warn("[triggerUserDownload] blob fetch failed, falling back to direct navigation:", fetchErr);
         }
 
         // 3. Fallback: direct anchor click without target="_blank" so browsers download directly
@@ -1181,12 +1223,23 @@ export function useZeroEditsStudio() {
       if (spend) {
         const spendRes = await (spend as any)("zeroedits_script_gen", retakeShorts);
         if (!spendRes?.success) {
+          notifyCredits({
+            type: "error",
+            amount: retakeShorts,
+            reason: "Retake animation",
+            message: "Top up Shorts to continue",
+          });
           updateMessage(targetMessage.id, {
             generationError: spendRes?.error || "Could not deduct Shorts credits for retake.",
           });
           return;
         }
         chargedRetake = true;
+        notifyCredits({
+          type: "spent",
+          amount: retakeShorts,
+          reason: "Retake animation",
+        });
       }
     }
 
@@ -1228,6 +1281,11 @@ export function useZeroEditsStudio() {
       if (chargedRetake && refund) {
         try {
           await (refund as any)("zeroedits_script_gen", retakeShorts);
+          notifyCredits({
+            type: "refunded",
+            amount: retakeShorts,
+            reason: "Retake failed — refunded",
+          });
         } catch {}
       }
       const msg = err.message || "Network error connecting to Zee";
@@ -1603,7 +1661,12 @@ export function useZeroEditsStudio() {
       /^\s*Recreate\s+(?:scene|beat)\s+\d+/i.test(typeof overridePrompt === "string" ? overridePrompt : input);
     if (studioMode === "create") {
       if (!isSceneRecreateCmd && canAfford && !(canAfford as any)("zeroedits_script_gen", reelShorts)) {
-        alert(`Not enough Shorts. This reel costs ${reelShorts} Shorts. Please top up your balance.`);
+        notifyCredits({
+          type: "error",
+          amount: reelShorts,
+          reason: "Insufficient Shorts balance",
+          message: "Please top up Shorts",
+        });
         return;
       }
       if (isGenerating || isGeneratingCode) return;
@@ -1695,6 +1758,12 @@ export function useZeroEditsStudio() {
 
       // Check affordability & deduct Shorts credits before running the AI pipeline
       if (!(canAfford as (action: string, customCost?: number | null) => boolean)("zeroedits_script_gen", reelShorts)) {
+        notifyCredits({
+          type: "error",
+          amount: reelShorts,
+          reason: "Insufficient Shorts balance",
+          message: "Top up Shorts to generate",
+        });
         setMessages((prev) => [
           ...prev,
           initialUserMsg,
@@ -1712,6 +1781,12 @@ export function useZeroEditsStudio() {
 
       const spendResult = await (spend as any)("zeroedits_script_gen", reelShorts);
       if (!spendResult?.success) {
+        notifyCredits({
+          type: "error",
+          amount: reelShorts,
+          reason: "Could not deduct Shorts",
+          message: "Sign in or top up balance",
+        });
         setMessages((prev) => [
           ...prev,
           initialUserMsg,
@@ -1726,6 +1801,11 @@ export function useZeroEditsStudio() {
         setIsGenerating(false);
         return;
       }
+      notifyCredits({
+        type: "spent",
+        amount: reelShorts,
+        reason: `${timing} reel generation`,
+      });
 
       // Convert optional reference image to Data URI so AI Decides & Wonder can inspect it
       let refImageDataUri: string | null = null;
@@ -2315,6 +2395,11 @@ export function useZeroEditsStudio() {
         }
       } catch (err: any) {
         await (refund as any)("zeroedits_script_gen", reelShorts);
+        notifyCredits({
+          type: "refunded",
+          amount: reelShorts,
+          reason: "Generation failed — refunded",
+        });
         const message =
           err.message || "Zee could not create the storyboard. Shorts credits refunded.";
         updateMessage(typingMessage.id, {
@@ -2344,6 +2429,12 @@ export function useZeroEditsStudio() {
       }
 
       if (!canAfford("zeroedits_story_render")) {
+        notifyCredits({
+          type: "error",
+          amount: 5,
+          reason: "Insufficient Shorts for Auto-Edit",
+          message: "Please top up Shorts",
+        });
         setMessages((prev) => [
           ...prev,
           {
@@ -2360,6 +2451,12 @@ export function useZeroEditsStudio() {
       const autoEditSpend = await Promise.resolve().then(() => spend("zeroedits_story_render")).catch(() => null);
       if (!autoEditSpend?.success) {
         autoEditInFlight.current = false;
+        notifyCredits({
+          type: "error",
+          amount: 5,
+          reason: "Could not deduct Shorts",
+          message: "Sign in or top up balance",
+        });
         setMessages((prev) => [
           ...prev,
           {
@@ -2371,6 +2468,11 @@ export function useZeroEditsStudio() {
         ]);
         return;
       }
+      notifyCredits({
+        type: "spent",
+        amount: 5,
+        reason: "Auto-Edit studio render",
+      });
 
       setIsGenerating(true);
       setGeneratingStep("Analyzing your video...");
@@ -2486,6 +2588,7 @@ export function useZeroEditsStudio() {
         const data = await response.json().catch(() => null);
 
         if (!response.ok || !data?.success) {
+          await Promise.resolve().then(() => refund("zeroedits_story_render")).catch(() => {});
           const errMsg =
             response.status === 413
               ? "The upload was rejected as too large by the server (HTTP 413)."
@@ -2767,6 +2870,7 @@ export function useZeroEditsStudio() {
         setIsMobilePreviewOpen(true);
       } catch (err: any) {
         if (pollTimer) clearInterval(pollTimer);
+        await Promise.resolve().then(() => refund("zeroedits_story_render")).catch(() => {});
         updateMessage(botMsgId, {
           generationStatus: "error",
           generationError: err.message,
@@ -3093,6 +3197,8 @@ export function useZeroEditsStudio() {
     setIsExportModalOpen,
     activeDownloadNotification,
     setActiveDownloadNotification,
+    creditNotification,
+    setCreditNotification,
     expandedPromptIds,
     chatContainerRef,
     latestMessageRef,

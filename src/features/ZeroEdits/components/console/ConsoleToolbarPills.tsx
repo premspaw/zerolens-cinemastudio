@@ -34,8 +34,6 @@ interface ConsoleToolbarPillsProps {
   engine?: EngineType;
   format: FormatType;
   autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
-  cuttingPace?: "fast" | "normal" | "slow";
-  setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;
   currentFormat: any;
   aspectRatio: VideoAspectRatio;
   setAspectRatio: (r: VideoAspectRatio) => void;
@@ -73,8 +71,6 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   engine = "spark",
   format,
   autoEditTemplate,
-  cuttingPace = "normal",
-  setCuttingPace,
   currentFormat,
   aspectRatio,
   setAspectRatio,
@@ -331,41 +327,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             )}
           </button>
 
-          {/* 4. Cutting Pace Pill (Fast / Normal / Slow) */}
-          {setCuttingPace && (
-            <button
-              type="button"
-              onClick={() =>
-                setCuttingPace((prev) =>
-                  prev === "fast" ? "normal" : prev === "normal" ? "slow" : "fast"
-                )
-              }
-              title={
-                cuttingPace === "fast"
-                  ? "Cut Pace: Fast (cuts pauses >= 0.22s)"
-                  : cuttingPace === "slow"
-                  ? "Cut Pace: Slow (waits for clear word/phrase completion, cuts pauses >= 0.70s)"
-                  : "Cut Pace: Normal (balanced natural cuts >= 0.38s)"
-              }
-              className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
-                cuttingPace === "fast"
-                  ? "bg-amber-500/20 text-amber-200 border-amber-400/50"
-                  : cuttingPace === "slow"
-                  ? "bg-indigo-500/20 text-indigo-200 border-indigo-400/50"
-                  : "bg-[#14161D] border-[#2A2E3D] text-[#C0C2B8] hover:border-white/30"
-              }`}
-            >
-              <span>
-                {cuttingPace === "fast"
-                  ? "⚡ Fast Cut"
-                  : cuttingPace === "slow"
-                  ? "🐢 Wait Word"
-                  : "✂️ Normal Cut"}
-              </span>
-            </button>
-          )}
-
-          {/* 5. Aspect Ratio Dropdown in Auto-Edit Mode */}
+          {/* 4. Aspect Ratio Dropdown in Auto-Edit Mode */}
           {renderRatioDropdown()}
         </>
       )}

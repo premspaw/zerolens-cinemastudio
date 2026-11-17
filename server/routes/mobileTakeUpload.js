@@ -46,11 +46,12 @@ export function mountMobileTakeUpload(router, { known, getSession, updateSession
         duration: Math.min(3600, Math.max(1, Number(duration) || 1)) };
       updateSession(sid, { phoneUpload: upload });
     }
+    const isNoSuchUpload = (e) => e?.name === 'NoSuchUpload' || e?.Code === 'NoSuchUpload' || e?.$metadata?.httpStatusCode === 404;
     let parts;
     try {
       parts = await storage.listPhoneParts(upload);
     } catch (err) {
-      if (err.name !== 'NoSuchUpload') throw err;
+      if (!isNoSuchUpload(err)) throw err;
       // Completion may have succeeded before the session was updated.
       try {
         const head = await storage.headPrivateR2Object(upload.key);
@@ -83,7 +84,19 @@ export function mountMobileTakeUpload(router, { known, getSession, updateSession
   route('finish', async (body, session, sid, res) => {
     const upload = session.phoneUpload;
     if (!upload || upload.nonce !== body.nonce) throw fail(409, 'This upload is no longer active.');
-    const parts = await storage.listPhoneParts(upload);
+    let rawParts;
+    try {
+      rawParts = await storage.listPhoneParts(upload);
+    } catch (err) {
+      if (err?.name === 'NoSuchUpload' || err?.Code === 'NoSuchUpload' || err?.$metadata?.httpStatusCode === 404) {
+        try {
+          const head = await storage.headPrivateR2Object(upload.key);
+          if (head.ContentLength === upload.size) return confirm(upload, sid, res);
+        } catch {}
+      }
+      throw err;
+    }
+    const parts = [...rawParts].sort((a, b) => a.PartNumber - b.PartNumber);
     if (parts.length !== Math.ceil(upload.size / PART_BYTES) || parts.some((part, i) =>
       part.PartNumber !== i + 1 || part.Size !== sizeOf(upload.size, i + 1) || !part.ETag)) {
       throw fail(409, 'Upload incomplete. Retry sending the recording.');

@@ -2,51 +2,21 @@
 // Strict ZeroLens Law: File must remain <= 600 lines.
 import fs from 'fs';
 import path from 'path';
-import { spawn } from 'child_process';
 import { callUnifiedDirectorLLM } from '../../routes/edits/shared/llm.js';
-import { generateCraftSvgSceneCode, detectVisualMetaphor } from './svgSceneLibrary.js';
+import { generateCraftSvgSceneCode, deriveMicroCalloutData } from './svgSceneLibrary.js';
 import { validateSceneCode, smokeTestSceneMath, checkBoundingBoxCompliance } from './motionCodeGate.js';
 import { computeHeroHash, getCachedHeroScene, saveCachedHeroScene } from './heroCache.js';
-import { analyzeSpeakerFraming, resolveScenePlacement } from './framingAnalyzer.js';
+import {
+  analyzeSpeakerFraming,
+  resolveScenePlacement,
+  extractSpeakerReferenceFrame,
+  extractThreeBeatSampleFrames,
+} from './framingAnalyzer.js';
 import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
+import { inferVisualDirection, getPaceProfile, buildHydrogenScenePrompts } from './motionStyleProfiles.js';
 
 export const HYDROGEN_MODEL = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
-
-/** Extracts a lightweight 540x960 reference frame of the speaker using FFmpeg. */
-export function extractSpeakerReferenceFrame(videoPath, timestamp = 0.5) {
-  return new Promise((resolve) => {
-    if (!videoPath || !fs.existsSync(videoPath)) return resolve(null);
-    try { if (fs.statSync(videoPath).size < 10000) return resolve(null); } catch { return resolve(null); }
-
-    const child = spawn('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error', '-ss', Number(timestamp).toFixed(3), '-i', videoPath,
-      '-frames:v', '1', '-vf', 'scale=540:960:force_original_aspect_ratio=decrease',
-      '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1',
-    ], { stdio: ['ignore', 'pipe', 'ignore'] });
-
-    const chunks = [];
-    const timeout = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} resolve(null); }, 4000);
-    child.stdout.on('data', (c) => chunks.push(c));
-    child.on('error', () => { clearTimeout(timeout); resolve(null); });
-    child.on('close', (code) => {
-      clearTimeout(timeout);
-      resolve(code === 0 && chunks.length > 0 ? Buffer.concat(chunks) : null);
-    });
-  });
-}
-
-/** Samples 3 temporal frames (start, midpoint, end) across a beat. */
-export async function extractThreeBeatSampleFrames(videoPath, start, end) {
-  const t0 = Math.max(0, start + 0.08);
-  const t1 = Math.max(t0 + 0.05, (start + end) / 2);
-  const t2 = Math.max(t1 + 0.05, end - 0.08);
-  const frames = await Promise.all([
-    extractSpeakerReferenceFrame(videoPath, t0),
-    extractSpeakerReferenceFrame(videoPath, t1),
-    extractSpeakerReferenceFrame(videoPath, t2),
-  ]);
-  return frames.filter(Boolean);
-}
+export { extractSpeakerReferenceFrame, extractThreeBeatSampleFrames, deriveMicroCalloutData };
 
 /**
  * Computes a collision-free safe box in speaker negative space AFTER camera punch-in
@@ -83,51 +53,41 @@ export function computePostZoomSafeBox(idx = 0, zoom = 1.0, width = 1080, height
  * - Tier 2: Micro-Callouts (15%) — Parameterized UI components populated directly from JSON
  * - Tier 3: Bespoke Hero Beats (15%, 3-5 per reel) — Dispatched to Motion Coder LLM
  */
-export function classifyBeatTiers(scenes = [], templateId = 'yappingStory') {
+export function classifyBeatTiers(scenes = [], templateId = 'yappingStory', cuttingPace = 'normal') {
+  const paceProfile = getPaceProfile(cuttingPace);
   const total = scenes.length;
   if (total <= 3) {
-    return scenes.map((s, i) => ({
-      ...s,
-      tier: s.tier || (i === 0 ? 'tier3_hero' : (i === 1 ? 'tier2_callout' : 'tier1_rhythm')),
-    }));
+    return scenes.map((s, i) => {
+      if (s.shouldAnimate === false || s.placement === 'none') return { ...s, tier: 'tier1_rhythm' };
+      if (s.tier) return s;
+      return {
+        ...s,
+        tier: i === 0 ? 'tier3_hero' : (i === 1 ? 'tier2_callout' : 'tier1_rhythm'),
+      };
+    });
   }
 
-  // Anchor 3-5 Hero Beats at high-retention narrative moments:
-  // Hook (0), Climax/Turn (midpoint), and Pre-Finale Key Takeaway
+  // Anchor Hero Beats at high-retention narrative moments when AI did not explicitly assign tiers
   const heroSet = new Set([0, Math.floor(total * 0.45), Math.max(1, total - 2)]);
+  let heroCount = 0;
 
   return scenes.map((s, i) => {
-    if (s.tier) return s;
+    if (s.shouldAnimate === false || s.placement === 'none') {
+      return { ...s, tier: 'tier1_rhythm' };
+    }
+    if (s.tier) {
+      if (s.tier === 'tier3_hero') {
+        if (heroCount >= paceProfile.maxHeroes && s.placement !== 'fullscreen') {
+          return { ...s, tier: 'tier2_callout' };
+        }
+        heroCount += 1;
+      }
+      return s;
+    }
     if (heroSet.has(i)) return { ...s, tier: 'tier3_hero' };
     if (i % 3 === 1) return { ...s, tier: 'tier2_callout' };
     return { ...s, tier: 'tier1_rhythm' };
   });
-}
-
-/**
- * Derives structured props for Tier 2 Micro-Callouts (PriceTag, StatCounter, BadgeAlert, etc.)
- * directly from spoken text without waiting for LLM code generation.
- */
-export function deriveMicroCalloutData(sc, idx = 0) {
-  const text = `${sc.headline || ''} ${sc.spokenDialogue || ''} ${sc.supportingText || ''}`;
-  const accent = sc.accentColor || ['#8b2cf5', '#10b981', '#f59e0b', '#06b6d4', '#ec4899'][idx % 5];
-  const numMatch = text.match(/\b\d+(\.\d+)?%?\b/);
-  if (/\b(dollar|cost|price|\$|usd|inr|sale|spend)\b/i.test(text) || /\$\d+/.test(text)) {
-    return { type: 'price_tag', value: numMatch ? numMatch[0] : '$99', label: (sc.headline || 'PRICE').slice(0, 24), accentColor: '#10b981', icon: 'dollar' };
-  }
-  if (/\b(percent|%|stat|retention|double|growth|speed|metric|ratio)\b/i.test(text) || text.includes('%')) {
-    return { type: 'stat_counter', value: numMatch ? numMatch[0] : '100%', label: (sc.headline || 'GROWTH').slice(0, 24), accentColor: '#38bdf8', icon: 'trending_up' };
-  }
-  if (/\b(stop|don't|mistake|wrong|danger|alert|problem|struggle|never)\b/i.test(text)) {
-    return { type: 'badge_alert', value: 'ALERT', label: (sc.headline || 'CRITICAL MISTAKE').slice(0, 28), accentColor: '#ef4444', icon: 'alert_triangle' };
-  }
-  if (/\b(check|proven|correct|true|win|success|done)\b/i.test(text)) {
-    return { type: 'check_cross', value: 'VERIFIED', label: (sc.headline || 'PROVEN METHOD').slice(0, 28), accentColor: '#10b981', icon: 'check' };
-  }
-  if (/\b(time|hour|minute|fast|second|clock|drain)\b/i.test(text)) {
-    return { type: 'timer_chip', value: '05:00', label: (sc.headline || 'TIME DRAIN').slice(0, 24), accentColor: '#f59e0b', icon: 'clock' };
-  }
-  return { type: 'headline_strap', value: '', label: (sc.headline || `KEY POINT ${idx + 1}`).slice(0, 32), accentColor: accent, icon: 'zap' };
 }
 
 /**
@@ -162,38 +122,13 @@ export async function invokeHydrogenSceneCoder({
   const dur = Math.max(0.3, (sc.end || 0) - (sc.start || 0));
   const box = safeBox || computePostZoomSafeBox((sc.scene || 1) - 1, sc.zoom || 1.15);
   const isFullScreen = sc.local === false || box.zone === 'fullscreen';
-  const wordCues = (sc.words || [])
-    .map((w) => `  t=${Math.max(0, w.start - sc.start).toFixed(2)}s "${w.word}"`)
-    .join('\n');
-
-  const sceneSystemPrompt = [
-    `You are "Gemini 4 Hydrogen" (${modelName}), the Principal Motion Graphics and SVG Animation Engineer for ZeroLens.`,
-    `Stage 1 (Gemini 4 Argon) has already analyzed the talking-head video and produced the timed beat specification.`,
-    `Stage 2 (you, Gemini 4 Hydrogen) must write ONE bespoke, ultra-clean 60fps illustrated React/SVG animation component for that beat.`,
-  ].join(' ');
-
-  const canvasRule = isFullScreen
-    ? `4. FULL-SCREEN CANVAS CONTRACT: Render ONE 1080x1920 full-stage animated visual scene tailored to the domain/concept (e.g., medical/biological cross-section, financial flow, software architecture, physical mechanism, or narrative metaphor — never a generic repeated card). Root: <div style={{ position: "relative", width: 1080, height: 1920, overflow: "hidden" }}>. Let the animation develop continuously and smoothly across the full ${dur.toFixed(2)}s duration with clean entrance & exit transitions (never freeze or cut off prematurely).`
-    : `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): Your component renders inside a ${box.width}x${box.height}px negative-space box (${box.zone}). Root: <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}>. Host places box at left:${box.x}, top:${box.y} and clips overflow. Choose a concept-appropriate visual language (avoid repeating the same widget/card style across scenes) and keep artwork strictly within local 0..${box.width} x 0..${box.height} to protect speaker face.`;
-
-  const scenePrompt = [
-    `Build ONE bespoke illustrated 60fps SVG animation for this Hero Beat:`,
-    `- SCENE: ${sc.scene}   DURATION: ${dur.toFixed(2)}s   MODE: ${isFullScreen ? 'FULL-SCREEN' : `LOCAL (${box.zone})`}`,
-    `- SPOKEN WORDS: "${sc.spokenDialogue || ''}"`,
-    `- HEADLINE: ${sc.headline || ''}   ACCENT: ${sc.accentColor || '#38bdf8'}`,
-    `- VISUAL METAPHOR DIRECTIVE (from Argon): ${sc.motionIntent || 'Dramatize spoken concept'}`,
-    `- SAFE BOX: left:${box.x}, top:${box.y}, width:${box.width}, height:${box.height} on 1080x1920 stage`,
-    wordCues ? `- WORD TIMINGS:\n${wordCues}` : '',
-    ``,
-    `NON-NEGOTIABLE HYDROGEN CRAFT RULES:`,
-    `1. Write ONE pure deterministic function: function Scene${sc.scene}({ t, p, W, H }) { ... } where t = local seconds (0..${dur.toFixed(2)}), p = 0..1 progress.`,
-    `2. ALL motion computed mathematically from t and p (easeOutBack entrances, word-synced reveals, smooth float/settle; NO framer-motion hooks, NO useEffect/useState/useRef, NO Math.random, NO timers).`,
-    `3. DO NOT output a boring plain text badge or a canned icon. Read SPOKEN WORDS and work out the real visual situation (who/what/where/what happens), then draw rich multi-part layered SVG artwork whose elements animate in sync with WORD TIMINGS.`,
-    canvasRule,
-    `5. DWELL & NATURAL PACING: Never rush animations out early. Let the visual dwell, animate with word timings, and develop smoothly across the entire ${dur.toFixed(2)}s duration.`,
-    `6. Stage is 1080x1920 (9:16). Clean JS/JSX inline SVG only (no TypeScript parameter type annotations).`,
-    `Return ONLY the function code.`,
-  ].filter(Boolean).join('\n');
+  const { sceneSystemPrompt, scenePrompt } = buildHydrogenScenePrompts({
+    sc,
+    box,
+    dur,
+    isFullScreen,
+    modelName,
+  });
 
   const cleanReturnedCode = (rawText = '') =>
     String(rawText || '')
@@ -357,10 +292,14 @@ export function generateModularReelBundle({
     "    return <div data-master-stage=\"1\" style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent', pointerEvents: 'none' }} />;",
     '  }',
     '  const t = currentTime - s.start;',
-    '  const pVal = Math.max(0, Math.min(1, t / Math.max(0.2, s.end - s.start)));',
+    '  const dur = Math.max(0.2, s.end - s.start);',
+    '  const pVal = Math.max(0, Math.min(1, t / dur));',
+    '  const beatOpacity = dur >= 1.1',
+    '    ? Math.min(1, (t + 0.04) / 0.16) * (t > dur - 0.18 ? Math.max(0, (dur - t) / 0.18) : 1)',
+    '    : 1;',
     '  const C = s.C;',
     '  return (',
-    "    <div data-master-stage=\"1\" style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent', pointerEvents: 'none', overflow: 'hidden' }}>",
+    "    <div data-master-stage=\"1\" style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent', pointerEvents: 'none', overflow: 'hidden', opacity: beatOpacity }}>",
     '        {s.local ? (',
     "          <div style={{ position: 'absolute', left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, overflow: 'visible' }}>",
     '            <BeatErrorBoundary><C t={t} p={pVal} W={s.box.w} H={s.box.h} /></BeatErrorBoundary>',
@@ -434,6 +373,18 @@ export async function generateHydrogenVisualOverlay({
   const rawScenes = editPlan?.visualSegments || manifest?.scenes || [];
   const transcriptSegs = editPlan?.transcript || [];
   const manifestScenes = manifest?.scenes || [];
+  const cuttingPace = editPlan?.cuttingPace || 'normal';
+  const paceProfile = getPaceProfile(cuttingPace);
+  const storyContext = rawScenes
+    .map((s) => s.spokenReference || s.subtitle || '')
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  const visualDirection = inferVisualDirection({
+    templateId: editPlan?.templateId || 'storyExplainer',
+    text: storyContext,
+    existing: editPlan?.visualDirection || manifest?.visualDirection || null,
+  });
 
   // 1. Reference Speaker Frame for Negative-Space & Framing Awareness
   let referenceFrame = null;
@@ -452,10 +403,13 @@ export async function generateHydrogenVisualOverlay({
   let scenes = rawScenes.map((scene, idx) => {
     const s0 = Number(scene.start !== undefined ? scene.start : (scene.editStart || 0));
     const s1 = Number(scene.end !== undefined ? scene.end : (scene.editEnd || duration));
+    const beatDur = Math.max(0.2, s1 - s0);
     const spoken = scene.spokenReference || scene.subtitle ||
       transcriptSegs.filter((t) => t.end > s0 && t.start < s1).map((t) => t.text).join(' ').trim();
-    const ms = manifestScenes[idx] || {};
+    const ms = manifestScenes.find((m) => m.segIdx === idx) || manifestScenes[idx] || {};
     const zoom = Number(scene.zoom || ms.zoom || 1.12);
+    const resolvedStyle = scene.visualStyle || ms.visualStyle || visualDirection.designStyle;
+    const isTinyBridge = beatDur < paceProfile.minAnimatedBeatSec && scene.tier !== 'tier3_hero' && !scene.isFullScreen;
 
     const baseScene = {
       scene: idx + 1,
@@ -468,11 +422,22 @@ export async function generateHydrogenVisualOverlay({
         ? scene.words
         : (editPlan?.editWords || []).filter((w) => w.start >= s0 - 0.05 && w.start < s1),
       supportingText: ms.subtitle || '',
-      accentColor: scene.accentColor || ms.accentColor || '',
-      motionIntent: scene.motionIntent || `Dramatize spoken concept: "${spoken || scene.title || ''}"`,
-      tier: scene.tier || ms.tier || null,
+      accentColor: scene.accentColor || ms.accentColor || visualDirection.primaryAccent || '',
+      motionIntent: scene.motionIntent || ms.motionIntent || `Dramatize spoken concept: "${spoken || scene.title || ''}"`,
+      tier: isTinyBridge ? 'tier1_rhythm' : (scene.tier || ms.tier || null),
       microCallout: scene.microCallout || ms.microCallout || null,
       layout: scene.layout || ms.layout || null,
+      layoutType: scene.layoutType || null,
+      placement: isTinyBridge ? 'none' : (scene.placement || ms.placement || null),
+      shouldAnimate: isTinyBridge
+        ? false
+        : typeof scene.shouldAnimate === 'boolean'
+          ? scene.shouldAnimate
+          : (typeof ms.shouldAnimate === 'boolean' ? ms.shouldAnimate : undefined),
+      visualStyle: resolvedStyle,
+      beatRole: scene.beatRole || ms.beatRole || null,
+      cuttingPace,
+      storyContext,
       isFullScreen: Boolean(scene.isFullScreen || ms.isFullScreen),
     };
 
@@ -482,32 +447,31 @@ export async function generateHydrogenVisualOverlay({
       safeBox: placement.box,
       local: placement.local,
       placement: placement.placement,
+      shouldAnimate: placement.animate === false ? false : baseScene.shouldAnimate,
     };
   });
 
-  // 4. Classify Beats into 3 Tiers (70% Rhythm, 15% Micro-Callout, 15% Hero)
-  scenes = classifyBeatTiers(scenes, editPlan?.templateId || 'yappingStory');
-  const heroScenes = scenes.filter((s) => s.tier === 'tier3_hero');
+  // 4. Classify Beats into 3 Tiers (Respecting AI editorial breathing room & pace)
+  scenes = classifyBeatTiers(scenes, editPlan?.templateId || 'yappingStory', cuttingPace);
+  const heroScenes = scenes.filter((s) => s.tier === 'tier3_hero' && s.placement !== 'none' && s.shouldAnimate !== false);
   onLog('BEAT_TIERS_CLASSIFIED', {
     total: scenes.length,
     tier1_rhythm: scenes.filter((s) => s.tier === 'tier1_rhythm').length,
     tier2_callout: scenes.filter((s) => s.tier === 'tier2_callout').length,
     tier3_hero: heroScenes.length,
+    designStyle: visualDirection.designStyle,
+    cuttingPace,
     model: modelName,
   });
 
-  // 5. Code Generation: Tier 2 (Instant SVG), Tier 3 (Gemini 4 Hydrogen LLM), Tier 1 (Clean speaker cadence)
+  // 5. Code Generation: Tier 2 (Style-aware SVG), Tier 3 (Gemini 4 Hydrogen LLM), Tier 1 (Clean speaker face — NO popup spam!)
   const generatedCodes = new Array(scenes.length).fill(null);
 
   scenes.forEach((sc, i) => {
-    if (sc.tier === 'tier2_callout') {
+    if (sc.tier === 'tier1_rhythm' || sc.shouldAnimate === false || sc.placement === 'none') {
+      generatedCodes[i] = `function Scene${sc.scene}({ t, p }) { return null; }`;
+    } else if (sc.tier === 'tier2_callout') {
       generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
-    } else if (sc.tier === 'tier1_rhythm') {
-      if (sc.headline && !/^BEAT\s+\d+$/i.test(sc.headline)) {
-        generatedCodes[i] = generateTier2ComponentCode(sc, i, sc.safeBox);
-      } else {
-        generatedCodes[i] = `function Scene${sc.scene}({ t, p }) { return null; }`;
-      }
     }
   });
 
@@ -537,6 +501,9 @@ export async function generateHydrogenVisualOverlay({
           motionIntent: sc.motionIntent || '',
           safeBox: sc.safeBox || {},
           duration: dur,
+          visualStyle: sc.visualStyle || visualDirection.designStyle,
+          cuttingPace,
+          isFullScreen: sc.placement === 'fullscreen' || sc.local === false,
         });
 
         const cached = coderClient ? null : getCachedHeroScene(hash);

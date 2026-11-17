@@ -71,6 +71,7 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
     setExportError,
     setIsCustomCutoutPos,
     setIsDraggingCaptions,
+    setIsEditMode,
     setIsPlaying,
     setShowCCStudio,
     showCCStudio,
@@ -333,6 +334,8 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
         isMuted={isMuted}
         currentTime={currentTime}
         duration={duration}
+        isEditMode={isEditMode}
+        setIsEditMode={setIsEditMode}
         showCCStudio={showCCStudio}
         setShowCCStudio={setShowCCStudio}
         handleDownloadMp3={handleDownloadMp3}

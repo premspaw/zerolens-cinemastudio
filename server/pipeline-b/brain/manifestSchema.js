@@ -45,13 +45,35 @@ export const TEMPLATE_MANIFESTS = Object.freeze({
   }),
 });
 
+export const VISUAL_DESIGN_STYLES = Object.freeze([
+  'editorial_paper',
+  'ui_ux_glass',
+  'minimal_kinetic',
+  'clay_tactile',
+  'blueprint_diagram',
+  'organic_story',
+  'cinematic_dark',
+]);
+
 export const EDIT_MANIFEST_JSON_SCHEMA = {
   type: 'object',
   required: ['totalDuration', 'edlSegments', 'scenes', 'captions', 'sfxEvents'],
   properties: {
     totalDuration: {
       type: 'number',
-      description: 'Total edited duration in seconds including the 5-6s appended finale.',
+      description: 'Total edited duration in seconds including any appended finale.',
+    },
+    visualDirection: {
+      type: 'object',
+      description: 'Holistic context-aware aesthetic & editorial pacing plan chosen by AI for this video.',
+      properties: {
+        domain: { type: 'string' },
+        designStyle: { type: 'string', enum: VISUAL_DESIGN_STYLES },
+        paletteMood: { type: 'string' },
+        primaryAccent: { type: 'string' },
+        secondaryAccent: { type: 'string' },
+        editingRhythmNote: { type: 'string' },
+      },
     },
     edlSegments: {
       type: 'array',
@@ -81,6 +103,15 @@ export const EDIT_MANIFEST_JSON_SCHEMA = {
             type: 'string',
             enum: ['tier1_rhythm', 'tier2_callout', 'tier3_hero'],
           },
+          placement: {
+            type: 'string',
+            enum: ['none', 'above_head', 'below_chin', 'shoulder_left', 'shoulder_right', 'fullscreen'],
+          },
+          beatRole: {
+            type: 'string',
+            enum: ['hook', 'setup', 'explanation', 'comparison', 'climax', 'takeaway', 'clean_breath'],
+          },
+          motionIntent: { type: 'string' },
           safeBox: {
             type: 'object',
             properties: {
@@ -115,12 +146,41 @@ export const EDIT_MANIFEST_JSON_SCHEMA = {
             type: 'string',
             enum: ['tier1_rhythm', 'tier2_callout', 'tier3_hero'],
           },
+          shouldAnimate: { type: 'boolean' },
+          placement: {
+            type: 'string',
+            enum: ['none', 'above_head', 'below_chin', 'shoulder_left', 'shoulder_right', 'fullscreen'],
+          },
+          visualStyle: {
+            type: 'string',
+            enum: VISUAL_DESIGN_STYLES,
+          },
+          beatRole: {
+            type: 'string',
+            enum: ['hook', 'setup', 'explanation', 'comparison', 'climax', 'takeaway', 'clean_breath'],
+          },
           template: {
             type: 'string',
-            enum: ['CONCEPT_HOOK', 'ANALOGY_CARD', 'WHEEL_LIST', 'ORBIT_ENGINE', 'DUAL_CARDS', 'COSMIC_FINALE', 'MICRO_CALLOUT', 'HERO_MOTION'],
+            enum: [
+              'CONCEPT_HOOK',
+              'ANALOGY_CARD',
+              'WHEEL_LIST',
+              'ORBIT_ENGINE',
+              'DUAL_CARDS',
+              'COSMIC_FINALE',
+              'MICRO_CALLOUT',
+              'HERO_MOTION',
+              'FULLSCREEN_EXPLAINER',
+              'CLEAN_SPEAKER',
+              'PAPER_EDITORIAL',
+              'DIAGRAM_FLOW',
+              'KINETIC_TYPE',
+              'UI_MOCKUP',
+            ],
           },
           title: { type: 'string' },
           subtitle: { type: 'string' },
+          motionIntent: { type: 'string' },
           badgeText: { type: 'string' },
           accentColor: { type: 'string' },
           items: {
@@ -264,8 +324,11 @@ export function validateAndSanitizeManifest(manifest, rawDuration = 30) {
   const errors = [];
   const sanitized = {
     totalDuration: Number(manifest.totalDuration) || rawDuration,
-    edlSegments: Array.isArray(manifest.edlSegments) ? [...manifest.edlSegments] : [],
-    scenes: Array.isArray(manifest.scenes) ? [...manifest.scenes] : [],
+    ...(manifest.visualDirection && typeof manifest.visualDirection === 'object'
+      ? { visualDirection: { ...manifest.visualDirection } }
+      : {}),
+    edlSegments: Array.isArray(manifest.edlSegments) ? manifest.edlSegments.map((s) => ({ ...s })) : [],
+    scenes: Array.isArray(manifest.scenes) ? manifest.scenes.map((s) => ({ ...s })) : [],
     captions: Array.isArray(manifest.captions) ? [...manifest.captions] : [],
     sfxEvents: Array.isArray(manifest.sfxEvents) ? [...manifest.sfxEvents] : [],
   };
@@ -279,21 +342,23 @@ export function validateAndSanitizeManifest(manifest, rawDuration = 30) {
   let runningEditTime = 0.0;
   for (let i = 0; i < sanitized.edlSegments.length; i++) {
     const seg = sanitized.edlSegments[i];
+    const origEditDur = Number(seg.editEnd) - Number(seg.editStart);
     seg.idx = i;
     seg.editStart = +runningEditTime.toFixed(2);
 
     const isFinale = seg.layout === 'APPENDED_FULL_ANIMATION' || seg.rawStart === seg.rawEnd;
     if (isFinale) {
       seg.layout = 'APPENDED_FULL_ANIMATION';
-      const finaleDur = Math.max(3.0, Math.min(6.0, Number(seg.editEnd - seg.editStart) || 5.0));
+      const finaleDur = Math.max(3.0, Math.min(6.0, Number.isFinite(origEditDur) && origEditDur > 0 ? origEditDur : 5.0));
       seg.editEnd = +(runningEditTime + finaleDur).toFixed(2);
       seg.rawEnd = seg.rawStart;
       seg.zoom = 1.0;
       seg.tier = 'tier3_hero';
+      if (!seg.placement) seg.placement = 'fullscreen';
     } else {
       const sourceDur = Math.max(0.2, (Number(seg.rawEnd) || 0) - (Number(seg.rawStart) || 0));
       seg.editEnd = +(runningEditTime + sourceDur).toFixed(2);
-      seg.zoom = Number(seg.zoom) || (i % 2 === 0 ? 1.0 : 1.15);
+      seg.zoom = Number(seg.zoom) || (i % 2 === 0 ? 1.0 : 1.12);
 
       const VALID_LAYOUTS = [
         'TOP_BOTTOM_50',
@@ -305,18 +370,27 @@ export function validateAndSanitizeManifest(manifest, rawDuration = 30) {
         'full_broll_cutaway',
       ];
       if (!VALID_LAYOUTS.includes(seg.layout)) {
-        seg.layout = i % 2 === 1 ? 'SIDE_BY_SIDE_50' : 'TOP_BOTTOM_50';
+        seg.layout = seg.placement === 'fullscreen'
+          ? 'full_broll_cutaway'
+          : seg.placement === 'none'
+            ? 'jump_cut_only'
+            : 'negative_space_overlay';
       }
 
-      // 3-Tier classification: Tier 1 (70% rhythm), Tier 2 (15% micro-callout), Tier 3 (15% hero)
+      const matchingScene = sanitized.scenes.find((sc) => sc.segIdx === i) || sanitized.scenes[i];
+      if (!seg.placement && matchingScene?.placement) seg.placement = matchingScene.placement;
+      if (!seg.motionIntent && matchingScene?.motionIntent) seg.motionIntent = matchingScene.motionIntent;
+
+      // Respect AI-declared tier/placement first; never force every segment into a card
       if (!seg.tier) {
-        if (seg.layout === 'jump_cut_only') {
+        if (matchingScene?.tier) {
+          seg.tier = matchingScene.tier;
+        } else if (seg.placement === 'none' || matchingScene?.shouldAnimate === false || seg.layout === 'jump_cut_only') {
           seg.tier = 'tier1_rhythm';
-        } else if (seg.microCallout || seg.layout === 'negative_space_overlay') {
-          // If every 4th segment or explicitly flagged, elevate to hero, otherwise micro-callout
-          seg.tier = (i % 4 === 2) ? 'tier3_hero' : 'tier2_callout';
-        } else if (seg.layout === 'full_broll_cutaway') {
+        } else if (seg.placement === 'fullscreen' || seg.layout === 'full_broll_cutaway') {
           seg.tier = 'tier3_hero';
+        } else if (seg.microCallout || seg.layout === 'negative_space_overlay') {
+          seg.tier = (i === 0) ? 'tier3_hero' : 'tier2_callout';
         } else {
           seg.tier = (i % 3 === 0) ? 'tier3_hero' : (i % 3 === 1 ? 'tier2_callout' : 'tier1_rhythm');
         }

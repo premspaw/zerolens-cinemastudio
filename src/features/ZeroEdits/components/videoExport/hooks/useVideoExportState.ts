@@ -231,6 +231,27 @@ export const useVideoExportState = ({
           "/api/pipeline-b/jobs"
         );
         const finalUrl = `/api/pipeline-b/media/${pipelineBRunId}/final?download=1&t=${Date.now()}`;
+        const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
+        const fileName = `${cleanName || "Zee"}_Edited.mp4`;
+        const isMobileBrowser =
+          typeof navigator !== "undefined" &&
+          /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+
+        if (isMobileBrowser) {
+          setDownloadUrl(finalUrl);
+          setExportFormat("mp4");
+          setRenderedFps(30);
+          setProgress(100);
+          setExportComplete(true);
+          const a = document.createElement("a");
+          a.href = finalUrl;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+          return;
+        }
+
         const mediaResp = await fetch(finalUrl, { cache: "no-store", signal: abortController.signal });
         if (!mediaResp.ok) {
           throw new Error(`Failed to fetch exported MP4 file (HTTP ${mediaResp.status}).`);
@@ -246,13 +267,12 @@ export const useVideoExportState = ({
         setRenderedFps(30);
         setProgress(100);
         setExportComplete(true);
-        const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
         const a = document.createElement("a");
         a.href = blobUrl;
-        a.download = `${cleanName || "Zee"}_Edited.mp4`;
+        a.download = fileName;
         document.body.appendChild(a);
         a.click();
-        document.body.removeChild(a);
+        setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
       } catch (err: any) {
         console.error("Pipeline B export failed:", err);
         setExportError(abortController.signal.aborted ? "Export cancelled." : err.message || "Failed to export Pipeline B video.");

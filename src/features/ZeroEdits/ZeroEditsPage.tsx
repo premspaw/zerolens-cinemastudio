@@ -18,6 +18,7 @@ import StudioPreviewSidebar from "./components/StudioPreviewSidebar";
 import StudioMobilePreviewGalleryTab from "./components/StudioMobilePreviewGalleryTab";
 import StudioCodeModal from "./components/StudioCodeModal";
 import StudioDownloadNotification from "./components/StudioDownloadNotification";
+import StudioCreditNotification from "./components/StudioCreditNotification";
 import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
 import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
 import { useZeeBrain } from "./lib/zee-brain";
@@ -167,7 +168,7 @@ export default function ZeroEditsPage() {
       // Fast path: same-device IndexedDB handoff avoids re-downloading the video.
       const cached = params.get("stored") === "1" ? null : await loadPhoneTakeFromCache(id!);
       if (controller.signal.aborted) return;
-      if (cached && !cached.nonce) {
+      if (cached && cached.blob?.size) {
         const cachedFile = new File([cached.blob], cached.fileName || "phone-take.webm", {
           type: cached.mimeType || cached.blob.type || "video/webm",
         });
@@ -175,6 +176,9 @@ export default function ZeroEditsPage() {
         receive.current(cachedFile, cached.script, cached.title || "Live Reel Take", cached.duration || 28);
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
+        if (window.location.search.includes("phoneTake=")) {
+          window.history.replaceState({}, "", "/edits");
+        }
         return;
       }
 
@@ -212,6 +216,9 @@ export default function ZeroEditsPage() {
         setReadyForAutoEdit(id!);
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
+        if (window.location.search.includes("phoneTake=")) {
+          window.history.replaceState({}, "", "/edits");
+        }
         return;
       }
       if (cached) {
@@ -992,6 +999,12 @@ export default function ZeroEditsPage() {
             : []
         }
         pipelineBVideoUrl={studio.activeMessage?.videoUrl}
+      />
+
+      {/* Floating Credits Notification (Desktop & Mobile) */}
+      <StudioCreditNotification
+        notification={studio.creditNotification}
+        onClose={() => studio.setCreditNotification(null)}
       />
 
       {/* Floating Download Manager Notification */}

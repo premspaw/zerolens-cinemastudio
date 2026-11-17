@@ -47,6 +47,9 @@ export default function createPipelineBRouter(deps = {}) {
       const stat = fs.statSync(filePath);
       const fileSize = stat.size;
       const range = req.headers.range;
+      const isDownload = req.query.download === '1' || req.query.download === 'true';
+      const downloadName = path.basename(filePath) || 'ZeroLens_Edited.mp4';
+      const dispHeader = isDownload ? { 'Content-Disposition': `attachment; filename="${downloadName}"` } : {};
 
       if (range) {
         const parts = range.replace(/bytes=/, '').split('-');
@@ -79,6 +82,7 @@ export default function createPipelineBRouter(deps = {}) {
           'Accept-Ranges': 'bytes',
           'Content-Length': chunksize,
           'Content-Type': contentType,
+          ...dispHeader,
         };
         res.writeHead(206, head);
         file.pipe(res);
@@ -90,6 +94,7 @@ export default function createPipelineBRouter(deps = {}) {
           'Accept-Ranges': 'bytes',
           'Content-Length': fileSize,
           'Content-Type': contentType,
+          ...dispHeader,
         };
         res.writeHead(200, head);
         const stream = fs.createReadStream(filePath);
@@ -315,6 +320,10 @@ export default function createPipelineBRouter(deps = {}) {
         : type === 'final'
         ? st?.finalVideoUrl || (!fs.existsSync(path.join(runFolder, 'final.mp4')) ? (st?.cleanVideoUrl || st?.videoUrl) : null)
         : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl);
+      const wantDownload = req.query.download === '1' || req.query.download === 'true';
+      if (wantDownload && type === 'final' && targetPath && fs.existsSync(targetPath)) {
+        return streamFileWithRange(targetPath, req, res, contentType);
+      }
       if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) return res.redirect(302, cloudUrl);
 
       if (targetPath && fs.existsSync(targetPath)) return streamFileWithRange(targetPath, req, res, contentType);
@@ -408,30 +417,19 @@ export default function createPipelineBRouter(deps = {}) {
           // Merge overlapping cuts
           const merged = [];
           for (const cut of updatedCuts) {
-            if (merged.length === 0) {
-              merged.push({ ...cut });
-            } else {
-              const prev = merged[merged.length - 1];
-              if (cut.start <= prev.end + 0.05) {
-                prev.end = Math.max(prev.end, cut.end);
-              } else {
-                merged.push({ ...cut });
-              }
-            }
+            const prev = merged[merged.length - 1];
+            if (prev && cut.start <= prev.end + 0.05) prev.end = Math.max(prev.end, cut.end);
+            else merged.push({ ...cut });
           }
 
           // Derive keepSegments as spaces between cuts
           let curr = 0.0;
-          for (let i = 0; i < merged.length; i++) {
-            const cut = merged[i];
+          for (const cut of merged) {
             if (cut.start > curr + 0.05) {
               const dur = +(cut.start - curr).toFixed(2);
               newSegments.push({
-                idx: newSegments.length,
-                rawStart: +curr.toFixed(2),
-                rawEnd: +cut.start.toFixed(2),
-                editStart: +runningEdit.toFixed(2),
-                editEnd: +(runningEdit + dur).toFixed(2),
+                idx: newSegments.length, rawStart: +curr.toFixed(2), rawEnd: +cut.start.toFixed(2),
+                editStart: +runningEdit.toFixed(2), editEnd: +(runningEdit + dur).toFixed(2),
                 layout: newSegments.length % 2 === 1 ? 'SIDE_BY_SIDE_50' : 'TOP_BOTTOM_50',
                 zoom: newSegments.length % 2 === 1 ? 1.15 : 1.08,
               });
@@ -443,13 +441,9 @@ export default function createPipelineBRouter(deps = {}) {
           if (curr < rawDuration - 0.05) {
             const dur = +(rawDuration - curr).toFixed(2);
             newSegments.push({
-              idx: newSegments.length,
-              rawStart: +curr.toFixed(2),
-              rawEnd: +rawDuration.toFixed(2),
-              editStart: +runningEdit.toFixed(2),
-              editEnd: +(runningEdit + dur).toFixed(2),
-              layout: newSegments.length % 2 === 1 ? 'SIDE_BY_SIDE_50' : 'TOP_BOTTOM_50',
-              zoom: 1.08,
+              idx: newSegments.length, rawStart: +curr.toFixed(2), rawEnd: +rawDuration.toFixed(2),
+              editStart: +runningEdit.toFixed(2), editEnd: +(runningEdit + dur).toFixed(2),
+              layout: newSegments.length % 2 === 1 ? 'SIDE_BY_SIDE_50' : 'TOP_BOTTOM_50', zoom: 1.08,
             });
             runningEdit += dur;
           }
@@ -519,23 +513,24 @@ export default function createPipelineBRouter(deps = {}) {
           state.editPlan.cleanDuration = +runningEdit.toFixed(2);
           state.editPlan.totalDuration = +runningEdit.toFixed(2);
           state.editPlan.cutDuration = Math.max(0, +(rawDuration - runningEdit).toFixed(2));
+          const sumCut = (pred) => +(updatedCuts.filter(pred).reduce((s, c) => s + Math.max(0, (c.end || 0) - (c.start || 0)), 0)).toFixed(2);
+          state.editPlan.cutSilenceDuration = sumCut((c) => c.type === 'silence' || !c.type);
+          state.editPlan.cutFillerDuration = sumCut((c) => c.type === 'filler');
+          state.editPlan.cutRepetitionDuration = sumCut((c) => c.type === 'stutter' || c.type === 'repetition');
+          state.editPlan.cutSilenceSegmentsCount = updatedCuts.filter((c) => c.type === 'silence' || !c.type).length;
+          state.editPlan.cutFillersCount = updatedCuts.filter((c) => c.type === 'filler').length;
+          state.editPlan.cutRepetitionsCount = updatedCuts.filter((c) => c.type === 'stutter' || c.type === 'repetition').length;
           if (rebuiltCaptions) state.editPlan.captions = rebuiltCaptions;
           if (mappedWords.length) state.editPlan.words = mappedWords;
           state.editPlan.keepSegments = newSegments.map((s) => ({
-            start: s.rawStart,
-            end: s.rawEnd,
-            duration: +(s.rawEnd - s.rawStart).toFixed(2),
-            layout: s.layout,
+            start: s.rawStart, end: s.rawEnd, duration: +(s.rawEnd - s.rawStart).toFixed(2), layout: s.layout,
           }));
           if (customCaptionOverrides && typeof customCaptionOverrides === 'object') {
             state.editPlan.customCaptionOverrides = customCaptionOverrides;
             if (Array.isArray(state.editPlan.transcript)) {
-              state.editPlan.transcript = state.editPlan.transcript.map((seg) => {
-                if (customCaptionOverrides[seg.id] !== undefined) {
-                  return { ...seg, text: customCaptionOverrides[seg.id] };
-                }
-                return seg;
-              });
+              state.editPlan.transcript = state.editPlan.transcript.map((seg) =>
+                customCaptionOverrides[seg.id] !== undefined ? { ...seg, text: customCaptionOverrides[seg.id] } : seg
+              );
             }
           }
         }

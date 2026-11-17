@@ -222,9 +222,9 @@ export default function StudioChatStream({
                       : "border-[#2A2E3D]"
                   }`}
                 >
-                  {/* Single Unified Header (Desktop lg+ only; mobile uses compact 1-line header below) */}
-                  <div className="hidden lg:flex px-4 py-2.5 items-center justify-between border-b border-[#2A2E3D]/60 bg-[#0A0B0E]/50">
-                    <div className="flex items-center gap-2.5">
+                  {/* Single Unified Header (Desktop & Mobile) showing tokens, ₹ amount, and Shorts credits */}
+                  <div className="flex flex-wrap lg:flex-nowrap px-3 lg:px-4 py-2 lg:py-2.5 items-center justify-between gap-2 border-b border-[#2A2E3D]/60 bg-[#0A0B0E]/50">
+                    <div className="flex items-center gap-2 lg:gap-2.5 min-w-0">
                       <div className="shrink-0 flex items-center justify-center">
                         <Pip
                           mood={
@@ -245,20 +245,20 @@ export default function StudioChatStream({
                               ? "happy"
                               : "idle"
                           }
-                          size={28}
+                          size={26}
                           interactive={false}
                         />
                       </div>
-                      <div>
-                        <div className="mono text-[11px] font-bold tracking-[0.08em] text-white flex items-center gap-1.5">
+                      <div className="min-w-0">
+                        <div className="mono text-[10.5px] lg:text-[11px] font-bold tracking-[0.08em] text-white flex items-center gap-1.5 flex-wrap">
                           <span>ZEE • ZEROEDITS</span>
                           {isSelectedReel && (
-                            <span className="px-1.5 py-0.2 rounded-full bg-[rgba(213,255,64,0.15)] text-[#D5FF40] text-[8.5px] uppercase font-semibold">
+                            <span className="px-1.5 py-0.2 rounded-full bg-[rgba(213,255,64,0.15)] text-[#D5FF40] text-[8px] lg:text-[8.5px] uppercase font-semibold">
                               Active In Preview
                             </span>
                           )}
                         </div>
-                        <div className="mono text-[9.5px] text-[#C0C2B8] flex items-center gap-1">
+                        <div className="mono text-[9px] lg:text-[9.5px] text-[#C0C2B8] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-0.5">
                           <span className="capitalize">{message.format || "paperCard"}</span>
                           <span>•</span>
                           <span>{message.timing || "15s"}</span>
@@ -272,39 +272,46 @@ export default function StudioChatStream({
                               </span>
                             </>
                           )}
-                          {message.tokenUsage?.totalTokens ? (
+                          {(message.tokenUsage?.totalTokens || message.shortsCharged !== undefined) ? (
                             (() => {
                               const cost = estimateReelCost(message);
+                              const hasTokens = Boolean(message.tokenUsage?.totalTokens);
                               return (
                                 <>
-                                  <span>•</span>
-                                  <span
-                                    className="font-semibold text-white"
-                                    title={`Zee • ${
-                                      ENGINE_OPTIONS.find((e) => e.id === message.engine)?.label ||
-                                      "Smart"
-                                    } — ${message.tokenUsage!.promptTokens.toLocaleString()} in + ${message.tokenUsage!.completionTokens.toLocaleString()} out${
-                                      message.tokenUsage!.estimated ? " (estimated)" : ""
-                                    }\nAI cost ₹${(cost.llmUsd * USD_TO_INR).toFixed(2)}${
-                                      message.voiceEnabled
-                                        ? ` + voice ₹${cost.voiceInr.toFixed(2)}`
-                                        : ""
-                                    } @ ₹${USD_TO_INR}/USD`}
-                                  >
-                                    {(message.tokenUsage!.totalTokens || 0).toLocaleString()} tokens
-                                    {message.tokenUsage!.estimated ? " ~" : ""}
-                                  </span>
-                                  {message.voiceEnabled && cost.voiceInr > 0 ? (
-                                    <span className="text-white/60" title="Voiceover cost (Gemini TTS estimate)">
-                                      +voice ₹{cost.voiceInr.toFixed(2)}
-                                    </span>
-                                  ) : null}
+                                  {hasTokens && (
+                                    <>
+                                      <span>•</span>
+                                      <span
+                                        className="font-semibold text-white"
+                                        title={`Zee • ${
+                                          ENGINE_OPTIONS.find((e) => e.id === message.engine)?.label ||
+                                          "Smart"
+                                        } — ${message.tokenUsage!.promptTokens.toLocaleString()} in + ${message.tokenUsage!.completionTokens.toLocaleString()} out${
+                                          message.tokenUsage!.estimated ? " (estimated)" : ""
+                                        }\nAI cost ₹${(cost.llmUsd * USD_TO_INR).toFixed(2)}${
+                                          message.voiceEnabled
+                                            ? ` + voice ₹${cost.voiceInr.toFixed(2)}`
+                                            : ""
+                                        } @ ₹${USD_TO_INR}/USD`}
+                                      >
+                                        {(message.tokenUsage!.totalTokens || 0).toLocaleString()} tokens
+                                        {message.tokenUsage!.estimated ? " ~" : ""}
+                                      </span>
+                                      <span>•</span>
+                                      <span
+                                        className="font-semibold text-emerald-300"
+                                        title={`Estimated AI${message.voiceEnabled && cost.voiceInr > 0 ? " + voiceover" : ""} cost: $${cost.totalUsd.toFixed(4)} USD (₹${cost.totalInr.toFixed(2)})`}
+                                      >
+                                        ₹{cost.totalInr.toFixed(2)}
+                                      </span>
+                                    </>
+                                  )}
                                   <span>•</span>
                                   <span
                                     className="font-semibold text-[#D5FF40]"
-                                    title={`Shorts deducted: ${SHORTS_PER_REEL} for this reel${
+                                    title={`Shorts deducted: ${cost.shorts} Shorts${
                                       cost.shorts > SHORTS_PER_REEL
-                                        ? ` + ${cost.shorts - SHORTS_PER_REEL} for scene recreations`
+                                        ? ` (includes scene recreations)`
                                         : ""
                                     }`}
                                   >
@@ -319,7 +326,7 @@ export default function StudioChatStream({
                     </div>
 
                     <div
-                      className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border mono text-[9.5px] font-semibold ${
+                      className={`shrink-0 flex items-center gap-1.5 px-2 lg:px-2.5 py-0.5 rounded-full border mono text-[8.5px] lg:text-[9.5px] font-semibold ${
                         message.generationStatus === "ready"
                           ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                           : message.generationStatus === "storyboarding"
@@ -422,6 +429,7 @@ export default function StudioChatStream({
 
                       {(message.beats || message.editPlan) && (
                         <WonderStoryboard
+                          key={message.id}
                           beats={message.beats || []}
                           storyboard={message.storyboard}
                           editPlan={message.editPlan}

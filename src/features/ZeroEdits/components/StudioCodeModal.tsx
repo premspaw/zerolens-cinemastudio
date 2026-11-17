@@ -307,7 +307,7 @@ export default function StudioCodeModal({
               ) {
                 return (
                   <div className="w-full max-w-[360px] flex flex-col items-center">
-                    <div className="w-full aspect-[9/16] rounded-[28px] border-2 border-[#2A2E3D] shadow-[0_28px_60px_-16px_rgba(0,0,0,0.5)] overflow-hidden relative bg-[#0A0B0E]">
+                    <div className="w-full relative">
                       <SparkLiveRunner
                         code={sparkCodeToRun || ""}
                         duration={totalSec}

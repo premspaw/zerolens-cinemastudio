@@ -2,7 +2,45 @@
 // Analyzes the talking-head framing to position animations above the head, below the chin, or full-screen.
 // Strict ZeroLens Law: File must remain <= 600 lines.
 
+import fs from 'fs';
+import { spawn } from 'child_process';
 import { callUnifiedDirectorLLM } from '../../routes/edits/shared/llm.js';
+
+/** Extracts a lightweight 540x960 reference frame of the speaker using FFmpeg. */
+export function extractSpeakerReferenceFrame(videoPath, timestamp = 0.5) {
+  return new Promise((resolve) => {
+    if (!videoPath || !fs.existsSync(videoPath)) return resolve(null);
+    try { if (fs.statSync(videoPath).size < 10000) return resolve(null); } catch { return resolve(null); }
+
+    const child = spawn('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-ss', Number(timestamp).toFixed(3), '-i', videoPath,
+      '-frames:v', '1', '-vf', 'scale=540:960:force_original_aspect_ratio=decrease',
+      '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1',
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+
+    const chunks = [];
+    const timeout = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} resolve(null); }, 4000);
+    child.stdout.on('data', (c) => chunks.push(c));
+    child.on('error', () => { clearTimeout(timeout); resolve(null); });
+    child.on('close', (code) => {
+      clearTimeout(timeout);
+      resolve(code === 0 && chunks.length > 0 ? Buffer.concat(chunks) : null);
+    });
+  });
+}
+
+/** Samples 3 temporal frames (start, midpoint, end) across a beat. */
+export async function extractThreeBeatSampleFrames(videoPath, start, end) {
+  const t0 = Math.max(0, start + 0.08);
+  const t1 = Math.max(t0 + 0.05, (start + end) / 2);
+  const t2 = Math.max(t1 + 0.05, end - 0.08);
+  const frames = await Promise.all([
+    extractSpeakerReferenceFrame(videoPath, t0),
+    extractSpeakerReferenceFrame(videoPath, t1),
+    extractSpeakerReferenceFrame(videoPath, t2),
+  ]);
+  return frames.filter(Boolean);
+}
 
 /**
  * Standard calibrated framing fallback for 9:16 vertical talking-head reels.
@@ -162,18 +200,40 @@ export function resolveScenePlacement({
   const f = framing || { ...DEFAULT_SPEAKER_FRAMING, safeBoxes: buildFramingSafeBoxes(DEFAULT_SPEAKER_FRAMING) };
   const text = `${sc.headline || ''} ${sc.spokenDialogue || ''} ${sc.motionIntent || ''}`.toLowerCase();
 
+  // 0. Explicit Clean Speaker (no overlay animation)
+  if (sc.placement === 'none' || sc.shouldAnimate === false || sc.layout === 'jump_cut_only') {
+    return {
+      placement: 'none',
+      local: true,
+      animate: false,
+      box: f.safeBoxes.above_head,
+    };
+  }
+
   // 1. Explicit Fullscreen Intent or Layout
   if (
     sc.layout === 'full_broll_cutaway' ||
     sc.layout === 'APPENDED_FULL_ANIMATION' ||
     sc.isFullScreen === true ||
     sc.placement === 'fullscreen' ||
-    sc.layoutType === 'fullscreen'
+    sc.layoutType === 'fullscreen' ||
+    sc.layoutType === 'broll_takeover'
   ) {
     return {
       placement: 'fullscreen',
       local: false,
+      animate: true,
       box: f.safeBoxes.fullscreen,
+    };
+  }
+
+  // 1b. Explicit AI-chosen negative-space placement
+  if (sc.placement && f.safeBoxes[sc.placement]) {
+    return {
+      placement: sc.placement,
+      local: true,
+      animate: true,
+      box: f.safeBoxes[sc.placement],
     };
   }
 

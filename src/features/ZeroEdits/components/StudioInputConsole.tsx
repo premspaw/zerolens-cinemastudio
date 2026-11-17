@@ -101,7 +101,7 @@ export default function StudioInputConsole({
   setStudioMode,
   autoEditTemplate,
   setAutoEditTemplate,
-  cuttingPace = "normal",
+  cuttingPace = "fast",
   setCuttingPace,
   engine = "gemini",
   setEngine,
@@ -180,12 +180,14 @@ export default function StudioInputConsole({
             setVoiceEnabled={setVoiceEnabled}
           />
 
-          {/* Mode Switch above chat bar */}
+          {/* Mode Switch + Z Editor Pace Selector above chat bar */}
           {!hideModeSwitch && (
             <ConsoleModeSwitch
               studioMode={studioMode}
               setStudioMode={setStudioMode}
               onClearPopover={() => setActivePopover(null)}
+              cuttingPace={cuttingPace}
+              setCuttingPace={setCuttingPace}
             />
           )}
 
@@ -354,8 +356,6 @@ export default function StudioInputConsole({
                 engine={engine}
                 format={format}
                 autoEditTemplate={autoEditTemplate}
-                cuttingPace={cuttingPace}
-                setCuttingPace={setCuttingPace}
                 currentFormat={currentFormat}
                 aspectRatio={aspectRatio}
                 setAspectRatio={setAspectRatio}

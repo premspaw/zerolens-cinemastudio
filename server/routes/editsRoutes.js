@@ -4396,7 +4396,10 @@ ${motionVars}${clayVars}  return (
       if (mode === 'pipeline-b' || editPlan?.visualSegments) {
         const currentSegment = editPlan?.visualSegments?.[sceneIndex] || {};
         const zoom = Number(currentSegment?.cameraZoom || currentSegment?.zoom || 1.12);
-        const safeBox = computePostZoomSafeBox(Number(sceneIndex) || 0, zoom);
+        const wantsFullScreen = /full\s*screen|full-screen|cutaway|b-?roll/i.test(`${userInstruction || ''} ${visualStyle || ''}`) || currentSegment?.isFullScreen || currentSegment?.placement === 'fullscreen';
+        const safeBox = wantsFullScreen
+          ? { x: 0, y: 0, width: 1080, height: 1920, zone: 'fullscreen' }
+          : computePostZoomSafeBox(Number(sceneIndex) || 0, zoom);
         const sceneNum = Number(sceneIndex) + 1;
         const cleanVideoDiskPath = runId
           ? path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', String(runId), 'clean_video.mp4')
@@ -4411,11 +4414,16 @@ ${motionVars}${clayVars}  return (
           start: 0,
           end: beatDur,
           zoom,
+          local: !wantsFullScreen,
+          isFullScreen: wantsFullScreen,
           safeBox,
           headline: refreshedBeat.headline,
           spokenDialogue: refreshedBeat.script,
           words: Array.isArray(currentSegment?.words) ? currentSegment.words : [],
-          accentColor: currentSegment?.accentColor || '#D5FF40',
+          accentColor: currentSegment?.accentColor || editPlan?.visualDirection?.primaryAccent || '#2563EB',
+          visualStyle: currentSegment?.visualStyle || editPlan?.visualDirection?.designStyle || (visualStyle !== 'auto' ? visualStyle : 'minimal_kinetic'),
+          cuttingPace: editPlan?.cuttingPace || 'normal',
+          storyContext: (editPlan?.visualSegments || []).map((v) => v.spokenReference).filter(Boolean).join(' '),
           motionIntent: `${userInstruction ? `${userInstruction}. ` : ''}${refreshedBeat.motion || ''} ${refreshedBeat.visualDesc || ''}`.trim(),
         };
 
@@ -4436,7 +4444,7 @@ ${motionVars}${clayVars}  return (
           duration: beatDur,
           box: safeBox,
           sceneCode: hydrogenFnCode,
-          local: usedHydrogen,
+          local: usedHydrogen ? !wantsFullScreen : true,
         });
 
         const updatedVisualSegment = {

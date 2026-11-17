@@ -7,12 +7,24 @@ import crypto from 'crypto';
 
 const CACHE_DIR = path.join(process.cwd(), 'workspace', 'pipeline-b', '.hero_cache');
 
-export function computeHeroHash({ words = [], motionIntent = '', safeBox = {}, duration = 0, coderPromptVersion = 'v3-hydrogen' }) {
+export function computeHeroHash({
+  words = [],
+  motionIntent = '',
+  safeBox = {},
+  duration = 0,
+  visualStyle = 'minimal_kinetic',
+  cuttingPace = 'normal',
+  isFullScreen = false,
+  coderPromptVersion = 'v4-editor-context',
+}) {
   const content = JSON.stringify({
     w: words.map((x) => (typeof x === 'string' ? x : x.word)),
     intent: motionIntent,
     box: { w: safeBox.width, h: safeBox.height },
     dur: Number(duration).toFixed(2),
+    style: visualStyle,
+    pace: cuttingPace,
+    full: Boolean(isFullScreen),
     v: coderPromptVersion,
   });
   return crypto.createHash('sha256').update(content).digest('hex').slice(0, 20);

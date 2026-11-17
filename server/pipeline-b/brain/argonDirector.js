@@ -14,6 +14,7 @@ import {
 } from './manifestSchema.js';
 import { buildWordDrivenCutEdl, buildCaptionSegments } from '../media/wordTranscriber.js';
 import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
+import { inferVisualDirection } from '../media/motionStyleProfiles.js';
 
 const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
 
@@ -104,29 +105,87 @@ export async function callArgonSearchTool(query) {
 }
 
 /**
- * Generates an EditManifest tailored to the user's script and video duration
+ * Safely extracts JSON text from a @google/genai response (handles thinking parts & markdown fences).
+ */
+function extractGeminiJsonText(rawResponse) {
+  let txt = typeof rawResponse?.text === 'string' ? rawResponse.text : '';
+  if (!txt.trim()) {
+    const parts = rawResponse?.candidates?.[0]?.content?.parts;
+    if (Array.isArray(parts)) {
+      txt = parts
+        .filter((p) => p && !p.thought && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('\n');
+    }
+  }
+  return String(txt || '')
+    .replace(/^\s*```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim();
+}
+
+/**
+ * Generates an EditManifest tailored to the user's script, topic context, and editing pace
  * when the external AI endpoint is unreachable.
  */
-function createScriptCalibratedFallback(userScript, rawDuration = 30, rawWords = [], cuttingPace = 'normal') {
+function createScriptCalibratedFallback(
+  userScript,
+  rawDuration = 30,
+  rawWords = [],
+  cuttingPace = 'normal',
+  templateId = 'storyExplainer'
+) {
   const fallback = JSON.parse(JSON.stringify(CALIBRATED_DEFAULT_MANIFEST));
   const cleanScript = String(userScript || '').trim();
   const safeDur = Math.max(1.5, Number(rawDuration) || 30);
+  const wordText = Array.isArray(rawWords) && rawWords.length > 0 ? rawWords.map((w) => w.word).join(' ') : cleanScript;
+  const dir = inferVisualDirection({ templateId, text: wordText });
+  fallback.visualDirection = {
+    domain: dir.domain,
+    designStyle: dir.designStyle,
+    paletteMood: dir.paletteMood,
+    primaryAccent: dir.primaryAccent,
+    secondaryAccent: dir.secondaryAccent,
+    editingRhythmNote: `Context-calibrated ${cuttingPace} pace in ${dir.label} style`,
+  };
 
   if (Array.isArray(rawWords) && rawWords.length > 0) {
     const wordEdl = buildWordDrivenCutEdl(rawWords, safeDur, undefined, cuttingPace);
     if (wordEdl.length > 0) {
-      fallback.edlSegments = wordEdl;
-      fallback.scenes = wordEdl.map((seg, i) => {
+      const heroIdx = wordEdl.length >= 4 ? Math.floor(wordEdl.length * 0.5) : -1;
+      fallback.edlSegments = wordEdl.map((seg, i) => {
+        const segDur = seg.editEnd - seg.editStart;
+        const isHook = i === 0 && segDur >= 1.2;
+        const isHero = i === heroIdx && segDur >= 2.0;
+        const isCallout = !isHook && !isHero && segDur >= 1.6 && i % 3 === 1;
+        const shouldAnimate = isHook || isHero || isCallout;
+        return {
+          ...seg,
+          layout: isHero ? 'full_broll_cutaway' : shouldAnimate ? 'negative_space_overlay' : 'jump_cut_only',
+          placement: isHero ? 'fullscreen' : shouldAnimate ? (i % 2 === 0 ? 'above_head' : 'below_chin') : 'none',
+          tier: (isHook || isHero) ? 'tier3_hero' : isCallout ? 'tier2_callout' : 'tier1_rhythm',
+          beatRole: isHook ? 'hook' : isHero ? 'explanation' : shouldAnimate ? 'emphasis' : 'clean_breath',
+        };
+      });
+      fallback.scenes = fallback.edlSegments.map((seg, i) => {
         const segWords = rawWords.filter((w) => w.start >= seg.rawStart - 0.04 && w.start <= seg.rawEnd + 0.04);
         const phrase = segWords.map((w) => w.word).join(' ').trim() || `Beat ${i + 1}`;
+        const shouldAnimate = seg.placement !== 'none';
         return {
           segIdx: i,
-          template: i === 0 ? 'CONCEPT_HOOK' : 'DUAL_CARDS',
+          tier: seg.tier,
+          shouldAnimate,
+          placement: seg.placement,
+          visualStyle: dir.designStyle,
+          beatRole: seg.beatRole,
+          template: seg.placement === 'fullscreen' ? 'FULLSCREEN_EXPLAINER' : shouldAnimate ? 'CONCEPT_HOOK' : 'CLEAN_SPEAKER',
           title: phrase.split(/\s+/).slice(0, 4).join(' ').toUpperCase(),
           subtitle: phrase,
-          motionIntent: i === 0 ? 'Snappy hook zoom punch-in' : 'Dynamic word-synced Yapping callout',
-          badgeText: i === 0 ? 'HOOK' : 'KEY BEAT',
-          accentColor: ['#10b981', '#38bdf8', '#f59e0b', '#ec4899'][i % 4],
+          motionIntent: shouldAnimate
+            ? `${dir.label} (${cuttingPace} pace): visually illustrate "${phrase}" cleanly without clutter`
+            : 'Clean unobstructed speaker delivery for natural breathing room',
+          badgeText: i === 0 ? 'HOOK' : seg.placement === 'fullscreen' ? 'VISUAL STORY' : 'KEY POINT',
+          accentColor: dir.primaryAccent,
           items: [],
         };
       });
@@ -159,22 +218,31 @@ function createScriptCalibratedFallback(userScript, rawDuration = 30, rawWords =
       fallback.scenes[2].items = sentences.slice(2, 5).map((sent, i) => ({
         label: `${i + 1}. ${sent.slice(0, 24)}`,
         sublabel: sent.slice(24, 60),
-        color: ['#10b981', '#38bdf8', '#f59e0b'][i % 3],
+        color: [dir.primaryAccent, dir.secondaryAccent, '#f59e0b'][i % 3],
       }));
     }
   }
 
   const durationScale = Math.max(0.2, Math.min(2.5, safeDur / 30));
-  const zoomCycle = [1.0, 1.15, 1.04, 1.18];
+  const zoomCycle = [1.0, 1.12, 1.04, 1.15];
   fallback.edlSegments = fallback.edlSegments
     .filter((seg) => seg.layout !== 'APPENDED_FULL_ANIMATION')
     .map((seg, i) => ({
       ...seg,
-      layout: i % 2 === 1 ? 'negative_space_overlay' : 'jump_cut_only',
+      layout: i === 2 ? 'full_broll_cutaway' : i % 2 === 1 ? 'negative_space_overlay' : 'jump_cut_only',
+      placement: i === 2 ? 'fullscreen' : i % 2 === 1 ? 'above_head' : 'none',
+      tier: i === 0 || i === 2 ? 'tier3_hero' : i % 2 === 1 ? 'tier2_callout' : 'tier1_rhythm',
       zoom: zoomCycle[i % zoomCycle.length],
       rawStart: Math.min(safeDur - 0.3, +(seg.rawStart * durationScale).toFixed(2)),
       rawEnd: Math.min(safeDur, +(seg.rawEnd * durationScale).toFixed(2)),
     }));
+  fallback.scenes = fallback.scenes.map((sc, i) => ({
+    ...sc,
+    visualStyle: dir.designStyle,
+    accentColor: dir.primaryAccent,
+    shouldAnimate: fallback.edlSegments[i]?.placement !== 'none',
+    placement: fallback.edlSegments[i]?.placement || 'above_head',
+  }));
 
   const validated = validateAndSanitizeManifest(fallback, safeDur);
   return validated.manifest;
@@ -192,14 +260,15 @@ export async function analyzeVideoWithArgon({
   wordTranscript = '',
   rawWords = [],
   cuttingPace = 'normal',
+  templateId = 'storyExplainer',
   onLog = () => {},
 }) {
-  onLog('ARGON_ANALYSIS_STARTED', { videoPath, cloudVideoUrl, hasScript: !!userScript, rawDuration, cuttingPace });
+  onLog('ARGON_ANALYSIS_STARTED', { videoPath, cloudVideoUrl, hasScript: !!userScript, rawDuration, cuttingPace, templateId });
 
   const { client, mode } = await getArgonGenAIClient();
   if (!client) {
     onLog('ARGON_CLIENT_UNCONFIGURED', { reason: 'No valid Vertex or Gemini API key found' });
-    const fb = createScriptCalibratedFallback(userScript, rawDuration, rawWords, cuttingPace);
+    const fb = createScriptCalibratedFallback(userScript, rawDuration, rawWords, cuttingPace, templateId);
     fb.fallbackUsed = true;
     return fb;
   }
@@ -263,7 +332,32 @@ export async function analyzeVideoWithArgon({
         };
       }
 
-      // Strategy D: Safety audio-track fallback for large files when cloud file upload is not active
+      // Strategy D: Compact low-res video+audio proxy for files > 20MB (keeps visual framing + retakes visible to Argon)
+      if (!videoPart && stats.size > 20 * 1024 * 1024) {
+        onLog('EXTRACTING_COMPACT_VIDEO_PROXY_FOR_ARGON', { originalSizeBytes: stats.size });
+        const tempProxyPath = path.join(path.dirname(videoPath), `argon_proxy_${Date.now()}.mp4`);
+        try {
+          const proxyProc = spawnSync('ffmpeg', [
+            '-y', '-i', videoPath,
+            '-vf', "scale='min(480,iw)':-2", '-r', '6',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '33', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-ar', '16000',
+            '-movflags', '+faststart',
+            tempProxyPath,
+          ], { timeout: 60000 });
+          if (proxyProc.status === 0 && fs.existsSync(tempProxyPath)) {
+            const proxyBytes = fs.statSync(tempProxyPath).size;
+            if (proxyBytes > 0 && proxyBytes <= 18 * 1024 * 1024) {
+              const proxyBase64 = fs.readFileSync(tempProxyPath).toString('base64');
+              videoPart = { inlineData: { mimeType: 'video/mp4', data: proxyBase64 } };
+              onLog('VIDEO_PROXY_ENCODED_FOR_ARGON', { proxySizeBytes: proxyBytes });
+            }
+          }
+        } catch {}
+        try { if (fs.existsSync(tempProxyPath)) fs.unlinkSync(tempProxyPath); } catch {}
+      }
+
+      // Strategy E: Safety audio-track fallback if video proxy was still too large or unavailable
       if (!videoPart && stats.size > 20 * 1024 * 1024) {
         onLog('EXTRACTING_COMPACT_AUDIO_TRACK_FOR_ARGON', { originalSizeBytes: stats.size });
         tempAudioPath = path.join(path.dirname(videoPath), `argon_audio_${Date.now()}.mp3`);
@@ -297,10 +391,19 @@ export async function analyzeVideoWithArgon({
       .replace(/\[(?:scratch|cut|skip|omit)\s*:[^\]]*\]/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+    const paceDirective =
+      cuttingPace === 'fast'
+        ? 'FAST ENERGETIC EDITING: Cut dead air >= 0.22s on tight word edges. Use brisk 1.0x -> 1.15x punch-ins, snappy visual accents on hooks/numbers/contrasts, and keep short bridge lines clean (shouldAnimate: false, placement: "none") so visuals never flash under 1.0s.'
+        : cuttingPace === 'slow'
+          ? 'SLOW CINEMATIC EDITING: WAIT for the speaker to clearly finish every word and complete thought; keep 95ms+ breath tails and only cut dead air >= 0.70s. Place only 2-4 sustained, unhurried animations (3.5s-7.5s each) including full-screen conceptual animations where helpful, and leave generous clean speaker face time (shouldAnimate: false, placement: "none").'
+          : 'NORMAL EDITORIAL EDITING: Cut awkward pauses >= 0.38s while keeping natural 50ms breath tails. Think like a human reel editor: keep ~45-60% of beats as clean unobstructed speaker (shouldAnimate: false, placement: "none", layout: "jump_cut_only"), place speaker-safe overlays on key points, and use 1-2 full-screen animations (layout: "full_broll_cutaway", placement: "fullscreen") for complete ideas/mechanisms/comparisons without rushing.';
+
     const userPromptText = `
 Analyze this talking-head video and audio stream with frame-level accuracy.
 TOTAL RAW DURATION: ${rawDuration.toFixed(2)}s
 CLOUD MEDIA REFERENCE: ${cloudVideoUrl || 'workspace-local'}
+TEMPLATE PREFERENCE: ${templateId || 'storyExplainer'}
+EDITING PACE: ${String(cuttingPace).toUpperCase()}
 GROUND TRUTH SCRIPT:
 """
 ${cleanedGroundTruthScript || 'Deliver a punchy, confident, stumble-free explainer reel on the core subject.'}
@@ -312,15 +415,16 @@ REAL WORD-LEVEL TRANSCRIPT (Whisper ASR on the raw audio — this is the ground 
 ${wordTranscript}
 """
 ` : ''}
-INSTRUCTIONS (Wonder editorial contract):
-1. Read the transcript sentence by sentence. Group words into sentences/takes.
-2. If the speaker repeats or restarts a sentence, KEEP ONLY the last complete, clean take and cut the earlier aborted attempts entirely.
-3. Cut fillers (um, uh, like, you know), stutters, false starts, pre-speech settling and long dead air.
-4. NEVER cut inside a kept sentence — never drop meaningful words. Every word of every kept take must survive.
-5. EDL rawStart/rawEnd MUST land exactly on word timestamps from the transcript (rawStart = first kept word's start, rawEnd = last kept word's end).
-6. Each scene's subtitle must quote the exact kept words of its segment (no paraphrasing), and each scene must carry a specific motion idea for those words.
-7. CUTTING PACE DIRECTIVE (${String(cuttingPace).toUpperCase()}): ${cuttingPace === 'fast' ? 'Fast energetic cuts: trim any dead air >= 0.22s with tight word edges.' : cuttingPace === 'slow' ? 'Slow clean phrasing: WAIT for the speaker to clearly finish every word and complete sentence/thought before cutting; keep 95ms+ breath tails and only cut dead air >= 0.70s.' : 'Normal natural pace: cut awkward pauses >= 0.38s while preserving natural 50ms breath tails.'}
-8. Output strict 1:1 duration EDL segments, alternating layout pacing, captions and sound effects.
+INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
+1. Read the transcript sentence by sentence and understand the TRUE TOPIC & TONE (never force a technical/HUD style onto non-technical subjects).
+2. Set top-level "visualDirection" (domain, designStyle, paletteMood, primaryAccent, secondaryAccent, editingRhythmNote) to fit the topic (and honor TEMPLATE PREFERENCE if explicit like paperCard or clay3d).
+3. If the speaker repeats or restarts a sentence, KEEP ONLY the last complete, clean take and cut earlier aborted attempts entirely.
+4. Cut fillers (um, uh, like, you know), stutters, false starts, pre-speech settling and long dead air. NEVER cut inside a kept sentence.
+5. Group words into natural COMPLETE THOUGHTS / SENTENCES — never chop a thought into random bit-by-bit fragments just to spam animations.
+6. EDL rawStart/rawEnd MUST land on word timestamps from the transcript (rawStart = first kept word's start, rawEnd = last kept word's end).
+7. PACE DIRECTIVE: ${paceDirective}
+8. For each scene: set "shouldAnimate" (true/false), "placement" ("none" | "above_head" | "below_chin" | "shoulder_left" | "shoulder_right" | "fullscreen"), "visualStyle", "beatRole", and a detailed "motionIntent" explaining the exact metaphor, objects, and smooth start->middle->exit choreography for those exact spoken words.
+9. Output strict 1:1 duration EDL segments, matching scenes (segIdx aligned 1:1 to edlSegments[].idx), captions, and intentional sfxEvents.
 `.trim();
 
     const contents = [
@@ -333,14 +437,14 @@ INSTRUCTIONS (Wonder editorial contract):
       },
     ];
 
-    // 3. Candidate models with active Vertex gemini-2.5-flash
+    // 3. Candidate models (Gemini 4 Argon on Vertex AI)
     const candidateModels = ['gemini-4-argon'];
     let lastError = null;
 
     for (const modelName of candidateModels) {
       try {
         const isThinking = /argon|thinking/i.test(modelName);
-        onLog('INVOKING_GEMINI_DIRECTOR', { model: modelName, isThinking });
+        onLog('INVOKING_GEMINI_DIRECTOR', { model: modelName, isThinking, cuttingPace, templateId });
 
         const config = {
           systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
@@ -357,23 +461,31 @@ INSTRUCTIONS (Wonder editorial contract):
             contents,
             config,
           });
-          responseText = rawResponse.text;
+          responseText = extractGeminiJsonText(rawResponse);
+          if (!responseText) {
+            throw new Error(`Empty text from schema call (finishReason=${rawResponse?.candidates?.[0]?.finishReason || 'unknown'})`);
+          }
         } catch (schemaErr) {
           if (/RESOURCE_EXHAUSTED|429/i.test(schemaErr.message)) {
             onLog('RATE_LIMIT_BACKOFF_WAIT', { model: modelName, delayMs: 2500 });
             await new Promise((r) => setTimeout(r, 2500));
           }
-          // If responseSchema or thinkingConfig is rejected, retry with standard JSON response
+          // If responseSchema or thinkingConfig produced empty/rejected output, retry with standard JSON response
           onLog('SCHEMA_ATTEMPT_FALLBACK', { model: modelName, error: schemaErr.message });
           rawResponse = await client.models.generateContent({
             model: modelName,
             contents,
             config: {
               systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
+              ...(isThinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
               responseMimeType: 'application/json',
             },
           });
-          responseText = rawResponse.text;
+          responseText = extractGeminiJsonText(rawResponse);
+        }
+
+        if (!responseText) {
+          throw new Error(`Argon returned empty JSON response (finishReason=${rawResponse?.candidates?.[0]?.finishReason || 'unknown'})`);
         }
 
         const tokenUsage = extractGeminiUsage(
@@ -390,6 +502,7 @@ INSTRUCTIONS (Wonder editorial contract):
           errorsCount: errors.length,
           totalDuration: manifest.totalDuration,
           segmentsCount: manifest.edlSegments.length,
+          designStyle: manifest.visualDirection?.designStyle || 'auto',
           tokenUsage,
         });
         manifest.fallbackUsed = false;
@@ -409,7 +522,7 @@ INSTRUCTIONS (Wonder editorial contract):
   } catch (err) {
     onLog('ARGON_DIRECTOR_FAILED', { error: err.message, fallbackUsed: true });
     console.warn('[ARGON-DIRECTOR] Fallback activated due to error:', err.message);
-    const fb = createScriptCalibratedFallback(userScript, rawDuration, rawWords, cuttingPace);
+    const fb = createScriptCalibratedFallback(userScript, rawDuration, rawWords, cuttingPace, templateId);
     fb.fallbackUsed = true;
     fb.fallbackError = err.message;
     return fb;

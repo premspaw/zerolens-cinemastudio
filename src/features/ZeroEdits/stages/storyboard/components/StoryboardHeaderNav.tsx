@@ -122,13 +122,20 @@ export default function StoryboardHeaderNav({
                 </h3>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <div className="flex items-center gap-1.5 rounded-full border border-[#2A2E3D] bg-[#14161D] px-2.5 py-0.5 mono text-[9.5px] text-[#C0C2B8]">
                 <Icon3DClock className="size-3.5 shrink-0" />
                 {timing && <span>{timing}</span>}
                 {timing && <span aria-hidden="true">·</span>}
                 <span>{beats.length} {beats.length === 1 ? "scene" : "scenes"}</span>
               </div>
+              {Boolean(tokenUsage?.totalTokens) && (
+                <div className="flex items-center gap-1.5 rounded-full border border-[#2A2E3D] bg-[#14161D] px-2.5 py-0.5 mono text-[9.5px] text-white font-semibold">
+                  <span>{tokenUsage!.totalTokens.toLocaleString()} tok</span>
+                  <span className="text-[#C0C2B8]">·</span>
+                  <span className="text-emerald-300">₹{cost.totalInr.toFixed(2)}</span>
+                </div>
+              )}
               <div
                 className="flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 mono text-[9.5px] text-amber-300 font-bold"
                 title={`Tokens: ${tokenUsage?.totalTokens ? tokenUsage.totalTokens.toLocaleString() : '8.5k ~'} | Cost: $${cost.totalUsd.toFixed(4)} USD (~₹${cost.totalInr.toFixed(2)})`}

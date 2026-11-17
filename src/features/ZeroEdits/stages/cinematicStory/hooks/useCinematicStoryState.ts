@@ -727,8 +727,10 @@ export function useCinematicStoryState({
           a.download = `${safeTitle}_${Math.round(totalDuration)}s.mp4`;
           document.body.appendChild(a);
           a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(downloadUrl);
+          setTimeout(() => {
+            try { document.body.removeChild(a); } catch {}
+            setTimeout(() => { try { URL.revokeObjectURL(downloadUrl); } catch {} }, 60000);
+          }, 1000);
           setExportProgress(100);
           setIsExporting(false);
           return;

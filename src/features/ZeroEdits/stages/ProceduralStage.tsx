@@ -303,8 +303,10 @@ export default function ProceduralStage({
       a.download = `${safeTitle}_seed${localScript.seed}_${Math.round(totalDuration)}s.mp4`;
       document.body.appendChild(a);
       a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(downloadUrl);
+      setTimeout(() => {
+        try { document.body.removeChild(a); } catch {}
+        setTimeout(() => { try { URL.revokeObjectURL(downloadUrl); } catch {} }, 60000);
+      }, 1000);
       setExportProgress(100);
     } catch (err) {
       console.error("[ProceduralStage] MP4 export error:", err);

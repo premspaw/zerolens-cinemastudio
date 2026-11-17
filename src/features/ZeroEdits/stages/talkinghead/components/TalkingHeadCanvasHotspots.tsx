@@ -69,7 +69,7 @@ export default function TalkingHeadCanvasHotspots({
             hasDraggedRef.current = false;
             setIsDraggingCaptions(true);
           }}
-          className="pointer-events-auto absolute left-6 right-6 z-25 flex items-center justify-center select-none opacity-85 hover:opacity-100 transition-opacity font-['Poppins',sans-serif]"
+          className="pointer-events-auto touch-none absolute left-6 right-6 z-25 flex items-center justify-center select-none opacity-85 hover:opacity-100 transition-opacity font-['Poppins',sans-serif]"
           style={{
             top: `${captionYPercent}%`,
             transform: "translateY(-50%)",
@@ -100,7 +100,7 @@ export default function TalkingHeadCanvasHotspots({
       {isCutoutTemplate && layoutMode === "cutout_reel" && (
         <div
           onPointerDown={handleCutoutPointerDown}
-          className={`pointer-events-auto absolute z-26 select-none cursor-grab active:cursor-grabbing rounded-3xl transition-colors duration-75 flex flex-col items-center justify-between p-2 border-2 ${
+          className={`pointer-events-auto touch-none absolute z-26 select-none cursor-grab active:cursor-grabbing rounded-3xl transition-colors duration-75 flex flex-col items-center justify-between p-2 border-2 ${
             isDraggingCutout
               ? "border-[#D5FF40] bg-[#D5FF40]/20 shadow-[0_0_30px_rgba(213,255,64,0.6)] ring-2 ring-[#D5FF40]/50"
               : "border-transparent hover:border-[#D5FF40]/60 hover:bg-[#D5FF40]/10 group"

@@ -17,8 +17,10 @@ import {
   remapWordsToEdit,
   buildCaptionSegments,
   buildWordDrivenCutEdl,
+  tightenEdlInternalPausesAndFillers,
 } from './media/wordTranscriber.js';
 import { mergeTokenUsages, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
+import { buildVisualSegmentsFromManifest } from './brain/visualSegmentPlanner.js';
 
 export async function executePipelineBRun({
   runId,
@@ -60,6 +62,7 @@ export async function executePipelineBRun({
     wordTranscript: rawWords.length ? formatWordsForPrompt(rawWords) : '',
     rawWords,
     cuttingPace,
+    templateId,
     onLog: (ev, meta) => logEvent(ev, meta),
   });
 
@@ -76,6 +79,7 @@ export async function executePipelineBRun({
         logEvent('WORD_DRIVEN_CUTS_APPLIED', { segments: wordEdl.length });
       }
     }
+    manifest.edlSegments = tightenEdlInternalPausesAndFillers(manifest.edlSegments, rawWords, probe.duration, cuttingPace);
     manifest.edlSegments = snapEdlToWords(manifest.edlSegments, rawWords, probe.duration);
     const fps = Number(probe?.fps) || 30;
     const editWords = remapWordsToEdit(rawWords, manifest.edlSegments, fps);
@@ -88,17 +92,22 @@ export async function executePipelineBRun({
     logEvent('CAPTIONS_ALIGNED_TO_REAL_WORDS', { rawWords: rawWords.length, keptWords: editWords.length, phrases: manifest.captions.length, fps });
   }
 
-  // Attach deterministic SFX cues to Beat EDL at exact frame p = 0 of visual entrances
+  // Attach deterministic SFX cues to Beat EDL at intentional visual entrances & transitions
   if (!Array.isArray(manifest.sfxEvents) || manifest.sfxEvents.length === 0) {
     const sfxEvents = [];
     (manifest.edlSegments || []).forEach((seg, i) => {
       const t = seg.editStart;
+      const isAnimated = seg.placement !== 'none' && seg.layout !== 'jump_cut_only';
       if (seg.layout === 'APPENDED_FULL_ANIMATION') {
         sfxEvents.push({ time: Math.max(0, +(t - 0.5).toFixed(2)), type: 'RISER', intensity: 0.85 });
         sfxEvents.push({ time: +t.toFixed(2), type: 'SUCCESS_CHORD', intensity: 0.95 });
       } else {
-        if (i > 0) sfxEvents.push({ time: +t.toFixed(2), type: 'WHOOSH', intensity: 0.85 });
-        sfxEvents.push({ time: +(t + 0.05).toFixed(2), type: 'POP', intensity: 0.8 });
+        if (i > 0 && (isAnimated || seg.layout === 'full_broll_cutaway')) {
+          sfxEvents.push({ time: +t.toFixed(2), type: 'WHOOSH', intensity: 0.80 });
+        }
+        if (isAnimated) {
+          sfxEvents.push({ time: +(t + 0.05).toFixed(2), type: 'POP', intensity: 0.78 });
+        }
       }
     });
     manifest.sfxEvents = sfxEvents;
@@ -224,14 +233,12 @@ export async function executePipelineBRun({
   const motionOverlayFailLog = logEntries.find((l) => l.event === 'MOTION_OVERLAY_FAILED');
   const framingFailLog = logEntries.find((l) => l.event === 'FRAMING_ANALYSIS_FAILED' || l.event === 'FRAMING_ANALYSIS_DEFAULT');
   const sfxFailLog = logEntries.find((l) => l.event === 'SFX_GENERATION_FAILED');
-
   const argonFallback = Boolean(manifest?.fallbackUsed);
   const hydrogenFallbacksCount = logEntries.filter((l) => l.event === 'HERO_BEAT_TIER2_FALLBACK').length;
   const framingFallback = !logEntries.some((l) => l.event === 'FRAMING_ANALYSIS_SUCCESS');
   const ffmpegFallback = Boolean(cutResult?.fallbackUsed);
   const sfxFallback = Boolean(sfxFailLog) || !soundEffectsTrack;
   const asrFailed = Boolean(asrFailLog) || (asr?.source !== 'whisper' && rawWords.length === 0);
-
   editPlan.executionAudit = {
     asrMode: asrFailed ? 'fallback' : 'whisper',
     ...(asrFailLog?.meta?.error || asrFailLog?.meta?.reason
@@ -545,68 +552,20 @@ export function deriveFullEditorialPlan({
     }
   }
 
-  // 7. Visual Segments (cover every EDL beat, subdivide >3.5s takes for Yapping zoom punch-ins)
-  const YAPPING_ZOOM_CYCLE = [1.0, 1.15, 1.04, 1.18, 1.0, 1.13];
+  // 7. Visual Segments (thought-aligned, pace-aware, zero mechanical chopping or modulo cycling)
   const rawEdlList = Array.isArray(manifest?.edlSegments) && manifest.edlSegments.length > 0
     ? manifest.edlSegments
     : [{ editStart: 0, editEnd: Math.max(3.0, effectiveDuration), layout: 'jump_cut_only', zoom: 1.0 }];
-  const beatWindows = [];
-  for (const edl of rawEdlList) {
-    const start = Number(edl.editStart || 0);
-    const end = Math.max(start + 0.2, Number(edl.editEnd || start + 3));
-    const span = end - start;
-    if (edl.layout !== 'APPENDED_FULL_ANIMATION' && span > 3.6) {
-      const subCount = Math.min(6, Math.ceil(span / 2.6));
-      const subDur = span / subCount;
-      for (let k = 0; k < subCount; k++) {
-        beatWindows.push({
-          ...edl,
-          editStart: +(start + k * subDur).toFixed(2),
-          editEnd: +(k === subCount - 1 ? end : start + (k + 1) * subDur).toFixed(2),
-        });
-      }
-    } else {
-      beatWindows.push(edl);
-    }
-  }
-
-  const scenesList = manifest?.scenes || [];
-  const visualSegments = beatWindows.map((edl, i) => {
-    const sc = scenesList[i] || scenesList[i % Math.max(1, scenesList.length)] || {};
-    const segStart = Number(edl.editStart || 0);
-    const segEnd = Number(edl.editEnd || segStart + 3);
-    const segDur = Math.max(0.2, segEnd - segStart);
-    const spokenWords = resolvedEditWords.filter((w) => w.start >= segStart - 0.05 && w.start < segEnd + 0.02);
-    const explicitZoom = Number(edl.zoom);
-    const punchZoom = Number.isFinite(explicitZoom) && (explicitZoom > 1.01 || i === 0)
-      ? Math.min(1.22, Math.max(1.0, explicitZoom))
-      : YAPPING_ZOOM_CYCLE[i % YAPPING_ZOOM_CYCLE.length];
-    const cameraPacing = [
-      { time: 0, zoom: +punchZoom.toFixed(2) },
-      ...(segDur >= 2.4 ? [{ time: +(segDur * 0.55).toFixed(2), zoom: +Math.min(1.22, punchZoom + 0.04).toFixed(2) }] : []),
-    ];
-
-    return {
-      id: `sc_${i}`,
-      start: segStart,
-      end: segEnd,
-      spokenReference: spokenWords.length ? spokenWords.map((w) => w.word).join(' ') : (sc.subtitle || ''),
-      words: spokenWords.map((w) => ({ word: w.word, start: w.start, end: w.end })),
-      motionIntent: sc.motionIntent || sc.visualIdea || '',
-      layoutType: edl.layout === 'TOP_BOTTOM_50' ? 'stacked_layout' : edl.layout === 'SIDE_BY_SIDE_50' ? 'split_screen' : 'fullscreen_speaker',
-      headlineText: sc.title,
-      template: sc.template,
-      items: sc.items,
-      accentColor: sc.accentColor,
-      cameraZoom: +punchZoom.toFixed(2),
-      zoom: +punchZoom.toFixed(2),
-      zoomScale: +punchZoom.toFixed(2),
-      cameraPacing,
-    };
+  const { visualSegments, visualDirection } = buildVisualSegmentsFromManifest({
+    manifest,
+    rawEdlList,
+    resolvedEditWords,
+    templateId,
+    cuttingPace,
   });
 
   return {
-    runId, templateId, cuttingPace,
+    runId, templateId, cuttingPace, visualDirection,
     title: manifest?.scenes?.[0]?.title || 'ZeroLens Reel',
     hookLine: manifest?.scenes?.[0]?.subtitle || 'Instant Clarity',
     cleanDuration: cleanDuration || manifest?.totalDuration || 30.0,

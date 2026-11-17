@@ -90,7 +90,7 @@ export async function buildCleanCutVideo({
     '-hide_banner',
     '-y',
     '-i', rawVideoPath,
-    ...(useScriptFile ? ['-/filter_complex', scriptPath] : ['-filter_complex', fullFilter]),
+    ...(useScriptFile ? ['-filter_complex_script', scriptPath] : ['-filter_complex', fullFilter]),
     '-map', '[outv]',
     ...(hasAudio ? ['-map', '[outa]'] : []),
     '-fps_mode', 'cfr',

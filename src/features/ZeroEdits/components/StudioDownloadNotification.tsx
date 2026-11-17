@@ -80,9 +80,11 @@ export default function StudioDownloadNotification({
                   setTimeout(() => {
                     try {
                       document.body.removeChild(a);
-                      URL.revokeObjectURL(blobUrl);
                     } catch {}
-                  }, 2000);
+                    setTimeout(() => {
+                      try { URL.revokeObjectURL(blobUrl); } catch {}
+                    }, 60000);
+                  }, 1000);
                   return;
                 }
               } catch (_) {}

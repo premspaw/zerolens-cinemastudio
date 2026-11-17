@@ -277,6 +277,85 @@ export function buildCaptionSegments(editWords, maxWords = 4) {
 const PURE_FILLER_RE = /^(?:um+|uh+|uhm+|ah+|er+|erm+|hmm+|mhm+)$/i;
 const YAPPING_ZOOM_CYCLE = [1.0, 1.15, 1.04, 1.18, 1.0, 1.13];
 
+function cleanLex(word) {
+  return String(word?.word || '').trim().toLowerCase().replace(/[^a-z0-9']/g, '');
+}
+
+/** Filters isolated vocal fillers and immediate false-start word/bigram repeats. */
+function filterFillerAndStutterWords(words = []) {
+  const dropIdx = new Set();
+  for (let i = 0; i < words.length; i++) {
+    const cur = cleanLex(words[i]);
+    if (!cur) { dropIdx.add(i); continue; }
+    if (PURE_FILLER_RE.test(cur)) {
+      const prevGap = i > 0 ? words[i].start - words[i - 1].end : 1;
+      const nextGap = i < words.length - 1 ? words[i + 1].start - words[i].end : 1;
+      if (prevGap >= 0.05 || nextGap >= 0.05) dropIdx.add(i);
+    }
+    // Immediate 1-word stumble repeat ("I I think", "we we", "the the")
+    if (i < words.length - 1 && cur === cleanLex(words[i + 1]) && words[i + 1].start - words[i].end <= 0.65) {
+      dropIdx.add(i);
+    }
+    // Immediate 2-word false-start repeat ("in the in the", "you can you can")
+    if (
+      i + 3 < words.length &&
+      cur === cleanLex(words[i + 2]) &&
+      cleanLex(words[i + 1]) === cleanLex(words[i + 3]) &&
+      words[i + 2].start - words[i + 1].end <= 0.75
+    ) {
+      dropIdx.add(i);
+      dropIdx.add(i + 1);
+    }
+  }
+  return words.filter((_, idx) => !dropIdx.has(idx));
+}
+
+/**
+ * Splits Argon EDL segments internally where Whisper detects real pauses >= pace threshold,
+ * isolated fillers, or immediate false-start repeats so "Fast" mode leaves no dead air or stumbles.
+ */
+export function tightenEdlInternalPausesAndFillers(edlSegments = [], words = [], rawDuration = 30, cuttingPace = 'normal') {
+  if (!Array.isArray(edlSegments) || !edlSegments.length || !Array.isArray(words) || !words.length) return edlSegments;
+  const safeDur = Math.max(0.5, Number(rawDuration) || 30);
+  const gapLimit = cuttingPace === 'fast' ? 0.22 : cuttingPace === 'slow' ? 0.65 : 0.36;
+  const pad = cuttingPace === 'fast' ? 0.02 : cuttingPace === 'slow' ? 0.08 : 0.04;
+  const cuttable = edlSegments.filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart);
+  const tail = edlSegments.filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
+  const out = [];
+
+  for (const seg of cuttable) {
+    const inside = filterFillerAndStutterWords(
+      words.filter((w) => ((w.start + w.end) / 2) >= seg.rawStart && ((w.start + w.end) / 2) <= seg.rawEnd)
+    );
+    if (!inside.length) continue;
+    const chunks = [];
+    let cur = [];
+    for (const w of inside) {
+      const prev = cur[cur.length - 1];
+      if (prev && w.start - prev.end >= gapLimit) {
+        chunks.push(cur);
+        cur = [];
+      }
+      cur.push(w);
+    }
+    if (cur.length) chunks.push(cur);
+
+    chunks.forEach((grp, idx) => {
+      const a = Math.max(0, +(grp[0].start - pad).toFixed(3));
+      const b = Math.min(safeDur, +(grp[grp.length - 1].end + pad).toFixed(3));
+      if (b - a < 0.16) return;
+      out.push({
+        ...seg,
+        idx: out.length,
+        rawStart: a,
+        rawEnd: b,
+        zoom: idx === 0 ? seg.zoom : (YAPPING_ZOOM_CYCLE[out.length % YAPPING_ZOOM_CYCLE.length] || seg.zoom || 1.0),
+      });
+    });
+  }
+  return out.length ? [...out, ...tail] : edlSegments;
+}
+
 /**
  * Builds crisp jump-cut & Yapping zoom EDL segments directly from real Whisper words
  * when Argon falls back or returns no cuts, removing silences >= 0.24s & hesitant fillers.
@@ -289,17 +368,7 @@ export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels =
       ? { gapThreshold: 0.70, pad: 0.095, sentMin: 2.4, maxSpan: 6.5 }
       : { gapThreshold: 0.38, pad: 0.05, sentMin: 1.8, maxSpan: 4.5 };
 
-  const kept = (words || []).filter((w, idx, arr) => {
-    const clean = String(w?.word || '').trim().replace(/[^a-z']/gi, '');
-    if (!clean) return false;
-    if (PURE_FILLER_RE.test(clean)) {
-      const prevGap = idx > 0 ? w.start - arr[idx - 1].end : 1;
-      const nextGap = idx < arr.length - 1 ? arr[idx + 1].start - w.end : 1;
-      // Drop hesitant vocal fillers unless tightly embedded mid-compound
-      if (prevGap >= 0.08 || nextGap >= 0.08) return false;
-    }
-    return true;
-  });
+  const kept = filterFillerAndStutterWords(words);
 
   if (kept.length === 0) return [];
 

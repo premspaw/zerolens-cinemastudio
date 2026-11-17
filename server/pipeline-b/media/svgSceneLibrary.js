@@ -3,6 +3,32 @@
 // Strict ZeroLens Law: File must remain <= 600 lines.
 
 /**
+ * Derives structured props for Tier 2 Micro-Callouts (PriceTag, StatCounter, BadgeAlert, etc.)
+ * directly from spoken text without waiting for LLM code generation.
+ */
+export function deriveMicroCalloutData(sc, idx = 0) {
+  const text = `${sc.headline || ''} ${sc.spokenDialogue || ''} ${sc.supportingText || ''}`;
+  const accent = sc.accentColor || ['#8b2cf5', '#10b981', '#f59e0b', '#06b6d4', '#ec4899'][idx % 5];
+  const numMatch = text.match(/\b\d+(\.\d+)?%?\b/);
+  if (/\b(dollar|cost|price|\$|usd|inr|sale|spend)\b/i.test(text) || /\$\d+/.test(text)) {
+    return { type: 'price_tag', value: numMatch ? numMatch[0] : '$99', label: (sc.headline || 'PRICE').slice(0, 24), accentColor: '#10b981', icon: 'dollar' };
+  }
+  if (/\b(percent|%|stat|retention|double|growth|speed|metric|ratio)\b/i.test(text) || text.includes('%')) {
+    return { type: 'stat_counter', value: numMatch ? numMatch[0] : '100%', label: (sc.headline || 'GROWTH').slice(0, 24), accentColor: '#38bdf8', icon: 'trending_up' };
+  }
+  if (/\b(stop|don't|mistake|wrong|danger|alert|problem|struggle|never)\b/i.test(text)) {
+    return { type: 'badge_alert', value: 'ALERT', label: (sc.headline || 'CRITICAL MISTAKE').slice(0, 28), accentColor: '#ef4444', icon: 'alert_triangle' };
+  }
+  if (/\b(check|proven|correct|true|win|success|done)\b/i.test(text)) {
+    return { type: 'check_cross', value: 'VERIFIED', label: (sc.headline || 'PROVEN METHOD').slice(0, 28), accentColor: '#10b981', icon: 'check' };
+  }
+  if (/\b(time|hour|minute|fast|second|clock|drain)\b/i.test(text)) {
+    return { type: 'timer_chip', value: '05:00', label: (sc.headline || 'TIME DRAIN').slice(0, 24), accentColor: '#f59e0b', icon: 'clock' };
+  }
+  return { type: 'headline_strap', value: '', label: (sc.headline || `KEY POINT ${idx + 1}`).slice(0, 32), accentColor: accent, icon: 'zap' };
+}
+
+/**
  * Detects the visual metaphor category from spoken dialogue and headline text.
  */
 export function detectVisualMetaphor(text = '') {
@@ -32,20 +58,86 @@ export function detectVisualMetaphor(text = '') {
 }
 
 /**
+ * Resolves context-aware visual palette & surface tokens so Tier-2/fallback visuals
+ * adapt to the video's chosen design style instead of forcing dark tech HUD boxes everywhere.
+ */
+export function resolveSvgCardTheme(visualStyle = 'minimal_kinetic', accent = '#38bdf8') {
+  if (visualStyle === 'editorial_paper') {
+    return {
+      cardBg: 'rgba(250, 246, 238, 0.96)',
+      cardBorder: '2px solid #E4DDD0',
+      shadow: '0 14px 36px rgba(28, 25, 23, 0.22)',
+      textPrimary: '#1C1917',
+      textMuted: '#57534E',
+      pillBg: '#FDE047',
+      pillText: '#1C1917',
+      trackStroke: 'rgba(28, 25, 23, 0.16)',
+      radius: 18,
+      fontFamily: "'Georgia', 'Times New Roman', serif",
+      accent: accent || '#E4491B',
+    };
+  }
+  if (visualStyle === 'minimal_kinetic') {
+    return {
+      cardBg: 'rgba(255, 255, 255, 0.95)',
+      cardBorder: '1.5px solid rgba(15, 23, 42, 0.14)',
+      shadow: '0 14px 38px rgba(15, 23, 42, 0.18)',
+      textPrimary: '#0F172A',
+      textMuted: '#475569',
+      pillBg: accent || '#2563EB',
+      pillText: '#FFFFFF',
+      trackStroke: 'rgba(15, 23, 42, 0.14)',
+      radius: 22,
+      fontFamily: "'Inter', 'Poppins', sans-serif",
+      accent: accent || '#2563EB',
+    };
+  }
+  if (visualStyle === 'clay_tactile' || visualStyle === 'organic_story') {
+    return {
+      cardBg: 'rgba(255, 251, 245, 0.95)',
+      cardBorder: `2.5px solid ${accent || '#F97316'}`,
+      shadow: `0 16px 36px rgba(15, 23, 42, 0.2), inset 0 -4px 10px rgba(0,0,0,0.06)`,
+      textPrimary: '#1E293B',
+      textMuted: '#64748B',
+      pillBg: accent || '#F97316',
+      pillText: '#FFFFFF',
+      trackStroke: 'rgba(30, 41, 59, 0.15)',
+      radius: 28,
+      fontFamily: "'Poppins', sans-serif",
+      accent: accent || '#F97316',
+    };
+  }
+  return {
+    cardBg: 'rgba(10, 14, 23, 0.94)',
+    cardBorder: `2px solid ${accent}`,
+    shadow: `0 14px 40px rgba(0,0,0,0.75), 0 0 24px ${accent}44`,
+    textPrimary: '#FFFFFF',
+    textMuted: '#94A3B8',
+    pillBg: accent,
+    pillText: '#FFFFFF',
+    trackStroke: 'rgba(255,255,255,0.2)',
+    radius: 24,
+    fontFamily: "'Poppins', 'Inter', sans-serif",
+    accent,
+  };
+}
+
+/**
  * Generates bespoke, high-craft SVG JSX code for a given scene.
  * Guaranteed 100% deterministic function of { t, p }.
  */
 export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
   const fullText = `${sc.headline || ''} ${sc.spokenDialogue || ''} ${sc.supportingText || ''}`;
   const metaphor = sc.metaphor || detectVisualMetaphor(fullText);
-  const accent = sc.accentColor || ['#38bdf8', '#10b981', '#f59e0b', '#8b2cf5', '#ec4899'][idx % 5];
+  const visualStyle = sc.visualStyle || 'minimal_kinetic';
+  const rawAccent = sc.accentColor || ['#2563EB', '#10b981', '#E4491B', '#f59e0b', '#8b5cf6'][idx % 5];
+  const theme = resolveSvgCardTheme(visualStyle, rawAccent);
+  const accent = theme.accent;
   const headline = (sc.headline || `BEAT ${sc.scene}`).replace(/"/g, '\\"').toUpperCase();
+  const subTag = (sc.badgeText || sc.beatRole || 'KEY INSIGHT').replace(/"/g, '\\"').toUpperCase();
 
-  // Position prominently in the upper-half / shoulder safe zone inside 1080x1920 margins
-  const boxWidth = Math.max(380, Math.min(460, Number(safeBox?.width ?? 440)));
-  const boxHeight = Math.max(280, Math.min(340, Number(safeBox?.height ?? 320)));
-  const boxX = Math.max(56, Math.min(1080 - boxWidth - 56, Number(safeBox?.x ?? 310)));
-  const boxY = Math.max(120, Math.min(1280 - boxHeight, Number(safeBox?.y ?? 220)));
+  // Smooth deterministic enter + exit envelope so cards never chop off harshly
+  const fadeExpr = 'Math.min(1, t / 0.18) * (p > 0.88 ? Math.max(0, (1 - p) / 0.12) : 1)';
 
   if (metaphor === 'cutting_scissors') {
     return `function Scene${sc.scene}({ t, p }) {
@@ -64,16 +156,16 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
       alignItems: "center",
       justifyContent: "center",
       transform: "scale(" + scale + ")",
-      opacity: Math.min(1, t * 5),
+      opacity: ${fadeExpr},
       pointerEvents: "none",
       zIndex: 30
     }}>
       <div style={{
         padding: "16px 22px",
-        borderRadius: 24,
-        background: "rgba(10, 14, 23, 0.94)",
-        border: "2px solid ${accent}",
-        boxShadow: "0 14px 40px rgba(0,0,0,0.75), 0 0 24px ${accent}55",
+        borderRadius: ${theme.radius},
+        background: "${theme.cardBg}",
+        border: "${theme.cardBorder}",
+        boxShadow: "${theme.shadow}",
         backdropFilter: "blur(18px)",
         display: "flex",
         flexDirection: "column",
@@ -84,13 +176,13 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
         <svg width="340" height="150" viewBox="-170 -75 340 150" style={{ overflow: "visible" }}>
           <defs>
             <linearGradient id="scisGrad${sc.scene}" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="0%" stopColor="${theme.textPrimary}" />
               <stop offset="50%" stopColor="${accent}" />
               <stop offset="100%" stopColor="#1E293B" />
             </linearGradient>
           </defs>
           {/* Filmstrip Dashed Cut Guide */}
-          <line x1="-150" y1="0" x2="150" y2="0" stroke="rgba(255,255,255,0.25)" strokeWidth="3" strokeDasharray="10 8" />
+          <line x1="-150" y1="0" x2="150" y2="0" stroke="${theme.trackStroke}" strokeWidth="3" strokeDasharray="10 8" />
           <line x1="-150" y1="0" x2={cutX} y2="0" stroke="#EF4444" strokeWidth="4" strokeDasharray="8 6" strokeDashoffset={t * -50} />
 
           {/* Cut Point Spark Burst */}
@@ -124,7 +216,7 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
         {/* Narrative Headline Pill */}
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 13, fontWeight: 900, background: "#EF4444", color: "#FFF", padding: "3px 9px", borderRadius: 8, letterSpacing: 1 }}>CUT</span>
-          <span style={{ fontSize: 16, fontWeight: 900, color: "#FFFFFF", letterSpacing: 0.5 }}>${headline}</span>
+          <span style={{ fontSize: 16, fontWeight: 900, color: "${theme.textPrimary}", fontFamily: "${theme.fontFamily}", letterSpacing: 0.4 }}>${headline}</span>
         </div>
       </div>
     </div>
@@ -147,50 +239,46 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
       alignItems: "center",
       justifyContent: "center",
       transform: "scale(" + scale + ")",
-      opacity: Math.min(1, t * 5),
+      opacity: ${fadeExpr},
       pointerEvents: "none",
       zIndex: 30
     }}>
       <div style={{
         width: 380,
-        borderRadius: 22,
-        background: "rgba(10, 14, 24, 0.95)",
-        border: "2px solid ${accent}",
-        boxShadow: "0 16px 42px rgba(0,0,0,0.8), 0 0 26px ${accent}44",
+        borderRadius: ${theme.radius},
+        background: "${theme.cardBg}",
+        border: "${theme.cardBorder}",
+        boxShadow: "${theme.shadow}",
         backdropFilter: "blur(18px)",
         overflow: "hidden"
       }}>
-        {/* Code Editor Header */}
+        {/* Editor Header */}
         <div style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
           padding: "10px 14px",
-          background: "rgba(255,255,255,0.06)",
-          borderBottom: "1px solid rgba(255,255,255,0.1)"
+          background: "rgba(148,163,184,0.12)",
+          borderBottom: "1px solid rgba(148,163,184,0.2)"
         }}>
           <div style={{ display: "flex", gap: 6 }}>
             <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#EF4444" }} />
             <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#F59E0B" }} />
             <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#10B981" }} />
           </div>
-          <span style={{ fontSize: 11, fontFamily: "monospace", color: "#94A3B8", fontWeight: 700 }}>Animation.tsx</span>
-          <span style={{ fontSize: 11, fontWeight: 800, color: "${accent}" }}>HTML/TSX</span>
+          <span style={{ fontSize: 11, fontFamily: "monospace", color: "${theme.textMuted}", fontWeight: 700 }}>${subTag}</span>
         </div>
 
-        {/* Live Code Lines */}
+        {/* Live Lines */}
         <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 7, fontFamily: "monospace", fontSize: 13 }}>
-          <div style={{ color: "#38BDF8" }}>
-            <span style={{ color: "#F472B6" }}>&lt;</span><span style={{ color: "#FBBF24" }}>HeroMotion</span>
+          <div style={{ color: "${accent}" }}>
+            <span>&lt;</span><span>MotionScene</span>
           </div>
-          <div style={{ paddingLeft: 18, color: "#94A3B8" }}>
-            retention=<span style={{ color: "#34D399" }}>"100%"</span>
+          <div style={{ paddingLeft: 18, color: "${theme.textMuted}" }}>
+            pace=<span style={{ color: "#10B981" }}>"synced"</span>
           </div>
-          <div style={{ paddingLeft: 18, color: "#94A3B8" }}>
-            renderAs=<span style={{ color: "${accent}" }}>"DynamicSVG"</span>
-          </div>
-          <div style={{ color: "#38BDF8" }}>
-            <span style={{ color: "#F472B6" }}>/&gt;</span>
+          <div style={{ color: "${accent}" }}>
+            <span>/&gt;</span>
             <span style={{ opacity: cursorBlink, color: "${accent}", fontWeight: 900, marginLeft: 4 }}>|</span>
           </div>
         </div>
@@ -198,14 +286,13 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
         {/* Bottom Headline Bar */}
         <div style={{
           padding: "8px 14px",
-          background: "${accent}22",
+          background: "${accent}1F",
           borderTop: "1px solid ${accent}44",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between"
         }}>
-          <span style={{ fontSize: 12, fontWeight: 900, color: "#FFFFFF", textTransform: "uppercase" }}>${headline}</span>
-          <span style={{ fontSize: 11, fontWeight: 800, color: "${accent}" }}>60 FPS CODE</span>
+          <span style={{ fontSize: 12, fontWeight: 900, color: "${theme.textPrimary}", fontFamily: "${theme.fontFamily}", textTransform: "uppercase" }}>${headline}</span>
         </div>
       </div>
     </div>
@@ -229,16 +316,16 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
       alignItems: "center",
       justifyContent: "center",
       transform: "scale(" + scale + ")",
-      opacity: Math.min(1, t * 5),
+      opacity: ${fadeExpr},
       pointerEvents: "none",
       zIndex: 30
     }}>
       <div style={{
         padding: "16px 24px",
-        borderRadius: 24,
-        background: "rgba(10, 14, 23, 0.94)",
-        border: "2px solid #10B981",
-        boxShadow: "0 16px 40px rgba(0,0,0,0.75), 0 0 24px #10B98144",
+        borderRadius: ${theme.radius},
+        background: "${theme.cardBg}",
+        border: "${theme.cardBorder}",
+        boxShadow: "${theme.shadow}",
         backdropFilter: "blur(18px)",
         display: "flex",
         flexDirection: "column",
@@ -247,12 +334,10 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
       }}>
         {/* Animated Bar & Spline Chart */}
         <svg width="320" height="130" viewBox="0 0 320 130" style={{ overflow: "visible" }}>
-          {/* Background Grid Lines */}
           {[30, 70, 110].map((y, k) => (
-            <line key={k} x1="10" y1={y} x2="310" y2={y} stroke="rgba(255,255,255,0.12)" strokeWidth="1" strokeDasharray="4 4" />
+            <line key={k} x1="10" y1={y} x2="310" y2={y} stroke="${theme.trackStroke}" strokeWidth="1" strokeDasharray="4 4" />
           ))}
 
-          {/* 4 Animated Rising Bars */}
           {[
             { x: 30, h: 35 },
             { x: 95, h: 58 },
@@ -263,12 +348,11 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
             return (
               <g key={i}>
                 <rect x={bar.x} y={115 - curH} width="36" height={curH} rx="8" fill={i === 3 ? "#10B981" : "${accent}"} opacity={0.6 + i * 0.12} />
-                <rect x={bar.x} y={115 - curH} width="36" height="5" rx="2" fill="#FFFFFF" opacity="0.8" />
+                <rect x={bar.x} y={115 - curH} width="36" height="5" rx="2" fill="${theme.textPrimary}" opacity="0.6" />
               </g>
             );
           })}
 
-          {/* Glowing Climbing Polyline */}
           <polyline
             points={"48," + (115 - 35 * climb) + " 113," + (115 - 58 * climb) + " 178," + (115 - 78 * climb) + " 243," + (115 - 105 * climb)}
             fill="none"
@@ -279,10 +363,9 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
           <circle cx="243" cy={115 - 105 * climb} r="7" fill="#FFFFFF" stroke="#10B981" strokeWidth="3" />
         </svg>
 
-        {/* Growth Metric Badge */}
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 22, fontWeight: 900, color: "#10B981", lineHeight: 1 }}>+{counterVal}%</span>
-          <span style={{ fontSize: 13, fontWeight: 800, color: "#FFFFFF", textTransform: "uppercase" }}>${headline}</span>
+          <span style={{ fontSize: 13, fontWeight: 800, color: "${theme.textPrimary}", fontFamily: "${theme.fontFamily}", textTransform: "uppercase" }}>${headline}</span>
         </div>
       </div>
     </div>
@@ -305,37 +388,35 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
       alignItems: "center",
       justifyContent: "center",
       transform: "scale(" + scale + ")",
-      opacity: Math.min(1, t * 5),
+      opacity: ${fadeExpr},
       pointerEvents: "none",
       zIndex: 30
     }}>
       <div style={{
         padding: "16px 24px",
-        borderRadius: 24,
-        background: "rgba(10, 14, 23, 0.94)",
-        border: "2px solid #F59E0B",
-        boxShadow: "0 16px 40px rgba(0,0,0,0.75), 0 0 24px #F59E0B44",
+        borderRadius: ${theme.radius},
+        background: "${theme.cardBg}",
+        border: "${theme.cardBorder}",
+        boxShadow: "${theme.shadow}",
         backdropFilter: "blur(18px)",
         display: "flex",
         alignItems: "center",
         gap: 16
       }}>
-        {/* Animated Stopwatch Dial */}
         <svg width="90" height="90" viewBox="-45 -45 90 90">
-          <circle cx="0" cy="0" r="40" fill="#0F172A" stroke="#F59E0B" strokeWidth="3" />
+          <circle cx="0" cy="0" r="40" fill="none" stroke="${accent}" strokeWidth="3.5" />
           {[0, 60, 120, 180, 240, 300].map((deg) => (
-            <line key={deg} x1="0" y1="-38" x2="0" y2="-32" stroke="#F8FAFC" strokeWidth="2" transform={"rotate(" + deg + " 0 0)"} />
+            <line key={deg} x1="0" y1="-38" x2="0" y2="-32" stroke="${theme.textPrimary}" strokeWidth="2" transform={"rotate(" + deg + " 0 0)"} />
           ))}
-          {/* Sweeping Hand */}
           <line x1="0" y1="6" x2="0" y2="-34" stroke="#EF4444" strokeWidth="3" strokeLinecap="round" transform={"rotate(" + needleRot + " 0 0)"} />
-          <circle cx="0" cy="0" r="4" fill="#FFFFFF" />
+          <circle cx="0" cy="0" r="4" fill="${theme.textPrimary}" />
         </svg>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 24, fontWeight: 900, color: "#FFFFFF", fontFamily: "monospace" }}>
+          <span style={{ fontSize: 24, fontWeight: 900, color: "${theme.textPrimary}", fontFamily: "monospace" }}>
             00:0{Math.floor(t % 10)}.{Math.floor((t * 10) % 10)}s
           </span>
-          <span style={{ fontSize: 13, fontWeight: 800, color: "#F59E0B", textTransform: "uppercase" }}>${headline}</span>
+          <span style={{ fontSize: 13, fontWeight: 800, color: "${accent}", fontFamily: "${theme.fontFamily}", textTransform: "uppercase" }}>${headline}</span>
         </div>
       </div>
     </div>
@@ -343,11 +424,12 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
 }`;
   }
 
-  // Default / Dynamic Concept: Verified Shield & Spark Burst
+  // Default / Context-Styled Concept Callout (Paper / Minimal / Tactile / Glass)
   return `function Scene${sc.scene}({ t, p }) {
   const pop = Math.min(1, Math.max(0, t / 0.25));
-  const scale = 0.85 + 0.15 * Math.sin(pop * Math.PI * 0.5);
-  const floatY = Math.sin(t * 3.0) * 4;
+  const scale = 0.88 + 0.12 * Math.sin(pop * Math.PI * 0.5);
+  const floatY = Math.sin(t * 2.6) * 3.5;
+  const sweep = Math.min(1, Math.max(0, (t - 0.15) / 0.45));
   return (
     <div style={{
       position: "relative",
@@ -358,30 +440,51 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
       alignItems: "center",
       justifyContent: "center",
       transform: "scale(" + scale + ") translateY(" + floatY + "px)",
-      opacity: Math.min(1, t * 5),
+      opacity: ${fadeExpr},
       pointerEvents: "none",
       zIndex: 30
     }}>
       <div style={{
-        padding: "16px 24px",
-        borderRadius: 24,
-        background: "rgba(10, 14, 23, 0.94)",
-        border: "2px solid ${accent}",
-        boxShadow: "0 16px 40px rgba(0,0,0,0.75), 0 0 24px ${accent}44",
-        backdropFilter: "blur(18px)",
+        padding: "18px 24px",
+        borderRadius: ${theme.radius},
+        background: "${theme.cardBg}",
+        border: "${theme.cardBorder}",
+        boxShadow: "${theme.shadow}",
+        backdropFilter: "blur(14px)",
         display: "flex",
-        alignItems: "center",
-        gap: 14
+        flexDirection: "column",
+        gap: 8,
+        maxWidth: 410
       }}>
-        {/* Animated Verified Shield Icon */}
-        <svg width="56" height="56" viewBox="0 0 56 56">
-          <path d="M28,6 L48,14 L48,28 C48,40 28,50 28,50 C28,50 8,40 8,28 L8,14 Z" fill="${accent}33" stroke="${accent}" strokeWidth="3" />
-          <path d="M18,28 L24,34 L38,18" fill="none" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <span style={{ fontSize: 18, fontWeight: 900, color: "#FFFFFF", lineHeight: 1.1 }}>${headline}</span>
-          <span style={{ fontSize: 11, fontWeight: 800, color: "${accent}", textTransform: "uppercase", letterSpacing: 0.8, marginTop: 4 }}>ZEROLENS AI STUDIO</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{
+            fontSize: 10,
+            fontWeight: 900,
+            background: "${theme.pillBg}",
+            color: "${theme.pillText}",
+            padding: "3px 9px",
+            borderRadius: 999,
+            letterSpacing: 0.9,
+            textTransform: "uppercase"
+          }}>${subTag}</span>
+          <svg width="24" height="24" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" fill="${accent}22" stroke="${accent}" strokeWidth="2.5" />
+            <path d="M8,12 L11,15 L16,9" fill="none" stroke="${accent}" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </div>
+        <span style={{
+          fontSize: 20,
+          fontWeight: 900,
+          color: "${theme.textPrimary}",
+          fontFamily: "${theme.fontFamily}",
+          lineHeight: 1.15
+        }}>${headline}</span>
+        <div style={{
+          height: 4,
+          width: Math.round(sweep * 100) + "%",
+          borderRadius: 4,
+          background: "${accent}"
+        }} />
       </div>
     </div>
   );

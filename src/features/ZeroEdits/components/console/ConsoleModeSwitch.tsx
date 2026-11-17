@@ -11,6 +11,8 @@ interface ConsoleModeSwitchProps {
   studioMode: "create" | "autoEdit";
   setStudioMode: (m: "create" | "autoEdit") => void;
   onClearPopover: () => void;
+  cuttingPace?: "fast" | "normal" | "slow";
+  setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;
 }
 
 interface ZAnimatorStatus {
@@ -48,6 +50,8 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   studioMode,
   setStudioMode,
   onClearPopover,
+  cuttingPace = "fast",
+  setCuttingPace,
 }) => {
   const isAdmin = useAppStore(
     (state: any) => Boolean(state?.isAdmin) || state?.userProfile?.role === "admin"
@@ -107,7 +111,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
 
   return (
     <div className="relative flex items-center justify-between gap-2 pb-2">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 flex-wrap">
         <div
           className="h-8 rounded-full border border-[#2A2E3D] overflow-hidden flex items-center bg-[#14161D]"
           role="tablist"
@@ -151,6 +155,59 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
             <span>Z Editor</span>
           </button>
         </div>
+
+        {/* Editing Pace selector (Fast / Normal / Slow) — directly next to Z Editor above chat bar */}
+        {studioMode === "autoEdit" && setCuttingPace && (
+          <div
+            className="h-8 rounded-full border border-[#2A2E3D] overflow-hidden flex items-center bg-[#14161D]"
+            role="radiogroup"
+            aria-label="Z Editor editing pace"
+          >
+            {(
+              [
+                {
+                  id: "fast",
+                  label: "⚡ Fast",
+                  title: "Fast editing: tight jump cuts (>= 0.22s) and snappy, energetic visual pacing",
+                  activeClass: "bg-amber-500/20 text-amber-200 border-amber-400/40",
+                },
+                {
+                  id: "normal",
+                  label: "Normal",
+                  title: "Normal editing: balanced natural cuts (>= 0.38s) and editorial animation rhythm",
+                  activeClass: "bg-emerald-500/20 text-emerald-200 border-emerald-400/40",
+                },
+                {
+                  id: "slow",
+                  label: "🐢 Slow",
+                  title: "Slow editing: waits for full word/thought completion (>= 0.70s) with unhurried visuals",
+                  activeClass: "bg-indigo-500/20 text-indigo-200 border-indigo-400/40",
+                },
+              ] as const
+            ).map((opt, idx) => {
+              const isActive = cuttingPace === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isActive}
+                  onClick={() => setCuttingPace(opt.id)}
+                  title={opt.title}
+                  className={`h-full px-2.5 sm:px-3 flex items-center mono text-[10.5px] sm:text-[11px] font-bold transition active:scale-95 cursor-pointer whitespace-nowrap ${
+                    idx > 0 ? "border-l border-[#2A2E3D]" : ""
+                  } ${
+                    isActive
+                      ? opt.activeClass
+                      : "text-[#C0C2B8] hover:text-white hover:bg-[#0A0B0E]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {isAdmin && studioMode === "create" && (
           <button

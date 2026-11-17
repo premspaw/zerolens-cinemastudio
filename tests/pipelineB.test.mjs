@@ -738,6 +738,91 @@ test('18. Content-Aware Speaker Framing & Non-Template Placement: Positions over
   assert.equal(fullBox.height, 1920);
 });
 
+test('19. Context-Aware Styles, Editor Pace Planning & Clean Breathing Beats: No mechanical chopping or popup spam', async () => {
+  const { inferVisualDirection } = await import('../server/pipeline-b/media/motionStyleProfiles.js');
+  const { generateCraftSvgSceneCode } = await import('../server/pipeline-b/media/svgSceneLibrary.js');
+  const { generateHydrogenVisualOverlay } = await import('../server/pipeline-b/media/motionDirector.js');
+
+  // 1. Context-aware design style inference (never sticks to one dark tech aesthetic)
+  const paperDir = inferVisualDirection({ templateId: 'paperCard', text: 'Writing daily notes improves clarity' });
+  assert.equal(paperDir.designStyle, 'editorial_paper');
+  const uiDir = inferVisualDirection({ templateId: 'storyExplainer', text: 'Designing a clean SaaS dashboard UI workflow' });
+  assert.equal(uiDir.designStyle, 'ui_ux_glass');
+  const organicDir = inferVisualDirection({ templateId: 'storyExplainer', text: 'Morning sleep habits and brain recovery' });
+  assert.equal(organicDir.designStyle, 'organic_story');
+
+  // 2. Style-aware Tier-2 SVG adapts to editorial_paper instead of forcing dark HUD / ZeroLens branding
+  const paperCardCode = generateCraftSvgSceneCode(
+    { scene: 1, headline: 'DAILY JOURNAL', visualStyle: 'editorial_paper', badgeText: 'HABIT' },
+    0,
+    { x: 300, y: 120, width: 480, height: 310, zone: 'above-head' }
+  );
+  assert.ok(paperCardCode.includes('250, 246, 238'), 'Paper editorial style must use warm cream paper surface');
+  assert.ok(!paperCardCode.includes('ZEROLENS AI STUDIO'), 'Must not spam hardcoded ZeroLens branding');
+
+  // 3. Slow & normal editing preserve complete thoughts and full-screen animations without chopping or modulo-cycling
+  const storyManifest = {
+    totalDuration: 15.0,
+    visualDirection: { designStyle: 'editorial_paper', primaryAccent: '#E4491B' },
+    edlSegments: [
+      { idx: 0, rawStart: 0.2, rawEnd: 4.8, editStart: 0.0, editEnd: 4.6, layout: 'jump_cut_only', placement: 'none', zoom: 1.0 },
+      { idx: 1, rawStart: 5.2, rawEnd: 11.4, editStart: 4.6, editEnd: 10.8, layout: 'full_broll_cutaway', placement: 'fullscreen', zoom: 1.0, tier: 'tier3_hero' },
+      { idx: 2, rawStart: 11.8, rawEnd: 16.0, editStart: 10.8, editEnd: 15.0, layout: 'negative_space_overlay', placement: 'above_head', zoom: 1.12, tier: 'tier2_callout' },
+    ],
+    scenes: [
+      { segIdx: 0, title: 'INTRO', subtitle: 'Just sit down and start writing', shouldAnimate: false, placement: 'none', tier: 'tier1_rhythm', visualStyle: 'editorial_paper' },
+      { segIdx: 1, title: 'COMPOUNDING NOTES', subtitle: 'Every daily page connects into a living library', shouldAnimate: true, placement: 'fullscreen', tier: 'tier3_hero', visualStyle: 'editorial_paper', motionIntent: 'Full-screen warm paper notebook pages fanning out and connecting with ink threads' },
+      { segIdx: 2, title: 'ONE PAGE DAILY', subtitle: 'Just one honest page every morning', shouldAnimate: true, placement: 'above_head', tier: 'tier2_callout', visualStyle: 'editorial_paper', motionIntent: 'Clean warm paper card above head' },
+    ],
+    captions: [],
+    sfxEvents: [],
+  };
+
+  const slowPlan = deriveFullEditorialPlan({
+    manifest: storyManifest,
+    probe: { duration: 16.5, fps: 30, hasAudio: true },
+    runId: 'test-slow-editor',
+    templateId: 'storyExplainer',
+    cuttingPace: 'slow',
+  });
+
+  assert.equal(slowPlan.visualSegments.length, 3, 'Slow pace must NOT chop 4.6s-6.2s complete thoughts into 2s fragments');
+  assert.equal(slowPlan.visualSegments[0].shouldAnimate, false, 'Clean speaker beat must stay unobstructed');
+  assert.equal(slowPlan.visualSegments[1].isFullScreen, true, 'Full-screen visual must stay fullscreen');
+  assert.equal(+(slowPlan.visualSegments[1].end - slowPlan.visualSegments[1].start).toFixed(2), 6.2, 'Full-screen animation must run smoothly for its full 6.2s thought');
+
+  // 4. Motion Director keeps clean speaker beats empty (return null) and passes full-screen + style context to Hydrogen
+  const prevOffline = process.env.PIPELINE_B_OFFLINE_TEST;
+  delete process.env.PIPELINE_B_OFFLINE_TEST;
+  try {
+    let seenPrompt = '';
+    const bundleTsx = await generateHydrogenVisualOverlay({
+      manifest: storyManifest,
+      editPlan: slowPlan,
+      duration: 15.0,
+      coderClient: {
+        models: {
+          generateContent: async ({ contents }) => {
+            seenPrompt = contents?.[0]?.parts?.find((p) => typeof p?.text === 'string')?.text || '';
+            return {
+              text: `function Scene2({ t, p, W, H }) {
+                return <div style={{ position: "relative", width: 1080, height: 1920, overflow: "hidden" }}><svg viewBox="0 0 1080 1920"><rect x="0" y="0" width="1080" height="1920" fill="#FAF6EE" /></svg></div>;
+              }`,
+            };
+          },
+        },
+      },
+    });
+    assert.ok(seenPrompt.includes('editorial_paper'), 'Hydrogen must receive AI-chosen design style');
+    assert.ok(seenPrompt.includes('SLOW'), 'Hydrogen must receive editing pace directive');
+    assert.ok(seenPrompt.includes('FULL-SCREEN'), 'Hydrogen must receive FULL-SCREEN mode for full_broll_cutaway');
+    assert.ok(/function Scene1\(\{\s*t,\s*p\s*\}\)\s*\{\s*return null;\s*\}/.test(bundleTsx), 'tier1_rhythm clean speaker beat must render null (no popup spam)');
+    assert.ok(bundleTsx.includes('local: false'), 'Full-screen Hydrogen scene must preserve local: false in BEAT_SCENES');
+  } finally {
+    if (prevOffline !== undefined) process.env.PIPELINE_B_OFFLINE_TEST = prevOffline;
+  }
+});
+
 
 
 

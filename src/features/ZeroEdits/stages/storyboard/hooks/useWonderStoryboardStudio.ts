@@ -45,10 +45,14 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   const [cutEndInput, setCutEndInput] = useState("");
 
   useEffect(() => {
-    if (cuts && cuts.length > 0) {
-      setUserCuts(cuts);
-    }
+    setUserCuts(cuts);
   }, [cuts]);
+
+  useEffect(() => {
+    if (isPipelineB && activeBoardTab === "scenes" && cuts.length > 0) {
+      setActiveBoardTab("cuts");
+    }
+  }, [isPipelineB, pipelineBRunId, cuts.length]);
 
   const [selectedScene, setSelectedScene] = useState(0);
   const [cycling, setCycling] = useState(true);
@@ -120,9 +124,14 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
     ["Sound", activeScene?.sound],
   ] as [string, any][]).filter(([, value]) => suppliedText(value));
 
+  const liveCutDuration = userCuts.reduce(
+    (acc: number, c: any) => acc + Math.max(0, (c.end || 0) - (c.start || 0)),
+    0
+  );
   const totalCutDuration =
-    editPlan?.cutDuration ??
-    cuts.reduce((acc: number, c: any) => acc + Math.max(0, (c.end || 0) - (c.start || 0)), 0);
+    userCuts.length !== cuts.length
+      ? +liveCutDuration.toFixed(2)
+      : (editPlan?.cutDuration ?? +liveCutDuration.toFixed(2));
 
   const regenerateSelectedScene = async (instruction: string) => {
     if (!onRecreateScene) return;

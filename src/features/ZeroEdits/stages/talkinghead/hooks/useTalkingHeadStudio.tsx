@@ -24,6 +24,7 @@ import {
   inferStoryVisualArchetype,
 } from "@zeroedits/lib/pipeline-b/explainer-canvas-renderer";
 import { CaptionStyleId, CAPTION_STYLES, CAPTION_STYLE_LIST } from "@zeroedits/lib/captions/styles";
+import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 import { type TalkingHeadExplainerStageProps } from "../talkingHeadConstants";
 
 export function useTalkingHeadStudio({
@@ -793,6 +794,57 @@ export function useTalkingHeadStudio({
         setIsPlaying(false);
       }
 
+      const isMobileBrowser =
+        typeof navigator !== "undefined" &&
+        /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+
+      const triggerServerExport = async () => {
+        if (!runId) throw new Error("Server export unavailable without runId.");
+        setDownloadProgress(20);
+        setDownloadModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                progress: 20,
+                stepMessage: "Compositing 1080×1920 master MP4 on server...",
+              }
+            : null
+        );
+        await fetchGenerationWithPolling(
+          "/api/pipeline-b/export",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ runId }),
+          },
+          "Zee Editor Export",
+          "/api/pipeline-b/jobs"
+        );
+        const readyUrl = `/api/pipeline-b/media/${runId}/final?download=1&t=${Date.now()}`;
+        setDownloadProgress(100);
+        try {
+          const a = document.createElement("a");
+          a.href = readyUrl;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+        } catch {}
+        setDownloadModal({
+          isOpen: true,
+          status: "ready",
+          progress: 100,
+          stepMessage: "Your 1080×1920 reel is ready!",
+          directUrl: readyUrl,
+          filename,
+        });
+      };
+
+      if (isMobileBrowser && runId) {
+        await triggerServerExport();
+        return;
+      }
+
       let mp4Blob: Blob | null = null;
       try {
         mp4Blob = await exportExactExplainerMp4({
@@ -836,8 +888,11 @@ export function useTalkingHeadStudio({
           },
         });
       } catch (renderErr) {
-        // Never fall back to the server FFmpeg render: it is a different video than the preview.
-        console.warn("[Export] Canvas rendering failed:", renderErr);
+        console.warn("[Export] Canvas rendering failed, attempting server export fallback:", renderErr);
+        if (runId) {
+          await triggerServerExport();
+          return;
+        }
         throw renderErr;
       }
 
@@ -849,7 +904,7 @@ export function useTalkingHeadStudio({
         a.download = filename;
         document.body.appendChild(a);
         a.click();
-        document.body.removeChild(a);
+        setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
       } catch {}
 
       // Keep downloadModal OPEN so user can clearly see and click to save!
@@ -859,7 +914,7 @@ export function useTalkingHeadStudio({
         progress: 100,
         stepMessage: "Your 1080×1920 reel is ready!",
         blobUrl,
-        directUrl: blobUrl,
+        directUrl: serverDirectUrl || blobUrl,
         filename,
       });
     } catch (err: any) {
