@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { createPortal } from 'react-dom';
 import {
   X,
   Plus,
@@ -18,7 +18,6 @@ import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import {
-  DEFAULT_IMAGE_TEMPLATE_MODEL,
   IMAGE_TEMPLATE_MODELS,
   IMAGE_ASPECT_RATIOS,
   MAX_USER_REFERENCE_IMAGES,
@@ -26,16 +25,28 @@ import {
   compressImageFileToDataUrl,
 } from '../templatesConstants';
 
+const getValidAspectRatio = (ratio) =>
+  IMAGE_ASPECT_RATIOS.some((r) => r.value === ratio) ? ratio : '9:16';
+
+const RATIO_BOX_CLASSES = {
+  '9:16': 'w-2.5 h-4',
+  '3:4': 'w-3 h-3.5',
+  '1:1': 'w-3.5 h-3.5',
+  '16:9': 'w-4 h-2.5',
+};
+
 export function ImageTemplateRemixModal({ template, onClose }) {
   const setShowingAuthModal = useAppStore((s) => s.setShowingAuthModal);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const showToast = useAppStore((s) => s.showToast);
-  const { shorts, refresh: refreshShorts } = useShorts();
+  const { refresh: refreshShorts } = useShorts();
 
   const [selectedModel, setSelectedModel] = useState(
-    template?.default_model || DEFAULT_IMAGE_TEMPLATE_MODEL
+    () => getImageModelMeta(template?.default_model).id
   );
-  const [aspectRatio, setAspectRatio] = useState(template?.aspect_ratio || '9:16');
+  const [aspectRatio, setAspectRatio] = useState(() =>
+    getValidAspectRatio(template?.aspect_ratio)
+  );
   const [includeTemplateRef, setIncludeTemplateRef] = useState(
     template?.use_template_as_reference !== false
   );
@@ -44,30 +55,89 @@ export function ImageTemplateRemixModal({ template, onClose }) {
   const [turns, setTurns] = useState([]); // Array of { id, userPhotos, prompt, modelLabel, resultUrl, isLoading, error, isReEdit }
   const [reEditTarget, setReEditTarget] = useState(null); // { url, turnId }
   const [isGenerating, setIsGenerating] = useState(false);
-  const [showModelPicker, setShowModelPicker] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState(null); // null | 'model' | 'ratio'
   const [showBasePrompt, setShowBasePrompt] = useState(false);
   const [zoomImageUrl, setZoomImageUrl] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [viewportBox, setViewportBox] = useState(null);
 
   const fileInputRef = useRef(null);
   const chatInputRef = useRef(null);
   const threadEndRef = useRef(null);
+  const backdropPointerDownRef = useRef(false);
+  const composerToolbarRef = useRef(null);
 
   // Reset modal state whenever a different template is opened
   useEffect(() => {
     if (!template) return;
-    setSelectedModel(template.default_model || DEFAULT_IMAGE_TEMPLATE_MODEL);
-    setAspectRatio(template.aspect_ratio || '9:16');
+    setSelectedModel(getImageModelMeta(template.default_model).id);
+    setAspectRatio(getValidAspectRatio(template.aspect_ratio));
     setIncludeTemplateRef(template.use_template_as_reference !== false);
     setUserPhotos([]);
     setUserPrompt('');
     setTurns([]);
     setReEditTarget(null);
     setIsGenerating(false);
-    setShowModelPicker(false);
+    setOpenDropdown(null);
     setShowBasePrompt(false);
     setZoomImageUrl(null);
   }, [template]);
+
+  // Lock background scroll & track mobile visualViewport so soft keyboard never hides or closes the sheet
+  useEffect(() => {
+    if (!template || typeof window === 'undefined') return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const syncViewport = () => {
+      if (window.innerWidth >= 640) {
+        setViewportBox(null);
+        return;
+      }
+      const vv = window.visualViewport;
+      if (vv) {
+        setViewportBox({
+          height: Math.round(vv.height),
+          top: Math.round(vv.offsetTop),
+        });
+      } else {
+        setViewportBox({ height: window.innerHeight, top: 0 });
+      }
+    };
+
+    syncViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [template]);
+
+  // Close open dropdown menu when tapping outside the toolbar
+  useEffect(() => {
+    if (!openDropdown) return undefined;
+    const handleOutsidePointerDown = (e) => {
+      if (composerToolbarRef.current && !composerToolbarRef.current.contains(e.target)) {
+        setOpenDropdown(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [openDropdown]);
+
+  // Auto-grow textarea cleanly as the user types
+  useEffect(() => {
+    const el = chatInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [userPrompt]);
 
   useEffect(() => {
     if (turns.length > 0) {
@@ -125,6 +195,8 @@ export function ImageTemplateRemixModal({ template, onClose }) {
 
   const buildGenerationPayload = (trimmedInput, currentReEdit) => {
     const userPhotoUrls = userPhotos.map((p) => p.dataUrl);
+    const resolvedModelId = activeModelMeta.id;
+    const isNanoBanana2 = resolvedModelId === 'nano-banana-2';
 
     if (currentReEdit?.url) {
       // Re-edit mode: pass the generated result as Image 1 + any extra user photos
@@ -134,12 +206,13 @@ export function ImageTemplateRemixModal({ template, onClose }) {
         : `Refine and enhance Image 1 subtly while keeping face, pose, outfit, and composition identical.`;
 
       return {
-        model: selectedModel,
+        model: resolvedModelId,
         prompt: editInstruction,
         aspectRatio: activeRatioObj.value,
         aspect_ratio: activeRatioObj.value,
         size: activeRatioObj.size,
         quality: 'medium',
+        ...(isNanoBanana2 ? { imageSize: '2K', resolution: '2K' } : {}),
         image: editRefs[0],
         referenceImages: editRefs,
         folder: 'remix',
@@ -183,12 +256,13 @@ export function ImageTemplateRemixModal({ template, onClose }) {
     }
 
     return {
-      model: selectedModel,
+      model: resolvedModelId,
       prompt: finalPrompt,
       aspectRatio: activeRatioObj.value,
       aspect_ratio: activeRatioObj.value,
       size: activeRatioObj.size,
       quality: 'medium',
+      ...(isNanoBanana2 ? { imageSize: '2K', resolution: '2K' } : {}),
       ...(combinedRefs[0] ? { image: combinedRefs[0] } : {}),
       referenceImages: combinedRefs,
       folder: 'remix',
@@ -237,7 +311,7 @@ export function ImageTemplateRemixModal({ template, onClose }) {
     setIsGenerating(true);
     setUserPrompt('');
     setReEditTarget(null);
-    setShowModelPicker(false);
+    setOpenDropdown(null);
 
     try {
       const payload = buildGenerationPayload(trimmedInput, currentReEdit);
@@ -317,145 +391,58 @@ export function ImageTemplateRemixModal({ template, onClose }) {
     }, 60);
   };
 
-  return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-        className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4 bg-black/90 backdrop-blur-md"
+  const modalContent = (
+    <div
+      style={
+        viewportBox
+          ? { top: `${viewportBox.top}px`, height: `${viewportBox.height}px`, bottom: 'auto' }
+          : undefined
+      }
+      onPointerDown={(e) => {
+        backdropPointerDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdropPointerDownRef.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        backdropPointerDownRef.current = false;
+      }}
+      className="fixed inset-x-0 top-0 bottom-0 sm:inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4 bg-black/90 backdrop-blur-md select-text"
+    >
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full h-full sm:h-[90vh] sm:max-w-2xl bg-[#0C0C0E] sm:border sm:border-[#2A2E3D] sm:rounded-3xl overflow-hidden shadow-[0_25px_70px_rgba(0,0,0,0.95)] flex flex-col"
       >
-        <motion.div
-          initial={{ y: 30, opacity: 0, scale: 0.98 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 30, opacity: 0, scale: 0.98 }}
-          transition={{ duration: 0.2 }}
-          onClick={(e) => e.stopPropagation()}
-          className="relative w-full h-[100dvh] sm:h-[90vh] sm:max-w-2xl bg-[#0C0C0E] sm:border sm:border-[#2A2E3D] sm:rounded-3xl overflow-hidden shadow-[0_25px_70px_rgba(0,0,0,0.95)] flex flex-col"
-        >
-          {/* 1. Top Header Bar */}
-          <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#2A2E3D] bg-[#11131A]/95 backdrop-blur-md flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {templateImageUrl && (
-                <img
-                  src={resolveUrl(templateImageUrl)}
-                  alt={template.title}
-                  className="w-9 h-11 rounded-lg object-cover border border-[#2A2E3D] shrink-0"
-                />
-              )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30 shrink-0">
-                    Image Remix
-                  </span>
-                  <span className="text-[9px] font-mono text-[#C0C2B8] truncate">
-                    {shorts}⚡
-                  </span>
-                </div>
-                <h3 className="text-xs sm:text-sm font-black uppercase text-white truncate mt-0.5">
-                  {template.title}
-                </h3>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Aspect Ratio Selector */}
-              <select
-                value={aspectRatio}
-                onChange={(e) => setAspectRatio(e.target.value)}
-                aria-label="Aspect Ratio"
-                className="px-2 py-1.5 rounded-xl bg-black/70 border border-[#2A2E3D] text-[10px] font-mono font-bold text-white focus:outline-none focus:border-[#D5FF40] cursor-pointer"
-              >
-                {IMAGE_ASPECT_RATIOS.map((r) => (
-                  <option key={r.value} value={r.value}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-
-              {/* Model Picker Trigger */}
-              <button
-                type="button"
-                onClick={() => setShowModelPicker((v) => !v)}
-                className={cn(
-                  'px-2.5 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wide flex items-center gap-1 transition-all cursor-pointer',
-                  showModelPicker
-                    ? 'bg-[#D5FF40] text-[#0C0C0E] border-[#D5FF40]'
-                    : 'bg-black/70 text-[#D5FF40] border-[#D5FF40]/35 hover:border-[#D5FF40]'
-                )}
-              >
-                <Sparkles size={11} />
-                <span className="max-w-[82px] sm:max-w-none truncate">
-                  {activeModelMeta.shortLabel}
-                </span>
-                <ChevronDown size={11} />
-              </button>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-                aria-label="Close"
-              >
-                <X size={15} />
-              </button>
+        {/* 1. Clean Top Header Bar */}
+        <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#2A2E3D] bg-[#11131A]/95 backdrop-blur-md flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {templateImageUrl && (
+              <img
+                src={resolveUrl(templateImageUrl)}
+                alt={template.title}
+                className="w-9 h-11 rounded-lg object-cover border border-[#2A2E3D] shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <span className="inline-block text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30">
+                Image Remix
+              </span>
+              <h3 className="text-xs sm:text-sm font-black uppercase text-white truncate mt-0.5">
+                {template.title}
+              </h3>
             </div>
           </div>
 
-          {/* Expandable Model Selection Drawer */}
-          <AnimatePresence>
-            {showModelPicker && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                className="shrink-0 overflow-hidden border-b border-[#2A2E3D] bg-[#14161F]"
-              >
-                <div className="p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]">
-                      Choose AI Image Model
-                    </span>
-                    {template.default_model && (
-                      <span className="text-[9px] font-mono text-[#D5FF40]">
-                        Admin default: {getImageModelMeta(template.default_model).shortLabel}
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {IMAGE_TEMPLATE_MODELS.map((m) => {
-                      const active = selectedModel === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedModel(m.id);
-                            setShowModelPicker(false);
-                          }}
-                          className={cn(
-                            'p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1',
-                            active
-                              ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
-                              : 'bg-black/40 border-[#2A2E3D] text-[#C0C2B8] hover:text-white'
-                          )}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-black truncate">{m.label}</div>
-                            <div className="text-[9px] font-mono text-[#C0C2B8]/75">
-                              {m.provider} · {m.cost}⚡
-                            </div>
-                          </div>
-                          {active && <Check size={12} className="text-[#D5FF40] shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            aria-label="Close"
+          >
+            <X size={15} />
+          </button>
+        </div>
 
           {/* 2. Scrollable Workspace (Template Preview + Chat Result Turns) */}
           <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 sm:p-5 space-y-4">
@@ -657,22 +644,22 @@ export function ImageTemplateRemixModal({ template, onClose }) {
             <div ref={threadEndRef} />
           </div>
 
-          {/* 3. Sticky Bottom Chat Bar (Mobile-First & Thumb-Friendly) */}
+          {/* 3. Modern Sticky AI Image Chat Bar */}
           <form
             onSubmit={handleGenerate}
-            className="shrink-0 border-t border-[#2A2E3D] bg-[#0F1118] p-2.5 sm:p-3.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] space-y-2.5"
+            className="shrink-0 px-2.5 sm:px-4 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#08090C] via-[#0C0C0E] to-[#0C0C0E]/90 space-y-2"
           >
             {/* Re-edit Banner */}
             {reEditTarget && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-400/30">
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-cyan-500/10 border border-cyan-400/30">
                 <div className="flex items-center gap-2 min-w-0">
                   <img
                     src={resolveUrl(reEditTarget.url)}
                     alt="Re-edit target"
-                    className="w-7 h-7 rounded-md object-cover border border-cyan-400/40 shrink-0"
+                    className="w-7 h-7 rounded-lg object-cover border border-cyan-400/40 shrink-0"
                   />
                   <span className="text-[11px] font-bold text-cyan-200 truncate">
-                    Editing generated image — type your minor change below
+                    Editing generated image — describe your change
                   </span>
                 </div>
                 <button
@@ -686,81 +673,87 @@ export function ImageTemplateRemixModal({ template, onClose }) {
               </div>
             )}
 
-            {/* User Reference Photos Strip (up to 9 images) */}
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept="image/*"
-                onChange={(e) => {
-                  if (e.target.files?.length) {
-                    handleUploadUserPhotos(e.target.files);
-                    e.target.value = '';
-                  }
-                }}
-                className="hidden"
-              />
+            {/* Floating Modern Composer Card */}
+            <div className="relative rounded-[22px] sm:rounded-3xl bg-[#151722] border border-[#2C3144] focus-within:border-[#D5FF40]/70 shadow-[0_-4px_28px_rgba(0,0,0,0.55)] p-2.5 sm:p-3 space-y-2 transition-colors">
+              {/* User Reference Photos Strip (up to 9 images) */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  onChange={(e) => {
+                    if (e.target.files?.length) {
+                      handleUploadUserPhotos(e.target.files);
+                      e.target.value = '';
+                    }
+                  }}
+                  className="hidden"
+                />
 
-              {/* Upload Photo Button */}
-              {userPhotos.length < MAX_USER_REFERENCE_IMAGES && (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-12 px-2.5 rounded-xl border border-dashed border-[#D5FF40]/50 hover:border-[#D5FF40] bg-[#D5FF40]/5 hover:bg-[#D5FF40]/10 text-[#D5FF40] flex items-center gap-1.5 shrink-0 transition-all cursor-pointer active:scale-95"
-                >
-                  <Plus size={14} className="stroke-[3]" />
-                  <div className="text-left leading-tight">
-                    <span className="text-[10px] font-black uppercase block">
-                      {userPhotos.length === 0 ? 'Upload Photo' : 'Add Photo'}
-                    </span>
-                    <span className="text-[9px] font-mono text-[#C0C2B8]">
-                      {userPhotos.length}/{MAX_USER_REFERENCE_IMAGES} refs
-                    </span>
-                  </div>
-                </button>
-              )}
-
-              {/* Attached User Reference Thumbnails */}
-              {userPhotos.map((photo, index) => (
-                <div
-                  key={photo.id}
-                  className="relative w-12 h-12 rounded-xl overflow-hidden border border-[#2A2E3D] shrink-0 bg-black"
-                >
-                  <img
-                    src={photo.dataUrl}
-                    alt={`Ref ${index + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute bottom-0.5 left-0.5 text-[8px] font-mono font-bold px-1 rounded bg-black/75 text-white">
-                    {index + 1}
-                  </span>
+                {userPhotos.length < MAX_USER_REFERENCE_IMAGES && (
                   <button
                     type="button"
-                    onClick={() => handleRemoveUserPhoto(photo.id)}
-                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white flex items-center justify-center cursor-pointer hover:bg-red-500"
-                    title="Remove photo"
+                    onClick={() => fileInputRef.current?.click()}
+                    className={cn(
+                      'rounded-xl border border-dashed border-[#D5FF40]/45 hover:border-[#D5FF40] bg-[#D5FF40]/8 hover:bg-[#D5FF40]/14 text-[#D5FF40] flex items-center gap-1.5 shrink-0 transition-all cursor-pointer active:scale-95',
+                      userPhotos.length === 0 ? 'h-9 px-3' : 'h-12 px-2.5'
+                    )}
                   >
-                    <X size={10} />
+                    <Plus size={14} className="stroke-[2.75]" />
+                    <span className="text-[11px] font-black uppercase tracking-wide whitespace-nowrap">
+                      {userPhotos.length === 0 ? 'Add Photo' : 'Add'}
+                    </span>
+                    <span className="text-[10px] font-mono text-[#C0C2B8]/80">
+                      {userPhotos.length}/{MAX_USER_REFERENCE_IMAGES}
+                    </span>
                   </button>
-                </div>
-              ))}
+                )}
 
-              {userPhotos.length === MAX_USER_REFERENCE_IMAGES && (
-                <span className="text-[9px] font-mono text-[#D5FF40] shrink-0 px-2">
-                  9/9 max
-                </span>
-              )}
-            </div>
+                {userPhotos.map((photo, index) => (
+                  <div
+                    key={photo.id}
+                    className="relative w-12 h-12 rounded-xl overflow-hidden border border-[#2A2E3D] shrink-0 bg-black"
+                  >
+                    <img
+                      src={photo.dataUrl}
+                      alt={`Ref ${index + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-0.5 left-0.5 text-[8px] font-mono font-bold px-1 rounded bg-black/80 text-white">
+                      {index + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveUserPhoto(photo.id)}
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white flex items-center justify-center cursor-pointer hover:bg-red-500"
+                      title="Remove photo"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ))}
 
-            {/* Chat Input + Generate Button */}
-            <div className="flex items-end gap-2">
-              <div className="flex-1 relative bg-black/70 border border-[#2A2E3D] focus-within:border-[#D5FF40]/70 rounded-2xl px-3 py-2 transition-colors">
+                {userPhotos.length === MAX_USER_REFERENCE_IMAGES && (
+                  <span className="text-[10px] font-mono text-[#D5FF40] shrink-0 px-2">
+                    9/9 max
+                  </span>
+                )}
+              </div>
+
+              {/* Spacious Tap-Anywhere Prompt Input (16px on mobile prevents iOS zoom/blur) */}
+              <div
+                onClick={() => chatInputRef.current?.focus()}
+                className="w-full min-h-[48px] px-1.5 py-1 cursor-text"
+              >
                 <textarea
                   ref={chatInputRef}
-                  rows={1}
+                  rows={2}
                   value={userPrompt}
                   onChange={(e) => setUserPrompt(e.target.value)}
+                  onFocus={() => {
+                    setOpenDropdown(null);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
@@ -769,28 +762,208 @@ export function ImageTemplateRemixModal({ template, onClose }) {
                   }}
                   placeholder={
                     reEditTarget
-                      ? 'Minor change (e.g. change jacket to red, softer smile)...'
-                      : 'Any changes? (optional, e.g. sunglasses, sunset mood)...'
+                      ? 'Describe your tweak (e.g. red jacket, warmer light)...'
+                      : 'Add any changes or mood (optional)...'
                   }
-                  className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-[#C0C2B8]/50 focus:outline-none resize-none max-h-24 leading-snug"
+                  className="w-full bg-transparent text-[16px] sm:text-sm text-white placeholder-[#C0C2B8]/50 focus:outline-none resize-none max-h-[120px] leading-snug select-text touch-manipulation"
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={isGenerating}
-                className="h-10 sm:h-11 px-3.5 sm:px-5 rounded-2xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.35)] active:scale-95 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+              {/* Bottom Controls Row: Model Dropdown + Larger Ratio Pill + Generate CTA */}
+              <div
+                ref={composerToolbarRef}
+                className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]"
               >
-                {isGenerating ? (
-                  <Loader2 size={15} className="animate-spin" />
-                ) : (
-                  <Send size={14} className="stroke-[2.5]" />
-                )}
-                <span>{reEditTarget ? 'Apply' : 'Generate'}</span>
-                <span className="text-[10px] font-mono font-bold opacity-80">
-                  {activeModelMeta.cost}⚡
-                </span>
-              </button>
+                <div className="flex items-center gap-2 min-w-0">
+                  {/* Model Dropdown */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenDropdown((prev) => (prev === 'model' ? null : 'model'))
+                      }
+                      className={cn(
+                        'h-9 sm:h-10 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95',
+                        openDropdown === 'model'
+                          ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
+                          : 'bg-black/55 border-[#2C3144] hover:border-[#D5FF40]/60 text-white'
+                      )}
+                    >
+                      <Sparkles size={13} className="text-[#D5FF40] shrink-0" />
+                      <span className="truncate max-w-[100px] sm:max-w-[130px]">
+                        {activeModelMeta.shortLabel}
+                      </span>
+                      {activeModelMeta.badge === '2K' && (
+                        <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-[#D5FF40]/20 text-[#D5FF40] shrink-0">
+                          2K
+                        </span>
+                      )}
+                      <ChevronDown
+                        size={13}
+                        className={cn(
+                          'text-[#C0C2B8] shrink-0 transition-transform duration-150',
+                          openDropdown === 'model' && 'rotate-180 text-[#D5FF40]'
+                        )}
+                      />
+                    </button>
+
+                    {openDropdown === 'model' && (
+                      <div className="absolute bottom-full left-0 mb-2 w-64 sm:w-72 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-40 space-y-1">
+                        <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
+                          Model
+                        </div>
+                        {IMAGE_TEMPLATE_MODELS.map((m) => {
+                          const active = activeModelMeta.id === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedModel(m.id);
+                                setOpenDropdown(null);
+                              }}
+                              className={cn(
+                                'w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer',
+                                active
+                                  ? 'bg-[#D5FF40]/15 border border-[#D5FF40]/50 text-white'
+                                  : 'hover:bg-white/[0.06] text-[#C0C2B8] border border-transparent'
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-black text-white truncate">
+                                    {m.label}
+                                  </span>
+                                  {m.badge && (
+                                    <span
+                                      className={cn(
+                                        'text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded',
+                                        m.badge === '2K'
+                                          ? 'bg-[#D5FF40] text-[#0C0C0E]'
+                                          : 'bg-white/10 text-[#D5FF40]'
+                                      )}
+                                    >
+                                      {m.badge}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-[#C0C2B8]/75 truncate mt-0.5">
+                                  {m.desc}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] font-mono font-bold text-[#D5FF40]">
+                                  {m.cost}⚡
+                                </span>
+                                {active && <Check size={13} className="text-[#D5FF40]" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Larger Aspect Ratio Dropdown Pill */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenDropdown((prev) => (prev === 'ratio' ? null : 'ratio'))
+                      }
+                      aria-label="Aspect Ratio"
+                      className={cn(
+                        'h-9 sm:h-10 px-3.5 rounded-xl border text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer active:scale-95',
+                        openDropdown === 'ratio'
+                          ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
+                          : 'bg-black/55 border-[#2C3144] hover:border-[#D5FF40]/60 text-white'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'inline-block rounded-[2px] border-[1.5px] border-[#D5FF40] shrink-0',
+                          RATIO_BOX_CLASSES[aspectRatio] || 'w-3 h-4'
+                        )}
+                      />
+                      <span>{aspectRatio}</span>
+                      <ChevronDown
+                        size={13}
+                        className={cn(
+                          'text-[#C0C2B8] shrink-0 transition-transform duration-150',
+                          openDropdown === 'ratio' && 'rotate-180 text-[#D5FF40]'
+                        )}
+                      />
+                    </button>
+
+                    {openDropdown === 'ratio' && (
+                      <div className="absolute bottom-full left-0 mb-2 w-52 rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-40 space-y-1">
+                        <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
+                          Aspect Ratio
+                        </div>
+                        {IMAGE_ASPECT_RATIOS.map((r) => {
+                          const active = aspectRatio === r.value;
+                          return (
+                            <button
+                              key={r.value}
+                              type="button"
+                              onClick={() => {
+                                setAspectRatio(r.value);
+                                setOpenDropdown(null);
+                              }}
+                              className={cn(
+                                'w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer',
+                                active
+                                  ? 'bg-[#D5FF40]/15 border border-[#D5FF40]/50 text-white'
+                                  : 'hover:bg-white/[0.06] text-[#C0C2B8] border border-transparent'
+                              )}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <span className="w-5 flex items-center justify-center">
+                                  <span
+                                    className={cn(
+                                      'inline-block rounded-[2px] border-[1.5px]',
+                                      active ? 'border-[#D5FF40]' : 'border-[#C0C2B8]/80',
+                                      RATIO_BOX_CLASSES[r.value] || 'w-3 h-3'
+                                    )}
+                                  />
+                                </span>
+                                <div>
+                                  <div className="text-xs font-mono font-bold text-white leading-tight">
+                                    {r.label}
+                                  </div>
+                                  {r.hint && (
+                                    <div className="text-[10px] text-[#C0C2B8]/70">
+                                      {r.hint}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              {active && <Check size={13} className="text-[#D5FF40] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Generate CTA */}
+                <button
+                  type="submit"
+                  disabled={isGenerating}
+                  className="h-9 sm:h-10 px-4 sm:px-5 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {isGenerating ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Send size={14} className="stroke-[2.5]" />
+                  )}
+                  <span>{reEditTarget ? 'Apply' : 'Generate'}</span>
+                  <span className="text-[10px] font-mono font-bold opacity-80">
+                    {activeModelMeta.cost}⚡
+                  </span>
+                </button>
+              </div>
             </div>
           </form>
 
@@ -814,9 +987,10 @@ export function ImageTemplateRemixModal({ template, onClose }) {
               />
             </div>
           )}
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+        </div>
+      </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
 
