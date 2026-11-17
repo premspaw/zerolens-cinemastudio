@@ -84,49 +84,35 @@ export default function createRouter(deps) {
             // Always take it from the authenticated session, never the request body.
             req.body.userId = targetUserId;
 
-            // Deduct credits based on model + resolution/quality (+30% margin @ ₹96/USD,
-            // factoring input prompt/reference tokens, thinking/text output tokens, and image output tokens)
-            let requiredCredits = 9; // Default: Nano Banana 2 (1K / standard)
+            // Deduct credits based on the model
+            let requiredCredits = 1; // Default (Nano Banana 2)
             const modelLower = (model || '').toLowerCase();
-            const q = String(req.body.quality || 'medium').toLowerCase();
-            const sizeHint = String(req.body.imageSize || req.body.resolution || req.body.quality || req.body.size || '1k').toLowerCase();
-            const is4K = sizeHint.includes('4k') || sizeHint.includes('4096') || q === 'max';
-            const is2K = !is4K && (sizeHint.includes('2k') || sizeHint.includes('2048') || sizeHint.includes('1080p'));
-            const isOpenAIHigh = q === 'high';
-            const isOpenAIMax = q === 'xhigh' || q === 'max' || q === 'hd' || q === '2k' || q === '4k';
-            const isOpenAILow = q === 'low' || q === 'sd';
+            const q = (req.body.quality || 'medium').toLowerCase();
 
             if (modelLower.includes('sunburst') || modelLower === 'gpt-image-2.5-sunburst') {
-                if (isOpenAILow) requiredCredits = 4;
-                else if (isOpenAIMax) requiredCredits = 30;
-                else if (isOpenAIHigh) requiredCredits = 22;
-                else requiredCredits = 8; // medium / auto (1K)
+                if (q === 'low') requiredCredits = 1.5;
+                else if (q === 'xhigh' || q === 'max') requiredCredits = 3.5;
+                else if (q === 'high') requiredCredits = 2.5;
+                else requiredCredits = 2.5; // medium / auto
             } else if (modelLower.includes('flare') || modelLower === 'gpt-image-2.5-flare') {
-                if (isOpenAILow) requiredCredits = 4;
-                else if (isOpenAIMax) requiredCredits = 25;
-                else if (isOpenAIHigh) requiredCredits = 18;
-                else requiredCredits = 6; // medium / auto (1K)
+                if (q === 'low') requiredCredits = 1;
+                else if (q === 'xhigh' || q === 'max') requiredCredits = 2.5;
+                else if (q === 'high') requiredCredits = 2;
+                else requiredCredits = 1.5; // medium / auto
             } else if (modelLower === 'gpt-image-2' || modelLower === 'gpt-image-pro') {
-                if (isOpenAILow) requiredCredits = 4;
-                else if (isOpenAIMax) requiredCredits = 27;
-                else if (isOpenAIHigh) requiredCredits = 20;
-                else requiredCredits = 7; // medium / auto (1K)
+                if (q === 'low') requiredCredits = 1;
+                else if (q === 'high' || q === 'xhigh') requiredCredits = 3;
+                else requiredCredits = 2; // medium / auto
             } else if (modelLower.includes('gpt') || modelLower.includes('openai') || modelLower.includes('dall')) {
-                requiredCredits = 8; // OpenAI / DALL-E standard
+                requiredCredits = 3; // OpenAI DALL-E costs 3 credits
             } else if (modelLower.includes('pro')) {
-                // Nano Banana Pro (gemini-3-pro-image-preview): $2/1M in, $12/1M text, $120/1M image
-                if (is4K) requiredCredits = 40;
-                else if (is2K) requiredCredits = 27;
-                else requiredCredits = 19; // 1K
+                requiredCredits = 3;
             } else if (modelLower === 'nano-banana-2-lite' || modelLower === 'nb2-lite' || modelLower === 'gemini-3.1-flash-lite' || modelLower === 'gemini-3.1-flash-lite-image') {
-                requiredCredits = 5; // NB2 Lite (1K capped: $0.25/1M in, $1.50/1M text, $30/1M img + 30%)
-            } else if (modelLower === 'nano-banana-2-open' || modelLower === 'nb2-open') {
-                requiredCredits = 9; // NB2 Open (1K capped)
-            } else {
-                // Nano Banana 2 / 2.1 (gemini-3.1-flash-image): $0.50/1M in, $3/1M thinking, $60/1M image
-                if (is4K) requiredCredits = 20;
-                else if (is2K) requiredCredits = 13;
-                else requiredCredits = 9; // 1K
+                requiredCredits = 0.5;
+            } else if (modelLower === 'nano-banana-2-open' || modelLower === 'nb2-open' || modelLower === 'gemini-3.1-flash-image') {
+                requiredCredits = 1; // NB2 Open (GA)
+            } else if (modelLower === 'nano-banana' || modelLower === 'banana') {
+                requiredCredits = 1;
             }
 
             const client = deps.supabaseAdmin || deps.supabase;
@@ -220,19 +206,19 @@ export default function createRouter(deps) {
             const targetUserId = user ? user.id : userId;
             const { default: fetch } = await import('node-fetch');
 
-            // 1. Deduct credits (+30% margin @ ₹96/USD, incl. input image + mask + text/image output tokens)
-            let requiredCredits = 9; // Default for Nano Banana 2 (1K)
+            // 1. Deduct credits: Nano Banana 2 inpaint costs 2 credits, GPT inpaint costs 3 credits
+            let requiredCredits = 2; // Default for Nano Banana 2
             const mLower = (model || '').toLowerCase();
             if (mLower.includes('sunburst') || mLower === 'gpt-image-2.5-sunburst') {
-                requiredCredits = 8;
+                requiredCredits = 3.5;
             } else if (mLower.includes('flare') || mLower === 'gpt-image-2.5-flare') {
-                requiredCredits = 6;
+                requiredCredits = 2.5;
             } else if (mLower === 'gpt' || mLower === 'gpt-image-2') {
-                requiredCredits = 7;
+                requiredCredits = 3;
             } else if (mLower === 'gemini-3-pro-image-preview' || mLower === 'nano-banana-pro' || mLower === 'pro') {
-                requiredCredits = 19;
-            } else if (mLower === 'nano-banana-2-lite' || mLower === 'nb2-lite' || mLower === 'gemini-3.1-flash-lite' || mLower === 'gemini-3.1-flash-lite-image') {
                 requiredCredits = 5;
+            } else if (mLower === 'nano-banana-2-lite' || mLower === 'nb2-lite' || mLower === 'gemini-3.1-flash-lite' || mLower === 'gemini-3.1-flash-lite-image') {
+                requiredCredits = 0.5;
             }
 
             if (targetUserId) {

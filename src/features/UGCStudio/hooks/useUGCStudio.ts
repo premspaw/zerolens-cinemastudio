@@ -10,7 +10,7 @@ import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import { cn } from '../../../lib/utils';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
-import { calculateEngineCredits, calculateImageEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
+import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
 import { buildNicheHookContext } from '../constants/hookLibrary';
@@ -3517,8 +3517,12 @@ DIALOGUE TO SAY EXACTLY: "${sc.dialog}". Keep one consistent voice and delivery;
   };
 
   const getImageCost = () => {
-    const resolvedId = imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nano_banana' ? 'nano-banana-pro' : imgEngine;
-    return calculateImageEngineCredits(resolvedId, { quality: gpt2Quality || 'medium' });
+    if (imgEngine === 'gpt-image-2.5-sunburst') return 2.5;
+    if (imgEngine === 'gpt-image-2.5-flare') return 1.5;
+    if (imgEngine === 'gpt2') return 2;
+    if (imgEngine === 'nb2-lite') return 0.5;
+    if (imgEngine === 'nano_banana' || imgEngine === 'nano-banana-pro') return 3;
+    return 1;
   };
 
   const getCurrentCost = (isMontage = false, customDuration?: number) => {

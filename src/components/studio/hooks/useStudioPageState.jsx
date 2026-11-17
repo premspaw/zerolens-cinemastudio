@@ -2652,8 +2652,7 @@ export function useStudioPageState() {
         }
       } else {
         if (spendShorts && userId) {
-          const upscaleCost = SHORTS_COST.image_upscale_4k || 13;
-          const spendResult = await spendShorts(userId, upscaleCost, 'image_upscale_4k');
+          const spendResult = await spendShorts(userId, 2, 'image_upscale_4k');
           if (!spendResult.success) {
             if (showToast) showToast("Insufficient Shorts for 2K upscale.", "error");
             return;

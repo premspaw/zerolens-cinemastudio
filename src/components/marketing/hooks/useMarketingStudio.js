@@ -3,7 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
-import { calculateImageEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
+import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
 import {
   ENGINES,
@@ -395,7 +395,12 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const getRequiredCredits = (engineId, customDuration) => {
         const duration = customDuration ?? videoDuration;
         if (generateMode === 'image') {
-            return calculateImageEngineCredits(engineId, { quality });
+            if (engineId === 'gpt-image-2') {
+                if (quality === 'low') return 1;
+                if (quality === 'high') return 5;
+                return 3; // default medium (HD)
+            }
+            return IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
         }
         if (engineId === 'omni-flash') {
             return getOmniFlashRatePerSec('1080p') * duration;
@@ -612,7 +617,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         setIsGenerating(true);
         
         const costKey = 'image_upscale_4k';
-        const requiredCredits = targetRes === '4K' ? 40 : 13;
+        const requiredCredits = targetRes === '4K' ? 5 : 2;
 
         try {
             // Check if user can afford

@@ -1190,7 +1190,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
           model: imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.5-sunburst' : imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.5-flare' : imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2.1',
           prompt,
           aspect_ratio: aspectRatio,
-          size: '1K',
+          size: '2K',
           userId: currentUserId,
           creditReason: 'veo_fast',
           folder: 'ugc/generated',

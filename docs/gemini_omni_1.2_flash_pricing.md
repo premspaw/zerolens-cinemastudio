@@ -60,18 +60,3 @@ Even with images, prompt text, and reasoning tokens, input + text output adds on
 
 > *Includes Video Generation, Keyframe Transition, Video Extension (`extend`), Video Edit (`edit`), and UGC Talking-Head/Storyboard/Montage across `/api/omni-i2v`, AI Studio, and UGC Studio.*
 
----
-
-## 5. AI Studio & UGC Studio Image Generation (+30% Margin @ ₹96/USD)
-
-Accounts for **prompt & reference image input tokens**, **thinking/text output tokens** (`thinkingLevel: "MEDIUM"` on Google), and **image output tokens** (`1K` / `2K` / `4K` or OpenAI `low` / `medium` / `high` / `max`):
-
-| Engine | Input Rate | Text/Thinking Output | Image Output Rate | **1K / Standard (`720p`)** | **2K / High (`1080p`)** | **4K / Max (`4k`)** |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Nano Banana 2 Lite** | $0.25 / 1M | $1.50 / 1M | $30.00 / 1M (1K cap) | **5 ⚡** (`$0.035` → ₹3.32 × 1.3) | — *(1K cap)* | — *(1K cap)* |
-| **Nano Banana 2 / 2.1** | $0.50 / 1M | $3.00 / 1M | $60.00 / 1M | **9 ⚡** (`$0.070` → ₹6.74 × 1.3) | **13 ⚡** (`$0.104` → ₹9.96 × 1.3) | **20 ⚡** (`$0.154` → ₹14.80 × 1.3) |
-| **Nano Banana Pro** | $2.00 / 1M | $12.00 / 1M | $120.00 / 1M | **19 ⚡** (`$0.148` → ₹14.17 × 1.3) | **27 ⚡** (`$0.215` → ₹20.62 × 1.3) | **40 ⚡** (`$0.316` → ₹30.30 × 1.3) |
-| **GPT 2.5 Flare** *(Low: 4⚡)* | $5/1M text · $8/1M img | — | $30.00 / 1M | **6 ⚡** *(medium/auto)* | **18 ⚡** *(high)* | **25 ⚡** *(xhigh/max)* |
-| **GPT Image 2 Pro** *(Low: 4⚡)* | $5/1M text · $8/1M img | — | $30.00 / 1M | **7 ⚡** *(medium/auto)* | **20 ⚡** *(high)* | **27 ⚡** *(xhigh/max)* |
-| **GPT 2.5 Sunburst** *(Low: 4⚡)* | $5/1M text · $8/1M img | — | $30.00 / 1M | **8 ⚡** *(medium/auto)* | **22 ⚡** *(high)* | **30 ⚡** *(xhigh/max)* |
-

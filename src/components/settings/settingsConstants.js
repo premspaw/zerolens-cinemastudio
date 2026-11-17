@@ -16,8 +16,8 @@ export const SHORTS_RATE_GUIDE = [
   {
     id: 'image',
     label: 'AI Studio Image',
-    cost: '5–27⚡',
-    detail: 'Lite 5⚡ · NB2 9⚡ · GPT 6–8⚡',
+    cost: '0.5–3⚡',
+    detail: 'Nano Banana / GPT 2.5',
     color: 'text-violet-300 bg-violet-500/10 border-violet-500/25'
   },
   {

@@ -1,7 +1,6 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { useAppStore } from '../../../../store';
 import { resolveUrl, getApiUrl } from '../../../../config/apiConfig';
-import { SHORTS_COST } from '../../../../config/shortsConfig';
 import { extractVideoFrame } from '../../../../lib/videoUtils';
 
 export function useLightboxMedia({
@@ -132,7 +131,7 @@ export function useLightboxMedia({
     if (showToast) showToast("Initiating narrative edit using Gemini...", "info");
 
     try {
-      const spendResult = await useAppStore.getState().spendShorts(userId, SHORTS_COST.image_nano_banana_2 || 9, 'image_upscale_4k');
+      const spendResult = await useAppStore.getState().spendShorts(userId, 2, 'image_upscale_4k');
       if (!spendResult.success) {
         setIsEditingStory(false);
         setShowEditStoryModal(false);

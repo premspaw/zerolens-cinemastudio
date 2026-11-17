@@ -605,12 +605,11 @@ export function useCinematicStudio() {
           throw new Error("Video upscale API returned no URL.");
         }
       } else {
-        const upscaleCost = SHORTS_COST.image_upscale_4k || 13;
-        const spendResult = await spendShorts(userId, upscaleCost, 'image_upscale_4k');
+        const spendResult = await spendShorts(userId, 2, 'image_upscale_4k');
         if (!spendResult.success) {
           if (spendResult.reason === 'unauthenticated') {
             useAppStore.getState().setShowingAuthModal(true);
-          } else if (spendResult.reason === 'insufficient_funds' || userCredits < upscaleCost) {
+          } else if (spendResult.reason === 'insufficient_funds' || userCredits < 2) {
             if (showToast) showToast("Insufficient Shorts! Redirecting to pricing...", "info");
             useAppStore.getState().setActiveTab('pricing');
           } else {
@@ -2318,7 +2317,7 @@ STRICTLY NO labels, text, banners, subtitles, grids, borders, lines, or watermar
             const tweakedPrompt = `${finalPrompt} [seed: ${seedVal}]`;
 
             const resVal = resolution === '480p' ? 'SD' : resolution === '720p' ? '1K' : resolution === '1080p' ? '2K' : '4K';
-            const qualityVal = resolution === '4k' ? 'max' : resolution === '1080p' ? 'high' : resolution === '720p' ? 'medium' : 'low';
+            const qualityVal = resolution === '4k' ? 'max' : resolution === '1080p' ? 'xhigh' : resolution === '720p' ? 'high' : 'medium';
 
             const _adminTrialOn = localStorage.getItem('useAdminTrialApiKey') === 'true';
             const _adminKey = localStorage.getItem('adminTrialApiKey') || '';

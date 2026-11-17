@@ -8,11 +8,11 @@ const ENGINES = [
 ];
 
 const IMAGE_ENGINES = [
-  { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', desc: 'Best for precision edits & studio lighting',  cost: 8 },
-  { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    desc: 'Best for fast everyday marketing visuals',    cost: 6 },
-  { id: 'nano-banana-2.1',        label: 'Nano Banana 2.1',  desc: 'Best for photorealistic product shots',       cost: 9 },
-  { id: 'nano-banana-pro',        label: 'Nano Banana Pro',  desc: 'Best for ultra-sharp luxury detail',          cost: 19 },
-  { id: 'gpt-image-2',            label: 'GPT Image Pro',    desc: 'Best for posters, layouts & clean text',      cost: 7 },
+  { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', desc: 'Best for precision edits & studio lighting',  cost: 2.5 },
+  { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    desc: 'Best for fast everyday marketing visuals',    cost: 1.5 },
+  { id: 'nano-banana-2.1',        label: 'Nano Banana 2.1',  desc: 'Best for photorealistic product shots',       cost: 1 },
+  { id: 'nano-banana-pro',        label: 'Nano Banana Pro',  desc: 'Best for ultra-sharp luxury detail',          cost: 3 },
+  { id: 'gpt-image-2',            label: 'GPT Image Pro',    desc: 'Best for posters, layouts & clean text',      cost: 2 },
 ];
 
 const MARKETING_BASE_SYSTEM_PROMPT =
@@ -57,10 +57,10 @@ const MARKETING_CAMPAIGN_TYPES = [
 ];
 
 const ADS_STUDIO_ENGINES = [
-  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0',      badge: '1.0 Workflow',  cost: 9,  desc: 'Best for brief-to-ad product campaigns' },
-  { id: 'openai-2.5-sunburst',        label: 'Studio Sunburst 2.5', badge: 'Billboard Pro', cost: 8,  desc: 'Best for billboard typography & studio light' },
-  { id: 'openai-2.5-flare',           label: 'Studio Flare 2.5',    badge: 'Ultra-Fast',    cost: 6,  desc: 'Best for fast high-contrast feed ads' },
-  { id: 'nano-banana-pro',            label: 'Nano Banana Pro',     badge: '4K Studio',     cost: 19, desc: 'Best for photorealistic product ads' },
+  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0',      badge: '1.0 Workflow',  cost: 3,   desc: 'Best for brief-to-ad product campaigns' },
+  { id: 'openai-2.5-sunburst',        label: 'Studio Sunburst 2.5', badge: 'Billboard Pro', cost: 2.5, desc: 'Best for billboard typography & studio light' },
+  { id: 'openai-2.5-flare',           label: 'Studio Flare 2.5',    badge: 'Ultra-Fast',    cost: 1.5, desc: 'Best for fast high-contrast feed ads' },
+  { id: 'nano-banana-pro',            label: 'Nano Banana Pro',     badge: '4K Studio',     cost: 1,   desc: 'Best for 4K photorealistic product ads' },
 ];
 
 const ADS_NICHES = [
