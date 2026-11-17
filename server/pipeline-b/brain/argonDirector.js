@@ -410,7 +410,7 @@ ${cleanedGroundTruthScript || 'Deliver a punchy, confident, stumble-free explain
 """
 
 ${wordTranscript ? `
-REAL WORD-LEVEL TRANSCRIPT (Whisper ASR on the raw audio — this is the ground truth of what was actually said, with exact raw timestamps in seconds):
+REAL WORD-LEVEL TRANSCRIPT (ASR on the raw audio — this is the ground truth of what was actually said, with exact raw timestamps in seconds):
 """
 ${wordTranscript}
 """

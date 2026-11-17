@@ -1,7 +1,7 @@
 // server/pipeline-b/media/wordTranscriber.js — Real word-level ASR + clean-timeline caption remap
-// Restores the Wonder-era contract: captions come from REAL audio words (Whisper), never
-// from the LLM's guess. Argon decides WHAT to cut using these exact words; captions are then
-// remapped through the kept EDL segments so every spoken word appears, in sync.
+// Restores the Wonder-era contract: captions come from REAL audio words (Deepgram Nova-3 primary,
+// OpenAI Whisper fallback), never from the LLM's guess. Argon decides WHAT to cut using these exact
+// words; captions are then remapped through the kept EDL segments so every spoken word appears, in sync.
 // Strict ZeroLens Law: File must remain <= 600 lines.
 
 import fs from 'fs';
@@ -29,64 +29,111 @@ export async function extractSpeechAudio(videoPath, outPath) {
   return outPath;
 }
 
+async function transcribeWithDeepgram(buf, apiKey, onLog) {
+  const model = process.env.DEEPGRAM_MODEL || 'nova-3';
+  const qs = new URLSearchParams({
+    model,
+    smart_format: 'true',
+    punctuate: 'true',
+    filler_words: 'true',
+    utterances: 'true',
+  });
+  if (process.env.DEEPGRAM_LANGUAGE) qs.set('language', process.env.DEEPGRAM_LANGUAGE);
+  onLog('ASR_STARTED', { provider: 'deepgram', model, bytes: buf.length });
+  const res = await fetch(`https://api.deepgram.com/v1/listen?${qs.toString()}`, {
+    method: 'POST',
+    headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'audio/mpeg' },
+    body: buf,
+    signal: AbortSignal.timeout(180000),
+  });
+  if (!res.ok) throw new Error(`Deepgram HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const json = await res.json();
+  const maxDur = Number(json?.metadata?.duration) || Infinity;
+  const alt = json?.results?.channels?.[0]?.alternatives?.[0] || {};
+  const words = (Array.isArray(alt.words) ? alt.words : [])
+    .map((w) => {
+      const start = Math.max(0, +Number(w.start).toFixed(3));
+      const rawEnd = Math.min(maxDur, +Number(w.end).toFixed(3));
+      return {
+        word: String(w.punctuated_word || w.word || '').trim(),
+        start,
+        end: rawEnd <= start ? +(Math.min(maxDur, start + 0.08)).toFixed(3) : rawEnd,
+      };
+    })
+    .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end));
+  onLog('ASR_COMPLETED', { provider: 'deepgram', model, words: words.length });
+  return { words, text: alt.transcript || words.map((w) => w.word).join(' '), source: 'deepgram' };
+}
+
+async function transcribeWithWhisper(buf, apiKey, onLog) {
+  const model = process.env.PIPELINE_B_ASR_MODEL || 'whisper-1';
+  const form = new FormData();
+  form.append('file', new Blob([buf], { type: 'audio/mpeg' }), 'speech.mp3');
+  form.append('model', model);
+  form.append('response_format', 'verbose_json');
+  form.append('timestamp_granularities[]', 'word');
+  form.append('timestamp_granularities[]', 'segment');
+  // A prompt with disfluencies keeps Whisper from silently "cleaning" retakes/fillers.
+  form.append('prompt', 'Umm, so, uh... I mean, like, the the video. Okay, let me, let me say that again.');
+
+  onLog('ASR_STARTED', { provider: 'whisper', model, bytes: buf.length });
+  const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: form,
+    signal: AbortSignal.timeout(180000),
+  });
+  if (!res.ok) throw new Error(`Whisper HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const json = await res.json();
+  let rawWordList = Array.isArray(json.words) ? json.words : [];
+  if (rawWordList.length === 0 && Array.isArray(json.segments) && json.segments.length > 0) {
+    for (const seg of json.segments) {
+      const segTokens = String(seg.text || '').trim().split(/\s+/).filter(Boolean);
+      if (!segTokens.length) continue;
+      const s0 = Number(seg.start) || 0;
+      const s1 = Math.max(s0 + 0.15 * segTokens.length, Number(seg.end) || s0 + 0.3 * segTokens.length);
+      const step = (s1 - s0) / segTokens.length;
+      segTokens.forEach((tok, idx) => {
+        rawWordList.push({ word: tok, start: +(s0 + idx * step).toFixed(3), end: +(s0 + (idx + 1) * step).toFixed(3) });
+      });
+    }
+  }
+  const words = rawWordList
+    .map((w) => ({ word: String(w.word || '').trim(), start: +Number(w.start).toFixed(3), end: +Number(w.end).toFixed(3) }))
+    .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end))
+    .map((w) => (w.end <= w.start ? { ...w, end: +(w.start + 0.08).toFixed(3) } : w));
+  attachPunctuation(words, json.text || '');
+  onLog('ASR_COMPLETED', { provider: 'whisper', model, words: words.length });
+  return { words, text: json.text || words.map((w) => w.word).join(' '), source: 'whisper' };
+}
+
 /**
- * Transcribes the RAW video with OpenAI Whisper word timestamps.
+ * Transcribes the RAW video with word-level timestamps.
+ * Primary: Deepgram Nova-3 (`DEEPGRAM_API_KEY`). Fallback: OpenAI Whisper (`OPENAI_API_KEY`).
  * Returns { words: [{word,start,end}], text, source }.
  */
 export async function transcribeWords({ videoPath, runDir, onLog = () => {} }) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    onLog('ASR_UNCONFIGURED', { reason: 'OPENAI_API_KEY missing' });
+  const deepgramKey = process.env.DEEPGRAM_API_KEY;
+  const openAiKey = process.env.OPENAI_API_KEY;
+  if (!deepgramKey && !openAiKey) {
+    onLog('ASR_UNCONFIGURED', { reason: 'DEEPGRAM_API_KEY and OPENAI_API_KEY missing' });
     return { words: [], text: '', source: 'none' };
   }
   const audioPath = path.join(runDir || path.dirname(videoPath), `asr_${Date.now()}.mp3`);
   try {
     await extractSpeechAudio(videoPath, audioPath);
     const buf = fs.readFileSync(audioPath);
-    const form = new FormData();
-    form.append('file', new Blob([buf], { type: 'audio/mpeg' }), 'speech.mp3');
-    form.append('model', process.env.PIPELINE_B_ASR_MODEL || 'whisper-1');
-    form.append('response_format', 'verbose_json');
-    form.append('timestamp_granularities[]', 'word');
-    form.append('timestamp_granularities[]', 'segment');
-    // A prompt with disfluencies keeps Whisper from silently "cleaning" retakes/fillers,
-    // so Argon can actually see (and cut) them.
-    form.append('prompt', 'Umm, so, uh... I mean, like, the the video. Okay, let me, let me say that again.');
 
-    onLog('ASR_STARTED', { model: 'whisper-1', bytes: buf.length });
-    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: form,
-      signal: AbortSignal.timeout(180000),
-    });
-    if (!res.ok) throw new Error(`Whisper HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
-    const json = await res.json();
-    let rawWordList = Array.isArray(json.words) ? json.words : [];
-    if (rawWordList.length === 0 && Array.isArray(json.segments) && json.segments.length > 0) {
-      for (const seg of json.segments) {
-        const segTokens = String(seg.text || '').trim().split(/\s+/).filter(Boolean);
-        if (!segTokens.length) continue;
-        const s0 = Number(seg.start) || 0;
-        const s1 = Math.max(s0 + 0.15 * segTokens.length, Number(seg.end) || s0 + 0.3 * segTokens.length);
-        const step = (s1 - s0) / segTokens.length;
-        segTokens.forEach((tok, idx) => {
-          rawWordList.push({
-            word: tok,
-            start: +(s0 + idx * step).toFixed(3),
-            end: +(s0 + (idx + 1) * step).toFixed(3),
-          });
-        });
+    if (deepgramKey) {
+      try {
+        return await transcribeWithDeepgram(buf, deepgramKey, onLog);
+      } catch (dgErr) {
+        onLog('ASR_PRIMARY_FAILED', { provider: 'deepgram', error: dgErr.message });
+        console.warn('[WORD-ASR] Deepgram primary failed:', dgErr.message);
+        if (!openAiKey) throw dgErr;
       }
     }
-    const words = rawWordList
-      .map((w) => ({ word: String(w.word || '').trim(), start: +Number(w.start).toFixed(3), end: +Number(w.end).toFixed(3) }))
-      .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end))
-      .map((w) => (w.end <= w.start ? { ...w, end: +(w.start + 0.08).toFixed(3) } : w));
-    // Restore punctuation from the segment text onto words (Whisper words are bare).
-    attachPunctuation(words, json.text || '');
-    onLog('ASR_COMPLETED', { words: words.length });
-    return { words, text: json.text || words.map((w) => w.word).join(' '), source: 'whisper' };
+    return await transcribeWithWhisper(buf, openAiKey, onLog);
   } catch (err) {
     onLog('ASR_FAILED', { error: err.message });
     console.warn('[WORD-ASR] transcription failed:', err.message);

@@ -238,9 +238,9 @@ export async function executePipelineBRun({
   const framingFallback = !logEntries.some((l) => l.event === 'FRAMING_ANALYSIS_SUCCESS');
   const ffmpegFallback = Boolean(cutResult?.fallbackUsed);
   const sfxFallback = Boolean(sfxFailLog) || !soundEffectsTrack;
-  const asrFailed = Boolean(asrFailLog) || (asr?.source !== 'whisper' && rawWords.length === 0);
+  const asrFailed = (Boolean(asrFailLog) && rawWords.length === 0) || (!['deepgram', 'whisper'].includes(asr?.source) && rawWords.length === 0);
   editPlan.executionAudit = {
-    asrMode: asrFailed ? 'fallback' : 'whisper',
+    asrMode: asrFailed ? 'fallback' : (asr?.source || 'deepgram'),
     ...(asrFailLog?.meta?.error || asrFailLog?.meta?.reason
       ? { asrError: asrFailLog.meta.error || asrFailLog.meta.reason }
       : {}),
