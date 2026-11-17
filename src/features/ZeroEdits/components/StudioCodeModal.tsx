@@ -1,14 +1,10 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Code2,
   Play,
-  FileCode,
   RotateCcw,
-  Copy,
-  Check,
   Download,
-  Video,
+  Film,
   X,
   Disc3,
   Pause,
@@ -113,95 +109,27 @@ export default function StudioCodeModal({
         {/* Modal Header */}
         <div className="px-5 py-3.5 border-b border-[#2A2E3D] flex flex-wrap items-center justify-between gap-3 bg-[#0A0B0E]/80">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-[#D5FF40] grid place-items-center text-[#0A0B0E] shrink-0 shadow-sm font-bold">
-              <Code2 size={17} />
+            <div className="w-9 h-9 rounded-xl bg-[#D5FF40] grid place-items-center text-[#0A0B0E] shrink-0 shadow-sm">
+              <Film size={17} />
             </div>
             <div>
-              <div className="serif text-[19px] font-bold leading-none text-white">
+              <div className="font-['Space_Grotesk','Poppins',sans-serif] text-[17px] sm:text-[18px] font-bold tracking-tight leading-none text-white">
                 {isFullReelMode
-                  ? `<FullReel${timing} /> Complete Video Reel`
+                  ? `${timing} Complete Video Reel`
                   : codeModalBeat
-                  ? `<Beat${codeModalBeat.id} /> Component`
-                  : "React Component"}
+                  ? `Scene ${codeModalBeat.id} Preview`
+                  : "Video Reel Preview"}
               </div>
-              <div className="mono text-[11px] text-[#C0C2B8] mt-1">
+              <div className="font-['Poppins','Inter',sans-serif] text-[11px] font-medium text-[#A2A8B4] mt-1">
                 {isFullReelMode
-                  ? `Full ${timing} video • All ${currentBeats.length} beats sequenced • 60fps`
-                  : "Gemini 4 Argon • 9:16 reel"}
+                  ? `${timing} • ${currentBeats.length} scenes • 60fps`
+                  : "9:16 Vertical Reel"}
               </div>
             </div>
-          </div>
-
-          {/* View Switcher Tabs */}
-          <div className="flex items-center bg-[#0A0B0E] p-1 rounded-full border border-[#2A2E3D]">
-            <button
-              onClick={() => setModalTab("preview")}
-              className={`px-3.5 py-1.5 rounded-full mono text-[12px] font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                modalTab === "preview"
-                  ? "bg-[#D5FF40] text-[#0A0B0E] shadow-sm"
-                  : "text-[#C0C2B8] hover:text-white"
-              }`}
-            >
-              <Play size={13} />
-              <span>Live Animation</span>
-            </button>
-            <button
-              onClick={() => setModalTab("code")}
-              className={`px-3.5 py-1.5 rounded-full mono text-[12px] font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                modalTab === "code"
-                  ? "bg-[#D5FF40] text-[#0A0B0E] shadow-sm"
-                  : "text-[#C0C2B8] hover:text-white"
-              }`}
-            >
-              <FileCode size={13} />
-              <span>JSX Code</span>
-            </button>
           </div>
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2">
-            {modalTab === "preview" && (
-              <button
-                onClick={() => setReplayKey((k) => k + 1)}
-                className="px-3 py-1.5 rounded-full border border-[#2A2E3D] bg-[#14161D] hover:bg-[#1C1F2B] mono text-[12px] flex items-center gap-1.5 transition active:scale-95 shadow-sm text-white cursor-pointer"
-                title="Replay animation with spring physics"
-              >
-                <RotateCcw size={13} className="text-[#D5FF40]" />
-                <span className="hidden sm:inline">Replay</span>
-              </button>
-            )}
-
-            <button
-              onClick={handleCopyCode}
-              disabled={
-                isGeneratingCode ||
-                !codeModalContent ||
-                codeModalContent.startsWith("// Connecting")
-              }
-              className="px-3 py-1.5 rounded-full border border-[#2A2E3D] bg-[#14161D] hover:bg-[#1C1F2B] mono text-[12px] flex items-center gap-1.5 transition active:scale-95 shadow-sm text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              {isCodeCopied ? (
-                <Check size={13} className="text-emerald-400" />
-              ) : (
-                <Copy size={13} />
-              )}
-              <span>{isCodeCopied ? "Copied" : "Copy JSX"}</span>
-            </button>
-
-            <button
-              onClick={handleDownloadCode}
-              disabled={
-                isGeneratingCode ||
-                !codeModalContent ||
-                codeModalContent.startsWith("// Connecting")
-              }
-              title="Download raw React/TSX source code"
-              className="px-3 py-1.5 rounded-full bg-[#0A0B0E] border border-[#2A2E3D] text-[#A2A8B4] hover:text-white mono text-[12px] flex items-center gap-1.5 hover:bg-[#1C1F2B] transition active:scale-95 shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <FileCode size={13} />
-              <span>Source .tsx</span>
-            </button>
-
             <button
               onClick={() => {
                 if (activeMessage?.audioStory) {
@@ -228,17 +156,18 @@ export default function StudioCodeModal({
                 }
               }}
               disabled={isGeneratingCode}
-              className="px-3.5 py-1.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[12px] font-bold flex items-center gap-1.5 hover:brightness-105 transition active:scale-95 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-['Poppins','Inter',sans-serif] text-[12px] font-bold flex items-center gap-1.5 hover:brightness-105 transition active:scale-95 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               title={`Render and Download ${
                 activeMessage?.aspectRatio === "16:9" ? "1920x1080" : "1080x1920"
               } MP4 Reel`}
             >
-              <Download size={13} />
+              <Download size={14} />
               <span>Download MP4 Reel</span>
             </button>
 
             <button
               onClick={onClose}
+              aria-label="Close modal"
               className="w-8 h-8 rounded-full bg-[#0A0B0E] hover:bg-[#1C1F2B] grid place-items-center transition active:scale-95 ml-1 text-white cursor-pointer"
             >
               <X size={16} />
@@ -269,8 +198,7 @@ export default function StudioCodeModal({
                 />
               </div>
             </div>
-          ) : modalTab === "preview" ? (
-            (() => {
+          ) : (() => {
               const totalSec =
                 Math.max(
                   Number(currentStoryboard?.duration) || 0,
@@ -625,15 +553,7 @@ export default function StudioCodeModal({
                   </div>
                 </div>
               );
-            })()
-          ) : (
-            /* CODE VIEW */
-            <div className="w-full h-[65vh] rounded-[18px] bg-[#0A0B0E] text-[#C0C2B8] p-4 sm:p-6 overflow-auto font-mono text-[12px] leading-[1.65] border border-[#2A2E3D]">
-              <pre className="select-all whitespace-pre overflow-x-auto text-[#FFFFFF]/90">
-                <code>{codeModalContent}</code>
-              </pre>
-            </div>
-          )}
+            })()}
         </div>
       </div>
     </div>
