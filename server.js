@@ -38,6 +38,24 @@ import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import compression from 'compression';
 import { staticAssetOptions } from './server/http/staticAssets.js';
+import {
+    APP_ROUTES,
+    createMarkdownNegotiationMiddleware,
+    estimateMarkdownTokens,
+    prefersMarkdown
+} from './server/http/markdownNegotiation.js';
+import { discoveryLinkMiddleware, handleApiCatalogRequest } from './server/http/apiCatalog.js';
+import { handleAuthMdRequest } from './server/http/authMd.js';
+import { handleAgentCardRequest } from './server/http/agentCard.js';
+import {
+    handleAgentSkillMarkdownRequest,
+    handleAgentSkillsIndexRequest
+} from './server/http/agentSkills.js';
+import { handleMcpServerCardRequest } from './server/http/mcpServerCard.js';
+import { handleHttpMessageSignaturesDirectoryRequest } from './server/http/webBotAuth.js';
+import { handleAcpDiscoveryRequest } from './server/http/acpDiscovery.js';
+import { handleUcpDiscoveryRequest } from './server/http/ucpDiscovery.js';
+import { createX402PaymentMiddleware, handleX402DiscoveryRequest } from './server/http/x402Payments.js';
 
 import nodeFetch from 'node-fetch';
 import { fetchAllowedProxyResource } from './server/utils/safeProxy.js';
@@ -693,6 +711,12 @@ app.use('/assets', express.static(path.join(__dirname, 'public', 'assets'), {
         res.set('Content-Security-Policy', "default-src 'none'; sandbox");
     }
 }));
+
+// RFC 8288 / RFC 9727 Link headers for homepage agent discovery
+app.use(discoveryLinkMiddleware);
+
+// Content negotiation for agents requesting Accept: text/markdown (HTML remains default)
+app.use(createMarkdownNegotiationMiddleware(__dirname));
 
 // Serve the static, crawlable industry pages before the generic static middleware
 // so their slash and non-slash forms share the canonical page response.
@@ -2567,8 +2591,16 @@ import createEditsRouter from './server/routes/editsRoutes.js';
 import createPipelineBRouter from './server/pipeline-b/pipelineBRouter.js';
 import createPrismRouter from './server/prism-agent/prismRouter.js';
 import { upload as argonUpload, handleArgonAutoEditRequest, DEFAULT_PHOTOSYNTHESIS_MANIFEST } from './server/argonAutoEdit.js';
-import { getOAuthMetadata } from './server/mcp/auth/oauthHandler.js';
+import { getOAuthMetadata, getProtectedResourceMetadata } from './server/mcp/auth/oauthHandler.js';
+import { generateOpenAPISpec } from './server/mcp/openapiSpec.js';
 import { MCP_ISSUER, MCP_RESOURCE } from './server/mcp/auth/oauthHandler.js';
+import { protectedResourceChallengeMiddleware } from './server/mcp/auth/mcpAuthMiddleware.js';
+
+// Attach RFC 9728 WWW-Authenticate resource_metadata challenge on any 401 /api response
+app.use('/api', protectedResourceChallengeMiddleware);
+
+// x402 HTTP 402 payment middleware for /api/x402/* endpoints
+app.use(createX402PaymentMiddleware());
 
 // ── MCP (Model Context Protocol & ChatGPT Actions Gateway) ───────────────────
 const mcpRouterInstance = createMcpRouter(deps);
@@ -2595,13 +2627,63 @@ app.get([
   '/.well-known/oauth-protected-resource/api/mcp'
 ], (req, res) => {
   res.setHeader('Content-Type', 'application/json');
+  res.json(getProtectedResourceMetadata());
+});
+
+// RFC 9727 API Catalog discovery document (application/linkset+json)
+app.get('/.well-known/api-catalog', handleApiCatalogRequest);
+
+// Auth.md agent authentication discovery guide
+app.get('/auth.md', handleAuthMdRequest);
+
+// A2A Agent Card discovery document
+app.get('/.well-known/agent-card.json', handleAgentCardRequest);
+
+// Agent Skills Discovery RFC v0.2.0 index and SKILL.md artifacts
+app.get('/.well-known/agent-skills/index.json', handleAgentSkillsIndexRequest);
+app.get('/.well-known/agent-skills/:skillName/SKILL.md', handleAgentSkillMarkdownRequest);
+
+// MCP Server Card discovery document (SEP-1649)
+app.get('/.well-known/mcp/server-card.json', handleMcpServerCardRequest);
+
+// Web Bot Auth HTTP Message Signatures public key directory (JWKS)
+app.get('/.well-known/http-message-signatures-directory', handleHttpMessageSignaturesDirectoryRequest);
+
+// Agentic Commerce Protocol (ACP) discovery document
+app.get('/.well-known/acp.json', handleAcpDiscoveryRequest);
+
+// Universal Commerce Protocol (UCP) discovery document
+app.get('/.well-known/ucp', handleUcpDiscoveryRequest);
+
+// x402 Payment Protocol discovery & protected endpoints
+app.get(['/.well-known/x402', '/.well-known/x402.json'], handleX402DiscoveryRequest);
+app.get('/api/x402/studio', (_req, res) => {
   res.json({
-    resource: MCP_RESOURCE,
-    authorization_servers: [MCP_ISSUER],
-    scopes_supported: ['generate_image', 'generate_video', 'check_generation', 'list_projects', 'get_project', 'get_usage', 'search', 'fetch'],
-    bearer_methods_supported: ['header'],
-    resource_documentation: 'https://zerolens.in'
+    ok: true,
+    studio: 'ZeroLens AI Studio',
+    workflows: ['ugc', 'ads-studio', 'cinematic-studio', 'edits', 'avatar'],
+    endpoints: {
+      mcp: `${MCP_ISSUER}/api/mcp`,
+      openapi: `${MCP_ISSUER}/openapi.json`
+    }
   });
+});
+app.post('/api/x402/quote', (req, res) => {
+  const durationSec = Math.max(1, Math.min(60, Number(req.body?.durationSec) || 6));
+  const type = req.body?.type === 'image' ? 'image' : 'video';
+  res.json({
+    ok: true,
+    type,
+    durationSec: type === 'video' ? durationSec : null,
+    estimatedShorts: type === 'image' ? 1 : durationSec * 5
+  });
+});
+
+// Root OpenAPI specification with MPP x-payment-info / x-service-info discovery metadata
+app.get('/openapi.json', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.status(200).json(generateOpenAPISpec(MCP_ISSUER));
 });
 
 // ── Credits ──────────────────────────────────────────────────────────────────
@@ -2718,18 +2800,16 @@ app.get(/^\/(?!api).*/, (req, res) => {
 
     // Only known client-side app routes should receive the SPA shell. Returning the
     // shell for every unknown URL makes nonexistent pages look like successful 200s.
-    const appRoutes = new Set([
-        '/', '/edits', '/reels', '/mobile-record', '/playground', '/avatar',
-        '/avatar-studio', '/avatarstudio', '/living-avatar', '/directors-cut',
-        '/marketing', '/ads-studio', '/carousel', '/ugc', '/motion-control', '/assets',
-        '/admin', '/auth', '/settings', '/pricing', '/brand-voice', '/agent',
-        '/cinematic-studio', '/studio', '/yourvoice', '/mcp-connection', '/storyboard',
-        '/templates', '/styles', '/ai-create', '/pipeline-c', '/design', '/remix',
-        '/object-swap', '/ai-influencer', '/creator-influencer', '/remixnfluencer'
-    ]);
     const routePath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
-    if (!appRoutes.has(routePath)) {
+    if (!APP_ROUTES.has(routePath)) {
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        res.vary('Accept');
+        if (prefersMarkdown(req.headers?.accept)) {
+            const notFoundMd = '# Page not found\n\nThe page you requested does not exist.\n\n[Go to ZeroLens home](https://zerolens.in/)\n';
+            res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+            res.setHeader('x-markdown-tokens', String(estimateMarkdownTokens(notFoundMd)));
+            return res.status(404).send(notFoundMd);
+        }
         res.status(404).type('html');
         return res.send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | ZeroLens</title></head><body><main><h1>Page not found</h1><p>The page you requested does not exist.</p><p><a href="/">Go to ZeroLens home</a></p></main></body></html>');
     }

@@ -41,13 +41,32 @@ export function generateOpenAPISpec(baseUrl = (process.env.PUBLIC_APP_URL || 'ht
     get_usage: { readOnlyHint: true, openWorldHint: false, destructiveHint: false, consequential: false }
   };
 
+  const TOOL_PAYMENT_INFO = {
+    generate_image: {
+      intent: 'charge',
+      method: 'card',
+      amount: '1',
+      currency: 'USD',
+      description: 'Generate an AI image (Shorts credit usage depends on model and image count).'
+    },
+    generate_video: {
+      intent: 'charge',
+      method: 'card',
+      amount: '25',
+      currency: 'USD',
+      description: 'Render an AI video (Shorts credit usage depends on model, duration, and resolution).'
+    }
+  };
+
   uniqueTools.forEach(tool => {
     const hints = TOOL_HINTS[tool.name] || { readOnlyHint: true, openWorldHint: false, destructiveHint: false, consequential: false };
+    const paymentInfo = TOOL_PAYMENT_INFO[tool.name];
     const pathName = `/api/mcp/action/${tool.name}`;
     paths[pathName] = {
       post: {
         summary: tool.description,
         operationId: tool.name,
+        ...(paymentInfo ? { 'x-payment-info': paymentInfo } : {}),
         'x-openai-isConsequential': hints.consequential,
         readOnlyHint: hints.readOnlyHint,
         openWorldHint: hints.openWorldHint,
@@ -103,6 +122,13 @@ export function generateOpenAPISpec(baseUrl = (process.env.PUBLIC_APP_URL || 'ht
 
   return {
     openapi: '3.0.1',
+    'x-service-info': {
+      categories: ['ai', 'media', 'video', 'image-generation'],
+      docs: {
+        homepage: cleanBaseUrl,
+        llms: `${cleanBaseUrl}/llms.txt`
+      }
+    },
     info: {
       title: 'ZeroLens AI Studio API for ChatGPT',
       description: 'ZeroLens image and cinematic video generation tools, project management, and credit tracking for ChatGPT Apps & OpenAI Actions.',

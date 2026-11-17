@@ -1,12 +1,15 @@
 User-agent: *
+Content-Signal: ai-train=no, search=yes, ai-input=yes
 Allow: /
 
 # Allow ChatGPT Search to discover and cite public ZeroLens pages.
 User-agent: OAI-SearchBot
+Content-Signal: ai-train=no, search=yes, ai-input=yes
 Allow: /
 
 # Training crawler; separate from ChatGPT Search discovery.
 User-agent: GPTBot
+Content-Signal: ai-train=no, search=no, ai-input=no
 Disallow: /
 
 Sitemap: https://zerolens.in/sitemap.xml

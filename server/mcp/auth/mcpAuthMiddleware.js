@@ -1,4 +1,4 @@
-import { verifyAccessToken, MCP_RESOURCE } from './oauthHandler.js';
+import { verifyAccessToken, MCP_ISSUER, MCP_RESOURCE } from './oauthHandler.js';
 
 /** Authenticate credentials; user ids, email addresses and query strings are never credentials. */
 export async function resolveMcpUser(req, deps = {}) {
@@ -28,4 +28,21 @@ export function createMcpAuthMiddleware(deps = {}) {
     }
     req.user=user;return next();
   };
+}
+
+/**
+ * Ensure any 401 API response includes an RFC 9728 WWW-Authenticate resource_metadata challenge.
+ */
+export function protectedResourceChallengeMiddleware(_req, res, next) {
+  if (typeof res.writeHead === 'function') {
+    const originalWriteHead = res.writeHead.bind(res);
+    res.writeHead = function writeHeadWithResourceMetadata(statusCode, ...args) {
+      if (statusCode === 401 && !res.getHeader('WWW-Authenticate')) {
+        const metadataUrl = `${MCP_ISSUER}/.well-known/oauth-protected-resource`;
+        res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl}"`);
+      }
+      return originalWriteHead(statusCode, ...args);
+    };
+  }
+  return next();
 }

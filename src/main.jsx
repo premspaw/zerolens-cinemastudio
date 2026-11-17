@@ -2,6 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import { useAppStore } from './store.js'
+import { registerWebMcpTools } from './utils/webMcp.js'
 
 // Auto-reload on stale Vite dynamic import chunk load failures (common after new production deployments)
 window.addEventListener('vite:preload-error', (event) => {
@@ -42,6 +44,17 @@ window.addEventListener('error', (event) => {
     event.preventDefault();
   }
 });
+
+const unregisterWebMcp = registerWebMcpTools({
+  onNavigateTab: (tab) => useAppStore.getState().setActiveTab(tab),
+});
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', unregisterWebMcp, { once: true });
+}
+if (import.meta.hot) {
+  import.meta.hot.dispose(unregisterWebMcp);
+}
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

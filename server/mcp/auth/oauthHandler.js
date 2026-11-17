@@ -235,8 +235,19 @@ export async function handleUserInfoGet(req,res,user){
 export function getOAuthMetadata(baseUrl=MCP_ISSUER){
   const base=baseUrl.replace(/\/+$/,'');
   return {issuer:base,authorization_response_iss_parameter_supported:true,authorization_endpoint:base+'/api/mcp/auth/authorize',token_endpoint:base+'/api/mcp/auth/token',
-    userinfo_endpoint:base+'/api/mcp/auth/userinfo',registration_endpoint:base+'/api/mcp/auth/register',
+    userinfo_endpoint:base+'/api/mcp/auth/userinfo',registration_endpoint:base+'/api/mcp/auth/register',jwks_uri:base+'/api/mcp/auth/jwks.json',
     response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],
-    token_endpoint_auth_methods_supported:['client_secret_post','client_secret_basic','none'],code_challenge_methods_supported:['S256'],scopes_supported:['generate_image','generate_video','check_generation','list_projects','get_project','get_usage','search','fetch']};
+    token_endpoint_auth_methods_supported:['client_secret_post','client_secret_basic','none'],code_challenge_methods_supported:['S256'],scopes_supported:['generate_image','generate_video','check_generation','list_projects','get_project','get_usage','search','fetch'],
+    agent_auth:{skill:base+'/auth.md',register_uri:base+'/api/mcp/auth/register',identity_types_supported:['identity_assertion'],identity_assertion:{assertion_types_supported:['urn:ietf:params:oauth:token-type:id-jag'],credential_types_supported:['bearer']}}};
+}
+export function getProtectedResourceMetadata(baseUrl=MCP_ISSUER){
+  const base=baseUrl.replace(/\/+$/,'');
+  return {
+    resource:base+'/api/mcp',
+    authorization_servers:[base],
+    scopes_supported:['generate_image','generate_video','check_generation','list_projects','get_project','get_usage','search','fetch'],
+    bearer_methods_supported:['header'],
+    resource_documentation:base
+  };
 }
 export function handleJwksGet(req,res){noStore(res);return res.json({keys:[]});}
