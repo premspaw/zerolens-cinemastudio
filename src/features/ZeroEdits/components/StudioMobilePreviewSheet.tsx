@@ -77,7 +77,7 @@ export default function StudioMobilePreviewSheet({
   return (
     <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 transition-transform duration-300">
       <div className="mx-auto max-w-[520px] px-3 pb-[calc(12px+var(--safe-area-inset-bottom,0px))]">
-        <div className="rounded-[28px] bg-[#14161D] border border-[#2A2E3D] shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.5)] overflow-hidden">
+        <div className="rounded-[28px] bg-[#14161D] border border-[#2A2E3D] shadow-[0_-20px_60px_-20px_rgba(0,0,0,0.5)] max-h-[92dvh] overflow-y-auto overscroll-contain">
           <div className="flex justify-center pt-3 pb-2">
             <div className="w-10 h-1.5 rounded-full bg-[#1C1F2B]" />
           </div>
@@ -136,7 +136,7 @@ export default function StudioMobilePreviewSheet({
             </div>
 
             <div className="flex justify-center">
-              <div className="w-[66vw] max-w-[280px]">
+              <div className="w-full max-w-[360px]">
                 <PreviewCard
                   videoUrl={activeMessage?.videoUrl}
                   finalDownloadUrl={activeMessage?.finalDownloadUrl}

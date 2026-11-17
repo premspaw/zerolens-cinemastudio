@@ -1,9 +1,9 @@
 // server/lib/vertexTokenPricing.js
 // Shared Vertex AI / Gemini token counting and Shorts deduction calculator
-// with a +30% margin on top of Vertex AI wholesale cost.
+// with a +50% margin on top of Vertex AI wholesale cost.
 
 export const USD_TO_INR = 96;
-export const VERTEX_MARGIN_MULTIPLIER = 1.3; // +30% margin
+export const VERTEX_MARGIN_MULTIPLIER = 1.5; // +50% margin
 
 function getModelRatesUsdPerMillion(model = '') {
   const m = String(model || '').toLowerCase();
@@ -81,7 +81,8 @@ export function mergeTokenUsages(usages = []) {
 }
 
 /**
- * Calculates Vertex AI wholesale USD cost and Shorts deduction with +30% margin.
+ * Calculates Vertex AI wholesale USD cost (LLM input/output + ASR + R2/server infra)
+ * and Shorts deduction with +30% margin.
  * 1 Short ~= Rs 1 (USD_TO_INR = 96).
  */
 export function calculateVertexShortsCost({
@@ -89,13 +90,22 @@ export function calculateVertexShortsCost({
   inputTokens = 0,
   outputTokens = 0,
   ttsSeconds = 0,
+  asrSeconds = 0,
+  asrProvider = 'deepgram',
+  infraSeconds = 0,
   marginMultiplier = VERTEX_MARGIN_MULTIPLIER,
   minShorts = 1,
 } = {}) {
   const rates = getModelRatesUsdPerMillion(model);
   const llmUsd = (inputTokens * rates.input + outputTokens * rates.output) / 1_000_000;
   const ttsUsd = ttsSeconds > 0 ? (ttsSeconds * 25 * 10) / 1_000_000 : 0;
-  const wholesaleUsd = +(llmUsd + ttsUsd).toFixed(6);
+  // Whisper: $0.006/min ($0.0001/s); Deepgram Nova-3: $0.0043/min (~$0.0000717/s)
+  const asrRatePerSec = asrProvider === 'whisper' ? 0.006 / 60 : 0.0043 / 60;
+  const asrUsd = asrSeconds > 0 ? asrSeconds * asrRatePerSec : 0;
+  // R2 storage/ops + FFmpeg/server compute amortized per video ($0.005 base + $0.0002/s)
+  const infraUsd = infraSeconds > 0 ? 0.005 + infraSeconds * 0.0002 : 0;
+
+  const wholesaleUsd = +(llmUsd + ttsUsd + asrUsd + infraUsd).toFixed(6);
   const totalWithMarginUsd = +(wholesaleUsd * marginMultiplier).toFixed(6);
   const totalInr = +(totalWithMarginUsd * USD_TO_INR).toFixed(2);
   const shortsDeducted = Math.max(minShorts, Math.ceil(totalInr));
@@ -105,6 +115,9 @@ export function calculateVertexShortsCost({
     inputTokens,
     outputTokens,
     totalTokens: inputTokens + outputTokens,
+    llmUsd: +llmUsd.toFixed(6),
+    asrUsd: +asrUsd.toFixed(6),
+    infraUsd: +infraUsd.toFixed(6),
     wholesaleUsd,
     marginPct: Math.round((marginMultiplier - 1) * 100),
     totalWithMarginUsd,
