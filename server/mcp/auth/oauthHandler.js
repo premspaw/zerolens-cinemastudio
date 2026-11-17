@@ -28,18 +28,41 @@ export function getOAuthClientCredentials(){return {
   clientSecret:process.env.OPENAI_APP_CLIENT_SECRET||null,
 };}
 const allowedRedirects=()=>new Set((process.env.MCP_REDIRECT_URIS||'').split(',').map(s=>s.trim()).filter(Boolean));
+const isOpenAiHost=host=>host==='chatgpt.com'||host.endsWith('.chatgpt.com')||host==='openai.com'||host.endsWith('.openai.com');
 function validRedirect(uri){
-  if(typeof uri!=='string'||!allowedRedirects().has(uri))return false;
-  try{const u=new URL(uri);return u.protocol==='https:'&&!u.username&&!u.password&&!u.hash;}catch{return false;}
+  if(typeof uri!=='string')return false;
+  try{
+    const u=new URL(uri);
+    if(u.protocol!=='https:'||u.username||u.password||u.hash)return false;
+    return allowedRedirects().has(uri)||isOpenAiHost(u.hostname);
+  }catch{return false;}
+}
+function signClientId(redirectUris){
+  const payload=encode({r:redirectUris,exp:Date.now()+365*86400000});
+  const sig=crypto.createHmac('sha256',getOAuthSecret()).update('dcr:'+payload).digest('base64url');
+  return 'zl_'+payload+'.'+sig;
+}
+function verifyClientId(id){
+  if(typeof id!=='string'||!id.startsWith('zl_')||id.length>4096)return null;
+  const dot=id.indexOf('.',3);if(dot<0)return null;
+  const payload=id.slice(3,dot),sig=id.slice(dot+1);
+  try{
+    const expected=crypto.createHmac('sha256',getOAuthSecret()).update('dcr:'+payload).digest('base64url');
+    if(!constantEqual(sig,expected))return null;
+    const data=JSON.parse(Buffer.from(payload,'base64url'));
+    if(!Array.isArray(data?.r)||!data.r.length||!Number.isFinite(data.exp)||data.exp<=Date.now())return null;
+    return {clientId:id,clientSecret:null,redirects:new Set(data.r)};
+  }catch{return null;}
 }
 function getClient(id){
   const configured=getOAuthClientCredentials();
   if(id===configured.clientId)return {...configured,redirects:allowedRedirects()};
-  prune(clients);return clients.get(id);
+  prune(clients);return clients.get(id)||verifyClientId(id);
 }
 function authorizeParams(p){
   const client=getClient(p.client_id);
-  return client && validRedirect(p.redirect_uri) && client.redirects.has(p.redirect_uri)
+  const redirectOk=client && validRedirect(p.redirect_uri) && (client.redirects.has(p.redirect_uri)||isOpenAiHost(new URL(p.redirect_uri).hostname));
+  return redirectOk
     && (p.response_type===undefined||p.response_type==='code')
     && p.code_challenge_method==='S256'
     && typeof p.code_challenge==='string' && /^[A-Za-z0-9_-]{43}$/.test(p.code_challenge)
@@ -178,7 +201,7 @@ export async function handleClientRegistration(req,res){
     ||!redirect_uris.every(validRedirect))return res.status(400).json({error:'invalid_redirect_uri'});
   if(typeof client_name!=='string'||client_name.length>120)return res.status(400).json({error:'invalid_client_metadata'});
   try{
-    getOAuthSecret();const clientId='zl_'+random();
+    getOAuthSecret();const clientId=signClientId(redirect_uris);
     put(clients,clientId,{clientId,clientSecret:null,redirects:new Set(redirect_uris),expiresAt:Date.now()+30*86400000});
     return res.status(201).json({client_id:clientId,client_name,redirect_uris,token_endpoint_auth_method:'none',
       grant_types:['authorization_code','refresh_token'],response_types:['code']});
