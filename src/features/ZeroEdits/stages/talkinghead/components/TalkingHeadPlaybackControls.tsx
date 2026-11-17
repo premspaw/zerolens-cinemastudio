@@ -53,8 +53,8 @@ export default function TalkingHeadPlaybackControls({
   if (isDownloading) return null;
 
   return (
-    <div className="w-full bg-[#12141A] border border-[#2A2E3D] rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-white shadow-[0_10px_28px_rgba(0,0,0,0.45)] pointer-events-auto font-['Poppins',sans-serif]">
-      <div className="flex items-center gap-1.5">
+    <div className="w-full bg-[#12141A] border border-[#2A2E3D] rounded-2xl px-2.5 py-2 flex items-center justify-between gap-1.5 text-white shadow-[0_10px_28px_rgba(0,0,0,0.45)] pointer-events-auto font-['Poppins',sans-serif]">
+      <div className="flex items-center gap-1.5 shrink-0">
         {/* 1. Play / Pause Button */}
         <button
           type="button"
@@ -69,43 +69,43 @@ export default function TalkingHeadPlaybackControls({
         <button
           type="button"
           onClick={handleRestart}
-          className="w-6 h-6 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-white grid place-items-center transition active:scale-95 cursor-pointer"
+          className="w-7 h-7 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-white grid place-items-center transition active:scale-95 cursor-pointer"
           title="Replay from start"
         >
-          <RotateCcw size={11} />
+          <RotateCcw size={12} />
         </button>
 
         {/* 3. Sound Button */}
         <button
           type="button"
           onClick={toggleMute}
-          className="w-6 h-6 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-white grid place-items-center transition active:scale-95 cursor-pointer"
+          className="w-7 h-7 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-white grid place-items-center transition active:scale-95 cursor-pointer"
           title={isMuted ? "Unmute sound" : "Mute sound"}
         >
-          {isMuted ? <VolumeX size={11} /> : <Volume2 size={11} />}
+          {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
         </button>
 
-        {/* Time display */}
-        <span className="mono text-[9.5px] font-bold text-[#C0C2B8] ml-0.5 select-none">
-          {currentTime.toFixed(1)}s / {duration.toFixed(1)}s
+        {/* Exact running time display */}
+        <span className="mono text-[10px] font-bold text-[#C0C2B8] tabular-nums whitespace-nowrap ml-0.5 select-none">
+          {currentTime.toFixed(1)}s
         </span>
       </div>
 
       {/* 4. Controls: Edit Layer, CC Studio & Downloads */}
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 shrink-0">
         {setIsEditMode && (
           <button
             type="button"
             onClick={() => setIsEditMode((p) => !p)}
             aria-label="Edit Layers"
-            title="Edit text, captions & visual overlay layers"
-            className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold transition cursor-pointer inline-flex items-center gap-1 ${
+            title="Drag & move animations, callouts, and CC captions"
+            className={`h-7 px-2.5 rounded-full border text-[9.5px] font-bold transition active:scale-95 cursor-pointer inline-flex items-center gap-1 ${
               isEditMode
                 ? "bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40] shadow-[0_0_12px_rgba(213,255,64,0.35)]"
-                : "bg-[#0C0C0E] border-[#2A2E3D] text-white/80 hover:text-white hover:border-[#D5FF40]/60"
+                : "bg-[#14161D] hover:bg-[#2A2E3D] border-[#2A2E3D] text-[#C0C2B8] hover:text-white"
             }`}
           >
-            <Layers size={11} />
+            <Layers size={11} className={isEditMode ? "text-[#0A0B0E]" : "text-[#D5FF40]"} />
             <span>{isEditMode ? "Done" : "Edit"}</span>
           </button>
         )}
@@ -114,7 +114,7 @@ export default function TalkingHeadPlaybackControls({
         <button
           type="button"
           onClick={() => setShowCCStudio(!showCCStudio)}
-          className={`px-2.5 py-1 rounded-full text-[9px] font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-sm ${
+          className={`h-7 px-2 rounded-full text-[9.5px] font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-sm ${
             showCCStudio
               ? "bg-[#D5FF40] text-[#0A0B0E] font-extrabold shadow-[0_0_12px_rgba(213,255,64,0.3)]"
               : "bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-white"
@@ -129,7 +129,7 @@ export default function TalkingHeadPlaybackControls({
           type="button"
           onClick={handleDownloadMp3}
           disabled={isDownloadingMp3}
-          className="px-2.5 py-1 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] disabled:opacity-50 text-[#C0C2B8] hover:text-white text-[9px] font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-sm"
+          className="h-7 px-2 rounded-full bg-[#14161D] hover:bg-[#2A2E3D] border border-[#2A2E3D] disabled:opacity-50 text-[#C0C2B8] hover:text-white text-[9.5px] font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-sm"
           title="Download Audio Only (MP3)"
         >
           {isDownloadingMp3 ? (
@@ -144,7 +144,7 @@ export default function TalkingHeadPlaybackControls({
           type="button"
           onClick={handleDownloadMp4}
           disabled={isDownloading}
-          className="px-3 py-1 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] border border-[#2A2E3D] disabled:opacity-50 text-[#0A0B0E] text-[9.5px] font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
+          className="h-7 px-2.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] border border-[#2A2E3D] disabled:opacity-50 text-[#0A0B0E] text-[9.5px] font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
           title="Download Video (MP4)"
         >
           {isDownloading ? (

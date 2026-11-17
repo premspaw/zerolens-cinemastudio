@@ -424,6 +424,10 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
 }`;
   }
 
+  if (sc.allowTextOnlyFallback === false) {
+    return `function Scene${sc.scene}({ t, p }) { return null; }`;
+  }
+
   // Default / Context-Styled Concept Callout (Paper / Minimal / Tactile / Glass)
   return `function Scene${sc.scene}({ t, p }) {
   const pop = Math.min(1, Math.max(0, t / 0.25));
