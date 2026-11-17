@@ -113,7 +113,8 @@ export async function handleAuthorizeGet(req,res){
     const nonce=random(),expires=Date.now()+600000,csrf=nonce+'.'+expires+'.'+formSignature(p,nonce,expires);
     res.setHeader('Set-Cookie','__Host-zerolens-oauth='+csrf+'; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=600');
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    const redirectOrigin=new URL(p.redirect_uri).origin;
+    res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${MCP_ISSUER} ${redirectOrigin} https://chatgpt.com https://platform.openai.com; frame-ancestors 'none'; base-uri 'none'`);
     const fields={client_id:p.client_id,redirect_uri:p.redirect_uri,state:p.state||'',resource:p.resource,
       code_challenge:p.code_challenge,code_challenge_method:'S256',csrf};
     return res.send('<!doctype html><html lang="en"><meta charset="utf-8"><title>Authorize ZeroLens</title>'+
