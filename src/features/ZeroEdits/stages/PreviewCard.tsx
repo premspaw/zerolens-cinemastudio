@@ -131,13 +131,35 @@ export default function PreviewCard({
 
   useEffect(() => {
     if (!soundEffectsUrl) return;
-    const resolvedSfxUrl = soundEffectsUrl.startsWith("/api/") ? getApiUrl(soundEffectsUrl) : soundEffectsUrl;
-    const audio = new Audio(resolvedSfxUrl);
+    const cdnMatch = soundEffectsUrl.match(/\/pipeline-b\/([^/?#]+)\/sfx\.wav/i);
+    const normalizedSfxPath = cdnMatch
+      ? `/api/pipeline-b/media/${cdnMatch[1]}/sfx?download=1`
+      : soundEffectsUrl;
+    const resolvedSfxUrl = normalizedSfxPath.startsWith("/api/")
+      ? getApiUrl(normalizedSfxPath)
+      : normalizedSfxPath;
+
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    const audio = new Audio();
     audio.preload = "auto";
     audio.loop = false;
     // Gently duck SFX well underneath narration so speech is always clear
     audio.volume = hasActiveVoice ? 0.22 : 0.90;
     soundEffectsAudioRef.current = audio;
+
+    void (async () => {
+      try {
+        const res = await fetch(resolvedSfxUrl, { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const blob = await res.blob();
+        if (cancelled || !blob.size) return;
+        objectUrl = URL.createObjectURL(blob);
+        audio.src = objectUrl;
+      } catch {
+        // Silently ignore if SFX track is unavailable
+      }
+    })();
 
     const handleUserUnlock = () => {
       if (!sfxUnlockPendingRef.current) return;
@@ -146,11 +168,15 @@ export default function PreviewCard({
     };
     window.addEventListener("pointerdown", handleUserUnlock, { passive: true });
     return () => {
+      cancelled = true;
       window.removeEventListener("pointerdown", handleUserUnlock);
       sfxUnlockPendingRef.current = false;
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
+      if (objectUrl) {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+      }
       if (soundEffectsAudioRef.current === audio) soundEffectsAudioRef.current = null;
     };
   }, [soundEffectsUrl, compact, hasActiveVoice]);

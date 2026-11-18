@@ -279,9 +279,14 @@ export default function StudioSoundDesignPanel({
           </button>
           {error && <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[9.5px] text-red-300">{error}</p>}
           {soundEffectsTrack?.url && (() => {
-            const trackHref = String(soundEffectsTrack.url).startsWith("/api/")
-              ? getApiUrl(soundEffectsTrack.url)
-              : soundEffectsTrack.url;
+            const rawTrackUrl = String(soundEffectsTrack.url);
+            const cdnMatch = rawTrackUrl.match(/\/pipeline-b\/([^/?#]+)\/sfx\.wav/i);
+            const normalizedUrl = cdnMatch
+              ? `/api/pipeline-b/media/${cdnMatch[1]}/sfx?download=1`
+              : rawTrackUrl;
+            const trackHref = normalizedUrl.startsWith("/api/")
+              ? getApiUrl(normalizedUrl)
+              : normalizedUrl;
             return (
               <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-1.5">
                 <span className="shrink-0 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#00FF87]">

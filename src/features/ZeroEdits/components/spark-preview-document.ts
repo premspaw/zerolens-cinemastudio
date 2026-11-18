@@ -47,9 +47,10 @@ function scriptValue(value: unknown) {
 }
 
 export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
+  const swGuardScript = `<script>(function(){try{Object.defineProperty(Navigator.prototype,'serviceWorker',{get:function(){return undefined;},configurable:true});}catch(_){}})();</script>`;
   const trimmedCode = (options.code || '').trim();
   if (/^\s*<!doctype\s+html/i.test(trimmedCode) || /<script\s+id=["']storyboard["']/i.test(trimmedCode)) {
-    const bridgeScript = `<script>(function(){var pid=${scriptValue(options.previewId)};window.addEventListener('load',function(){if(window.parent){window.parent.postMessage({type:'SPARK_MOUNTED',previewId:pid},'*');}});})();</script>`;
+    const bridgeScript = `${swGuardScript}<script>(function(){var pid=${scriptValue(options.previewId)};window.addEventListener('load',function(){if(window.parent){window.parent.postMessage({type:'SPARK_MOUNTED',previewId:pid},'*');}});})();</script>`;
     return trimmedCode.includes('</body>')
       ? trimmedCode.replace('</body>', `${bridgeScript}</body>`)
       : `${trimmedCode}\n${bridgeScript}`;
@@ -60,6 +61,7 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
 <html style=" background: transparent !important; background-color: transparent !important;"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${swGuardScript}
 <!-- Problem E Security: Restrictive Content Security Policy boundary -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-eval' 'unsafe-inline' 'self' https://unpkg.com https://cdnjs.cloudflare.com; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob: https:; media-src data: blob:; connect-src 'self' https://unpkg.com https://cdnjs.cloudflare.com data: blob:;">
 <link rel="preconnect" href="https://fonts.googleapis.com">

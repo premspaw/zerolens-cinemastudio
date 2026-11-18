@@ -197,10 +197,10 @@ export default function createPipelineBRouter(deps = {}) {
     const resolvedSpark = state?.sparkCode || state?.editPlan?.sparkCode || resolvedMotion || '';
     const sfxExists = fs.existsSync(path.join(runFolder, 'sfx.wav'));
     const cleanExists = fs.existsSync(path.join(runFolder, 'clean_video.mp4')) || fs.existsSync(path.join(runFolder, 'clean.mp4'));
-    const rawSfx = state?.soundEffectsUrl || state?.editPlan?.soundEffectsUrl || state?.soundEffectsTrack?.url;
-    const resolvedSfxUrl = rawSfx && (/^https?:\/\//i.test(rawSfx) || sfxExists)
-      ? rawSfx
-      : (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+    const rawSfx = state?.soundEffectsUrl || state?.cloudSfxUrl || state?.editPlan?.soundEffectsUrl || state?.soundEffectsTrack?.url;
+    const resolvedSfxUrl = sfxExists || rawSfx
+      ? `/api/pipeline-b/media/${runId}/sfx`
+      : undefined;
     const rawClean = state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl;
     const resolvedCleanUrl = rawClean && (/^https?:\/\//i.test(rawClean) || cleanExists)
       ? rawClean
@@ -333,7 +333,7 @@ export default function createPipelineBRouter(deps = {}) {
       }
       const isSfx = type === 'sfx' || type === 'soundeffects' || type === 'sound-effects';
       const cloudUrl = isSfx
-        ? st?.soundEffectsUrl || st?.soundEffectsTrack?.url
+        ? st?.cloudSfxUrl || st?.soundEffectsUrl || st?.soundEffectsTrack?.url
         : type === 'raw'
         ? st?.cloudVideoUrl
         : type === 'final'
@@ -348,7 +348,11 @@ export default function createPipelineBRouter(deps = {}) {
         res.setHeader('Content-Type', upstream.headers.get('content-type') || contentType);
         if (upstreamLen) res.setHeader('Content-Length', upstreamLen);
         res.setHeader('Accept-Ranges', 'bytes');
-        res.setHeader('Content-Disposition', `attachment; filename="ZeroLens_${runId}_${type}.${ext}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader(
+          'Content-Disposition',
+          `${wantDownload ? 'attachment' : 'inline'}; filename="ZeroLens_${runId}_${type}.${ext}"`
+        );
         if (req.method === 'HEAD') {
           res.status(200).end();
           return true;
@@ -368,7 +372,7 @@ export default function createPipelineBRouter(deps = {}) {
       };
 
       if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) {
-        if (wantDownload) {
+        if (wantDownload || isSfx) {
           const proxied = await proxyUpstreamDownload(cloudUrl).catch(() => false);
           if (proxied) return;
         } else {
@@ -390,7 +394,7 @@ export default function createPipelineBRouter(deps = {}) {
           for (const r2Key of candidateKeys) {
             const candidateUrl = storage.getPublicUrl(r2Key);
             if (!candidateUrl) continue;
-            if (wantDownload) {
+            if (wantDownload || isSfx) {
               const proxied = await proxyUpstreamDownload(candidateUrl).catch(() => false);
               if (proxied) return;
             } else {

@@ -331,7 +331,8 @@ export async function executePipelineBRun({
   const sfxPath = path.join(runDir, 'sfx.wav');
   const sfxExists = fs.existsSync(sfxPath);
   let resolvedCleanUrl = `/api/pipeline-b/media/${runId}/clean`;
-  let resolvedSfxUrl = soundEffectsTrack?.url || (sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : undefined);
+  const resolvedSfxUrl = sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : soundEffectsTrack?.url;
+  let cloudSfxUrl = '';
 
   if (typeof uploadToCloud === 'function') {
     const up = async (file, key, mime) => (fs.existsSync(file) ? uploadToCloud(fs.readFileSync(file), key, mime).catch(() => null) : null);
@@ -341,8 +342,8 @@ export async function executePipelineBRun({
     ]);
     if (cleanCloud) resolvedCleanUrl = cleanCloud;
     if (sfxCloud) {
-      resolvedSfxUrl = sfxCloud;
-      if (soundEffectsTrack) soundEffectsTrack.url = sfxCloud;
+      cloudSfxUrl = sfxCloud;
+      if (soundEffectsTrack) soundEffectsTrack.url = `/api/pipeline-b/media/${runId}/sfx`;
     }
   }
   editPlan.cleanVideoUrl = resolvedCleanUrl;
@@ -352,6 +353,7 @@ export async function executePipelineBRun({
     runId, status: 'completed', currentStage: 'PREVIEW_READY', progress: 100,
     rawVideoPath: videoPath, cleanVideoPath, cleanVideoUrl: resolvedCleanUrl, videoUrl: resolvedCleanUrl,
     ...(resolvedSfxUrl ? { soundEffectsUrl: resolvedSfxUrl } : {}),
+    ...(cloudSfxUrl ? { cloudSfxUrl } : {}),
     soundEffectsTrack: soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : null),
     motionCode, sparkCode: motionCode, tokenUsage: editPlan.tokenUsage,
     costBreakdown, shortsCharged: costBreakdown.shortsDeducted,
