@@ -111,6 +111,10 @@ export default defineConfig({
     watch: {
       ignored: [
         '**/*.zip',
+        '**/.agents/**',
+        '**/.agent/**',
+        '**/workspace/**',
+        '**/server/**',
         '**/output/**',
         '**/dist/**',
         '**/.git/**',
