@@ -197,8 +197,38 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
 
         {isOcean ? (
           <g>
-            <WaveLayer t={t} y={1470} speed={52} fill={PAL['--ground-top']} stroke={PAL['--stroke']} />
-            <WaveLayer t={t} y={1580} speed={86} fill={PAL['--ground-bot']} stroke={PAL['--stroke']} />
+            {/* Sunny beach sky & distant island */}
+            <path d="M580,1360 Q760,1240 960,1360 Z" fill="#4DB6AC" stroke={PAL['--stroke']} strokeWidth="10" opacity="0.85" />
+            {/* Rolling turquoise clay ocean waves */}
+            <WaveLayer t={t} y={1360} speed={44} fill="#26C6DA" stroke={PAL['--stroke']} />
+            <WaveLayer t={t} y={1435} speed={68} fill="#00ACC1" stroke={PAL['--stroke']} />
+            {/* Golden sandy clay beach shoreline & road */}
+            <path d="M-40,1490 Q540,1435 1120,1495 L1120,1960 L-40,1960 Z" fill="#FFE082" stroke={PAL['--stroke']} strokeWidth="14" filter="url(#softShadow)" />
+            <path d="M-40,1610 Q540,1565 1120,1625 L1120,1960 L-40,1960 Z" fill="#FFCA28" stroke={PAL['--stroke']} strokeWidth="12" />
+            {/* Swaying clay palm trees on the beach */}
+            {[-1, 1].map((side, idx) => {
+              const sway = Math.sin(t * 2.4 + idx) * 6;
+              const tx = side === -1 ? 155 : 925;
+              return (
+                <g key={'palm' + side} transform={\`translate(\${tx} 1475) rotate(\${sway})\`} filter="url(#softShadow)">
+                  <path d={\`M0,0 Q\${side * -18},-130 \${side * -8},-250\`} fill="none" stroke="#8D6E63" strokeWidth="28" strokeLinecap="round" />
+                  <path d={\`M0,0 Q\${side * -18},-130 \${side * -8},-250\`} fill="none" stroke={PAL['--stroke']} strokeWidth="8" strokeLinecap="round" opacity="0.35" />
+                  <g transform={\`translate(\${side * -8} -255)\`}>
+                    <path d="M0,0 Q-95,-35 -135,25 Q-65,10 0,0 Z" fill="#66BB6A" stroke={PAL['--stroke']} strokeWidth="9" strokeLinejoin="round" />
+                    <path d="M0,0 Q95,-35 135,25 Q65,10 0,0 Z" fill="#43A047" stroke={PAL['--stroke']} strokeWidth="9" strokeLinejoin="round" />
+                    <path d="M0,0 Q-55,-95 -110,-60 Q-45,-35 0,0 Z" fill="#81C784" stroke={PAL['--stroke']} strokeWidth="9" strokeLinejoin="round" />
+                    <path d="M0,0 Q55,-95 110,-60 Q45,-35 0,0 Z" fill="#66BB6A" stroke={PAL['--stroke']} strokeWidth="9" strokeLinejoin="round" />
+                    <circle cx="-12" cy="14" r="14" fill="#5D4037" stroke={PAL['--stroke']} strokeWidth="6" />
+                    <circle cx="14" cy="12" r="13" fill="#5D4037" stroke={PAL['--stroke']} strokeWidth="6" />
+                  </g>
+                </g>
+              );
+            })}
+            {/* Clay beach ball & starfish on the sand */}
+            <g transform={\`translate(\${280 + Math.sin(t * 3) * 18} 1555) rotate(\${t * 55})\`}>
+              <circle r="28" fill="#FF7043" stroke={PAL['--stroke']} strokeWidth="8" />
+              <path d="M-28,0 Q0,-18 28,0" fill="none" stroke="#FFF" strokeWidth="7" />
+            </g>
           </g>
         ) : (
           <g>
@@ -242,9 +272,35 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
           </g>
         )}
 
-        <GroundShadow x={540} y={1452} w={180} height={Math.max(0, -breatheBob)} />
+        <GroundShadow x={heroKey === 'car_driver' ? 300 + p * 480 : 540} y={heroKey === 'car_driver' ? 1525 : 1452} w={heroKey === 'car_driver' ? 240 : 180} height={Math.max(0, -breatheBob)} />
 
-        <g transform={\`translate(540 \${1180 + breatheBob - exitP * 160}) scale(\${enterScale * squashX} \${enterScale * squashY})\`} opacity={1 - exitP * 0.85} filter="url(#softShadow)">
+        {heroKey === 'car_driver' && [0, 1, 2].map((pi) => {
+          const puffAge = (t * 2.2 + pi * 0.33) % 1;
+          const puffX = (300 + p * 480) - 165 - puffAge * 120;
+          const puffY = 1455 - puffAge * 45 + Math.sin(t * 5 + pi) * 8;
+          return (
+            <circle
+              key={'puff' + pi}
+              cx={puffX}
+              cy={puffY}
+              r={18 + puffAge * 22}
+              fill="url(#clayCloudGrad)"
+              stroke={PAL['--stroke']}
+              strokeWidth="6"
+              opacity={Math.max(0, 0.78 * (1 - puffAge))}
+            />
+          );
+        })}
+
+        <g
+          transform={
+            heroKey === 'car_driver'
+              ? \`translate(\${300 + p * 480} \${1415 + breatheBob * 0.45 - (activeIdx % 2 === 1 ? Math.sin(p * Math.PI) * 130 : 0)}) rotate(\${activeIdx % 2 === 1 ? Math.cos(p * Math.PI) * -10 : Math.sin(t * 6) * 1.8}) scale(\${enterScale * squashX * 1.25} \${enterScale * squashY * 1.25})\`
+              : \`translate(540 \${1180 + breatheBob - exitP * 160}) scale(\${enterScale * squashX} \${enterScale * squashY})\`
+          }
+          opacity={1 - exitP * 0.85}
+          filter="url(#softShadow)"
+        >
           {heroBody}
         </g>
 

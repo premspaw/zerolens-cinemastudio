@@ -139,11 +139,11 @@ function TemplateDemoCard({
           : "border-[#2A2E3D] bg-[#14161D] hover:border-[#D5FF40]/45 hover:bg-[#181B25]"
       }`}
     >
-      {/* 9:16 Auto-Looping 6s Demo Stage (compact on mobile so multiple fit comfortably) */}
-      <div className="relative w-full max-h-[168px] sm:max-h-none mx-auto aspect-[9/16] rounded-[10px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
+      {/* 9:16 Auto-Looping 6s Demo Stage — strictly 9:16 vertical aspect ratio */}
+      <div className="relative w-full aspect-[9/16] rounded-[12px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
         {showStoredMp4 ? (
           <video
-            src={getApiUrl(item.demoVideoUrl)}
+            src={getApiUrl(`${item.demoVideoUrl}?v=2`)}
             autoPlay
             loop
             muted
@@ -190,8 +190,8 @@ function TemplateDemoCard({
         </div>
       </div>
 
-      {/* Explanation + Sample Topic + Choose CTA */}
-      <div className="mt-1.5 sm:mt-2.5 flex flex-col flex-1 justify-between gap-1.5 sm:gap-2 px-0.5">
+      {/* Title + Choose CTA */}
+      <div className="mt-2 flex flex-col flex-1 justify-between gap-2 px-0.5">
         <div>
           <div className="flex items-center justify-between gap-1">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -199,7 +199,7 @@ function TemplateDemoCard({
                 className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full shrink-0 border border-white/20"
                 style={{ background: item.swatch }}
               />
-              <h3 className="font-['Space_Grotesk',sans-serif] text-[11px] sm:text-[13px] font-bold text-white truncate">
+              <h3 className="font-['Space_Grotesk',sans-serif] text-[12px] sm:text-[13px] font-bold text-white truncate">
                 {item.label}
               </h3>
             </div>
@@ -209,14 +209,9 @@ function TemplateDemoCard({
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[9.5px] sm:text-[11px] leading-tight sm:leading-snug text-[#C0C2B8] line-clamp-2">
+          <p className="mt-0.5 text-[10px] sm:text-[11px] leading-snug text-[#C0C2B8] line-clamp-2">
             {item.tagline}
           </p>
-          {item.samplePrompt && (
-            <div className="mt-1 px-1.5 py-0.5 rounded bg-[#0A0B0E]/80 border border-[#232736] font-mono text-[8px] sm:text-[9px] text-[#A6ABB9] truncate" title={item.samplePrompt}>
-              <span className="text-[#D5FF40]">Prompt:</span> {item.samplePrompt}
-            </div>
-          )}
         </div>
 
         <button
@@ -225,13 +220,13 @@ function TemplateDemoCard({
             e.stopPropagation();
             onSelect();
           }}
-          className={`w-full h-7 sm:h-8 rounded-[8px] sm:rounded-[10px] font-mono text-[9px] sm:text-[10.5px] font-bold uppercase tracking-wider transition ${
+          className={`w-full h-7 sm:h-8 rounded-[8px] sm:rounded-[10px] font-mono text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wider transition ${
             isSelected
               ? "bg-[#D5FF40] text-[#0A0B0E]"
               : "bg-[#1F2433] text-white hover:bg-[#D5FF40] hover:text-[#0A0B0E] border border-[#2A2E3D]"
           }`}
         >
-          {isSelected ? "Selected ✓" : "Generate Now"}
+          {isSelected ? "Selected ✓" : "Use This"}
         </button>
       </div>
     </div>

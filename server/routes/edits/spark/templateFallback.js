@@ -11,6 +11,17 @@ import { buildStickmanFallbackCode } from '../templates/stickman/stickmanFallbac
 import { getTemplateManifest } from '../templates/templateManifests.js';
 import { validateWonderStoryboard } from './wonderStoryboard.js';
 import { detectTopicFlags, getFallbackCenterStageJsx } from './fallbackHeroThemes.js';
+import {
+  buildProceduralFallbackCode,
+  buildPaperCutFallbackCode,
+  buildPaperCardFallbackCode,
+  buildCutoutFallbackCode,
+  buildAnimeFallbackCode,
+  buildBlackNeonFallbackCode,
+  buildMinimalFallbackCode,
+  buildGlassFallbackCode,
+  buildImageStoryFallbackCode,
+} from './skillFormatFallbacks.js';
 
 export function buildTemplateRichFallbackSparkCode({ storyboard, beats = [], format = 'paperCard', duration = 15, theme, characterBible = null }) {
   const resolvedFormat = format && format !== 'auto' ? format : storyboard?.format || 'paperCard';
@@ -33,6 +44,33 @@ export function buildTemplateRichFallbackSparkCode({ storyboard, beats = [], for
   }
   if (resolvedFormat === 'stickman') {
     return buildStickmanFallbackCode({ serializedBeats, beats, storyboard, duration, topic: storyboard?.title || '' });
+  }
+  if (resolvedFormat === 'procedural') {
+    return buildProceduralFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'paperCut') {
+    return buildPaperCutFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'paperCard') {
+    return buildPaperCardFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'cutout') {
+    return buildCutoutFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'anime') {
+    return buildAnimeFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'blackNeon') {
+    return buildBlackNeonFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'minimal') {
+    return buildMinimalFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'glass') {
+    return buildGlassFallbackCode({ serializedBeats, duration });
+  }
+  if (resolvedFormat === 'imageStory') {
+    return buildImageStoryFallbackCode({ serializedBeats, duration });
   }
   const customManifest = getTemplateManifest(resolvedFormat);
   if (customManifest?.fallbackBuilder) {
