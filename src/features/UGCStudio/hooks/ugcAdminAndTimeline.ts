@@ -80,40 +80,65 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
     const {
       setDbSceneTemplates, setShowUploadForm, showToast,
     } = ctxRef.current;
-    const title = (document.getElementById('ugcTplTitle') as HTMLInputElement)?.value;
-    const context = (document.getElementById('ugcTplContext') as HTMLInputElement)?.value;
-    const prompt = (document.getElementById('ugcTplPrompt') as HTMLTextAreaElement)?.value;
-    const fileInput = document.getElementById('ugcTplFile') as HTMLInputElement;
+    const titleEl = document.getElementById('ugcTplTitle') as HTMLInputElement | null;
+    const contextEl = document.getElementById('ugcTplContext') as HTMLInputElement | null;
+    const promptEl = document.getElementById('ugcTplPrompt') as HTMLTextAreaElement | null;
+    const fileInput = document.getElementById('ugcTplFile') as HTMLInputElement | null;
+    const title = titleEl?.value?.trim() || '';
+    const context = contextEl?.value?.trim() || 'Natural';
+    const prompt = promptEl?.value?.trim() || '';
     const file = fileInput?.files?.[0];
 
     if (!title || !prompt || !file) {
       showToast('Please fill headline title, prompt, and attach a file.', 'error');
       return;
     }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(new Error('Upload timed out')), 120000);
     try {
-      const reader = new FileReader();
-      const base64: string = await new Promise((res, rej) => { reader.onload = e => res(e.target!.result as string); reader.onerror = rej; reader.readAsDataURL(file); });
-      const uploadResp = await fetch('/api/upload-asset', {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('folder', 'ugc');
+
+      const uploadResp = await fetch(getApiUrl('/api/remix/templates/upload'), {
+        method: 'POST',
+        body: formData,
+        signal: controller.signal,
+      });
+      const uploadData = await uploadResp.json().catch(() => ({}));
+      if (!uploadResp.ok || !uploadData?.url) {
+        throw new Error(uploadData?.error || 'Failed to upload template media to R2.');
+      }
+
+      const saveResp = await fetch(getApiUrl('/api/ugc-templates'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: base64, type: file.type.startsWith('video') ? 'video' : 'image', userId: null })
+        body: JSON.stringify({
+          title,
+          scene_context: context,
+          prompt,
+          img: uploadData.url,
+        }),
+        signal: controller.signal,
       });
-      const uploadData = await uploadResp.json();
-      if (!uploadData.url) throw new Error('Upload failed');
-      if (!supabase) return;
-      const { error: dbError } = await supabase.from('ugc_scene_templates').insert({
-        title, scene_context: context, prompt, img: uploadData.url
-      });
-      if (dbError) throw dbError;
+      const saveData = await saveResp.json().catch(() => ({}));
+      if (!saveResp.ok || !saveData?.template) {
+        throw new Error(saveData?.error || 'Failed to save UGC scene template.');
+      }
 
-      showToast('Template Uploaded Successfully!', 'success');
+      if (titleEl) titleEl.value = '';
+      if (contextEl) contextEl.value = '';
+      if (promptEl) promptEl.value = '';
+      if (fileInput) fileInput.value = '';
+      showToast('Template uploaded to R2 & published!', 'success');
       setShowUploadForm(false);
-      
-      const { data } = await supabase.from('ugc_scene_templates').select('*').order('created_at', { ascending: false });
-      if (data) setDbSceneTemplates([...data, ...SCENE_TEMPLATES]);
+      setDbSceneTemplates((prev) => [saveData.template, ...prev]);
     } catch (err: any) {
-      console.error(err);
-      showToast('Upload failed: ' + err.message, 'error');
+      console.error('[UGC-TEMPLATE-UPLOAD]', err);
+      showToast('Upload failed: ' + (err?.name === 'AbortError' ? 'Request timed out' : err.message), 'error');
+    } finally {
+      clearTimeout(timeoutId);
     }
   };
 
@@ -122,15 +147,14 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
       setDbSceneTemplates, showToast,
     } = ctxRef.current;
     if (!window.confirm('Delete this template permanently?')) return;
-    if (!supabase) return;
     try {
-      const { error } = await supabase
-        .from('ugc_scene_templates')
-        .delete()
-        .eq('id', templateId);
-      if (error) throw error;
-      
+      const res = await fetch(getApiUrl(`/api/ugc-templates/${encodeURIComponent(templateId)}`), {
+        method: 'DELETE',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Delete failed');
       setDbSceneTemplates(prev => prev.filter(t => t.id !== templateId));
+      showToast('Template deleted.', 'info');
     } catch (err: any) {
       showToast('Failed to delete: ' + err.message, 'error');
     }

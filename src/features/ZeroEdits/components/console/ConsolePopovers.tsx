@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Clock, Cpu, Mic, Languages, UserCheck, ChevronDown, Search, X } from "lucide-react";
+import { Check, Clock, Cpu, Mic, Languages, UserCheck, ChevronDown, Search, X, Film } from "lucide-react";
 import { useAppStore } from "../../../../store";
 import {
   type EngineType,
@@ -32,6 +32,7 @@ interface ConsolePopoversProps {
   setVoice: (v: VoiceType) => void;
   voiceEnabled: boolean;
   setVoiceEnabled: React.Dispatch<React.SetStateAction<boolean>>;
+  onOpenTemplateHouse?: () => void;
 }
 
 const VoicePopContent: React.FC<{
@@ -404,6 +405,7 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
   setVoice,
   voiceEnabled,
   setVoiceEnabled,
+  onOpenTemplateHouse,
 }) => {
   const popoverRef = React.useRef<HTMLDivElement>(null);
   const [pos, setPos] = React.useState<{ left: number; arrowLeft: number; ready: boolean }>({
@@ -486,8 +488,21 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
           <div className="p-2 max-h-[min(72dvh,540px)] overflow-y-auto overscroll-contain">
         {activePopover === "format" && (
           <div className="space-y-1">
-            <div className="px-3 py-2 mono text-[11px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
-              {studioMode === "autoEdit" ? "Template • Auto-edit" : "Format • Paper engine"}
+            <div className="px-3 py-2 mono text-[11px] uppercase tracking-widest text-[#C0C2B8] font-semibold flex items-center justify-between gap-2">
+              <span>{studioMode === "autoEdit" ? "Template • Auto-edit" : "Format • Paper engine"}</span>
+              {studioMode !== "autoEdit" && onOpenTemplateHouse && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePopover(null);
+                    onOpenTemplateHouse();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#D5FF40]/15 border border-[#D5FF40]/40 px-2 py-0.5 text-[9.5px] font-bold text-[#D5FF40] hover:bg-[#D5FF40] hover:text-[#0A0B0E] transition cursor-pointer"
+                >
+                  <Film size={10} />
+                  <span>6s Video Demos</span>
+                </button>
+              )}
             </div>
             {studioMode === "autoEdit"
               ? AUTO_EDIT_TEMPLATE_OPTIONS.map((t) => {

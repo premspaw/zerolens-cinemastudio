@@ -12,6 +12,7 @@ export function AddTemplateModal({ category, onClose, onSave, userId, userEmail 
     const [tab, setTab]           = useState('url'); // 'url' | 'upload'
     const [isUploading, setIsUploading] = useState(false);
     const [uploadedBucket, setUploadedBucket] = useState(null);
+    const [uploadError, setUploadError] = useState('');
     const [tags, setTags] = useState([]);
     const [tagInput, setTagInput] = useState('');
     const uploadRef = useRef(null);
@@ -27,6 +28,7 @@ export function AddTemplateModal({ category, onClose, onSave, userId, userEmail 
     const handleFileRead = (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        setUploadError('');
         const reader = new FileReader();
         reader.onload = async (ev) => {
             const base64 = ev.target.result;
@@ -34,22 +36,28 @@ export function AddTemplateModal({ category, onClose, onSave, userId, userEmail 
             setImageUrl(base64);   // temp until R2 URL comes back
             setIsUploading(true);
             setUploadedBucket(null);
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(new Error('Upload timed out')), 45000);
             try {
                 const resp = await fetch(getApiUrl('/api/marketing/upload-reference'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ image: base64, userId, userEmail, isTemplate: true })
+                    body: JSON.stringify({ image: base64, userId, userEmail, isTemplate: true }),
+                    signal: controller.signal,
                 });
-                const data = await resp.json();
-                if (data.url) {
-                    setImageUrl(data.url);
-                    setPreviewSrc(data.url); // swap base64 preview → proxy URL
-                    finalUrlRef.current = data.url;
-                    setUploadedBucket(data.bucket);
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok || !data?.url) {
+                    throw new Error(data?.error || 'R2 template upload failed.');
                 }
+                setImageUrl(data.url);
+                setPreviewSrc(data.url); // swap base64 preview → proxy URL
+                finalUrlRef.current = data.url;
+                setUploadedBucket(data.bucket || 'zerolensbucket-cdn');
             } catch (err) {
                 console.error('[AddTemplate] R2 upload failed:', err);
+                setUploadError(err?.name === 'AbortError' ? 'Upload timed out. Please retry.' : (err?.message || 'R2 upload failed.'));
             } finally {
+                clearTimeout(timer);
                 setIsUploading(false);
             }
         };
@@ -184,6 +192,9 @@ export function AddTemplateModal({ category, onClose, onSave, userId, userEmail 
                                         <span className="absolute bottom-2 left-2 text-[9px] text-white/60 bg-black/50 px-2 py-0.5 rounded-md font-bold uppercase tracking-widest">Preview only</span>
                                     )}
                                 </div>
+                            )}
+                            {uploadError && (
+                                <p className="text-[11px] text-red-400 font-medium">{uploadError}</p>
                             )}
                         </div>
 

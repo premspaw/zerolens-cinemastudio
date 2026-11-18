@@ -58,6 +58,27 @@ export function createRenderExportRouter(ctx) {
     memorySessions, scheduleSessionsFlush, getSession, sendTake,
   } = ctx;
 
+  const rendersCacheDir = path.join(STORYBANK_DIR, 'renders');
+  const pruneOldRenderFiles = (maxAgeHours = 48) => {
+    try {
+      if (!fs.existsSync(rendersCacheDir)) return;
+      const cutoff = Date.now() - maxAgeHours * 3600 * 1000;
+      for (const name of fs.readdirSync(rendersCacheDir)) {
+        const fp = path.join(rendersCacheDir, name);
+        try {
+          const st = fs.statSync(fp);
+          if (st.isFile() && st.mtimeMs < cutoff) fs.unlinkSync(fp);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  };
+  setTimeout(() => pruneOldRenderFiles(48), 8000).unref?.();
+  setInterval(() => pruneOldRenderFiles(48), 6 * 3600 * 1000).unref?.();
+
+  router.get('/edits/queue-status', (_req, res) => {
+    return res.json({ success: true, data: editsRenderQueue.getStats() });
+  });
+
   const resolvePipelineBAudioForRemux = (runIdParam, cleanUrlParam) => {
     let resolvedRunId = String(runIdParam || '').trim();
     if (!resolvedRunId && typeof cleanUrlParam === 'string') {
@@ -484,15 +505,17 @@ export function createRenderExportRouter(ctx) {
       const cachedMp4Path = path.join(cacheDir, `${renderHash}.mp4`);
 
       if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
-        const cachedBuf = fs.readFileSync(cachedMp4Path);
+        const stat = fs.statSync(cachedMp4Path);
         const downloadPath = `/api/render-video/file/${renderHash}`;
         res.setHeader('Content-Type', 'video/mp4');
-        res.setHeader('Content-Length', cachedBuf.length);
+        res.setHeader('Content-Length', stat.size);
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('X-Render-Download-Path', downloadPath);
         res.setHeader('Access-Control-Expose-Headers', 'X-Render-Download-Path, Content-Disposition, Content-Length');
         res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
-        return res.status(200).send(cachedBuf);
+        const stream = fs.createReadStream(cachedMp4Path);
+        req.on('close', () => stream.destroy());
+        return stream.pipe(res);
       }
 
       // Stream live progress events followed by --VIDEO--\n + binary MP4
@@ -539,135 +562,170 @@ export function createRenderExportRouter(ctx) {
         return null;
       };
 
-      const mp4Buf = await editsRenderQueue.run('render-video', async () => {
-        if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
-          return fs.readFileSync(cachedMp4Path);
-        }
-
-        const mixWavPath = null;
-        const isLandscape = aspectRatio === '16:9';
-        const hasExternalAudio = normalizedAudioTracks.length > 0 || (soundEffectsEnabled && Boolean(soundEffectsUrl));
-
-        const rendered = await renderClayReelToMp4({
-          html: reelHtml || undefined,
-          sparkCode: sparkCode || undefined,
-          storyboard: effectiveStoryboard,
-          mixWavPath: hasExternalAudio ? null : mixWavPath,
-          width: isLandscape ? 1280 : 720,
-          height: isLandscape ? 720 : 1280,
-          fps: Number(fps) || 30,
-          duration: durNum,
-          mobileFriendly: Boolean(mobileFriendly),
-          onProgress: (p) => emitProgress(hasExternalAudio ? p * 0.92 : p),
-        });
-
-        if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
-          throw new Error('Renderer did not produce an MP4 output file.');
-        }
-
-        let finalMp4Path = rendered.outMp4Path;
-        const tempAudioFiles = [];
-        let muxedOutPath = null;
-
-        if (hasExternalAudio) {
-          try {
-            const tempDir = path.dirname(rendered.outMp4Path);
-            const resolvedInputs = [];
-
-            for (let i = 0; i < normalizedAudioTracks.length; i++) {
-              const t = normalizedAudioTracks[i];
-              const f = await resolveAudioToTempFile(t.url, tempDir, `v-${i}`).catch(() => null);
-              if (f && fs.existsSync(f)) {
-                if (f.startsWith(tempDir)) tempAudioFiles.push(f);
-                resolvedInputs.push({ path: f, start: t.start, kind: 'voice' });
-              }
-            }
-
-            if (soundEffectsEnabled && soundEffectsUrl) {
-              const sf = await resolveAudioToTempFile(soundEffectsUrl, tempDir, 'sfx').catch(() => null);
-              if (sf && fs.existsSync(sf)) {
-                if (sf.startsWith(tempDir)) tempAudioFiles.push(sf);
-                resolvedInputs.push({ path: sf, start: 0, kind: 'sfx' });
-              }
-            } else if (mixWavPath) {
-              resolvedInputs.push({ path: mixWavPath, start: 0, kind: 'sfx' });
-            }
-
-            if (resolvedInputs.length > 0) {
-              muxedOutPath = path.join(tempDir, 'out_muxed.mp4');
-              const filters = [];
-              const voiceLabels = [];
-              const sfxLabels = [];
-              resolvedInputs.forEach((item, i) => {
-                const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
-                const isSfx = item.kind === 'sfx';
-                const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.38 : 1.0) : 1.0;
-                filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
-                (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
-              });
-
-              let mixLabel = null;
-              if (voiceLabels.length && sfxLabels.length) {
-                const voiceMix = voiceLabels.length > 1 ? `${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:duration=longest:normalize=0[voice]` : null;
-                if (voiceMix) filters.push(voiceMix);
-                const voiceLabel = voiceMix ? '[voice]' : voiceLabels[0];
-                const sfxMix = sfxLabels.length > 1 ? `${sfxLabels.join('')}amix=inputs=${sfxLabels.length}:duration=longest:normalize=0[sfxraw]` : null;
-                if (sfxMix) filters.push(sfxMix);
-                const sfxLabel = sfxMix ? '[sfxraw]' : sfxLabels[0];
-                filters.push(`${voiceLabel}asplit=2[voiceMix][voiceKey]`);
-                filters.push(`${sfxLabel}[voiceKey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[sfxduck]`);
-                filters.push(`[voiceMix][sfxduck]amix=inputs=2:duration=longest:normalize=0[mixed]`);
-                mixLabel = '[mixed]';
-              } else {
-                const only = voiceLabels.length ? voiceLabels : sfxLabels;
-                if (only.length > 1) {
-                  filters.push(`${only.join('')}amix=inputs=${only.length}:duration=longest:normalize=0[mixed]`);
-                  mixLabel = '[mixed]';
-                } else {
-                  mixLabel = only[0];
-                }
-              }
-              filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
-
-              const ffMuxArgs = ['-y', '-i', rendered.outMp4Path];
-              resolvedInputs.forEach((item) => ffMuxArgs.push('-i', item.path));
-              ffMuxArgs.push(
-                '-filter_complex', filters.join(';'),
-                '-map', '0:v', '-map', '[aout]',
-                '-c:v', 'copy',
-                '-c:a', 'aac', '-b:a', mobileFriendly ? '128k' : '192k',
-                '-t', String(durNum),
-                '-movflags', '+faststart',
-                muxedOutPath
-              );
-
-              await new Promise((resolve, reject) => {
-                const proc = spawn('ffmpeg', ffMuxArgs);
-                let stderr = '';
-                proc.stderr.on('data', (d) => { stderr += d.toString(); });
-                proc.on('close', (code) => {
-                  if (code === 0 && fs.existsSync(muxedOutPath) && fs.statSync(muxedOutPath).size > 1000) resolve();
-                  else reject(new Error(`FFmpeg render-video mux failed (${code}): ${stderr.slice(-300)}`));
-                });
-                proc.on('error', reject);
-              });
-
-              finalMp4Path = muxedOutPath;
-            }
-          } catch (muxErr) {
-            console.warn('[/api/render-video] Audio mux warning (returning video):', muxErr?.message);
-          } finally {
-            tempAudioFiles.forEach((f) => { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} });
+      const { outFilePath, r2Url } = await editsRenderQueue.run(
+        'render-video',
+        async () => {
+          if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+            const existingR2Url =
+              typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function'
+                ? storage.getPublicUrl(`renders/${renderHash}.mp4`)
+                : null;
+            return { outFilePath: cachedMp4Path, r2Url: existingR2Url };
           }
-        }
 
-        const buf = fs.readFileSync(finalMp4Path);
-        try {
-          if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
-          fs.writeFileSync(cachedMp4Path, buf);
-        } catch (_) {}
-        return buf;
-      });
+          const mixWavPath = null;
+          const isLandscape = aspectRatio === '16:9';
+          const hasExternalAudio = normalizedAudioTracks.length > 0 || (soundEffectsEnabled && Boolean(soundEffectsUrl));
+
+          const rendered = await renderClayReelToMp4({
+            html: reelHtml || undefined,
+            sparkCode: sparkCode || undefined,
+            storyboard: effectiveStoryboard,
+            mixWavPath: hasExternalAudio ? null : mixWavPath,
+            width: isLandscape ? 1280 : 720,
+            height: isLandscape ? 720 : 1280,
+            fps: Number(fps) || 30,
+            duration: durNum,
+            mobileFriendly: Boolean(mobileFriendly),
+            onProgress: (p) => emitProgress(hasExternalAudio ? p * 0.92 : p),
+          });
+
+          if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
+            throw new Error('Renderer did not produce an MP4 output file.');
+          }
+
+          const workDirToClean = path.dirname(rendered.outMp4Path);
+          let finalMp4Path = rendered.outMp4Path;
+          const tempAudioFiles = [];
+          let muxedOutPath = null;
+
+          try {
+            if (hasExternalAudio) {
+              try {
+                const tempDir = workDirToClean;
+                const resolvedInputs = [];
+
+                for (let i = 0; i < normalizedAudioTracks.length; i++) {
+                  const t = normalizedAudioTracks[i];
+                  const f = await resolveAudioToTempFile(t.url, tempDir, `v-${i}`).catch(() => null);
+                  if (f && fs.existsSync(f)) {
+                    if (f.startsWith(tempDir)) tempAudioFiles.push(f);
+                    resolvedInputs.push({ path: f, start: t.start, kind: 'voice' });
+                  }
+                }
+
+                if (soundEffectsEnabled && soundEffectsUrl) {
+                  const sf = await resolveAudioToTempFile(soundEffectsUrl, tempDir, 'sfx').catch(() => null);
+                  if (sf && fs.existsSync(sf)) {
+                    if (sf.startsWith(tempDir)) tempAudioFiles.push(sf);
+                    resolvedInputs.push({ path: sf, start: 0, kind: 'sfx' });
+                  }
+                } else if (mixWavPath) {
+                  resolvedInputs.push({ path: mixWavPath, start: 0, kind: 'sfx' });
+                }
+
+                if (resolvedInputs.length > 0) {
+                  muxedOutPath = path.join(tempDir, 'out_muxed.mp4');
+                  const filters = [];
+                  const voiceLabels = [];
+                  const sfxLabels = [];
+                  resolvedInputs.forEach((item, i) => {
+                    const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
+                    const isSfx = item.kind === 'sfx';
+                    const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.38 : 1.0) : 1.0;
+                    filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
+                    (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
+                  });
+
+                  let mixLabel = null;
+                  if (voiceLabels.length && sfxLabels.length) {
+                    const voiceMix = voiceLabels.length > 1 ? `${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:duration=longest:normalize=0[voice]` : null;
+                    if (voiceMix) filters.push(voiceMix);
+                    const voiceLabel = voiceMix ? '[voice]' : voiceLabels[0];
+                    const sfxMix = sfxLabels.length > 1 ? `${sfxLabels.join('')}amix=inputs=${sfxLabels.length}:duration=longest:normalize=0[sfxraw]` : null;
+                    if (sfxMix) filters.push(sfxMix);
+                    const sfxLabel = sfxMix ? '[sfxraw]' : sfxLabels[0];
+                    filters.push(`${voiceLabel}asplit=2[voiceMix][voiceKey]`);
+                    filters.push(`${sfxLabel}[voiceKey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[sfxduck]`);
+                    filters.push(`[voiceMix][sfxduck]amix=inputs=2:duration=longest:normalize=0[mixed]`);
+                    mixLabel = '[mixed]';
+                  } else {
+                    const only = voiceLabels.length ? voiceLabels : sfxLabels;
+                    if (only.length > 1) {
+                      filters.push(`${only.join('')}amix=inputs=${only.length}:duration=longest:normalize=0[mixed]`);
+                      mixLabel = '[mixed]';
+                    } else {
+                      mixLabel = only[0];
+                    }
+                  }
+                  filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
+
+                  const ffMuxArgs = ['-y', '-i', rendered.outMp4Path];
+                  resolvedInputs.forEach((item) => ffMuxArgs.push('-i', item.path));
+                  ffMuxArgs.push(
+                    '-filter_complex', filters.join(';'),
+                    '-map', '0:v', '-map', '[aout]',
+                    '-c:v', 'copy',
+                    '-c:a', 'aac', '-b:a', mobileFriendly ? '128k' : '192k',
+                    '-t', String(durNum),
+                    '-movflags', '+faststart',
+                    muxedOutPath
+                  );
+
+                  await new Promise((resolve, reject) => {
+                    const proc = spawn(process.env.REELS_FFMPEG_PATH || 'ffmpeg', ffMuxArgs);
+                    let stderr = '';
+                    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+                    proc.on('close', (code) => {
+                      if (code === 0 && fs.existsSync(muxedOutPath) && fs.statSync(muxedOutPath).size > 1000) resolve();
+                      else reject(new Error(`FFmpeg render-video mux failed (${code}): ${stderr.slice(-300)}`));
+                    });
+                    proc.on('error', reject);
+                  });
+
+                  finalMp4Path = muxedOutPath;
+                }
+              } catch (muxErr) {
+                console.warn('[/api/render-video] Audio mux warning (returning video):', muxErr?.message);
+              } finally {
+                tempAudioFiles.forEach((f) => { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} });
+              }
+            }
+
+            if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+            fs.copyFileSync(finalMp4Path, cachedMp4Path);
+          } finally {
+            try {
+              if (workDirToClean && workDirToClean.includes('zerolens-clay-a6-')) {
+                fs.rmSync(workDirToClean, { recursive: true, force: true });
+              }
+            } catch (_) {}
+          }
+
+          let uploadedR2Url = null;
+          if (typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.uploadToR2 === 'function') {
+            try {
+              uploadedR2Url = await storage.uploadToR2(
+                fs.createReadStream(cachedMp4Path),
+                `renders/${renderHash}.mp4`,
+                'video/mp4'
+              );
+            } catch (r2Err) {
+              console.warn('[/api/render-video] R2 upload skipped:', r2Err?.message);
+            }
+          }
+
+          return { outFilePath: cachedMp4Path, r2Url: uploadedR2Url };
+        },
+        {
+          onQueuePosition: (pos, total) => {
+            if (res.writableEnded || res.destroyed) return;
+            try {
+              res.write(`${JSON.stringify({ type: 'queue', queuePosition: pos, totalWaiting: total })}\n`);
+            } catch (_) {}
+          },
+        }
+      );
 
       emitProgress(1);
       try {
@@ -676,22 +734,38 @@ export function createRenderExportRouter(ctx) {
             type: 'ready',
             renderHash,
             downloadPath: `/api/render-video/file/${renderHash}`,
+            ...(r2Url ? { r2Url } : {}),
           })}\n`
         );
       } catch (_) {}
       res.write('--VIDEO--\n');
-      res.end(mp4Buf);
+      const outStream = fs.createReadStream(outFilePath);
+      req.on('close', () => outStream.destroy());
+      outStream.pipe(res);
       return;
     } catch (err) {
       console.error('[/api/render-video] Render error:', err);
+      const statusCode = Number(err?.statusCode) || 500;
       if (res.headersSent) {
         try {
-          res.write(`${JSON.stringify({ type: 'error', error: err.message })}\n`);
+          res.write(
+            `${JSON.stringify({
+              type: 'error',
+              error: err.message,
+              ...(err?.queuePosition ? { queuePosition: err.queuePosition } : {}),
+              ...(err?.retryAfter ? { retryAfter: err.retryAfter } : {}),
+            })}\n`
+          );
           res.end();
         } catch (_) {}
         return;
       }
-      return res.status(500).json({ success: false, error: err.message });
+      if (err?.retryAfter) res.setHeader('Retry-After', String(err.retryAfter));
+      return res.status(statusCode).json({
+        success: false,
+        error: err.message,
+        ...(err?.queuePosition ? { queuePosition: err.queuePosition } : {}),
+      });
     }
   });
 

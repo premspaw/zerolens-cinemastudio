@@ -30,8 +30,9 @@ I. THE NON-NEGOTIABLE GOLDEN RULES OF GEMINI 4 ARGON & SPARK
      • If the template is **\`glass\`**, render orbiting VisionOS aurora mesh blobs, frosted \`backdropFilter: 'blur(20px)'\` spatial cards with specular top borders, and glowing 3D glass rings!
      • If the template is **\`minimal\`**, render Swiss precision grid lines, bento cards with animated radial/bar metrics, and high-contrast geometric vector art!
      • If the template is **\`procedural\`**, render a living generative world: multi-stop sky/horizon gradients, smooth layered rolling terrain/ocean wave silhouettes, drifting atmospheric particles, and a detailed articulated SVG hero subject/character/vehicle tailored to the prompt — with **ZERO telemetry HUDs or technical text overlays**!
+     • If the template is **\`stickman\`**, render DEMIC-style minimalist 2D stick-figure storytelling on warm parchment (\`#E4DFD3\` -> \`#C8C1B2\`) with a crisp \`#161614\` horizon line at ~71% height, W-shaped grass tufts, articulated 2-segment stick-figure rigs (\`#FFFFFF\` heads, \`#161614\` round-cap ink limbs, optional \`#D93829\` red dress/hair), hatched earthy props (\`#C86D44\` / \`#6E9942\`), split comparisons or \`<< REWIND\` sequences, and bold 2-line top headers (\`#161614\` + \`#D93829\`).
 2.1. **AUTHENTIC CHARACTER, PROPERTY & LOCATION SVG CONSTRUCTION LAW**:
-   - If the storyboard specifies a character, deity, hero, animal, vehicle, or historical figure (e.g. Lord Hanuman, Batman, Cleopatra, Astronaut, car):
+   - Unless template is \`stickman\`, if the storyboard specifies a named character, deity, hero, animal, vehicle, or historical figure (e.g. Lord Hanuman, Batman, Cleopatra, Astronaut, car):
      • You MUST draw their authentic, specific visual anatomy, crown/headwear, garments, drapery, and colors in multi-part SVG!
      • You MUST draw their authentic signature weapons and props (e.g. golden Gada mace, Sanjeevani mountain herb peak, shield, scepter, car headlights/wheels) and auras!
      • You MUST construct the authentic location architecture, background scenery, and terrain (e.g. ocean waves, Lanka fortress, Egyptian pillars, Martian red dunes)!

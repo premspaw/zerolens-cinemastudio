@@ -166,6 +166,7 @@ export function createSparkCodeRouter(ctx) {
     imageStory: 'IMAGE STORYTELLER: cinematic dusk palette (#16193B, plum #9E4F6E, warm #FFE17D), full-bleed illustrated scene panels per beat with slow Ken Burns drift, film-grain vignette, elegant serif-ish headlines.',
     gallery: 'GALLERY B-ROLL: photo-led scenes — large framed visual panels that swap per beat on obsidian, lime #D5FF40 accents, captions as lower-third bars.',
     storyExplainer: 'YAPPING EXPLAINER: high-energy talking-head companion graphics on dark #14182B, lime #D5FF40 + yellow #FFE600 pop-up cards, 3-second visual bursts per beat, big kinetic words.',
+    stickman: 'STICKMAN DEMIC: warm parchment paper (#E4DFD3 -> #C8C1B2) with #161614 horizon ground line at 71%, minimalist articulated stick figures (#FFFFFF head + #161614 round-cap ink limbs + #D93829 crimson accent dress/counters/rewind arrows), diagonal-hatched props (#C86D44, #6E9942), split-screen comparison or rewind storytelling, and all-caps black/red header.',
     auto: 'AI DECIDES: pick the visual world that best fits the topic, but keep it ONE consistent world for the whole reel (not a mix).',
   };
   const directionForFormat = (format) => FORMAT_DIRECTIONS[String(format || 'auto')] || FORMAT_DIRECTIONS.auto;
@@ -199,6 +200,7 @@ export function createSparkCodeRouter(ctx) {
       blackNeon: { ...darkBase, accent: '#00F0FF', onAccent: '#00181C', accentSoft: 'rgba(0,240,255,0.4)', glow: 'radial-gradient(circle at 80% 18%, rgba(0, 240, 255, 0.18) 0%, rgba(10,11,14,0) 55%)' },
       anime: { ...darkBase, bg: '#181824', card: '#222238', border: '#3A3A55', accent: '#FF3366', onAccent: '#FFFFFF', accentSoft: 'rgba(255,51,102,0.4)', glow: 'radial-gradient(circle at 80% 18%, rgba(255, 51, 102, 0.20) 0%, rgba(24,24,36,0) 55%)' },
       glass: { ...darkBase, bg: '#1E1E2E', card: 'rgba(255,255,255,0.10)', border: 'rgba(255,255,255,0.22)', accent: '#64B5F6', onAccent: '#0B1520', accentSoft: 'rgba(100,181,246,0.4)', glow: 'radial-gradient(circle at 80% 18%, rgba(100, 181, 246, 0.20) 0%, rgba(30,30,46,0) 55%)' },
+      stickman: { bg: '#E4DFD3', ink: '#161614', sub: '#4A4642', card: '#EDE9DF', border: '#161614', accent: '#D93829', onAccent: '#FFFFFF', accentSoft: 'rgba(217,56,41,0.35)', glow: 'none', font: "'Montserrat', 'Inter', sans-serif", radius: 12 },
     };
     const palette = palettes[String(format)] || darkBase;
     const isClay = String(format) === 'clay3d';

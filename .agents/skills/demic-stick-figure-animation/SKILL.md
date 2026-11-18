@@ -1,0 +1,66 @@
+---
+name: demic-stick-figure-animation
+description: Analyze and generate DEMIC-style minimalist 2D stick-figure contrast animations (split-screen comparisons and before/after rewind sequences) as programmatic HTML5 Canvas, SVG, or React TSX 9:16 video templates using Gemini 4 Argon, Gemini 4 Hydrogen, or Gemini 4 Carbon. Use whenever format stickman is selected or the user asks for stickman, stick-figure animations, DEMIC-style comparison reels, minimalist moral/productivity story animations, or before/after rewind explainers.
+---
+
+# DEMIC Stick-Figure Animation Template Engine (`stickman`)
+
+Create high-retention 9:16 minimalist stick-figure animations inspired by the DEMIC visual storytelling format, compiled as a deterministic 60fps `GeneratedReel({ currentTime = 0 })` component for ZeroLens Pipeline A (`1080x1920` logical stage or full-bleed responsive container).
+
+## 1. Visual Style & Aesthetic Specification
+
+Every animation generated with this skill follows these strict visual invariants:
+
+### Stage & Background
+- **Aspect Ratio & Framing**: Full-bleed 9:16 vertical stage (`width: '100%', height: '100%'`).
+- **Textured Parchment Backdrop**: Warm vintage paper gradient (`#E4DFD3` center to `#C8C1B2` vignette edges) overlaid with a subtle procedural noise texture (`4%` opacity) and faint diagonal paper-grain lines.
+- **Horizon / Ground Line**: A crisp horizontal black line (`#161614`, `5px` stroke) positioned around `71%` height (`Y ≈ 1360` in 1920 coordinate space / `Y ≈ 680` in 960 viewBox).
+- **Subtle Grass Tufts**: Minimalist 3-blade W-shaped black line tufts (`2.5px` stroke) spaced periodically along the ground line.
+- **Below-Ground Band**: A clean, slightly lighter cream band (`#EDE9DF` fading into `#D6CFC0` with fine diagonal hatching) below the ground line where comparison labels sit.
+
+### Color Palette (Strict 4-Color Ink Discipline)
+- **Primary Ink Black (`#161614`)**: Character limbs, outlines, ground line, neutral typography, and clock/prop frames.
+- **Pure Fill White (`#FFFFFF`)**: Stick-figure head fills, clock face fill, and thought bubbles.
+- **Signal Crimson Red (`#D93829`)**: Highlighted contrast words, heart leaves, lightning bolts, VHS rewind arrows (`<<`), winning counters, and female dress fills.
+- **Earthy Prop Tones**:
+  - Terracotta / Wood (`#C86D44` to `#B85A32`): Flowerpots, workbenches, tree trunks.
+  - Sage Botanical Green (`#6E9942`): Plant stems, leaves, and tree canopies with subtle 45-degree diagonal line hatching.
+  - Storm Charcoal (`#4A4642`): Anger clouds with hand-drawn diagonal scribble lines inside.
+
+### Typography Hierarchy
+- **Font Family**: `'Inter'`, `'Montserrat'`, or `'Plus Jakarta Sans'`, geometric sans-serif, `fontWeight: 800`, all-caps, crisp tracking (`0.06em–0.08em`).
+- **Top Header / Moral Hook**: Bold 2-line punchline at the top safe zone — Line 1 in `#161614`, Line 2 emphasis in `#D93829`. Typewriter reveal near the payoff beat (`~35ms` per character) derived strictly from `currentTime`.
+- **Split-Screen Character Labels**: Centered cleanly directly below each figure in the below-ground cream band (`#161614` left, `#D93829` right).
+- **Live Counters (`#1` vs `#17`)**: Extra-bold tabular numerals anchored on props/workbenches when comparing output or habits.
+
+## 2. Stick-Figure Character Rig Specification
+
+Draw characters procedurally using SVG `<g>` paths or deterministic `<canvas>` driven strictly by `currentTime` with `strokeLinecap="round"` and `strokeLinejoin="round"`:
+- **Head**: Crisp circle, `#FFFFFF` fill, `#161614` stroke (`5px–6px`).
+- **Torso**: Slightly pitching ink stroke (`8px–9.5px`).
+- **Articulated 2-Segment Arms & Legs**: Shoulder -> elbow -> hand, hip -> knee -> foot anchored to the ground line (bending when kneeling or leaning).
+- **Character Differentiators**:
+  - Optional flowing `#161614` hair silhouette + `#D93829` trapezoidal dress with `#161614` outline.
+  - Minimalist stick torso for neutral/male figure.
+- **Expressions**:
+  - **Calm / Happy**: Crisp eye dot + curved smile arc.
+  - **Angry / Shouting**: Angled `-25deg` brow slash, wide open oval mouth, jagged acoustic zig-zag shockwaves.
+  - **Sad / Wilted**: Downward brow + inverted mouth arc + slight forward head pitch.
+
+## 3. Core Narrative Archetypes (Adaptable to Any Prompt Duration)
+
+1. **Archetype A — Sequential Rewind ("Wrong Way -> << Rewind -> Right Way")**:
+   - Act 1 shows the negative approach with prop degradation (wilted plant, storm cloud, lightning strike).
+   - Transition inserts crisp horizontal scanlines + twin red rewind triangles (`<< REWIND`) scrubbing the action back cleanly.
+   - Act 2 replays smoothly with the positive approach (kneeling gently, nurturing growth, hatched canopy blooming), followed by the 2-line typewriter moral climax.
+2. **Archetype B — Simultaneous Split-Screen Race ("Perfectionist vs. Action Taker")**:
+   - Top wall clock hands sweep continuously from `currentTime`.
+   - Left figure hesitates with rising thought-bubble dots (`...`) while counter stays `#1`.
+   - Right figure executes rapid parabolic loops, stacking props and incrementing a red tabular counter (`#1 -> #17`).
+   - Climax freezes the clock and reveals the two-line contrast punchline (`#161614` + `#D93829`).
+
+## 4. Pipeline A Determinism & Gotchas
+- **Zero randomness or wall-clock timers**: Never call `Math.random()`, `Date.now()`, `setInterval`, or `requestAnimationFrame`. Compute every angle, path dashoffset, typewriter slice, particle, and counter from `currentTime`.
+- **Zero unoutlined flat shapes**: Every prop (pots, clouds, hearts, benches, tree canopies) must carry a consistent `#161614` black ink outline and diagonal hatching where filled.
+- **Zero Neon / Dark Mode / Technical HUD**: Stick strictly to the parchment cream, ink black, white, crimson red, sage green, and terracotta palette. Never render `"60 FPS"`, `"SEED"`, `"PHASE"`, or template names on screen.
+

@@ -21,6 +21,18 @@ export default function SceneTemplatesAside() {
     showToast,
   } = useUGC();
 
+  const [isUploadingTemplate, setIsUploadingTemplate] = React.useState(false);
+
+  const onPostTemplate = async () => {
+    if (isUploadingTemplate) return;
+    setIsUploadingTemplate(true);
+    try {
+      await handleUploadTemplateUgc();
+    } finally {
+      setIsUploadingTemplate(false);
+    }
+  };
+
   return (
     <>
       {showTemplates && (
@@ -95,10 +107,12 @@ export default function SceneTemplatesAside() {
                   className="text-[8px] text-zinc-400 file:bg-white/10 file:border-0 file:rounded file:text-white file:px-2 file:py-1 file:text-[8px] cursor-pointer"
                 />
                 <button
-                  onClick={handleUploadTemplateUgc}
-                  className="bg-[#c8f135] hover:bg-[#a9cd2b] text-black px-3 py-1.5 rounded-lg text-[9px] font-black uppercase flex items-center gap-1"
+                  type="button"
+                  disabled={isUploadingTemplate}
+                  onClick={onPostTemplate}
+                  className="bg-[#c8f135] hover:bg-[#a9cd2b] text-black px-3 py-1.5 rounded-lg text-[9px] font-black uppercase flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                 >
-                  <Upload size={11} /> Post
+                  <Upload size={11} /> {isUploadingTemplate ? 'Uploading...' : 'Post (R2)'}
                 </button>
               </div>
             </motion.div>
@@ -121,12 +135,13 @@ export default function SceneTemplatesAside() {
               }`}
               title={template.title}
             >
-              {template.img?.endsWith('.mp4') ? (
+              {/\.(mp4|mov|webm)(\?|$)/i.test(String(template.img || '')) ? (
                 <video
                   autoPlay
                   muted
                   loop
                   playsInline
+                  preload="metadata"
                   src={template.img ? resolveUrl(`${template.img}?v=1`) : ''}
                   className={`w-full h-full object-cover transition-all duration-300 ${
                     sceneContext === template.sceneContext ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'
@@ -135,7 +150,9 @@ export default function SceneTemplatesAside() {
               ) : (
                 <img
                   src={resolveUrl(template.img)}
-                  alt=""
+                  alt={template.title || ''}
+                  loading="lazy"
+                  decoding="async"
                   className={`w-full h-full object-cover transition-all duration-300 ${
                     sceneContext === template.sceneContext ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'
                   }`}

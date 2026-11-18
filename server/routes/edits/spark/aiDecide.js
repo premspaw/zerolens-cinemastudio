@@ -38,14 +38,16 @@ Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
    CHOOSE "glass" WHEN: The prompt is about spatial computing, future UI, mindfulness, luxury lifestyle, wellness, or music/audio vibes.
 9. "cutout" — Pop Cutout Street Collage (poster yellow #FFE600, 3px black borders, hard offset shadows, sticker badges).
    CHOOSE "cutout" WHEN: The prompt is a high-energy viral hook, marketing myth-buster, street culture, pop culture, or bold creator rant.
-10. "imageStory" — Image Storyteller (Nano Banana 2 character-consistent illustrated scenes + 2.5D Ken Burns camera).
+10. "stickman" — Stickman DEMIC (warm parchment #E4DFD3 backdrop, articulated #161614 ink stick-figure rigs, crimson #D93829 contrast highlights, hatched props, split-screen comparisons or << REWIND story arcs).
+   CHOOSE "stickman" WHEN: The prompt asks for stickman, stick figure, DEMIC style, comparison vs reel ("Perfectionist vs Action Taker"), habit/mindset contrast, before/after rewind story, or minimalist black-and-red line animation.
+11. "imageStory" — Image Storyteller (Nano Banana 2 character-consistent illustrated scenes + 2.5D Ken Burns camera).
    CHOOSE "imageStory" ONLY WHEN:
    - Uploaded Reference Photo Attached is YES and the user wants scenes matching that photo; OR
    - The prompt EXPLICITLY asks for illustrated/image/picture/photo scenes ("image story", "illustrated", "picture book", "photo reel", "realistic photo").
 
 Return ONLY valid JSON with this structure:
 {
-  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "blackNeon" | "procedural" | "minimal" | "glass" | "cutout" | "imageStory",
+  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "blackNeon" | "procedural" | "minimal" | "glass" | "cutout" | "stickman" | "imageStory",
   "proceduralStyle": "procedural-dusk" | "neon-synthwave" | "paper-cut-parallax" | "particle-galaxy" | "kinetic-typography" | "ink-wash" | "clay-3d-world",
   "imageStoryStyle": "anime" | "ghibli" | "manhwa" | "shinkai" | "cyberpunk" | "watercolor" | "oil-painting" | "pixar-3d" | "clay-3d" | "dark-fantasy" | "comic-book" | "photoreal-cinema",
   "referenceAnalysis": "Detailed description of the uploaded reference photo's style, character appearance, palette, and lighting (or empty string if no photo uploaded)",
@@ -95,6 +97,7 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
       'minimal',
       'glass',
       'cutout',
+      'stickman',
     ];
 
     if (parsed && validFormats.includes(parsed.chosenFormat)) {

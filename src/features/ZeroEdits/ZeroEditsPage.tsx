@@ -19,6 +19,7 @@ import StudioMobilePreviewGalleryTab from "./components/StudioMobilePreviewGalle
 import StudioCodeModal from "./components/StudioCodeModal";
 import StudioDownloadNotification from "./components/StudioDownloadNotification";
 import StudioCreditNotification from "./components/StudioCreditNotification";
+import TemplateHouseModal from "./components/TemplateHouseModal";
 import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
 import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
 import { useZeeBrain } from "./lib/zee-brain";
@@ -52,6 +53,7 @@ export default function ZeroEditsPage() {
   } | null>(null);
   const [mobileEditTab, setMobileEditTab] = React.useState<"chat" | "preview">("chat");
   const [hasOpenedMobilePreview, setHasOpenedMobilePreview] = React.useState(false);
+  const [isTemplateHouseOpen, setIsTemplateHouseOpen] = React.useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = React.useState<boolean>(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 1024px)").matches : true
   );
@@ -782,6 +784,7 @@ export default function ZeroEditsPage() {
               {/* Bottom Capsule Input Console */}
               <StudioInputConsole
                 activePopover={studio.activePopover}
+                onOpenTemplateHouse={() => setIsTemplateHouseOpen(true)}
                 setActivePopover={studio.setActivePopover}
                 studioMode={studio.studioMode}
                 setStudioMode={studio.setStudioMode}
@@ -994,6 +997,14 @@ export default function ZeroEditsPage() {
       <StudioDownloadNotification
         notification={studio.activeDownloadNotification}
         onClose={() => studio.setActiveDownloadNotification(null)}
+      />
+
+      {/* Template House · 6s Visual Demo Browser */}
+      <TemplateHouseModal
+        isOpen={isTemplateHouseOpen}
+        onClose={() => setIsTemplateHouseOpen(false)}
+        selectedFormat={studio.format}
+        onSelectTemplate={(id) => studio.setFormat(id)}
       />
     </div>
   );

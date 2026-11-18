@@ -83,6 +83,7 @@ export interface StudioInputConsoleProps {
   isGeneratingCode: boolean;
   generatingStep: string;
   isInternetEnabled: boolean;
+  onOpenTemplateHouse?: () => void;
   setIsInternetEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
   audioStyle: string;
 }
@@ -157,6 +158,7 @@ export default function StudioInputConsole({
   isInternetEnabled,
   setIsInternetEnabled,
   audioStyle,
+  onOpenTemplateHouse,
 }: StudioInputConsoleProps) {
   const consoleContainerRef = React.useRef<HTMLDivElement>(null);
   const fallbackTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -190,6 +192,7 @@ export default function StudioInputConsole({
             setVoice={setVoice}
             voiceEnabled={voiceEnabled}
             setVoiceEnabled={setVoiceEnabled}
+            onOpenTemplateHouse={onOpenTemplateHouse}
           />
 
           {/* Mode Switch + Z Editor Pace Selector above chat bar */}
@@ -394,6 +397,7 @@ export default function StudioInputConsole({
                 showEditScript={showEditScript}
                 setShowEditScript={setShowEditScript}
                 editScript={editScript}
+                onOpenTemplateHouse={onOpenTemplateHouse}
               />
               </div>
 

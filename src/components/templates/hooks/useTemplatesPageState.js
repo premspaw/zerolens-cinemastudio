@@ -26,6 +26,96 @@ const isImageItem = (item) =>
         (!item.video_url && (item.image_url || item.thumbnail_url)))
   );
 
+function dataUrlToBlob(dataUrl) {
+  const [header, base64 = ''] = String(dataUrl || '').split(',');
+  const mimeMatch = header.match(/data:([^;]+);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+function captureVideoPosterBlob(file) {
+  return new Promise((resolve) => {
+    if (!file || typeof document === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    let settled = false;
+    const finish = (blob = null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      video.load();
+      resolve(blob);
+    };
+    const timer = setTimeout(() => finish(null), 3500);
+
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.onerror = () => finish(null);
+    video.onloadeddata = () => {
+      try {
+        const targetTime = video.duration && video.duration > 0.3 ? 0.15 : 0;
+        if (targetTime > 0 && video.currentTime === 0) {
+          video.currentTime = targetTime;
+        } else {
+          drawFrame();
+        }
+      } catch {
+        finish(null);
+      }
+    };
+    const drawFrame = () => {
+      try {
+        const w = video.videoWidth || 540;
+        const h = video.videoHeight || 960;
+        const scale = Math.min(1, 720 / Math.max(w, h));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish(null);
+          return;
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => finish(blob || null), 'image/jpeg', 0.84);
+      } catch {
+        finish(null);
+      }
+    };
+    video.onseeked = drawFrame;
+    video.src = url;
+  });
+}
+
+async function fetchWithTimeout(url, options, timeoutMs, outerController) {
+  const controller = new AbortController();
+  const onOuterAbort = () => controller.abort(outerController?.signal?.reason || new Error('Cancelled'));
+  if (outerController?.signal) {
+    if (outerController.signal.aborted) {
+      throw new Error('Upload cancelled.');
+    }
+    outerController.signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    outerController?.signal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
 export function useTemplatesPageState() {
   const setActiveTabGlobal = useAppStore((state) => state.setActiveTab);
   const setRemixInitialData = useAppStore((state) => state.setRemixInitialData);
@@ -39,7 +129,9 @@ export function useTemplatesPageState() {
   const [templates, setTemplates] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [displayLimit, setDisplayLimit] = useState(18);
+  const scrollContainerRef = useRef(null);
   const loadMoreRef = useRef(null);
+  const uploadAbortRef = useRef(null);
 
   // Video Preview Modal
   const [activePreview, setActivePreview] = useState(null);
@@ -68,6 +160,8 @@ export function useTemplatesPageState() {
   const [uploadUseTemplateAsRef, setUploadUseTemplateAsRef] = useState(true);
   const [uploadExtraRefs, setUploadExtraRefs] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [uploadError, setUploadError] = useState('');
   const fileInputRef = useRef(null);
 
   // Check Admin
@@ -98,6 +192,15 @@ export function useTemplatesPageState() {
     setUploadVideoUrl('');
   };
 
+  const cancelAdminUpload = () => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setIsUploading(false);
+    setUploadStatus('');
+  };
+
   const openAdminUpload = () => {
     setUploadMediaTypeState(activeMediaTab);
     setUploadFile(null);
@@ -108,6 +211,8 @@ export function useTemplatesPageState() {
     setUploadDefaultModel(DEFAULT_IMAGE_TEMPLATE_MODEL);
     setUploadUseTemplateAsRef(true);
     setUploadExtraRefs([]);
+    setUploadError('');
+    setUploadStatus('');
     setShowAdminUpload(true);
   };
 
@@ -222,7 +327,7 @@ export function useTemplatesPageState() {
           setDisplayLimit((prev) => prev + 18);
         }
       },
-      { rootMargin: '400px' }
+      { root: scrollContainerRef.current || null, rootMargin: '400px' }
     );
     observer.observe(loadMoreRef.current);
     return () => observer.disconnect();
@@ -286,13 +391,29 @@ export function useTemplatesPageState() {
     setUploadExtraRefs((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const uploadSingleMediaFile = async (file) => {
+  const uploadSingleMediaFile = async (file, folder = '', outerController = null) => {
+    let payloadFile = file;
+    if (file?.type?.startsWith('image/') && file.size > 1.5 * 1024 * 1024) {
+      try {
+        const compressedUrl = await compressImageFileToDataUrl(file, 1600, 0.9);
+        payloadFile = new File([dataUrlToBlob(compressedUrl)], file.name || 'image.jpg', {
+          type: 'image/jpeg',
+        });
+      } catch {
+        payloadFile = file;
+      }
+    }
     const formData = new FormData();
-    formData.append('file', file);
-    const uploadRes = await fetch(getApiUrl('/api/remix/templates/upload'), {
-      method: 'POST',
-      body: formData,
-    });
+    formData.append('file', payloadFile);
+    if (folder) formData.append('folder', folder);
+
+    const timeoutMs = file?.type?.startsWith('video/') ? 180000 : 60000;
+    const uploadRes = await fetchWithTimeout(
+      getApiUrl('/api/remix/templates/upload'),
+      { method: 'POST', body: formData },
+      timeoutMs,
+      outerController
+    );
     if (!uploadRes.ok) {
       const errData = await uploadRes.json().catch(() => ({}));
       throw new Error(errData.error || 'Failed to upload media to Cloudflare R2 bucket.');
@@ -307,22 +428,35 @@ export function useTemplatesPageState() {
   // Admin template upload submit
   const handleAdminUploadSubmit = async (e) => {
     e.preventDefault();
+    setUploadError('');
     const isImage = uploadMediaType === 'image';
     if (!uploadTitle.trim()) {
-      alert('Please enter a template title.');
+      setUploadError('Please enter a template title.');
       return;
     }
     if (!uploadFile && !uploadVideoUrl.trim()) {
-      alert(isImage ? 'Please upload a photo or enter an image URL.' : 'Please upload a video file or enter a video URL.');
+      setUploadError(isImage ? 'Please upload a photo or enter an image URL.' : 'Please upload a video file or enter a video URL.');
       return;
     }
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setIsUploading(true);
+    setUploadStatus(uploadFile ? 'Uploading media to Cloudflare R2...' : 'Preparing template...');
     let finalMediaUrl = uploadVideoUrl.trim();
+    let videoPosterUrl = null;
 
     try {
       if (uploadFile) {
-        finalMediaUrl = await uploadSingleMediaFile(uploadFile);
+        finalMediaUrl = await uploadSingleMediaFile(uploadFile, '', controller);
+        if (!isImage) {
+          setUploadStatus('Capturing video poster thumbnail...');
+          const posterBlob = await captureVideoPosterBlob(uploadFile);
+          if (posterBlob) {
+            const posterFile = new File([posterBlob], 'poster.jpg', { type: 'image/jpeg' });
+            videoPosterUrl = await uploadSingleMediaFile(posterFile, 'thumbnail', controller).catch(() => null);
+          }
+        }
       }
 
       if (!finalMediaUrl) {
@@ -331,16 +465,18 @@ export function useTemplatesPageState() {
 
       let uploadedExtraRefUrls = [];
       if (isImage && uploadExtraRefs.length > 0) {
+        setUploadStatus(`Uploading ${uploadExtraRefs.length} reference image(s) to R2...`);
         uploadedExtraRefUrls = await Promise.all(
           uploadExtraRefs.map(async (ref) => {
             if (ref.url) return ref.url;
-            if (ref.file) return await uploadSingleMediaFile(ref.file);
+            if (ref.file) return await uploadSingleMediaFile(ref.file, '', controller);
             return null;
           })
         );
         uploadedExtraRefUrls = uploadedExtraRefUrls.filter(Boolean);
       }
 
+      setUploadStatus('Publishing template to library...');
       const newTemplate = {
         id: createTemplateUuid(),
         title: uploadTitle.trim(),
@@ -348,7 +484,7 @@ export function useTemplatesPageState() {
         category: uploadCategory,
         video_url: isImage ? null : finalMediaUrl,
         image_url: isImage ? finalMediaUrl : null,
-        thumbnail_url: isImage ? finalMediaUrl : null,
+        thumbnail_url: isImage ? finalMediaUrl : videoPosterUrl,
         prompt:
           uploadPrompt.trim() ||
           (isImage
@@ -364,11 +500,16 @@ export function useTemplatesPageState() {
         created_at: new Date().toISOString(),
       };
 
-      const saveRes = await fetch(getApiUrl('/api/remix/templates'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newTemplate),
-      });
+      const saveRes = await fetchWithTimeout(
+        getApiUrl('/api/remix/templates'),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newTemplate),
+        },
+        45000,
+        controller
+      );
       if (!saveRes.ok) {
         const saveError = await saveRes.json().catch(() => ({}));
         throw new Error(saveError.error || 'Template could not be saved. Please check your session and admin access.');
@@ -384,12 +525,14 @@ export function useTemplatesPageState() {
         console.debug('[Templates] local storage write:', err);
       }
 
-      setTemplates((prev) => [savedTemplate, ...prev]);
+      setTemplates((prev) => [savedTemplate, ...prev.filter((item) => item?.id !== savedTemplate.id)]);
       setActiveMediaTabState(isImage ? 'image' : 'video');
+      setSelectedCategory('all');
+      setSearchQuery('');
 
       if (showToast) {
         showToast(
-          isImage ? 'Image template published!' : 'Template published successfully!',
+          isImage ? 'Image template uploaded to R2 & published!' : 'Video template uploaded to R2 & published!',
           'success'
         );
       }
@@ -400,12 +543,19 @@ export function useTemplatesPageState() {
       setUploadFile(null);
       setUploadPreview('');
       setUploadExtraRefs([]);
+      setUploadError('');
       setShowAdminUpload(false);
     } catch (err) {
-      console.error('[Upload error]:', err);
-      alert(`Failed to save template: ${err.message || 'Unknown error'}`);
+      if (err?.name === 'AbortError' || /abort|cancel/i.test(String(err?.message || ''))) {
+        setUploadError('Upload cancelled or timed out. Please try again.');
+      } else {
+        console.error('[Upload error]:', err);
+        setUploadError(err.message || 'Upload failed. Please try again.');
+      }
     } finally {
+      uploadAbortRef.current = null;
       setIsUploading(false);
+      setUploadStatus('');
     }
   };
 
@@ -461,6 +611,7 @@ export function useTemplatesPageState() {
     filteredTemplates,
     visibleTemplates,
     displayLimit,
+    scrollContainerRef,
     loadMoreRef,
     handleRemix,
     handleOpenImageTemplate,
@@ -506,6 +657,9 @@ export function useTemplatesPageState() {
     handleAddExtraRefFiles,
     handleRemoveExtraRef,
     isUploading,
+    uploadStatus,
+    uploadError,
+    cancelAdminUpload,
     fileInputRef,
     handleFileChange,
     handleAdminUploadSubmit,

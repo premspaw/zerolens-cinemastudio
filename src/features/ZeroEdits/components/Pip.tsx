@@ -396,7 +396,11 @@ export default function Pip({
 
   useEffect(() => {
     if (!isSpinning) {
-      setSpinState({ rad: 0, hopY: 0, sx: 1, sy: 1 });
+      setSpinState((prev) =>
+        prev.rad === 0 && prev.hopY === 0 && prev.sx === 1 && prev.sy === 1
+          ? prev
+          : { rad: 0, hopY: 0, sx: 1, sy: 1 }
+      );
       return;
     }
     let rafId = 0;

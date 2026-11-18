@@ -30,9 +30,17 @@ export function TemplateAdminUploadModal({
   handleAddExtraRefFiles,
   handleRemoveExtraRef,
   isUploading,
+  uploadStatus,
+  uploadError,
+  cancelAdminUpload,
 }) {
   const extraRefInputRef = useRef(null);
   const isImageMode = uploadMediaType === 'image';
+
+  const handleClose = () => {
+    if (isUploading) cancelAdminUpload?.();
+    setShowAdminUpload(false);
+  };
 
   return (
     <AnimatePresence>
@@ -41,7 +49,7 @@ export function TemplateAdminUploadModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={() => setShowAdminUpload(false)}
+          onClick={handleClose}
           className="fixed inset-0 z-[120] flex items-center justify-center p-2.5 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto"
         >
           <motion.div
@@ -70,7 +78,7 @@ export function TemplateAdminUploadModal({
               </div>
               <button
                 type="button"
-                onClick={() => setShowAdminUpload(false)}
+                onClick={handleClose}
                 className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X size={14} />
@@ -399,29 +407,45 @@ export function TemplateAdminUploadModal({
                 </div>
               )}
 
+              {/* Error Banner */}
+              {uploadError && (
+                <div className="rounded-xl bg-red-500/15 border border-red-500/40 px-3 py-2 text-[11px] text-red-300 font-medium">
+                  {uploadError}
+                </div>
+              )}
+
               {/* Submit Button */}
-              <div className="pt-2">
+              <div className="pt-2 space-y-2">
                 <button
                   type="submit"
                   disabled={isUploading}
-                  className="w-full py-3 px-4 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.35)] active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full py-3 px-4 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.35)] active:scale-95 transition-all cursor-pointer disabled:opacity-60"
                 >
                   {isUploading ? (
                     <>
                       <RefreshCw size={15} className="animate-spin text-[#0C0C0E]" />
-                      <span>Publishing Template...</span>
+                      <span>{uploadStatus || 'Uploading to Cloudflare R2...'}</span>
                     </>
                   ) : (
                     <>
                       <Upload size={15} className="text-[#0C0C0E]" />
                       <span>
                         {isImageMode
-                          ? 'Publish Image Template'
-                          : 'Publish Template to Library'}
+                          ? 'Publish Image Template (R2)'
+                          : 'Publish Video Template (R2)'}
                       </span>
                     </>
                   )}
                 </button>
+                {isUploading && (
+                  <button
+                    type="button"
+                    onClick={() => cancelAdminUpload?.()}
+                    className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold uppercase tracking-wider text-[#C0C2B8] hover:text-white transition-colors cursor-pointer"
+                  >
+                    Cancel Upload
+                  </button>
+                )}
               </div>
             </form>
           </motion.div>

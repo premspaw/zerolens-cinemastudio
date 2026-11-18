@@ -13,7 +13,8 @@ export type FormatType =
   | "cutout"
   | "anime"
   | "glass"
-  | "clay3d";
+  | "clay3d"
+  | "stickman";
 
 export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
 
@@ -400,6 +401,13 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "Tactile clay 3D stop-motion, plasticine diorama, squash-and-stretch",
     font: "Montserrat",
   },
+  stickman: {
+    bg: "#E4DFD3",
+    paper: "#EDE9DF",
+    accent: "#D93829",
+    effect: "DEMIC 2D stick-figure contrast storytelling on warm parchment (#E4DFD3)",
+    font: "Montserrat, Inter",
+  },
 };
 
 export const FORMAT_OPTIONS: {
@@ -422,6 +430,13 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Clay 3D",
     swatch: "linear-gradient(135deg, #FBE8D3 0%, #F4A261 50%, #E76F51 100%)",
     desc: "Plasticine stop-motion, tactile characters, squash & stretch",
+  },
+  {
+    id: "stickman",
+    label: "Stickman DEMIC",
+    shortLabel: "Stickman",
+    swatch: "linear-gradient(135deg, #E4DFD3 0%, #D93829 65%, #161614 100%)",
+    desc: "2D parchment stick-figure comparisons & before/after rewind",
   },
   {
     id: "procedural",

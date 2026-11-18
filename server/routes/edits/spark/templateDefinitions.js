@@ -5,6 +5,8 @@
 // ../templates/<template>/; this file only defines themes + directions.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { getRegisteredTemplateManifests } from '../templates/templateManifests.js';
+
 export const PIPELINE_A_TEMPLATES = {
   clay3d: {
     name: 'Clay 3D (Tactile Stop-Motion)',
@@ -156,6 +158,21 @@ export const PIPELINE_A_TEMPLATES = {
     effect:
       'character-consistent AI-illustrated 9:16 scenes with 2.5D Ken Burns camera motion, atmospheric particle overlays, and synchronized word-by-word storytelling captions',
   },
+  stickman: {
+    name: 'Stickman DEMIC (Minimalist Contrast)',
+    bg: '#E4DFD3',
+    paper: '#EDE9DF',
+    ink: '#161614',
+    accent: '#D93829',
+    secondary: '#6E9942',
+    muted: '#4A4642',
+    border: 'rgba(22, 22, 20, 0.22)',
+    fontDisplay: "'Montserrat', 'Inter', 'Arial Black', sans-serif",
+    fontSans: "'Inter', 'Plus Jakarta Sans', sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      'DEMIC-style minimalist 2D stick-figure storytelling on warm parchment (#E4DFD3) with crisp #161614 ink rigs, crimson #D93829 contrast highlights, hatched props, split-screen comparisons, and VHS rewind reveals',
+  },
 };
 
 export const FORMAT_DIRECTIONS = {
@@ -238,10 +255,22 @@ export const FORMAT_DIRECTIONS = {
 - **Deterministic Motion**: Drive all motion smoothly from \`currentTime\` — never call \`Math.random()\` inside render.
 - **Hero Subject & Environment**: Construct the exact hero subject/character/vehicle (e.g. a detailed beach car with spinning wheels and headlights, or Hanuman soaring above ocean waves) in rich multi-part SVG artwork moving naturally across the multi-layered environment.
 - **STRICT ZERO HUD / ZERO TECHNICAL TEXT LAW**: NEVER render any telemetry HUD, and NEVER render technical words like \`"FBM"\`, \`"FBM × 3"\`, \`"mulberry32"\`, \`"ORGANIC SURFACE"\`, \`"PARALLAX"\`, \`"60 FPS"\`, \`"SEED"\`, \`"PHASE"\`, template names, or timer readouts anywhere on the screen!`,
+
+  stickman: `### VISUAL SYSTEM: DEMIC STICKMAN 2D (MINIMALIST CONTRAST STORYTELLING)
+- **Parchment Stage & Horizon**: Warm parchment vignette backdrop (\`#E4DFD3\` to \`#C8C1B2\`), faint diagonal paper grain, crisp horizontal black ground line (\`#161614\`, 4–5px) at ~71% vertical height with W-shaped grass tufts, and cream below-ground band (\`#EDE9DF\` to \`#D6CFC0\`).
+- **Strict 4-Color Ink Discipline**: Ink black (\`#161614\`), pure white (\`#FFFFFF\` heads/clocks), crimson red (\`#D93829\` contrast words, hearts, rewind \`<<\`, winning counters, dress), and earthy terracotta (\`#C86D44\`) / sage green (\`#6E9942\`) props with 45-degree diagonal ink hatching and \`#161614\` outlines.
+- **Articulated Stick-Figure Rigs & Expressions**: 2-segment arms & legs anchored to the ground line, crisp calm/angry/sad eye & mouth expressions, plus Archetype A (Conflict -> VHS \`<< REWIND\` -> Growth) or Archetype B (Split-Screen Clock + Counter Race \`#1\` vs \`#17\`) and top 2-line all-caps headline with typewriter reveal.
+- **Zero Neon / Zero Technical Text**: Never use blue/purple neon gradients or debug strings (\`60 FPS\`, \`SEED\`, etc.) on screen.`,
 };
 
 export function pickSmartFormat(prompt = '') {
   const lower = String(prompt || '').toLowerCase();
+  for (const manifest of getRegisteredTemplateManifests()) {
+    if (manifest.keywordsRegex instanceof RegExp && manifest.keywordsRegex.test(lower)) {
+      return manifest.id;
+    }
+  }
+  if (/stick[\s-]?man|stick[\s-]?figure|demic|whiteboard|doodle|perfectionist.*action|with anger/i.test(lower)) return 'stickman';
   if (/clay|claymation|plasticine|stop[\s-]?motion|3d cute|playful character/i.test(lower)) return 'clay3d';
   if (/paper[\s-]?cut|diorama|shadow\s*box|origami|layered paper/i.test(lower)) return 'paperCut';
   if (/anime|manga|shonen|samurai|ninja|mecha|katana|sakura|cyberpunk anime/i.test(lower)) return 'anime';

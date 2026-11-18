@@ -66,7 +66,10 @@ export default function createRouter(deps) {
         return false;
     };
 
-    const uploadMiddleware = upload || multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
+    const templateUploadMiddleware = multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: 150 * 1024 * 1024 }
+    });
 
     const getHfClient = (credentials) => {
         return createHiggsfieldClient({
@@ -1005,8 +1008,8 @@ export default function createRouter(deps) {
     };
 
     // ── 9:16 Remix Video & Image Templates API ────────────────────────────────
-    // Cloudflare R2 Media Upload (Video or Image)
-    router.post('/templates/upload', requireTemplateAdmin, uploadMiddleware.single('file'), async (req, res) => {
+    // Cloudflare R2 Media Upload (Video, Image, Video Poster Thumbnail, or UGC Scene Template)
+    router.post('/templates/upload', requireTemplateAdmin, templateUploadMiddleware.single('file'), async (req, res) => {
         try {
             let buffer = null;
             let mimeType = 'video/mp4';
@@ -1034,12 +1037,20 @@ export default function createRouter(deps) {
 
             assertSafeMediaContentType(mimeType);
             const ext = inferTemplateExtension(mimeType, originalName);
-            const prefix = mimeType.startsWith('image/') ? 'templates/images' : 'templates';
+            const requestedFolder = String(req.body?.folder || req.query?.folder || '').trim().toLowerCase();
+            let prefix = mimeType.startsWith('image/') ? 'templates/images' : 'templates/videos';
+            if (requestedFolder === 'thumbnail' || requestedFolder === 'thumbnails') {
+                prefix = 'templates/thumbnails';
+            } else if (requestedFolder === 'ugc') {
+                prefix = 'templates/ugc';
+            }
             const cleanFileName = `${prefix}/template_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
 
             // Upload directly to Cloudflare R2 bucket (zerolensbucket-cdn)
             let publicUrl = null;
-            if (storageService && typeof storageService.uploadToGCS === 'function') {
+            if (storageService && typeof storageService.uploadToR2 === 'function') {
+                publicUrl = await storageService.uploadToR2(buffer, cleanFileName, mimeType);
+            } else if (storageService && typeof storageService.uploadToGCS === 'function') {
                 publicUrl = await storageService.uploadToGCS(buffer, cleanFileName, mimeType);
             }
 
@@ -1052,6 +1063,8 @@ export default function createRouter(deps) {
                 success: true,
                 url: publicUrl,
                 path: cleanFileName,
+                bucket: 'zerolensbucket-cdn',
+                storage: 'r2',
                 media_type: mimeType.startsWith('image/') ? 'image' : 'video'
             });
         } catch (err) {
@@ -1248,11 +1261,36 @@ export default function createRouter(deps) {
         }
     });
 
+    const extractTemplateR2Keys = (item) => {
+        if (!item || typeof item !== 'object') return [];
+        const candidates = [
+            item.video_url,
+            item.image_url,
+            item.thumbnail_url,
+            item.preview_url,
+            item.url,
+            ...(Array.isArray(item.reference_images) ? item.reference_images : []),
+        ].filter((v) => typeof v === 'string' && v.includes('/templates/'));
+        return Array.from(new Set(candidates.map((u) => {
+            const idx = u.indexOf('/templates/');
+            return decodeURIComponent(u.slice(idx + 1).split('?')[0]);
+        })));
+    };
+
     router.delete('/templates/:id', requireTemplateAdmin, async (req, res) => {
         try {
             const { id } = req.params;
             const client = supabaseAdmin || supabase;
+            const keysToDelete = [];
+
             if (client) {
+                try {
+                    const q = client.from('remix_templates').select('video_url,image_url,thumbnail_url,reference_images');
+                    if (q && typeof q.eq === 'function') {
+                        const resRow = await q.eq('id', id).maybeSingle?.();
+                        if (resRow?.data) keysToDelete.push(...extractTemplateR2Keys(resRow.data));
+                    }
+                } catch (_) {}
                 try { await client.from('remix_templates').delete().eq('id', id); } catch (_) {}
                 try { await client.from('assets').delete().eq('id', id).eq('type', 'remix_template'); } catch (_) {}
             }
@@ -1261,6 +1299,8 @@ export default function createRouter(deps) {
                 if (fs.existsSync(localFile)) {
                     const raw = JSON.parse(fs.readFileSync(localFile, 'utf8'));
                     if (Array.isArray(raw)) {
+                        const match = raw.find(item => item?.id === id);
+                        if (match) keysToDelete.push(...extractTemplateR2Keys(match));
                         const filtered = raw.filter(item => item?.id !== id);
                         if (filtered.length !== raw.length) {
                             fs.writeFileSync(localFile, JSON.stringify(filtered, null, 2));
@@ -1268,9 +1308,103 @@ export default function createRouter(deps) {
                     }
                 }
             } catch (_) {}
+
+            if (storageService && typeof storageService.deleteAssetFromStorage === 'function') {
+                for (const key of Array.from(new Set(keysToDelete))) {
+                    try { await storageService.deleteAssetFromStorage(key); } catch (_) {}
+                }
+            }
             return res.json({ success: true, id });
         } catch (err) {
             return res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── UGC Studio Scene Templates API (R2 media + Supabase ugc_scene_templates) ──
+    const mapUgcSceneRow = (row = {}) => ({
+        id: row.id,
+        title: row.name || row.title || 'Scene Template',
+        scene_context: row.lighting_style || row.camera_movement || row.scene_context || 'Studio',
+        sceneContext: row.lighting_style || row.camera_movement || row.sceneContext || 'Studio',
+        prompt: row.description || row.prompt || '',
+        img: row.preview_url || row.img || '',
+        preview_url: row.preview_url || row.img || '',
+        camera_movement: row.camera_movement || '',
+        lighting_style: row.lighting_style || '',
+        created_at: row.created_at || new Date().toISOString(),
+    });
+
+    router.get('/ugc-templates', async (req, res) => {
+        try {
+            const client = supabaseAdmin || supabase;
+            if (!client) return res.json({ success: true, templates: [] });
+            const { data, error } = await client
+                .from('ugc_scene_templates')
+                .select('*')
+                .order('created_at', { ascending: false });
+            if (error) {
+                console.warn('[UGC-TEMPLATES] Query warning:', error.message);
+                return res.json({ success: true, templates: [] });
+            }
+            return res.json({
+                success: true,
+                templates: (data || []).map(mapUgcSceneRow),
+            });
+        } catch (err) {
+            return res.json({ success: true, templates: [] });
+        }
+    });
+
+    router.post('/ugc-templates', requireTemplateAdmin, async (req, res) => {
+        try {
+            const name = String(req.body?.title || req.body?.name || '').trim();
+            const description = String(req.body?.prompt || req.body?.description || '').trim();
+            const previewUrl = String(req.body?.img || req.body?.preview_url || '').trim();
+            const context = String(req.body?.scene_context || req.body?.lighting_style || 'Natural').trim();
+            if (!name || !description || !previewUrl) {
+                return res.status(400).json({ error: 'title, prompt, and preview_url are required' });
+            }
+            const client = supabaseAdmin || supabase;
+            if (!client) return res.status(503).json({ error: 'Database unavailable' });
+            const { data, error } = await client
+                .from('ugc_scene_templates')
+                .insert([{
+                    name,
+                    description,
+                    preview_url: previewUrl,
+                    camera_movement: String(req.body?.camera_movement || 'Dynamic').trim(),
+                    lighting_style: context || 'Natural',
+                }])
+                .select('*')
+                .single();
+            if (error) throw error;
+            return res.json({ success: true, template: mapUgcSceneRow(data) });
+        } catch (err) {
+            console.error('[UGC-TEMPLATES] Create failed:', err.message);
+            return res.status(500).json({ error: err.message || 'Failed to save UGC scene template' });
+        }
+    });
+
+    router.delete('/ugc-templates/:id', requireTemplateAdmin, async (req, res) => {
+        try {
+            const { id } = req.params;
+            const client = supabaseAdmin || supabase;
+            if (!client) return res.status(503).json({ error: 'Database unavailable' });
+            const { data: row } = await client
+                .from('ugc_scene_templates')
+                .select('preview_url')
+                .eq('id', id)
+                .maybeSingle();
+            const { error } = await client.from('ugc_scene_templates').delete().eq('id', id);
+            if (error) throw error;
+            if (row && storageService && typeof storageService.deleteAssetFromStorage === 'function') {
+                for (const key of extractTemplateR2Keys(row)) {
+                    try { await storageService.deleteAssetFromStorage(key); } catch (_) {}
+                }
+            }
+            return res.json({ success: true, id });
+        } catch (err) {
+            return res.status(500).json({ error: err.message || 'Delete failed' });
         }
     });
 

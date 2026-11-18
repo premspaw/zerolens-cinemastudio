@@ -317,6 +317,8 @@ export default function StudioHistorySidebar({
                 ? "POP"
                 : fmt === "glass"
                 ? "GLASS"
+                : fmt === "stickman"
+                ? "STICK"
                 : "PAPER";
 
               const isReady =

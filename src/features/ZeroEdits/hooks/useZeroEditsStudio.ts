@@ -3020,6 +3020,9 @@ export function useZeroEditsStudio() {
     } else if (lower.includes("anime")) {
       setStudioMode("create");
       setFormat("anime");
+    } else if (lower.includes("stickman") || lower.includes("stick figure") || lower.includes("demic")) {
+      setStudioMode("create");
+      setFormat("stickman");
     } else if (lower.includes("clay")) {
       setStudioMode("create");
       setFormat("clay3d");

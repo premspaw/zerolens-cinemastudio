@@ -24,6 +24,7 @@ export default function TemplatesPage() {
     filteredTemplates,
     visibleTemplates,
     displayLimit,
+    scrollContainerRef,
     loadMoreRef,
     handleRemix,
     handleOpenImageTemplate,
@@ -67,6 +68,9 @@ export default function TemplatesPage() {
     handleAddExtraRefFiles,
     handleRemoveExtraRef,
     isUploading,
+    uploadStatus,
+    uploadError,
+    cancelAdminUpload,
     fileInputRef,
     handleFileChange,
     handleAdminUploadSubmit,
@@ -75,7 +79,10 @@ export default function TemplatesPage() {
   const isImageTab = activeMediaTab === 'image';
 
   return (
-    <div className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-[#0C0C0E] text-white relative select-none font-['Poppins',sans-serif]">
+    <div
+      ref={scrollContainerRef}
+      className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-[#0C0C0E] text-white relative select-none font-['Poppins',sans-serif]"
+    >
       {/* Ambient Neon Background Glows (desktop only to keep mobile scrolling & taps smooth) */}
       <div className="pointer-events-none hidden sm:block absolute inset-0 overflow-hidden">
         <div className="absolute top-0 left-1/3 w-[600px] max-w-full h-[350px] bg-gradient-to-b from-[#D5FF40]/10 via-emerald-500/5 to-transparent blur-[140px]" />
@@ -234,6 +241,9 @@ export default function TemplatesPage() {
         handleAddExtraRefFiles={handleAddExtraRefFiles}
         handleRemoveExtraRef={handleRemoveExtraRef}
         isUploading={isUploading}
+        uploadStatus={uploadStatus}
+        uploadError={uploadError}
+        cancelAdminUpload={cancelAdminUpload}
       />
 
       {/* Floating Action Button for Mobile Admin */}

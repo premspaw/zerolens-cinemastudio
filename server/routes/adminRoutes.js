@@ -1551,15 +1551,17 @@ export default function createRouter(deps) {
             const timestamp = Date.now();
             let fileName;
             if (isTemplate === true) {
-                // Admin uploading a template reference image
-                fileName = `marketing/reference/user_sandbox/ref_${timestamp}.${ext}`;
+                // Admin uploading a template reference image into R2 templates/marketing/
+                fileName = `templates/marketing/tpl_${timestamp}.${ext}`;
             } else {
                 // Regular user uploading a recipe/property reference image (Temporary - target for 30-day auto-delete)
                 fileName = `marketing/reference/temporary/${userId || 'anon'}/ref_${timestamp}.${ext}`;
             }
 
             console.log(`[Marketing] Uploading reference: ${fileName} (${mimeType})`);
-            const publicUrl = await storageService.uploadToGCS(buffer, fileName, mimeType, MARKETING_BUCKET);
+            const publicUrl = (isTemplate === true && typeof storageService.uploadToR2 === 'function')
+                ? await storageService.uploadToR2(buffer, fileName, mimeType)
+                : await storageService.uploadToGCS(buffer, fileName, mimeType, MARKETING_BUCKET);
             
             res.json({
                 success: true,

@@ -260,6 +260,20 @@ export function generateTemplatePalette(format = 'clay3d', seedHex = '#F4A23A', 
       '--cream': '#F0FDFA',
       '--cheek': '#5BC0BE',
     },
+    stickman: {
+      '--sky-top': '#E4DFD3',
+      '--sky-bot': '#C8C1B2',
+      '--ground-top': '#EDE9DF',
+      '--ground-bot': '#D6CFC0',
+      '--hero-light': '#FFFFFF',
+      '--hero-mid': '#161614',
+      '--hero-dark': '#161614',
+      '--accent': '#D93829',
+      '--accent-dark': '#991B1B',
+      '--stroke': '#161614',
+      '--cream': '#FFFFFF',
+      '--cheek': '#C86D44',
+    },
     imageStory: {
       '--sky-top': '#121521',
       '--sky-bot': '#08090E',
@@ -594,16 +608,44 @@ export function runClayGeometryAndContrastChecks(storyboard) {
 }
 
 let _sharedRenderBrowser = null;
+let _activeRenderContexts = 0;
+let _browserIdleTimer = null;
+const BROWSER_IDLE_CLOSE_MS = Math.max(30000, parseInt(process.env.BROWSER_IDLE_CLOSE_MS || '90000', 10));
 const _cdnAssetCache = new Map();
+const CDN_CACHE_MAX = 60;
+
+function clearBrowserIdleTimer() {
+  if (_browserIdleTimer) {
+    clearTimeout(_browserIdleTimer);
+    _browserIdleTimer = null;
+  }
+}
+
+function scheduleBrowserIdleClose() {
+  clearBrowserIdleTimer();
+  if (_activeRenderContexts > 0 || !_sharedRenderBrowser) return;
+  _browserIdleTimer = setTimeout(async () => {
+    _browserIdleTimer = null;
+    if (_activeRenderContexts === 0 && _sharedRenderBrowser) {
+      const b = _sharedRenderBrowser;
+      _sharedRenderBrowser = null;
+      try {
+        await b.close();
+      } catch (_) {}
+    }
+  }, BROWSER_IDLE_CLOSE_MS);
+  if (typeof _browserIdleTimer.unref === 'function') _browserIdleTimer.unref();
+}
 
 async function getSharedRenderBrowser() {
+  clearBrowserIdleTimer();
   if (_sharedRenderBrowser && _sharedRenderBrowser.isConnected()) {
     return _sharedRenderBrowser;
   }
   const { chromium } = await import('playwright');
   _sharedRenderBrowser = await chromium.launch({
     headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--js-flags=--max-old-space-size=512'],
   });
   return _sharedRenderBrowser;
 }
@@ -617,6 +659,9 @@ async function fetchCdnCached(url) {
     const body = Buffer.from(await res.arrayBuffer());
     return { status: res.status, contentType, body };
   })();
+  while (_cdnAssetCache.size >= CDN_CACHE_MAX) {
+    _cdnAssetCache.delete(_cdnAssetCache.keys().next().value);
+  }
   _cdnAssetCache.set(url, promise);
   try {
     return await promise;
@@ -662,7 +707,9 @@ export async function renderClayReelToMp4({
   const thumbIdx = Math.min(totalFrames - 1, Math.floor(totalFrames * 0.25));
   const thumbnailPath = path.join(workDir, 'thumbnail.jpg');
   const outMp4Path = path.join(workDir, 'out.mp4');
-  const ffmpegBin = ffmpegStatic || 'ffmpeg';
+  const ffmpegBin = process.env.REELS_FFMPEG_PATH || ffmpegStatic || 'ffmpeg';
+  const ffmpegThreads = String(Math.max(1, parseInt(process.env.FFMPEG_THREADS || '2', 10)));
+  const maxTabs = Math.max(1, Math.min(4, parseInt(process.env.RENDER_TABS || '2', 10)));
 
   const ffArgs = [
     '-y',
@@ -672,8 +719,8 @@ export async function renderClayReelToMp4({
     '-i', '-',
   ];
   const videoEncodeArgs = mobileFriendly
-    ? ['-c:v', 'libx264', '-profile:v', 'high', '-crf', '23', '-preset', 'ultrafast', '-threads', '0', '-pix_fmt', 'yuv420p']
-    : ['-c:v', 'libx264', '-crf', '19', '-preset', 'ultrafast', '-threads', '0', '-pix_fmt', 'yuv420p'];
+    ? ['-c:v', 'libx264', '-profile:v', 'high', '-crf', '23', '-preset', 'ultrafast', '-threads', ffmpegThreads, '-pix_fmt', 'yuv420p']
+    : ['-c:v', 'libx264', '-crf', '19', '-preset', 'ultrafast', '-threads', ffmpegThreads, '-pix_fmt', 'yuv420p'];
   const audioBitrate = mobileFriendly ? '128k' : '160k';
 
   if (mixWavPath && fs.existsSync(mixWavPath)) {
@@ -712,6 +759,7 @@ export async function renderClayReelToMp4({
   });
 
   const browser = await getSharedRenderBrowser();
+  _activeRenderContexts += 1;
   const baseVpW = width >= height ? 640 : 360;
   const baseVpH = width >= height ? 360 : 640;
   const context = await browser.newContext({
@@ -723,7 +771,7 @@ export async function renderClayReelToMp4({
 
   try {
     const fileUrl = `file:///${reelHtmlPath.replace(/\\/g, '/')}?render=1`;
-    const workerCount = Math.min(4, Math.max(1, Math.ceil(totalFrames / 30)));
+    const workerCount = Math.min(maxTabs, Math.max(1, Math.ceil(totalFrames / 30)));
     const frames = new Array(totalFrames);
 
     // Warm up the shared context cache with the first page, then fan out across parallel tabs
@@ -817,6 +865,8 @@ export async function renderClayReelToMp4({
     throw err;
   } finally {
     await context.close().catch(() => {});
+    _activeRenderContexts = Math.max(0, _activeRenderContexts - 1);
+    scheduleBrowserIdleClose();
   }
 
   await ffDone;

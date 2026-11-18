@@ -90,18 +90,40 @@ export function useUGCStudio() {
   const [dbSceneTemplates, setDbSceneTemplates] = useState(SCENE_TEMPLATES);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchTemplates = async () => {
-      if (!supabase) return; // Fix Typescript 'possibly null' error
       try {
+        const res = await fetch(getApiUrl('/api/ugc-templates'));
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          if (!cancelled && Array.isArray(json?.templates) && json.templates.length > 0) {
+            setDbSceneTemplates([...json.templates, ...SCENE_TEMPLATES]);
+            return;
+          }
+          if (res.ok) return;
+        }
+        if (!supabase || cancelled) return;
         const { data, error } = await supabase.from('ugc_scene_templates').select('*').order('created_at', { ascending: false });
-        if (!error && data && data.length > 0) {
-          setDbSceneTemplates([...data, ...SCENE_TEMPLATES]);
+        if (!cancelled && !error && data && data.length > 0) {
+          const mapped = data.map((row: any) => ({
+            id: row.id,
+            title: row.title || row.name || 'Scene Template',
+            scene_context: row.scene_context || row.lighting_style || row.camera_movement || 'Studio',
+            sceneContext: row.sceneContext || row.lighting_style || row.camera_movement || 'Studio',
+            prompt: row.prompt || row.description || '',
+            img: row.img || row.preview_url || '',
+            created_at: row.created_at,
+          }));
+          setDbSceneTemplates([...mapped, ...SCENE_TEMPLATES]);
         }
       } catch (err) {
-        console.warn('Failed to fetch scene templates', err);
+        if (!cancelled) console.warn('Failed to fetch scene templates', err);
       }
     };
     fetchTemplates();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const [showUploadForm, setShowUploadForm] = useState(false);

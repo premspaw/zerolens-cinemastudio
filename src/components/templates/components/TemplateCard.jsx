@@ -19,8 +19,10 @@ export function TemplateCard({
   const containerRef = useRef(null);
   const videoRef = useRef(null);
   const [hasEnteredView, setHasEnteredView] = useState(false);
+  const [isNearView, setIsNearView] = useState(false);
   const isInViewRef = useRef(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [hasMediaError, setHasMediaError] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [liveDuration, setLiveDuration] = useState(template.duration || '');
 
@@ -31,6 +33,7 @@ export function TemplateCard({
     const observer = new IntersectionObserver(
       ([entry]) => {
         isInViewRef.current = entry.isIntersecting;
+        setIsNearView(entry.isIntersecting);
         if (entry.isIntersecting) {
           setHasEnteredView(true);
           if (!isImageTemplate && videoRef.current) {
@@ -46,7 +49,7 @@ export function TemplateCard({
           }
         }
       },
-      { rootMargin: '250px', threshold: 0.1 }
+      { rootMargin: '250px', threshold: 0.05 }
     );
 
     observer.observe(el);
@@ -55,8 +58,16 @@ export function TemplateCard({
     };
   }, [isImageTemplate]);
 
+  // Safety timeout: never leave any card stuck on spinner if network or video decode stalls
+  useEffect(() => {
+    if (!hasEnteredView || isLoaded) return;
+    const timer = setTimeout(() => setIsLoaded(true), 6000);
+    return () => clearTimeout(timer);
+  }, [hasEnteredView, isLoaded]);
+
   const handleCanPlay = () => {
     setIsLoaded(true);
+    setHasMediaError(false);
     if (isInViewRef.current && videoRef.current) {
       videoRef.current
         .play()
@@ -113,14 +124,17 @@ export function TemplateCard({
 
         {/* Image Template OR Video Thumbnail */}
         {isImageTemplate ? (
-          hasEnteredView && cleanImageUrl && (
+          hasEnteredView && cleanImageUrl && !hasMediaError && (
             <img
               src={cleanImageUrl}
               alt={template.title}
               loading="lazy"
               decoding="async"
               onLoad={() => setIsLoaded(true)}
-              onError={() => setIsLoaded(true)}
+              onError={() => {
+                setIsLoaded(true);
+                setHasMediaError(true);
+              }}
               className={cn(
                 'absolute inset-0 w-full h-full object-cover transition-all duration-500 group-hover:scale-105',
                 isLoaded ? 'opacity-100' : 'opacity-0'
@@ -129,32 +143,40 @@ export function TemplateCard({
           )
         ) : (
           <>
-            {cleanImageUrl && (
+            {hasEnteredView && cleanImageUrl && (
               <img
                 src={cleanImageUrl}
                 alt={template.title}
                 loading="lazy"
                 decoding="async"
+                onLoad={() => setIsLoaded(true)}
+                onError={() => setIsLoaded(true)}
                 className={cn(
                   'absolute inset-0 w-full h-full object-cover transition-opacity duration-300',
-                  isLoaded ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                  isPlaying ? 'opacity-0 pointer-events-none' : 'opacity-100'
                 )}
               />
             )}
 
-            {hasEnteredView && (
+            {(isNearView || (hasEnteredView && !cleanImageUrl)) && cleanVideoUrl && !hasMediaError && (
               <video
                 ref={videoRef}
                 src={cleanVideoUrl}
+                poster={cleanImageUrl || undefined}
                 loop
                 muted
                 playsInline
                 preload="metadata"
                 onLoadedData={handleCanPlay}
                 onCanPlay={handleCanPlay}
+                onError={() => {
+                  setIsLoaded(true);
+                  setHasMediaError(true);
+                }}
                 onPlaying={() => setIsPlaying(true)}
                 onPause={() => setIsPlaying(false)}
                 onLoadedMetadata={(e) => {
+                  setIsLoaded(true);
                   if (e.currentTarget?.duration && !isNaN(e.currentTarget.duration)) {
                     setLiveDuration(`${Math.max(1, Math.round(e.currentTarget.duration))}s`);
                   }

@@ -1,0 +1,567 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// TEMPLATE HOUSE ROUTER — Auto-generated 6s template demo catalog, storage & routes.
+//
+// Lets users SEE each template's visual style as an auto-looping 6-second video
+// or live animated preview instead of guessing from text names alone.
+// Stored demos live in workspace/template-demos/<id>.mp4 (+ optional R2 persistence).
+// ─────────────────────────────────────────────────────────────────────────────
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { PIPELINE_A_TEMPLATES } from '../spark/templateDefinitions.js';
+import { buildPipelineATemplateCode } from '../spark/templateFallback.js';
+import { renderClayReelToMp4 } from '../../clayPipelineRenderer.js';
+import { editsRenderQueue } from '../../../lib/editsQueue.js';
+import { streamFileWithRange } from './renderExportRouter.js';
+import { getRegisteredTemplateManifests } from '../templates/templateManifests.js';
+
+const DEMO_STORAGE_DIR = path.join(process.cwd(), 'workspace', 'template-demos');
+const inFlightDemoRenders = new Map();
+
+export const TEMPLATE_HOUSE_CATALOG = [
+  {
+    id: 'stickman',
+    label: 'Stickman DEMIC',
+    shortLabel: 'Stickman',
+    category: 'Character & Story',
+    tagline: 'Minimalist black-and-red stick figures on warm parchment with split comparisons & rewind reveals.',
+    swatch: 'linear-gradient(135deg, #E4DFD3 0%, #D93829 65%, #161614 100%)',
+    accent: '#D93829',
+    demoDurationSec: 6,
+    samplePrompt: 'Perfectionist vs Action Taker — starting messy beats waiting for perfect',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3.2,
+        headline: 'PERFECTION vs ACTION',
+        script: 'Waiting for perfect keeps you stuck at #1 while steady action stacks wins.',
+        visualDesc: 'Split-screen stick figures racing beside a ticking clock on warm parchment',
+        label: 'SCENE 01',
+      },
+      {
+        id: 2,
+        start: 3.2,
+        end: 6,
+        headline: 'ACTION MAKES MANY',
+        script: 'Ship messy reps daily and watch small steps compound fast.',
+        visualDesc: 'Right stick figure flips 17th pancake onto tall stack as moral types out',
+        label: 'SCENE 02',
+      },
+    ],
+  },
+  {
+    id: 'clay3d',
+    label: 'Clay 3D',
+    shortLabel: 'Clay 3D',
+    category: 'Character & Story',
+    tagline: 'Handmade plasticine stop-motion characters with studio rim lighting & squash-and-stretch bounce.',
+    swatch: 'linear-gradient(135deg, #FBE8D3 0%, #F4A261 50%, #E76F51 100%)',
+    accent: '#E76F51',
+    demoDurationSec: 6,
+    samplePrompt: 'A small clay rocket launches past sculpted planets toward 100 stars',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'TINY SPARK LAUNCH',
+        script: 'Every bold mission starts with one sculpted launchpad step.',
+        visualDesc: 'A clay rocket launching upward with sculpted flames and puffy clouds',
+        heroKey: 'rocket',
+        world: 'space',
+        props: ['star', 'flame'],
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'REACH 100 STARS',
+        script: 'Keep climbing steady orbits until your milestone shines bright.',
+        visualDesc: 'A smiling clay planet surrounded by orbiting stars in space',
+        heroKey: 'planet',
+        world: 'space',
+        props: ['star', 'orbit'],
+      },
+    ],
+  },
+  {
+    id: 'paperCut',
+    label: 'Paper Cut Diorama',
+    shortLabel: 'PaperCut',
+    category: 'Character & Story',
+    tagline: 'Stacked cardstock diorama layers with deep cast shadows, warm sunlit grain & hanging cutouts.',
+    swatch: 'linear-gradient(135deg, #F4EFE6 0%, #E05A47 55%, #2A7B6F 100%)',
+    accent: '#E05A47',
+    demoDurationSec: 6,
+    samplePrompt: 'Paper mountain sunrise over calm forest ridges',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'LAYERED MORNING RIDGE',
+        script: 'Watch sunlit paper hills unfold in soft handcrafted depth.',
+        visualDesc: 'Layered paper-cut mountain silhouettes with hanging paper sun on thread',
+        world: 'forest',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'QUIET FOREST DEPTH',
+        script: 'Every parallax plane drifts gently into the horizon.',
+        visualDesc: 'Origami bird gliding over layered forest pines',
+        world: 'forest',
+      },
+    ],
+  },
+  {
+    id: 'paperCard',
+    label: 'Paper Card Editorial',
+    shortLabel: 'Paper',
+    category: 'Editorial & Minimal',
+    tagline: 'Warm cream archival cards, Instrument Serif headlines, highlighter sweeps & ink diagrams.',
+    swatch: '#FFFEFB',
+    accent: '#E4491B',
+    demoDurationSec: 6,
+    samplePrompt: 'Why compound habits beat bursts of motivation',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'THE HABIT CURVE',
+        script: 'Tiny daily improvements look invisible until compounding kicks in.',
+        visualDesc: 'Editorial cream paper card with highlighted ink diagram curve rising',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: '37X STRONGER',
+        script: 'One percent better each day multiplies results over time.',
+        visualDesc: 'Crisp editorial chart card with orange highlighter emphasis',
+      },
+    ],
+  },
+  {
+    id: 'anime',
+    label: 'Anime Blitz',
+    shortLabel: 'Anime',
+    category: 'High Impact',
+    tagline: 'High-octane shonen impact frames, radiating speed lines, diagonal slashes & neon crimson aura.',
+    swatch: 'linear-gradient(135deg, #0B0719 0%, #FF2E63 60%, #08D9D6 100%)',
+    accent: '#FF2E63',
+    demoDurationSec: 6,
+    samplePrompt: 'Unleash peak focus at the final second',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'LOCK THE TARGET',
+        script: 'Cut out distractions when the decisive moment begins.',
+        visualDesc: 'Anime blitz diagonal slash frame with crimson speed lines and hero aura',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'BREAK THE LIMIT',
+        script: 'Deliver full-speed precision right across the finish.',
+        visualDesc: 'Explosive cyan and crimson anime impact burst with radiating lines',
+      },
+    ],
+  },
+  {
+    id: 'blackNeon',
+    label: 'Cyber Neon',
+    shortLabel: 'Neon',
+    category: 'High Impact',
+    tagline: 'Obsidian dark mode with glowing cyan & violet laser grids, telemetry HUD nodes & pulse lines.',
+    swatch: 'linear-gradient(135deg, #08090C 0%, #00F0FF 60%, #A855F7 100%)',
+    accent: '#00F0FF',
+    demoDurationSec: 6,
+    samplePrompt: 'How neural AI agents orchestrate workflows in milliseconds',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'NEURAL SIGNAL LOCK',
+        script: 'Live pipelines connect models and tools in milliseconds.',
+        visualDesc: 'Glowing cyan circuit network with pulsing nodes on obsidian dark canvas',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'AUTONOMOUS FLOW',
+        script: 'Zero bottlenecks from prompt input to rendered output.',
+        visualDesc: 'Animated neon waveform bars and laser frame highlight',
+      },
+    ],
+  },
+  {
+    id: 'minimal',
+    label: 'Clean Minimal',
+    shortLabel: 'Minimal',
+    category: 'Editorial & Minimal',
+    tagline: 'Swiss International grid precision on pure white bento cards with crisp typography & metrics.',
+    swatch: '#FFFFFF',
+    accent: '#2563EB',
+    demoDurationSec: 6,
+    samplePrompt: 'Three principles of calm product craft',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'CLARITY FIRST',
+        script: 'Remove every element that does not serve the message.',
+        visualDesc: 'Clean white Swiss bento grid card with sharp royal blue accent metric',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'PRECISION CRAFT',
+        script: 'Clean hierarchy makes every frame effortless to read.',
+        visualDesc: 'Minimal geometric progress arc settling cleanly on alabaster card',
+      },
+    ],
+  },
+  {
+    id: 'cutout',
+    label: 'Pop Cutout',
+    shortLabel: 'Cutout',
+    category: 'High Impact',
+    tagline: 'Neo-brutalist yellow & magenta poster collage with thick 3px ink outlines & hard offset shadows.',
+    swatch: 'linear-gradient(135deg, #FFE600 0%, #FF2A85 60%, #00E5FF 100%)',
+    accent: '#FF2A85',
+    demoDurationSec: 6,
+    samplePrompt: 'Stop burying your strongest hook after five seconds',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'WIN IN 2 SECONDS',
+        script: 'Open with visual contrast before viewers even blink.',
+        visualDesc: 'Bold poster yellow cutout card with thick black border and sticker burst',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'LOUD STORY PUNCH',
+        script: 'High-contrast graphic stamps hold attention effortlessly.',
+        visualDesc: 'Magenta and cyan neo-brutalist sticker card pop',
+      },
+    ],
+  },
+  {
+    id: 'glass',
+    label: 'Spatial Glass',
+    shortLabel: 'Glass',
+    category: 'Editorial & Minimal',
+    tagline: 'VisionOS frosted translucent panels floating over smooth orbiting aurora mesh gradients.',
+    swatch: 'linear-gradient(135deg, #0F172A 0%, #38BDF8 55%, #F472B6 100%)',
+    accent: '#38BDF8',
+    demoDurationSec: 6,
+    samplePrompt: 'Designing calm spatial interfaces for ambient focus',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'SPATIAL DEPTH',
+        script: 'Translucent glass layers breathe effortlessly in soft light.',
+        visualDesc: 'Frosted VisionOS glass panel hovering over orbiting sky blue aurora',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'FLUID MOTION',
+        script: 'Subtle specular edges guide attention with zero harshness.',
+        visualDesc: 'Luminous glass ring expanding cleanly in twilight slate space',
+      },
+    ],
+  },
+  {
+    id: 'procedural',
+    label: 'Procedural World',
+    shortLabel: 'Procedural',
+    category: 'Generative',
+    tagline: 'Deterministic math-driven skies, ocean waves, starry horizons & smooth time-based worlds.',
+    swatch: 'linear-gradient(135deg, #1E1B4B 0%, #F97316 55%, #00F0FF 100%)',
+    accent: '#F97316',
+    demoDurationSec: 6,
+    samplePrompt: 'A sunset cruise along glowing ocean cliffs into starlight',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'GOLDEN HORIZON DRIFT',
+        script: 'Procedural waves and dusk light shift smoothly with every second.',
+        visualDesc: 'Layered ocean waves reflecting sunset glow on generative horizon',
+        world: 'ocean',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'NIGHTFALL STARLIGHT',
+        script: 'Pure mathematical motion with zero static frames.',
+        visualDesc: 'Twilight ridges under drifting procedural starfield',
+        world: 'night',
+      },
+    ],
+  },
+  {
+    id: 'imageStory',
+    label: 'Image Storyteller',
+    shortLabel: 'Story',
+    category: 'Character & Story',
+    tagline: 'Consistent AI-illustrated 9:16 artwork panels with 2.5D Ken Burns pan & synchronized captions.',
+    swatch: 'linear-gradient(135deg, #16193B 0%, #9E4F6E 55%, #FFE17D 100%)',
+    accent: '#F59E0B',
+    demoDurationSec: 6,
+    samplePrompt: 'Illustrated tale of an explorer crossing glowing canyons',
+    sampleBeats: [
+      {
+        id: 1,
+        start: 0,
+        end: 3,
+        headline: 'ILLUSTRATED TALES',
+        script: 'Every scene locks character look and cinematic mood consistently.',
+        visualDesc: 'Illustrated story panel drifting across twilight canyon panorama',
+      },
+      {
+        id: 2,
+        start: 3,
+        end: 6,
+        headline: 'CINEMATIC DEPTH',
+        script: 'Smooth Ken Burns push brings painted illustrations to life.',
+        visualDesc: 'Warm amber spotlight over painterly story frame',
+      },
+    ],
+  },
+];
+
+function getAllCatalogItems() {
+  const custom = getRegisteredTemplateManifests().filter(
+    (m) => !TEMPLATE_HOUSE_CATALOG.some((c) => c.id === m.id)
+  );
+  return [...TEMPLATE_HOUSE_CATALOG, ...custom];
+}
+
+function findTemplateItem(id) {
+  return getAllCatalogItems().find((item) => item.id === String(id || '').trim()) || null;
+}
+
+function getDemoMp4Path(id) {
+  const safeId = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  return path.join(DEMO_STORAGE_DIR, `${safeId}.mp4`);
+}
+
+function buildTemplateDemoPreview(item) {
+  const engineFormat = PIPELINE_A_TEMPLATES[item.id] ? item.id : 'paperCard';
+  return buildPipelineATemplateCode({
+    beats: item.sampleBeats,
+    format: engineFormat,
+    duration: item.demoDurationSec || 6,
+    sourceText: item.samplePrompt,
+  });
+}
+
+async function ensureTemplateDemoMp4(item, ctx) {
+  fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
+  const targetPath = getDemoMp4Path(item.id);
+  if (fs.existsSync(targetPath) && fs.statSync(targetPath).size > 4096) {
+    return { filePath: targetPath, cached: true };
+  }
+
+  if (inFlightDemoRenders.has(item.id)) {
+    return inFlightDemoRenders.get(item.id);
+  }
+
+  const renderPromise = (async () => {
+    try {
+      const built = buildTemplateDemoPreview(item);
+      const rendered = await editsRenderQueue.run('render-video', async () => {
+        if (fs.existsSync(targetPath) && fs.statSync(targetPath).size > 4096) {
+          return { outMp4Path: targetPath, alreadyReady: true };
+        }
+        return renderClayReelToMp4({
+          sparkCode: built.code,
+          html: built.reelHtml,
+          storyboard: built.storyboard,
+          width: 540,
+          height: 960,
+          fps: 24,
+          duration: item.demoDurationSec || 6,
+          mobileFriendly: true,
+        });
+      });
+
+      if (rendered?.alreadyReady && fs.existsSync(targetPath)) {
+        return { filePath: targetPath, cached: true };
+      }
+
+      if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
+        throw new Error(`Demo render failed for template ${item.id}`);
+      }
+
+      const tmpDest = `${targetPath}.tmp-${Date.now()}`;
+      fs.copyFileSync(rendered.outMp4Path, tmpDest);
+      fs.renameSync(tmpDest, targetPath);
+
+      try {
+        const workDir = path.dirname(rendered.outMp4Path);
+        if (workDir && workDir.includes('zerolens-clay-a6-')) {
+          fs.rmSync(workDir, { recursive: true, force: true });
+        }
+      } catch (_) {}
+
+      let r2Url = null;
+      try {
+        if (ctx?.storage?.isR2Configured?.() && typeof ctx?.storage?.uploadToR2 === 'function') {
+          r2Url = await ctx.storage.uploadToR2(
+            fs.createReadStream(targetPath),
+            `template-demos/${item.id}.mp4`,
+            'video/mp4'
+          );
+        }
+      } catch (_) {}
+
+      return { filePath: targetPath, cached: false, r2Url };
+    } finally {
+      inFlightDemoRenders.delete(item.id);
+    }
+  })();
+
+  inFlightDemoRenders.set(item.id, renderPromise);
+  return renderPromise;
+}
+
+export function createTemplateHouseRouter(ctx) {
+  const router = express.Router();
+
+  const handleListCatalog = (_req, res) => {
+    fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
+    const items = getAllCatalogItems().map((item) => {
+      const mp4Path = getDemoMp4Path(item.id);
+      const demoReady = fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096;
+      return {
+        id: item.id,
+        label: item.label,
+        shortLabel: item.shortLabel,
+        category: item.category,
+        tagline: item.tagline,
+        swatch: item.swatch,
+        accent: item.accent,
+        demoDurationSec: item.demoDurationSec,
+        samplePrompt: item.samplePrompt,
+        demoReady,
+        demoVideoUrl: `/api/template-house/${item.id}/demo.mp4`,
+        previewEndpoint: `/api/template-house/${item.id}/preview`,
+        generateEndpoint: `/api/template-house/${item.id}/generate`,
+      };
+    });
+    res.json({ success: true, data: { templates: items, storageDir: 'workspace/template-demos' } });
+  };
+
+  const handleGetPreviewCode = (req, res) => {
+    const item = findTemplateItem(req.params.id);
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Unknown template ID' });
+    }
+    const built = buildTemplateDemoPreview(item);
+    return res.json({
+      success: true,
+      data: {
+        id: item.id,
+        duration: item.demoDurationSec || 6,
+        previewCode: built.code,
+        storyboard: built.storyboard,
+      },
+    });
+  };
+
+  const handleServeDemoMp4 = async (req, res) => {
+    const item = findTemplateItem(req.params.id);
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Unknown template ID' });
+    }
+    const mp4Path = getDemoMp4Path(item.id);
+    if (fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096) {
+      return streamFileWithRange(mp4Path, req, res, 'video/mp4');
+    }
+    // In production, do not auto-trigger heavy headless Chromium renders on random visitor GET unless ?auto=1 is explicitly set.
+    const allowAutoRender =
+      req.query.auto === '1' ||
+      (process.env.NODE_ENV !== 'production' && req.query.auto !== '0');
+    if (!allowAutoRender) {
+      return res.status(404).json({ success: false, error: 'Demo video not cached yet — use POST /generate or live preview' });
+    }
+    try {
+      const { filePath } = await ensureTemplateDemoMp4(item, ctx);
+      return streamFileWithRange(filePath, req, res, 'video/mp4');
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to render demo MP4' });
+    }
+  };
+
+  const handleGenerateOneDemo = async (req, res) => {
+    const item = findTemplateItem(req.params.id);
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Unknown template ID' });
+    }
+    try {
+      const result = await ensureTemplateDemoMp4(item, ctx);
+      return res.json({
+        success: true,
+        data: {
+          id: item.id,
+          cached: result.cached,
+          demoReady: true,
+          demoVideoUrl: `/api/template-house/${item.id}/demo.mp4`,
+        },
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err?.message || 'Demo render failed' });
+    }
+  };
+
+  const handleGenerateAllDemos = async (_req, res) => {
+    const results = [];
+    for (const item of getAllCatalogItems()) {
+      try {
+        const out = await ensureTemplateDemoMp4(item, ctx);
+        results.push({ id: item.id, ok: true, cached: out.cached });
+      } catch (err) {
+        results.push({ id: item.id, ok: false, error: err?.message || 'failed' });
+      }
+    }
+    return res.json({ success: true, data: { results } });
+  };
+
+  // Primary routes (/api/template-house*) + alias (/api/edits/template-house*)
+  router.get('/template-house', handleListCatalog);
+  router.get('/edits/template-house', handleListCatalog);
+  router.get('/template-house/:id/preview', handleGetPreviewCode);
+  router.get('/edits/template-house/:id/preview', handleGetPreviewCode);
+  router.get('/template-house/:id/demo.mp4', handleServeDemoMp4);
+  router.get('/edits/template-house/:id/demo.mp4', handleServeDemoMp4);
+  router.post('/template-house/:id/generate', handleGenerateOneDemo);
+  router.post('/edits/template-house/:id/generate', handleGenerateOneDemo);
+  router.post('/template-house/generate-all', handleGenerateAllDemos);
+  router.post('/edits/template-house/generate-all', handleGenerateAllDemos);
+
+  return router;
+}
+

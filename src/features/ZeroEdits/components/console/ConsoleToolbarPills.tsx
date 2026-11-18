@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Check, ChevronUp, Globe, Upload } from "lucide-react";
+import { Check, ChevronUp, Film, Globe, Upload } from "lucide-react";
 import {
   Icon3DClock,
   Icon3DSoundWave,
@@ -58,6 +58,7 @@ interface ConsoleToolbarPillsProps {
   showEditScript: boolean;
   setShowEditScript: React.Dispatch<React.SetStateAction<boolean>>;
   editScript: string;
+  onOpenTemplateHouse?: () => void;
 }
 
 export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
@@ -95,6 +96,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   showEditScript,
   setShowEditScript,
   editScript,
+  onOpenTemplateHouse,
 }) => {
   const [isRatioOpen, setIsRatioOpen] = useState(false);
   const [ratioPos, setRatioPos] = useState<{ left: number; bottom: number }>({ left: 0, bottom: 0 });
@@ -247,6 +249,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
                 ? "#FF3366"
                 : format === "clay3d"
                 ? "#E76F51"
+                : format === "stickman"
+                ? "#D93829"
                 : format === "minimal"
                 ? "#111111"
                 : currentFormat?.swatch || "#D5FF40",
@@ -260,6 +264,22 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           }`}
         />
       </button>}
+
+      {!hideFormatPill && studioMode === "create" && onOpenTemplateHouse && (
+        <button
+          type="button"
+          onClick={() => {
+            setIsRatioOpen(false);
+            setActivePopover(null);
+            onOpenTemplateHouse();
+          }}
+          title="Open Template House — watch 6s visual demos of every template"
+          className="h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border border-[#2A2E3D] bg-[#14161D] hover:border-[#D5FF40]/50 text-[#D5FF40] flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer"
+        >
+          <Film size={11} className="shrink-0" />
+          <span>Template House</span>
+        </button>
+      )}
 
       {/* PIPELINE B / AUTO-EDIT SPECIFIC: Upload Video and Script placed directly NEXT to Template Selector */}
       {studioMode === "autoEdit" && (

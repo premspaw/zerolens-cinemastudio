@@ -11,6 +11,8 @@
 // listed for the phased extraction (see EDITS_ARCHITECTURE.md §Phases).
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { getTemplateManifest } from './templates/templateManifests.js';
+
 export const EDITS_PIPELINES = {
   clay3d: {
     label: 'Clay 3D',
@@ -137,6 +139,23 @@ export const EDITS_PIPELINES = {
     status: 'extracted',
   },
 
+  stickman: {
+    label: 'Stickman DEMIC',
+    kind: 'spark-code',
+    skill: '.agents/skills/demic-stick-figure-animation/SKILL.md',
+    files: [
+      'server/routes/edits/templates/stickman/stickmanFallback.js',
+      'server/routes/edits/spark/templateDefinitions.js',
+      'server/routes/edits/spark/templateFallback.js',
+      'server/routes/edits/spark/wonderPrompts.js',
+      'server/routes/edits/spark/wonderStoryboard.js',
+      'server/routes/edits/spark/sparkPrompts.js',
+      'server/routes/edits/spark/sparkCodeContract.js',
+      'server/routes/edits/spark/pipelineQA.js',
+    ],
+    status: 'extracted',
+  },
+
   imageStory: {
     label: 'Image Storyteller',
     kind: 'image-story', // director → per-scene images → FFmpeg MP4
@@ -234,5 +253,16 @@ export const EDITS_SHARED_TARGET = [
 
 export function getEditsPipeline(format = '') {
   const key = String(format || '').trim();
-  return EDITS_PIPELINES[key] || null;
+  if (EDITS_PIPELINES[key]) return EDITS_PIPELINES[key];
+  const manifest = getTemplateManifest(key);
+  if (manifest) {
+    return {
+      label: manifest.label,
+      kind: 'spark-code',
+      skill: manifest.skill || undefined,
+      files: manifest.files,
+      status: 'extracted',
+    };
+  }
+  return null;
 }

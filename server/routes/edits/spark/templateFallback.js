@@ -7,6 +7,8 @@
 import { PIPELINE_A_TEMPLATES } from './templateDefinitions.js';
 import { generateTemplatePalette, buildClayReelHtml } from '../../clayPipelineRenderer.js';
 import { buildClay3dFallbackCode } from '../templates/clay3d/clayFallback.js';
+import { buildStickmanFallbackCode } from '../templates/stickman/stickmanFallback.js';
+import { getTemplateManifest } from '../templates/templateManifests.js';
 import { validateWonderStoryboard } from './wonderStoryboard.js';
 import { detectTopicFlags, getFallbackCenterStageJsx } from './fallbackHeroThemes.js';
 
@@ -28,6 +30,13 @@ export function buildTemplateRichFallbackSparkCode({ storyboard, beats = [], for
 
   if (resolvedFormat === 'clay3d') {
     return buildClay3dFallbackCode({ serializedBeats, serializedClayPalette, duration });
+  }
+  if (resolvedFormat === 'stickman') {
+    return buildStickmanFallbackCode({ serializedBeats, beats, storyboard, duration, topic: storyboard?.title || '' });
+  }
+  const customManifest = getTemplateManifest(resolvedFormat);
+  if (customManifest?.fallbackBuilder) {
+    return customManifest.fallbackBuilder({ serializedBeats, beats, storyboard, duration, topic: storyboard?.title || '' });
   }
   return `import React from 'react';
 

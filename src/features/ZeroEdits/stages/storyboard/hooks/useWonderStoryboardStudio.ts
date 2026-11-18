@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { StoryboardBeat, WonderStoryboardProps, suppliedText } from "../storyboardTypes";
 import { getApiUrl } from "../../../../../config/apiConfig";
 
+const EMPTY_LIST: any[] = [];
+
 export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   const {
     beats,
@@ -14,11 +16,11 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   } = props;
 
   const isPipelineB = pipeline === "pipeline-b" || !!editPlan;
-  const cuts = editPlan?.cuts || [];
-  const protectedRanges = editPlan?.protectedRanges || [];
-  const uncertainDecisions = editPlan?.uncertainDecisions || [];
-  const candidateCuts = editPlan?.candidateCuts || [];
-  const transcriptSegments = editPlan?.transcript || [];
+  const cuts = editPlan?.cuts ?? EMPTY_LIST;
+  const protectedRanges = editPlan?.protectedRanges ?? EMPTY_LIST;
+  const uncertainDecisions = editPlan?.uncertainDecisions ?? EMPTY_LIST;
+  const candidateCuts = editPlan?.candidateCuts ?? EMPTY_LIST;
+  const transcriptSegments = editPlan?.transcript ?? EMPTY_LIST;
 
   // Pipeline B defaults to Editorial Cuts ("cuts") so user sees what was cut & can review decision board; Pipeline A defaults to "scenes"
   const [activeBoardTab, setActiveBoardTab] = useState<"cuts" | "protected" | "transcript" | "scenes" | "sfx">(
@@ -46,12 +48,12 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   const [cutEndInput, setCutEndInput] = useState("");
 
   useEffect(() => {
-    setUserCuts(cuts);
+    setUserCuts((prev) => (prev === cuts ? prev : cuts));
   }, [cuts]);
 
   useEffect(() => {
-    if (isPipelineB && activeBoardTab === "scenes" && cuts.length > 0) {
-      setActiveBoardTab("cuts");
+    if (isPipelineB && cuts.length > 0) {
+      setActiveBoardTab((prev) => (prev === "scenes" ? "cuts" : prev));
     }
   }, [isPipelineB, pipelineBRunId, cuts.length]);
 

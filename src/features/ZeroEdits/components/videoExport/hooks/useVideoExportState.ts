@@ -439,6 +439,9 @@ export const useVideoExportState = ({
                 setPhase("rendering");
                 setHasMeasuredRemotionProgress(true);
                 setProgress(Math.min(88, Math.max(5, 5 + Math.floor(Number(event.progress || 0) * 83))));
+              } else if (event.type === "queue") {
+                setPhase("rendering");
+                setProgress((prev) => Math.max(prev, 3));
               } else if (event.type === "ready" && typeof event.downloadPath === "string") {
                 streamDownloadPath = event.downloadPath;
               } else if (event.type === "error" || event.type === "cancelled") {

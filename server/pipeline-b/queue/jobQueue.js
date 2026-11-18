@@ -21,7 +21,7 @@ export async function stagePrivateRecording(key, file, download) {
 
 export class PipelineBJobQueue {
   constructor(options = {}) {
-    this.maxConcurrent = Math.max(1, parseInt(process.env.PIPELINE_B_CONCURRENCY || String(options.maxConcurrent || 4), 10));
+    this.maxConcurrent = Math.max(1, parseInt(process.env.PIPELINE_B_CONCURRENCY || String(options.maxConcurrent || 2), 10));
     this.activeJobs = new Map(); // runId -> JobContext (in-memory fallback)
     this.waitingQueue = [];      // Array of JobContext (in-memory fallback)
     this.completedJobs = new Map(); // runId -> JobSummary
@@ -519,6 +519,6 @@ export class PipelineBJobQueue {
 }
 
 // Global singleton instance for the server
-export const globalPipelineBQueue = new PipelineBJobQueue({ maxConcurrent: 4 });
+export const globalPipelineBQueue = new PipelineBJobQueue({ maxConcurrent: 2 });
 setTimeout(() => globalPipelineBQueue.pruneOldWorkspaceRuns(48), 5000).unref?.();
 setInterval(() => globalPipelineBQueue.pruneOldWorkspaceRuns(48), 6 * 3600 * 1000).unref?.();

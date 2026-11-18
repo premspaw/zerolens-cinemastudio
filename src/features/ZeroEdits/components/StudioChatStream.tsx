@@ -20,6 +20,8 @@ import { estimateReelCost, USD_TO_INR, SHORTS_PER_REEL } from "../lib/pricing";
 import type { StudioProject } from "../lib/studio-projects";
 import type { ChatMessageItem, Beat } from "../types";
 
+const EMPTY_BEATS: any[] = [];
+
 export interface StudioChatStreamProps {
   chatContainerRef: React.RefObject<HTMLDivElement | null>;
   latestMessageRef: React.RefObject<HTMLDivElement | null>;
@@ -430,7 +432,7 @@ export default function StudioChatStream({
                       {(message.beats || message.editPlan) && (
                         <WonderStoryboard
                           key={message.id}
-                          beats={message.beats || []}
+                          beats={message.beats ?? EMPTY_BEATS}
                           storyboard={message.storyboard}
                           editPlan={message.editPlan}
                           pipeline={message.pipeline}
