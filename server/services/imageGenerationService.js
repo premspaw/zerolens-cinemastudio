@@ -460,9 +460,9 @@ export function createImageGenerationService(deps) {
                         model: activeModel,
                         contents: [{ role: 'user', parts: sharedParts }],
                         config: {
-                            abortSignal: createUpstreamSignal(reqSignal, 45000),
+                            abortSignal: createUpstreamSignal(reqSignal, 26000),
                             ...(resolvedSystemInstruction ? { systemInstruction: resolvedSystemInstruction } : {}),
-                            maxOutputTokens: 32768,
+                            maxOutputTokens: 8192,
                             temperature: 1,
                             topP: 0.95,
                             safetySettings: safetyConfig,
@@ -472,9 +472,6 @@ export function createImageGenerationService(deps) {
                                 imageSize: finalImageSize,
                                 outputMimeType: 'image/jpeg',
                                 personGeneration: 'ALLOW_ALL',
-                            },
-                            thinkingConfig: {
-                                thinkingLevel: 'MEDIUM',
                             },
                         },
                     });
@@ -498,7 +495,7 @@ export function createImageGenerationService(deps) {
                 }
             }
 
-            // --- Option B: Direct REST (Vertex AI REST first, then AI Studio REST fallback) ---
+            // --- Option B: Fast REST Fallback (gemini-2.5-flash-image on Vertex AI, then AI Studio) ---
             if (!success && !reqSignal?.aborted) {
                 try {
                     const restPayload = {
@@ -506,16 +503,12 @@ export function createImageGenerationService(deps) {
                         contents: [{ role: 'user', parts: sharedParts }],
                         safetySettings: safetyConfig,
                         generationConfig: {
-                            maxOutputTokens: 32768,
+                            maxOutputTokens: 8192,
                             responseModalities: ['TEXT', 'IMAGE'],
                             imageConfig: {
                                 aspectRatio: mappedRatio,
-                                imageSize: finalImageSize,
                                 outputMimeType: 'image/jpeg',
                                 personGeneration: 'ALLOW_ALL',
-                            },
-                            thinkingConfig: {
-                                thinkingLevel: 'MEDIUM',
                             },
                         },
                     };
@@ -530,35 +523,21 @@ export function createImageGenerationService(deps) {
                         const vertexGlobalModels = [
                             ...new Set(
                                 activeModel === 'gemini-3.1-flash-lite-image'
-                                    ? ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image']
-                                    : [activeModel, 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image']
+                                    ? ['gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
+                                    : ['gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
                             ),
                         ];
                         for (const vModel of vertexGlobalModels) {
                             if (success || reqSignal?.aborted) break;
                             try {
                                 const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
-                                const isLiteFallback = vModel === 'gemini-3.1-flash-lite-image';
-                                const vPayload =
-                                    isLiteFallback && restPayload.generationConfig?.imageConfig?.imageSize !== '1K'
-                                        ? {
-                                              ...restPayload,
-                                              generationConfig: {
-                                                  ...restPayload.generationConfig,
-                                                  imageConfig: {
-                                                      ...restPayload.generationConfig.imageConfig,
-                                                      imageSize: '1K',
-                                                      outputMimeType: 'image/jpeg',
-                                                  },
-                                              },
-                                          }
-                                        : restPayload;
+                                const vPayload = restPayload;
 
                                 console.log(`[handleGoogle] [REST Vertex${vModel === activeModel ? ' PRIMARY' : ' LITE/NB2 FALLBACK'}] Calling ${vertexUrl}`);
                                 const restResp = await fetch(vertexUrl, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                                    signal: createUpstreamSignal(reqSignal, 35000),
+                                    signal: createUpstreamSignal(reqSignal, 20000),
                                     body: JSON.stringify(vPayload),
                                 });
                                 if (!restResp.ok) {
@@ -588,7 +567,7 @@ export function createImageGenerationService(deps) {
                                 const regResp = await fetch(fallbackVertexUrl, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                                    signal: createUpstreamSignal(reqSignal, 35000),
+                                    signal: createUpstreamSignal(reqSignal, 20000),
                                     body: JSON.stringify(restPayload),
                                 });
                                 if (regResp.ok) {
@@ -743,6 +722,18 @@ export function createImageGenerationService(deps) {
             }
 
             if (!success || !b64) {
+                if (!reqSignal?.aborted && process.env.OPENAI_API_KEY) {
+                    console.warn(`[handleGoogle] Google image generation failed (${lastVertexError || lastStudioError}); auto-falling back to OpenAI flare...`);
+                    req.body.model = 'gpt-image-2.5-flare';
+                    req._fallbackTriggered = true;
+                    req._fallbackDiagnostics = {
+                        requestedModel: model || activeModel,
+                        vertexError: lastVertexError,
+                        studioError: lastStudioError,
+                    };
+                    return await handleOpenAI(req, res);
+                }
+
                 console.warn(`[IMAGE-GENERATION-DIAGNOSTICS] ⚠️ Google Image generation failed:
   - Requested Model: ${model || 'gemini-3.1-flash-image'}
   - Vertex AI Error: ${lastVertexError || 'No candidate images returned'}
@@ -751,9 +742,9 @@ export function createImageGenerationService(deps) {
   - Active Location: ${VERTEX_LOCATION}`);
 
                 return res.status(503).json({
-                    error: `Google Image generation failed (${lastVertexError || lastStudioError || 'Service unavailable'}). Try selecting GPT 2.5 (OpenAI) in Engine settings.`,
+                    error: `Google Image generation failed (${lastVertexError || lastStudioError || 'Service unavailable'}). Try selecting Sunburst or Flare in Model settings.`,
                     code: 'google_image_failed',
-                    hint: 'Try selecting GPT 2.5 (OpenAI) in the Engine options for image generation.',
+                    hint: 'Try selecting Sunburst or Flare in the Model options for image generation.',
                     diagnostics: {
                         requestedModel: model || activeModel,
                         vertexError: lastVertexError,
@@ -774,37 +765,7 @@ export function createImageGenerationService(deps) {
                 ...(beatId !== undefined && beatId !== null ? { beatId } : {}),
                 ...(locationId ? { locationId } : {}),
             };
-            let imageBuffer = Buffer.from(b64, 'base64');
-
-            if (finalImageSize === '2K' || finalImageSize === '4K') {
-                try {
-                    const targetResMultiplier = finalImageSize === '4K' ? 2 : 1;
-                    const image = await Jimp.read(imageBuffer);
-
-                    let targetW = 2048 * targetResMultiplier;
-                    let targetH = 2048 * targetResMultiplier;
-
-                    if (mappedRatio === '16:9') {
-                        targetW = 2048 * targetResMultiplier;
-                        targetH = 1152 * targetResMultiplier;
-                    } else if (mappedRatio === '9:16') {
-                        targetW = 1152 * targetResMultiplier;
-                        targetH = 2048 * targetResMultiplier;
-                    } else if (mappedRatio === '4:3') {
-                        targetW = 2048 * targetResMultiplier;
-                        targetH = 1536 * targetResMultiplier;
-                    } else if (mappedRatio === '3:4') {
-                        targetW = 1536 * targetResMultiplier;
-                        targetH = 2048 * targetResMultiplier;
-                    }
-
-                    console.log(`[handleGoogle] [Resizing] Upscaling generated image from ${image.getWidth()}x${image.getHeight()} to ${targetW}x${targetH} (${finalImageSize})`);
-                    await image.resize(targetW, targetH);
-                    imageBuffer = await image.getBufferAsync(Jimp.MIME_PNG);
-                } catch (jimpErr) {
-                    console.error('[handleGoogle] Jimp upscaling failed fallback to original:', jimpErr.message);
-                }
-            }
+            const imageBuffer = Buffer.from(b64, 'base64');
 
             const url = await uploadImageToSupabase(
                 imageBuffer,

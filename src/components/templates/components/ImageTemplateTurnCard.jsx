@@ -69,39 +69,72 @@ export function ImageTemplateTurnCard({
       <div className="flex justify-start">
         <div className="w-full max-w-[340px] sm:max-w-[360px] rounded-2xl rounded-tl-sm bg-[#14161F] border border-[#2A2E3D] overflow-hidden shadow-xl">
           {turn.isLoading ? (
-            <div className="relative aspect-[9/16] max-h-[380px] w-full flex flex-col items-center justify-center p-5 text-center space-y-4 bg-gradient-to-b from-[#171A26] via-[#11131B] to-black overflow-hidden">
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(213,255,64,0.14),transparent_65%)] animate-pulse" />
+            <div className="relative aspect-[9/16] max-h-[390px] w-full flex flex-col items-center justify-between p-4 sm:p-5 text-center bg-gradient-to-b from-[#171A26] via-[#11131B] to-black overflow-hidden">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(213,255,64,0.16),transparent_65%)] animate-pulse" />
 
-              <div className="relative flex items-center justify-center w-14 h-14 rounded-2xl bg-[#D5FF40]/10 border border-[#D5FF40]/35">
-                <Loader2 className="w-7 h-7 text-[#D5FF40] animate-spin" />
+              {/* Top Status Pill + Delete Button */}
+              <div className="relative z-10 w-full flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 border border-[#D5FF40]/35 text-[10px] font-mono font-bold text-[#D5FF40]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#D5FF40] animate-ping" />
+                  <span>{turn.modelLabel}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onDeleteTurn(turn.id)}
+                  title="Cancel and delete turn"
+                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-red-500/25 text-[#C0C2B8] hover:text-red-300 border border-white/10 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+                >
+                  <Trash2 size={12} />
+                </button>
               </div>
 
-              <div className="relative space-y-1.5 w-full max-w-[240px]">
-                <p className="text-xs font-black uppercase text-white tracking-wider">
-                  {turn.isReEdit ? 'Applying Edit...' : 'Creating Image...'}
-                </p>
-                <p className="text-[11px] font-medium text-[#D5FF40]/90">
-                  {getLoadingPhaseLabel(displayElapsed, turn.isReEdit, turn.modelLabel)}
-                </p>
-                <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden mt-2">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#D5FF40]/50 via-[#D5FF40] to-[#D5FF40]/50 transition-all duration-1000 ease-out"
-                    style={{ width: `${Math.min(92, 12 + displayElapsed * 1.4)}%` }}
-                  />
+              {/* Center Animated Studio Progress Graphic */}
+              <div className="relative z-10 flex flex-col items-center space-y-3.5 my-auto w-full max-w-[250px]">
+                <div className="relative flex items-center justify-center w-16 h-16">
+                  <span className="absolute inset-0 rounded-2xl border-2 border-[#D5FF40]/25 animate-ping" style={{ animationDuration: '2.2s' }} />
+                  <div className="relative flex items-center justify-center w-14 h-14 rounded-2xl bg-[#D5FF40]/12 border border-[#D5FF40]/45 shadow-[0_0_25px_rgba(213,255,64,0.22)]">
+                    <Loader2 className="w-7 h-7 text-[#D5FF40] animate-spin" />
+                  </div>
                 </div>
-                <p className="text-[10px] font-mono text-[#C0C2B8]/75 pt-0.5">
-                  {turn.modelLabel} · {formatElapsed(displayElapsed)}
-                </p>
+
+                <div className="space-y-1.5 w-full">
+                  <p className="text-xs font-black uppercase text-white tracking-wider">
+                    {turn.isReEdit ? 'Applying Edit...' : 'Creating Image...'}
+                  </p>
+                  <p className="text-[11px] font-medium text-[#D5FF40] leading-snug min-h-[28px] flex items-center justify-center">
+                    {getLoadingPhaseLabel(displayElapsed, turn.isReEdit, turn.modelLabel)}
+                  </p>
+                  <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden mt-1.5">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#D5FF40]/60 via-[#D5FF40] to-emerald-400 transition-all duration-700 ease-out"
+                      style={{ width: `${Math.min(95, 16 + displayElapsed * 1.8)}%` }}
+                    />
+                  </div>
+                  <p className="text-[10px] font-mono text-[#C0C2B8]/80 pt-0.5">
+                    Elapsed · {formatElapsed(displayElapsed)}
+                  </p>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onCancelTurn(turn.id)}
-                className="relative px-4 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 hover:text-white border border-red-500/35 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation"
-              >
-                <Square size={11} className="fill-current" />
-                <span>Cancel</span>
-              </button>
+              {/* Bottom Instant Cancel + Retry Controls */}
+              <div className="relative z-10 w-full grid grid-cols-2 gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => onCancelTurn(turn.id)}
+                  className="py-2 px-3 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 hover:text-white border border-red-500/40 text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation"
+                >
+                  <Square size={10} className="fill-current" />
+                  <span>Cancel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRetryTurn(turn)}
+                  className="py-2 px-3 rounded-xl bg-white/10 hover:bg-[#D5FF40] text-white hover:text-[#0C0C0E] border border-white/20 hover:border-[#D5FF40] text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation"
+                >
+                  <RotateCcw size={11} />
+                  <span>Retry</span>
+                </button>
+              </div>
             </div>
           ) : turn.error ? (
             <div className="p-4 space-y-3">
@@ -133,8 +166,7 @@ export function ImageTemplateTurnCard({
                 <button
                   type="button"
                   onClick={() => onRetryTurn(turn)}
-                  disabled={isGenerating}
-                  className="py-2 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50"
+                  className="py-2 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation"
                 >
                   <RotateCcw size={12} />
                   <span>Retry</span>

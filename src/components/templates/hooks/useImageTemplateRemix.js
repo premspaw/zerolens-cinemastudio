@@ -9,7 +9,7 @@ import {
   compressImageFileToDataUrl,
 } from '../templatesConstants';
 
-export const CLIENT_GENERATION_TIMEOUT_MS = 125000;
+export const CLIENT_GENERATION_TIMEOUT_MS = 65000;
 
 export const getValidAspectRatio = (ratio) =>
   IMAGE_ASPECT_RATIOS.some((r) => r.value === ratio) ? ratio : '9:16';
@@ -376,6 +376,8 @@ export function useImageTemplateRemix({ template, onClose }) {
     }, CLIENT_GENERATION_TIMEOUT_MS);
 
     try {
+      // Yield one frame so mobile browsers paint the animated loading state smoothly before JSON serialization
+      await new Promise((resolve) => requestAnimationFrame(resolve));
       const payload = buildGenerationPayloadFromSnapshot(snapshot);
       const resp = await fetch(getApiUrl('/api/generate-image'), {
         method: 'POST',
@@ -404,12 +406,15 @@ export function useImageTemplateRemix({ template, onClose }) {
       );
     } catch (err) {
       const abortReason = abortReasonsRef.current.get(turnId);
+      if (abortReason === 'retrying') {
+        return;
+      }
       const isAbort = err?.name === 'AbortError' || Boolean(abortReason);
       const isCancelled = abortReason === 'cancelled';
       const msg = isAbort
         ? isCancelled
           ? 'Generation cancelled. Unused credits are refunded automatically.'
-          : 'Request timed out after 2 minutes. Credits are refunded automatically — tap Retry or switch model.'
+          : 'Request timed out after 65s. Credits are refunded automatically — tap Retry or switch model.'
         : err?.message || 'Generation failed';
 
       setTurns((prev) =>
@@ -421,10 +426,14 @@ export function useImageTemplateRemix({ template, onClose }) {
       );
     } finally {
       clearTimeout(clientTimeoutId);
-      abortControllersRef.current.delete(turnId);
+      if (abortControllersRef.current.get(turnId) === controller) {
+        abortControllersRef.current.delete(turnId);
+      }
       abortReasonsRef.current.delete(turnId);
       setActiveTurnId((curr) => (curr === turnId ? null : curr));
-      setIsGenerating(false);
+      if (abortControllersRef.current.size === 0) {
+        setIsGenerating(false);
+      }
       refreshShorts?.();
     }
   };
@@ -443,25 +452,38 @@ export function useImageTemplateRemix({ template, onClose }) {
       abortControllersRef.current.delete(id);
     }
     setTurns((prev) =>
-      prev.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              isLoading: false,
-              cancelled: true,
-              error: 'Generation cancelled. Unused credits are refunded automatically.',
-            }
-          : t
-      )
+      prev.map((t) => {
+        if (t.id === id) {
+          if (t.snapshot?.trimmedInput) {
+            setUserPrompt((curr) => curr || t.snapshot.trimmedInput);
+          }
+          return {
+            ...t,
+            isLoading: false,
+            cancelled: true,
+            error: 'Generation cancelled. Unused credits are refunded automatically.',
+          };
+        }
+        return t;
+      })
     );
     setActiveTurnId(null);
     setIsGenerating(false);
-    showToast?.('Generation cancelled', 'info');
+    showToast?.('Generation cancelled — ready to resend', 'info');
   };
 
   const handleDeleteTurn = (turnId) => {
     if (abortControllersRef.current.has(turnId)) {
-      handleCancelTurn(turnId);
+      abortReasonsRef.current.set(turnId, 'cancelled');
+      const ctrl = abortControllersRef.current.get(turnId);
+      try {
+        ctrl?.abort();
+      } catch (_err) {}
+      abortControllersRef.current.delete(turnId);
+      if (abortControllersRef.current.size === 0) {
+        setActiveTurnId(null);
+        setIsGenerating(false);
+      }
     }
     setTurns((prev) => prev.filter((t) => t.id !== turnId));
     if (reEditTarget?.turnId === turnId) {
@@ -470,7 +492,23 @@ export function useImageTemplateRemix({ template, onClose }) {
   };
 
   const handleRetryTurn = async (turn) => {
-    if (isGenerating || !turn?.snapshot) return;
+    if (!turn?.snapshot) return;
+    // Allow Retry even while loading: abort any active in-flight controller first
+    if (abortControllersRef.current.has(turn.id)) {
+      abortReasonsRef.current.set(turn.id, 'retrying');
+      const ctrl = abortControllersRef.current.get(turn.id);
+      try {
+        ctrl?.abort();
+      } catch (_err) {}
+      abortControllersRef.current.delete(turn.id);
+    } else if (isGenerating && activeTurnId) {
+      abortReasonsRef.current.set(activeTurnId, 'cancelled');
+      const ctrl = abortControllersRef.current.get(activeTurnId);
+      try {
+        ctrl?.abort();
+      } catch (_err) {}
+      abortControllersRef.current.delete(activeTurnId);
+    }
     await runTurnGeneration(
       {
         ...turn.snapshot,

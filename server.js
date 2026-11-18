@@ -1017,6 +1017,9 @@ async function uploadImageToSupabase(imageBuffer, userId, mimeType = 'image/jpeg
     }
 }
 
+const _resolvedRefImageCache = new Map();
+const REF_IMAGE_CACHE_TTL_MS = 15 * 60 * 1000;
+
 async function resolveImageForGemini(imageUrlInput, gcsUri) {
     let imageUrl = imageUrlInput;
     if (imageUrlInput && typeof imageUrlInput === 'object') {
@@ -1045,8 +1048,18 @@ async function resolveImageForGemini(imageUrlInput, gcsUri) {
     }
     try {
         const fullUrl = imageUrl.startsWith('//') ? `https:${imageUrl}` : imageUrl;
+        const cached = _resolvedRefImageCache.get(fullUrl);
+        if (cached && Date.now() - cached.ts < REF_IMAGE_CACHE_TTL_MS) {
+            return { type: 'inline', mimeType: cached.mimeType, data: cached.data };
+        }
         const {buffer,contentType:mimeType}=await fetchAllowedProxyResource(fullUrl,{maxBytes:25*1024*1024,timeoutMs:8000});
-        return { type: 'inline', mimeType, data: buffer.toString('base64') };
+        const b64Data = buffer.toString('base64');
+        if (_resolvedRefImageCache.size >= 20) {
+            const oldestKey = _resolvedRefImageCache.keys().next().value;
+            if (oldestKey) _resolvedRefImageCache.delete(oldestKey);
+        }
+        _resolvedRefImageCache.set(fullUrl, { mimeType, data: b64Data, ts: Date.now() });
+        return { type: 'inline', mimeType, data: b64Data };
     } catch (err) {
         console.error('[resolveImageForGemini] Fetch failed:', err.message);
         return null;

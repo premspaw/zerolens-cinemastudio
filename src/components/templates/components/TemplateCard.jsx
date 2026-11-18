@@ -24,7 +24,17 @@ export function TemplateCard({
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasMediaError, setHasMediaError] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isOpening, setIsOpening] = useState(false);
   const [liveDuration, setLiveDuration] = useState(template.duration || '');
+
+  const triggerCardAction = (actionFn) => {
+    if (isOpening) return;
+    setIsOpening(true);
+    requestAnimationFrame(() => {
+      actionFn?.();
+      setTimeout(() => setIsOpening(false), 320);
+    });
+  };
 
   useEffect(() => {
     const el = containerRef.current;
@@ -99,7 +109,11 @@ export function TemplateCard({
   return (
     <div
       ref={containerRef}
-      onClick={() => (isImageTemplate ? onImageSelect?.(template) : onPreview?.(template))}
+      onClick={() =>
+        triggerCardAction(() =>
+          isImageTemplate ? onImageSelect?.(template) : onPreview?.(template)
+        )
+      }
       onMouseEnter={() => {
         if (!isImageTemplate && videoRef.current && videoRef.current.paused) {
           videoRef.current
@@ -192,6 +206,16 @@ export function TemplateCard({
 
         {/* Ambient Overlay Vignette */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/40 pointer-events-none z-10" />
+
+        {/* Instant Mobile Tap Opening Overlay */}
+        {isOpening && (
+          <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px] flex flex-col items-center justify-center z-20 pointer-events-none">
+            <div className="w-8 h-8 rounded-full border-2 border-[#D5FF40]/35 border-t-[#D5FF40] animate-spin" />
+            <span className="text-[9px] font-mono font-bold text-[#D5FF40] mt-2 uppercase tracking-wider">
+              Opening…
+            </span>
+          </div>
+        )}
 
         {/* Top Badges Row */}
         <div className="relative z-10 p-2 sm:p-2.5 flex items-center justify-between gap-1">
@@ -286,11 +310,13 @@ export function TemplateCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              if (isImageTemplate) {
-                onImageSelect?.(template);
-              } else {
-                onRemix?.({ ...template, duration: liveDuration || template.duration || '5s' }, e);
-              }
+              triggerCardAction(() => {
+                if (isImageTemplate) {
+                  onImageSelect?.(template);
+                } else {
+                  onRemix?.({ ...template, duration: liveDuration || template.duration || '5s' }, e);
+                }
+              });
             }}
             className="w-full py-1.5 sm:py-2 px-2 rounded-lg sm:rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_15px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer"
             title={isImageTemplate ? 'Remix this image template' : 'Use this template in Remix Studio'}
