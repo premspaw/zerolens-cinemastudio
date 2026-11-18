@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { createPortal } from "react-dom";
 import { X, Check } from "lucide-react";
 import { type TalkingHeadStudio } from "../hooks/useTalkingHeadStudio";
 
@@ -13,9 +14,9 @@ export function TalkingHeadCalloutModal({ studio }: { studio: TalkingHeadStudio 
 
   if (!editingCallout) return null;
 
-  return (
-    <div className="absolute inset-0 z-60 bg-black/85 backdrop-blur-sm p-4 flex flex-col justify-center animate-fade-in">
-          <div className="bg-[#14161F] border border-white/20 rounded-2xl p-4 shadow-2xl flex flex-col gap-3 text-white">
+  const modal = (
+    <div className="fixed inset-0 z-[10052] bg-black/85 backdrop-blur-sm p-4 pb-20 flex flex-col items-center justify-center animate-fade-in">
+          <div className="w-full max-w-[360px] bg-[#14161F] border border-white/20 rounded-2xl p-4 shadow-2xl flex flex-col gap-3 text-white">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono font-bold text-amber-400 uppercase">
                 Edit Callout Badge
@@ -77,4 +78,6 @@ export function TalkingHeadCalloutModal({ studio }: { studio: TalkingHeadStudio 
           </div>
         </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 }

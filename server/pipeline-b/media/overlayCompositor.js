@@ -9,6 +9,90 @@ import { buildSparkRenderHtml } from '../../routes/edits/spark/sparkHtmlBuilder.
 import { probeMediaExact } from './mediaProbe.js';
 import { mixVideoWithSfx } from './sfxPlanner.js';
 
+function formatAssTime(seconds) {
+  const safe = Math.max(0, Number(seconds) || 0);
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = Math.floor(safe % 60);
+  const cs = Math.min(99, Math.round((safe - Math.floor(safe)) * 100));
+  return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function escapeAssText(str) {
+  return String(str || '').replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\r?\n/g, ' ');
+}
+
+function buildAssFromStateOrOverrides({ state, captionOverrides }) {
+  if (captionOverrides?.hideCaptions === true) return '';
+  const rawWords = Array.isArray(captionOverrides?.words) && captionOverrides.words.length > 0
+    ? captionOverrides.words
+    : (Array.isArray(state?.editPlan?.editWords) && state.editPlan.editWords.length > 0
+        ? state.editPlan.editWords
+        : (Array.isArray(state?.editPlan?.words) ? state.editPlan.words : []));
+  const rawCaptions = Array.isArray(state?.manifest?.captions) && state.manifest.captions.length > 0
+    ? state.manifest.captions
+    : (Array.isArray(state?.editPlan?.captions) ? state.editPlan.captions : []);
+
+  const scale = Math.max(0.6, Math.min(1.6, Number(captionOverrides?.captionSizeScale) || 1));
+  const yPct = Number.isFinite(Number(captionOverrides?.captionYPercent))
+    ? Math.max(15, Math.min(92, Number(captionOverrides.captionYPercent)))
+    : 84.6;
+  const marginV = Math.max(80, Math.min(1650, Math.round(((100 - yPct) / 100) * 1920)));
+  const fontSize = Math.round(74 * scale);
+
+  const lines = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    'PlayResX: 1080',
+    'PlayResY: 1920',
+    'WrapStyle: 2',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Default,Arial,${fontSize},&H00FFFFFF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,3,2,60,60,${marginV},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+
+  const events = [];
+  if (rawWords.length > 0) {
+    const cleanWords = rawWords
+      .filter((w) => w && String(w.word || w.text || '').trim())
+      .map((w) => ({
+        word: String(w.word || w.text || '').trim(),
+        start: Number(w.start) || 0,
+        end: Math.max((Number(w.start) || 0) + 0.08, Number(w.end) || (Number(w.start) || 0) + 0.35),
+      }));
+    for (let i = 0; i < cleanWords.length; i += 3) {
+      const group = cleanWords.slice(i, i + 3);
+      for (let activeIdx = 0; activeIdx < group.length; activeIdx++) {
+        const w = group[activeIdx];
+        const nextW = group[activeIdx + 1];
+        const segEnd = nextW ? Math.max(w.start + 0.06, Math.min(w.end, nextW.start)) : w.end;
+        const styledText = group
+          .map((item, j) => (j === activeIdx
+            ? `{\\c&H0022E6FF&}${escapeAssText(item.word.toUpperCase())}{\\c&H00FFFFFF&}`
+            : escapeAssText(item.word.toUpperCase())))
+          .join(' ');
+        events.push(`Dialogue: 0,${formatAssTime(w.start)},${formatAssTime(segEnd)},Default,,0,0,0,,${styledText}`);
+      }
+    }
+  } else if (rawCaptions.length > 0) {
+    for (const c of rawCaptions) {
+      const text = Array.isArray(c.words) ? c.words.join(' ') : String(c.text || '');
+      if (!text.trim()) continue;
+      const st = Number(c.start) || 0;
+      const en = Math.max(st + 0.25, Number(c.end) || st + 1.5);
+      events.push(`Dialogue: 0,${formatAssTime(st)},${formatAssTime(en)},Default,,0,0,0,,${escapeAssText(text.toUpperCase())}`);
+    }
+  }
+
+  if (events.length === 0) return '';
+  return [...lines, ...events, ''].join('\n');
+}
+
 /**
  * Renders transparent 1080x1920 PNG frames of MasterReel TSX using Playwright Chromium
  * and composites them frame-on-frame onto clean_video.mp4 + optional sfx.wav.
@@ -18,31 +102,41 @@ export async function compositeHydrogenFinalMp4({
   cleanPath,
   sfxPath,
   outputPath,
+  captionOverrides = null,
 }) {
   const masterPath = path.join(runDir, 'MasterReel.tsx');
   const reelPath = path.join(runDir, 'TalkingHeadReel.tsx');
   const statePath = path.join(runDir, 'state.json');
+
+  let stateObj = null;
+  if (fs.existsSync(statePath)) {
+    try {
+      stateObj = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    } catch {}
+  }
 
   let sparkCode = '';
   if (fs.existsSync(masterPath)) {
     sparkCode = fs.readFileSync(masterPath, 'utf8');
   } else if (fs.existsSync(reelPath)) {
     sparkCode = fs.readFileSync(reelPath, 'utf8');
-  } else if (fs.existsSync(statePath)) {
-    try {
-      const s = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-      sparkCode = s.sparkCode || s.motionCode || s.editPlan?.sparkCode || s.editPlan?.motionCode || '';
-    } catch {}
+  } else if (stateObj) {
+    sparkCode = stateObj.sparkCode || stateObj.motionCode || stateObj.editPlan?.sparkCode || stateObj.editPlan?.motionCode || '';
   }
 
+  const assContent = buildAssFromStateOrOverrides({ state: stateObj, captionOverrides });
+  const absCleanPath = path.resolve(cleanPath);
+  const absSfxPath = sfxPath ? path.resolve(sfxPath) : '';
+  const absOutputPath = path.resolve(outputPath);
+
   if (!sparkCode || sparkCode.trim().length <= 30) {
-    await mixVideoWithSfx({ cleanPath, sfxPath, outputPath });
+    await mixVideoWithSfx({ cleanPath: absCleanPath, sfxPath: absSfxPath, outputPath: absOutputPath });
     return outputPath;
   }
 
   let probe = { duration: 15, fps: 30, hasAudio: true };
   try {
-    probe = await probeMediaExact(cleanPath);
+    probe = await probeMediaExact(absCleanPath);
   } catch {}
 
   const duration = Math.max(0.5, Number(probe.duration) || 15);
@@ -50,6 +144,11 @@ export async function compositeHydrogenFinalMp4({
   const totalFrames = Math.max(1, Math.round(duration * fps));
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zl-pb-comp-'));
   const overlayHtmlPath = path.join(workDir, 'overlay.html');
+  const assPath = path.join(workDir, 'captions.ass');
+  const hasAss = Boolean(assContent);
+  if (hasAss) {
+    fs.writeFileSync(assPath, assContent, 'utf8');
+  }
 
   let browser = null;
   try {
@@ -57,55 +156,62 @@ export async function compositeHydrogenFinalMp4({
     const chromium = pw?.chromium || pw?.default?.chromium;
     if (!chromium) throw new Error('Playwright Chromium unavailable');
 
-    const html = buildSparkRenderHtml({
-      sparkCode,
-      duration,
-      fps,
-      background: 'transparent',
-      ink: '#FFFFFF',
-    }).replace(
-      'background: transparent;',
-      'background: transparent !important; background-color: transparent !important;'
-    );
+    const isRawHtml = /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(sparkCode);
+    const html = isRawHtml
+      ? sparkCode
+          .replace(/<body([^>]*)>/i, '<body$1 style="background:transparent!important;">')
+          .replace('window.ready = true;', 'window.ready = true; globalThis.__SPARK_READY__ = true;')
+      : buildSparkRenderHtml({
+          sparkCode,
+          duration,
+          fps,
+          background: 'transparent',
+          ink: '#FFFFFF',
+        }).replace(
+          'background: transparent;',
+          'background: transparent !important; background-color: transparent !important;'
+        );
     fs.writeFileSync(overlayHtmlPath, html, 'utf8');
 
     const ffArgs = [
       '-y',
-      '-i', cleanPath,
+      '-i', absCleanPath,
       '-f', 'image2pipe',
       '-vcodec', 'png',
       '-framerate', String(fps),
       '-i', '-',
     ];
 
-    const hasSfx = fs.existsSync(sfxPath);
+    const hasSfx = Boolean(absSfxPath && fs.existsSync(absSfxPath) && fs.statSync(absSfxPath).size > 256);
     if (hasSfx) {
-      ffArgs.push('-i', sfxPath);
+      ffArgs.push('-i', absSfxPath);
     }
 
     const filterGraphs = [
       '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[basev]',
-      '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
+      hasAss
+        ? '[basev][1:v]overlay=0:0:shortest=1,ass=captions.ass,format=yuv420p[outv]'
+        : '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
     ];
     if (hasSfx && probe.hasAudio) {
       filterGraphs.push(
-        '[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]'
+        '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]'
       );
     }
 
     ffArgs.push(
       '-filter_complex', filterGraphs.join(';'),
       '-map', '[outv]',
-      ...(hasSfx && probe.hasAudio ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k'] : (probe.hasAudio ? ['-map', '0:a', '-c:a', 'copy'] : [])),
+      ...(hasSfx && probe.hasAudio ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k'] : (probe.hasAudio ? ['-map', '0:a', '-c:a', 'aac', '-b:a', '192k'] : [])),
       '-c:v', 'libx264',
       '-preset', 'veryfast',
       '-crf', '21',
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',
-      outputPath
+      absOutputPath
     );
 
-    const ffProc = spawn('ffmpeg', ffArgs);
+    const ffProc = spawn('ffmpeg', ffArgs, { cwd: workDir });
     ffProc.stdin.on('error', () => {});
     let ffStderr = '';
     ffProc.stderr.on('data', (d) => { ffStderr += d.toString(); });
@@ -117,10 +223,14 @@ export async function compositeHydrogenFinalMp4({
       ffProc.on('error', reject);
     });
 
-    browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'],
+    });
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-    await page.goto(`file:///${overlayHtmlPath.replace(/\\/g, '/')}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
-    await page.waitForFunction(() => globalThis.__SPARK_READY__ === true || Boolean(globalThis.__SPARK_ERROR__), { timeout: 15000 });
+    const urlQuery = isRawHtml ? '?alpha=1&render=1' : '';
+    await page.goto(`file:///${overlayHtmlPath.replace(/\\/g, '/')}${urlQuery}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    await page.waitForFunction(() => globalThis.__SPARK_READY__ === true || globalThis.ready === true || Boolean(globalThis.__SPARK_ERROR__), { timeout: 15000 });
 
     const sparkErr = await page.evaluate(() => globalThis.__SPARK_ERROR__ || '');
     if (sparkErr) throw new Error(`MasterReel overlay error: ${sparkErr}`);

@@ -914,7 +914,14 @@ export function useTalkingHeadStudio({
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ runId: effectiveRunId }),
+                body: JSON.stringify({
+                  runId: effectiveRunId,
+                  captionStyleId,
+                  captionSizeScale,
+                  captionYPercent,
+                  hideCaptions,
+                  words: effectiveWords,
+                }),
               },
               "Zee Editor Export",
               "/api/pipeline-b/jobs"
@@ -986,6 +993,7 @@ export function useTalkingHeadStudio({
       try {
         mp4Blob = await exportExactExplainerMp4({
           cleanVideoUrl: activeVideoSrc,
+          sfxUrl: soundEffectsUrl,
           runId: effectiveRunId,
           sparkCode: hasMasterSpark ? sparkCode : activeSparkCode,
           sparkStart: hasMasterSpark ? 0 : activeSparkStart,
@@ -1168,9 +1176,80 @@ export function useTalkingHeadStudio({
     }
   }, [activeVideoSrc, isDownloadingMp3, topic]);
 
-  const handleGlobalExport = useCallback(() => {
-    handleDownloadMp4();
-  }, [handleDownloadMp4]);
+  const handleGlobalExport = useCallback(
+    (e?: Event) => {
+      const ce = e as CustomEvent<{ runId?: string; handled?: boolean }> | undefined;
+      const requestedRunId = ce?.detail?.runId;
+      if (requestedRunId && runId && requestedRunId !== runId && editPlan?.runId !== requestedRunId) {
+        return;
+      }
+      if (ce?.detail && typeof ce.detail === "object") {
+        ce.detail.handled = true;
+      }
+      handleDownloadMp4();
+    },
+    [handleDownloadMp4, runId, editPlan?.runId]
+  );
+
+  // Sync live Subtitle Studio & timeline overrides so VideoExportModal also honors user edits
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const store = ((window as any).__ZEROEDITS_TALKING_HEAD_OVERRIDES__ ||= {});
+    const overrideKey = runId || editPlan?.runId || editPlan?.planId || "__active__";
+    const snapshot = {
+      runId: overrideKey,
+      words: effectiveWords,
+      scenes: activeScenes,
+      captionStyleId,
+      captionSizeScale,
+      captionPosition,
+      captionYOffset,
+      captionYPercent,
+      hideCaptions,
+      hiddenCalloutIds,
+      palette,
+      layoutMode,
+      cutoutPosition: isCustomCutoutPos
+        ? { xPercent: cutoutXPercent, yPercent: cutoutYPercent }
+        : (cutoutSide === "right" ? "bottom-right" : "bottom-left"),
+      cutoutScale,
+      sfxUrl: soundEffectsUrl,
+      brollImages: brollImagesRef.current,
+      sparkCode: hasMasterSpark ? sparkCode : activeSparkCode,
+      sparkStart: hasMasterSpark ? 0 : activeSparkStart,
+    };
+    store[overrideKey] = snapshot;
+    store["__active__"] = snapshot;
+    return () => {
+      if (store[overrideKey] === snapshot) delete store[overrideKey];
+      if (store["__active__"] === snapshot) delete store["__active__"];
+    };
+  }, [
+    runId,
+    editPlan?.runId,
+    editPlan?.planId,
+    effectiveWords,
+    activeScenes,
+    captionStyleId,
+    captionSizeScale,
+    captionPosition,
+    captionYOffset,
+    captionYPercent,
+    hideCaptions,
+    hiddenCalloutIds,
+    palette,
+    layoutMode,
+    isCustomCutoutPos,
+    cutoutXPercent,
+    cutoutYPercent,
+    cutoutSide,
+    cutoutScale,
+    soundEffectsUrl,
+    hasMasterSpark,
+    sparkCode,
+    activeSparkCode,
+    activeSparkStart,
+  ]);
 
   // Listen for global export trigger
   useEffect(() => {

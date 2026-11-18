@@ -670,10 +670,22 @@ export default function createPipelineBRouter(deps = {}) {
    */
   const handleExportPipelineB = async (req, res) => {
     try {
-      const { runId, userId } = req.body || {};
+      const {
+        runId,
+        userId,
+        captionStyleId,
+        captionSizeScale,
+        captionYPercent,
+        hideCaptions,
+        words,
+      } = req.body || {};
       if (!runId) return res.status(400).json({ success: false, error: 'runId is required' });
 
-      const exported = await exportPipelineBFinalVideo({ runId });
+      const captionOverrides =
+        words || captionStyleId || captionSizeScale !== undefined || captionYPercent !== undefined || hideCaptions !== undefined
+          ? { captionStyleId, captionSizeScale, captionYPercent, hideCaptions, words }
+          : null;
+      const exported = await exportPipelineBFinalVideo({ runId, captionOverrides });
 
       // Deduct Shorts credits if user passed
       const effUserId = req.headers['x-user-id'] || userId;

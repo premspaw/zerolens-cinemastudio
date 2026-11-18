@@ -246,23 +246,49 @@ export const useVideoExportState = ({
         // Primary: Deterministic 1080x1920 (9:16) canvas + Story Explainer + Hydrogen overlay + captions export
         if (cleanSourceUrl) {
           try {
+            const thStore =
+              typeof window !== "undefined" ? (window as any).__ZEROEDITS_TALKING_HEAD_OVERRIDES__ : undefined;
+            const liveOverride =
+              (pipelineBRunId && thStore?.[pipelineBRunId]) || thStore?.["__active__"] || undefined;
             const expDur = Math.max(Number(editPlan?.cleanDuration || totalDuration) || 15, 0.5);
-            const expWords = extractWordsFromPlan(editPlan, activeBeatsList as any);
-            const expPalette = resolveActivePalette("auto", topic, editPlan);
-            const expScenes = buildExplainerScenes(expDur, editPlan, expWords, activeBeatsList as any, topic, []);
+            const expWords =
+              liveOverride?.words?.length > 0
+                ? liveOverride.words
+                : extractWordsFromPlan(editPlan, activeBeatsList as any);
+            const expPalette = liveOverride?.palette || resolveActivePalette("auto", topic, editPlan);
+            const expScenes =
+              liveOverride?.scenes?.length > 0
+                ? liveOverride.scenes
+                : buildExplainerScenes(expDur, editPlan, expWords, activeBeatsList as any, topic, []);
             const isCutout = editPlan?.templateId === "cutout" || editPlan?.templateId === "samCutoutExplainer";
+            const resolvedSfxUrl =
+              soundEffectsEnabled
+                ? (liveOverride?.sfxUrl ||
+                    soundEffectsUrl ||
+                    (editPlan as any)?.soundEffectsUrl ||
+                    (pipelineBRunId ? `/api/pipeline-b/media/${pipelineBRunId}/sfx` : undefined))
+                : undefined;
             const mp4Blob = await exportExactExplainerMp4({
               cleanVideoUrl: cleanSourceUrl,
+              sfxUrl: resolvedSfxUrl,
               runId: pipelineBRunId,
-              sparkCode: effectiveSparkCode,
-              sparkStart: 0,
+              sparkCode: liveOverride?.sparkCode ?? effectiveSparkCode,
+              sparkStart: liveOverride?.sparkStart ?? 0,
               scenes: expScenes,
               words: expWords,
               duration: expDur,
               palette: expPalette,
-              layoutMode: isCutout ? "cutout_reel" : "auto_reel",
-              captionStyleId: "hormozi",
-              captionSizeScale: 1.0,
+              layoutMode: liveOverride?.layoutMode || (isCutout ? "cutout_reel" : "auto_reel"),
+              brollImages: liveOverride?.brollImages,
+              captionStyleId: liveOverride?.captionStyleId || "hormozi",
+              captionSizeScale: liveOverride?.captionSizeScale ?? 1.0,
+              captionPosition: liveOverride?.captionPosition,
+              captionYOffset: liveOverride?.captionYOffset,
+              captionYPercent: liveOverride?.captionYPercent,
+              hideCaptions: liveOverride?.hideCaptions ?? false,
+              hiddenCalloutIds: liveOverride?.hiddenCalloutIds,
+              cutoutPosition: liveOverride?.cutoutPosition,
+              cutoutScale: liveOverride?.cutoutScale,
               onProgress: (pct) => {
                 setProgress(pct);
                 setCurrentFrame(Math.round((pct / 100) * totalFrames));
@@ -288,12 +314,27 @@ export const useVideoExportState = ({
 
         if (pipelineBRunId) {
           try {
+            const thStoreFallback =
+              typeof window !== "undefined" ? (window as any).__ZEROEDITS_TALKING_HEAD_OVERRIDES__ : undefined;
+            const liveFb =
+              thStoreFallback?.[pipelineBRunId] || thStoreFallback?.["__active__"] || undefined;
             await fetchGenerationWithPolling(
               "/api/pipeline-b/export",
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ runId: pipelineBRunId }),
+                body: JSON.stringify({
+                  runId: pipelineBRunId,
+                  ...(liveFb
+                    ? {
+                        words: liveFb.words,
+                        captionStyleId: liveFb.captionStyleId,
+                        captionSizeScale: liveFb.captionSizeScale,
+                        captionYPercent: liveFb.captionYPercent,
+                        hideCaptions: liveFb.hideCaptions,
+                      }
+                    : {}),
+                }),
                 signal: abortController.signal,
               },
               "Zee Editor Export",

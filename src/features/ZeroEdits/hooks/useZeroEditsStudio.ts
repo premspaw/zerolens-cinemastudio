@@ -179,7 +179,7 @@ export function useZeroEditsStudio() {
   const [engine, setEngine] = useState<EngineType>("gemini"); // Default to Gemini 4 Argon ("Very Smart")
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>("9:16");
   const [autoEditTemplate, setAutoEditTemplate] = useState<
-    "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery"
+    "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery"
   >("storyExplainer");
   const [cuttingPace, setCuttingPace] = useState<"fast" | "normal" | "slow">("fast");
   const [timing, setTiming] = useState<TimingType>("15s");
@@ -187,9 +187,10 @@ export function useZeroEditsStudio() {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [soundEffectsEnabled, setSoundEffectsEnabled] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("zeroedits_sfx_enabled") === "true";
+      const saved = localStorage.getItem("zeroedits_sfx_enabled");
+      return saved === null ? true : saved === "true";
     } catch {
-      return false;
+      return true;
     }
   });
 

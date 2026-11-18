@@ -24,14 +24,9 @@ import {
 
 export default function TalkingHeadExplainerStage(props: TalkingHeadExplainerStageProps) {
   const studio = useTalkingHeadStudio(props);
-  const { compact } = studio;
 
   return (
-    <div
-      className={`w-full flex flex-col gap-2.5 select-none font-sans ${
-        compact ? "scale-[0.98]" : ""
-      }`}
-    >
+    <div className="w-full flex flex-col gap-2.5 select-none font-sans">
       {/* Hardware Video Player & Canvas Render Viewport */}
       <TalkingHeadPlayerCanvas studio={studio} />
 

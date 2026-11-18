@@ -327,6 +327,7 @@ async function createSparkOverlayCaptureBridge(
  */
 export async function exportExactExplainerMp4(params: {
   cleanVideoUrl: string;
+  sfxUrl?: string;
   runId?: string;
   sparkCode?: string;
   sparkStart?: number;
@@ -349,6 +350,7 @@ export async function exportExactExplainerMp4(params: {
 }): Promise<Blob> {
   const {
     cleanVideoUrl,
+    sfxUrl,
     runId,
     scenes,
     words,
@@ -382,12 +384,24 @@ export async function exportExactExplainerMp4(params: {
 
   // Preload video into local in-memory blob URL so seeking has zero network delay and zero buffering stalls
   onProgress?.(4);
-  const resolvedSourceUrl =
-    cleanVideoUrl && cleanVideoUrl.startsWith("/api/")
-      ? getApiUrl(cleanVideoUrl)
+  const derivedRunId =
+    runId ||
+    cleanVideoUrl?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1] ||
+    cleanVideoUrl?.match(/(run-b-[^/?#&]+)/)?.[1] ||
+    sfxUrl?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1] ||
+    undefined;
+  // Prefer same-origin Pipeline B clean proxy when external URL might taint mobile WebGL/Canvas
+  const preferredCleanUrl =
+    derivedRunId && cleanVideoUrl && !cleanVideoUrl.startsWith("blob:") && !cleanVideoUrl.startsWith("/api/")
+      ? `/api/pipeline-b/media/${derivedRunId}/clean`
       : cleanVideoUrl;
+  const resolvedSourceUrl =
+    preferredCleanUrl && preferredCleanUrl.startsWith("/api/")
+      ? getApiUrl(preferredCleanUrl)
+      : preferredCleanUrl;
   let localBlobUrl = resolvedSourceUrl;
   let createdBlobUrl = false;
+  let preloadedSourceBlob: Blob | null = null;
   if (resolvedSourceUrl && !resolvedSourceUrl.startsWith("blob:")) {
     try {
       const fetchUrl = resolvedSourceUrl.includes("/api/pipeline-b/media/") && !resolvedSourceUrl.includes("download=")
@@ -396,12 +410,20 @@ export async function exportExactExplainerMp4(params: {
       const resp = await fetch(fetchUrl);
       if (resp.ok) {
         const vidBlob = await resp.blob();
+        preloadedSourceBlob = vidBlob;
         localBlobUrl = URL.createObjectURL(vidBlob);
         createdBlobUrl = true;
       }
     } catch (fetchErr) {
       console.warn("[Export] Could not preload video blob, falling back to direct URL:", fetchErr);
     }
+  } else if (resolvedSourceUrl && resolvedSourceUrl.startsWith("blob:")) {
+    try {
+      const blobResp = await fetch(resolvedSourceUrl);
+      if (blobResp.ok) {
+        preloadedSourceBlob = await blobResp.blob();
+      }
+    } catch {}
   }
 
   // Dedicated decoder video element (placed within viewport at bottom-right with tiny opacity so GPU decoding stays active)
@@ -485,7 +507,12 @@ export async function exportExactExplainerMp4(params: {
       const candidateConfigs: any[] = [
         { codec: "avc1.640028", width: 1080, height: 1920, bitrate: 10_000_000, framerate: fps, avc: { format: "annexb" } },
         { codec: "avc1.64002A", width: 1080, height: 1920, bitrate: 10_000_000, framerate: fps, avc: { format: "annexb" } },
-        { codec: "avc1.4D0028", width: 1080, height: 1920, bitrate: 10_000_000, framerate: fps, avc: { format: "annexb" } },
+        { codec: "avc1.4D0028", width: 1080, height: 1920, bitrate: 8_000_000, framerate: fps, avc: { format: "annexb" } },
+        { codec: "avc1.4D0029", width: 1080, height: 1920, bitrate: 8_000_000, framerate: fps, avc: { format: "annexb" } },
+        { codec: "avc1.42E028", width: 1080, height: 1920, bitrate: 6_000_000, framerate: fps, avc: { format: "annexb" } },
+        { codec: "avc1.420028", width: 1080, height: 1920, bitrate: 6_000_000, framerate: fps, avc: { format: "annexb" } },
+        { codec: "avc1.640028", width: 1080, height: 1920, bitrate: 6_000_000, framerate: fps, hardwareAcceleration: "prefer-software", avc: { format: "annexb" } },
+        { codec: "avc1.420028", width: 1080, height: 1920, bitrate: 5_000_000, framerate: fps, hardwareAcceleration: "prefer-software", avc: { format: "annexb" } },
       ];
 
       for (const cfg of candidateConfigs) {
@@ -606,8 +633,21 @@ export async function exportExactExplainerMp4(params: {
     onProgress?.(90);
 
     const qs = new URLSearchParams();
-    if (runId) qs.set("runId", runId);
-    if (cleanVideoUrl) qs.set("cleanVideoUrl", cleanVideoUrl);
+    if (derivedRunId) qs.set("runId", derivedRunId);
+    if (cleanVideoUrl) {
+      const serverReachableCleanUrl = cleanVideoUrl.startsWith("/api/")
+        ? getApiUrl(cleanVideoUrl)
+        : cleanVideoUrl;
+      if (!serverReachableCleanUrl.startsWith("blob:")) {
+        qs.set("cleanVideoUrl", serverReachableCleanUrl);
+      }
+    }
+    if (sfxUrl) qs.set("sfxUrl", sfxUrl.startsWith("/api/") ? getApiUrl(sfxUrl) : sfxUrl);
+
+    const needsClientAudioUpload =
+      Boolean(preloadedSourceBlob) &&
+      (!cleanVideoUrl || cleanVideoUrl.startsWith("blob:")) &&
+      !derivedRunId;
 
     let remuxResp: Response;
 
@@ -620,12 +660,25 @@ export async function exportExactExplainerMp4(params: {
         offset += c.byteLength;
       }
 
-      remuxResp = await fetch(getApiUrl(`/api/remux-mp4?${qs.toString()}`), {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: combined.buffer,
-      });
+      if (needsClientAudioUpload && preloadedSourceBlob) {
+        const muxForm = new FormData();
+        muxForm.append("video", new Blob([combined.buffer], { type: "video/h264" }), "video.h264");
+        muxForm.append("audioSource", preloadedSourceBlob, "source.mp4");
+        remuxResp = await fetch(getApiUrl(`/api/remux-mp4?${qs.toString()}`), {
+          method: "POST",
+          body: muxForm,
+        });
+      } else {
+        remuxResp = await fetch(getApiUrl(`/api/remux-mp4?${qs.toString()}`), {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: combined.buffer,
+        });
+      }
     } else if (frameFormData) {
+      if (needsClientAudioUpload && preloadedSourceBlob) {
+        frameFormData.append("audioSource", preloadedSourceBlob, "source.mp4");
+      }
       remuxResp = await fetch(getApiUrl(`/api/remux-mp4?${qs.toString()}`), {
         method: "POST",
         body: frameFormData,

@@ -127,7 +127,7 @@ export async function executePipelineBRun({
             intensity: 0.80,
           });
         }
-        if (isAnimated) {
+        if (isAnimated || i === 0) {
           sfxEvents.push({
             time: +(t + 0.05).toFixed(2),
             segIdx: i,
@@ -637,16 +637,16 @@ export function deriveFullEditorialPlan({
 /**
  * Renders final exported video on demand.
  */
-export async function exportPipelineBFinalVideo({ runId }) {
+export async function exportPipelineBFinalVideo({ runId, captionOverrides = null }) {
   const runDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', runId);
   const rawPath = path.join(runDir, 'raw_video.mp4');
   const cleanPath = path.join(runDir, 'clean_video.mp4');
   const sfxPath = path.join(runDir, 'sfx.wav');
   const finalPath = path.join(runDir, 'final.mp4');
 
-  if (fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
+  if (!captionOverrides && fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
     const existingProbe = await probeMediaExact(finalPath).catch(() => null);
-    if (existingProbe?.width === 1080 && existingProbe?.height === 1920) {
+    if (existingProbe?.width === 1080 && existingProbe?.height === 1920 && existingProbe?.hasAudio) {
       return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };
     }
   }
@@ -657,7 +657,13 @@ export async function exportPipelineBFinalVideo({ runId }) {
 
   if (fs.existsSync(cleanPath)) {
     try {
-      await compositeHydrogenFinalMp4({ runDir, cleanPath, sfxPath, outputPath: finalPath });
+      await compositeHydrogenFinalMp4({
+        runDir,
+        cleanPath,
+        sfxPath,
+        outputPath: finalPath,
+        captionOverrides,
+      });
     } catch (err) {
       console.warn('[PIPELINE-B] Export composite fallback to clean video:', err.message);
       try { fs.copyFileSync(cleanPath, finalPath); } catch {}

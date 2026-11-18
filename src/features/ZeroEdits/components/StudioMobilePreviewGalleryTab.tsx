@@ -193,6 +193,18 @@ export default function StudioMobilePreviewGalleryTab({
       effectiveMessage?.editPlan?.runId ||
       effectiveMessage?.editPlan?.planId
     ) {
+      const targetRunId =
+        effectiveMessage?.pipelineBRunId ||
+        effectiveMessage?.editPlan?.runId ||
+        effectiveMessage?.editPlan?.planId ||
+        undefined;
+      const exportEvent = new CustomEvent("export-pipeline-b-mp4", {
+        detail: { runId: targetRunId, handled: false },
+      });
+      window.dispatchEvent(exportEvent);
+      if (exportEvent.detail?.handled) {
+        return;
+      }
       setIsExportModalOpen(true);
       return;
     }
@@ -277,7 +289,7 @@ export default function StudioMobilePreviewGalleryTab({
                 proceduralStory={effectiveMessage?.proceduralStory}
                 onExportMP4={() => setIsExportModalOpen(true)}
                 galleryClips={galleryClips}
-                soundEffectsUrl={effectiveMessage?.soundEffectsTrack?.url}
+                soundEffectsUrl={soundEffectsEnabled ? effectiveMessage?.soundEffectsTrack?.url : undefined}
                 soundEffectsEnabled={soundEffectsEnabled}
                 onRecreateScene={
                   effectiveMessage

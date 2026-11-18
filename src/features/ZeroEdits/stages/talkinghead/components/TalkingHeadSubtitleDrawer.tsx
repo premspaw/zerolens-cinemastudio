@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { createPortal } from "react-dom";
 import {
   MessageSquare,
   X,
@@ -46,40 +47,56 @@ export function TalkingHeadSubtitleDrawer({ studio }: { studio: TalkingHeadStudi
 
   if (!showCCStudio) return null;
 
-  return (
-    <>
-      {/* Subtle mobile backdrop */}
-          <div
-            className="fixed inset-0 z-[9998] bg-black/60 lg:hidden"
-            onClick={() => setShowCCStudio(false)}
-          />
+  const applyAndCloseDrawer = () => {
+    if (customTranscriptInput.trim()) {
+      const parsed = parseCustomTranscriptInput(customTranscriptInput, duration);
+      if (parsed.length > 0) {
+        setCustomWords(parsed);
+        setShowTranscriptPasteBox(false);
+      }
+    }
+    setShowCCStudio(false);
+  };
 
-          <div
-            className="fixed top-8 bottom-6 right-[412px] w-[370px] max-h-[calc(100vh-56px)] z-[9999] border-2 border-[#2A2E3D] rounded-[24px] shadow-[0_25px_80px_rgba(0,0,0,0.98)] p-4 flex flex-col justify-between text-white animate-fade-in overflow-y-auto scrollbar-thin select-none max-lg:fixed max-lg:inset-x-3 max-lg:bottom-3 max-lg:top-14 max-lg:w-auto max-lg:max-h-[calc(100vh-32px)]"
-            style={{ backgroundColor: "#0C0E14" }}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-white/15 pb-2.5">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-amber-400 text-black grid place-items-center font-black text-[12px] shadow-sm">
+  const drawerContent = (
+    <>
+      {/* Backdrop above MobileNav (z-[100]) & StudioHeader (z-40) */}
+      <div
+        className="fixed inset-0 z-[10040] bg-black/70 backdrop-blur-[2px] lg:hidden"
+        onClick={applyAndCloseDrawer}
+      />
+
+      <div
+        className="fixed top-8 bottom-6 right-[412px] w-[370px] max-h-[calc(100dvh-56px)] z-[10050] border-2 border-[#2A2E3D] rounded-[24px] shadow-[0_25px_80px_rgba(0,0,0,0.98)] p-4 flex flex-col text-white animate-fade-in overflow-hidden select-none max-lg:inset-x-2.5 max-lg:top-[max(12px,env(safe-area-inset-top))] max-lg:bottom-[calc(72px+env(safe-area-inset-bottom,0px))] max-lg:w-auto max-lg:max-h-[calc(100dvh-84px)] max-lg:right-2.5 max-lg:p-3.5"
+        style={{ backgroundColor: "#0C0E14" }}
+      >
+            {/* Header (pinned, never scrolls away) */}
+            <div className="flex items-center justify-between border-b border-white/15 pb-2.5 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-amber-400 text-black grid place-items-center font-black text-[12px] shadow-sm shrink-0">
                   CC
                 </div>
-                <div>
-                  <div className="text-[12px] font-bold text-white flex items-center gap-1.5">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-bold text-white flex items-center gap-1.5 flex-wrap">
                     <span>Subtitle Studio</span>
                     <span className="text-[9.5px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-mono font-bold">
                       {CAPTION_STYLES[captionStyleId]?.label}
                     </span>
+                    {customWords && customWords.length > 0 && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono font-bold">
+                        Custom ({customWords.length}w)
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[9px] text-white/50">
-                    Live font preview, scaling, positioning & custom codes
+                  <div className="text-[9px] text-white/50 truncate">
+                    Live font preview, scaling, positioning &amp; custom captions
                   </div>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setShowCCStudio(false)}
-                className="w-7 h-7 rounded-full bg-[#14161D]/10 hover:bg-[#14161D]/20 text-white grid place-items-center cursor-pointer transition active:scale-95"
+                onClick={applyAndCloseDrawer}
+                className="w-7 h-7 rounded-full bg-[#14161D] hover:bg-[#1E2230] border border-white/15 text-white grid place-items-center cursor-pointer transition active:scale-95 shrink-0"
                 title="Close Studio"
               >
                 <X size={13} />
@@ -360,17 +377,19 @@ export function TalkingHeadSubtitleDrawer({ studio }: { studio: TalkingHeadStudi
               </div>
             </div>
 
-            {/* Done button */}
-            <div className="border-t border-white/15 pt-2.5 flex items-center justify-end">
+            {/* Done button (pinned above MobileNav) */}
+            <div className="border-t border-white/15 pt-2.5 flex items-center justify-end shrink-0">
               <button
                 type="button"
-                onClick={() => setShowCCStudio(false)}
-                className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-[12px] shadow-lg cursor-pointer transition active:scale-98"
+                onClick={applyAndCloseDrawer}
+                className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-[12.5px] shadow-lg cursor-pointer transition active:scale-[0.98]"
               >
-                Apply & Done
+                Apply &amp; Done
               </button>
             </div>
           </div>
         </>
   );
+
+  return typeof document !== "undefined" ? createPortal(drawerContent, document.body) : drawerContent;
 }

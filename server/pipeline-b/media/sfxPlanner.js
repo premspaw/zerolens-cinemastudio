@@ -223,12 +223,29 @@ export async function generatePipelineBSoundEffects({
           });
         }
 
-        // 1B. If Argon provided no events anywhere and scene is animated, add clean entrance cue; keep plain speaker cuts silent
-        if (sfxCues.length === 0 && argonEvents.length === 0) {
-          const isAnimated = sc.shouldAnimate === true || (edl.placement && edl.placement !== 'none' && edl.layout !== 'jump_cut_only');
+        // 1B. If this beat has no explicit cues yet and has animation/transition/visual motion (or opener),
+        // add ElevenLabs transition & animation reveal cues
+        if (sfxCues.length === 0) {
+          const isAnimated =
+            i === 0 ||
+            sc.shouldAnimate === true ||
+            Boolean(visualDesc && visualDesc.trim().length > 4) ||
+            (edl.placement && edl.placement !== 'none' && edl.layout !== 'jump_cut_only');
           if (isAnimated) {
-            if (i > 0) sfxCues.push({ query: 'Smooth silky airy UI whoosh transition swish, dry studio, no music, no voices', category: 'whoosh', offsetSec: 0.0 });
-            sfxCues.push({ query: 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices', category: 'pop', offsetSec: 0.05 });
+            if (i > 0) {
+              sfxCues.push({
+                query: 'Smooth silky airy UI whoosh transition swish, dry studio, no music, no voices',
+                category: 'whoosh',
+                durationSec: 0.75,
+                offsetSec: 0.0,
+              });
+            }
+            sfxCues.push({
+              query: 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices',
+              category: 'pop',
+              durationSec: 0.65,
+              offsetSec: 0.05,
+            });
           }
         }
 
@@ -272,6 +289,7 @@ export async function generatePipelineBSoundEffects({
       });
       if (elRes?.success && fs.existsSync(targetWavPath) && fs.statSync(targetWavPath).size >= 200) {
         cuesOut = elRes.cues || [];
+        console.log(`[PIPELINE-B-SFX] ✅ ElevenLabs SFX v3 generated ${cuesOut.length} cue(s) -> ${targetWavPath}`);
       }
     } catch (elErr) {
       console.warn('[PIPELINE-B-SFX] ElevenLabs SFX failed, falling back to Earshot:', elErr.message);

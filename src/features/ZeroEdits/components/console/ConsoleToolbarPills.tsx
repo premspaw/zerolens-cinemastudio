@@ -33,7 +33,7 @@ interface ConsoleToolbarPillsProps {
   >;
   engine?: EngineType;
   format: FormatType;
-  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
+  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
   currentFormat: any;
   aspectRatio: VideoAspectRatio;
   setAspectRatio: (r: VideoAspectRatio) => void;
@@ -249,6 +249,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
                 ? "#FF3366"
                 : format === "clay3d"
                 ? "#E76F51"
+                : format === "motion3d"
+                ? "#FFB800"
                 : format === "stickman"
                 ? "#D93829"
                 : format === "minimal"
@@ -444,8 +446,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         </button>
       )}
 
-      {/* Sound Effects (SFX) Toggle Pill */}
-      {setSoundEffectsEnabled && studioMode === "create" && (
+      {/* Sound Effects (SFX) Toggle Pill (shown in both Create & Z Editor modes) */}
+      {setSoundEffectsEnabled && (
         <button
           type="button"
           onClick={() => setSoundEffectsEnabled((prev) => !prev)}
