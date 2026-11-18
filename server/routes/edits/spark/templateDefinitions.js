@@ -263,6 +263,16 @@ export const FORMAT_DIRECTIONS = {
 - **Zero Neon / Zero Technical Text**: Never use blue/purple neon gradients or debug strings (\`60 FPS\`, \`SEED\`, etc.) on screen.`,
 };
 
+// Merge any plug-in template manifests registered in templateManifests.js
+for (const manifest of getRegisteredTemplateManifests()) {
+  if (manifest.theme && !PIPELINE_A_TEMPLATES[manifest.id]) {
+    PIPELINE_A_TEMPLATES[manifest.id] = manifest.theme;
+  }
+  if (manifest.direction && !FORMAT_DIRECTIONS[manifest.id]) {
+    FORMAT_DIRECTIONS[manifest.id] = manifest.direction;
+  }
+}
+
 export function pickSmartFormat(prompt = '') {
   const lower = String(prompt || '').toLowerCase();
   for (const manifest of getRegisteredTemplateManifests()) {

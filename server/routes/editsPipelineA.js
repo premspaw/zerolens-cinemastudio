@@ -764,44 +764,8 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
     const beats = Array.isArray(rawBeats) && rawBeats.length > 0 ? rawBeats : storyboard?.beats || [];
 
     // Only use the static locked template engine if explicitly requested via PIPELINE_A_TEMPLATE_FIRST=true or templateFirst: true.
-    // By default, run Gemini 4 Hydrogen code synthesis so bespoke characters and scenes are generated.
-    // Toon3D Story Director uses a validated Storyboard JSON + @toon3d/toonkit Three.js runtime (never raw Three.js code)
-    if (resolvedFormat === 'toon3d' && !storyboard?.toon3dSpec) {
-      try {
-        const toonRes = await callUnifiedDirectorLLM({
-          deps,
-          role: 'director',
-          engine: resolvedEngine,
-          systemInstruction: `You are the Toon3D Story Director (.agents/skills/toon3d-story-director/SKILL.md). Output ONLY a valid Toon3D storyboard JSON object using the strict closed vocabulary:
-- moods: ["golden_hour", "noon", "dawn", "dusk", "night", "storm", "mist", "pastel"]
-- bodyTypes: ["biped", "quad", "blob"], builds: ["kid", "adult", "elder", "chibi"], hair: ["none", "short", "bun", "turban", "cap", "long"], skins: ["fair", "wheat", "tan", "brown", "deep"], quads: ["dog", "bull", "deer", "cat"]
-- clips.biped: ["idle", "walk", "run", "jump", "wave", "cheer", "point", "scared", "sit", "meditate", "namaste", "talk", "fall", "sleep", "shrug"]
-- clips.quad/blob: ["idle", "walk", "run", "jump", "sit"]
-- emotes: ["neutral", "happy", "sad", "angry", "surprised", "scared", "sleepy", "determined", "laugh"]
-- props: ["tree", "pine", "palm", "rock", "house", "hut", "temple", "mountain", "cloud", "sun", "moon", "kite", "lantern", "diya", "flower", "fence"]
-- particles: ["fireflies", "rain", "snow", "leaves", "dust", "embers", "stars"]
-- shots: ["static", "dolly", "orbit", "crane", "track", "dolly_zoom", "parallax_truck", "handheld", "whip"]
-Scenes must tile 0 to ${durationNum}s with 3 ridge layers (z: -45, -85, -140), actors, camera keys/orbit, and captions (<= 9 words).`,
-          userPrompt: `Create a ${durationNum}s 9:16 Toon3D storyboard JSON for topic: "${topic || storyboard?.title || 'Animated Story'}"\nBeats:\n${JSON.stringify(beats, null, 2)}`,
-          reasoningEffort: 'low',
-          maxOutputTokens: 8192,
-          temperature: 0.4,
-          preferGemini: true,
-          timeoutMs: 35000,
-        });
-        const candidateSpec = extractJsonObject(toonRes.text);
-        if (candidateSpec && validateToon3dSpec(candidateSpec).ok) {
-          if (storyboard && typeof storyboard === 'object') {
-            storyboard.toon3dSpec = candidateSpec;
-          }
-        }
-      } catch (toonErr) {
-        console.warn('[/api/code] Toon3D LLM spec fallback to deterministic builder:', toonErr?.message);
-      }
-    }
-
+    // By default, run Gemini 4 Hydrogen code synthesis so bespoke characters and scenes are generated for every template (including toon3d).
     const templateFirst =
-      resolvedFormat === 'toon3d' ||
       process.env.PIPELINE_A_TEMPLATE_FIRST === 'true' ||
       Boolean(req.body?.templateFirst);
     if (templateFirst) {
@@ -928,6 +892,7 @@ ${
      • Keep future reveals hidden until their cue: elements not yet reached must remain hidden (\`opacity: 0\`).
      • Start each action from the previous beat's end state: once revealed, carry forward its \`endState\` so visual progress builds accumulatively through the shot!
    - **CLAY HERO LAW (clay3d)**: Each beat carries \`heroKey\`, \`world\` and \`props[]\` as identity hints. Build a BESPOKE, richly-detailed clay scene for EACH beat — change the hero subject, its action/pose, the environment and composition, props, and camera framing per beat so every beat feels like a new hand-crafted diorama, not the same stage with an icon swapped. A \`switch (activeBeat.heroKey)\` or per-beat scene groups are good ways to organise this, but the priority is visual richness and variety: multi-part articulated heroes (20–40 paths), layered worlds, and beat-specific action. NEVER draw the same generic blob character for every beat.
+   - **TOON 3D STORY LAW (toon3d)**: Render ONE single root full-bleed \`<svg viewBox="0 0 1080 1920" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style={{ width: '100%', height: '100%', display: 'block' }}>\` filling 100% of the 9:16 viewport edge-to-edge (NEVER a small inner box or 25% scaled frame). Build a BESPOKE cel-shaded 3D toon scene for EACH beat (\`switch (activeIdx)\`) that illustrates the user's exact topic, characters, vehicles, creatures, and story actions with 3-step cel-shading gradients (\`lit -> mid -> shadow\`), \`#1B1330\` dark violet ink outlines (\`strokeWidth="10"\`), 3 distant parallax mountain/horizon ridges (\`y ≈ 980, 1120, 1260\`), flanking midground props placed strictly on the outer left/right edges (\`x < 240\` or \`x > 840\`) so NOTHING blocks the hero in the center stage (\`x: 320..760\`), and a DIFFERENT 3D camera move on every beat (\`parallax_truck\`, \`dolly\`, \`crane\`, \`orbit\`, \`track\`). In \`toon3d\`, do NOT render intrusive bottom caption pills or large text boxes blocking the 3D characters/world unless the user explicitly asked for captions!
    - Compute \`activeIdx\` from \`currentTime\`:
      \`const activeIdx = Math.max(0, BEATS.findIndex((b, i) => currentTime >= b.start && (currentTime < b.end || i === BEATS.length - 1)));\`
      \`const activeBeat = BEATS[activeIdx] || BEATS[0];\`
@@ -962,9 +927,10 @@ ${
      • Phase 2 (Story Action & Continuation 25%–75% / 1.0–3.5s): As the narrator continues speaking, the character MUST perform a secondary physical action (draws weapon, moves arms, lifts prop, blinks/smiles, accelerates, or aura radiates), secondary props reveal or animate, and the camera subtly pushes in (\`transform: scale(1 + progress * 0.08)\`).
      • Phase 3 (Settle & Climax 75%–100%): Payoff locks in with glowing accents before transition.
      Drive continuous camera drift, parallax layer scrolling, cloth/wave sine physics, and particle flow smoothly at 60fps from \`currentTime\`.
-   - **KINETIC STORY HEADLINES & SPOKEN CAPTIONS**:
-     • Render the active beat's \`headline\` with high-impact typography (e.g. Anton/Montserrat/fontDisplay style, fontSize 28-36, with punchy color accent from the palette) and entrance pop on beat transition.
-     • Render the active beat's spoken narration \`script\` in a sleek subtitle card or word-by-word highlighted text overlay synchronized to \`progress\` (e.g. highlight the current word based on \`Math.floor(progress * words.length)\` with high-contrast active pill).
+   - **${resolvedFormat === 'toon3d' && !/\b(caption|captions|subtitle|subtitles|text\s+on\s+screen)\b/i.test(topic || '') ? 'CLEAN UNOBSTRUCTED 3D VIEWPORT (ZERO UNNECESSARY CAPTIONS)' : 'KINETIC STORY HEADLINES & SPOKEN CAPTIONS'}**:
+     ${resolvedFormat === 'toon3d' && !/\b(caption|captions|subtitle|subtitles|text\s+on\s+screen)\b/i.test(topic || '')
+       ? '• Keep the Toon 3D stage 100% pure visual and unobstructed — do NOT render any caption pill, subtitle box, or headline text banner over the 3D characters or world!'
+       : `• Render the active beat's \`headline\` with high-impact typography (e.g. Anton/Montserrat/fontDisplay style, fontSize 28-36, with punchy color accent from the palette) and entrance pop on beat transition.\n     • Render the active beat's spoken narration \`script\` in a sleek subtitle card or word-by-word highlighted text overlay synchronized to \`progress\` (e.g. highlight the current word based on \`Math.floor(progress * words.length)\` with high-contrast active pill).`}
    - STRICTLY ZERO technical/template/FPS/timer badges on screen! Only real story content!`
 }
 4. NEVER use \`Math.random()\`, \`Date.now()\`, \`performance.now()\`, \`setInterval\`, \`setTimeout\`, \`requestAnimationFrame\`, or CSS \`@keyframes\`. All motion must be pure deterministic math of \`currentTime\`.

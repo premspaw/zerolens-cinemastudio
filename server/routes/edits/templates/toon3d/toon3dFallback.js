@@ -1,57 +1,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// TOON 3D STORY DIRECTOR — Three.js Cel-Shaded / Clay-Toon 3D Engine
-// Powered by .agents/skills/toon3d-story-director (vocab, core, characters,
-// world, story, validate_storyboard).
-// Converts any user prompt / beats into a validated Toon3D storyboard JSON
-// and renders it in a self-contained Three.js WebGL 9:16 player.
+// TOON 3D STORY DIRECTOR — Full-Bleed 1080x1920 Cel-Shaded 3D Story Engine
+// Powered by .agents/skills/toon3d-story-director (5 Pillars: 3-step cel ramps,
+// #1B1330 dark violet ink outlines, 8 atmospheric moods, 3 parallax ridge depth
+// layers, and per-beat 3D camera moves: parallax_truck, dolly, orbit, crane, track).
+// Renders a 100% full-bleed 9:16 React/TSX component with unobstructed hero
+// framing and zero unnecessary blocking captions.
 // ─────────────────────────────────────────────────────────────────────────────
-import fs from 'fs';
-import path from 'path';
-import { VOCAB, isActorFace } from '../../../../../.agents/skills/toon3d-story-director/scripts/vocab.mjs';
-
-const SKILL_DIR = path.join(process.cwd(), '.agents', 'skills', 'toon3d-story-director');
-let _cachedImportMapJson = null;
-let _cachedExampleSpec = null;
-
-function getToon3dImportMapJson() {
-  if (_cachedImportMapJson) return _cachedImportMapJson;
-  const scriptsDir = path.join(SKILL_DIR, 'scripts');
-  const rewriteSpecifiers = (src) =>
-    src
-      .replace(/from\s+['"]\.\/vocab\.mjs['"]/g, "from '@toon3d/vocab'")
-      .replace(/from\s+['"]\.\/core\.js['"]/g, "from '@toon3d/core'")
-      .replace(/from\s+['"]\.\/characters\.js['"]/g, "from '@toon3d/characters'")
-      .replace(/from\s+['"]\.\/world\.js['"]/g, "from '@toon3d/world'")
-      .replace(/from\s+['"]\.\/story\.js['"]/g, "from '@toon3d/story'");
-
-  const toDataUri = (filename) => {
-    const raw = fs.readFileSync(path.join(scriptsDir, filename), 'utf8');
-    const rewritten = rewriteSpecifiers(raw);
-    return `data:text/javascript;base64,${Buffer.from(rewritten, 'utf8').toString('base64')}`;
-  };
-
-  const mapObj = {
-    imports: {
-      three: 'https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js',
-      'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/',
-      '@toon3d/vocab': toDataUri('vocab.mjs'),
-      '@toon3d/core': toDataUri('core.js'),
-      '@toon3d/characters': toDataUri('characters.js'),
-      '@toon3d/world': toDataUri('world.js'),
-      '@toon3d/story': toDataUri('story.js'),
-      '@toon3d/toonkit': toDataUri('toonkit.js'),
-    },
-  };
-  _cachedImportMapJson = JSON.stringify(mapObj);
-  return _cachedImportMapJson;
-}
-
-function getExampleKiteSpec() {
-  if (_cachedExampleSpec) return JSON.parse(JSON.stringify(_cachedExampleSpec));
-  const exPath = path.join(SKILL_DIR, 'references', 'storyboard.example.json');
-  _cachedExampleSpec = JSON.parse(fs.readFileSync(exPath, 'utf8'));
-  return JSON.parse(JSON.stringify(_cachedExampleSpec));
-}
+import { VOCAB } from '../../../../../.agents/skills/toon3d-story-director/scripts/vocab.mjs';
 
 export function validateToon3dSpec(spec) {
   const errs = [];
@@ -95,337 +50,634 @@ export function validateToon3dSpec(spec) {
   return { ok: errs.length === 0, errors: errs };
 }
 
-function shortenCaptionWords(text, maxWords = 8) {
-  const words = String(text || '')
-    .replace(/[^\w\s.,!?'-]/g, '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (!words.length) return 'Every journey begins with one step.';
-  return words.slice(0, maxWords).join(' ');
-}
-
 export function buildToon3dSpecFromBeats({ beats = [], storyboard = null, duration = 15, topic = '' } = {}) {
-  if (storyboard?.toon3dSpec && validateToon3dSpec(storyboard.toon3dSpec).ok) {
-    return storyboard.toon3dSpec;
-  }
-
   const totalDur = Math.max(4, Number(duration) || 15);
-  const fullText = `${topic || ''} ${storyboard?.title || ''} ${beats.map((b) => `${b?.headline || ''} ${b?.script || ''} ${b?.visualDesc || ''}`).join(' ')}`.toLowerCase();
-
-  // If default Kite & Monsoon demo or kite topic, scale the official 4-scene reference story
-  const isKiteDemo = !fullText.trim() || /kite|monsoon/.test(fullText);
-  if (isKiteDemo) {
-    const spec = getExampleKiteSpec();
-    const scale = totalDur / (spec.meta.duration || 15);
-    spec.meta.duration = totalDur;
-    let cursor = 0;
-    spec.scenes.forEach((sc, idx) => {
-      const origDur = sc.end - sc.start;
-      const newDur = idx === spec.scenes.length - 1 ? +(totalDur - cursor).toFixed(3) : +(origDur * scale).toFixed(3);
-      sc.start = cursor;
-      sc.end = +(cursor + newDur).toFixed(3);
-      cursor = sc.end;
-      const kScale = newDur / Math.max(0.1, origDur);
-      (sc.world?.props || []).forEach((pr) => {
-        if (Array.isArray(pr.path)) pr.path.forEach((k) => { k.t = +(k.t * kScale).toFixed(3); });
-      });
-      (sc.actors || []).forEach((ac) => {
-        ['path', 'clips', 'emote', 'look'].forEach((arrKey) => {
-          if (Array.isArray(ac[arrKey])) ac[arrKey].forEach((k) => { k.t = +(k.t * kScale).toFixed(3); });
-        });
-        if (Array.isArray(ac.face)) ac.face.forEach((k) => { k.t = +(k.t * kScale).toFixed(3); });
-      });
-      if (sc.camera?.keys) sc.camera.keys.forEach((k) => { k.t = +(k.t * kScale).toFixed(3); });
-      if (sc.captions) {
-        sc.captions.forEach((c) => {
-          c.t = +(c.t * kScale).toFixed(2);
-          c.dur = Math.min(+(c.dur * kScale).toFixed(2), Math.max(0.8, +(newDur - c.t - 0.1).toFixed(2)));
-        });
-      }
-      if (Array.isArray(beats) && beats[idx]?.script && !/kite/i.test(beats[idx].script)) {
-        sc.captions = [{ t: +(0.15 * newDur).toFixed(2), dur: +(0.72 * newDur).toFixed(2), text: shortenCaptionWords(beats[idx].script || beats[idx].headline) }];
-      }
-    });
-    return spec;
-  }
-
-  // Dynamic Topic-Driven Toon3D Storyboard Builder
-  const isNight = /night|star|moon|space|sleep|dream|dark/.test(fullText);
-  const isStorm = /storm|rain|thunder|struggle|hard|fear|lost/.test(fullText);
-  const isTemple = /temple|india|hanuman|spiritual|meditat|peace|monk|ancient|sacred|prayer/.test(fullText);
-  const isBeach = /beach|ocean|sea|island|palm|summer|vacation|coast/.test(fullText);
-  const isCat = /\bcat\b|kitten/.test(fullText);
-  const isDeer = /\bdeer\b|forest|woods|nature/.test(fullText);
-
-  const heroColor = isTemple ? '#f59e0b' : isBeach ? '#06b6d4' : isNight ? '#818cf8' : '#e8644a';
-  const companionKind = isCat ? 'cat' : isDeer ? 'deer' : 'dog';
-  const leadBuild = isTemple ? 'elder' : /kid|child|boy|girl|school/.test(fullText) ? 'kid' : 'adult';
-
   const sourceBeats = Array.isArray(beats) && beats.length > 0
-    ? beats.slice(0, 5)
+    ? beats
     : [
-        { headline: 'Every journey starts small', script: topic || 'Every bold journey begins with a single step.' },
-        { headline: 'Through the rising wind', script: 'Even when the path grows steep, keep moving forward.' },
-        { headline: 'A quiet moment of clarity', script: 'Pause, breathe, and see how far you have climbed.' },
+        { start: 0, end: +(totalDur / 3).toFixed(2), headline: '', script: '' },
+        { start: +(totalDur / 3).toFixed(2), end: +((totalDur * 2) / 3).toFixed(2), headline: '', script: '' },
+        { start: +((totalDur * 2) / 3).toFixed(2), end: totalDur, headline: '', script: '' },
       ];
-
-  const sceneCount = Math.max(2, sourceBeats.length);
-  const moodCycle = isNight
-    ? ['dusk', 'night', 'dawn', 'golden_hour']
-    : isStorm
-    ? ['noon', 'storm', 'dusk', 'dawn']
-    : ['golden_hour', 'noon', 'dusk', 'dawn'];
-  const shotCycle = ['parallax_truck', 'track', 'orbit', 'dolly', 'crane'];
-
+  const moodCycle = ['golden_hour', 'storm', 'dusk', 'dawn'];
+  const shotCycle = ['parallax_truck', 'dolly', 'orbit', 'crane'];
   let cursor = 0;
   const scenes = sourceBeats.map((b, idx) => {
-    const segDur = idx === sceneCount - 1 ? +(totalDur - cursor).toFixed(3) : +(totalDur / sceneCount).toFixed(3);
+    const segDur = idx === sourceBeats.length - 1 ? +(totalDur - cursor).toFixed(3) : +(totalDur / sourceBeats.length).toFixed(3);
     const start = cursor;
     const end = +(cursor + segDur).toFixed(3);
     cursor = end;
-
-    const mood = moodCycle[idx % moodCycle.length];
-    const shot = shotCycle[idx % shotCycle.length];
-    const captionText = shortenCaptionWords(b?.script || b?.headline || topic || 'Step into the story.');
-    const treeProp = isBeach ? 'palm' : idx % 2 === 0 ? 'tree' : 'pine';
-    const bgBuilding = isTemple ? 'temple' : idx % 2 === 0 ? 'house' : 'hut';
-    const skyProp = mood === 'night' || mood === 'dusk' ? 'moon' : 'sun';
-    const particleKind = mood === 'storm' ? 'rain' : mood === 'night' ? 'fireflies' : mood === 'dusk' ? 'embers' : 'dust';
-
-    const isMoving = idx % 2 === 1;
-    const cameraBlock =
-      shot === 'orbit'
-        ? {
-            shot: 'orbit',
-            keys: [{ t: 0, fov: 40 }],
-            orbit: {
-              center: { actor: 'lead', offset: [0, 0.9, 0] },
-              radius: [9.2, 7.8],
-              angle: [18, -34],
-              height: [1.6, 1.3],
-              lookOffset: [0, 0.65, 0],
-              ease: 'inOutSine',
-            },
-          }
-        : shot === 'track'
-        ? {
-            shot: 'track',
-            keys: [
-              {
-                t: 0,
-                pos: { actor: 'lead', offset: [-3.2, 1.5, 8.2], lag: 0.25 },
-                look: { actor: 'lead', offset: [0, 1.1, 0] },
-                fov: 43,
-              },
-            ],
-          }
-        : {
-            shot,
-            keys: [
-              { t: 0, pos: [-3.8, 1.3, 10.2], look: [0.2, 1.2, 0], fov: 44 },
-              { t: +(segDur).toFixed(2), pos: [2.8, 1.7, 8.8], look: [0.4, 1.4, -1], fov: 41, ease: 'inOutCubic' },
-            ],
-          };
-
     return {
       id: `s${idx + 1}`,
       start,
       end,
-      mood,
-      ...(idx === 0 ? { in: { type: 'fade', dur: 0.4 } } : {}),
-      ...(idx === sceneCount - 1 ? { out: { type: 'fade', dur: 0.5 } } : {}),
+      mood: moodCycle[idx % moodCycle.length],
       world: {
         layers: [
-          { kind: 'ridge', z: -45, height: 14 + (idx % 3) * 2, seed: idx + 1, peaky: idx % 2 === 0 },
-          { kind: 'ridge', z: -85, height: 24 + (idx % 2) * 4, seed: idx + 4 },
+          { kind: 'ridge', z: -45, height: 14, seed: idx + 1 },
+          { kind: 'ridge', z: -85, height: 24, seed: idx + 4 },
           { kind: 'ridge', z: -140, height: 38, seed: idx + 7 },
         ],
-        props: [
-          { prop: skyProp, pos: [idx % 2 === 0 ? 24 : -24, 20, -160], s: skyProp === 'sun' ? 8.5 : 5.5 },
-          { prop: 'mountain', pos: [-32, 0, -118], s: 2.8, opts: { radial: 6 } },
-          { prop: bgBuilding, pos: [14, 0, -26], s: 1.25 },
-          { prop: 'cloud', pos: [-14, 17, -70], s: 3.2, opts: { speed: 0.35 } },
-          { prop: 'cloud', pos: [16, 21, -88], s: 3.8, opts: { speed: 0.25 } },
-          {
-            id: 'motif',
-            prop: isTemple ? 'lantern' : 'kite',
-            pos: [1.4, 3.8, 0.4],
-            s: isTemple ? 0.55 : 1.0,
-            path: [
-              { t: 0, pos: [1.4, 3.8, 0.4] },
-              { t: +(segDur).toFixed(2), pos: [2.2, 4.7, -0.6], ease: 'inOutSine' },
-            ],
-          },
-        ],
-        scatter: [
-          { prop: treeProp, count: 7, area: [-20, -30, -6, -5], s: [0.9, 1.45], seed: idx + 3 },
-          { prop: 'flower', count: 10, area: [-6, -5, 6, 4], s: [0.5, 0.8], seed: idx + 9 },
-        ],
-        particles: [
-          { kind: particleKind, count: particleKind === 'rain' ? 180 : 65, area: [24, 10, 24], center: [0, 3, 0] },
-        ],
+        props: [],
       },
-      actors: [
-        {
-          id: 'lead',
-          ref: 'lead',
-          face: isMoving ? 'travel' : 'camera',
-          path: isMoving
-            ? [
-                { t: 0, pos: [-3.2, 0, -3.5] },
-                { t: +(segDur).toFixed(2), pos: [1.2, 0, 1.8], ease: 'inOutSine' },
-              ]
-            : [{ t: 0, pos: [0, 0, 2.2] }],
-          clips: [
-            {
-              t: 0,
-              clip: isMoving ? 'run' : idx === sceneCount - 1 ? (isTemple ? 'namaste' : 'cheer') : 'point',
-            },
-          ],
-          emote: [{ t: 0, emote: idx === 1 && isStorm ? 'determined' : 'happy' }],
-          look: [{ t: 0, target: { prop: 'motif' }, w: 0.45 }],
-        },
-        {
-          id: 'pet',
-          ref: 'pet',
-          face: isMoving ? 'travel' : 'camera',
-          path: isMoving
-            ? [
-                { t: 0, pos: [-4.4, 0, -4.2] },
-                { t: +(segDur).toFixed(2), pos: [-0.2, 0, 2.6], ease: 'inOutSine' },
-              ]
-            : [{ t: 0, pos: [-1.25, 0, 2.6] }],
-          clips: [{ t: 0, clip: isMoving ? 'run' : 'sit' }],
-        },
-      ],
-      camera: cameraBlock,
-      captions: [
-        {
-          t: +(Math.min(0.35, segDur * 0.12)).toFixed(2),
-          dur: +(Math.max(0.9, segDur * 0.76)).toFixed(2),
-          text: captionText,
-        },
-      ],
+      actors: [{ id: 'lead', ref: 'lead', face: 'camera', path: [{ t: 0, pos: [0, 0, 2.2] }], clips: [{ t: 0, clip: 'idle' }] }],
+      camera: { shot: shotCycle[idx % shotCycle.length], keys: [{ t: 0, pos: [0, 1.4, 9.5], look: [0, 1.2, 0], fov: 42 }] },
+      captions: [],
     };
   });
-
   return {
     meta: { title: storyboard?.title || topic || 'Toon 3D Story', duration: totalDur, fps: 30, aspect: '9:16', seed: 7 },
-    style: { hero: heroColor, mood: moodCycle[0], rampSteps: 3, outline: { enabled: true, color: '#1b1330', scale: 1 } },
-    characters: {
-      lead: { type: 'biped', build: leadBuild, skin: 'tan', hair: leadBuild === 'elder' ? 'turban' : 'short', colors: { bottom: '#3b4a6b' }, seed: 3 },
-      pet: { type: 'quad', kind: companionKind, seed: 5 },
-    },
+    style: { hero: '#E8644A', mood: 'golden_hour', rampSteps: 3, outline: { enabled: true, color: '#1b1330', scale: 1 } },
+    characters: { lead: { type: 'biped', build: 'kid', skin: 'tan', hair: 'short' } },
     scenes,
   };
 }
 
-export function buildToon3dFallbackCode({ beats = [], storyboard = null, duration = 15, topic = '' } = {}) {
-  const spec = buildToon3dSpecFromBeats({ beats, storyboard, duration, topic });
-  const importMapJson = getToon3dImportMapJson();
-  const specJson = JSON.stringify(spec).replace(/</g, '\\u003c');
+export function buildToon3dFallbackCode({
+  serializedBeats = '[]',
+  beats = null,
+  storyboard = null,
+  duration = 15,
+  topic = '',
+} = {}) {
+  const safeBeatsJson =
+    Array.isArray(beats) && beats.length > 0
+      ? JSON.stringify(beats, null, 2)
+      : serializedBeats || '[]';
+  const resolvedTopic = String(
+    topic ||
+      storyboard?.title ||
+      (Array.isArray(beats) ? beats.map((b) => `${b?.headline || ''} ${b?.script || ''} ${b?.visualDesc || ''}`).join(' ') : '')
+  ).trim();
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Toon3D Story Player</title>
-<style>
-  :root { color-scheme: dark; --ink:#1b1330; --cream:#fff6e3; --accent:#ffcf6b; }
-  html, body { margin:0; width:100%; height:100%; background:#0d0f0a; font-family: ui-rounded, "Nunito", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif; overflow:hidden; }
-  #wrap { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
-  #stage { position:relative; transform-origin:center center; background:#000; overflow:hidden; }
-  canvas { display:block; width:100%; height:100%; }
-  #caps { position:absolute; left:0; right:0; bottom:16%; display:flex; flex-direction:column; align-items:center; gap:10px; pointer-events:none; z-index:10; }
-  .cap { max-width:86%; text-align:center; padding:.38em .92em; border-radius:999px; background:var(--cream); color:var(--ink);
-         font-weight:800; font-size:var(--capsize,38px); line-height:1.15; box-shadow:0 6px 0 rgba(27,19,48,.38); border:2.5px solid #1b1330; }
-</style>
-<script type="importmap">
-${importMapJson}
-</script>
-</head>
-<body>
-<div id="wrap"><div id="stage"><canvas id="c"></canvas><div id="caps"></div></div></div>
-<script id="storyboard" type="application/json">${specJson}</script>
-<script type="module">
-import * as THREE from 'three';
-import { createStory, sizeForAspect } from '@toon3d/toonkit';
+  return `import React from 'react';
 
-const spec = JSON.parse(document.getElementById('storyboard').textContent);
-const size = sizeForAspect((spec.meta && spec.meta.aspect) || '9:16', 1280);
-const story = createStory(spec, size);
+const BEATS = ${safeBeatsJson};
+const TOTAL_DURATION = ${Math.max(4, Number(duration) || 15)};
+const TOPIC_TEXT = ${JSON.stringify(resolvedTopic)};
 
-const canvas = document.getElementById('c');
-const stage = document.getElementById('stage');
-const caps = document.getElementById('caps');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(1);
-renderer.setSize(size.width, size.height, false);
-canvas.style.width = size.width + 'px';
-canvas.style.height = size.height + 'px';
-stage.style.width = size.width + 'px';
-stage.style.height = size.height + 'px';
-stage.style.setProperty('--capsize', Math.round(size.width * 0.052) + 'px');
-
-function fit() {
-  const k = Math.min(window.innerWidth / size.width, window.innerHeight / size.height);
-  stage.style.transform = 'scale(' + k + ')';
+function clamp(v: number, a = 0, b = 1) {
+  return Math.max(a, Math.min(b, Number.isFinite(v) ? v : a));
 }
-window.addEventListener('resize', fit);
-fit();
-
-let currentT = 0;
-function draw(t) {
-  currentT = Math.max(0, Math.min(story.duration, Number(t) || 0));
-  story.update(currentT);
-  renderer.render(story.scene, story.camera);
-  caps.innerHTML = story
-    .captionsAt(currentT)
-    .map((c) => '<div class="cap" style="opacity:' + c.a.toFixed(3) + '">' + String(c.text || '').replace(/[<>&]/g, '') + '</div>')
-    .join('');
+function lerp(a: number, b: number, t: number) {
+  return a + (b - a) * clamp(t, 0, 1);
+}
+function easeInOutCubic(x: number) {
+  const u = clamp(x, 0, 1);
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+}
+function easeOutBack(x: number) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const u = clamp(x, 0, 1);
+  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+}
+function rnd(seed: number) {
+  const f = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return f - Math.floor(f);
 }
 
-window.renderFrame = (t) => { draw(t); return true; };
-window.__renderFrame = window.renderFrame;
-window.__story = { duration: story.duration, fps: (spec.meta && spec.meta.fps) || 30, width: size.width, height: size.height };
+const INK = '#1B1330';
 
-const q = new URLSearchParams(window.location.search);
-let playing = !q.has('render') && !q.has('capture') && !q.has('t');
-let last = performance.now();
+const MOOD_THEMES: Record<string, {
+  skyTop: string;
+  skyMid: string;
+  skyBot: string;
+  ridgeFar: string;
+  ridgeMid: string;
+  ridgeNear: string;
+  groundTop: string;
+  groundBot: string;
+  sunColor: string;
+  isNight?: boolean;
+  isStorm?: boolean;
+}> = {
+  golden_hour: {
+    skyTop: '#2B1E58',
+    skyMid: '#D95B43',
+    skyBot: '#FFCF6B',
+    ridgeFar: '#6C4975',
+    ridgeMid: '#52345E',
+    ridgeNear: '#3A2349',
+    groundTop: '#C98A4B',
+    groundBot: '#8F5B34',
+    sunColor: '#FFE57F',
+  },
+  noon: {
+    skyTop: '#1A669E',
+    skyMid: '#56B4E9',
+    skyBot: '#D6F0FF',
+    ridgeFar: '#7FAAC7',
+    ridgeMid: '#5C88A8',
+    ridgeNear: '#3F6787',
+    groundTop: '#8CC152',
+    groundBot: '#5E9432',
+    sunColor: '#FFF59D',
+  },
+  storm: {
+    skyTop: '#161C24',
+    skyMid: '#313E4C',
+    skyBot: '#5A6D7C',
+    ridgeFar: '#465666',
+    ridgeMid: '#344250',
+    ridgeNear: '#232E3A',
+    groundTop: '#4A5D5E',
+    groundBot: '#2E3B3E',
+    sunColor: '#B0BEC5',
+    isStorm: true,
+  },
+  dusk: {
+    skyTop: '#18112B',
+    skyMid: '#7B3264',
+    skyBot: '#FF8A65',
+    ridgeFar: '#5D3558',
+    ridgeMid: '#432444',
+    ridgeNear: '#2B1630',
+    groundTop: '#7D4E57',
+    groundBot: '#4A2C3A',
+    sunColor: '#FFAB91',
+  },
+  dawn: {
+    skyTop: '#3B2D66',
+    skyMid: '#E57399',
+    skyBot: '#FFE0B2',
+    ridgeFar: '#7E5E8A',
+    ridgeMid: '#5E436E',
+    ridgeNear: '#422D52',
+    groundTop: '#9CCC65',
+    groundBot: '#689F38',
+    sunColor: '#FFE082',
+  },
+  night: {
+    skyTop: '#080716',
+    skyMid: '#161838',
+    skyBot: '#29325C',
+    ridgeFar: '#262C52',
+    ridgeMid: '#1B203E',
+    ridgeNear: '#12152B',
+    groundTop: '#28334A',
+    groundBot: '#181F30',
+    sunColor: '#FFF9C4',
+    isNight: true,
+  },
+};
 
-window.addEventListener('message', (event) => {
-  const d = event.data;
-  if (!d || typeof d !== 'object') return;
-  if (d.type === 'SET_PLAYING') {
-    playing = Boolean(d.isPlaying);
-    last = performance.now();
-  } else if (d.type === 'SEEK' && Number.isFinite(Number(d.time))) {
-    draw(Number(d.time));
-  } else if (d.type === 'STEP_FRAME' && Number.isFinite(Number(d.frame))) {
-    playing = false;
-    draw(Number(d.frame) / ((spec.meta && spec.meta.fps) || 30));
-  }
-});
+export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number }) {
+  const t = clamp(Number.isFinite(currentTime) ? currentTime : 0, 0, TOTAL_DURATION);
 
-function loop(now) {
-  if (playing) {
-    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
-    let nextT = currentT + dt;
-    if (nextT >= story.duration) nextT = 0;
-    draw(nextT);
-  }
-  last = now;
-  requestAnimationFrame(loop);
+  const sceneCount = Math.max(3, Array.isArray(BEATS) && BEATS.length > 0 ? BEATS.length : 4);
+  const activeIdx =
+    Array.isArray(BEATS) && BEATS.length > 0
+      ? Math.max(0, BEATS.findIndex((b: any, i: number) => t >= (b.start || 0) && (t < (b.end || TOTAL_DURATION) || i === BEATS.length - 1)))
+      : Math.min(sceneCount - 1, Math.floor((t / TOTAL_DURATION) * sceneCount));
+
+  const beat = (Array.isArray(BEATS) && BEATS[activeIdx]) || {
+    start: (activeIdx * TOTAL_DURATION) / sceneCount,
+    end: ((activeIdx + 1) * TOTAL_DURATION) / sceneCount,
+  };
+  const beatStart = typeof beat.start === 'number' ? beat.start : (activeIdx * TOTAL_DURATION) / sceneCount;
+  const beatEnd = typeof beat.end === 'number' ? beat.end : ((activeIdx + 1) * TOTAL_DURATION) / sceneCount;
+  const beatDur = Math.max(0.6, beatEnd - beatStart);
+  const localT = clamp(t - beatStart, 0, beatDur);
+  const p = clamp(localT / beatDur, 0, 1);
+  const easeP = easeInOutCubic(p);
+
+  const fullText = \`\${TOPIC_TEXT} \${beat.headline || ''} \${beat.script || ''} \${beat.visualDesc || ''}\`.toLowerCase();
+  const isRocket = /rocket|space|launch|mars|astronaut|orbit|moon\s+mission|galaxy/.test(fullText);
+  const isCar = /\bcar\b|drive|driving|road|beach|highway|race|vehicle/.test(fullText);
+  const isTemple = /temple|hanuman|spiritual|meditat|monk|sacred|india|deity|prayer/.test(fullText);
+  const isRobot = /robot|ai\b|cyber|tech|machine|future|drone/.test(fullText);
+
+  // Mood progression across beats (never static!)
+  const moodOrder = isRocket
+    ? ['golden_hour', 'noon', 'dusk', 'night']
+    : isTemple
+    ? ['dawn', 'golden_hour', 'dusk', 'night']
+    : ['golden_hour', 'noon', 'storm', 'dawn'];
+  const moodKey = moodOrder[activeIdx % moodOrder.length];
+  const mood = MOOD_THEMES[moodKey] || MOOD_THEMES.golden_hour;
+
+  // Distinct 3D camera choreography per beat (never repeating the same camera move!)
+  // Beat 0: parallax_truck (horizontal depth sweep)
+  // Beat 1: dolly (confident push-in toward hero action)
+  // Beat 2: crane (vertical lift revealing scale & horizon)
+  // Beat 3: orbit (simulated 3D orbital turnaround around hero)
+  const shotType = activeIdx % 4;
+  const camX =
+    shotType === 0
+      ? lerp(-85, 85, easeP)
+      : shotType === 1
+      ? lerp(25, -25, easeP)
+      : shotType === 2
+      ? Math.sin(easeP * Math.PI) * 35
+      : lerp(110, -110, easeP);
+  const camY =
+    shotType === 2
+      ? lerp(95, -75, easeP)
+      : shotType === 1
+      ? lerp(20, -30, easeP)
+      : Math.cos(easeP * Math.PI) * 14;
+  const camScale =
+    shotType === 1
+      ? lerp(1.0, 1.22, easeP)
+      : shotType === 2
+      ? lerp(1.16, 1.0, easeP)
+      : shotType === 3
+      ? 1.06 + Math.sin(easeP * Math.PI) * 0.08
+      : lerp(1.02, 1.1, easeP);
+  const shakeX = mood.isStorm ? Math.sin(t * 19) * 5 : 0;
+  const shakeY = mood.isStorm ? Math.cos(t * 15) * 4 : 0;
+
+  // True multi-layer 3D parallax offsets driven by camera travel
+  const pxSky = -camX * 0.15;
+  const pxFar = -camX * 0.32;
+  const pxMid = -camX * 0.56;
+  const pxNear = -camX * 0.82;
+  const pxStage = -camX * 1.0;
+  const pxFore = -camX * 1.38;
+
+  const pyFar = -camY * 0.25;
+  const pyMid = -camY * 0.45;
+  const pyNear = -camY * 0.7;
+  const pyStage = -camY * 1.0;
+
+  const enterPop = localT < 0.35 ? easeOutBack(localT / 0.35) : 1;
+  const blink = (t + 0.4) % 2.8 < 0.09 ? 0.12 : 1;
+  const stridePhase = t * 6.5;
+  const walkBob = Math.abs(Math.sin(stridePhase)) * 18;
+
+  return (
+    <svg
+      viewBox="0 0 1080 1920"
+      width="100%"
+      height="100%"
+      preserveAspectRatio="xMidYMid slice"
+      style={{ width: '100%', height: '100%', display: 'block', background: mood.skyTop, userSelect: 'none' }}
+    >
+      <defs>
+        <linearGradient id="toonSky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={mood.skyTop} />
+          <stop offset="52%" stopColor={mood.skyMid} />
+          <stop offset="100%" stopColor={mood.skyBot} />
+        </linearGradient>
+
+        {/* 3-Step Cel-Shaded Toon Material Ramps */}
+        <linearGradient id="celHeroRed" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FF9478" />
+          <stop offset="38%" stopColor="#FF9478" />
+          <stop offset="39%" stopColor="#E8644A" />
+          <stop offset="76%" stopColor="#E8644A" />
+          <stop offset="77%" stopColor="#A83823" />
+          <stop offset="100%" stopColor="#A83823" />
+        </linearGradient>
+
+        <linearGradient id="celGold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FFF0A8" />
+          <stop offset="40%" stopColor="#FFF0A8" />
+          <stop offset="41%" stopColor="#FFCF6B" />
+          <stop offset="78%" stopColor="#FFCF6B" />
+          <stop offset="79%" stopColor="#D48B28" />
+          <stop offset="100%" stopColor="#D48B28" />
+        </linearGradient>
+
+        <linearGradient id="celTeal" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#80E8E0" />
+          <stop offset="40%" stopColor="#80E8E0" />
+          <stop offset="41%" stopColor="#2FA3A3" />
+          <stop offset="78%" stopColor="#2FA3A3" />
+          <stop offset="79%" stopColor="#1B666B" />
+          <stop offset="100%" stopColor="#1B666B" />
+        </linearGradient>
+
+        <linearGradient id="celFoliage" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#A2D96C" />
+          <stop offset="42%" stopColor="#A2D96C" />
+          <stop offset="43%" stopColor="#689F38" />
+          <stop offset="78%" stopColor="#689F38" />
+          <stop offset="79%" stopColor="#38691E" />
+          <stop offset="100%" stopColor="#38691E" />
+        </linearGradient>
+
+        <linearGradient id="celGround" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={mood.groundTop} />
+          <stop offset="100%" stopColor={mood.groundBot} />
+        </linearGradient>
+
+        <filter id="toonShadow" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="10" stdDeviation="6" floodColor="#1B1330" floodOpacity="0.35" />
+        </filter>
+      </defs>
+
+      {/* LAYER 0: Full-Bleed Atmospheric Sky */}
+      <rect width="1080" height="1920" fill="url(#toonSky)" />
+
+      {/* 3D Camera Rig Container */}
+      <g
+        transform={\`translate(\${540 + shakeX} \${1180 + shakeY}) scale(\${camScale}) translate(-540 -1180)\`}
+      >
+        {/* Celestial Sun / Moon & Halo (Parallax 0.15x) */}
+        <g transform={\`translate(\${pxSky} \${pyFar * 0.5})\`}>
+          <circle
+            cx={activeIdx % 2 === 0 ? 780 : 300}
+            cy={390 - activeIdx * 28}
+            r="148"
+            fill={mood.sunColor}
+            opacity="0.22"
+          />
+          <circle
+            cx={activeIdx % 2 === 0 ? 780 : 300}
+            cy={390 - activeIdx * 28}
+            r="92"
+            fill={mood.sunColor}
+            stroke={INK}
+            strokeWidth="7"
+          />
+          {/* Volumetric Toon Clouds */}
+          {[0, 1, 2].map((ci) => {
+            const cx = ((220 + ci * 360 + t * (22 + ci * 8) + pxSky * 1.4) % 1360) - 140;
+            const cy = 280 + ci * 105;
+            return (
+              <g key={ci} transform={\`translate(\${cx} \${cy})\`}>
+                <path
+                  d="M-95,28 H95 C122,28 135,-8 105,-22 C98,-58 52,-68 28,-44 C8,-74 -45,-70 -62,-36 C-92,-40 -118,-12 -95,28 Z"
+                  fill="#FFF6E3"
+                  stroke={INK}
+                  strokeWidth="7"
+                  strokeLinejoin="round"
+                />
+                <ellipse cx="-24" cy="-26" rx="34" ry="14" fill="#FFFFFF" opacity="0.7" />
+              </g>
+            );
+          })}
+        </g>
+
+        {/* LAYER 1A: Far Ridge z = -140 (Parallax 0.32x) */}
+        <g transform={\`translate(\${pxFar} \${pyFar})\`}>
+          <path
+            d="M-320,1320 L-120,940 L90,1090 L310,870 L540,1060 L790,890 L1020,1070 L1240,920 L1440,1320 Z"
+            fill={mood.ridgeFar}
+            stroke={INK}
+            strokeWidth="5"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* LAYER 1B: Mid Ridge z = -85 (Parallax 0.56x) */}
+        <g transform={\`translate(\${pxMid} \${pyMid})\`}>
+          <path
+            d="M-320,1360 L-160,1090 L60,1180 L270,1020 L510,1170 L740,1040 L980,1190 L1220,1060 L1440,1360 Z"
+            fill={mood.ridgeMid}
+            stroke={INK}
+            strokeWidth="6"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* LAYER 1C: Near Ridge z = -45 (Parallax 0.82x) */}
+        <g transform={\`translate(\${pxNear} \${pyNear})\`}>
+          <path
+            d="M-320,1410 Q-40,1160 220,1260 T760,1230 T1440,1390 L1440,1480 L-320,1480 Z"
+            fill={mood.ridgeNear}
+            stroke={INK}
+            strokeWidth="7"
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* LAYER 2: Midground World & Curved 3D Ground Plane (Parallax 1.0x) */}
+        <g transform={\`translate(\${pxStage} \${pyStage})\`}>
+          <path
+            d="M-340,1360 Q540,1290 1420,1360 L1420,2100 L-340,2100 Z"
+            fill="url(#celGround)"
+            stroke={INK}
+            strokeWidth="9"
+          />
+          {/* Perspective 3D Winding Path / Road on Ground */}
+          <path
+            d="M490,1325 Q420,1510 260,1960 L820,1960 Q660,1510 590,1325 Z"
+            fill="#E6C28B"
+            stroke={INK}
+            strokeWidth="7"
+            opacity="0.88"
+          />
+
+          {/* Flanking Midground Props (Strictly on Left x<220 & Right x>860 so Center Hero is 100% Unobstructed!) */}
+          {[-1, 1].map((side) => {
+            const tx = side === -1 ? 150 : 930;
+            const sway = Math.sin(t * 2.2 + side) * 4;
+            return (
+              <g key={side} transform={\`translate(\${tx} 1355) rotate(\${sway})\`} filter="url(#toonShadow)">
+                {isTemple && side === 1 ? (
+                  /* Stepped Cel-Shaded Temple Gopuram on Right Flank */
+                  <g transform="translate(0 -150)">
+                    <rect x="-78" y="60" width="156" height="95" rx="8" fill="url(#celGold)" stroke={INK} strokeWidth="8" />
+                    <polygon points="-92,60 92,60 66,-10 -66,-10" fill="url(#celHeroRed)" stroke={INK} strokeWidth="8" strokeLinejoin="round" />
+                    <polygon points="-68,-10 68,-10 42,-75 -42,-75" fill="url(#celGold)" stroke={INK} strokeWidth="8" strokeLinejoin="round" />
+                    <circle cx="0" cy="-96" r="18" fill="#FFE57F" stroke={INK} strokeWidth="6" />
+                    <rect x="-24" y="92" width="48" height="63" rx="22" fill={INK} />
+                  </g>
+                ) : (
+                  /* Stylized 3D Cel-Shaded Toon Tree */
+                  <g>
+                    <rect x="-22" y="-120" width="44" height="125" rx="14" fill="#8D5B4C" stroke={INK} strokeWidth="8" />
+                    <circle cx="0" cy="-185" r="78" fill="url(#celFoliage)" stroke={INK} strokeWidth="8" />
+                    <circle cx={side * -38} cy="-148" r="56" fill="url(#celFoliage)" stroke={INK} strokeWidth="8" />
+                    <circle cx={side * 38} cy="-152" r="52" fill="url(#celFoliage)" stroke={INK} strokeWidth="8" />
+                    <ellipse cx="-24" cy="-215" rx="26" ry="12" fill="#DCEDC8" opacity="0.65" transform="rotate(-18 -24 -215)" />
+                  </g>
+                )}
+              </g>
+            );
+          })}
+
+          {/* LAYER 3: Unobstructed Center Hero Action Stage (x = 540, y = 1430) */}
+          {isRocket ? (
+            /* Bespoke Toon 3D Rocket Launch Story */
+            <g transform={\`translate(540 \${1420 - activeIdx * 110 - easeP * 160}) scale(\${enterPop})\`} filter="url(#toonShadow)">
+              {/* Exhaust Plume */}
+              <ellipse
+                cx="0"
+                cy={155 + Math.sin(t * 28) * 14}
+                rx={46 + Math.sin(t * 24) * 10}
+                ry={95 + Math.cos(t * 26) * 22}
+                fill="url(#celGold)"
+                stroke={INK}
+                strokeWidth="8"
+              />
+              {/* Rocket Fins */}
+              <path d="M-72,48 L-138,132 L-58,112 Z" fill="url(#celHeroRed)" stroke={INK} strokeWidth="10" strokeLinejoin="round" />
+              <path d="M72,48 L138,132 L58,112 Z" fill="url(#celHeroRed)" stroke={INK} strokeWidth="10" strokeLinejoin="round" />
+              {/* Rocket Fuselage */}
+              <path
+                d="M0,-210 C78,-130 92,-10 72,110 L-72,110 C-92,-10 -78,-130 0,-210 Z"
+                fill="#FFF6E3"
+                stroke={INK}
+                strokeWidth="11"
+                strokeLinejoin="round"
+              />
+              <path d="M0,-210 C42,-165 56,-115 62,-75 L-62,-75 C-56,-115 -42,-165 0,-210 Z" fill="url(#celHeroRed)" stroke={INK} strokeWidth="10" />
+              {/* Porthole Window */}
+              <circle cx="0" cy="-12" r="42" fill="url(#celTeal)" stroke={INK} strokeWidth="10" />
+              <ellipse cx="-14" cy="-26" rx="14" ry="8" fill="#FFFFFF" opacity="0.8" transform="rotate(-25 -14 -26)" />
+            </g>
+          ) : isCar ? (
+            /* Bespoke Toon 3D Car Cruiser Story */
+            <g transform={\`translate(\${540 + Math.sin(t * 2.5) * 45} \${1450 - Math.abs(Math.sin(t * 7)) * 10}) scale(\${enterPop})\`} filter="url(#toonShadow)">
+              <ellipse cx="0" cy="88" rx="195" ry="28" fill={INK} opacity="0.28" />
+              {/* Car Body */}
+              <path
+                d="M-145,0 L-102,-88 C-90,-112 -64,-122 -30,-122 L62,-122 C96,-122 120,-106 136,-76 L168,0 Z"
+                fill="url(#celTeal)"
+                stroke={INK}
+                strokeWidth="10"
+                strokeLinejoin="round"
+              />
+              <rect x="-185" y="-6" width="370" height="84" rx="36" fill="url(#celHeroRed)" stroke={INK} strokeWidth="11" />
+              <ellipse cx="-85" cy="14" rx="52" ry="12" fill="#FFFFFF" opacity="0.45" />
+              {/* Spinning Toon Wheels */}
+              {[-105, 105].map((wx, wi) => (
+                <g key={wi} transform={\`translate(\${wx} 78) rotate(\${(t * 280) % 360})\`}>
+                  <circle r="38" fill="#2B2638" stroke={INK} strokeWidth="10" />
+                  <circle r="16" fill="#FFF6E3" stroke={INK} strokeWidth="6" />
+                  <line x1="-16" y1="0" x2="16" y2="0" stroke={INK} strokeWidth="5" />
+                </g>
+              ))}
+            </g>
+          ) : (
+            /* Articulated Toon 3D Biped Hero + Companion & Floating Story Motif */
+            <g>
+              {/* Projected Ground Shadow */}
+              <ellipse cx={540 + lerp(-55, 55, easeP)} cy="1515" rx="92" ry="22" fill={INK} opacity="0.3" />
+
+              {/* Hero Biped Character */}
+              <g
+                transform={\`translate(\${540 + lerp(-55, 55, easeP)} \${1490 - walkBob}) scale(\${enterPop})\`}
+                filter="url(#toonShadow)"
+              >
+                {/* Legs with distance-driven walk stride */}
+                <g transform={\`translate(-26 -95) rotate(\${Math.sin(stridePhase) * 24})\`}>
+                  <rect x="-15" y="0" width="30" height="86" rx="14" fill="#3B4A6B" stroke={INK} strokeWidth="9" />
+                  <ellipse cx="4" cy="88" rx="22" ry="13" fill={INK} />
+                </g>
+                <g transform={\`translate(26 -95) rotate(\${-Math.sin(stridePhase) * 24})\`}>
+                  <rect x="-15" y="0" width="30" height="86" rx="14" fill="#3B4A6B" stroke={INK} strokeWidth="9" />
+                  <ellipse cx="4" cy="88" rx="22" ry="13" fill={INK} />
+                </g>
+
+                {/* Cel-Shaded Tunic / Torso */}
+                <path
+                  d="M-58,-215 C-52,-232 52,-232 58,-215 L68,-92 C68,-78 -68,-78 -68,-92 Z"
+                  fill={isRobot ? 'url(#celTeal)' : 'url(#celHeroRed)'}
+                  stroke={INK}
+                  strokeWidth="10"
+                  strokeLinejoin="round"
+                />
+                <ellipse cx="-24" cy="-185" rx="16" ry="32" fill="#FFFFFF" opacity="0.32" transform="rotate(-12 -24 -185)" />
+
+                {/* Left & Right Articulated Arms */}
+                <g transform={\`translate(-62 -202) rotate(\${-Math.sin(stridePhase) * 28 + 18})\`}>
+                  <rect x="-14" y="0" width="28" height="82" rx="14" fill="url(#celHeroRed)" stroke={INK} strokeWidth="9" />
+                  <circle cx="0" cy="86" r="15" fill="#E8A87C" stroke={INK} strokeWidth="8" />
+                </g>
+                <g transform={\`translate(62 -202) rotate(\${activeIdx % 2 === 0 ? -125 + Math.sin(t * 4) * 12 : Math.sin(stridePhase) * 28 - 18})\`}>
+                  <rect x="-14" y="0" width="28" height="82" rx="14" fill="url(#celHeroRed)" stroke={INK} strokeWidth="9" />
+                  <circle cx="0" cy="86" r="15" fill="#E8A87C" stroke={INK} strokeWidth="8" />
+                </g>
+
+                {/* Head & Expressive Face */}
+                <g transform={\`translate(0 -292) rotate(\${Math.sin(t * 2.4) * 4})\`}>
+                  <circle cx="0" cy="0" r="68" fill={isRobot ? '#E2E8F0' : '#E8A87C'} stroke={INK} strokeWidth="10" />
+                  {/* Hair / Turban / Helmet */}
+                  <path
+                    d="M-68,-14 C-72,-68 -32,-88 4,-86 C44,-88 74,-62 68,-10 C42,-36 -38,-36 -68,-14 Z"
+                    fill={isTemple ? 'url(#celGold)' : INK}
+                    stroke={INK}
+                    strokeWidth="8"
+                    strokeLinejoin="round"
+                  />
+                  {/* Cheeks */}
+                  <ellipse cx="-34" cy="14" rx="12" ry="7" fill="#FF8A80" opacity="0.65" />
+                  <ellipse cx="34" cy="14" rx="12" ry="7" fill="#FF8A80" opacity="0.65" />
+                  {/* Blinking Eyes with Catchlights */}
+                  <g transform={\`scale(1 \${blink})\`}>
+                    <ellipse cx="-22" cy="-4" rx="8" ry="11" fill={INK} />
+                    <circle cx="-25" cy="-8" r="3" fill="#FFFFFF" />
+                    <ellipse cx="22" cy="-4" rx="8" ry="11" fill={INK} />
+                    <circle cx="19" cy="-8" r="3" fill="#FFFFFF" />
+                  </g>
+                  {/* Smile */}
+                  <path d="M-14,22 Q0,34 14,22" fill="none" stroke={INK} strokeWidth="6" strokeLinecap="round" />
+                </g>
+              </g>
+
+              {/* Floating Story Motif (Lantern / Glowing Orb / Kite high in the sky) */}
+              <g
+                transform={\`translate(\${690 + Math.sin(t * 2.1) * 45} \${760 + Math.cos(t * 1.7) * 35}) rotate(\${Math.sin(t * 2.8) * 10})\`}
+                filter="url(#toonShadow)"
+              >
+                {isTemple ? (
+                  <g>
+                    <circle cx="0" cy="0" r="68" fill="#FFE57F" opacity="0.28" />
+                    <rect x="-28" y="-38" width="56" height="76" rx="18" fill="url(#celGold)" stroke={INK} strokeWidth="8" />
+                  </g>
+                ) : (
+                  <g>
+                    <polygon points="0,-65 55,0 0,65 -55,0" fill="url(#celGold)" stroke={INK} strokeWidth="8" strokeLinejoin="round" />
+                    <line x1="-55" y1="0" x2="55" y2="0" stroke={INK} strokeWidth="5" />
+                    <line x1="0" y1="-65" x2="0" y2="65" stroke={INK} strokeWidth="5" />
+                    <path
+                      d={\`M0,65 Q\${25 + Math.sin(t * 6) * 22},115 \${-15 + Math.cos(t * 5) * 24},165\`}
+                      fill="none"
+                      stroke="url(#celHeroRed)"
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                    />
+                  </g>
+                )}
+              </g>
+            </g>
+          )}
+        </g>
+
+        {/* LAYER 4: Foreground Atmospheric Particles (Parallax 1.38x — Never Blocking Center) */}
+        <g transform={\`translate(\${pxFore} 0)\`}>
+          {mood.isStorm
+            ? Array.from({ length: 36 }).map((_, i) => {
+                const rx = (rnd(i * 3.7) * 1240) - 80;
+                const ry = ((rnd(i * 9.1) * 1920) + t * 980) % 1920;
+                return (
+                  <line
+                    key={i}
+                    x1={rx}
+                    y1={ry}
+                    x2={rx - 18}
+                    y2={ry + 68}
+                    stroke="#CFE8FF"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    opacity="0.55"
+                  />
+                );
+              })
+            : Array.from({ length: 24 }).map((_, i) => {
+                const px = (rnd(i * 5.3) * 1180) - 50;
+                const py = (rnd(i * 8.7) * 1700) + 100 + Math.sin(t * 2 + i) * 28;
+                const glow = 0.35 + 0.55 * Math.abs(Math.sin(t * 2.6 + i));
+                return (
+                  <circle
+                    key={i}
+                    cx={px}
+                    cy={py}
+                    r={mood.isNight ? 5.5 : 4}
+                    fill={mood.isNight ? '#FFE57F' : '#FFF6E3'}
+                    opacity={glow}
+                  />
+                );
+              })}
+        </g>
+      </g>
+    </svg>
+  );
 }
-
-draw(Number(q.get('t') || 0));
-document.body.dataset.ready = '1';
-if (!q.has('render') && !q.has('capture')) {
-  requestAnimationFrame(loop);
-}
-</script>
-</body>
-</html>`;
+`;
 }

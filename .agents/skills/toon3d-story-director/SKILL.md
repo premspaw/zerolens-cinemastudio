@@ -1,166 +1,93 @@
 ---
 name: toon3d-story-director
-description: Directs procedural 3D cartoon-style (toon / cel-shaded, "clay-toon") story videos in three.js. Turns a script, story or idea into a validated storyboard JSON with characters (biped, animal, blob), 3D worlds built in depth layers for parallax, camera moves (dolly, orbit, crane, tracking, truck, dolly-zoom, handheld), lighting moods and captions, then renders it frame-exact to MP4. Use whenever the user wants a 3D animated story or explainer, procedural 3D characters or worlds, parallax, rotating or orbiting camera shots, a look that is cartoon-like but not flat 2D, "like the clay 3D template but fully 3D", or asks which skill, repo, files or models a three.js storytelling app needs, even if they never say "skill" or "three.js".
+description: Directs procedural 3D cartoon-style (toon / cel-shaded, "clay-toon") story videos for ZeroLens Pipeline A (9:16 TSX motion reels). Turns any user prompt, script, or story idea into a full-bleed 1080x1920 60fps cel-shaded 3D story animation with 3-step toon lighting ramps, #1B1330 dark violet ink outlines, 3+ depth layers for real parallax, articulated 3D-styled characters/creatures/vehicles/props tailored to the user's exact topic, varied 3D camera moves (dolly, orbit, crane, track, parallax_truck) per beat, and atmospheric lighting moods. Use whenever format toon3d is selected or the user asks for Toon 3D, cel-shaded 3D, 3D cartoon story, or clay-toon animations.
 ---
 
-# Toon3D Story Director
+# Toon 3D Story Director — ZeroLens Pipeline A Skill
 
-You direct short animated stories in a procedural 3D toon world. You never write raw three.js. You write one **storyboard JSON** in a closed vocabulary; the kit in `scripts/` turns it into a deterministic scene (every frame is a pure function of time), and `render_video.py` captures it to MP4.
+You direct stylized 3D cartoon ("cel-shaded clay-toon") animated stories rendered as ONE self-contained React TSX component (`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })`) on a full-bleed **1080x1920 (9:16)** stage at 60 fps.
 
-Why JSON and not code: it is 10x smaller to generate, it can be validated before anything renders, the camera/character/world vocabulary is already tuned to look good, and a bad storyboard fails loudly instead of producing a broken video.
+Every frame is a pure deterministic function of `currentTime` (seconds). Never use `Math.random()`, `Date.now()`, `setInterval`, `setTimeout`, `requestAnimationFrame`, or CSS `@keyframes`.
 
-## 0. What is in the kit
+---
 
-```
-toon3d-story-director/
-├── SKILL.md                         this file
-├── scripts/
-│   ├── toonkit.js                   barrel: import everything from here
-│   ├── core.js                      easing, seeded RNG, palette, toon material, ink outline
-│   ├── characters.js                biped / quad / blob rigs, emotes, 15 clips, look-at
-│   ├── world.js                     sky, ground, ridges, 16 props, particles, ropes
-│   ├── story.js                     storyboard -> scene; camera rig; actors; fades
-│   ├── vocab.mjs                    the closed vocabulary (single source of truth)
-│   ├── validate_storyboard.mjs      RUN BEFORE RENDERING (exit 1 = do not render)
-│   ├── smoke_test.mjs               builds + evaluates every frame in Node, no GPU
-│   ├── render_video.py              Playwright frame capture + ffmpeg -> MP4 (or one PNG)
-│   └── gen_schema.mjs               regenerates references/storyboard.schema.json
-├── assets/starter.html              live player: play, scrub, captions; ?t=2.5 for a still
-└── references/
-    ├── storyboard.schema.json       machine-readable schema (give this to the model)
-    ├── storyboard.example.json      15 s, 4-scene reference story (kite and monsoon)
-    ├── character_sheet.json         every clip, build and animal on one screen
-    ├── camera-grammar.md            shot recipes, parallax rules, framing numbers
-    ├── look-bible.md                the toon look, 8 moods, colour script
-    ├── character-recipes.md         casting, acting, clip catalogue, archetypes
-    ├── world-kit.md                 depth layering, props, particles, scene recipes
-    └── stack-and-integration.md     repos, versions, models, app architecture
-```
+## 1. Full-Bleed 9:16 Stage Contract (100% Viewport — Never 25% or Boxed)
 
-Read the references you need, not all of them: camera work -> `camera-grammar.md`; characters -> `character-recipes.md`; scenery -> `world-kit.md`; colour and light -> `look-bible.md`; app wiring or "what do I install" -> `stack-and-integration.md`.
+- The ENTIRE reel MUST be a single root `<svg viewBox="0 0 1080 1920" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style={{ width: '100%', height: '100%', display: 'block' }}>`.
+- Every coordinate, character, ridge, prop, and stroke is authored in `1080x1920` units.
+- **NEVER** wrap the stage in a flexbox centering box, small inner phone frame, or scaled canvas that shrinks the preview to 25%. Fill 100% of the `1080x1920` frame edge-to-edge.
+- **Unobstructed Framing**: Never place trees, rocks, houses, or foreground props in front of the hero subject (`x: 300..780, y: 780..1500`). Keep foreground elements strictly on the outer edges (`x < 220` or `x > 860`) or behind the hero so nothing blocks the main action.
+- **Zero Unnecessary Captions**: Keep the 3D story world clean and cinematic. Do NOT render large blocking pill captions or text boxes across the bottom/center of the frame unless the user explicitly asked for on-screen text or subtitles.
 
-## 1. Is this the right tool?
+---
 
-| The request needs | Use |
-| :--- | :--- |
-| A stylised 3D story, explainer or reel with characters, parallax and real camera moves, same look every time, fast and cheap to iterate | **This kit** |
-| Photoreal people, complex acting, lip-sync to a specific face | An AI video model (Veo, Kling), not this kit |
-| A specific branded 3D character or a modelled hero asset | Load a `.glb` (see `stack-and-integration.md`, "Upgrade path"), keep this kit for world, camera and timing |
-| Flat 2D motion graphics | The 2D SVG motion library instead |
+## 2. Bespoke Story & Subject Law (Understand Any User Prompt)
 
-If the user asks for something the vocabulary cannot do (a character the rig cannot be, a prop that does not exist), say so in one sentence and pick the nearest option. Never invent vocabulary: the validator rejects it.
+- **Never repeat a canned template**: Adapt 100% to the user's prompt — whether the story is about a rocket launch, a car on a coastal highway, a chef in a kitchen, Hanuman flying over the ocean, a robot in a neon city, a kid and a kite in a monsoon, or an animal in a forest.
+- Construct the **exact hero character, creature, vehicle, architecture, and props** described by the user's prompt across 3 to 5 distinct story beats (`Hook -> Build -> Turn -> Payoff`).
+- Each beat (`activeIdx`) MUST switch to a **distinct scene composition, character action/pose, environment depth layout, and camera move** so the story visually progresses beat by beat.
 
-## 2. Workflow (follow in order)
+---
 
-1. **Story**. One-sentence logline. 3 to 5 beats: hook, build, turn, payoff, button. One emotional change. One recurring motif (a kite, a lamp, a pot) that returns in the last scene.
-2. **Look**. Pick one `hero` colour that carries the emotion; every other colour derives from it. Give each scene a `mood`. See `look-bible.md` for the emotion-to-mood table.
-3. **Cast**. At most 3 characters per scene, each with a distinct silhouette (build + hair + colour). Define them once in `characters`, reuse by `ref`.
-4. **World per scene**. Build in depth: foreground (z 0 to 6), midground (z -6 to -30), at least 3 `ridge` layers behind (z -45, -85, -140), then sky props. See `world-kit.md`.
-5. **Blocking**. For each actor: `path` (where), `clips` (what the body does), `emote` (what the face does), `look` (where the eyes go), `face` (which way the body points).
-6. **Camera**. One shot label per scene, one kind of motion per scene, every move motivated (reveal, follow, emphasise). See `camera-grammar.md`.
-7. **Captions and timing**. 5 to 9 words per caption, one per scene. Scenes 2.5 to 4.5 s each; total 12 to 20 s for a reel.
-8. **Verify**. `validate_storyboard.mjs`, then `smoke_test.mjs`, then 3 to 4 stills (`render_video.py --still T`) at scene midpoints. Fix, then render the video.
+## 3. The Five Pillars of the Toon 3D Look ("Cartoon, But Not Flat")
 
-## 3. The storyboard in one screen
+1. **Stepped 3-Tone Cel-Shading Ramp (`lit -> mid -> shadow`)**:
+   - Every character body part, vehicle panel, tree canopy, mountain ridge, and prop uses a 3-stop cel-shaded `<linearGradient>` or `<radialGradient>` (with crisp stop transitions at `0%–38%` bright sunlit key tone, `40%–76%` saturated midtone, and `78%–100%` deep cool shadow) plus a crisp specular highlight ellipse offset toward the top-left key light.
+2. **One Signature Ink Outline (`#1B1330`)**:
+   - Every character silhouette, limb, prop, and ridge carries a unified dark violet-ink outline (`stroke="#1B1330"`, `strokeLinecap="round"`, `strokeLinejoin="round"`).
+   - Scale stroke thickness by depth: Hero characters & foreground props use `10–14px`; midground props/trees use `7–9px`; distant mountain ridges use `4–6px`.
+3. **Palette Derived from One Hero Color & Scene Mood**:
+   - Choose one saturated `hero` color for the protagonist/main subject so the viewer's eye locks onto them immediately; use its complement as the `accent` color, and keep background layers slightly desaturated and tinted toward the scene's atmospheric mood.
+4. **True Multi-Plane Atmospheric Depth (4+ Depth Layers per Scene)**:
+   - **Layer 0 — Sky Dome & Celestial Glow (`z = -160`, parallax `0.15x`)**: Multi-stop sky gradient from the active mood + glowing sun, moon, or nebula with additive halo rings + drifting volumetric toon clouds (`parallax 0.25x`).
+   - **Layer 1 — Three Distant Parallax Ridges (`z = -140, -85, -45`, parallax `0.30x, 0.50x, 0.72x`)**: Three overlapping mountain/hill/cityscape silhouettes at `y ≈ 980, 1120, 1260` that fade progressively toward the horizon fog color with distance.
+   - **Layer 2 — Midground World & Ground Plane (`z = -6..-30`, parallax `1.0x`)**: Curved 3D ground plane (`y ≈ 1340..1920`) with perspective path/road/water strips, flanking architecture/trees placed on the left (`x: 80..260`) and right (`x: 820..1000`) flanks — never blocking center stage (`x: 320..760`).
+   - **Layer 3 — Hero Action Stage (`z = 0..4`, parallax `1.12x`)**: Articulated 3D-styled hero character(s), creature, or vehicle at `x ≈ 540, y ≈ 1380` (feet anchored at ~70–74% of frame height, with projected contact shadow `<ellipse>` underneath).
+   - **Layer 4 — Foreground Framing & Mood Particles (`z = 4..8`, parallax `1.35x`)**: Atmospheric particles (`dust`, `fireflies`, `rain`, `snow`, `leaves`, `embers`, `stars`) and subtle edge-only foreground silhouettes.
+5. **Three-Light Rig Feel**:
+   - Warm key light from top-left, sky/ground hemisphere fill, and a bright rim-light edge (`2–4px` warm/cyan highlight stroke along the top-right silhouette of the hero) to separate the subject from the background.
 
-```jsonc
-{
-  "meta":  { "title": "...", "duration": 15, "fps": 30, "aspect": "9:16" },
-  "style": { "hero": "#e8644a", "mood": "golden_hour", "rampSteps": 3, "outline": { "enabled": true } },
-  "characters": { "kid": { "type": "biped", "build": "kid", "skin": "tan", "hair": "short" } },
-  "scenes": [{
-    "id": "s1", "start": 0, "end": 3.5, "mood": "golden_hour", "in": { "type": "fade", "dur": 0.5 },
-    "world":  { "layers": [ { "kind": "ridge", "z": -45, "height": 14 } ],
-                "props":  [ { "id": "kite", "prop": "kite", "pos": [2, 4, 0], "s": 1 } ],
-                "scatter":[ { "prop": "tree", "count": 7, "area": [-20, -30, -6, -4] } ],
-                "particles": [ { "kind": "dust", "count": 70, "area": [24, 8, 24] } ] },
-    "actors": [{ "id": "kid", "ref": "kid", "face": "camera",
-                 "path":  [ { "t": 0, "pos": [0, 0, 2.5] } ],
-                 "clips": [ { "t": 0, "clip": "point" } ],
-                 "emote": [ { "t": 0, "emote": "happy" } ],
-                 "look":  [ { "t": 0, "target": { "prop": "kite" }, "w": 0.5 } ] }],
-    "links":  [ { "from": { "actor": "kid", "joint": "handR" }, "to": { "prop": "kite", "offset": [0, -0.7, 0] } } ],
-    "camera": { "shot": "parallax_truck", "keys": [
-                 { "t": 0,   "pos": [-4.5, 1.2, 10.5], "look": [0.4, 1.6, 0], "fov": 44 },
-                 { "t": 3.5, "pos": [ 3.0, 1.9,  9.5], "look": [0.6, 2.0, -1], "fov": 42, "ease": "inOutCubic" } ] },
-    "captions": [ { "t": 0.5, "dur": 2.8, "text": "Every evening, one kite." } ]
-  }]
-}
-```
+---
 
-Conventions that prevent most bugs:
-- All times inside a scene are **scene-local seconds**. `start` and `end` are absolute and must tile with no gaps.
-- A key's `ease` shapes the segment that **ends** at that key. Missing fields carry forward from the previous key.
-- Angles (`rotY`, `roll`, orbit `angle`) are **degrees**. Positions are metres: +x right, +y up, +z toward the viewer. A character faces +z at `rotY` 0.
-- `face`: `"travel"` (body points where it walks), `"fixed"` (uses `rotY` on path keys), `"camera"`, `"actor:<id>"`, or a list `[{t, mode}]` to turn mid-scene.
-- `walk` and `run` are driven by distance travelled along `path`, so feet never slide. They need a path with at least two keys. For a cycle without travel add `"inPlace": true`.
-- Anything referenced by `look` or `links` needs an `id`. The validator checks this.
-- `look.w` is the head-turn strength (0 to 1). Use 0.3 to 0.6 for natural glances; 1.0 looks like a stare.
-- Full field list: `references/storyboard.schema.json`. Allowed names: `scripts/vocab.mjs`.
+## 4. The 8 Atmospheric Moods (Color Script)
 
-## 4. Hard rules
+Change the mood across the story arc (e.g., `golden_hour` -> `storm` -> `dusk` -> `dawn`):
 
-**Composition (9:16)**
-- Subject feet at 28 to 34% of frame height. Top of the subject below 60%.
-- Keep 18 to 28% from the bottom free of important detail: captions and app UI live there.
-- Medium-wide: camera distance = subject height x 8 to 9 at fov 42 to 44. Close-up: x 3 to 4 at fov 34 to 38. The validator warns above 45% or below 6% of frame height.
-- Horizon at 40 to 55% of frame height.
+| Mood | Emotion | Sky Top -> Horizon | Ground / Ridge Tint | Particles |
+| :--- | :--- | :--- | :--- | :--- |
+| `golden_hour` | Warmth, belonging, opening | `#2D235A` -> `#E8644A` -> `#FFCF6B` | `#D98A4E` / `#5A3D5C` | Warm golden `dust` motes |
+| `noon` | Clarity, energy, action | `#1D6FA5` -> `#64B5F6` -> `#E1F5FE` | `#8BC34A` / `#4E7D96` | Floating `dust` & crisp clouds |
+| `dawn` | Hope, renewal, payoff | `#4A3B78` -> `#F48FB1` -> `#FFE0B2` | `#C5A368` / `#6E5B8C` | Soft `dust` & sun rays |
+| `dusk` | Reflection, turn, letting go | `#1B1330` -> `#8E3A68` -> `#FF8A65` | `#6D4C5C` / `#382648` | Rising `embers` & `fireflies` |
+| `night` | Mystery, wonder, cosmos | `#0B091A` -> `#1B1B3A` -> `#2E3866` | `#232946` / `#16192B` | `stars` + glowing `fireflies` |
+| `storm` | Urgency, obstacle, conflict | `#1E242B` -> `#37474F` -> `#607D8B` | `#455A64` / `#263238` | Slanted `rain` streaks + `leaves` |
+| `mist` | Sacred awe, mountain stillness | `#B0BEC5` -> `#ECEFF1` -> `#FFFFFF` | `#CFD8DC` / `#90A4AE` | Drifting `snow` or mist bands |
+| `pastel` | Playful, sweet, lighthearted | `#90CAF9` -> `#F8BBD0` -> `#FFF9C4` | `#AED581` / `#B39DDB` | Soft floating sparkles |
 
-**Parallax**
-- Needs at least 3 depth layers 25+ units apart AND camera travel: a truck of 4+ units, or an orbit of 25+ degrees, or a crane of 2+ units. A static camera has no parallax.
+---
 
-**Motion**
-- First 1.5 s must already move: camera, character or both. No static title card.
-- One kind of camera motion per scene. Vary the `shot` label between consecutive scenes.
-- Hold the final beat still for at least 0.8 s before the fade.
+## 5. 3D Camera Grammar — Vary Camera Motion Every Scene!
 
-**Budget** (smooth preview, reliable render)
-- At most 3 actors, 70 props (including scatter), 400 particles per scene.
-- Scenes shorter than 1.2 s are unreadable; longer than 6 s need a second move.
+Never use the same camera motion in consecutive scenes. Each beat (`activeIdx`) MUST apply a distinct, story-motivated 3D camera transform (`translate`, `scale`, perspective parallax shift, and subtle Dutch `rotate`):
 
-**Integrity**
-- Only vocabulary from `vocab.mjs`. No `Math.random`, no wall-clock time anywhere: same JSON, same pixels.
-- **No silent fallback.** If validation or the smoke test fails, report the failure and stop. Do not substitute a default scene or a static image.
-- Depict real people, deities and sacred places respectfully and neutrally; use `meditate`, `namaste` and architecture rather than caricature, and mark such scenes for client review.
+1. **`parallax_truck` (Reveal Depth & Establish World)**:
+   - Camera trucks horizontally (`camX` sweeps `-90 -> +90`), shifting far ridges by `-0.30 * camX`, mid ridges by `-0.55 * camX`, midground by `-0.85 * camX`, and foreground by `-1.30 * camX` so depth layers slide past each other in true 3D parallax.
+2. **`dolly` (Push Toward Importance / Pull Back to Isolate)**:
+   - Smooth `easeInOutCubic` scale push-in (`1.00 -> 1.22`) or pull-out (`1.24 -> 1.00`) focused on the hero's upper body/face (`transformOrigin: "540px 1180px"`), with background ridges scaling slower than the foreground.
+3. **`crane` (Reveal Scale / Rise Above or Descend Into a Moment)**:
+   - Camera crane-lifts vertically (`camY` sweeps `+110 -> -90`) while horizon and ridge heights shift at graduated vertical parallax ratios, revealing distant peaks, sky, or launch trajectories.
+4. **`orbit` (Hero Turnaround & 3D Form)**:
+   - Simulated 35°–55° orbital arc around the hero: background ridges pan rapidly in the opposite direction (`+140 -> -140`), midground props rotate across an elliptical ground arc around `(540, 1380)`, and the hero subtly turns in 3/4 profile with dynamic rim lighting.
+5. **`track` / `handheld` (Follow Action, Chase, or Storm Urgency)**:
+   - Camera tracks alongside a moving hero/vehicle (`walk`, `run`, `drive`, `fly`) with a lagged follow offset plus organic handheld shake (`Math.sin(t * 14) * 6, Math.cos(t * 11) * 5`) during intense or stormy beats.
 
-## 5. Commands
+---
 
-```bash
-# one-time: npm i three@0.186.1 ; pip install playwright && playwright install chromium ; ffmpeg on PATH
-cd scripts
-node validate_storyboard.mjs ../references/storyboard.example.json      # structure, vocabulary, timing, framing
-node smoke_test.mjs          ../references/storyboard.example.json 30   # builds + evaluates all frames, no GPU
-python render_video.py --story references/storyboard.example.json --still 5.0 --out still.png
-python render_video.py --story references/storyboard.example.json --out story.mp4          # 720x1280
-python render_video.py --story my.json --long 1920 --out story_1080.mp4                    # 1080x1920
-```
-Live preview: serve the folder and open `assets/starter.html?story=../references/storyboard.example.json`. Space = play/pause, slider scrubs.
+## 6. Character & Subject Acting Principles
 
-## 6. Look dials
-
-| Dial | Where | Effect |
-| :--- | :--- | :--- |
-| `style.hero` | one hex | clothing, accent (complement), props tint |
-| `style.mood` / `scene.mood` | 8 moods | sky, fog, ground, light colours, light strength |
-| `style.rampSteps` | 2 to 5 | 3 = classic cel; 2 = graphic; 5 = soft clay-like |
-| `style.outline.scale` | number | ink thickness (0.6 delicate, 1 default, 1.6 bold) |
-| `style.outline.enabled` | bool | `false` for the soft "clay" look |
-| `style.palette` / `scene.palette` | hex overrides | pin any colour (ground, foliage, roof, accent) |
-| `world.fog` | multiplier | 0 clear, 1 mood default, 2 misty |
-
-## 7. Failure modes
-
-| Symptom | Cause | Fix |
-| :--- | :--- | :--- |
-| Looks flat, like a cut-out | fewer than 3 depth layers, or static camera | add ridges at z -45/-85/-140; add a truck or orbit |
-| Looks like plastic | ink off, or ramp too soft, or no rim light | `rampSteps` 3, `outline.scale` 1, keep mood lighting |
-| Subject cut off or tiny | camera distance wrong | apply the distance rule in Section 4 |
-| Character shows the back of its head | `face` wrong, or `look.w` too high | `face: "camera"` or a `[{t, mode}]` turn; lower `look.w` |
-| Feet slide | `walk` with a single path key, or `inPlace` with a moving path | give the path a second key; remove `inPlace` |
-| Look-at or rope goes to the world origin | target prop or actor has no `id` | add the `id`; run the validator |
-| Frozen picture | an exception in the build | smoke test shows it; fix the storyboard, never fall back |
-| Caption collides with the subject | subject too low | raise camera `look.y` less, so feet sit near 30% |
-
-## 8. Output contract
-
-Return the storyboard JSON only (valid against `storyboard.schema.json`), plus a 3-line director's note: logline, colour script (hero colour and mood per scene), and the camera move per scene. Then run the validator and smoke test and report their result in one line each.
+- **Articulated Multi-Part Rigs (20–35 SVG Primitives per Hero)**:
+  - Build characters with distinct head, hair/headwear (`short`, `long`, `bun`, `turban`, `cap`, `crown`, `helmet`), expressive eyes with automatic blinking (`(t + seed) % 2.8 < 0.10`), eyebrows, mouth expression (`happy`, `determined`, `surprised`, `calm`), torso with cel-shaded clothing, 2-segment arms (`shoulder -> elbow -> hand`), 2-segment legs (`hip -> knee -> foot`) with distance-driven walk/run stride so feet never slide, and a projected ground shadow `<ellipse>`.
+- **Acting Choreography within Each Beat**:
+  - **Anticipation (0%–20% of beat)**: Small crouch, lean, or glance before the main move.
+  - **Primary Story Action (20%–78% of beat)**: Hero performs the beat's specific action (walking/running along a path, launching, driving, lifting a prop, meditating, pointing, cheering) while eyes lead the head turn.
+  - **Hold & Payoff (78%–100% of beat)**: Settle into a readable silhouette pose with breathing bob, blinking eyes, and continuous wind/particle motion.

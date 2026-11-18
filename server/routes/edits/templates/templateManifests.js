@@ -82,9 +82,15 @@ registerTemplateManifest({
     effect:
       'Three.js procedural 3D cartoon-style (toon / cel-shaded) story world with 3-step gradient ramps, inverted-hull ink outlines, biped/animal rigs, multi-layer parallax ridges, and cinematic dolly/orbit/track camera moves',
   },
-  direction: `### VISUAL SYSTEM: TOON 3D STORY DIRECTOR (THREE.JS CEL-SHADED 3D WORLD)
-- **Engine**: Procedural 3D toon world powered by Three.js (\`@toon3d/toonkit\`) with 3-step cel-shading ramps, inverted-hull ink outlines (\`#1B1330\`), multi-layer parallax mountain ridges (\`z: -45, -85, -140\`), and real 3D camera moves (\`parallax_truck\`, \`track\`, \`orbit\`, \`dolly\`, \`crane\`).
-- **Cast & World**: Biped (\`kid\`, \`adult\`, \`elder\`, \`chibi\`), quad (\`dog\`, \`cat\`, \`deer\`, \`bull\`), and \`blob\` characters acting out the story across atmospheric moods (\`golden_hour\`, \`noon\`, \`dawn\`, \`dusk\`, \`night\`, \`storm\`, \`mist\`, \`pastel\`).`,
+  direction: `### VISUAL SYSTEM: TOON 3D STORY DIRECTOR (CEL-SHADED 3D WORLD — 1080x1920 FULL-BLEED TSX)
+- **Full-Bleed 9:16 Stage**: Render ONE root \`<svg viewBox="0 0 1080 1920" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style={{ width: '100%', height: '100%', display: 'block' }}>\` filling 100% of the viewport edge-to-edge (never a small inner box or 25% scaled frame).
+- **Bespoke Story for Any User Prompt**: Construct the exact hero characters, creatures, vehicles, props, and environments requested by the user's prompt across distinct per-beat scenes (\`switch (activeIdx)\`). Never repeat a generic kite/dog template when the user asks for a different story.
+- **5 Pillars of Toon 3D Look**:
+  1. **3-Step Cel-Shading Ramps**: Every character, vehicle, tree, and prop uses 3-stop cel-shaded gradients (\`lit -> mid -> shadow\`) plus a top-left specular highlight.
+  2. **Unified Ink Outline (\`#1B1330\`)**: Crisp dark violet-ink outlines (\`10-14px\` on heroes, \`7-9px\` on midground props, \`4-6px\` on distant ridges) with \`strokeLinecap="round"\` and \`strokeLinejoin="round"\`.
+  3. **True Multi-Layer 3D Parallax**: Build 4+ depth planes per scene — Sky + sun/moon + clouds (\`0.2x\` parallax), 3 distant mountain/horizon ridges at \`y ≈ 980, 1120, 1260\` (\`0.3x, 0.5x, 0.72x\` parallax), midground world with flanking props on the left/right edges (\`x < 240\` or \`x > 840\` so nothing blocks the hero!), and foreground atmospheric particles (\`dust\`, \`fireflies\`, \`rain\`, \`snow\`, \`leaves\`, \`embers\`, \`stars\`).
+  4. **Varied 3D Camera Move Every Beat**: Never repeat the same camera motion! Cycle distinct 3D camera moves per beat (\`parallax_truck\` horizontal depth sweep, \`dolly\` push-in/pull-out, \`crane\` vertical lift, \`orbit\` 3D turnaround arc, \`track\` action follow with subtle handheld shake).
+  5. **Clean Unobstructed Viewport (Zero Unnecessary Captions)**: Do NOT place trees, rocks, or props in front of the hero, and do NOT render large blocking caption pills or text boxes over the 3D scene unless explicitly requested.`,
   demoDurationSec: 15,
   samplePrompt: 'The Kite and the Monsoon — a kid and dog chase a red kite from golden hour through monsoon rain to dawn',
   sampleBeats: [

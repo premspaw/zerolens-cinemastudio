@@ -50,7 +50,8 @@ export function createSparkPreviewDocument(options: PreviewDocumentOptions) {
   const swGuardScript = `<script>(function(){try{Object.defineProperty(Navigator.prototype,'serviceWorker',{get:function(){return undefined;},configurable:true});}catch(_){}})();</script>`;
   const trimmedCode = (options.code || '').trim();
   if (/^\s*<!doctype\s+html/i.test(trimmedCode) || /<script\s+id=["']storyboard["']/i.test(trimmedCode)) {
-    const bridgeScript = `${swGuardScript}<script>(function(){var pid=${scriptValue(options.previewId)};window.addEventListener('load',function(){if(window.parent){window.parent.postMessage({type:'SPARK_MOUNTED',previewId:pid},'*');}});})();</script>`;
+    const fullBleedFix = `<style>#wrap{width:100vw!important;height:100vh!important;overflow:hidden!important;}#stage{flex-shrink:0!important;width:100%!important;height:100%!important;transform:none!important;}#stage canvas,canvas#c{width:100%!important;height:100%!important;object-fit:cover!important;}#caps,.cap{display:none!important;}</style>`;
+    const bridgeScript = `${fullBleedFix}${swGuardScript}<script>(function(){var pid=${scriptValue(options.previewId)};window.addEventListener('load',function(){if(window.parent){window.parent.postMessage({type:'SPARK_MOUNTED',previewId:pid},'*');}});})();</script>`;
     return trimmedCode.includes('</body>')
       ? trimmedCode.replace('</body>', `${bridgeScript}</body>`)
       : `${trimmedCode}\n${bridgeScript}`;

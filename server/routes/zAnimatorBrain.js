@@ -37,6 +37,8 @@ const ANIMATION_RELEVANT_SKILL_IDS = new Set([
   'anime-blitz-director',
   'paper-cut-shadowbox',
   'procedural-generative-world',
+  'toon3d-story-director',
+  'demic-stick-figure-animation',
   'yapping-story-explainer',
   'hormozi-talking-head-editor',
   'motion-graphics',
@@ -104,6 +106,7 @@ function ensureZAnimatorDirs() {
         glass: 'VisionOS spatial glass (#0F172A): orbiting aurora mesh blobs, frosted backdropFilter blur(20px) cards with specular top-edge highlights, and 3D parallax float.',
         minimal: 'Swiss keynote precision grid (#FAFAFA): crisp 1px architectural hairlines, Apple bento cards, animated radial/bar data visualizations, and high-contrast geometric vector art.',
         procedural: 'Seeded generative landscape & world: multi-stop morphing sky gradient, layered organic horizon/ocean waves, orbital particles, and detailed articulated SVG subject/character driven purely by currentTime with zero HUD or technical text overlays.',
+        toon3d: 'Toon 3D Story Director cel-shaded 3D world: single root 1080x1920 full-bleed SVG, 3-step cel-shading gradient ramps (lit -> mid -> shadow) with top-left specular highlights, unified #1B1330 dark violet ink outlines, 3 distant parallax mountain/horizon ridges, varied 3D camera moves per beat (parallax_truck, dolly, orbit, crane, track), bespoke articulated characters/vehicles/creatures for any user prompt, unobstructed center stage, and zero unnecessary blocking captions.',
         stickman: 'DEMIC Stickman 2D contrast world: warm parchment gradient (#E4DFD3 -> #C8C1B2), horizontal #161614 ground line at 71% with grass tufts, crisp articulated stick-figure rigs (#FFFFFF heads, #161614 ink limbs, crimson #D93829 dress/highlights), hatched earthy props (#C86D44 / #6E9942), split comparison counters or << REWIND sequence, and typewriter moral header.',
       },
       assetMemory: [],
@@ -436,6 +439,10 @@ export function buildZAnimatorPromptContext({
       if (format === 'stickman') {
         if (idLower === 'demic-stick-figure-animation') score += 100;
         if (/stick|demic|comparison|rewind|parchment/.test(idLower + ' ' + textLower)) score += 20;
+      }
+      if (format === 'toon3d') {
+        if (idLower === 'toon3d-story-director') score += 100;
+        if (/toon3d|toon\s*3d|cel[\s-]*shaded|3d\s*story|clay[\s-]*toon/.test(idLower + ' ' + textLower)) score += 25;
       }
       if (format === 'blackNeon' && /motion-as-code|motion-graphics|ui-ux|neon/.test(idLower + ' ' + textLower)) score += 25;
 
