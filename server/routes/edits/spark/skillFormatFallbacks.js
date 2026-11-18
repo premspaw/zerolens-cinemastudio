@@ -523,6 +523,9 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
   const cardEnter = easeOutBack(clamp(p / 0.22, 0, 1));
   const hlSweep = clamp((p - 0.08) / 0.32, 0, 1);
 
+  const activeBeat = BEATS[Math.min(BEATS.length - 1, Math.floor(gProg * Math.max(1, BEATS.length)))] || {};
+  const beatHeadline = String(activeBeat.headline || (sceneIdx === 0 ? 'Small Daily Habits' : 'Systems Beat Motivation'));
+  const beatSubline = String(activeBeat.script || (sceneIdx === 0 ? 'Compound 37x Faster' : 'Every Single Day')).slice(0, 34);
   const countVal = Math.round(clamp(p / 0.75, 0, 1) * 100);
 
   return (
@@ -561,11 +564,11 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
           fill="#E4491B"
           opacity="0.28"
         />
-        <text x="0" y="-12" textAnchor="middle" fill="#141413" fontFamily="Georgia, Instrument Serif, serif" fontSize="68" fontWeight="700">
-          {sceneIdx === 0 ? 'Small Daily Habits' : 'Systems Beat Motivation'}
+        <text x="0" y="-12" textAnchor="middle" fill="#141413" fontFamily="Georgia, Instrument Serif, serif" fontSize="62" fontWeight="700">
+          {beatHeadline.slice(0, 26)}
         </text>
-        <text x="0" y="68" textAnchor="middle" fill="#141413" fontFamily="Georgia, Instrument Serif, serif" fontStyle="italic" fontSize="72" fontWeight="700">
-          {sceneIdx === 0 ? 'Compound 37x Faster' : 'Every Single Day'}
+        <text x="0" y="68" textAnchor="middle" fill="#141413" fontFamily="Georgia, Instrument Serif, serif" fontStyle="italic" fontSize="54" fontWeight="700">
+          {beatSubline}
         </text>
       </g>
 
@@ -712,6 +715,9 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
   const sceneIdx = gProg < 0.5 ? 0 : 1;
   const p = sceneIdx === 0 ? clamp(gProg * 2, 0, 1) : clamp((gProg - 0.5) * 2, 0, 1);
   const pop = easeOutBack(clamp(p / 0.2, 0, 1));
+  const activeBeat = BEATS[Math.min(BEATS.length - 1, Math.floor(gProg * Math.max(1, BEATS.length)))] || {};
+  const cutHeadline = String(activeBeat.headline || (sceneIdx === 0 ? 'FULL THROTTLE HOOK' : 'WIN IN 2 SECONDS!')).toUpperCase().slice(0, 22);
+  const cutCaption = String(activeBeat.script || (sceneIdx === 0 ? 'NEVER START SLOW' : 'GRAB ATTENTION INSTANTLY')).toUpperCase().slice(0, 28);
 
   return (
     <svg
@@ -736,8 +742,8 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
       <g transform={\`translate(540 270) rotate(\${sceneIdx === 0 ? -4 : 3}) scale(\${pop})\`}>
         <rect x="-385" y="-65" width="790" height="140" fill="#0D0D0D" transform="translate(14 14)" />
         <rect x="-385" y="-65" width="790" height="140" fill="#FFFFFF" stroke="#0D0D0D" strokeWidth="9" />
-        <text x="0" y="25" textAnchor="middle" fill="#0D0D0D" fontFamily="Impact, Archivo Black, sans-serif" fontSize="86" fontWeight="900">
-          {sceneIdx === 0 ? 'FULL THROTTLE HOOK' : 'WIN IN 2 SECONDS!'}
+        <text x="0" y="25" textAnchor="middle" fill="#0D0D0D" fontFamily="Impact, Archivo Black, sans-serif" fontSize="74" fontWeight="900">
+          {cutHeadline}
         </text>
       </g>
 
@@ -815,8 +821,8 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
       <g transform="translate(540 1665) rotate(-1.5)">
         <rect x="-360" y="-52" width="720" height="104" fill="#0D0D0D" transform="translate(10 10)" />
         <rect x="-360" y="-52" width="720" height="104" fill="#FFFFFF" stroke="#0D0D0D" strokeWidth="8" />
-        <text x="0" y="16" textAnchor="middle" fill="#0D0D0D" fontFamily="Impact, sans-serif" fontSize="52">
-          {sceneIdx === 0 ? 'NEVER START SLOW' : 'GRAB ATTENTION INSTANTLY'}
+        <text x="0" y="16" textAnchor="middle" fill="#0D0D0D" fontFamily="Impact, sans-serif" fontSize="48">
+          {cutCaption}
         </text>
       </g>
     </svg>
@@ -852,6 +858,8 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
   const isImpactFrame = sceneIdx === 2 && p > 0.08 && p < 0.16;
   const shakeX = sceneIdx === 2 ? Math.sin(t * 65) * 14 * (1 - p) : 0;
   const shakeY = sceneIdx === 2 ? Math.cos(t * 58) * 14 * (1 - p) : 0;
+  const activeBeat = BEATS[Math.min(BEATS.length - 1, Math.floor(gProg * Math.max(1, BEATS.length)))] || {};
+  const animeHeadline = String(activeBeat.headline || (sceneIdx === 0 ? 'AWAKEN' : sceneIdx === 1 ? 'MAX AURA' : 'SAKUGA STRIKE')).toUpperCase().slice(0, 20);
 
   return (
     <svg
@@ -958,11 +966,11 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
           strokeWidth="14"
           paintOrder="stroke"
           fontFamily="Impact, Archivo Black, sans-serif"
-          fontSize="82"
+          fontSize="74"
           fontWeight="900"
           letterSpacing="0.06em"
         >
-          {sceneIdx === 0 ? '【 AWAKEN 】' : sceneIdx === 1 ? '【 MAX AURA 】' : '【 SAKUGA STRIKE 】'}
+          {\`【 \${animeHeadline} 】\`}
         </text>
       </g>
     </svg>
@@ -1080,8 +1088,8 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
 
       {/* Glowing Cyber Headline */}
       <g transform="translate(540 270)">
-        <text x="0" y="0" textAnchor="middle" fill="#00F0FF" fontFamily="Space Grotesk, monospace" fontSize="64" fontWeight="800" letterSpacing="0.08em">
-          {sceneIdx === 0 ? 'NEURAL AGENT CORE' : 'ZERO LATENCY PIPELINE'}
+        <text x="0" y="0" textAnchor="middle" fill="#00F0FF" fontFamily="Space Grotesk, monospace" fontSize="56" fontWeight="800" letterSpacing="0.08em">
+          {String((BEATS[Math.min(BEATS.length - 1, Math.floor(gProg * Math.max(1, BEATS.length)))] || {}).headline || (sceneIdx === 0 ? 'NEURAL AGENT CORE' : 'ZERO LATENCY PIPELINE')).toUpperCase().slice(0, 24)}
         </text>
       </g>
     </svg>
@@ -1122,8 +1130,8 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
         <text x="54" y="-12" fill="#0F172A" fontFamily="Inter, Helvetica, sans-serif" fontSize="28" fontWeight="700" letterSpacing="0.12em">
           SWISS PRECISION GRID // 01
         </text>
-        <text x="0" y="82" fill="#0F172A" fontFamily="Inter, Helvetica, sans-serif" fontSize="82" fontWeight="900" letterSpacing="-0.03em">
-          Less, But Better.
+        <text x="0" y="82" fill="#0F172A" fontFamily="Inter, Helvetica, sans-serif" fontSize="64" fontWeight="900" letterSpacing="-0.03em">
+          {String((BEATS[Math.min(BEATS.length - 1, Math.floor(gProg * Math.max(1, BEATS.length)))] || {}).headline || 'Less, But Better.').slice(0, 24)}
         </text>
       </g>
 
@@ -1266,8 +1274,8 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
         <text x="0" y="-12" textAnchor="middle" fill="#E0F2FE" fontFamily="Inter, sans-serif" fontSize="26" fontWeight="600" letterSpacing="0.14em">
           SPATIAL GLASS ARCHITECTURE
         </text>
-        <text x="0" y="48" textAnchor="middle" fill="#FFFFFF" fontFamily="Space Grotesk, sans-serif" fontSize="52" fontWeight="700">
-          {gProg < 0.5 ? 'Sacred Pyramid Geometry' : 'Luminous Starlight Depth'}
+        <text x="0" y="48" textAnchor="middle" fill="#FFFFFF" fontFamily="Space Grotesk, sans-serif" fontSize="46" fontWeight="700">
+          {String((BEATS[Math.min(BEATS.length - 1, Math.floor(gProg * Math.max(1, BEATS.length)))] || {}).headline || (gProg < 0.5 ? 'Sacred Pyramid Geometry' : 'Luminous Starlight Depth')).slice(0, 26)}
         </text>
       </g>
 
@@ -1418,8 +1426,8 @@ export default function GeneratedReel({ currentTime = 0 }: { currentTime?: numbe
       {/* Storybook Caption Banner */}
       <g transform="translate(540 1720)">
         <rect x="-410" y="-56" width="820" height="108" rx="28" fill="rgba(15,12,32,0.82)" stroke="rgba(253,224,71,0.4)" strokeWidth="3" />
-        <text x="0" y="14" textAnchor="middle" fill="#FEF08A" fontFamily="Georgia, serif" fontSize="42" fontWeight="700">
-          {sceneIdx === 0 ? 'Across the Golden Canyon' : 'Into the Starlit Sanctuary'}
+        <text x="0" y="14" textAnchor="middle" fill="#FEF08A" fontFamily="Georgia, serif" fontSize="40" fontWeight="700">
+          {String((BEATS[Math.min(BEATS.length - 1, Math.floor(gProg * Math.max(1, BEATS.length)))] || {}).headline || (sceneIdx === 0 ? 'Across the Golden Canyon' : 'Into the Starlit Sanctuary')).slice(0, 28)}
         </text>
       </g>
     </svg>

@@ -204,6 +204,7 @@ export default function StudioInputConsole({
               cuttingPace={cuttingPace}
               setCuttingPace={setCuttingPace}
               onOpenTemplateHouse={onOpenTemplateHouse}
+              selectedTemplateLabel={currentFormat?.shortLabel || currentFormat?.label}
             />
           )}
 
@@ -216,6 +217,24 @@ export default function StudioInputConsole({
                 background: "linear-gradient(90deg, #D5FF40 0%, #00FF87 55%, #ffdada 100%)",
               }}
             />
+            {/* Selected Template Status Bar inside Chat Bar (Z Animator mode) */}
+            {studioMode === "create" && currentFormat && (
+              <div className="px-3.5 pt-2 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenTemplateHouse}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161924] border border-[#D5FF40]/35 hover:border-[#D5FF40]/70 font-mono text-[10px] text-white transition cursor-pointer"
+                  title="Click to switch template in Template House"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0 border border-white/25"
+                    style={{ background: currentFormat.swatch }}
+                  />
+                  <span className="text-[#C0C2B8]">Template Selected:</span>
+                  <span className="font-bold text-[#D5FF40]">{currentFormat.label}</span>
+                </button>
+              </div>
+            )}
             {/* Auto-edit running-script box — Pipeline B only */}
             {studioMode === "autoEdit" && showEditScript && (
               <div className="px-3.5 pt-2.5">
@@ -337,7 +356,7 @@ export default function StudioInputConsole({
                     ? "Add optional story direction, character details, or visual prompt..."
                     : studioMode === "autoEdit"
                     ? "Hey, I’m Zee! Add custom edit instructions (optional) — e.g. 'cut retakes & silences, 50/50 story explainer'"
-                    : "Hey, I’m Zee! Tell me what video to create, then choose a template for its look."
+                    : `Template selected: ${currentFormat?.label || "Paper Card"} — Type your prompt here to create your animation...`
                 )}
                 rows={2}
                 enterKeyHint="send"

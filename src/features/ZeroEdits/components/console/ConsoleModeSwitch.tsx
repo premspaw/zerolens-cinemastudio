@@ -3,8 +3,8 @@ import { Check, ChevronUp } from "lucide-react";
 import {
   Icon3DClapper,
   Icon3DScissors,
-  Icon3DSparkles,
 } from "../SketchDirectorIcons";
+import { TemplateHouseIcon } from "../TemplateHouseModal";
 
 interface ConsoleModeSwitchProps {
   studioMode: "create" | "autoEdit";
@@ -13,6 +13,7 @@ interface ConsoleModeSwitchProps {
   cuttingPace?: "fast" | "normal" | "slow";
   setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;
   onOpenTemplateHouse?: () => void;
+  selectedTemplateLabel?: string;
 }
 
 export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
@@ -22,6 +23,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   cuttingPace = "fast",
   setCuttingPace,
   onOpenTemplateHouse,
+  selectedTemplateLabel,
 }) => {
   const [isPaceOpen, setIsPaceOpen] = useState(false);
   const paceMenuRef = useRef<HTMLDivElement | null>(null);
@@ -171,11 +173,16 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
             type="button"
             onClick={onOpenTemplateHouse}
             title="Open Template House (Visual 6s Previews)"
-            className="h-7 px-2.5 rounded-full border border-[#D5FF40]/35 bg-[#14161D] hover:bg-[#D5FF40]/10 hover:border-[#D5FF40]/60 text-white font-mono text-[10px] font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+            className="h-8 px-3 rounded-full border border-[#D5FF40]/40 bg-[#14161D] hover:bg-[#D5FF40]/12 hover:border-[#D5FF40]/70 text-white font-mono text-[10.5px] font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 shadow-[0_0_18px_rgba(213,255,64,0.08)]"
           >
-            <Icon3DSparkles className="size-3 text-[#D5FF40] shrink-0" />
+            <TemplateHouseIcon className="w-3.5 h-3.5 text-[#D5FF40] shrink-0" />
             <span className="text-[#D5FF40]">Template House</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-[#D5FF40] animate-pulse" />
+            {selectedTemplateLabel && (
+              <>
+                <span className="text-white/30">·</span>
+                <span className="text-white font-bold">{selectedTemplateLabel}</span>
+              </>
+            )}
           </button>
         )}
       </div>

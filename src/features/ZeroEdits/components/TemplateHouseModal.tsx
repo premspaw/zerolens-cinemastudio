@@ -31,6 +31,39 @@ interface TemplateHouseModalProps {
 
 const CATEGORIES = ["All", "Character & Story", "Editorial & Minimal", "High Impact", "Generative"];
 
+export function TemplateHouseIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Roof */}
+      <path
+        d="M3 10.5L12 3L21 10.5"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* House Body */}
+      <path
+        d="M5.2 9.5V19.2C5.2 20.1941 6.00589 21 7 21H17C17.9941 21 18.8 20.1941 18.8 19.2V9.5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* 2x2 Reel Gallery Grid Inside House */}
+      <rect x="8.2" y="11.2" width="3.1" height="3.1" rx="0.8" fill="currentColor" />
+      <rect x="12.7" y="11.2" width="3.1" height="3.1" rx="0.8" fill="currentColor" opacity="0.75" />
+      <rect x="8.2" y="15.5" width="3.1" height="3.1" rx="0.8" fill="currentColor" opacity="0.75" />
+      <rect x="12.7" y="15.5" width="3.1" height="3.1" rx="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
 function TemplateDemoCard({
   item,
   isSelected,
@@ -133,14 +166,14 @@ function TemplateDemoCard({
           onSelect();
         }
       }}
-      className={`group relative flex flex-col rounded-[16px] sm:rounded-[20px] border p-2 sm:p-2.5 text-left transition cursor-pointer ${
+      className={`group relative flex flex-col rounded-[14px] sm:rounded-[18px] border p-1 sm:p-1.5 text-left transition cursor-pointer ${
         isSelected
-          ? "border-[#D5FF40] bg-[#191E2A] shadow-[0_0_0_1px_rgba(213,255,64,0.4),0_18px_40px_rgba(0,0,0,0.5)]"
+          ? "border-[#D5FF40] bg-[#191E2A] shadow-[0_0_0_1px_rgba(213,255,64,0.45),0_16px_36px_rgba(0,0,0,0.55)]"
           : "border-[#2A2E3D] bg-[#14161D] hover:border-[#D5FF40]/45 hover:bg-[#181B25]"
       }`}
     >
-      {/* 9:16 Auto-Looping 6s Demo Stage — strictly 9:16 vertical aspect ratio */}
-      <div className="relative w-full aspect-[9/16] rounded-[12px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
+      {/* 9:16 Auto-Looping 6s Demo Stage — title & Use This button overlaid directly on the video */}
+      <div className="relative w-full aspect-[9/16] rounded-[11px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
         {showStoredMp4 ? (
           <video
             src={getApiUrl(`${item.demoVideoUrl}?v=2`)}
@@ -188,46 +221,43 @@ function TemplateDemoCard({
             </button>
           )}
         </div>
-      </div>
 
-      {/* Title + Choose CTA */}
-      <div className="mt-2 flex flex-col flex-1 justify-between gap-2 px-0.5">
-        <div>
-          <div className="flex items-center justify-between gap-1">
+        {/* Bottom Overlay on the Video Itself: Template Title + Use This Button */}
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent pt-8 pb-2 px-2 sm:px-2.5 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-1 min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
               <span
-                className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full shrink-0 border border-white/20"
+                className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30"
                 style={{ background: item.swatch }}
               />
-              <h3 className="font-['Space_Grotesk',sans-serif] text-[12px] sm:text-[13px] font-bold text-white truncate">
+              <h3 className="font-['Space_Grotesk',sans-serif] text-[11.5px] sm:text-[13px] font-bold text-white truncate drop-shadow">
                 {item.label}
               </h3>
             </div>
-            {isSelected && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#D5FF40] px-1.5 py-0.5 font-mono text-[8px] sm:text-[9px] font-bold text-[#0A0B0E] shrink-0">
-                <Check size={9} /> Active
-              </span>
-            )}
           </div>
-          <p className="mt-0.5 text-[10px] sm:text-[11px] leading-snug text-[#C0C2B8] line-clamp-2">
-            {item.tagline}
-          </p>
-        </div>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect();
-          }}
-          className={`w-full h-7 sm:h-8 rounded-[8px] sm:rounded-[10px] font-mono text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wider transition ${
-            isSelected
-              ? "bg-[#D5FF40] text-[#0A0B0E]"
-              : "bg-[#1F2433] text-white hover:bg-[#D5FF40] hover:text-[#0A0B0E] border border-[#2A2E3D]"
-          }`}
-        >
-          {isSelected ? "Selected ✓" : "Use This"}
-        </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect();
+            }}
+            className={`w-full h-7 sm:h-7.5 rounded-[8px] font-mono text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider transition flex items-center justify-center gap-1 shadow-lg ${
+              isSelected
+                ? "bg-[#D5FF40] text-[#0A0B0E]"
+                : "bg-white/15 hover:bg-[#D5FF40] text-white hover:text-[#0A0B0E] backdrop-blur-md border border-white/25 hover:border-[#D5FF40]"
+            }`}
+          >
+            {isSelected ? (
+              <>
+                <Check size={10} />
+                <span>Selected</span>
+              </>
+            ) : (
+              <span>Use This</span>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -300,62 +330,64 @@ export default function TemplateHouseModal({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-[24px] border border-[#32384D] bg-[#0D0F14] text-white shadow-[0_32px_90px_rgba(0,0,0,0.85)] overflow-hidden"
       >
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#232838] bg-[#12151D]">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-[#D5FF40]/15 border border-[#D5FF40]/35 grid place-items-center text-[#D5FF40] shrink-0">
-              <Sparkles size={17} />
+        {/* Header — single compact row, X button never wraps */}
+        <div className="flex items-center justify-between gap-2.5 flex-nowrap px-4 sm:px-6 py-3 border-b border-[#232838] bg-[#12151D]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#D5FF40]/15 border border-[#D5FF40]/40 grid place-items-center text-[#D5FF40] shrink-0">
+              <TemplateHouseIcon className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </span>
             <div className="min-w-0">
-              <h2 className="font-['Space_Grotesk',sans-serif] text-base sm:text-lg font-bold text-white truncate">
+              <h2 className="font-['Space_Grotesk',sans-serif] text-sm sm:text-lg font-bold text-white truncate">
                 Template House · Visual 6s Demos
               </h2>
-              <p className="text-[11px] sm:text-xs text-[#C0C2B8] truncate">
-                Watch each template's 6-second animation loop before choosing — no guessing from text labels.
+              <p className="text-[10.5px] sm:text-xs text-[#C0C2B8] truncate">
+                Pick a template look first, then type your prompt in the chat bar to generate.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleWarmAll}
-              disabled={warmingAll}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-[#2A2E3D] bg-[#181B25] hover:border-[#D5FF40]/45 font-mono text-[10px] font-semibold text-[#C0C2B8] hover:text-white transition"
-            >
-              {warmingAll ? <Loader2 size={12} className="animate-spin text-[#D5FF40]" /> : <RefreshCw size={12} />}
-              <span>{warmingAll ? "Caching MP4s…" : "Cache All MP4s"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Template House"
-              className="w-8 h-8 rounded-full border border-[#2A2E3D] bg-[#181B25] hover:bg-[#232838] grid place-items-center text-[#C0C2B8] hover:text-white transition"
-            >
-              <X size={16} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Template House"
+            className="w-8 h-8 rounded-full border border-[#2A2E3D] bg-[#181B25] hover:bg-[#232838] grid place-items-center text-[#C0C2B8] hover:text-white transition shrink-0 cursor-pointer"
+          >
+            <X size={16} />
+          </button>
         </div>
 
-        {/* Category Filter Bar */}
-        <div className="flex items-center gap-2 px-4 sm:px-6 py-2.5 border-b border-[#1E2230] overflow-x-auto scrollbar-none bg-[#0F1219]">
-          {CATEGORIES.map((cat) => {
-            const active = category === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`h-7 px-3 rounded-full font-mono text-[10.5px] font-bold whitespace-nowrap transition shrink-0 ${
-                  active
-                    ? "bg-[#D5FF40] text-[#0A0B0E]"
-                    : "bg-[#171B26] text-[#C0C2B8] hover:text-white border border-[#2A2E3D]"
-                }`}
-              >
-                {cat}
-              </button>
-            );
-          })}
+        {/* Category Filter Bar + Compact Cache MP4s action */}
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-2 border-b border-[#1E2230] overflow-x-auto scrollbar-none bg-[#0F1219]">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {CATEGORIES.map((cat) => {
+              const active = category === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategory(cat)}
+                  className={`h-7 px-2.5 sm:px-3 rounded-full font-mono text-[10px] sm:text-[10.5px] font-bold whitespace-nowrap transition shrink-0 cursor-pointer ${
+                    active
+                      ? "bg-[#D5FF40] text-[#0A0B0E]"
+                      : "bg-[#171B26] text-[#C0C2B8] hover:text-white border border-[#2A2E3D]"
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleWarmAll}
+            disabled={warmingAll}
+            title="Re-verify and cache all 6s MP4 demos"
+            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-[#2A2E3D] bg-[#181B25] hover:border-[#D5FF40]/45 font-mono text-[9.5px] font-semibold text-[#C0C2B8] hover:text-white transition shrink-0 ml-auto cursor-pointer"
+          >
+            {warmingAll ? <Loader2 size={11} className="animate-spin text-[#D5FF40]" /> : <RefreshCw size={11} />}
+            <span>{warmingAll ? "Syncing…" : "Sync MP4s"}</span>
+          </button>
         </div>
 
         {/* Visual Cards Grid */}

@@ -1008,18 +1008,12 @@ export default function ZeroEditsPage() {
         isOpen={isTemplateHouseOpen}
         onClose={() => setIsTemplateHouseOpen(false)}
         selectedFormat={studio.format}
-        onSelectTemplate={(id, samplePrompt) => {
+        onSelectTemplate={(id) => {
           studio.setStudioMode("create");
           studio.setFormat(id);
-          const promptToRun = studio.input.trim() || samplePrompt || "";
-          if (promptToRun) {
-            if (!studio.input.trim()) {
-              studio.setInput(promptToRun);
-            }
-            setTimeout(() => {
-              void studio.handleSend(promptToRun, id);
-            }, 80);
-          }
+          setTimeout(() => {
+            studio.textareaRef.current?.focus();
+          }, 60);
         }}
       />
     </div>
