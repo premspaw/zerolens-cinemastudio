@@ -1,6 +1,7 @@
 import React from "react";
-import { Loader2, CheckCircle2, X, Download, AlertCircle } from "lucide-react";
+import { Loader2, CheckCircle2, X, Download, AlertCircle, Share2 } from "lucide-react";
 import { getApiUrl } from "../../../config/apiConfig";
+import { useGalleryShareFile } from "../utils/mobileGallerySave";
 
 export interface DownloadNotificationState {
   isOpen: boolean;
@@ -19,14 +20,26 @@ export default function StudioDownloadNotification({
   notification,
   onClose,
 }: StudioDownloadNotificationProps) {
+  const resolvedDownloadUrl = notification?.downloadUrl
+    ? (notification.downloadUrl.startsWith("/api/")
+        ? getApiUrl(notification.downloadUrl)
+        : notification.downloadUrl)
+    : "";
+
+  const galleryShare = useGalleryShareFile(
+    resolvedDownloadUrl,
+    notification?.filename,
+    Boolean(notification?.isOpen && notification?.status === "ready" && resolvedDownloadUrl),
+    notification?.filename
+  );
+
   if (!notification?.isOpen) return null;
 
-  const resolvedDownloadUrl = notification.downloadUrl.startsWith("/api/")
-    ? getApiUrl(notification.downloadUrl)
-    : notification.downloadUrl;
   const isMobileBrowser =
-    typeof navigator !== "undefined" &&
-    /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+    galleryShare.isMobile ||
+    (typeof navigator !== "undefined" &&
+      /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
+  const showGalleryBtn = galleryShare.canShareFiles || isMobileBrowser;
 
   return (
     <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-w-sm md:top-auto md:left-auto md:translate-x-0 md:translate-y-0 md:bottom-6 md:right-6 md:w-full z-[99999] bg-[#14161D] text-white border-2 border-[#D5FF40] rounded-2xl p-4 shadow-[0_15px_50px_rgba(0,0,0,0.85)] animate-fade-in flex flex-col gap-2.5">
@@ -63,9 +76,34 @@ export default function StudioDownloadNotification({
       </div>
       <div className="text-[12px] space-y-0.5">
         <p className="font-bold text-white truncate">{notification.filename}</p>
-        <p className="text-[11px] text-[#C0C2B8]">{notification.message}</p>
+        <p className="text-[11px] text-[#C0C2B8]">
+          {showGalleryBtn && notification.status === "ready"
+            ? galleryShare.feedback || galleryShare.hint
+            : notification.message}
+        </p>
       </div>
-      <div className="flex items-center gap-2 pt-1">
+      {showGalleryBtn && notification.status === "ready" && (
+        <button
+          type="button"
+          onClick={galleryShare.saveToGallery}
+          disabled={galleryShare.isSharing}
+          className="w-full py-2.5 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[11px] font-extrabold text-center transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
+        >
+          {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (
+            <Loader2 size={13} className="animate-spin" />
+          ) : (
+            <Share2 size={13} />
+          )}
+          <span>
+            {galleryShare.isSharing
+              ? "Opening Share Sheet..."
+              : galleryShare.isPreparing && !galleryShare.isPrepared
+              ? "Preparing for Gallery..."
+              : "Save to Photos / Gallery"}
+          </span>
+        </button>
+      )}
+      <div className="flex items-center gap-2 pt-0.5">
         <a
           href={resolvedDownloadUrl}
           download={notification.filename}
@@ -106,10 +144,14 @@ export default function StudioDownloadNotification({
               window.location.href = resolvedDownloadUrl;
             }
           }}
-          className="flex-1 py-2 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[11px] font-bold text-center transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+          className={`flex-1 py-2 px-3 rounded-xl mono text-[11px] font-bold text-center transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer ${
+            showGalleryBtn && notification.status === "ready"
+              ? "bg-[#1C202E] hover:bg-[#272D40] border border-[#2A2E3D] text-white"
+              : "bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E]"
+          }`}
         >
           <Download size={13} />
-          <span>Save Video (.MP4)</span>
+          <span>{showGalleryBtn && notification.status === "ready" ? "Save to Files (.MP4)" : "Save Video (.MP4)"}</span>
         </a>
         <a
           href={resolvedDownloadUrl}

@@ -4,6 +4,7 @@ import { renderFrameToCanvas } from "../utils/canvasRenderer";
 import { useAppStore } from "../../../../../store";
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 import { getApiUrl } from "../../../../../config/apiConfig";
+import { canShareVideoFiles, getMobilePlatformInfo } from "../../../utils/mobileGallerySave";
 import {
   exportExactExplainerMp4,
   buildExplainerScenes,
@@ -300,12 +301,14 @@ export const useVideoExportState = ({
             setRenderedFps(30);
             setProgress(100);
             setExportComplete(true);
-            const a = document.createElement("a");
-            a.href = blobUrl;
-            a.download = fileName;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+            if (!(getMobilePlatformInfo().isMobile && canShareVideoFiles())) {
+              const a = document.createElement("a");
+              a.href = blobUrl;
+              a.download = fileName;
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+            }
             return;
           } catch (canvasExpErr) {
             console.warn("[VideoExport] Client 1080x1920 explainer export failed, falling back to server composite:", canvasExpErr);
@@ -390,12 +393,14 @@ export const useVideoExportState = ({
           setRenderedFps(30);
           setProgress(100);
           setExportComplete(true);
-          const a = document.createElement("a");
-          a.href = validMobileUrl;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+          if (!canShareVideoFiles()) {
+            const a = document.createElement("a");
+            a.href = validMobileUrl;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+          }
           return;
         }
 

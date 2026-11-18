@@ -29,6 +29,7 @@ import { calcReelShorts } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
 import { getApiUrl } from "../../../config/apiConfig";
+import { canShareVideoFiles, getMobilePlatformInfo } from "../utils/mobileGallerySave";
 import type { CreditNotificationState } from "../components/StudioCreditNotification";
 
 export type StudioMode = "create" | "autoEdit";
@@ -744,34 +745,40 @@ export function useZeroEditsStudio() {
 
     (async () => {
       try {
-        // 1. If it's already a blob: or data: URL, trigger direct anchor download immediately
+        // 1. If it's already a blob: or data: URL, trigger direct anchor download immediately (or let mobile share to Gallery)
+        const preferGalleryShare = getMobilePlatformInfo().isMobile && canShareVideoFiles();
         if (!isMediaStream) {
-          const a = document.createElement("a");
-          a.href = initialDownloadUrl;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => {
-            try { document.body.removeChild(a); } catch {}
-          }, 1000);
+          if (!preferGalleryShare) {
+            const a = document.createElement("a");
+            a.href = initialDownloadUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              try { document.body.removeChild(a); } catch {}
+            }, 1000);
+          }
 
           setActiveDownloadNotification((prev) =>
             prev
               ? {
                   ...prev,
                   status: "ready",
-                  message: "Download started! If not saved automatically, click below to save:",
+                  message: preferGalleryShare
+                    ? "Ready! Tap 'Save to Photos / Gallery' below or save to Files."
+                    : "Download started! If not saved automatically, click below to save:",
                 }
               : null
           );
           return;
         }
 
-        // 2. Validate media endpoint and choose mobile native attachment download vs desktop blob download
+        // 2. Validate media endpoint and choose mobile share/attachment vs desktop blob download
         const downloadUrl = initialDownloadUrl;
         const isMobileBrowser =
-          typeof navigator !== "undefined" &&
-          /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+          getMobilePlatformInfo().isMobile ||
+          (typeof navigator !== "undefined" &&
+            /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
         const isSameOriginApi =
           url.startsWith("/api/") ||
           downloadUrl.startsWith("/") ||
@@ -785,14 +792,16 @@ export function useZeroEditsStudio() {
           if (!probe.ok || ctype.includes("text/html") || ctype.includes("application/json") || (clen > 0 && clen < 4096)) {
             throw new Error(`Video unavailable (${probe.status}, ${ctype || "unknown"}, ${clen} bytes)`);
           }
-          const a = document.createElement("a");
-          a.href = downloadUrl;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => {
-            try { document.body.removeChild(a); } catch {}
-          }, 1000);
+          if (!preferGalleryShare) {
+            const a = document.createElement("a");
+            a.href = downloadUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              try { document.body.removeChild(a); } catch {}
+            }, 1000);
+          }
 
           setActiveDownloadNotification((prev) =>
             prev
@@ -800,7 +809,9 @@ export function useZeroEditsStudio() {
                   ...prev,
                   status: "ready",
                   downloadUrl,
-                  message: "Download started! Tap Save Video below if your browser prompts or did not save it:",
+                  message: preferGalleryShare
+                    ? "Ready! Tap 'Save to Photos / Gallery' below or save to Files."
+                    : "Download started! Tap Save Video below if your browser prompts or did not save it:",
                 }
               : null
           );

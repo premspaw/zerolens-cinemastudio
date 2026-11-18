@@ -26,6 +26,7 @@ import {
 import { CaptionStyleId, CAPTION_STYLES, CAPTION_STYLE_LIST } from "@zeroedits/lib/captions/styles";
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 import { getApiUrl } from "../../../../../config/apiConfig";
+import { canShareVideoFiles, getMobilePlatformInfo } from "../../../utils/mobileGallerySave";
 import { type TalkingHeadExplainerStageProps } from "../talkingHeadConstants";
 
 export function useTalkingHeadStudio({
@@ -969,19 +970,24 @@ export function useTalkingHeadStudio({
           throw new Error("Exported MP4 is not ready on server.");
         }
         setDownloadProgress(100);
-        try {
-          const a = document.createElement("a");
-          a.href = readyUrl;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
-        } catch {}
+        const preferGalleryShare = isMobileBrowser && canShareVideoFiles();
+        if (!preferGalleryShare) {
+          try {
+            const a = document.createElement("a");
+            a.href = readyUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+          } catch {}
+        }
         setDownloadModal({
           isOpen: true,
           status: "ready",
           progress: 100,
-          stepMessage: "Your 1080×1920 reel is ready!",
+          stepMessage: preferGalleryShare
+            ? "Ready! Tap 'Save to Photos / Gallery' below."
+            : "Your 1080×1920 reel is ready!",
           directUrl: readyUrl,
           filename,
         });
@@ -1042,22 +1048,27 @@ export function useTalkingHeadStudio({
       }
 
       const blobUrl = URL.createObjectURL(mp4Blob);
+      const preferGalleryShare = getMobilePlatformInfo().isMobile && canShareVideoFiles();
 
-      try {
-        const a = document.createElement("a");
-        a.href = blobUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
-      } catch {}
+      if (!preferGalleryShare) {
+        try {
+          const a = document.createElement("a");
+          a.href = blobUrl;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+        } catch {}
+      }
 
-      // Keep downloadModal OPEN so user can clearly see and click to save!
+      // Keep downloadModal OPEN so mobile users can tap "Save to Photos / Gallery" or "Save to Files"
       setDownloadModal({
         isOpen: true,
         status: "ready",
         progress: 100,
-        stepMessage: "Your 1080×1920 reel is ready!",
+        stepMessage: preferGalleryShare
+          ? "Ready! Tap 'Save to Photos / Gallery' below."
+          : "Your 1080×1920 reel is ready!",
         blobUrl,
         directUrl: serverDirectUrl || blobUrl,
         filename,

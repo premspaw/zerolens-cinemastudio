@@ -1,6 +1,7 @@
 import React from "react";
-import { AlertCircle, CheckCircle2, Download, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, Loader2, Share2 } from "lucide-react";
 import { StoryboardBeat } from "../videoExportTypes";
+import { useGalleryShareFile } from "../../../utils/mobileGallerySave";
 
 interface ExportStatusProgressProps {
   exportError: string | null;
@@ -49,6 +50,15 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
   onClose,
   onStartExport,
 }) => {
+  const fileName = `Zeroedits_${totalDuration}s_Reel.${exportFormat}`;
+  const galleryShare = useGalleryShareFile(
+    downloadUrl,
+    fileName,
+    Boolean(exportComplete && downloadUrl),
+    "ZeroEdits Reel"
+  );
+  const showGalleryBtn = galleryShare.canShareFiles || galleryShare.isMobile;
+
   return (
     <div className="w-full text-center space-y-4 font-['Poppins']">
       {exportError ? (
@@ -57,14 +67,20 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
           <span>{exportError}</span>
         </div>
       ) : exportComplete ? (
-        <div className="rounded-2xl border border-white/10 bg-[#0C0C0E] p-4 text-white text-center space-y-2 shadow-lg">
+        <div className="rounded-2xl border border-white/10 bg-[#0C0C0E] p-4 text-white text-center space-y-2.5 shadow-lg">
           <div className="inline-flex items-center gap-2 text-[14px] font-bold text-[#D5FF40]">
             <CheckCircle2 size={18} className="text-[#D5FF40]" />
-            <span>Download Complete!</span>
+            <span>Export Ready!</span>
           </div>
           <p className="text-[12px] text-[#C0C2B8] leading-snug">
-            Your {renderedFps}fps reel has been generated and saved to your Downloads / Photos gallery as a{" "}
-            <strong className="text-white">.{exportFormat.toUpperCase()}</strong> file.
+            {showGalleryBtn
+              ? galleryShare.feedback || galleryShare.hint
+              : (
+                <>
+                  Your {renderedFps}fps reel has been generated as a{" "}
+                  <strong className="text-white">.{exportFormat.toUpperCase()}</strong> file.
+                </>
+              )}
           </p>
           {usedFallback && (
             <p className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 leading-snug text-left">
@@ -73,14 +89,39 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
             </p>
           )}
           {downloadUrl && (
-            <div className="pt-2">
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2">
+              {showGalleryBtn && (
+                <button
+                  type="button"
+                  onClick={galleryShare.saveToGallery}
+                  disabled={galleryShare.isSharing}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-black text-[12px] font-extrabold shadow-md shadow-[#D5FF40]/20 hover:scale-105 active:scale-95 transition cursor-pointer disabled:opacity-60"
+                >
+                  {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Share2 size={14} />
+                  )}
+                  <span>
+                    {galleryShare.isSharing
+                      ? "Opening Share Sheet..."
+                      : galleryShare.isPreparing && !galleryShare.isPrepared
+                      ? "Preparing for Gallery..."
+                      : "Save to Photos / Gallery"}
+                  </span>
+                </button>
+              )}
               <a
                 href={downloadUrl}
-                download={`Zeroedits_${totalDuration}s_Reel.${exportFormat}`}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#D5FF40]/30 bg-[#D5FF40] text-black text-[11px] font-bold shadow-md shadow-[#D5FF40]/20 hover:scale-105 active:scale-95 transition"
+                download={fileName}
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border text-[11px] font-bold hover:scale-105 active:scale-95 transition ${
+                  showGalleryBtn
+                    ? "border-white/15 bg-[#18181B] hover:bg-white/10 text-white"
+                    : "border-[#D5FF40]/30 bg-[#D5FF40] text-black shadow-md shadow-[#D5FF40]/20"
+                }`}
               >
                 <Download size={13} />
-                <span>Download Again</span>
+                <span>{showGalleryBtn ? "Save to Files (.MP4)" : "Download Again"}</span>
               </a>
             </div>
           )}
