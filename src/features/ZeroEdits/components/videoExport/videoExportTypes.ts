@@ -58,6 +58,7 @@ export interface VideoExportModalProps {
   regeneratedSceneCode?: string;
   regeneratedSceneDuration?: number;
   pipelineBVideoUrl?: string;
+  editPlan?: any;
   regeneratedSceneStart?: number;
   regeneratedSceneCameraPacing?: Array<{ time: number; zoom: number }>;
   galleryBrollSegments?: GalleryBrollSegment[];

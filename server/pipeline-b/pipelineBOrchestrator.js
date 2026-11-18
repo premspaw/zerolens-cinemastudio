@@ -645,7 +645,10 @@ export async function exportPipelineBFinalVideo({ runId }) {
   const finalPath = path.join(runDir, 'final.mp4');
 
   if (fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
-    return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };
+    const existingProbe = await probeMediaExact(finalPath).catch(() => null);
+    if (existingProbe?.width === 1080 && existingProbe?.height === 1920) {
+      return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };
+    }
   }
 
   if (!fs.existsSync(cleanPath) && fs.existsSync(rawPath)) {

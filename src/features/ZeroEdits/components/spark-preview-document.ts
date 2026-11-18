@@ -928,6 +928,35 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
   function buildSerializedRootSvgDataUrl() {
     if (!rootEl) return '';
     try {
+      const liveSvgs = Array.from(rootEl.querySelectorAll('svg'));
+      const hasText = (rootEl.textContent || '').trim().length > 0;
+      if (liveSvgs.length === 0 && !hasText) return '';
+
+      const rootRect = rootEl.getBoundingClientRect();
+      const scaleX = rootRect.width > 0 ? COMP_WIDTH / rootRect.width : 1;
+      const scaleY = rootRect.height > 0 ? COMP_HEIGHT / rootRect.height : 1;
+
+      // Fast, 100% browser-compatible path: when the beat renders SVG graphics (Hydrogen MasterReel / Clay / Vector),
+      // serialize native <svg> nodes directly at their stage coordinates without <foreignObject>
+      if (liveSvgs.length > 0) {
+        const masterStage = rootEl.querySelector('[data-master-stage]');
+        const stageOpacity = masterStage && masterStage instanceof HTMLElement && masterStage.style.opacity
+          ? masterStage.style.opacity
+          : '1';
+        const nestedFragments = liveSvgs.map(function(svgNode) {
+          const r = svgNode.getBoundingClientRect();
+          const x = Math.round((r.left - rootRect.left) * scaleX);
+          const y = Math.round((r.top - rootRect.top) * scaleY);
+          const w = Math.max(1, Math.round(r.width * scaleX)) || COMP_WIDTH;
+          const h = Math.max(1, Math.round(r.height * scaleY)) || COMP_HEIGHT;
+          const vb = svgNode.getAttribute('viewBox') || ('0 0 ' + w + ' ' + h);
+          const inner = svgNode.innerHTML || '';
+          return '<svg x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" viewBox="' + vb + '" overflow="visible">' + inner + '</svg>';
+        }).join('');
+        const pureSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + COMP_WIDTH + '" height="' + COMP_HEIGHT + '" viewBox="0 0 ' + COMP_WIDTH + ' ' + COMP_HEIGHT + '"><g opacity="' + stageOpacity + '" style="font-family:Poppins,Montserrat,Inter,sans-serif;">' + nestedFragments + '</g></svg>';
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pureSvg);
+      }
+
       const clone = rootEl.cloneNode(true);
       if (clone instanceof HTMLElement) {
         clone.style.position = 'relative';
@@ -937,7 +966,7 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
         clone.style.width = COMP_WIDTH + 'px';
         clone.style.height = COMP_HEIGHT + 'px';
         clone.style.background = 'transparent';
-        clone.querySelectorAll('img[src^="http"], image[href^="http"]').forEach(function(n) { n.remove(); });
+        clone.querySelectorAll('img[src^="http"], image[href^="http"], script, link').forEach(function(n) { n.remove(); });
       }
       const headStyles = Array.from(document.head.querySelectorAll('style'))
         .map(function(st) {

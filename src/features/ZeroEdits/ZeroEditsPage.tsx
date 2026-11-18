@@ -988,6 +988,7 @@ export default function ZeroEditsPage() {
             : []
         }
         pipelineBVideoUrl={studio.activeMessage?.finalDownloadUrl || studio.activeMessage?.videoUrl}
+        editPlan={studio.activeMessage?.editPlan}
       />
 
       {/* Floating Credits Notification (Desktop & Mobile) */}

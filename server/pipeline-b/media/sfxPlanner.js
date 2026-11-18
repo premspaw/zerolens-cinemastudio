@@ -345,20 +345,22 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath }) {
     if (!fs.existsSync(cleanPath)) {
       return resolve({ success: false, error: 'Clean video does not exist' });
     }
-    if (!fs.existsSync(sfxPath)) {
-      fs.copyFileSync(cleanPath, outputPath);
-      return resolve({ success: true, outputPath, mixed: false });
-    }
+    const hasSfx = Boolean(sfxPath && fs.existsSync(sfxPath));
+    const filterComplex = hasSfx
+      ? '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[vout];[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]'
+      : '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[vout]';
 
     const args = [
       '-y',
       '-i', cleanPath,
-      '-i', sfxPath,
-      '-filter_complex',
-      '[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]',
-      '-map', '0:v',
-      '-map', '[aout]',
-      '-c:v', 'copy',
+      ...(hasSfx ? ['-i', sfxPath] : []),
+      '-filter_complex', filterComplex,
+      '-map', '[vout]',
+      ...(hasSfx ? ['-map', '[aout]'] : ['-map', '0:a?']),
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-crf', '21',
+      '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
       '-b:a', '192k',
       '-movflags', '+faststart',

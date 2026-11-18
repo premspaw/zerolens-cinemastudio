@@ -36,10 +36,7 @@ export async function compositeHydrogenFinalMp4({
   }
 
   if (!sparkCode || sparkCode.trim().length <= 30) {
-    if (fs.existsSync(sfxPath)) {
-      return mixVideoWithSfx({ cleanPath, sfxPath, outputPath });
-    }
-    fs.copyFileSync(cleanPath, outputPath);
+    await mixVideoWithSfx({ cleanPath, sfxPath, outputPath });
     return outputPath;
   }
 
@@ -142,11 +139,8 @@ export async function compositeHydrogenFinalMp4({
     await ffDone;
     return outputPath;
   } catch (err) {
-    console.warn('[OVERLAY-COMPOSITOR] Falling back to SFX mix only:', err.message);
-    if (fs.existsSync(sfxPath)) {
-      return mixVideoWithSfx({ cleanPath, sfxPath, outputPath });
-    }
-    fs.copyFileSync(cleanPath, outputPath);
+    console.warn('[OVERLAY-COMPOSITOR] Falling back to 9:16 SFX mix:', err.message);
+    await mixVideoWithSfx({ cleanPath, sfxPath, outputPath });
     return outputPath;
   } finally {
     if (browser) await browser.close().catch(() => {});

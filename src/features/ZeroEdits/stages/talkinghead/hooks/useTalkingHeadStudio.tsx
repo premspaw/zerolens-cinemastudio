@@ -980,11 +980,8 @@ export function useTalkingHeadStudio({
         });
       };
 
-      if (isMobileBrowser && (effectiveRunId || activeVideoSrc)) {
-        await triggerServerExport();
-        return;
-      }
-
+      // Always run the deterministic 1080x1920 (9:16) canvas + animation + caption exporter first
+      // on both desktop and mobile so the downloaded MP4 preserves 9:16 framing and all animations
       let mp4Blob: Blob | null = null;
       try {
         mp4Blob = await exportExactExplainerMp4({

@@ -4,6 +4,12 @@ import { renderFrameToCanvas } from "../utils/canvasRenderer";
 import { useAppStore } from "../../../../../store";
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 import { getApiUrl } from "../../../../../config/apiConfig";
+import {
+  exportExactExplainerMp4,
+  buildExplainerScenes,
+  extractWordsFromPlan,
+  resolveActivePalette,
+} from "@zeroedits/lib/pipeline-b/explainer-canvas-renderer";
 
 function isInvalidMediaResponse(res: Response): boolean {
   const ctype = (res.headers.get("content-type") || "").toLowerCase();
@@ -39,6 +45,7 @@ interface UseVideoExportParams {
   regeneratedSceneCode?: string;
   regeneratedSceneDuration?: number;
   pipelineBVideoUrl?: string;
+  editPlan?: any;
   regeneratedSceneStart?: number;
   regeneratedSceneCameraPacing?: Array<{ time: number; zoom: number }>;
   galleryBrollSegments?: GalleryBrollSegment[];
@@ -63,6 +70,7 @@ export const useVideoExportState = ({
   regeneratedSceneCode,
   regeneratedSceneDuration,
   pipelineBVideoUrl,
+  editPlan,
   regeneratedSceneStart,
   regeneratedSceneCameraPacing,
   galleryBrollSegments = [],
@@ -224,7 +232,60 @@ export const useVideoExportState = ({
     // PATH Pipeline B (unless the user explicitly regenerated custom Spark scene code)
     if ((pipelineBRunId || pipelineBVideoUrl) && !regeneratedSceneCode) {
       setPhase("rendering");
+      const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
+      const fileName = `${cleanName || "Zee"}_1080x1920.mp4`;
+      const rawSource =
+        (editPlan as any)?.cleanVideoUrl ||
+        pipelineBVideoUrl ||
+        (pipelineBRunId ? `/api/pipeline-b/media/${pipelineBRunId}/clean` : "");
+      const cleanSourceUrl = rawSource
+        ? (rawSource.startsWith("/api/") ? getApiUrl(rawSource) : rawSource).replace(/\/final(\?.*)?$/, "/clean$1")
+        : "";
+
       try {
+        // Primary: Deterministic 1080x1920 (9:16) canvas + Story Explainer + Hydrogen overlay + captions export
+        if (cleanSourceUrl) {
+          try {
+            const expDur = Math.max(Number(editPlan?.cleanDuration || totalDuration) || 15, 0.5);
+            const expWords = extractWordsFromPlan(editPlan, activeBeatsList as any);
+            const expPalette = resolveActivePalette("auto", topic, editPlan);
+            const expScenes = buildExplainerScenes(expDur, editPlan, expWords, activeBeatsList as any, topic, []);
+            const isCutout = editPlan?.templateId === "cutout" || editPlan?.templateId === "samCutoutExplainer";
+            const mp4Blob = await exportExactExplainerMp4({
+              cleanVideoUrl: cleanSourceUrl,
+              runId: pipelineBRunId,
+              sparkCode: effectiveSparkCode,
+              sparkStart: 0,
+              scenes: expScenes,
+              words: expWords,
+              duration: expDur,
+              palette: expPalette,
+              layoutMode: isCutout ? "cutout_reel" : "auto_reel",
+              captionStyleId: "hormozi",
+              captionSizeScale: 1.0,
+              onProgress: (pct) => {
+                setProgress(pct);
+                setCurrentFrame(Math.round((pct / 100) * totalFrames));
+              },
+            });
+            const blobUrl = URL.createObjectURL(mp4Blob);
+            setDownloadUrl(blobUrl);
+            setExportFormat("mp4");
+            setRenderedFps(30);
+            setProgress(100);
+            setExportComplete(true);
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+            return;
+          } catch (canvasExpErr) {
+            console.warn("[VideoExport] Client 1080x1920 explainer export failed, falling back to server composite:", canvasExpErr);
+          }
+        }
+
         if (pipelineBRunId) {
           try {
             await fetchGenerationWithPolling(
@@ -264,8 +325,6 @@ export const useVideoExportState = ({
               ]
             : []),
         ];
-        const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
-        const fileName = `${cleanName || "Zee"}_Edited.mp4`;
         const isMobileBrowser =
           typeof navigator !== "undefined" &&
           /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);

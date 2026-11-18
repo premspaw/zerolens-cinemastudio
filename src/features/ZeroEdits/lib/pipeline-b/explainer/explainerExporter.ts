@@ -454,6 +454,16 @@ export async function exportExactExplainerMp4(params: {
     const fps = 30;
     const totalFrames = Math.max(1, Math.round(totalDur * fps));
     const sparkStartOffset = Number(params.sparkStart) || 0;
+    const sparkCoveredWindows =
+      params.sparkCode && params.sparkCode.trim().length > 30
+        ? [
+            ...params.sparkCode.matchAll(
+              /\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g
+            ),
+          ]
+            .filter((m) => m[3] !== "tier1_rhythm")
+            .map((m) => ({ start: Number(m[1]), end: Number(m[2]) }))
+        : [];
     const overlayBridge = params.sparkCode && params.sparkCode.trim().length > 30
       ? await createSparkOverlayCaptureBridge(params.sparkCode, totalDur, fps)
       : null;
@@ -516,8 +526,13 @@ export async function exportExactExplainerMp4(params: {
     for (let f = 0; f < totalFrames; f++) {
       const t = Math.min(totalDur - 0.033, +(f / fps).toFixed(4));
       await seekVideoAndWait(video, t);
-      const overlayDrawable = overlayBridge
-        ? await overlayBridge.captureFrame(Math.max(0, t - sparkStartOffset), f)
+      const localSparkT = Math.max(0, t - sparkStartOffset);
+      const isSparkWindowActive =
+        Boolean(overlayBridge) &&
+        (sparkCoveredWindows.length === 0 ||
+          sparkCoveredWindows.some((w) => localSparkT >= w.start && localSparkT < w.end));
+      const overlayDrawable = isSparkWindowActive && overlayBridge
+        ? await overlayBridge.captureFrame(localSparkT, f)
         : null;
       try {
       frameError = null;
@@ -534,7 +549,7 @@ export async function exportExactExplainerMp4(params: {
         captionYOffset,
         captionYPercent,
         hideCaptions,
-        hideStoryVisuals: Boolean(overlayBridge),
+        hideStoryVisuals: Boolean(overlayDrawable),
         overlayDrawable,
         hiddenCalloutIds,
         cutoutPosition,
