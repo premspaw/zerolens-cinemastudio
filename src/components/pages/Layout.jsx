@@ -55,15 +55,13 @@ export function Layout({ children, activeTab, setActiveTab }) {
 
         const syncMobileViewport = () => {
             if (window.innerWidth >= 768) {
+                baselineHeight = window.innerHeight;
                 setIsMobileKeyboardOpen(false);
                 setMobileViewportHeight(null);
                 return;
             }
             const vv = window.visualViewport;
             const currentHeight = vv ? vv.height : window.innerHeight;
-            if (currentHeight > baselineHeight) {
-                baselineHeight = currentHeight;
-            }
             const activeEl = document.activeElement;
             const isTextInputFocused = Boolean(
                 activeEl &&
@@ -74,9 +72,13 @@ export function Layout({ children, activeTab, setActiveTab }) {
                         )) ||
                     activeEl.getAttribute('contenteditable') === 'true')
             );
+            if (!isTextInputFocused || currentHeight > baselineHeight) {
+                baselineHeight = currentHeight;
+            }
             const keyboardVisible =
-                baselineHeight - currentHeight > 120 ||
-                (isTextInputFocused && Boolean(vv) && vv.height < window.innerHeight - 80);
+                isTextInputFocused &&
+                (baselineHeight - currentHeight > 100 ||
+                    (Boolean(vv) && vv.height < window.innerHeight - 80));
 
             setIsMobileKeyboardOpen(keyboardVisible);
             setMobileViewportHeight(keyboardVisible ? Math.round(currentHeight) : null);

@@ -443,7 +443,7 @@ export default function StudioInputConsole({
                   <Sparkles size={13} className="shrink-0" />
                 )}
                 {isGenerating || isGeneratingCode ? (
-                  <span>Directing...</span>
+                  <span>{studioMode === "autoEdit" ? "Editing..." : "Directing..."}</span>
                 ) : (
                   <>
                     <span>

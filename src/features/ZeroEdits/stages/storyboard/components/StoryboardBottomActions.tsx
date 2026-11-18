@@ -1,5 +1,5 @@
-import React from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Loader2, RefreshCw, Clock } from "lucide-react";
 import { Icon3DScissors, Icon3DPlay } from "../../../components/SketchDirectorIcons";
 
 interface StoryboardBottomActionsProps {
@@ -27,25 +27,64 @@ export default function StoryboardBottomActions({
   isSample,
   isPipelineB,
   timing,
-  unifiedMode,
   isBuilding,
   isStoryboarding,
 }: StoryboardBottomActionsProps) {
+  const isWorking = Boolean(
+    isBuilding || isStoryboarding || status === "rendering" || (status === "storyboarding" && !onApproveCuts)
+  );
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!isWorking) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isWorking]);
+
+  const mins = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
+  const secs = String(elapsedSec % 60).padStart(2, "0");
+
   return (
     <div className="font-['Poppins',sans-serif]">
-      {/* Inline status alert in unified mode if building */}
-      {unifiedMode && (isBuilding || isStoryboarding) && (
+      {/* Live status & timer alert across both Mobile & Desktop whenever video/animation is getting ready */}
+      {isWorking && (
         <div
           role="status"
           aria-live="polite"
-          className="mx-3.5 my-2.5 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-3 py-1.5 flex items-center justify-between text-[10.5px]"
+          className="mx-3 my-2.5 rounded-xl border border-[#D5FF40]/35 bg-[#12151E] px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
         >
-          <span className="inline-flex items-center gap-1.5 text-[#D5FF40] font-medium">
-            <Loader2 size={12} className="animate-spin text-[#D5FF40]" aria-hidden="true" />
-            {isBuilding
-              ? "Finishing your video..."
-              : "Reviewing speech & pauses..."}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-[#D5FF40] text-[11.5px] font-bold">
+              <Loader2 size={14} className="animate-spin text-[#D5FF40] shrink-0" aria-hidden="true" />
+              <span>
+                {isPipelineB
+                  ? isStoryboarding
+                    ? "Analyzing speech & cutting dead air..."
+                    : "Editing your video & syncing motion graphics..."
+                  : isStoryboarding
+                  ? "Planning storyboard scenes..."
+                  : "Animating scenes & syncing sound effects..."}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#0A0B0E] border border-[#2A2E3D] px-2 py-0.5 font-mono text-[10px] font-bold text-[#D5FF40] shrink-0">
+              <Clock size={10} className="animate-pulse" />
+              {mins}:{secs}
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-[#0A0B0E] overflow-hidden">
+            <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-[#D5FF40] via-[#00FF87] to-[#D5FF40] animate-pulse" />
+          </div>
+          <p className="text-[10px] leading-relaxed text-[#C0C2B8]">
+            {isPipelineB
+              ? "Your edited video is getting ready in the preview stage — full AI cuts & overlays typically take 1–5 minutes."
+              : "Your animation is getting ready in the preview stage — rendering scenes typically takes 1–3 minutes."}
+          </p>
         </div>
       )}
 

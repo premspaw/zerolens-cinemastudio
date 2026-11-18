@@ -18,30 +18,31 @@ export function MobileNav({ activeTab, setActiveTab }) {
     ];
 
     return (
-        <div className="md:hidden fixed bottom-0 inset-x-0 z-[100] bg-black/60 backdrop-blur-2xl border-t border-white/10 px-2 py-1 pb-safe shadow-[0_-10px_35px_rgba(0,0,0,0.8)]">
-            <div className="flex items-center justify-around relative">
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-[100] bg-black/80 backdrop-blur-2xl border-t border-white/10 px-1.5 py-1 pb-safe shadow-[0_-10px_35px_rgba(0,0,0,0.8)]">
+            <div className="flex items-center justify-between overflow-x-auto no-scrollbar gap-0.5 relative">
                 {mainNavItems.map((item) => {
                     const isActive = activeTab === item.id;
                     return (
                         <button
                             key={item.id}
+                            type="button"
                             onClick={() => setActiveTab(item.id)}
-                            className="flex flex-col items-center justify-center gap-1.5 p-2 transition-all duration-300 relative select-none cursor-pointer group"
+                            className="flex flex-col items-center justify-center gap-1 px-1.5 py-1.5 min-w-[42px] shrink-0 transition-all duration-300 relative select-none cursor-pointer group"
                         >
                             <div className={cn(
                                 "p-1 rounded-xl transition-all duration-300 relative",
-                                isActive ? cn("bg-white/5", item.color) : "text-white/35 group-hover:text-white"
+                                isActive ? cn("bg-white/5", item.color) : "text-white/45 group-hover:text-white"
                             )}
                                  style={isActive ? { boxShadow: `0 0 20px ${item.glow}` } : {}}
                             >
                                 <item.icon 
                                     weight="duotone"
-                                    className={cn("w-5 h-5 transition-transform duration-300", isActive && "scale-110")} 
+                                    className={cn("w-4.5 h-4.5 transition-transform duration-300", isActive && "scale-110")} 
                                 />
                             </div>
                             <span className={cn(
-                                "text-[9px] font-black uppercase tracking-widest transition-all duration-300",
-                                isActive ? "text-white" : "text-white/35 group-hover:text-white/60"
+                                "text-[8px] font-black uppercase tracking-tight transition-all duration-300 whitespace-nowrap",
+                                isActive ? "text-white" : "text-white/45 group-hover:text-white/70"
                             )}>
                                 {item.label}
                             </span>

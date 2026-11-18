@@ -340,42 +340,93 @@ export default function PreviewCard({
     }
   }, [activeVideoUrl, audioStory, proceduralStory, stopVoice]);
 
-  if (isGenerating && !activeVideoUrl) {
+  const [GeneratingClock, setGeneratingElapsedSec] = useState(0);
+  useEffect(() => {
+    if (!isGenerating) {
+      setGeneratingElapsedSec(0);
+      return;
+    }
+    const startMs = Date.now();
+    const id = window.setInterval(() => {
+      setGeneratingElapsedSec(Math.floor((Date.now() - startMs) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isGenerating]);
+
+  if (isGenerating && (!activeVideoUrl || (!editPlan && !finalDownloadUrl && !sparkCode))) {
     const stageMood = inferPipMoodFromContext(generatingStep, "thinking");
     const stageAction = stageMood === "thinking" ? "spin-up" : stageMood === "idea" ? "spin-right" : "float";
     const cleanSpeech = cleanZeeDialogue(generatingStep, stageMood);
+    const isEditingMode =
+      format === "cutout" ||
+      format === "storyExplainer" ||
+      Boolean(editPlan) ||
+      /cut|speech|transcri|edit/i.test(generatingStep || "");
+    const mins = String(Math.floor(GeneratingClock / 60)).padStart(2, "0");
+    const secs = String(GeneratingClock % 60).padStart(2, "0");
+
     return (
       <div
-        className={`aspect-[9/16] w-full rounded-[22px] border-2 border-[#1E2028] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.7)] overflow-hidden relative bg-[#0B0C10] text-white flex flex-col items-center justify-center p-6 text-center select-none ${
+        className={`aspect-[9/16] w-full rounded-[22px] border-2 border-[#252A3A] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.7)] overflow-hidden relative bg-[#0B0C10] text-white flex flex-col items-center justify-between p-5 text-center select-none ${
           compact ? "scale-[0.98]" : ""
         }`}
       >
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(213,255,64,0.12)_0%,transparent_65%)] pointer-events-none" />
         <div className="absolute inset-0 opacity-[0.035] pointer-events-none bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:16px_16px]" />
 
-        <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between text-[9px] mono uppercase tracking-wider text-white/50 px-1 z-10">
-          <div className="flex items-center gap-1.5 font-bold text-amber-400">
+        {/* Top status header + Live Clock */}
+        <div className="w-full flex items-center justify-between text-[9.5px] mono uppercase tracking-wider px-1 z-10">
+          <div className="flex items-center gap-1.5 font-bold text-[#D5FF40]">
             <span className="w-2 h-2 rounded-full bg-[#D5FF40] animate-ping" />
-            <span>Generating Reel</span>
+            <span>{isEditingMode ? "Editing Video" : "Animating Reel"}</span>
           </div>
-          <span className="text-white/40 font-mono">9:16</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#141722] border border-[#2A2E3D] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#D5FF40]">
+            <Loader2 size={10} className="animate-spin text-[#D5FF40]" />
+            {mins}:{secs}
+          </span>
         </div>
 
-        <div className="w-full max-w-[270px] flex flex-col items-center relative z-10">
-          <Pip
-            mood={stageMood}
-            action={stageAction}
-            size={84}
-            interactive={true}
-            showDialogue={true}
-            question={cleanSpeech}
-          />
+        {/* Center Animated Stage */}
+        <div className="w-full max-w-[270px] flex flex-col items-center gap-3 relative z-10 my-auto">
+          <div className="relative flex items-center justify-center">
+            <div className="absolute -inset-3 rounded-full border border-dashed border-[#D5FF40]/30 animate-[spin_10s_linear_infinite] pointer-events-none" />
+            <Pip
+              mood={stageMood}
+              action={stageAction}
+              size={80}
+              interactive={true}
+              showDialogue={true}
+              question={cleanSpeech}
+            />
+          </div>
+
+          <div className="mt-1 rounded-2xl border border-[#242938] bg-[#12151E]/90 px-3.5 py-2.5 w-full space-y-1.5">
+            <p className="text-[11.5px] font-bold text-white">
+              {isEditingMode
+                ? "Your edited video is getting ready..."
+                : "Your animation is getting ready..."}
+            </p>
+            <p className="text-[10px] leading-relaxed text-[#C0C2B8]">
+              {generatingStep
+                ? generatingStep
+                : isEditingMode
+                ? "Cutting dead air, syncing captions & rendering overlays."
+                : "Building scene visuals, motion choreography & sound effects."}
+            </p>
+            <p className="mono text-[9px] text-[#D5FF40]/85 pt-0.5">
+              Est. time: ~1–5 mins • Keep this tab open
+            </p>
+          </div>
         </div>
 
-        <div className="absolute bottom-3.5 inset-x-5 flex items-center justify-center z-10">
-          <div className="w-24 h-1 bg-[#14161D]/10 rounded-full overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-transparent via-[#D5FF40] to-transparent w-full animate-pulse" />
+        {/* Bottom Progress Bar */}
+        <div className="w-full flex flex-col items-center gap-1.5 z-10">
+          <div className="w-full h-1.5 bg-[#14161D] border border-[#252A3A] rounded-full overflow-hidden">
+            <div className="h-full bg-gradient-to-r from-[#D5FF40] via-[#00FF87] to-[#D5FF40] w-2/3 animate-pulse rounded-full" />
           </div>
+          <span className="mono text-[8.5px] uppercase tracking-widest text-[#C0C2B8]">
+            {isEditingMode ? "AI Video Editor Active" : "60fps Motion Engine Active"}
+          </span>
         </div>
       </div>
     );

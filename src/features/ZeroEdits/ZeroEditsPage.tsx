@@ -271,14 +271,12 @@ export default function ZeroEditsPage() {
   React.useEffect(() => {
     if (!readyForAutoEdit || studio.studioMode !== "autoEdit" || !studio.editVideoName) return;
     if (sessionStorage.getItem("zeroLens.startPhoneEdit") !== readyForAutoEdit) return;
-    if (!userProfile?.id && !isAdmin) {
-      setPhoneError("Your take is saved. Sign in with your creator account to start AI Edit.");
-      return;
-    }
-    setPhoneError("");
     sessionStorage.removeItem("zeroLens.startPhoneEdit");
-    void studio.handleSend();
-  }, [readyForAutoEdit, studio.studioMode, studio.editVideoName, studio.handleSend, userProfile?.id, isAdmin]);
+    setPhoneError("");
+    // Do NOT auto-submit immediately: let the creator choose Fast / Normal / Slow pace
+    // and template in the Edit console before clicking "Auto-Edit Video".
+    studio.textareaRef.current?.focus();
+  }, [readyForAutoEdit, studio.studioMode, studio.editVideoName, studio.textareaRef]);
 
   const importPercent =
     phoneImportProgress?.total && phoneImportProgress.total > 0

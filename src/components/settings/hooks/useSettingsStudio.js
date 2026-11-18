@@ -130,32 +130,44 @@ export function useSettingsStudio() {
   useEffect(() => {
     setUseAdminTrialKey(localStorage.getItem('useAdminTrialApiKey') === 'true');
     setAdminTrialKey(localStorage.getItem('adminTrialApiKey') || '');
+    let mounted = true;
+    const safetyTimer = setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 2000);
     const loadUser = async () => {
-      setLoading(true);
+      if (!useAppStore.getState().userProfile) {
+        setLoading(true);
+      }
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user || null;
 
         if (user) {
-          setAuthUser(user);
+          if (mounted) setAuthUser(user);
           const metaName = user.user_metadata?.full_name || user.user_metadata?.name || '';
-          setFullName(metaName);
+          if (mounted && metaName) setFullName(metaName);
           await fetchUserProfile(user.id);
         } else {
           const { data: { user: netUser } } = await supabase.auth.getUser();
           if (netUser) {
-            setAuthUser(netUser);
+            if (mounted) setAuthUser(netUser);
             const metaName = netUser.user_metadata?.full_name || netUser.user_metadata?.name || '';
-            setFullName(metaName);
+            if (mounted && metaName) setFullName(metaName);
             await fetchUserProfile(netUser.id);
           }
         }
       } catch (err) {
         console.error('Failed to load auth user:', err);
+      } finally {
+        clearTimeout(safetyTimer);
+        if (mounted) setLoading(false);
       }
-      setLoading(false);
     };
     loadUser();
+    return () => {
+      mounted = false;
+      clearTimeout(safetyTimer);
+    };
   }, [fetchUserProfile]);
 
   // Sync profile data into form when it loads

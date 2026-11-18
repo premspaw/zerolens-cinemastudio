@@ -1,7 +1,8 @@
 import React from "react";
-import { X, Plus, History } from "lucide-react";
+import { X, Plus, History, Settings } from "lucide-react";
 import { type HeaderTab, DOCK_TABS } from "./AppleDockNav";
 import type { ChatMessageItem } from "../types";
+import { useAppStore } from "../../../store";
 
 export interface StudioMobileDrawerProps {
   isOpen: boolean;
@@ -149,8 +150,24 @@ export default function StudioMobileDrawer({
             })}
         </div>
 
-        <div className="mt-auto pt-4 border-t border-[#2A2E3D] mono text-[11px] text-[#C0C2B8]">
-          v2.4 • 60fps Paper engine active
+        <div className="mt-auto pt-3 border-t border-[#2A2E3D] space-y-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              useAppStore.getState().setActiveTab("settings");
+              onClose();
+            }}
+            className="w-full py-2 px-3 rounded-xl bg-[#0A0B0E] hover:bg-[#1C1F2B] border border-[#2A2E3D] text-white text-[12px] font-semibold flex items-center justify-between transition cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Settings size={14} className="text-[#D5FF40]" />
+              <span>Account &amp; Settings</span>
+            </span>
+            <span className="mono text-[10px] text-[#C0C2B8]">Open →</span>
+          </button>
+          <div className="mono text-[10.5px] text-[#C0C2B8]">
+            v2.4 • 60fps Paper engine active
+          </div>
         </div>
       </div>
     </div>

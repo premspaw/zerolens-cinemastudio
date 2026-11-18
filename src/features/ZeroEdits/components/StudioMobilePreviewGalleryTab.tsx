@@ -242,7 +242,12 @@ export default function StudioMobilePreviewGalleryTab({
                     ? TEMPLATES[effectiveMessage.format]
                     : currentTheme || TEMPLATES.procedural)
                 }
-                isGenerating={isGenerating || isGeneratingCode}
+                isGenerating={
+                  isGenerating ||
+                  isGeneratingCode ||
+                  effectiveMessage?.generationStatus === "storyboarding" ||
+                  effectiveMessage?.generationStatus === "rendering"
+                }
                 generatingStep={generatingStep}
                 sparkCode={effectiveSparkCode}
                 storyboard={effectiveStoryboard}

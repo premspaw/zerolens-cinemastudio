@@ -156,7 +156,12 @@ export default function StudioPreviewSidebar({
           soundEffectsEnabled={soundEffectsEnabled}
           voiceEnabled={Boolean(activeMessage?.voiceEnabled || activeMessage?.voiceTracks?.length)}
           theme={currentTheme}
-          isGenerating={isGenerating || isGeneratingCode}
+          isGenerating={
+            isGenerating ||
+            isGeneratingCode ||
+            activeMessage?.generationStatus === "storyboarding" ||
+            activeMessage?.generationStatus === "rendering"
+          }
           generatingStep={generatingStep}
           sparkCode={currentSparkCode || activeMessage?.sparkCode}
           storyboard={currentStoryboard || activeMessage?.storyboard}
