@@ -48,3 +48,4 @@ export function getRegisteredTemplateManifests() {
 export function getTemplateManifest(id) {
   return CUSTOM_MANIFESTS.get(String(id || '').trim()) || null;
 }
+
