@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Loader2, RefreshCw, Clock } from "lucide-react";
 import { Icon3DScissors, Icon3DPlay } from "../../../components/SketchDirectorIcons";
+import Pip, { type PipMood, type PipActionType } from "../../../components/Pip";
 
 interface StoryboardBottomActionsProps {
   status?: "storyboarding" | "rendering" | "ready" | "error";
@@ -49,6 +50,22 @@ export default function StoryboardBottomActions({
 
   const mins = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
   const secs = String(elapsedSec % 60).padStart(2, "0");
+  const workingSteps: Array<{ mood: PipMood; action: PipActionType; text: string }> = isPipelineB
+    ? [
+        { mood: "listening", action: "tilt-right", text: "Listening to your take & mapping word timings..." },
+        { mood: "reading", action: "float", text: "Cutting out silences, stutters & retakes..." },
+        { mood: "teaching", action: "wave", text: "Adding scene zooms, b-roll & dynamic callouts..." },
+        { mood: "writing", action: "bounce", text: "Syncing captions & sound effects to your voice..." },
+        { mood: "excited", action: "spin-right", text: "Finishing up your edited video — almost ready!" },
+      ]
+    : [
+        { mood: "thinking", action: "tilt-right", text: "Planning your hook & scene transitions..." },
+        { mood: "teaching", action: "wave", text: "Directing each scene's visuals & expressions..." },
+        { mood: "writing", action: "float", text: "Animating 60fps motion graphics & typography..." },
+        { mood: "idea", action: "bounce", text: "Mixing voiceover & sound effects per beat..." },
+        { mood: "excited", action: "spin-right", text: "Stitching your reel together — coming right out!" },
+      ];
+  const currentWorkStep = workingSteps[Math.floor(elapsedSec / 4) % workingSteps.length];
 
   return (
     <div className="font-['Poppins',sans-serif]">
@@ -57,7 +74,7 @@ export default function StoryboardBottomActions({
         <div
           role="status"
           aria-live="polite"
-          className="mx-3 my-2.5 rounded-xl border border-[#D5FF40]/35 bg-[#12151E] px-3.5 py-2.5 flex flex-col gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          className="mx-3 my-2.5 rounded-xl border border-[#D5FF40]/35 bg-[#12151E] px-3.5 py-2.5 flex flex-col gap-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 text-[#D5FF40] text-[11.5px] font-bold">
@@ -76,6 +93,18 @@ export default function StoryboardBottomActions({
               <Clock size={10} className="animate-pulse" />
               {mins}:{secs}
             </span>
+          </div>
+
+          <div className="rounded-xl border border-[#252A3A] bg-[#0B0D14] px-2.5 py-2">
+            <Pip
+              mood={currentWorkStep.mood}
+              action={currentWorkStep.action}
+              size={44}
+              orientation="horizontal"
+              interactive={true}
+              showDialogue={true}
+              question={currentWorkStep.text}
+            />
           </div>
           <div className="w-full h-1.5 rounded-full bg-[#0A0B0E] overflow-hidden">
             <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-[#D5FF40] via-[#00FF87] to-[#D5FF40] animate-pulse" />

@@ -3,7 +3,13 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Disc3, Loader2 } from "lucide-react";
-import Pip, { inferPipMoodFromContext, cleanZeeDialogue } from "../components/Pip";
+import Pip, {
+  inferPipMoodFromContext,
+  inferPipScenePersona,
+  cleanZeeDialogue,
+  type PipMood,
+  type PipActionType,
+} from "../components/Pip";
 import SparkLiveRunner from "./SparkLiveRunner";
 import TalkingHeadExplainerStage from "./TalkingHeadExplainerStage";
 import CinematicStoryStage from "./CinematicStoryStage";
@@ -354,14 +360,45 @@ export default function PreviewCard({
   }, [isGenerating]);
 
   if (isGenerating && (!activeVideoUrl || (!editPlan && !finalDownloadUrl && !sparkCode))) {
-    const stageMood = inferPipMoodFromContext(generatingStep, "thinking");
-    const stageAction = stageMood === "thinking" ? "spin-up" : stageMood === "idea" ? "spin-right" : "float";
-    const cleanSpeech = cleanZeeDialogue(generatingStep, stageMood);
     const isEditingMode =
       format === "cutout" ||
       format === "storyExplainer" ||
       Boolean(editPlan) ||
       /cut|speech|transcri|edit/i.test(generatingStep || "");
+    const phaseIndex = Math.floor(GeneratingClock / 4);
+    const livePhases: Array<{ mood: PipMood; action: PipActionType; text: string }> = isEditingMode
+      ? [
+          { mood: "listening", action: "tilt-right", text: "Listening to your speech & mapping word timestamps..." },
+          { mood: "reading", action: "float", text: "Scanning retakes, pauses & dead air to make clean cuts..." },
+          { mood: "teaching", action: "wave", text: "Choreographing zoom punch-ins & visual callouts per scene..." },
+          { mood: "writing", action: "bounce", text: "Syncing kinetic captions & sound effects to your voice..." },
+          { mood: "excited", action: "spin-right", text: "Polishing your final edited reel — almost ready to watch!" },
+        ]
+      : [
+          { mood: "thinking", action: "tilt-right", text: "Structuring your hook & storyboard beats..." },
+          { mood: "teaching", action: "wave", text: "Designing scene visuals & character expressions..." },
+          { mood: "writing", action: "float", text: "Animating 60fps motion keyframes & transitions..." },
+          { mood: "idea", action: "bounce", text: "Layering voiceover & sound effects across scenes..." },
+          { mood: "excited", action: "spin-right", text: "Stitching all scenes together — your video is coming out!" },
+        ];
+    const activePhase = livePhases[phaseIndex % livePhases.length];
+    const hasSceneBeats = Array.isArray(beats) && beats.length > 0;
+    const previewSceneIdx = hasSceneBeats ? phaseIndex % beats.length : 0;
+    const scenePersona = hasSceneBeats
+      ? inferPipScenePersona(beats[previewSceneIdx], previewSceneIdx, beats.length)
+      : null;
+
+    const stageMood: PipMood = scenePersona
+      ? scenePersona.mood
+      : generatingStep
+      ? inferPipMoodFromContext(generatingStep, activePhase.mood)
+      : activePhase.mood;
+    const stageAction: PipActionType = scenePersona ? scenePersona.action : activePhase.action;
+    const cleanSpeech = scenePersona
+      ? scenePersona.commentary
+      : generatingStep && phaseIndex % 2 === 0
+      ? cleanZeeDialogue(generatingStep, stageMood, isEditingMode)
+      : activePhase.text;
     const mins = String(Math.floor(GeneratingClock / 60)).padStart(2, "0");
     const secs = String(GeneratingClock % 60).padStart(2, "0");
 

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { RefreshCw, LayoutList, LayoutGrid, Clock, Play } from "lucide-react";
-import Pip, { PIP_MOOD_META } from "@zeroedits/components/Pip";
+import Pip, { PIP_MOOD_META, inferPipScenePersona } from "@zeroedits/components/Pip";
 import { StoryboardBeat, sceneTiming } from "../storyboardTypes";
 import StoryboardScenesPills from "./StoryboardScenesPills";
 import StoryboardSceneRecreateComposer from "./StoryboardSceneRecreateComposer";
@@ -105,7 +105,8 @@ export default function StoryboardScenesTab({
     }
   };
 
-  const sceneMood = activeIndex === beats.length - 1 ? "happy" : "thinking";
+  const scenePersona = inferPipScenePersona(activeScene, activeIndex, beats.length);
+  const sceneMood = scenePersona.mood;
 
   return (
     <div className="font-['Geist',sans-serif] bg-[#0A0B0E]">
@@ -313,6 +314,19 @@ export default function StoryboardScenesTab({
                 >
                   {script || "This scene is led by visuals, with no on-screen text specified."}
                 </p>
+              </div>
+
+              {/* Interactive Scene-Aware Zee Director Reaction */}
+              <div className="mt-3 rounded-xl border border-[#2A2E3D]/80 bg-[#0D0F16] px-3 py-2">
+                <Pip
+                  mood={scenePersona.mood}
+                  action={scenePersona.action}
+                  size={44}
+                  orientation="horizontal"
+                  interactive={true}
+                  showDialogue={true}
+                  question={scenePersona.commentary}
+                />
               </div>
             </div>
 
