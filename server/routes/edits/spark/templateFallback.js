@@ -479,6 +479,9 @@ export function buildPipelineATemplateCode({ storyboard, beats = [], format = 'p
     { title: storyboard?.title, beats: inputBeats },
     { durationNum: Number(duration) || 15, formatUsed: format && format !== 'auto' ? format : storyboard?.format || 'paperCard', prompt: factSource, aspectRatio: storyboard?.aspectRatio || '9:16' }
   );
+  if (storyboard?.toon3dSpec) {
+    normalized.toon3dSpec = storyboard.toon3dSpec;
+  }
   const code = buildTemplateRichFallbackSparkCode({
     storyboard: normalized,
     beats: normalized.beats,

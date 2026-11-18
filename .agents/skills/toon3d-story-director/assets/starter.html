@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toon3D Story Player</title>
+<style>
+  :root { color-scheme: dark; --ink:#1b1330; --cream:#fff6e3; --accent:#ffcf6b; }
+  html, body { margin:0; height:100%; background:#0d0f0a; font-family: ui-rounded, "Nunito", "Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  #wrap { position:absolute; inset:0 0 64px 0; display:flex; align-items:center; justify-content:center; }
+  #stage { position:relative; transform-origin:center center; background:#000; }
+  canvas { display:block; }
+  #caps { position:absolute; left:0; right:0; bottom:18%; display:flex; flex-direction:column; align-items:center; gap:10px; pointer-events:none; }
+  .cap { max-width:82%; text-align:center; padding:.35em .9em; border-radius:999px; background:var(--cream); color:var(--ink);
+         font-weight:800; font-size:var(--capsize,44px); line-height:1.15; box-shadow:0 6px 0 rgba(27,19,48,.35); }
+  #ui { position:fixed; left:0; right:0; bottom:0; height:64px; display:flex; align-items:center; gap:12px; padding:0 16px; background:#14170f; color:#e8efe0; }
+  #ui button { background:var(--accent); color:var(--ink); border:0; border-radius:10px; padding:8px 14px; font-weight:800; cursor:pointer; }
+  #ui input[type=range] { flex:1; accent-color:var(--accent); }
+  #ui span { font-variant-numeric:tabular-nums; min-width:92px; text-align:right; }
+  body.capture #ui { display:none; }
+  body.capture #wrap { inset:0; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="wrap"><div id="stage"><canvas id="c"></canvas><div id="caps"></div></div></div>
+<div id="ui"><button id="play">Pause</button><input id="scrub" type="range" min="0" max="1000" value="0"><span id="time">0.00 / 0.00</span></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { createStory, sizeForAspect } from '../scripts/toonkit.js';
+
+const q = new URLSearchParams(location.search);
+const capture = q.has('capture');
+if (capture) document.body.classList.add('capture');
+const url = q.get('story') || '../references/storyboard.example.json';
+const spec = await (await fetch(url)).json();
+const size = sizeForAspect((spec.meta && spec.meta.aspect) || '9:16', Number(q.get('long') || 1280));
+const story = createStory(spec, size);
+
+const canvas = document.getElementById('c'), stage = document.getElementById('stage'), caps = document.getElementById('caps');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(size.width, size.height, false);
+canvas.style.width = size.width + 'px'; canvas.style.height = size.height + 'px';
+stage.style.width = size.width + 'px'; stage.style.height = size.height + 'px';
+stage.style.setProperty('--capsize', Math.round(size.width * 0.06) + 'px');
+
+function fit() {
+  if (capture) { stage.style.transform = 'none'; return; }
+  const k = Math.min(innerWidth / size.width, (innerHeight - 64) / size.height);
+  stage.style.transform = `scale(${k})`;
+}
+addEventListener('resize', fit); fit();
+
+function draw(t) {
+  story.update(t);
+  renderer.render(story.scene, story.camera);
+  caps.innerHTML = story.captionsAt(t).map((c) => `<div class="cap" style="opacity:${c.a.toFixed(3)}">${c.text.replace(/[<>&]/g, '')}</div>`).join('');
+}
+// frame-exact hook used by scripts/render_video.py
+window.__renderFrame = (t) => { draw(t); return true; };
+window.__story = { duration: story.duration, fps: (spec.meta && spec.meta.fps) || 30, width: size.width, height: size.height };
+
+// live playback
+const play = document.getElementById('play'), scrub = document.getElementById('scrub'), label = document.getElementById('time');
+let playing = !capture && !q.has('t'), t = Number(q.get('t') || 0), last = performance.now();
+function ui() { scrub.value = Math.round((t / story.duration) * 1000); label.textContent = `${t.toFixed(2)} / ${story.duration.toFixed(2)}`; play.textContent = playing ? 'Pause' : 'Play'; }
+play.onclick = () => { playing = !playing; last = performance.now(); };
+scrub.oninput = () => { playing = false; t = (scrub.value / 1000) * story.duration; };
+addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); play.onclick(); } });
+function loop(now) {
+  if (playing) { t += (now - last) / 1000; if (t >= story.duration) t = 0; }
+  last = now; draw(t); ui(); requestAnimationFrame(loop);
+}
+draw(t); document.body.dataset.ready = '1';
+if (!capture) requestAnimationFrame(loop);
+</script>
+</body>
+</html>

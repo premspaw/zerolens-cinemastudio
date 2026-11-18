@@ -1,0 +1,1000 @@
+{
+ "meta": {
+  "title": "Character sheet",
+  "duration": 8,
+  "fps": 30,
+  "aspect": "16:9",
+  "seed": 1
+ },
+ "style": {
+  "hero": "#e8644a",
+  "mood": "noon",
+  "rampSteps": 3,
+  "outline": {
+   "enabled": true,
+   "color": "#1b1330",
+   "scale": 1
+  }
+ },
+ "characters": {
+  "kid": {
+   "type": "biped",
+   "build": "kid",
+   "skin": "tan",
+   "hair": "short"
+  },
+  "kid2": {
+   "type": "biped",
+   "build": "kid",
+   "skin": "wheat",
+   "hair": "long",
+   "colors": {
+    "top": "#7a5cff",
+    "bottom": "#2f3a5a"
+   }
+  },
+  "adult": {
+   "type": "biped",
+   "build": "adult",
+   "skin": "brown",
+   "hair": "short",
+   "colors": {
+    "top": "#2fa3a3"
+   }
+  },
+  "elder": {
+   "type": "biped",
+   "build": "elder",
+   "skin": "wheat",
+   "hair": "turban",
+   "accessories": [
+    "beard",
+    "glasses"
+   ],
+   "colors": {
+    "top": "#f4efe3",
+    "bottom": "#f4efe3",
+    "accent": "#e8a53b"
+   }
+  },
+  "chibi": {
+   "type": "biped",
+   "build": "chibi",
+   "skin": "fair",
+   "hair": "bun",
+   "accessories": [
+    "scarf"
+   ],
+   "colors": {
+    "top": "#ff6f91"
+   }
+  },
+  "cap": {
+   "type": "biped",
+   "build": "kid",
+   "skin": "deep",
+   "hair": "cap",
+   "accessories": [
+    "backpack"
+   ],
+   "colors": {
+    "accent": "#3b82f6",
+    "top": "#ffd24a"
+   }
+  },
+  "skirt": {
+   "type": "biped",
+   "build": "adult",
+   "skin": "tan",
+   "hair": "long",
+   "accessories": [
+    "skirt"
+   ],
+   "colors": {
+    "top": "#e8644a",
+    "accent2": "#2c7a5a"
+   }
+  },
+  "dog": {
+   "type": "quad",
+   "kind": "dog"
+  },
+  "bull": {
+   "type": "quad",
+   "kind": "bull"
+  },
+  "deer": {
+   "type": "quad",
+   "kind": "deer"
+  },
+  "cat": {
+   "type": "quad",
+   "kind": "cat"
+  },
+  "blob": {
+   "type": "blob",
+   "size": 0.5,
+   "antenna": true
+  }
+ },
+ "scenes": [
+  {
+   "id": "sheet_clips_a",
+   "start": 0,
+   "end": 2,
+   "mood": "noon",
+   "world": {
+    "ground": {
+     "grass": 0,
+     "patches": 0
+    },
+    "layers": [
+     {
+      "kind": "ridge",
+      "z": -60,
+      "height": 16,
+      "seed": 2
+     }
+    ]
+   },
+   "actors": [
+    {
+     "id": "a0",
+     "ref": "kid",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -5.5,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "idle",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a1",
+     "ref": "kid",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -3.3000000000000003,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "walk",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "ref": "kid",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -1.1,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "run",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a3",
+     "ref": "kid",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        1.1,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "jump",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "ref": "kid",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        3.3000000000000003,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "wave",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a5",
+     "ref": "kid",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        5.5,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "cheer",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    }
+   ],
+   "camera": {
+    "shot": "static",
+    "keys": [
+     {
+      "t": 0,
+      "pos": [
+       0,
+       1.5,
+       13
+      ],
+      "look": [
+       0,
+       0.9,
+       0
+      ],
+      "fov": 40
+     }
+    ]
+   }
+  },
+  {
+   "id": "sheet_clips_b",
+   "start": 2,
+   "end": 4,
+   "mood": "dawn",
+   "world": {
+    "ground": {
+     "grass": 0,
+     "patches": 0
+    },
+    "layers": [
+     {
+      "kind": "ridge",
+      "z": -60,
+      "height": 16,
+      "seed": 2
+     }
+    ]
+   },
+   "actors": [
+    {
+     "id": "a0",
+     "ref": "kid2",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -5.5,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "point",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "neutral"
+      }
+     ]
+    },
+    {
+     "id": "a1",
+     "ref": "kid2",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -3.3000000000000003,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "scared",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "scared"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "ref": "kid2",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -1.1,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "sit",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "neutral"
+      }
+     ]
+    },
+    {
+     "id": "a3",
+     "ref": "kid2",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        1.1,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "meditate",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "sleepy"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "ref": "kid2",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        3.3000000000000003,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "namaste",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "neutral"
+      }
+     ]
+    },
+    {
+     "id": "a5",
+     "ref": "kid2",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        5.5,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "fall",
+       "inPlace": true,
+       "speed": 1,
+       "dur": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "neutral"
+      }
+     ]
+    }
+   ],
+   "camera": {
+    "shot": "static",
+    "keys": [
+     {
+      "t": 0,
+      "pos": [
+       0,
+       1.5,
+       13
+      ],
+      "look": [
+       0,
+       0.9,
+       0
+      ],
+      "fov": 40
+     }
+    ]
+   }
+  },
+  {
+   "id": "sheet_builds",
+   "start": 4,
+   "end": 6,
+   "mood": "pastel",
+   "world": {
+    "ground": {
+     "grass": 0,
+     "patches": 0
+    },
+    "layers": [
+     {
+      "kind": "ridge",
+      "z": -60,
+      "height": 16,
+      "seed": 2
+     }
+    ]
+   },
+   "actors": [
+    {
+     "id": "a0",
+     "ref": "adult",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -5.5,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "talk",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ],
+     "talk": [
+      {
+       "t0": 0,
+       "t1": 2,
+       "amt": 1
+      }
+     ]
+    },
+    {
+     "id": "a1",
+     "ref": "elder",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -3.3000000000000003,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "shrug",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "surprised"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "ref": "chibi",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -1.1,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "idle",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a3",
+     "ref": "cap",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        1.1,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "sit",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "ref": "skirt",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        3.3000000000000003,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "idle",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a5",
+     "ref": "kid",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        5.5,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "talk",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ],
+     "talk": [
+      {
+       "t0": 0,
+       "t1": 2,
+       "amt": 0.8
+      }
+     ]
+    }
+   ],
+   "camera": {
+    "shot": "static",
+    "keys": [
+     {
+      "t": 0,
+      "pos": [
+       0,
+       1.5,
+       13
+      ],
+      "look": [
+       0,
+       0.9,
+       0
+      ],
+      "fov": 40
+     }
+    ]
+   }
+  },
+  {
+   "id": "sheet_animals",
+   "start": 6,
+   "end": 8,
+   "mood": "golden_hour",
+   "world": {
+    "ground": {
+     "grass": 0,
+     "patches": 0
+    },
+    "layers": [
+     {
+      "kind": "ridge",
+      "z": -60,
+      "height": 16,
+      "seed": 2
+     }
+    ]
+   },
+   "actors": [
+    {
+     "id": "a0",
+     "ref": "dog",
+     "face": "fixed",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -6.0,
+        0,
+        0
+       ],
+       "rotY": 70
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "walk",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a1",
+     "ref": "bull",
+     "face": "fixed",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -3.5999999999999996,
+        0,
+        0
+       ],
+       "rotY": 70
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "walk",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "ref": "deer",
+     "face": "fixed",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        -1.2,
+        0,
+        0
+       ],
+       "rotY": 70
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "run",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a3",
+     "ref": "cat",
+     "face": "fixed",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        1.2,
+        0,
+        0
+       ],
+       "rotY": 70
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "idle",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "ref": "blob",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        3.5999999999999996,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "jump",
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    },
+    {
+     "id": "a5",
+     "ref": "blob",
+     "face": "camera",
+     "path": [
+      {
+       "t": 0,
+       "pos": [
+        6.0,
+        0,
+        0
+       ]
+      }
+     ],
+     "clips": [
+      {
+       "t": 0,
+       "clip": "walk",
+       "inPlace": true,
+       "speed": 1
+      }
+     ],
+     "emote": [
+      {
+       "t": 0,
+       "emote": "happy"
+      }
+     ]
+    }
+   ],
+   "camera": {
+    "shot": "static",
+    "keys": [
+     {
+      "t": 0,
+      "pos": [
+       0,
+       1.5,
+       13
+      ],
+      "look": [
+       0,
+       0.9,
+       0
+      ],
+      "fov": 40
+     }
+    ]
+   }
+  }
+ ]
+}

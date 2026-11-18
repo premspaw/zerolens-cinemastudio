@@ -65,6 +65,7 @@ import { story2ZoomExpr } from './edits/storyteller/storytellerCamera.js';
 import { sparkClayRichnessError, clayHasBeatSelection } from './edits/templates/clay3d/clayGate.js';
 import { CLAY_HERO_KEYS, resolveClayHeroKey, normalizeClayProps } from './edits/templates/clay3d/clayHeroes.js';
 import { buildClay3dFallbackCode } from './edits/templates/clay3d/clayFallback.js';
+import { validateToon3dSpec } from './edits/templates/toon3d/toon3dFallback.js';
 import { PIPELINE_A_TEMPLATES, FORMAT_DIRECTIONS, pickSmartFormat } from './edits/spark/templateDefinitions.js';
 import { extractJsonObject, extractCodeBlock, extractResponseOutputText, parseDataUri } from './edits/shared/llmParsers.js';
 
@@ -764,7 +765,43 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
 
     // Only use the static locked template engine if explicitly requested via PIPELINE_A_TEMPLATE_FIRST=true or templateFirst: true.
     // By default, run Gemini 4 Hydrogen code synthesis so bespoke characters and scenes are generated.
+    // Toon3D Story Director uses a validated Storyboard JSON + @toon3d/toonkit Three.js runtime (never raw Three.js code)
+    if (resolvedFormat === 'toon3d' && !storyboard?.toon3dSpec) {
+      try {
+        const toonRes = await callUnifiedDirectorLLM({
+          deps,
+          role: 'director',
+          engine: resolvedEngine,
+          systemInstruction: `You are the Toon3D Story Director (.agents/skills/toon3d-story-director/SKILL.md). Output ONLY a valid Toon3D storyboard JSON object using the strict closed vocabulary:
+- moods: ["golden_hour", "noon", "dawn", "dusk", "night", "storm", "mist", "pastel"]
+- bodyTypes: ["biped", "quad", "blob"], builds: ["kid", "adult", "elder", "chibi"], hair: ["none", "short", "bun", "turban", "cap", "long"], skins: ["fair", "wheat", "tan", "brown", "deep"], quads: ["dog", "bull", "deer", "cat"]
+- clips.biped: ["idle", "walk", "run", "jump", "wave", "cheer", "point", "scared", "sit", "meditate", "namaste", "talk", "fall", "sleep", "shrug"]
+- clips.quad/blob: ["idle", "walk", "run", "jump", "sit"]
+- emotes: ["neutral", "happy", "sad", "angry", "surprised", "scared", "sleepy", "determined", "laugh"]
+- props: ["tree", "pine", "palm", "rock", "house", "hut", "temple", "mountain", "cloud", "sun", "moon", "kite", "lantern", "diya", "flower", "fence"]
+- particles: ["fireflies", "rain", "snow", "leaves", "dust", "embers", "stars"]
+- shots: ["static", "dolly", "orbit", "crane", "track", "dolly_zoom", "parallax_truck", "handheld", "whip"]
+Scenes must tile 0 to ${durationNum}s with 3 ridge layers (z: -45, -85, -140), actors, camera keys/orbit, and captions (<= 9 words).`,
+          userPrompt: `Create a ${durationNum}s 9:16 Toon3D storyboard JSON for topic: "${topic || storyboard?.title || 'Animated Story'}"\nBeats:\n${JSON.stringify(beats, null, 2)}`,
+          reasoningEffort: 'low',
+          maxOutputTokens: 8192,
+          temperature: 0.4,
+          preferGemini: true,
+          timeoutMs: 35000,
+        });
+        const candidateSpec = extractJsonObject(toonRes.text);
+        if (candidateSpec && validateToon3dSpec(candidateSpec).ok) {
+          if (storyboard && typeof storyboard === 'object') {
+            storyboard.toon3dSpec = candidateSpec;
+          }
+        }
+      } catch (toonErr) {
+        console.warn('[/api/code] Toon3D LLM spec fallback to deterministic builder:', toonErr?.message);
+      }
+    }
+
     const templateFirst =
+      resolvedFormat === 'toon3d' ||
       process.env.PIPELINE_A_TEMPLATE_FIRST === 'true' ||
       Boolean(req.body?.templateFirst);
     if (templateFirst) {

@@ -9,6 +9,8 @@
 // automatically merge any registered manifest without touching 15 files!
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { buildToon3dFallbackCode } from './toon3d/toon3dFallback.js';
+
 const CUSTOM_MANIFESTS = new Map();
 
 /**
@@ -48,4 +50,50 @@ export function getRegisteredTemplateManifests() {
 export function getTemplateManifest(id) {
   return CUSTOM_MANIFESTS.get(String(id || '').trim()) || null;
 }
+
+// Register built-in plug-in templates
+registerTemplateManifest({
+  id: 'toon3d',
+  label: 'Toon 3D Story',
+  shortLabel: 'Toon 3D',
+  category: 'Character & Story',
+  tagline: 'Three.js cel-shaded 3D worlds with parallax ridges, orbiting cameras, biped/animal rigs & ink outlines.',
+  swatch: 'linear-gradient(135deg, #FFF6E3 0%, #E8644A 52%, #1B1330 100%)',
+  accent: '#E8644A',
+  skill: '.agents/skills/toon3d-story-director/SKILL.md',
+  files: [
+    'server/routes/edits/templates/toon3d/toon3dFallback.js',
+    '.agents/skills/toon3d-story-director/SKILL.md',
+    '.agents/skills/toon3d-story-director/scripts/toonkit.js',
+  ],
+  keywordsRegex: /\b(toon\s*3d|toon3d|three\.?js|cel[\s-]*shaded\s*3d|3d\s*toon|3d\s*story|clay[\s-]*toon)\b/i,
+  theme: {
+    name: 'Toon 3D Story (Three.js Cel-Shaded 3D)',
+    bg: '#1B1330',
+    paper: '#FFF6E3',
+    ink: '#1B1330',
+    accent: '#E8644A',
+    secondary: '#FFCF6B',
+    muted: '#B8B2C8',
+    border: '#1B1330',
+    fontDisplay: "'Nunito', 'Plus Jakarta Sans', sans-serif",
+    fontSans: "'Nunito', 'Plus Jakarta Sans', sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      'Three.js procedural 3D cartoon-style (toon / cel-shaded) story world with 3-step gradient ramps, inverted-hull ink outlines, biped/animal rigs, multi-layer parallax ridges, and cinematic dolly/orbit/track camera moves',
+  },
+  direction: `### VISUAL SYSTEM: TOON 3D STORY DIRECTOR (THREE.JS CEL-SHADED 3D WORLD)
+- **Engine**: Procedural 3D toon world powered by Three.js (\`@toon3d/toonkit\`) with 3-step cel-shading ramps, inverted-hull ink outlines (\`#1B1330\`), multi-layer parallax mountain ridges (\`z: -45, -85, -140\`), and real 3D camera moves (\`parallax_truck\`, \`track\`, \`orbit\`, \`dolly\`, \`crane\`).
+- **Cast & World**: Biped (\`kid\`, \`adult\`, \`elder\`, \`chibi\`), quad (\`dog\`, \`cat\`, \`deer\`, \`bull\`), and \`blob\` characters acting out the story across atmospheric moods (\`golden_hour\`, \`noon\`, \`dawn\`, \`dusk\`, \`night\`, \`storm\`, \`mist\`, \`pastel\`).`,
+  demoDurationSec: 15,
+  samplePrompt: 'The Kite and the Monsoon — a kid and dog chase a red kite from golden hour through monsoon rain to dawn',
+  sampleBeats: [
+    { id: 1, start: 0, end: 3.5, headline: 'ONE EVENING KITE', script: 'Every evening, one kite.' },
+    { id: 2, start: 3.5, end: 7, headline: 'EARLY MONSOON', script: 'Then the monsoon came early.' },
+    { id: 3, start: 7, end: 11, headline: 'LET IT FLY', script: 'Some things you let fly.' },
+    { id: 4, start: 11, end: 15, headline: 'RETURN AT DAWN', script: 'The wind always brings it back.' },
+  ],
+  fallbackBuilder: buildToon3dFallbackCode,
+});
+
 

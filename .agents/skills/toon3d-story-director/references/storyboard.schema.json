@@ -1,0 +1,912 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Toon3D storyboard",
+  "type": "object",
+  "required": [
+    "meta",
+    "style",
+    "characters",
+    "scenes"
+  ],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": [
+        "duration",
+        "aspect"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "number"
+        },
+        "fps": {
+          "type": "integer",
+          "default": 30
+        },
+        "aspect": {
+          "type": "string",
+          "pattern": "^\\d+:\\d+$"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      }
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "hero": {
+          "type": "string",
+          "description": "hex; every colour is derived from it"
+        },
+        "mood": {
+          "enum": [
+            "golden_hour",
+            "noon",
+            "dawn",
+            "dusk",
+            "night",
+            "storm",
+            "mist",
+            "pastel"
+          ]
+        },
+        "rampSteps": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 5
+        },
+        "outline": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "color": {
+              "type": "string"
+            },
+            "scale": {
+              "type": "number"
+            }
+          }
+        },
+        "palette": {
+          "type": "object",
+          "description": "optional hex overrides: hero, accent, ground, foliage, roof, ..."
+        }
+      }
+    },
+    "characters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "biped",
+              "quad",
+              "blob"
+            ]
+          },
+          "build": {
+            "enum": [
+              "kid",
+              "adult",
+              "elder",
+              "chibi"
+            ]
+          },
+          "skin": {
+            "type": "string"
+          },
+          "hair": {
+            "enum": [
+              "none",
+              "short",
+              "bun",
+              "turban",
+              "cap",
+              "long"
+            ]
+          },
+          "accessories": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "beard",
+                "glasses",
+                "scarf",
+                "backpack",
+                "skirt"
+              ]
+            }
+          },
+          "kind": {
+            "enum": [
+              "dog",
+              "bull",
+              "deer",
+              "cat"
+            ]
+          },
+          "size": {
+            "type": "number"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "colors": {
+            "type": "object",
+            "description": "top, bottom, shoe, hair, accent, accent2, cheek, body"
+          },
+          "seed": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "start",
+          "end",
+          "camera"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "mood": {
+            "enum": [
+              "golden_hour",
+              "noon",
+              "dawn",
+              "dusk",
+              "night",
+              "storm",
+              "mist",
+              "pastel"
+            ]
+          },
+          "in": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "cut",
+                  "fade"
+                ]
+              },
+              "dur": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string"
+              }
+            }
+          },
+          "out": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "cut",
+                  "fade"
+                ]
+              },
+              "dur": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string"
+              }
+            }
+          },
+          "world": {
+            "type": "object",
+            "properties": {
+              "fog": {
+                "type": "number",
+                "description": "multiplier on the mood fog density (0 = none)"
+              },
+              "ground": {
+                "oneOf": [
+                  {
+                    "const": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "color": {
+                        "type": "string"
+                      },
+                      "radius": {
+                        "type": "number"
+                      },
+                      "patches": {
+                        "type": "integer"
+                      },
+                      "grass": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                ]
+              },
+              "layers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "z"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "ridge"
+                      ]
+                    },
+                    "z": {
+                      "type": "number",
+                      "maximum": -20
+                    },
+                    "height": {
+                      "type": "number"
+                    },
+                    "seed": {
+                      "type": "integer"
+                    },
+                    "peaky": {
+                      "type": "boolean"
+                    },
+                    "color": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "props": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "prop"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "prop": {
+                      "enum": [
+                        "tree",
+                        "pine",
+                        "palm",
+                        "rock",
+                        "house",
+                        "hut",
+                        "temple",
+                        "mountain",
+                        "cloud",
+                        "sun",
+                        "moon",
+                        "kite",
+                        "lantern",
+                        "diya",
+                        "flower",
+                        "fence"
+                      ]
+                    },
+                    "pos": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "s": {
+                      "type": "number"
+                    },
+                    "rotY": {
+                      "type": "number",
+                      "description": "degrees"
+                    },
+                    "opts": {
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "array"
+                    },
+                    "attach": {
+                      "type": "object",
+                      "description": "{actor, joint (handL|handR|head...), offset}"
+                    }
+                  }
+                }
+              },
+              "scatter": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "prop",
+                    "count",
+                    "area"
+                  ],
+                  "properties": {
+                    "prop": {
+                      "enum": [
+                        "tree",
+                        "pine",
+                        "palm",
+                        "rock",
+                        "house",
+                        "hut",
+                        "temple",
+                        "mountain",
+                        "cloud",
+                        "sun",
+                        "moon",
+                        "kite",
+                        "lantern",
+                        "diya",
+                        "flower",
+                        "fence"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "area": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "[xmin,zmin,xmax,zmax]"
+                    },
+                    "s": {},
+                    "seed": {
+                      "type": "integer"
+                    },
+                    "avoid": {
+                      "type": "array",
+                      "description": "[[x,z,radius],...]"
+                    }
+                  }
+                }
+              },
+              "particles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "fireflies",
+                        "rain",
+                        "snow",
+                        "leaves",
+                        "dust",
+                        "embers",
+                        "stars"
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "maximum": 400
+                    },
+                    "area": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "center": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "actors": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": [
+                "ref"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "ref": {
+                  "type": "string"
+                },
+                "scale": {
+                  "type": "number"
+                },
+                "face": {
+                  "description": "travel | fixed | camera | actor:<id>, or a list of {t, mode}"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "t",
+                      "pos"
+                    ],
+                    "properties": {
+                      "t": {
+                        "type": "number"
+                      },
+                      "pos": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "rotY": {
+                        "type": "number"
+                      },
+                      "ease": {
+                        "enum": [
+                          "linear",
+                          "inQuad",
+                          "outQuad",
+                          "inOutQuad",
+                          "inCubic",
+                          "outCubic",
+                          "inOutCubic",
+                          "inOutSine",
+                          "outSine",
+                          "inBack",
+                          "outBack",
+                          "outElastic",
+                          "outBounce",
+                          "hold"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "clips": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "t",
+                      "clip"
+                    ],
+                    "properties": {
+                      "t": {
+                        "type": "number"
+                      },
+                      "clip": {
+                        "type": "string",
+                        "description": "see vocab.clips[bodyType]"
+                      },
+                      "speed": {
+                        "type": "number"
+                      },
+                      "amp": {
+                        "type": "number"
+                      },
+                      "dur": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      },
+                      "inPlace": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "emote": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "t",
+                      "emote"
+                    ],
+                    "properties": {
+                      "t": {
+                        "type": "number"
+                      },
+                      "emote": {
+                        "enum": [
+                          "neutral",
+                          "happy",
+                          "sad",
+                          "angry",
+                          "surprised",
+                          "scared",
+                          "sleepy",
+                          "determined",
+                          "laugh"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "talk": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "t0",
+                      "t1"
+                    ],
+                    "properties": {
+                      "t0": {
+                        "type": "number"
+                      },
+                      "t1": {
+                        "type": "number"
+                      },
+                      "amt": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                },
+                "look": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "t"
+                    ],
+                    "properties": {
+                      "t": {
+                        "type": "number"
+                      },
+                      "target": {
+                        "description": "\"camera\" | [x,y,z] | {actor|prop, offset} | null"
+                      },
+                      "w": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "from",
+                "to"
+              ],
+              "properties": {
+                "from": {
+                  "type": "object"
+                },
+                "to": {
+                  "type": "object"
+                },
+                "sag": {
+                  "type": "number"
+                },
+                "color": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "camera": {
+            "type": "object",
+            "properties": {
+              "shot": {
+                "enum": [
+                  "static",
+                  "dolly",
+                  "orbit",
+                  "crane",
+                  "track",
+                  "dolly_zoom",
+                  "parallax_truck",
+                  "handheld",
+                  "whip"
+                ]
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "t"
+                  ],
+                  "properties": {
+                    "t": {
+                      "type": "number"
+                    },
+                    "pos": {
+                      "oneOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "actor": {
+                              "type": "string"
+                            },
+                            "prop": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 3,
+                              "maxItems": 3
+                            },
+                            "lag": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "look": {
+                      "oneOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "actor": {
+                              "type": "string"
+                            },
+                            "prop": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 3,
+                              "maxItems": 3
+                            },
+                            "lag": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "fov": {
+                      "type": "number",
+                      "minimum": 20,
+                      "maximum": 75
+                    },
+                    "roll": {
+                      "type": "number",
+                      "description": "degrees"
+                    },
+                    "ease": {
+                      "enum": [
+                        "linear",
+                        "inQuad",
+                        "outQuad",
+                        "inOutQuad",
+                        "inCubic",
+                        "outCubic",
+                        "inOutCubic",
+                        "inOutSine",
+                        "outSine",
+                        "inBack",
+                        "outBack",
+                        "outElastic",
+                        "outBounce",
+                        "hold"
+                      ]
+                    }
+                  }
+                }
+              },
+              "orbit": {
+                "type": "object",
+                "required": [
+                  "center",
+                  "radius",
+                  "angle",
+                  "height"
+                ],
+                "properties": {
+                  "center": {
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "actor": {
+                            "type": "string"
+                          },
+                          "prop": {
+                            "type": "string"
+                          },
+                          "offset": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "minItems": 3,
+                            "maxItems": 3
+                          },
+                          "lag": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "radius": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "angle": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "height": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "lookOffset": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "fov": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "ease": {
+                    "enum": [
+                      "linear",
+                      "inQuad",
+                      "outQuad",
+                      "inOutQuad",
+                      "inCubic",
+                      "outCubic",
+                      "inOutCubic",
+                      "inOutSine",
+                      "outSine",
+                      "inBack",
+                      "outBack",
+                      "outElastic",
+                      "outBounce",
+                      "hold"
+                    ]
+                  },
+                  "t0": {
+                    "type": "number"
+                  },
+                  "t1": {
+                    "type": "number"
+                  }
+                }
+              },
+              "shake": {
+                "type": "object",
+                "properties": {
+                  "amp": {
+                    "type": "number"
+                  },
+                  "freq": {
+                    "type": "number"
+                  },
+                  "rot": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "captions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "t",
+                "text"
+              ],
+              "properties": {
+                "t": {
+                  "type": "number"
+                },
+                "dur": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 60
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

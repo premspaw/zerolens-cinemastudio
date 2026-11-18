@@ -14,6 +14,7 @@ export type FormatType =
   | "anime"
   | "glass"
   | "clay3d"
+  | "toon3d"
   | "stickman";
 
 export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
@@ -401,6 +402,13 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "Tactile clay 3D stop-motion, plasticine diorama, squash-and-stretch",
     font: "Montserrat",
   },
+  toon3d: {
+    bg: "#1B1330",
+    paper: "#FFF6E3",
+    accent: "#E8644A",
+    effect: "Three.js cel-shaded 3D story world with parallax ridges, orbiting cameras & ink outlines",
+    font: "Nunito, Plus Jakarta Sans",
+  },
   stickman: {
     bg: "#E4DFD3",
     paper: "#EDE9DF",
@@ -423,6 +431,13 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Auto",
     swatch: "linear-gradient(135deg, #D5FF40 0%, #00D9FF 100%)",
     desc: "AI decides theme & style",
+  },
+  {
+    id: "toon3d",
+    label: "Toon 3D Story",
+    shortLabel: "Toon 3D",
+    swatch: "linear-gradient(135deg, #FFF6E3 0%, #E8644A 52%, #1B1330 100%)",
+    desc: "Three.js cel-shaded 3D story world with parallax ridges & orbiting cameras",
   },
   {
     id: "clay3d",

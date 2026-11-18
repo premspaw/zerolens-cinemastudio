@@ -790,6 +790,7 @@ export async function renderClayReelToMp4({
         }
         if (
           url.includes('unpkg.com') ||
+          url.includes('jsdelivr.net') ||
           url.includes('googleapis.com') ||
           url.includes('gstatic.com') ||
           url.includes('cdnjs.cloudflare.com')

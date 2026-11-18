@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import ts from 'typescript';
 import { validateClayReelHtml } from '../../clayPipelineRenderer.js';
+import { validateToon3dSpec } from '../templates/toon3d/toon3dFallback.js';
 
 export function stripTechnicalHudFromSparkCode(code = '') {
   const src = String(code || '');
@@ -19,6 +20,16 @@ export function sparkCodeContractError(code = '') {
   const src = String(code || '');
   if (!src.trim()) return 'Empty code returned';
   if (/^\s*<!doctype\s+html/i.test(src) || /^\s*<html[\s>]/i.test(src) || /<script\s+id=["']storyboard["']/i.test(src)) {
+    if (/@toon3d\/toonkit/.test(src)) {
+      const m = src.match(/<script\s+id=["']storyboard["'][^>]*>([\s\S]*?)<\/script>/i);
+      if (!m?.[1]) return 'Missing Toon3D storyboard JSON script block';
+      try {
+        const check = validateToon3dSpec(JSON.parse(m[1]));
+        return check.ok ? null : check.errors[0] || 'Invalid Toon3D storyboard spec';
+      } catch (e) {
+        return `Invalid Toon3D storyboard JSON: ${e.message}`;
+      }
+    }
     const htmlCheck = validateClayReelHtml(src);
     return htmlCheck.passed ? null : htmlCheck.violations[0] || 'Invalid reel.html contract';
   }

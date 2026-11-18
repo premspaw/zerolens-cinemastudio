@@ -20,6 +20,23 @@ const inFlightDemoRenders = new Map();
 
 export const TEMPLATE_HOUSE_CATALOG = [
   {
+    id: 'toon3d',
+    label: 'Toon 3D Story',
+    shortLabel: 'Toon 3D',
+    category: 'Character & Story',
+    tagline: 'Three.js cel-shaded 3D worlds with parallax ridges, orbiting cameras, biped/animal rigs & ink outlines.',
+    swatch: 'linear-gradient(135deg, #FFF6E3 0%, #E8644A 52%, #1B1330 100%)',
+    accent: '#E8644A',
+    demoDurationSec: 15,
+    samplePrompt: 'The Kite and the Monsoon — a kid and dog chase a red kite from golden hour through monsoon rain to dawn',
+    sampleBeats: [
+      { id: 1, start: 0, end: 3.5, headline: 'ONE EVENING KITE', script: 'Every evening, one kite.' },
+      { id: 2, start: 3.5, end: 7, headline: 'EARLY MONSOON', script: 'Then the monsoon came early.' },
+      { id: 3, start: 7, end: 11, headline: 'LET IT FLY', script: 'Some things you let fly.' },
+      { id: 4, start: 11, end: 15, headline: 'RETURN AT DAWN', script: 'The wind always brings it back.' },
+    ],
+  },
+  {
     id: 'stickman',
     label: 'Stickman DEMIC',
     shortLabel: 'Stickman',
