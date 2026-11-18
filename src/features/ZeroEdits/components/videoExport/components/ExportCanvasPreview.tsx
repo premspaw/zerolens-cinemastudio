@@ -26,7 +26,7 @@ export const ExportCanvasPreview: React.FC<ExportCanvasPreviewProps> = ({
   outputResolution,
 }) => {
   return (
-    <div className="relative w-[216px] h-[384px] rounded-[20px] border border-white/10 shadow-[0_6px_24px_rgba(0,0,0,0.6)] overflow-hidden bg-[#0C0C0E] mb-5 font-['Poppins']">
+    <div className="relative w-[144px] h-[256px] sm:w-[216px] sm:h-[384px] rounded-[20px] border border-white/10 shadow-[0_6px_24px_rgba(0,0,0,0.6)] overflow-hidden bg-[#0C0C0E] mb-3 sm:mb-5 shrink-0 font-['Poppins']">
       {hasSparkCode && (
         <div className="w-full h-full relative pointer-events-none">
           <SparkLiveRunner

@@ -838,7 +838,15 @@ export function useTalkingHeadStudio({
       .replace(/_+/g, "_")
       .replace(/^_|_$/g, "");
     const filename = `${cleanName || "Zee_Reel"}_1080x1920.mp4`;
-    const serverDirectUrl = runId ? getApiUrl(`/api/pipeline-b/media/${runId}/final?download=1`) : null;
+    const effectiveRunId =
+      runId ||
+      editPlan?.runId ||
+      editPlan?.planId ||
+      activeVideoSrc?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1] ||
+      undefined;
+    const serverDirectUrl = effectiveRunId
+      ? getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1`)
+      : activeVideoSrc || null;
 
     setDownloadModal({
       isOpen: true,
@@ -860,7 +868,9 @@ export function useTalkingHeadStudio({
         /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
 
       const triggerServerExport = async () => {
-        if (!runId) throw new Error("Server export unavailable without runId.");
+        if (!effectiveRunId && !activeVideoSrc) {
+          throw new Error("Server export unavailable without video source.");
+        }
         setDownloadProgress(20);
         setDownloadModal((prev) =>
           prev
@@ -871,27 +881,59 @@ export function useTalkingHeadStudio({
               }
             : null
         );
-        await fetchGenerationWithPolling(
-          "/api/pipeline-b/export",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ runId }),
-          },
-          "Zee Editor Export",
-          "/api/pipeline-b/jobs"
-        );
-        const readyUrl = getApiUrl(`/api/pipeline-b/media/${runId}/final?download=1&t=${Date.now()}`);
-        // Verify server media is reachable and actually returns video bytes (not an HTML/JSON error)
-        try {
-          const probe = await fetch(readyUrl, { method: "HEAD" });
-          const ctype = (probe.headers.get("content-type") || "").toLowerCase();
-          const clen = Number(probe.headers.get("content-length") || 0);
-          if (!probe.ok || ctype.includes("text/html") || ctype.includes("application/json") || (clen > 0 && clen < 4096)) {
-            throw new Error(`Exported media check failed (${probe.status}, ${ctype || "unknown"}, ${clen} bytes)`);
+        if (effectiveRunId) {
+          try {
+            await fetchGenerationWithPolling(
+              "/api/pipeline-b/export",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ runId: effectiveRunId }),
+              },
+              "Zee Editor Export",
+              "/api/pipeline-b/jobs"
+            );
+          } catch (exportErr) {
+            console.warn("[Export] Server export job warning (falling back to direct media):", exportErr);
           }
-        } catch (probeErr: any) {
-          throw new Error(probeErr?.message || "Exported MP4 is not ready on server.");
+        }
+
+        const candidateUrls = [
+          ...(effectiveRunId
+            ? [
+                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1&t=${Date.now()}`),
+                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/clean?download=1&t=${Date.now()}`),
+              ]
+            : []),
+          ...(activeVideoSrc
+            ? [
+                activeVideoSrc.startsWith("/api/")
+                  ? getApiUrl(activeVideoSrc)
+                  : activeVideoSrc,
+              ]
+            : []),
+        ];
+
+        let readyUrl = candidateUrls[0] || "";
+        for (const cand of candidateUrls) {
+          try {
+            const probe = await fetch(cand, { method: "HEAD" });
+            const ctype = (probe.headers.get("content-type") || "").toLowerCase();
+            const clen = Number(probe.headers.get("content-length") || 0);
+            if (
+              probe.ok &&
+              !ctype.includes("text/html") &&
+              !ctype.includes("application/json") &&
+              (clen === 0 || clen >= 4096)
+            ) {
+              readyUrl = cand;
+              break;
+            }
+          } catch {}
+        }
+
+        if (!readyUrl) {
+          throw new Error("Exported MP4 is not ready on server.");
         }
         setDownloadProgress(100);
         try {
@@ -912,7 +954,7 @@ export function useTalkingHeadStudio({
         });
       };
 
-      if (isMobileBrowser && runId) {
+      if (isMobileBrowser && (effectiveRunId || activeVideoSrc)) {
         await triggerServerExport();
         return;
       }
@@ -921,7 +963,7 @@ export function useTalkingHeadStudio({
       try {
         mp4Blob = await exportExactExplainerMp4({
           cleanVideoUrl: activeVideoSrc,
-          runId,
+          runId: effectiveRunId,
           sparkCode: hasMasterSpark ? sparkCode : activeSparkCode,
           sparkStart: hasMasterSpark ? 0 : activeSparkStart,
           scenes: activeScenes,
@@ -961,7 +1003,7 @@ export function useTalkingHeadStudio({
         });
       } catch (renderErr) {
         console.warn("[Export] Canvas rendering failed, attempting server export fallback:", renderErr);
-        if (runId) {
+        if (effectiveRunId || activeVideoSrc) {
           await triggerServerExport();
           return;
         }

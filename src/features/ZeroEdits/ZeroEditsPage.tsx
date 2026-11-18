@@ -946,7 +946,12 @@ export default function ZeroEditsPage() {
             ? studio.activeMessage?.aspectRatio || studio.aspectRatio
             : studio.aspectRatio
         }
-        pipelineBRunId={studio.activeMessage?.pipelineBRunId}
+        pipelineBRunId={
+          studio.activeMessage?.pipelineBRunId ||
+          studio.activeMessage?.editPlan?.runId ||
+          studio.activeMessage?.editPlan?.planId ||
+          studio.activeMessage?.videoUrl?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1]
+        }
         beats={
           studio.currentBeats.length > 0
             ? studio.currentBeats
@@ -982,7 +987,7 @@ export default function ZeroEditsPage() {
             ? studio.activeMessage?.editPlan?.visualSegments || []
             : []
         }
-        pipelineBVideoUrl={studio.activeMessage?.videoUrl}
+        pipelineBVideoUrl={studio.activeMessage?.finalDownloadUrl || studio.activeMessage?.videoUrl}
       />
 
       {/* Floating Credits Notification (Desktop & Mobile) */}

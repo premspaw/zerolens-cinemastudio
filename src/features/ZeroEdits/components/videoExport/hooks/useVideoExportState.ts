@@ -222,21 +222,48 @@ export const useVideoExportState = ({
     setExportComplete(false);
 
     // PATH Pipeline B (unless the user explicitly regenerated custom Spark scene code)
-    if (pipelineBRunId && !regeneratedSceneCode) {
+    if ((pipelineBRunId || pipelineBVideoUrl) && !regeneratedSceneCode) {
       setPhase("rendering");
       try {
-        await fetchGenerationWithPolling(
-          "/api/pipeline-b/export",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ runId: pipelineBRunId }),
-            signal: abortController.signal,
-          },
-          "Zee Editor Export",
-          "/api/pipeline-b/jobs"
-        );
-        const finalUrl = getApiUrl(`/api/pipeline-b/media/${pipelineBRunId}/final?download=1&t=${Date.now()}`);
+        if (pipelineBRunId) {
+          try {
+            await fetchGenerationWithPolling(
+              "/api/pipeline-b/export",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ runId: pipelineBRunId }),
+                signal: abortController.signal,
+              },
+              "Zee Editor Export",
+              "/api/pipeline-b/jobs"
+            );
+          } catch (exportErr) {
+            console.warn("[VideoExport] Pipeline B server composite warning, falling back to media endpoint:", exportErr);
+          }
+        }
+
+        const resolvedDirectUrl = pipelineBVideoUrl
+          ? pipelineBVideoUrl.startsWith("/api/")
+            ? getApiUrl(pipelineBVideoUrl)
+            : pipelineBVideoUrl
+          : "";
+        const candidateUrls = [
+          ...(pipelineBRunId
+            ? [
+                getApiUrl(`/api/pipeline-b/media/${pipelineBRunId}/final?download=1&t=${Date.now()}`),
+                getApiUrl(`/api/pipeline-b/media/${pipelineBRunId}/clean?download=1&t=${Date.now()}`),
+              ]
+            : []),
+          ...(resolvedDirectUrl
+            ? [
+                resolvedDirectUrl.includes("download=")
+                  ? resolvedDirectUrl
+                  : `${resolvedDirectUrl}${resolvedDirectUrl.includes("?") ? "&" : "?"}download=1`,
+                resolvedDirectUrl,
+              ]
+            : []),
+        ];
         const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
         const fileName = `${cleanName || "Zee"}_Edited.mp4`;
         const isMobileBrowser =
@@ -244,18 +271,27 @@ export const useVideoExportState = ({
           /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
 
         if (isMobileBrowser) {
-          const probe = await fetch(finalUrl, { method: "HEAD", cache: "no-store", signal: abortController.signal });
-          const probeLen = Number(probe.headers.get("content-length") || 0);
-          if (!probe.ok || isInvalidMediaResponse(probe) || (probeLen > 0 && probeLen < 4096)) {
-            throw new Error(`Exported MP4 is unavailable or invalid (${probe.status}).`);
+          let validMobileUrl = "";
+          for (const cand of candidateUrls) {
+            try {
+              const probe = await fetch(cand, { method: "HEAD", cache: "no-store", signal: abortController.signal });
+              const probeLen = Number(probe.headers.get("content-length") || 0);
+              if (probe.ok && !isInvalidMediaResponse(probe) && (probeLen === 0 || probeLen >= 4096)) {
+                validMobileUrl = cand;
+                break;
+              }
+            } catch {}
           }
-          setDownloadUrl(finalUrl);
+          if (!validMobileUrl) {
+            throw new Error("Exported MP4 is unavailable on server.");
+          }
+          setDownloadUrl(validMobileUrl);
           setExportFormat("mp4");
           setRenderedFps(30);
           setProgress(100);
           setExportComplete(true);
           const a = document.createElement("a");
-          a.href = finalUrl;
+          a.href = validMobileUrl;
           a.download = fileName;
           document.body.appendChild(a);
           a.click();
@@ -263,13 +299,23 @@ export const useVideoExportState = ({
           return;
         }
 
-        const mediaResp = await fetch(finalUrl, { cache: "no-store", signal: abortController.signal });
-        if (!mediaResp.ok || isInvalidMediaResponse(mediaResp)) {
-          throw new Error(`Failed to fetch exported MP4 file (HTTP ${mediaResp.status}).`);
+        let arrayBuf: ArrayBuffer | null = null;
+        let lastStatus = 0;
+        for (const cand of candidateUrls) {
+          try {
+            const mediaResp = await fetch(cand, { cache: "no-store", signal: abortController.signal });
+            lastStatus = mediaResp.status;
+            if (mediaResp.ok && !isInvalidMediaResponse(mediaResp)) {
+              const buf = await mediaResp.arrayBuffer();
+              if (buf && buf.byteLength >= 4096) {
+                arrayBuf = buf;
+                break;
+              }
+            }
+          } catch {}
         }
-        const arrayBuf = await mediaResp.arrayBuffer();
-        if (!arrayBuf || arrayBuf.byteLength < 4096) {
-          throw new Error("Exported MP4 file was empty or incomplete.");
+        if (!arrayBuf) {
+          throw new Error(`Failed to fetch exported MP4 file (HTTP ${lastStatus || 404}).`);
         }
         const mp4Blob = new Blob([arrayBuf], { type: "video/mp4" });
         const blobUrl = URL.createObjectURL(mp4Blob);

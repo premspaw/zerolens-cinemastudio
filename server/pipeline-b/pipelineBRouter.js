@@ -292,13 +292,19 @@ export default function createPipelineBRouter(deps = {}) {
       if (type === 'clean') {
         const clean1 = path.join(runFolder, 'clean_video.mp4');
         const clean2 = path.join(runFolder, 'clean.mp4');
+        const rawP = path.join(runFolder, 'raw_video.mp4');
         if (fs.existsSync(clean1)) targetPath = clean1;
         else if (fs.existsSync(clean2)) targetPath = clean2;
+        else if (fs.existsSync(rawP)) targetPath = rawP;
       } else if (type === 'final') {
         const finalP = path.join(runFolder, 'final.mp4');
         const cleanP = path.join(runFolder, 'clean_video.mp4');
+        const clean2 = path.join(runFolder, 'clean.mp4');
+        const rawP = path.join(runFolder, 'raw_video.mp4');
         if (fs.existsSync(finalP)) targetPath = finalP;
         else if (fs.existsSync(cleanP)) targetPath = cleanP;
+        else if (fs.existsSync(clean2)) targetPath = clean2;
+        else if (fs.existsSync(rawP)) targetPath = rawP;
       } else if (type === 'raw') {
         const rawP = path.join(runFolder, 'raw_video.mp4');
         if (fs.existsSync(rawP)) targetPath = rawP;
@@ -313,7 +319,12 @@ export default function createPipelineBRouter(deps = {}) {
         if (fs.existsSync(customP)) targetPath = customP;
       }
 
-      // Redirect to R2 CDN first ($0 egress) whenever cloud media is already uploaded
+      // Serve local disk file directly when present so <video crossOrigin="anonymous"> & downloads never fail on R2 CORS
+      if (targetPath && fs.existsSync(targetPath)) {
+        return streamFileWithRange(targetPath, req, res, contentType);
+      }
+
+      // Redirect/proxy R2 CDN when local file was cleaned up or container restarted
       const stFile = path.join(runFolder, 'state.json');
       let st = fs.existsSync(stFile) ? JSON.parse(fs.readFileSync(stFile, 'utf8')) : null;
       if (!st) {
@@ -326,8 +337,8 @@ export default function createPipelineBRouter(deps = {}) {
         : type === 'raw'
         ? st?.cloudVideoUrl
         : type === 'final'
-        ? st?.finalVideoUrl || (!fs.existsSync(path.join(runFolder, 'final.mp4')) ? (st?.cleanVideoUrl || st?.videoUrl) : null)
-        : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl);
+        ? st?.finalVideoUrl || st?.cleanVideoUrl || st?.videoUrl || st?.cloudVideoUrl
+        : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl || st?.cloudVideoUrl);
       const wantDownload = req.query.download === '1' || req.query.download === 'true';
       const proxyUpstreamDownload = async (upstreamUrl) => {
         const upstream = await fetch(upstreamUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET' });
@@ -356,9 +367,6 @@ export default function createPipelineBRouter(deps = {}) {
         return true;
       };
 
-      if (wantDownload && type === 'final' && targetPath && fs.existsSync(targetPath)) {
-        return streamFileWithRange(targetPath, req, res, contentType);
-      }
       if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) {
         if (wantDownload) {
           const proxied = await proxyUpstreamDownload(cloudUrl).catch(() => false);
@@ -368,21 +376,20 @@ export default function createPipelineBRouter(deps = {}) {
         }
       }
 
-      if (targetPath && fs.existsSync(targetPath)) return streamFileWithRange(targetPath, req, res, contentType);
-
-      // Probe R2 CDN key directly in case container restarted and ephemeral state.json was cleared
+      // Probe R2 CDN keys directly in case container restarted and ephemeral state.json was cleared
       try {
         const storage = await import('../../services/storageService.js');
         if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
-          const r2Key = isSfx
-            ? `pipeline-b/${runId}/sfx.wav`
+          const candidateKeys = isSfx
+            ? [`pipeline-b/${runId}/sfx.wav`]
             : type === 'final'
-            ? `pipeline-b/${runId}/final.mp4`
+            ? [`pipeline-b/${runId}/final.mp4`, `pipeline-b/${runId}/clean_video.mp4`, `pipeline-b/${runId}/raw_video.mp4`]
             : type === 'clean'
-            ? `pipeline-b/${runId}/clean_video.mp4`
-            : null;
-          if (r2Key) {
+            ? [`pipeline-b/${runId}/clean_video.mp4`, `pipeline-b/${runId}/raw_video.mp4`]
+            : [`pipeline-b/${runId}/raw_video.mp4`];
+          for (const r2Key of candidateKeys) {
             const candidateUrl = storage.getPublicUrl(r2Key);
+            if (!candidateUrl) continue;
             if (wantDownload) {
               const proxied = await proxyUpstreamDownload(candidateUrl).catch(() => false);
               if (proxied) return;

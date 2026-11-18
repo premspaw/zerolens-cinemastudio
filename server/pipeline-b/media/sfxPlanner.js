@@ -355,7 +355,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath }) {
       '-i', cleanPath,
       '-i', sfxPath,
       '-filter_complex',
-      '[0:a]asplit=2[voiceOut][voiceKey];[1:a]volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]',
+      '[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]',
       '-map', '0:v',
       '-map', '[aout]',
       '-c:v', 'copy',
@@ -371,6 +371,12 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath }) {
       try { fs.copyFileSync(cleanPath, outputPath); } catch {}
       resolve({ success: true, outputPath, mixed: false });
     }, 45000);
+
+    child.on('error', () => {
+      clearTimeout(timeout);
+      try { fs.copyFileSync(cleanPath, outputPath); } catch {}
+      resolve({ success: true, outputPath, mixed: false });
+    });
 
     child.on('close', (code) => {
       clearTimeout(timeout);

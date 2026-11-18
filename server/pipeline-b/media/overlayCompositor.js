@@ -92,7 +92,7 @@ export async function compositeHydrogenFinalMp4({
     ];
     if (hasSfx && probe.hasAudio) {
       filterGraphs.push(
-        '[0:a]asplit=2[voiceOut][voiceKey];[2:a]volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]'
+        '[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]'
       );
     }
 
@@ -109,6 +109,7 @@ export async function compositeHydrogenFinalMp4({
     );
 
     const ffProc = spawn('ffmpeg', ffArgs);
+    ffProc.stdin.on('error', () => {});
     let ffStderr = '';
     ffProc.stderr.on('data', (d) => { ffStderr += d.toString(); });
     const ffDone = new Promise((resolve, reject) => {

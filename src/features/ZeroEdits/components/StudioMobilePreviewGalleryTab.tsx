@@ -170,6 +170,9 @@ export default function StudioMobilePreviewGalleryTab({
   const activeTitle = effectiveMessage ? formatShortReelTitle(effectiveMessage) : "Active Reel";
 
   const handleDownloadClick = () => {
+    if (effectiveMessage?.id) {
+      onSelectHistoryItem(effectiveMessage.id);
+    }
     if (effectiveMessage?.audioStory?.finalVideoUrl) {
       const rawUrl = effectiveMessage.audioStory.finalVideoUrl;
       const resolvedUrl = rawUrl.startsWith("/api/") ? getApiUrl(rawUrl) : rawUrl;
@@ -184,7 +187,12 @@ export default function StudioMobilePreviewGalleryTab({
       );
       return;
     }
-    if (effectiveMessage?.pipeline === "pipeline-b" || effectiveMessage?.pipelineBRunId) {
+    if (
+      effectiveMessage?.pipeline === "pipeline-b" ||
+      effectiveMessage?.pipelineBRunId ||
+      effectiveMessage?.editPlan?.runId ||
+      effectiveMessage?.editPlan?.planId
+    ) {
       setIsExportModalOpen(true);
       return;
     }

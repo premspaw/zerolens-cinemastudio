@@ -1,4 +1,5 @@
 import { createSparkPreviewDocument } from '@zeroedits/components/spark-preview-document';
+import { getApiUrl } from '@/config/apiConfig';
 import type { CaptionStyleId } from '@zeroedits/lib/captions/styles';
 import type { ExplainerLayoutMode, PaletteId, SceneSegment, VisualPalette, WordItem } from './explainerTypesAndPalettes';
 import { extractWordsFromPlan } from './explainerScenePlanner';
@@ -381,11 +382,18 @@ export async function exportExactExplainerMp4(params: {
 
   // Preload video into local in-memory blob URL so seeking has zero network delay and zero buffering stalls
   onProgress?.(4);
-  let localBlobUrl = cleanVideoUrl;
+  const resolvedSourceUrl =
+    cleanVideoUrl && cleanVideoUrl.startsWith("/api/")
+      ? getApiUrl(cleanVideoUrl)
+      : cleanVideoUrl;
+  let localBlobUrl = resolvedSourceUrl;
   let createdBlobUrl = false;
-  if (cleanVideoUrl && !cleanVideoUrl.startsWith("blob:")) {
+  if (resolvedSourceUrl && !resolvedSourceUrl.startsWith("blob:")) {
     try {
-      const resp = await fetch(cleanVideoUrl);
+      const fetchUrl = resolvedSourceUrl.includes("/api/pipeline-b/media/") && !resolvedSourceUrl.includes("download=")
+        ? `${resolvedSourceUrl}${resolvedSourceUrl.includes("?") ? "&" : "?"}download=1`
+        : resolvedSourceUrl;
+      const resp = await fetch(fetchUrl);
       if (resp.ok) {
         const vidBlob = await resp.blob();
         localBlobUrl = URL.createObjectURL(vidBlob);
@@ -597,13 +605,13 @@ export async function exportExactExplainerMp4(params: {
         offset += c.byteLength;
       }
 
-      remuxResp = await fetch(`/api/remux-mp4?${qs.toString()}`, {
+      remuxResp = await fetch(getApiUrl(`/api/remux-mp4?${qs.toString()}`), {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: combined.buffer,
       });
     } else if (frameFormData) {
-      remuxResp = await fetch(`/api/remux-mp4?${qs.toString()}`, {
+      remuxResp = await fetch(getApiUrl(`/api/remux-mp4?${qs.toString()}`), {
         method: "POST",
         body: frameFormData,
       });

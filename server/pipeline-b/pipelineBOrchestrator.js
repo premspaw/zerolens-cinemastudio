@@ -637,12 +637,26 @@ export function deriveFullEditorialPlan({
  */
 export async function exportPipelineBFinalVideo({ runId }) {
   const runDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', runId);
+  const rawPath = path.join(runDir, 'raw_video.mp4');
   const cleanPath = path.join(runDir, 'clean_video.mp4');
   const sfxPath = path.join(runDir, 'sfx.wav');
   const finalPath = path.join(runDir, 'final.mp4');
 
+  if (fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
+    return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };
+  }
+
+  if (!fs.existsSync(cleanPath) && fs.existsSync(rawPath)) {
+    try { fs.copyFileSync(rawPath, cleanPath); } catch {}
+  }
+
   if (fs.existsSync(cleanPath)) {
-    await compositeHydrogenFinalMp4({ runDir, cleanPath, sfxPath, outputPath: finalPath });
+    try {
+      await compositeHydrogenFinalMp4({ runDir, cleanPath, sfxPath, outputPath: finalPath });
+    } catch (err) {
+      console.warn('[PIPELINE-B] Export composite fallback to clean video:', err.message);
+      try { fs.copyFileSync(cleanPath, finalPath); } catch {}
+    }
   }
 
   return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };

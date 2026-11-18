@@ -116,11 +116,11 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-1.5">
-          <h4 className="text-[18px] text-white font-semibold">
+        <div className="space-y-1">
+          <h4 className="text-[16px] sm:text-[18px] text-white font-semibold">
             Export high-definition video
           </h4>
-          <p className="text-[12px] text-[#C0C2B8] max-w-[380px] mx-auto leading-relaxed">
+          <p className="text-[11.5px] sm:text-[12px] text-[#C0C2B8] max-w-[380px] mx-auto leading-relaxed">
             Synthesizes all {activeBeatsList.length || 6} scenes with paper physics, clean typography,
             and {outputResolution} {aspectRatio} framing.
           </p>
@@ -129,11 +129,11 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
 
       {/* Action Button */}
       {!exportComplete && (
-        <div className="w-full pt-4 flex gap-3">
+        <div className="w-full pt-2 sm:pt-4 flex gap-2.5 sm:gap-3 sticky bottom-0 bg-[#0C0C0E] pb-1 z-10">
           <button
             type="button"
             onClick={isExporting ? onCancel : onClose}
-            className="flex-1 py-2.5 rounded-full border border-white/10 bg-[#18181B] hover:bg-white/10 text-[12px] text-white font-bold transition"
+            className="flex-1 py-2.5 rounded-full border border-white/10 bg-[#18181B] hover:bg-white/10 text-[12px] text-white font-bold transition cursor-pointer"
           >
             {isExporting ? "Cancel export" : "Cancel"}
           </button>
@@ -141,7 +141,7 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
             type="button"
             onClick={onStartExport}
             disabled={isExporting}
-            className="flex-1 py-2.5 rounded-full border border-[#D5FF40]/30 bg-[#D5FF40] hover:bg-[#c2ed2c] text-black text-[12px] font-black uppercase tracking-wider shadow-md shadow-[#D5FF40]/20 transition disabled:opacity-40 flex items-center justify-center gap-2"
+            className="flex-1 py-2.5 rounded-full border border-[#D5FF40]/30 bg-[#D5FF40] hover:bg-[#c2ed2c] text-black text-[12px] font-black uppercase tracking-wider shadow-md shadow-[#D5FF40]/20 transition disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
           >
             {isExporting ? (
               <>

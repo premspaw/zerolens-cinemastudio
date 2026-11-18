@@ -100,8 +100,8 @@ export default function VideoExportModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/70 backdrop-blur-md animate-fade-in font-['Poppins']">
-      <div className="w-full max-w-[520px] bg-[#0C0C0E] border border-white/10 rounded-[28px] shadow-2xl flex flex-col overflow-hidden text-white">
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-2.5 pb-20 sm:p-5 bg-black/75 backdrop-blur-md animate-fade-in font-['Poppins']">
+      <div className="w-full max-w-[520px] max-h-[calc(100dvh-88px)] sm:max-h-[92dvh] bg-[#0C0C0E] border border-white/10 rounded-[24px] sm:rounded-[28px] shadow-2xl flex flex-col overflow-hidden text-white">
         {/* Header */}
         <ExportModalHeader
           outputResolution={outputResolution}
@@ -112,7 +112,7 @@ export default function VideoExportModal({
         />
 
         {/* Modal Body */}
-        <div className="p-6 flex flex-col items-center">
+        <div className="p-3.5 sm:p-6 flex flex-col items-center overflow-y-auto flex-1 min-h-0">
           {/* Live Render Canvas Preview */}
           <ExportCanvasPreview
             hasSparkCode={hasSparkCode}
