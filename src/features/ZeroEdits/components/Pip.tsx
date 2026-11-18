@@ -188,99 +188,25 @@ export function inferPipScenePersona(
   if (!scene) {
     return {
       mood: "idle",
-      action: "float",
+      action: "idle",
       commentary: "Select any scene and I’ll walk you through the visual cues!",
     };
   }
 
-  const combined = `${scene.label || ""} ${scene.tone || ""} ${scene.script || scene.spokenReference || scene.voiceover || ""} ${scene.visualDesc || scene.description || ""}`.toLowerCase();
   const labelClean = (scene.label || `Scene ${sceneIndex + 1}`).trim();
-
-  // First scene / Hook
-  if (sceneIndex === 0 || /(hook|intro|opening|grab|attention)/i.test(labelClean)) {
-    const isProblemHook = /(problem|mistake|stop|wrong|pain|trap|fail|lie)/i.test(combined);
-    return {
-      mood: isProblemHook ? "concerned" : "excited",
-      action: isProblemHook ? "tilt-right" : "bounce",
-      commentary: isProblemHook
-        ? `Scene 1 (${labelClean}): Calling out the core problem right away to hook viewers!`
-        : `Scene 1 (${labelClean}): High-energy opening hook to stop the scroll in the first 2 seconds!`,
-    };
-  }
-
-  // Last scene / Payoff / CTA
   if (sceneIndex === totalScenes - 1 && totalScenes > 1) {
     return {
       mood: "happy",
-      action: "wave",
-      commentary: `Scene ${sceneIndex + 1} (${labelClean}): Landing the final payoff & takeaway so viewers remember it!`,
+      action: "idle",
+      commentary: `Scene ${sceneIndex + 1} (${labelClean}): Final scene ready!`,
     };
   }
 
-  // Teaching / Explaining / Step-by-step
-  if (/(teach|explain|how|step|lesson|rule|framework|method|why|because|secret|tip|guide|learn|understand)/i.test(combined)) {
-    return {
-      mood: "teaching",
-      action: "wave",
-      commentary: `Scene ${sceneIndex + 1} (${labelClean}): Breaking down the key lesson step-by-step with clear visuals!`,
-    };
-  }
-
-  // Problem / Warning / Tension / Contrast
-  if (/(problem|pain|mistake|trap|risk|warn|struggle|hard|wrong|myth|bad|vs|before)/i.test(combined)) {
-    return {
-      mood: "concerned",
-      action: "tilt-right",
-      commentary: `Scene ${sceneIndex + 1} (${labelClean}): Highlighting the tension & contrast so the solution hits harder!`,
-    };
-  }
-
-  // Data / Proof / Numbers / Scanning
-  if (/(data|stat|number|percent|%|chart|graph|study|proof|fact|result|metric|\d+)/i.test(combined)) {
-    return {
-      mood: "reading",
-      action: "float",
-      commentary: `Scene ${sceneIndex + 1} (${labelClean}): Backing up the story with visual proof & numbers on screen!`,
-    };
-  }
-
-  // Insight / Idea / Aha moment
-  if (/(idea|insight|realize|shift|unlock|magic|brain|lightbulb|imagin|vision|discover)/i.test(combined)) {
-    return {
-      mood: "idea",
-      action: "bounce",
-      commentary: `Scene ${sceneIndex + 1} (${labelClean}): Sparking the "aha!" moment with an expressive visual reveal!`,
-    };
-  }
-
-  // Cycle remaining scenes across distinct expressive moods so consecutive scenes never look identical
-  const fallbackCycle: Array<{ mood: PipMood; action: PipActionType; text: string }> = [
-    {
-      mood: "teaching",
-      action: "wave",
-      text: `Scene ${sceneIndex + 1} (${labelClean}): Explaining this beat with synced motion & kinetic captions!`,
-    },
-    {
-      mood: "idea",
-      action: "tilt-right",
-      text: `Scene ${sceneIndex + 1} (${labelClean}): Bringing this story beat to life with custom scene animation!`,
-    },
-    {
-      mood: "writing",
-      action: "float",
-      text: `Scene ${sceneIndex + 1} (${labelClean}): Choreographing camera movement & visual transitions here!`,
-    },
-    {
-      mood: "excited",
-      action: "bounce",
-      text: `Scene ${sceneIndex + 1} (${labelClean}): Keeping retention high with punchy pacing on this beat!`,
-    },
-  ];
-  const pick = fallbackCycle[sceneIndex % fallbackCycle.length];
+  const gentleCycle: PipMood[] = ["idle", "thinking", "writing", "idle"];
   return {
-    mood: pick.mood,
-    action: pick.action,
-    commentary: pick.text,
+    mood: gentleCycle[sceneIndex % gentleCycle.length],
+    action: "idle",
+    commentary: `Scene ${sceneIndex + 1} (${labelClean})`,
   };
 }
 
@@ -361,14 +287,6 @@ export default function Pip({
   const [activeAction, setActiveAction] = useState<PipActionType>(
     action !== "idle" ? action : spin ? "spin-up" : "idle"
   );
-  const [mouthFrame, setMouthFrame] = useState<number>(0);
-  const [isTalkingBurst, setIsTalkingBurst] = useState<boolean>(false);
-  const [eyeGaze, setEyeGaze] = useState<{ x: number; y: number; blink: boolean }>({
-    x: 0,
-    y: 0,
-    blink: false,
-  });
-  const clickCycleRef = useRef<number>(0);
   const idleTimerRef = useRef<NodeJS.Timeout | null>(null);
   const microActionTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -378,78 +296,6 @@ export default function Pip({
   useEffect(() => {
     setCurrentMood(mood);
   }, [mood]);
-
-  // Trigger a natural talking lip-sync burst whenever mood or spoken dialogue changes
-  useEffect(() => {
-    if (currentMood === "sleeping") {
-      setIsTalkingBurst(false);
-      return;
-    }
-    setIsTalkingBurst(true);
-    const t = setTimeout(() => {
-      setIsTalkingBurst(false);
-    }, 3800);
-    return () => clearTimeout(t);
-  }, [mood, rawText, currentMood]);
-
-  // Continuous lip-sync viseme animation when teaching, speaking dialogue, or in a talking burst
-  const shouldAnimateLips =
-    currentMood !== "sleeping" &&
-    (currentMood === "teaching" ||
-      isTalkingBurst ||
-      (hasDialogue &&
-        (currentMood === "thinking" ||
-          currentMood === "writing" ||
-          currentMood === "reading" ||
-          currentMood === "idea" ||
-          currentMood === "excited" ||
-          currentMood === "concerned")));
-
-  useEffect(() => {
-    if (!shouldAnimateLips) {
-      setMouthFrame(0);
-      return;
-    }
-    const visemeTimer = setInterval(() => {
-      setMouthFrame((prev) => (prev + 1) % 4);
-    }, 155);
-    return () => clearInterval(visemeTimer);
-  }, [shouldAnimateLips]);
-
-  // Autonomous natural eye movement (saccades + double-blinks) per mood so eyes feel alive on every scene
-  useEffect(() => {
-    if (currentMood === "sleeping") {
-      setEyeGaze({ x: 0, y: 0, blink: false });
-      return;
-    }
-    const presetsByMood: Record<PipMood, Array<{ x: number; y: number }>> = {
-      idle: [{ x: 0, y: 0 }, { x: 4, y: -2 }, { x: -4, y: -1 }, { x: 2, y: 2 }, { x: 0, y: 0 }],
-      listening: [{ x: -3, y: -2 }, { x: 3, y: -2 }, { x: 0, y: -1 }, { x: 4, y: 0 }],
-      thinking: [{ x: 6, y: -7 }, { x: -5, y: -8 }, { x: 7, y: -5 }, { x: 2, y: -7 }],
-      writing: [{ x: 5, y: 7 }, { x: 8, y: 6 }, { x: 3, y: 8 }, { x: 6, y: 4 }],
-      reading: [{ x: -5, y: 4 }, { x: 0, y: 4 }, { x: 6, y: 4 }, { x: -4, y: 6 }, { x: 5, y: 6 }],
-      teaching: [{ x: 0, y: 0 }, { x: 6, y: -3 }, { x: 0, y: -1 }, { x: -4, y: -2 }, { x: 5, y: 2 }],
-      happy: [{ x: 0, y: -2 }, { x: 3, y: -2 }, { x: -3, y: -2 }],
-      idea: [{ x: 0, y: -5 }, { x: 5, y: -6 }, { x: -4, y: -5 }, { x: 0, y: -2 }],
-      sleeping: [{ x: 0, y: 0 }],
-      concerned: [{ x: -4, y: 2 }, { x: 4, y: 2 }, { x: 0, y: 3 }, { x: -3, y: -1 }],
-      excited: [{ x: 0, y: -3 }, { x: 5, y: -4 }, { x: -5, y: -4 }, { x: 0, y: 0 }],
-    };
-    let step = 0;
-    const eyeInterval = setInterval(() => {
-      const list = presetsByMood[currentMood] || presetsByMood.idle;
-      const next = list[step % list.length];
-      step += 1;
-      const shouldBlink = step % 3 === 0;
-      setEyeGaze({ x: next.x, y: next.y, blink: shouldBlink });
-      if (shouldBlink) {
-        setTimeout(() => {
-          setEyeGaze((prev) => ({ ...prev, blink: false }));
-        }, 140);
-      }
-    }, 1100);
-    return () => clearInterval(eyeInterval);
-  }, [currentMood]);
 
   useEffect(() => {
     if (action && action !== "idle") {
@@ -461,31 +307,23 @@ export default function Pip({
     }
   }, [action, spin]);
 
-  // Living character autonomous micro-actions:
-  // Periodically perform a varied character gesture (tilt, bounce, wave, float, or spin-right)
+  // Periodic gentle Z-spin so Zee spins smoothly without constant mouth chattering
   useEffect(() => {
     if (!interactive || action !== "idle" || spin || currentMood === "sleeping") {
       if (microActionTimerRef.current) clearInterval(microActionTimerRef.current);
       return;
     }
 
-    const microActions: PipActionType[] = ["tilt-right", "bounce", "wave", "float", "spin-right"];
-
-    const triggerMicroAction = () => {
-      const chosen = microActions[Math.floor(Math.random() * microActions.length)];
-      setActiveAction(chosen);
-      setIsTalkingBurst(true);
+    const triggerSpin = () => {
+      setActiveAction("spin-right");
       setTimeout(() => {
         setActiveAction("idle");
-      }, 1300);
-      setTimeout(() => {
-        setIsTalkingBurst(false);
-      }, 2200);
+      }, 1250);
     };
 
     const interval = setInterval(() => {
-      triggerMicroAction();
-    }, 4800);
+      triggerSpin();
+    }, 6500);
 
     return () => clearInterval(interval);
   }, [interactive, action, spin, currentMood]);
@@ -563,7 +401,6 @@ export default function Pip({
       setIsWakingUp(true);
       setCurrentMood("happy");
       setActiveAction("bounce");
-      setIsTalkingBurst(true);
       setTimeout(() => {
         setCurrentMood(mood || "idle");
         setIsWakingUp(false);
@@ -572,26 +409,10 @@ export default function Pip({
       return;
     }
 
-    // Cycle through expressive faces + actions on click so it's interactive and not just spinning!
-    const interactiveReactions: Array<{ mood: PipMood; act: PipActionType }> = [
-      { mood: "teaching", act: "wave" },
-      { mood: "excited", act: "bounce" },
-      { mood: "idea", act: "tilt-right" },
-      { mood: "happy", act: "spin-up" },
-    ];
-    const pick = interactiveReactions[clickCycleRef.current % interactiveReactions.length];
-    clickCycleRef.current += 1;
-
-    setCurrentMood(pick.mood);
-    setActiveAction(pick.act);
-    setIsTalkingBurst(true);
+    setActiveAction("spin-up");
     setTimeout(() => {
       setActiveAction("idle");
     }, 1250);
-    setTimeout(() => {
-      setCurrentMood(mood);
-      setIsTalkingBurst(false);
-    }, 2800);
 
     if (onClick) onClick();
   };
@@ -833,22 +654,6 @@ export default function Pip({
           </g>
         )}
 
-        {currentMood === "teaching" && (
-          <g>
-            {/* Corner Interactive Teaching Whiteboard & Pointer */}
-            <rect x="168" y="34" width="64" height="52" rx="9" fill={P} stroke={I} strokeWidth="2.5" />
-            <rect x="175" y="42" width="22" height="14" rx="3" fill="#D5FF40" stroke={I} strokeWidth="1.8" />
-            <path d="M178 52 L183 47 L188 50 L193 45" fill="none" stroke={I} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            <line className="pip-ln" x1="202" y1="45" x2="224" y2="45" stroke={I} strokeWidth="3" strokeLinecap="round" />
-            <line className="pip-ln l2" x1="202" y1="53" x2="220" y2="53" stroke={I} strokeWidth="3" strokeLinecap="round" />
-            <line className="pip-ln l3" x1="175" y1="67" x2="222" y2="67" stroke={B} strokeWidth="3.5" strokeLinecap="round" />
-            <circle className="pip-dot" cx="180" cy="76" r="2.8" fill={I} />
-            <circle className="pip-dot d2" cx="192" cy="76" r="2.8" fill={I} />
-            <circle className="pip-dot d3" cx="204" cy="76" r="2.8" fill={I} />
-            {/* Teacher Pointer Wand */}
-            <line className="pip-pen" x1="164" y1="108" x2="188" y2="68" stroke="#D5FF40" strokeWidth="3.5" strokeLinecap="round" />
-          </g>
-        )}
 
         {currentMood === "happy" && (
           <>
@@ -1001,191 +806,69 @@ export default function Pip({
                   : undefined
               }
             >
-              {/* Soft Cheeks */}
-              <ellipse cx="64" cy="116" rx="9" ry="5" fill="#FB7185" opacity={currentMood === "happy" || currentMood === "excited" || currentMood === "teaching" ? "0.48" : "0.32"} />
-              <ellipse cx="146" cy="116" rx="9" ry="5" fill="#FB7185" opacity={currentMood === "happy" || currentMood === "excited" || currentMood === "teaching" ? "0.48" : "0.32"} />
-
-              {/* Expressive Eyebrows + Eyes with Autonomous Gaze & Blink */}
+              {/* Cute Tiny Eyes */}
               <g ref={lookRef} className="pip-look">
-                <g transform={`translate(${eyeGaze.x} ${eyeGaze.y})`}>
-                  {/* Mood-Responsive Eyebrows */}
-                  {currentMood === "teaching" && (
+                <g
+                  className="pip-eye"
+                  transform={
+                    currentMood === "thinking"
+                      ? "translate(3 -4)"
+                      : currentMood === "writing" || currentMood === "reading"
+                      ? "translate(4 4)"
+                      : undefined
+                  }
+                >
+                  {currentMood === "happy" || currentMood === "excited" ? (
                     <>
-                      {/* Inquisitive Teacher Brow: Left arched high, Right focused */}
-                      <path d="M72 74 Q84 65 96 74" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
-                      <path d="M115 76 Q126 71 138 75" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
-                    </>
-                  )}
-                  {currentMood === "thinking" && (
-                    <>
-                      <path d="M72 78 L94 74" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
-                      <path d="M115 72 Q127 64 139 74" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
-                    </>
-                  )}
-                  {(currentMood === "idea" || currentMood === "excited" || currentMood === "listening") && (
-                    <>
-                      <path d="M72 73 Q84 64 96 73" fill="none" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
-                      <path d="M114 73 Q126 64 138 73" fill="none" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
-                    </>
-                  )}
-                  {(currentMood === "reading" || currentMood === "writing") && (
-                    <>
-                      <line x1="73" y1="77" x2="95" y2="80" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
-                      <line x1="115" y1="80" x2="137" y2="77" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
-                    </>
-                  )}
-                  {currentMood === "happy" && (
-                    <>
-                      <path d="M73 76 Q84 69 95 76" fill="none" stroke={I} strokeWidth="3.4" strokeLinecap="round" />
-                      <path d="M115 76 Q126 69 137 76" fill="none" stroke={I} strokeWidth="3.4" strokeLinecap="round" />
-                    </>
-                  )}
-
-                  {/* Eyes */}
-                  {eyeGaze.blink ? (
-                    <>
-                      <line x1="74" y1="94" x2="94" y2="94" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                      <line x1="116" y1="94" x2="136" y2="94" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                    </>
-                  ) : currentMood === "happy" ? (
-                    <>
-                      <path d="M74 98Q84 83 94 98" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                      <path d="M116 98Q126 83 136 98" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
+                      <path d="M81 97Q87 89 93 97" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
+                      <path d="M117 97Q123 89 129 97" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
                     </>
                   ) : currentMood === "sleeping" ? (
                     <>
-                      <path d="M74 96Q84 105 94 96" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                      <path d="M116 96Q126 105 136 96" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                    </>
-                  ) : currentMood === "concerned" ? (
-                    <>
-                      <line x1="72" y1="82" x2="92" y2="76" stroke={I} strokeWidth="4" strokeLinecap="round" />
-                      <line x1="118" y1="76" x2="138" y2="82" stroke={I} strokeWidth="4" strokeLinecap="round" />
-                      <ellipse cx="84" cy="96" rx="8" ry="10.5" fill={I} />
-                      <ellipse cx="126" cy="96" rx="8" ry="10.5" fill={I} />
-                      <circle cx={82 + eyeGaze.x * 0.3} cy={92 + eyeGaze.y * 0.3} r="3" fill={P} />
-                      <circle cx={124 + eyeGaze.x * 0.3} cy={92 + eyeGaze.y * 0.3} r="3" fill={P} />
-                    </>
-                  ) : currentMood === "excited" ? (
-                    <>
-                      <ellipse cx="84" cy="92" rx="10" ry="14" fill={I} />
-                      <ellipse cx="126" cy="92" rx="10" ry="14" fill={I} />
-                      <circle cx={87 + eyeGaze.x * 0.35} cy={86 + eyeGaze.y * 0.35} r="4" fill={P} />
-                      <circle cx={129 + eyeGaze.x * 0.35} cy={86 + eyeGaze.y * 0.35} r="4" fill={P} />
-                      <circle cx="81" cy="97" r="2" fill="#D5FF40" />
-                      <circle cx="123" cy="97" r="2" fill="#D5FF40" />
+                      <path d="M81 97Q87 103 93 97" fill="none" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
+                      <path d="M117 97Q123 103 129 97" fill="none" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
                     </>
                   ) : (
                     <>
                       <ellipse
-                        cx="84"
-                        cy="94"
-                        rx={currentMood === "listening" || currentMood === "teaching" ? 9 : 8.5}
-                        ry={
-                          currentMood === "listening" || currentMood === "teaching"
-                            ? 13.5
-                            : currentMood === "writing" || currentMood === "reading"
-                            ? 9.5
-                            : 12
-                        }
+                        cx="87"
+                        cy="96"
+                        rx="6"
+                        ry={currentMood === "writing" || currentMood === "reading" ? "7" : "8.5"}
                         fill={I}
                       />
                       <ellipse
-                        cx="126"
-                        cy="94"
-                        rx={currentMood === "listening" || currentMood === "teaching" ? 9 : 8.5}
-                        ry={
-                          currentMood === "listening" || currentMood === "teaching"
-                            ? 13.5
-                            : currentMood === "writing" || currentMood === "reading"
-                            ? 9.5
-                            : 12
-                        }
+                        cx="123"
+                        cy="96"
+                        rx="6"
+                        ry={currentMood === "writing" || currentMood === "reading" ? "7" : "8.5"}
                         fill={I}
                       />
-                      {/* Moving Pupil Catchlights so eyes visibly track & sparkle across every mood */}
-                      <circle cx={86 + eyeGaze.x * 0.45} cy={89 + eyeGaze.y * 0.45} r="3.2" fill={P} />
-                      <circle cx={128 + eyeGaze.x * 0.45} cy={89 + eyeGaze.y * 0.45} r="3.2" fill={P} />
-                      <circle cx={81 + eyeGaze.x * 0.25} cy={98 + eyeGaze.y * 0.25} r="1.6" fill="#FFFFFF" opacity="0.75" />
-                      <circle cx={123 + eyeGaze.x * 0.25} cy={98 + eyeGaze.y * 0.25} r="1.6" fill="#FFFFFF" opacity="0.75" />
+                      <circle cx="89" cy="92.5" r="2.2" fill={P} />
+                      <circle cx="125" cy="92.5" r="2.2" fill={P} />
                     </>
                   )}
                 </g>
               </g>
 
-              {/* Animated Lip-Sync Mouth (Visemes when speaking/teaching + Mood-matched expressions) */}
-              {shouldAnimateLips ? (
-                <g className="pip-mouth-talk">
-                  {mouthFrame === 0 && (
-                    <>
-                      {/* Open 'A / Ah' syllable with tongue */}
-                      <path d="M90 118 Q105 142 120 118 Z" fill={I} />
-                      <path d="M97 128 Q105 136 113 128 Z" fill="#FB7185" />
-                    </>
-                  )}
-                  {mouthFrame === 1 && (
-                    <>
-                      {/* Rounded 'O / Oh' syllable */}
-                      <ellipse cx="105" cy="125" rx="7.5" ry="9" fill={I} />
-                      <ellipse cx="105" cy="128" rx="4.5" ry="4" fill="#FB7185" />
-                    </>
-                  )}
-                  {mouthFrame === 2 && (
-                    <>
-                      {/* Wide 'E / Eh' expressive smile syllable */}
-                      <path d="M88 119 Q105 135 122 119 Q105 125 88 119 Z" fill={I} stroke={I} strokeWidth="2" strokeLinejoin="round" />
-                    </>
-                  )}
-                  {mouthFrame === 3 && (
-                    <>
-                      {/* Cheerful closed/consonant beat */}
-                      <path d="M92 121 Q105 132 118 121" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                    </>
-                  )}
-                </g>
-              ) : (
-                <>
-                  {currentMood === "idle" && (
-                    <path d="M92 120Q105 131 118 120" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                  )}
-                  {currentMood === "listening" && (
-                    <ellipse cx="105" cy="125" rx="5" ry="4" fill={I} />
-                  )}
-                  {currentMood === "thinking" && (
-                    <path d="M92 124Q99 118 106 124T120 124" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                  )}
-                  {currentMood === "writing" && (
-                    <path d="M94 121Q105 128 116 121" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                  )}
-                  {currentMood === "reading" && (
-                    <path d="M95 122Q105 127 115 122" fill="none" stroke={I} strokeWidth="4" strokeLinecap="round" />
-                  )}
-                  {currentMood === "happy" && (
-                    <>
-                      <path d="M89 116Q105 144 121 116Z" fill={I} />
-                      <path d="M96 128Q105 137 114 128Z" fill="#FB7185" />
-                      <ellipse cx="66" cy="114" rx="9" ry="5" fill={P} opacity="0.4" />
-                      <ellipse cx="144" cy="114" rx="9" ry="5" fill={P} opacity="0.4" />
-                    </>
-                  )}
-                  {currentMood === "excited" && (
-                    <>
-                      <path d="M85 114Q105 148 125 114Z" fill={I} />
-                      <path d="M95 128Q105 138 115 128Z" fill="#FB7185" />
-                      <ellipse cx="64" cy="112" rx="10" ry="5.5" fill={P} opacity="0.48" />
-                      <ellipse cx="146" cy="112" rx="10" ry="5.5" fill={P} opacity="0.48" />
-                    </>
-                  )}
-                  {currentMood === "concerned" && (
-                    <path d="M92 130Q105 119 118 130" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                  )}
-                  {currentMood === "idea" && (
-                    <ellipse cx="105" cy="127" rx="6" ry="8" fill={I} />
-                  )}
-                  {currentMood === "sleeping" && (
-                    <path d="M98 124Q105 128 112 124" fill="none" stroke={I} strokeWidth="4.5" strokeLinecap="round" />
-                  )}
-                </>
+              {/* Cute Tiny Simple Lips (changes gently by mood only, never chattering) */}
+              {(currentMood === "idle" || currentMood === "teaching") && (
+                <path d="M99 112Q105 117 111 112" fill="none" stroke={I} strokeWidth="3.4" strokeLinecap="round" />
+              )}
+              {(currentMood === "thinking" || currentMood === "listening" || currentMood === "idea") && (
+                <ellipse cx="105" cy="114" rx="3.2" ry="3.6" fill={I} />
+              )}
+              {(currentMood === "writing" || currentMood === "reading") && (
+                <path d="M100 113Q105 116 110 113" fill="none" stroke={I} strokeWidth="3.2" strokeLinecap="round" />
+              )}
+              {(currentMood === "happy" || currentMood === "excited") && (
+                <path d="M98 111Q105 120 112 111Z" fill={I} />
+              )}
+              {currentMood === "concerned" && (
+                <path d="M100 116Q105 112 110 116" fill="none" stroke={I} strokeWidth="3.2" strokeLinecap="round" />
+              )}
+              {currentMood === "sleeping" && (
+                <path d="M100 114Q105 116 110 114" fill="none" stroke={I} strokeWidth="3.2" strokeLinecap="round" />
               )}
             </g>
           )}
