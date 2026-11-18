@@ -203,6 +203,7 @@ export default function StudioInputConsole({
               onClearPopover={() => setActivePopover(null)}
               cuttingPace={cuttingPace}
               setCuttingPace={setCuttingPace}
+              onOpenTemplateHouse={onOpenTemplateHouse}
             />
           )}
 

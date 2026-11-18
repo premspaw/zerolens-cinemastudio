@@ -26,7 +26,7 @@ interface TemplateHouseModalProps {
   isOpen: boolean;
   onClose: () => void;
   selectedFormat: FormatType | string;
-  onSelectTemplate: (id: FormatType) => void;
+  onSelectTemplate: (id: FormatType, samplePrompt?: string) => void;
 }
 
 const CATEGORIES = ["All", "Character & Story", "Editorial & Minimal", "High Impact", "Generative"];
@@ -100,8 +100,6 @@ function TemplateDemoCard({
       previewId: `tpl-house-${item.id}`,
       fps: 30,
       externalSync: false,
-      stageWidth: 540,
-      stageHeight: 960,
     });
   }, [previewCode, item.id, item.demoDurationSec]);
 
@@ -135,14 +133,14 @@ function TemplateDemoCard({
           onSelect();
         }
       }}
-      className={`group relative flex flex-col rounded-[20px] border p-2.5 text-left transition cursor-pointer ${
+      className={`group relative flex flex-col rounded-[16px] sm:rounded-[20px] border p-2 sm:p-2.5 text-left transition cursor-pointer ${
         isSelected
           ? "border-[#D5FF40] bg-[#191E2A] shadow-[0_0_0_1px_rgba(213,255,64,0.4),0_18px_40px_rgba(0,0,0,0.5)]"
           : "border-[#2A2E3D] bg-[#14161D] hover:border-[#D5FF40]/45 hover:bg-[#181B25]"
       }`}
     >
-      {/* 9:16 Auto-Looping 6s Demo Stage */}
-      <div className="relative w-full aspect-[9/16] rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
+      {/* 9:16 Auto-Looping 6s Demo Stage (compact on mobile so multiple fit comfortably) */}
+      <div className="relative w-full max-h-[168px] sm:max-h-none mx-auto aspect-[9/16] rounded-[10px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
         {showStoredMp4 ? (
           <video
             src={getApiUrl(item.demoVideoUrl)}
@@ -161,20 +159,20 @@ function TemplateDemoCard({
             className="w-full h-full border-0 pointer-events-none"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#C0C2B8]">
-            <Loader2 size={18} className="animate-spin text-[#D5FF40]" />
-            <span className="font-mono text-[10px] uppercase tracking-wider">Loading demo…</span>
+          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 sm:gap-2 text-[#C0C2B8] p-2 text-center">
+            <Loader2 size={16} className="animate-spin text-[#D5FF40]" />
+            <span className="font-mono text-[9px] uppercase tracking-wider">Loading demo…</span>
           </div>
         )}
 
         {/* Top overlay pills */}
-        <div className="pointer-events-none absolute top-2 left-2 right-2 flex items-center justify-between gap-1.5">
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/65 backdrop-blur-md px-2 py-0.5 font-mono text-[9px] font-bold text-white border border-white/15">
-            <Play size={8} className="text-[#D5FF40] fill-[#D5FF40]" />
-            {item.demoDurationSec}s Demo
+        <div className="pointer-events-none absolute top-1.5 left-1.5 right-1.5 sm:top-2 sm:left-2 sm:right-2 flex items-center justify-between gap-1">
+          <span className="inline-flex items-center gap-1 rounded-full bg-black/75 backdrop-blur-md px-1.5 py-0.5 sm:px-2 font-mono text-[8px] sm:text-[9px] font-bold text-white border border-white/15">
+            <Play size={7} className="text-[#D5FF40] fill-[#D5FF40]" />
+            {item.demoDurationSec}s
           </span>
           {showStoredMp4 ? (
-            <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 font-mono text-[9px] font-semibold text-emerald-200 backdrop-blur-md">
+            <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 sm:px-2 font-mono text-[8px] sm:text-[9px] font-semibold text-emerald-200 backdrop-blur-md">
               MP4 Ready
             </span>
           ) : (
@@ -183,37 +181,42 @@ function TemplateDemoCard({
               onClick={handleSaveDemoMp4}
               disabled={renderingMp4}
               title="Render & cache 6s MP4 video on server"
-              className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 px-2 py-0.5 font-mono text-[9px] font-semibold text-[#D5FF40] transition"
+              className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-black/75 hover:bg-black/95 border border-white/20 px-1.5 py-0.5 sm:px-2 font-mono text-[8px] sm:text-[9px] font-semibold text-[#D5FF40] transition"
             >
-              {renderingMp4 ? <Loader2 size={9} className="animate-spin" /> : <Film size={9} />}
+              {renderingMp4 ? <Loader2 size={8} className="animate-spin" /> : <Film size={8} />}
               <span>{renderingMp4 ? "Saving…" : "Save MP4"}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Explanation + Choose CTA */}
-      <div className="mt-2.5 flex flex-col flex-1 justify-between gap-2 px-0.5">
+      {/* Explanation + Sample Topic + Choose CTA */}
+      <div className="mt-1.5 sm:mt-2.5 flex flex-col flex-1 justify-between gap-1.5 sm:gap-2 px-0.5">
         <div>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span
-                className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full shrink-0 border border-white/20"
                 style={{ background: item.swatch }}
               />
-              <h3 className="font-['Space_Grotesk',sans-serif] text-[13px] font-bold text-white truncate">
+              <h3 className="font-['Space_Grotesk',sans-serif] text-[11px] sm:text-[13px] font-bold text-white truncate">
                 {item.label}
               </h3>
             </div>
             {isSelected && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#D5FF40] px-2 py-0.5 font-mono text-[9px] font-bold text-[#0A0B0E]">
-                <Check size={10} /> Active
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#D5FF40] px-1.5 py-0.5 font-mono text-[8px] sm:text-[9px] font-bold text-[#0A0B0E] shrink-0">
+                <Check size={9} /> Active
               </span>
             )}
           </div>
-          <p className="mt-1 text-[11px] leading-snug text-[#C0C2B8] line-clamp-2">
+          <p className="mt-0.5 text-[9.5px] sm:text-[11px] leading-tight sm:leading-snug text-[#C0C2B8] line-clamp-2">
             {item.tagline}
           </p>
+          {item.samplePrompt && (
+            <div className="mt-1 px-1.5 py-0.5 rounded bg-[#0A0B0E]/80 border border-[#232736] font-mono text-[8px] sm:text-[9px] text-[#A6ABB9] truncate" title={item.samplePrompt}>
+              <span className="text-[#D5FF40]">Prompt:</span> {item.samplePrompt}
+            </div>
+          )}
         </div>
 
         <button
@@ -222,13 +225,13 @@ function TemplateDemoCard({
             e.stopPropagation();
             onSelect();
           }}
-          className={`w-full h-8 rounded-[10px] font-mono text-[10.5px] font-bold uppercase tracking-wider transition ${
+          className={`w-full h-7 sm:h-8 rounded-[8px] sm:rounded-[10px] font-mono text-[9px] sm:text-[10.5px] font-bold uppercase tracking-wider transition ${
             isSelected
               ? "bg-[#D5FF40] text-[#0A0B0E]"
               : "bg-[#1F2433] text-white hover:bg-[#D5FF40] hover:text-[#0A0B0E] border border-[#2A2E3D]"
           }`}
         >
-          {isSelected ? "Selected Template ✓" : "Use Template"}
+          {isSelected ? "Selected ✓" : "Generate Now"}
         </button>
       </div>
     </div>
@@ -368,14 +371,14 @@ export default function TemplateHouseModal({
               <span className="font-mono text-xs">Loading Template House…</span>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-3.5">
               {filtered.map((item) => (
                 <TemplateDemoCard
                   key={item.id}
                   item={item}
                   isSelected={selectedFormat === item.id}
                   onSelect={() => {
-                    onSelectTemplate(item.id);
+                    onSelectTemplate(item.id, item.samplePrompt);
                     onClose();
                   }}
                   onDemoGenerated={(id) =>
