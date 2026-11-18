@@ -135,7 +135,52 @@ const getHfClient = (credentials) => {
 
 export default function createRouter(deps) {
     const router = express.Router();
-    const { uploadVideoToSupabase, resolveToPublicUrl, requireAuth, consumeCredits, claimOrCreateSpend, supabase, supabaseAdmin, saveLocalAsset } = deps;
+    const { uploadVideoToSupabase, resolveToPublicUrl, requireAuth, consumeCredits, refundCredits, claimOrCreateSpend, supabase, supabaseAdmin, saveLocalAsset } = deps;
+
+    const pendingSeedanceCharges = new Map();
+    const issueSeedanceRefund = async (uid, amount, reason = 'refund_seedance_generation') => {
+        if (!uid || !amount || amount <= 0) return false;
+        try {
+            if (typeof refundCredits === 'function') {
+                await refundCredits(uid, amount, reason);
+                return true;
+            }
+            if (typeof consumeCredits === 'function') {
+                await consumeCredits(uid, -amount, reason);
+                return true;
+            }
+            const dbClient = supabaseAdmin || supabase;
+            if (dbClient) {
+                const { data: prof } = await dbClient.from('profiles').select('shorts_balance').eq('id', uid).maybeSingle();
+                if (prof) {
+                    await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + amount }).eq('id', uid);
+                    await dbClient.from('shorts_transactions').insert({
+                        user_id: uid,
+                        amount: Math.max(1, Math.round(amount)),
+                        action_type: reason,
+                        reason: `Auto-refund: ${reason}`
+                    });
+                    return true;
+                }
+            }
+        } catch (rErr) {
+            console.warn('[SEEDANCE-REFUND] Notice:', rErr.message);
+        }
+        return false;
+    };
+
+    const recordSeedanceCharge = (taskId, uid, amount, reason) => {
+        if (!taskId || !uid || !amount || amount <= 0) return;
+        pendingSeedanceCharges.set(String(taskId), { userId: uid, amount, reason, refunded: false, createdAt: Date.now() });
+        setTimeout(() => pendingSeedanceCharges.delete(String(taskId)), 2 * 60 * 60 * 1000).unref?.();
+    };
+
+    const refundSeedanceTask = async (taskId) => {
+        const entry = pendingSeedanceCharges.get(String(taskId));
+        if (!entry || entry.refunded) return false;
+        entry.refunded = true;
+        return await issueSeedanceRefund(entry.userId, entry.amount, `${entry.reason || 'seedance'}_refund`);
+    };
 
     // Configure Higgsfield credentials
     const hfCredentials = process.env.HF_CREDENTIALS || process.env.HF_KEY;
@@ -286,9 +331,11 @@ export default function createRouter(deps) {
                 } else if (state === 'fail' || state === 'failed' || state === 'error') {
                     clearInterval(interval);
                     activeMonitoredTasks.delete(taskId);
+                    await refundSeedanceTask(taskId);
                 }
             } catch (_) {}
         }, 8000);
+        interval.unref?.();
     };
 
     // POST /api/seedance/generate
@@ -296,6 +343,7 @@ export default function createRouter(deps) {
         let targetUserId = null;
         let requiredCredits = 0;
         let creditsClaimed = false;
+        let creditReasonCharged = 'cinematic_video_generation';
 
         try {
             let user;
@@ -412,10 +460,17 @@ export default function createRouter(deps) {
             }
 
             if (targetUserId) {
-                const creditReason = req.body.creditReason || 'cinematic_video_generation';
-                console.log(`[SEEDANCE-GEN] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (duration: ${durationNum}s, res: ${resLower}, reason: ${creditReason})`);
-                await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                creditReasonCharged = req.body.creditReason || 'cinematic_video_generation';
+                console.log(`[SEEDANCE-GEN] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (duration: ${durationNum}s, res: ${resLower}, reason: ${creditReasonCharged})`);
+                await claimOrCreateSpend(targetUserId, requiredCredits, creditReasonCharged);
                 creditsClaimed = true;
+                const origJson = res.json.bind(res);
+                res.json = (body) => {
+                    if (body?.success && body?.requestId && body?.status !== 'completed') {
+                        recordSeedanceCharge(body.requestId, targetUserId, requiredCredits, creditReasonCharged);
+                    }
+                    return origJson(body);
+                };
             }
 
             console.log(`[SEEDANCE-GEN] Initiating generation | engine: ${engine} | duration: ${duration}s | ratio: ${aspectRatio} | audio: ${generateAudio}`);
@@ -875,7 +930,7 @@ export default function createRouter(deps) {
 
                 if (!activeHfKey) {
                     if (creditsClaimed && targetUserId) {
-                        await consumeCredits(targetUserId, -requiredCredits, 'refund_cinematic_video_generation');
+                        await issueSeedanceRefund(targetUserId, requiredCredits, 'refund_cinematic_video_generation');
                     }
                     return res.status(500).json({ error: 'Higgsfield credentials not configured for Flash Pro (Wan 3.0).' });
                 }
@@ -1062,7 +1117,7 @@ export default function createRouter(deps) {
                     console.error('[FLASH-PRO-WAN-3.0-ERR]:', hfErr.message);
                     if (creditsClaimed && targetUserId) {
                         console.log(`[FLASH-PRO-WAN-3.0] Refunding ${requiredCredits} credits to user ${targetUserId} due to generation error`);
-                        await consumeCredits(targetUserId, -requiredCredits, 'refund_cinematic_video_generation');
+                        await issueSeedanceRefund(targetUserId, requiredCredits, 'refund_cinematic_video_generation');
                     }
                     return res.status(500).json({
                         error: sanitizeServerError(hfErr.message) || 'Flash Pro generation failed. Your Shorts credits have been refunded.'
@@ -1319,24 +1374,7 @@ export default function createRouter(deps) {
             console.error('[SEEDANCE-GEN-ERR]', error);
             // Refund credits if deduct happened and generation failed
             if (creditsClaimed && targetUserId && requiredCredits > 0) {
-                try {
-                    const dbClient = supabaseAdmin || supabase;
-                    if (dbClient) {
-                        const { data: prof } = await dbClient.from('profiles').select('shorts_balance').eq('id', targetUserId).maybeSingle();
-                        if (prof) {
-                            await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + requiredCredits }).eq('id', targetUserId);
-                            await dbClient.from('shorts_transactions').insert({
-                                user_id: targetUserId,
-                                amount: requiredCredits,
-                                action_type: 'refund_seedance_generation',
-                                reason: `Refund: ${error.message?.substring(0, 100)}`
-                            });
-                            console.log(`[SEEDANCE-GEN] 🔄 Refunded ${requiredCredits} credits to user ${targetUserId}`);
-                        }
-                    }
-                } catch (rErr) {
-                    console.warn('[SEEDANCE-REFUND] Notice:', rErr.message);
-                }
+                await issueSeedanceRefund(targetUserId, requiredCredits, `${creditReasonCharged || 'seedance'}_refund`);
             }
             const statusCode = error.status || (error.message?.includes('Insufficient credits') ? 402 : 500);
             res.status(statusCode).json({ error: sanitizeServerError(error.message) });
@@ -1413,9 +1451,11 @@ export default function createRouter(deps) {
                         movUrl: data.mov?.url || null
                     });
                 } else if (data.status === 'failed') {
-                    return res.json({ status: 'failed', error: sanitizeServerError(data.error || 'Video generation failed') });
+                    const refunded = await refundSeedanceTask(requestId);
+                    return res.json({ status: 'failed', refunded, error: sanitizeServerError(data.error || 'Video generation failed') });
                 } else if (data.status === 'nsfw') {
-                    return res.json({ status: 'failed', error: '⚠️ Content Safety Policy Restriction: Generation flagged by safety filter.' });
+                    const refunded = await refundSeedanceTask(requestId);
+                    return res.json({ status: 'failed', refunded, error: '⚠️ Content Safety Policy Restriction: Generation flagged by safety filter.' });
                 }
 
                 return res.json({ status: 'processing' });
@@ -1484,7 +1524,8 @@ export default function createRouter(deps) {
                     console.log(`[SEEDANCE-STATUS-ARK] ✅ Completed | URL: ${supabaseUrl.substring(0, 80)}...`);
                     return res.json({ status: 'completed', url: supabaseUrl });
                 } else if (state === 'failed') {
-                    return res.json({ status: 'failed', error: sanitizeServerError(pollData.error?.message || 'Generation failed') });
+                    const refunded = await refundSeedanceTask(requestId);
+                    return res.json({ status: 'failed', refunded, error: sanitizeServerError(pollData.error?.message || 'Generation failed') });
                 }
 
                 return res.json({ status: 'processing' });
@@ -1620,7 +1661,8 @@ export default function createRouter(deps) {
 
                 return;
             } else if (state === 'fail' || state === 'failed' || state === 'error') {
-                return res.json({ status: 'failed', error: sanitizeServerError(pollData.data?.failMsg || pollData.data?.failCode || 'Generation failed') });
+                const refunded = await refundSeedanceTask(requestId);
+                return res.json({ status: 'failed', refunded, error: sanitizeServerError(pollData.data?.failMsg || pollData.data?.failCode || 'Generation failed') });
             }
 
             return res.json({ status: 'processing' });

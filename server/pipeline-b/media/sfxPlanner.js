@@ -5,6 +5,10 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { getArgonGenAIClient } from '../brain/argonDirector.js';
+import {
+  isElevenLabsSfxConfigured,
+  renderTimelineSoundtrackWithElevenLabs,
+} from '../../services/elevenLabsSfxService.js';
 
 /**
  * Synthesizes a valid minimal PCM 16-bit stereo WAV buffer
@@ -115,9 +119,41 @@ function runEarshotPythonScript(payload, timeoutMs = 35000) {
   });
 }
 
+function expandArgonEventPrompt(ev, sceneText = '') {
+  if (ev?.prompt && String(ev.prompt).trim().length > 4) {
+    return String(ev.prompt).trim();
+  }
+  const type = String(ev?.type || '').toUpperCase();
+  if (type === 'WHOOSH' || type === 'WHOOSH_IN' || type === 'TRANSITION') {
+    return 'Smooth crisp airy UI whoosh transition swish, dry studio, no music, no voices';
+  }
+  if (type === 'RISER') {
+    return 'Subtle short tension riser air swell, clean modern studio, no music, no voices';
+  }
+  if (type === 'SUCCESS_CHORD' || type === 'DING') {
+    return 'Clean bright glass bell chime notification ding, dry studio, no music, no voices';
+  }
+  if (type === 'IMPACT') {
+    return 'Punchy muted sub thud impact accent, dry close mic, no music, no voices';
+  }
+  if (type === 'CASH_REGISTER') {
+    return 'Crisp metallic coin chink cash accent, dry studio, no music, no voices';
+  }
+  if (type === 'NOTIFICATION') {
+    return 'Soft modern smartphone notification tap chime, dry studio, no music, no voices';
+  }
+  if (type === 'KEYBOARD') {
+    return 'Brief subtle mechanical keyboard typing click burst, dry studio, no music, no voices';
+  }
+  if (type === 'FOLEY' && sceneText) {
+    return `Subtle realistic close foley sound for ${sceneText.slice(0, 60)}, no music, no voices`;
+  }
+  return 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices';
+}
+
 /**
  * Plans and renders the complete sound effects track (sfx.wav) for Pipeline B
- * using wyzowl/sfx-kit CC0 and Earshot audio mastering.
+ * using Argon's exact sfxEvents/scenes -> ElevenLabs SFX v3 (with Earshot CC0 fallback).
  */
 export async function generatePipelineBSoundEffects({
   runDir,
@@ -131,25 +167,69 @@ export async function generatePipelineBSoundEffects({
   const targetWavPath = path.join(runDir, 'sfx.wav');
   const safeDuration = Math.max(1, Number(duration) || 10);
 
-  // 1. Structure scene beats for Earshot Talking Head director
+  // 1. Structure scene beats strictly on Argon's EDL timeline & map Argon's sfxEvents/sfxCues by timestamp
   const scenes = manifest?.scenes || editPlan?.scenes || [];
   const edlSegments = manifest?.edlSegments || editPlan?.edlSegments || [];
+  const argonEvents = Array.isArray(manifest?.sfxEvents) && manifest.sfxEvents.length > 0
+    ? manifest.sfxEvents
+    : Array.isArray(editPlan?.sfxEvents)
+    ? editPlan.sfxEvents
+    : [];
 
-  const beats = scenes.length > 0
-    ? scenes.map((sc, i) => {
-        const edl = edlSegments[i] || edlSegments[0] || {};
-        const bStart = typeof edl.editStart === 'number' ? edl.editStart : i * (safeDuration / scenes.length);
-        const bEnd = typeof edl.editEnd === 'number' ? edl.editEnd : (i + 1) * (safeDuration / scenes.length);
+  const segmentCount = Math.max(scenes.length, edlSegments.length);
+  const beats = segmentCount > 0
+    ? Array.from({ length: segmentCount }, (_, i) => {
+        const sc = scenes.find((s) => Number(s?.segIdx) === i) || scenes[i] || {};
+        const edl = edlSegments[i] || {};
+        const bStart = typeof edl.editStart === 'number' ? edl.editStart : i * (safeDuration / segmentCount);
+        const bEnd = typeof edl.editEnd === 'number' ? edl.editEnd : (i + 1) * (safeDuration / segmentCount);
+        const segDur = Math.max(0.25, bEnd - bStart);
         const script = sc.subtitle || sc.spokenDialogue || sc.title || '';
         const headline = sc.title || `Scene ${i + 1}`;
-        const visualDesc = sc.visualDesc || sc.metaphor || '';
+        const visualDesc = sc.visualDesc || sc.motionIntent || edl.motionIntent || sc.metaphor || '';
 
-        // Derive subtle moment cues: caption entry pop + cut transition whoosh
-        const sfxCues = [
-          { query: 'caption pop subtle', category: 'pop', offsetSec: 0.05 },
-        ];
-        if (i > 0) {
-          sfxCues.unshift({ query: 'whoosh-fast-soft', category: 'whoosh', offsetSec: 0.0 });
+        // 1A. Collect explicit scene-level cues or Argon timeline sfxEvents belonging to this beat
+        let sfxCues = [];
+        if (Array.isArray(sc.sfxCues) && sc.sfxCues.length > 0) {
+          sfxCues = sc.sfxCues
+            .filter((c) => c && (c.prompt || c.query))
+            .map((c) => ({
+              query: String(c.prompt || c.query).trim(),
+              category: c.category || 'design',
+              durationSec: Number(c.durationSeconds || c.durationSec) || 0.85,
+              reason: c.reason || '',
+              offsetSec: +Math.min(Math.max(0, Number(c.offsetSec) || 0), Math.max(0, segDur - 0.15)).toFixed(2),
+            }));
+        }
+
+        if (argonEvents.length > 0) {
+          const matchingEvents = argonEvents.filter((ev) => {
+            if (typeof ev?.segIdx === 'number') return ev.segIdx === i;
+            const t = Number(ev?.time);
+            if (!Number.isFinite(t)) return false;
+            const isLast = i === segmentCount - 1;
+            return t >= bStart - 0.05 && (isLast ? t <= bEnd + 0.1 : t < bEnd - 0.01);
+          });
+          matchingEvents.forEach((ev) => {
+            const evTime = Number(ev.time);
+            const offset = Number.isFinite(evTime) ? Math.min(Math.max(0, evTime - bStart), Math.max(0, segDur - 0.15)) : 0.04;
+            sfxCues.push({
+              query: expandArgonEventPrompt(ev, `${headline} ${visualDesc}`),
+              category: String(ev.type || 'pop').toLowerCase(),
+              durationSec: Number(ev.durationSeconds) || 0.85,
+              reason: ev.reason || '',
+              offsetSec: +offset.toFixed(2),
+            });
+          });
+        }
+
+        // 1B. If Argon provided no events anywhere and scene is animated, add clean entrance cue; keep plain speaker cuts silent
+        if (sfxCues.length === 0 && argonEvents.length === 0) {
+          const isAnimated = sc.shouldAnimate === true || (edl.placement && edl.placement !== 'none' && edl.layout !== 'jump_cut_only');
+          if (isAnimated) {
+            if (i > 0) sfxCues.push({ query: 'Smooth silky airy UI whoosh transition swish, dry studio, no music, no voices', category: 'whoosh', offsetSec: 0.0 });
+            sfxCues.push({ query: 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices', category: 'pop', offsetSec: 0.05 });
+          }
         }
 
         return {
@@ -168,7 +248,7 @@ export async function generatePipelineBSoundEffects({
           headline: 'MAIN TAKE',
           script: topic || 'Key insight from presentation',
           visualDesc: 'Speaker delivering insights with on-screen pop captions',
-          sfxCues: [{ query: 'pop-medium-in', category: 'pop', offsetSec: 0.05 }],
+          sfxCues: [{ query: 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices', category: 'pop', offsetSec: 0.05 }],
         },
       ];
 
@@ -176,29 +256,51 @@ export async function generatePipelineBSoundEffects({
     onLog('SFX_PLANNING_STARTED', { beatCount: beats.length, duration: safeDuration });
   }
 
-  // 2. Call Earshot Python renderer in talkingHead mode
-  let earshotRes = await runEarshotPythonScript({
-    action: 'soundtrack',
-    mode: 'talkingHead',
-    format: 'talkingHead',
-    duration: safeDuration,
-    beats,
-    topic: topic || manifest?.scenes?.[0]?.title || 'Talking Head Story',
-  });
-
   let cuesOut = [];
 
-  if (earshotRes?.success && (earshotRes.url || earshotRes.file)) {
+  // 2A. Primary: ElevenLabs SFX v3 (when ELEVENLABS_API_KEY is configured)
+  if (isElevenLabsSfxConfigured()) {
     try {
-      if (earshotRes.url && earshotRes.url.startsWith('data:audio/wav;base64,')) {
-        const b64Data = earshotRes.url.replace(/^data:audio\/wav;base64,/, '');
-        fs.writeFileSync(targetWavPath, Buffer.from(b64Data, 'base64'));
-      } else if (earshotRes.file && fs.existsSync(earshotRes.file)) {
-        fs.copyFileSync(earshotRes.file, targetWavPath);
+      const elRes = await renderTimelineSoundtrackWithElevenLabs({
+        duration: safeDuration,
+        beats,
+        format: 'talkingHead',
+        mode: 'talkingHead',
+        topic: topic || manifest?.scenes?.[0]?.title || 'Talking Head Story',
+        voiceEnabled: true,
+        outputPath: targetWavPath,
+      });
+      if (elRes?.success && fs.existsSync(targetWavPath) && fs.statSync(targetWavPath).size >= 200) {
+        cuesOut = elRes.cues || [];
       }
-      cuesOut = earshotRes.cues || [];
-    } catch (saveErr) {
-      console.warn('[PIPELINE-B-SFX] Could not write Earshot wav:', saveErr.message);
+    } catch (elErr) {
+      console.warn('[PIPELINE-B-SFX] ElevenLabs SFX failed, falling back to Earshot:', elErr.message);
+    }
+  }
+
+  // 2B. Fallback: Call Earshot Python renderer in talkingHead mode if ElevenLabs did not write sfx.wav
+  if (!fs.existsSync(targetWavPath) || fs.statSync(targetWavPath).size < 200) {
+    const earshotRes = await runEarshotPythonScript({
+      action: 'soundtrack',
+      mode: 'talkingHead',
+      format: 'talkingHead',
+      duration: safeDuration,
+      beats,
+      topic: topic || manifest?.scenes?.[0]?.title || 'Talking Head Story',
+    });
+
+    if (earshotRes?.success && (earshotRes.url || earshotRes.file)) {
+      try {
+        if (earshotRes.url && earshotRes.url.startsWith('data:audio/wav;base64,')) {
+          const b64Data = earshotRes.url.replace(/^data:audio\/wav;base64,/, '');
+          fs.writeFileSync(targetWavPath, Buffer.from(b64Data, 'base64'));
+        } else if (earshotRes.file && fs.existsSync(earshotRes.file)) {
+          fs.copyFileSync(earshotRes.file, targetWavPath);
+        }
+        cuesOut = earshotRes.cues || [];
+      } catch (saveErr) {
+        console.warn('[PIPELINE-B-SFX] Could not write Earshot wav:', saveErr.message);
+      }
     }
   }
 
@@ -252,7 +354,8 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath }) {
       '-y',
       '-i', cleanPath,
       '-i', sfxPath,
-      '-filter_complex', '[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+      '-filter_complex',
+      '[0:a]asplit=2[voiceOut][voiceKey];[1:a]volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]',
       '-map', '0:v',
       '-map', '[aout]',
       '-c:v', 'copy',

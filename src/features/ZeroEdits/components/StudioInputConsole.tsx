@@ -21,6 +21,8 @@ export interface StudioInputConsoleProps {
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
   hideStorytellerBanner?: boolean;
+  hidePip?: boolean;
+  compactContainer?: boolean;
   inputAccessory?: React.ReactNode;
   composerAccessory?: React.ReactNode;
   activePopover: "format" | "engine" | "timing" | "voice" | null;
@@ -93,6 +95,8 @@ export default function StudioInputConsole({
   hideFormatPill = false,
   hideEnginePill = false,
   hideStorytellerBanner = false,
+  hidePip = false,
+  compactContainer = false,
   inputAccessory,
   composerAccessory,
   activePopover,
@@ -155,10 +159,18 @@ export default function StudioInputConsole({
   audioStyle,
 }: StudioInputConsoleProps) {
   const consoleContainerRef = React.useRef<HTMLDivElement>(null);
+  const fallbackTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const resolvedTextareaRef = (textareaRef as React.RefObject<HTMLTextAreaElement | null>) || fallbackTextareaRef;
 
   return (
-    <div className="shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-[5px] lg:pb-[calc(5px+var(--safe-area-inset-bottom,0px))] pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35">
-      <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} max-w-[780px]`}>
+    <div
+      className={
+        compactContainer
+          ? "shrink-0 mt-auto relative z-20 px-0 pt-0.5 pb-1 bg-transparent"
+          : "shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-[5px] lg:pb-[calc(5px+var(--safe-area-inset-bottom,0px))] pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35"
+      }
+    >
+      <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} ${compactContainer ? "w-full max-w-[840px]" : "max-w-[780px]"}`}>
         <div ref={consoleContainerRef} className="relative">
           {/* Popovers (Format, Engine, Timing, Voice) */}
           <ConsolePopovers
@@ -269,35 +281,37 @@ export default function StudioInputConsole({
               />
             )}
 
-            {/* Top: Text Input + Pip + Clear button */}
-            <div className="px-3.5 pt-2 pb-1 relative flex items-start gap-2.5">
-              <div
-                className="shrink-0 pt-0.5"
-                title={
-                  isGenerating || isGeneratingCode
-                    ? "Zee is crafting your custom script & video..."
-                    : input.trim().length > 0
-                    ? "Zee is listening to your instruction..."
-                    : "Hey, I’m Zee! Tell me your idea!"
-                }
-              >
-                <Pip
-                  mood={
+            {/* Top: Text Input + Optional Pip + Clear button */}
+            <div className="px-3 sm:px-3.5 pt-2.5 pb-2 relative flex items-center gap-2.5">
+              {!hidePip && (
+                <div
+                  className="shrink-0 self-start pt-0.5"
+                  title={
                     isGenerating || isGeneratingCode
-                      ? "writing"
+                      ? "Zee is crafting your custom script & video..."
                       : input.trim().length > 0
-                      ? "listening"
-                      : "idle"
+                      ? "Zee is listening to your instruction..."
+                      : "Hey, I’m Zee! Tell me your idea!"
                   }
-                  size={32}
-                  interactive={true}
-                />
-              </div>
+                >
+                  <Pip
+                    mood={
+                      isGenerating || isGeneratingCode
+                        ? "writing"
+                        : input.trim().length > 0
+                        ? "listening"
+                        : "idle"
+                    }
+                    size={32}
+                    interactive={true}
+                  />
+                </div>
+              )}
 
               {inputAccessory}
 
               <textarea
-                ref={textareaRef as React.RefObject<HTMLTextAreaElement>}
+                ref={resolvedTextareaRef as React.RefObject<HTMLTextAreaElement>}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -323,7 +337,7 @@ export default function StudioInputConsole({
                 )}
                 rows={2}
                 enterKeyHint="send"
-                className="w-full resize-none bg-transparent outline-none border-none text-base sm:text-[15px] leading-[1.45] text-white placeholder:text-[#C0C2B8]/60 min-h-[56px] sm:min-h-[40px] max-h-[140px] py-1.5 font-sans"
+                className="w-full resize-none bg-transparent outline-none border-none text-[16px] sm:text-[15px] leading-[1.45] text-white placeholder:text-[#C0C2B8]/70 min-h-[48px] sm:min-h-[42px] max-h-[140px] py-1 font-sans select-text"
               />
               {input.trim().length > 0 && (
                 <button
@@ -331,11 +345,11 @@ export default function StudioInputConsole({
                   onClick={() => {
                     setInput("");
                     if (typeof window !== "undefined" && window.innerWidth >= 768) {
-                      textareaRef.current?.focus();
+                      resolvedTextareaRef.current?.focus();
                     }
                   }}
                   title="Clear input"
-                  className="shrink-0 p-1.5 rounded-full text-[#C0C2B8] hover:text-white hover:bg-[#1C1F2B] transition active:scale-95 mt-0.5 cursor-pointer"
+                  className="shrink-0 p-1.5 rounded-full text-[#C0C2B8] hover:text-white hover:bg-[#1C1F2B] transition active:scale-95 cursor-pointer"
                 >
                   <X size={15} />
                 </button>
@@ -343,7 +357,7 @@ export default function StudioInputConsole({
             </div>
 
             {/* Bottom Toolbar */}
-            <div className="px-3 py-1.5 bg-[#0A0B0E] border-t border-[#2A2E3D] flex items-center justify-between gap-2 flex-nowrap">
+            <div className="px-3 py-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D] flex items-center justify-between gap-2.5 flex-nowrap">
               <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar">
                 <ConsoleToolbarPills
                 hideTimingPill={hideTimingPill}
@@ -399,27 +413,31 @@ export default function StudioInputConsole({
                 aria-label="Generate Reel"
                 className="h-8 sm:h-8.5 px-3.5 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[13px] flex items-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.35)] disabled:opacity-40 disabled:shadow-none hover:scale-[1.02] active:scale-[0.98] transition shrink-0 ml-auto cursor-pointer"
               >
-                <div className="shrink-0">
-                  <Pip
-                    mood={
-                      isGenerating || isGeneratingCode
-                        ? inferPipMoodFromContext(generatingStep, "writing")
-                        : studioMode === "autoEdit" && editVideoName
-                        ? "listening"
-                        : input.trim().length > 100
-                        ? "thinking"
-                        : input.trim().length > 0
-                        ? isInternetEnabled
-                          ? "reading"
-                          : "listening"
-                        : activePopover !== null
-                        ? "thinking"
-                        : "idle"
-                    }
-                    size={18}
-                    interactive={false}
-                  />
-                </div>
+                {!hidePip ? (
+                  <div className="shrink-0">
+                    <Pip
+                      mood={
+                        isGenerating || isGeneratingCode
+                          ? inferPipMoodFromContext(generatingStep, "writing")
+                          : studioMode === "autoEdit" && editVideoName
+                          ? "listening"
+                          : input.trim().length > 100
+                          ? "thinking"
+                          : input.trim().length > 0
+                          ? isInternetEnabled
+                            ? "reading"
+                            : "listening"
+                          : activePopover !== null
+                          ? "thinking"
+                          : "idle"
+                      }
+                      size={18}
+                      interactive={false}
+                    />
+                  </div>
+                ) : (
+                  <Sparkles size={13} className="shrink-0" />
+                )}
                 {isGenerating || isGeneratingCode ? (
                   <span>Directing...</span>
                 ) : (

@@ -1,0 +1,520 @@
+import React, { useState, useEffect, useRef } from 'react';
+import type { UGCInternalCtx } from './ugcContextTypes';
+import { Upload, User, Box, FileText, Camera, Play, Pause, Wand2, Loader2, Volume2, VolumeX, Sparkles, Video, X, Scissors, Plus, Trash2, Folder, ChevronRight, ChevronLeft, ChevronDown, Layout, AlertCircle, HelpCircle, Settings, SidebarClose, Download, GripVertical, Check, CheckCircle, BrainCircuit, Zap, ShieldCheck, Shield, Clock, Activity, Maximize, Layers, Search, Package, Droplets, Wind, Fingerprint, Lock, PlayCircle, RotateCcw, Film, MapPin, Pencil, Sliders } from 'lucide-react';
+import { FFmpeg } from '@ffmpeg/ffmpeg';
+import { fetchFile, toBlobURL } from '@ffmpeg/util';
+import { KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { supabase as rawSupabase } from '../../../lib/supabase';
+const supabase = rawSupabase as any;
+import { useAppStore } from '../../../store';
+import { useShorts } from '../../../hooks/useShorts';
+import { cn } from '../../../lib/utils';
+import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
+import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
+import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
+import { buildNicheHookContext } from '../constants/hookLibrary';
+import { SCRIPT_TONES } from '../constants/scriptTones';
+import { VIDEO_STYLES, SCENE_STYLES, MULTI_SHOT_PRESETS, MULTI_REF_PROMPT_SYSTEM, MULTI_REF_VOICE_DELIVERY, UGC_VIDEO_PROMPT_SYSTEM, getCameraPreset } from '../constants/videoStyles';
+import { detectUgcCategory, validateScenePrompt, buildVideoRefPrompt } from '../constants/ugcPromptTemplates';
+import { LANGUAGES, VOICES, SCENE_TEMPLATES, TALKING_HEAD_TEMPLATES } from '../constants/sceneTemplates';
+import { analyzeTalkingHeadMotion } from '../constants/prompts';
+import {
+  uint8ArrayToBase64,
+  ensureDataUri,
+  fileToBase64,
+  resizeImage,
+  withTimeout,
+  safeJsonParse,
+  fileToGenerativePart,
+  getVirtualCreatorPrompt,
+} from '../utils/imageUtils';
+import { createWavUrl, playPcm } from '../utils/audioUtils';
+import * as pdfjsLib from 'pdfjs-dist';
+import { GoogleGenAI } from "@google/genai";
+import type { UGCContextType, TimelineItem, Scene, SplitScene, GalleryItem, KnowledgeBaseEntry } from '../context/UGCContext';
+import {
+  saveGalleryToIDB,
+  loadGalleryFromIDB,
+  uploadToSupabase
+} from '../utils/storageUtils';
+import {
+  buildPodcastPrompt,
+  buildScriptPrompt,
+  buildRegenerateScriptPartPrompt,
+  buildAnalyzeScenePrompt,
+  buildSplitScenePrompt,
+  buildImageAnalysisPrompt
+} from '../constants/prompts';
+import {
+  hasFreeVideoAvailable,
+  consumeFreeVideo,
+  getFreeImagesRemaining,
+  consumeFreeImage,
+  isGptImageModel
+} from '../../../utils/freeTierTracker';
+
+import { useUGCAssets } from './useUGCAssets';
+import { useUGCAudio } from './useUGCAudio';
+import { useUGCGallery } from './useUGCGallery';
+
+
+export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<UGCInternalCtx>) {
+  const fetchImageAsBlob = async (url: any) => {
+    if (!url) throw new Error("No URL provided");
+    const actualUrl = typeof url === 'string' ? url : (url.url || url.dataUrl || url.imageUrl || '');
+    if (!actualUrl || typeof actualUrl !== 'string') throw new Error("Invalid image URL provided");
+    if (actualUrl.startsWith('data:') || actualUrl.startsWith('blob:') || actualUrl.startsWith('http://localhost') || actualUrl.startsWith('http://127.0.0.1')) {
+      const res = await fetch(actualUrl);
+      return await res.blob();
+    }
+    const proxyUrl = getApiUrl(`/api/proxy-image?url=${encodeURIComponent(actualUrl)}`);
+    const res = await fetch(proxyUrl);
+    if (!res.ok) throw new Error(`Proxy fetch failed: ${res.statusText}`);
+    return await res.blob();
+  };
+
+
+  const handleUploadTemplateUgc = async () => {
+    const {
+      setDbSceneTemplates, setShowUploadForm, showToast,
+    } = ctxRef.current;
+    const title = (document.getElementById('ugcTplTitle') as HTMLInputElement)?.value;
+    const context = (document.getElementById('ugcTplContext') as HTMLInputElement)?.value;
+    const prompt = (document.getElementById('ugcTplPrompt') as HTMLTextAreaElement)?.value;
+    const fileInput = document.getElementById('ugcTplFile') as HTMLInputElement;
+    const file = fileInput?.files?.[0];
+
+    if (!title || !prompt || !file) {
+      showToast('Please fill headline title, prompt, and attach a file.', 'error');
+      return;
+    }
+    try {
+      const reader = new FileReader();
+      const base64: string = await new Promise((res, rej) => { reader.onload = e => res(e.target!.result as string); reader.onerror = rej; reader.readAsDataURL(file); });
+      const uploadResp = await fetch('/api/upload-asset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: base64, type: file.type.startsWith('video') ? 'video' : 'image', userId: null })
+      });
+      const uploadData = await uploadResp.json();
+      if (!uploadData.url) throw new Error('Upload failed');
+      if (!supabase) return;
+      const { error: dbError } = await supabase.from('ugc_scene_templates').insert({
+        title, scene_context: context, prompt, img: uploadData.url
+      });
+      if (dbError) throw dbError;
+
+      showToast('Template Uploaded Successfully!', 'success');
+      setShowUploadForm(false);
+      
+      const { data } = await supabase.from('ugc_scene_templates').select('*').order('created_at', { ascending: false });
+      if (data) setDbSceneTemplates([...data, ...SCENE_TEMPLATES]);
+    } catch (err: any) {
+      console.error(err);
+      showToast('Upload failed: ' + err.message, 'error');
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: any) => {
+    const {
+      setDbSceneTemplates, showToast,
+    } = ctxRef.current;
+    if (!window.confirm('Delete this template permanently?')) return;
+    if (!supabase) return;
+    try {
+      const { error } = await supabase
+        .from('ugc_scene_templates')
+        .delete()
+        .eq('id', templateId);
+      if (error) throw error;
+      
+      setDbSceneTemplates(prev => prev.filter(t => t.id !== templateId));
+    } catch (err: any) {
+      showToast('Failed to delete: ' + err.message, 'error');
+    }
+  };
+
+
+  const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const {
+      zoomLevel, setCurrentTime, totalTimelineDuration,
+    } = ctxRef.current;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const newTime = Math.max(0, Math.min(x / zoomLevel, totalTimelineDuration));
+    setCurrentTime(newTime);
+  };
+
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const {
+      setTimeline,
+    } = ctxRef.current;
+    const { active, over } = event;
+
+    if (over && active.id !== over.id) {
+      setTimeline((items: TimelineItem[]) => {
+        const oldIndex = items.findIndex((item: TimelineItem) => item.id === active.id);
+        const newIndex = items.findIndex((item: TimelineItem) => item.id === over.id);
+        return arrayMove(items, oldIndex, newIndex);
+      });
+    }
+  };
+
+
+  const handleAdminLogin = async () => {
+    const {
+      showToast, setIsAdmin, setShowAdminLogin, setUserShorts, adminPassword, setAdminPassword,
+    } = ctxRef.current;
+    if (!adminPassword) return;
+    try {
+      const resp = await fetch(getApiUrl('/api/admin/verify-login'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: adminPassword })
+      });
+      if (resp.ok) {
+        setIsAdmin(true);
+        setShowAdminLogin(false);
+        setAdminPassword('');
+        setUserShorts(15000);
+        showToast('Admin mode ON — 15,000 credits loaded', 'success');
+      } else {
+        alert('Invalid password');
+      }
+    } catch (e) {
+      showToast('Network or server error during admin verification', 'error');
+    }
+  };
+
+  const trainAgent = async () => {
+    const {
+      getAI, script, setTrainedStrategy, setIsTraining, knowledgeBase,
+    } = ctxRef.current;
+    if (knowledgeBase.length === 0) return;
+
+    setIsTraining(true);
+    try {
+      const ai = getAI();
+      const allContent = knowledgeBase.map((kb: KnowledgeBaseEntry) => kb.content).join('\n\n---\n\n');
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: `Analyze the following viral UGC scripts and documents. 
+        Extract a "Viral Strategy" that includes:
+        1. Common Hook Patterns
+        2. Pacing and Timing Secrets
+        3. Emotional Triggers used
+        4. Call to Action (CTA) variations that convert.
+        
+        SCRIPTS TO ANALYZE:
+        ${allContent}
+        
+        Return a concise, high-impact "Viral Strategy" that can be used to guide future script generation.`,
+      });
+
+      const strategy = response.text || '';
+      setTrainedStrategy(strategy);
+    } catch (error) {
+      console.error('Training failed:', error);
+    } finally {
+      setIsTraining(false);
+    }
+  };
+
+  const testApiConnection = async () => {
+    const {
+      getAI, showToast, handleApiError, setIsTestingApi,
+    } = ctxRef.current;
+    setIsTestingApi(true);
+    try {
+      const ai = getAI();
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: "API Connection Test. Respond with 'OK' if you can hear me.",
+      });
+      if (response.text?.toLowerCase().includes('ok')) {
+        showToast("API Connection Verified: Success", "success");
+      } else {
+        showToast("API Connection Verified: Unexpected Response", "info");
+      }
+    } catch (error) {
+      handleApiError(error, "API Connection Test");
+    } finally {
+      setIsTestingApi(false);
+    }
+  };
+
+
+  const handleKBUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const {
+      showToast, setKnowledgeBase, setIsUploadingKB,
+    } = ctxRef.current;
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsUploadingKB(true);
+    const newEntries: { id: string, name: string, content: string }[] = [];
+    let hasError = false;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      try {
+        let text = '';
+        if (file.type === 'application/pdf') {
+          const arrayBuffer = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          let fullText = '';
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const content = await page.getTextContent();
+            fullText += content.items.map((item: any) => (item as any).str).join(' ') + '\n';
+          }
+          text = fullText;
+        } else {
+          text = await file.text();
+        }
+
+        if (text.trim()) {
+          newEntries.push({
+            id: Math.random().toString(36).substring(7),
+            name: file.name,
+            content: text
+          });
+        }
+      } catch (err) {
+        hasError = true;
+        console.error(`Failed to parse ${file.name}`, err);
+        alert(`Failed to parse ${file.name}. Please check console for details.`);
+      }
+    }
+
+    if (newEntries.length > 0) {
+      setKnowledgeBase((prev: KnowledgeBaseEntry[]) => [...prev, ...newEntries]);
+      if (!hasError) showToast(`${newEntries.length} document(s) loaded successfully into Viral DNA!`, 'success');
+    }
+
+    setIsUploadingKB(false);
+    e.target.value = '';
+  };
+
+  const removeKBEntry = (id: string) => {
+    const {
+      setKnowledgeBase,
+    } = ctxRef.current;
+    setKnowledgeBase((prev: KnowledgeBaseEntry[]) => prev.filter((e: KnowledgeBaseEntry) => e.id !== id));
+  };
+
+
+  const addToTimeline = (item: any) => {
+    const {
+      timeline, setTimeline, durationSeconds,
+    } = ctxRef.current;
+    if (item.type !== 'video' && item.type !== 'audio') return;
+
+    // Use the current duration setting or the item's duration if it's audio
+    const duration = item.type === 'audio' ? (item.duration || 8) : parseInt(durationSeconds);
+
+    const newEntry: TimelineItem = {
+      id: Date.now().toString(),
+      url: item.url,
+      start: 0,
+      end: duration,
+      duration: duration,
+      type: item.type as 'video' | 'audio'
+    };
+    setTimeline([...timeline, newEntry]);
+  };
+
+  const removeFromTimeline = (id: string) => {
+    const {
+      timeline, setTimeline, selectedTimelineId, setSelectedTimelineId,
+    } = ctxRef.current;
+    setTimeline(timeline.filter((t: TimelineItem) => t.id !== id));
+    if (selectedTimelineId === id) setSelectedTimelineId(null);
+  };
+
+  const updateTimelineItem = (id: string, updates: Partial<TimelineItem>) => {
+    const {
+      timeline, setTimeline,
+    } = ctxRef.current;
+    setTimeline(timeline.map((t: TimelineItem) => t.id === id ? { ...t, ...updates } : t));
+  };
+
+  const moveTimelineItem = (index: number, direction: 'left' | 'right') => {
+    const {
+      timeline, setTimeline,
+    } = ctxRef.current;
+    const newTimeline = [...timeline];
+    const targetIndex = direction === 'left' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= timeline.length) return;
+
+    [newTimeline[index], newTimeline[targetIndex]] = [newTimeline[targetIndex], newTimeline[index]];
+    setTimeline(newTimeline);
+  };
+
+  const processTimeline = async (itemsToProcessArg?: TimelineItem[], useCrossfade = true): Promise<boolean> => {
+    const {
+      timeline, setIsProcessingTimeline, showToast, handleApiError, videoResolution, setRenderMode, setGeneratedVideo, addToGallery, ffmpegRef,
+    } = ctxRef.current;
+    const itemsToProcess: TimelineItem[] = itemsToProcessArg ?? ctxRef.current.timeline;
+    if (itemsToProcess.length === 0) return false;
+    setIsProcessingTimeline(true);
+    try {
+      const ffmpeg = ffmpegRef.current;
+      if (!ffmpeg.loaded) {
+        const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
+        await ffmpeg.load({
+          coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+          wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+        });
+      }
+
+      const inputFiles = [];
+      const res = videoResolution === '1080p' ? '1920x1080' : '1280x720';
+      const [width, height] = res.split('x');
+
+      for (let i = 0; i < itemsToProcess.length; i++) {
+        const item = itemsToProcess[i];
+        const inputName = item.type === 'video' ? `input${i}.mp4` : `input${i}.wav`;
+        const outputName = `output${i}.mp4`;
+        
+        const fileData = await fetchFile(item.url);
+        await ffmpeg.writeFile(inputName, fileData);
+
+        if (item.type === 'video') {
+          // Trim and normalize video
+          await ffmpeg.exec([
+            '-ss', item.start.toString(),
+            '-to', item.end.toString(),
+            '-i', inputName,
+            '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
+            '-r', '30',
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-c:a', 'aac',
+            '-ar', '44100',
+            '-ac', '2',
+            outputName
+          ]);
+        } else {
+          // Convert audio to video with black background
+          const duration = item.end - item.start;
+          await ffmpeg.exec([
+            '-ss', item.start.toString(),
+            '-to', item.end.toString(),
+            '-f', 'lavfi',
+            '-i', `color=c=black:s=${res}:r=30`,
+            '-i', inputName,
+            '-t', duration.toString(),
+            '-vf', 'format=yuv420p',
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-c:a', 'aac',
+            '-ar', '44100',
+            '-ac', '2',
+            '-shortest',
+            outputName
+          ]);
+        }
+        inputFiles.push(outputName);
+      }
+
+      // Merge command with crossfades
+      if (inputFiles.length === 1) {
+        await ffmpeg.exec(['-i', inputFiles[0], '-c', 'copy', 'final.mp4']);
+      } else {
+        // For multiple files, we'll use xfade. 
+        // This is complex for many files, so we'll use a simpler approach: 
+        // Sequential crossfades or just a clean concat if it's too many.
+        // Let's try a sequential approach for up to 10 clips, otherwise fallback to concat.
+        
+        if (!useCrossfade) {
+          const videoInputs = inputFiles.map((_, i) => `[${i}:v:0][${i}:a:0]`).join('');
+          await ffmpeg.exec([
+            ...inputFiles.flatMap((file: string) => ['-i', file]),
+            '-filter_complex', `${videoInputs}concat=n=${inputFiles.length}:v=1:a=1[outv][outa]`,
+            '-map', '[outv]',
+            '-map', '[outa]',
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-c:a', 'aac',
+            'final.mp4'
+          ]);
+        } else if (inputFiles.length <= 10) {
+          let filterComplex = '';
+          let lastOutput = '[0:v]';
+          let lastAudio = '[0:a]';
+          const transitionDuration = 0.5; // 0.5s crossfade
+          let accumulatedOffset = 0;
+
+          // We need to know durations of each processed clip
+          const durations = itemsToProcess.map(item => item.end - item.start);
+
+          for (let i = 0; i < inputFiles.length - 1; i++) {
+            const nextInput = `[${i + 1}:v]`;
+            const nextAudio = `[${i + 1}:a]`;
+            const outputName = `vfade${i}`;
+            const audioOutputName = `afade${i}`;
+            
+            accumulatedOffset += durations[i] - transitionDuration;
+            
+            filterComplex += `${lastOutput}${nextInput}xfade=transition=fade:duration=${transitionDuration}:offset=${accumulatedOffset}[${outputName}];`;
+            filterComplex += `${lastAudio}${nextAudio}acrossfade=d=${transitionDuration}[${audioOutputName}];`;
+            
+            lastOutput = `[${outputName}]`;
+            lastAudio = `[${audioOutputName}]`;
+          }
+
+          const inputs = inputFiles.flatMap((f, i) => ['-i', f]);
+          await ffmpeg.exec([
+            ...inputs,
+            '-filter_complex', filterComplex.slice(0, -1),
+            '-map', lastOutput,
+            '-map', lastAudio,
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-c:a', 'aac',
+            'final.mp4'
+          ]);
+        } else {
+          // Fallback to simple concat for many files to avoid complex filter limits
+          const listContent = inputFiles.map((f: string) => `file ${f}`).join('\n');
+          await ffmpeg.writeFile('list.txt', listContent);
+          await ffmpeg.exec([
+            '-f', 'concat',
+            '-safe', '0',
+            '-i', 'list.txt',
+            '-c', 'copy',
+            'final.mp4'
+          ]);
+        }
+      }
+
+      const data = await ffmpeg.readFile('final.mp4');
+      const url = URL.createObjectURL(new Blob([(data as any).buffer], { type: 'video/mp4' }));
+
+      setGeneratedVideo(url);
+      addToGallery({ id: Date.now().toString(), type: 'video', url });
+      setRenderMode('video');
+      showToast("Video rendered successfully!", "success");
+      return true;
+    } catch (e) {
+      handleApiError(e, "Video processing");
+      return false;
+    } finally {
+      setIsProcessingTimeline(false);
+    }
+  };
+
+
+  return {
+    fetchImageAsBlob, handleUploadTemplateUgc, handleDeleteTemplate,
+    handleTimelineClick, handleDragEnd,
+    handleAdminLogin, trainAgent, testApiConnection,
+    handleKBUpload, removeKBEntry,
+    addToTimeline, removeFromTimeline, updateTimelineItem, moveTimelineItem, processTimeline,
+  };
+}

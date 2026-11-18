@@ -1,0 +1,618 @@
+import { useState, useEffect, useRef } from 'react';
+import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { useAppStore } from '../../../store';
+import { useShorts } from '../../../hooks/useShorts';
+import {
+  IMAGE_ASPECT_RATIOS,
+  MAX_USER_REFERENCE_IMAGES,
+  getImageModelMeta,
+  compressImageFileToDataUrl,
+} from '../templatesConstants';
+
+export const CLIENT_GENERATION_TIMEOUT_MS = 125000;
+
+export const getValidAspectRatio = (ratio) =>
+  IMAGE_ASPECT_RATIOS.some((r) => r.value === ratio) ? ratio : '9:16';
+
+export const formatElapsed = (sec) => {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+};
+
+export const getLoadingPhaseLabel = (sec, isReEdit, modelLabel) => {
+  if (sec < 4) return isReEdit ? 'Sending edit instructions...' : 'Preparing your references...';
+  if (sec < 18) return `Creating with ${modelLabel}...`;
+  if (sec < 40) return 'Rendering fine details & lighting...';
+  if (sec < 75) return 'Still working (complex render)...';
+  return 'Taking longer than usual — you can Cancel & Retry anytime';
+};
+
+/**
+ * Manages conversation turns, mobile viewport tracking, photo compression,
+ * AbortController timeouts/cancellations, retries, and downloads for ImageTemplateRemixModal.
+ */
+export function useImageTemplateRemix({ template, onClose }) {
+  const setShowingAuthModal = useAppStore((s) => s.setShowingAuthModal);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const showToast = useAppStore((s) => s.showToast);
+  const { shorts, canAfford, refresh: refreshShorts, isAdmin } = useShorts();
+
+  useEffect(() => {
+    refreshShorts?.();
+  }, [refreshShorts]);
+
+  const [selectedModel, setSelectedModel] = useState(
+    () => getImageModelMeta(template?.default_model).id
+  );
+  const [aspectRatio, setAspectRatio] = useState(() =>
+    getValidAspectRatio(template?.aspect_ratio)
+  );
+  const [includeTemplateRef, setIncludeTemplateRef] = useState(
+    template?.use_template_as_reference !== false
+  );
+  const [userPhotos, setUserPhotos] = useState([]);
+  const [userPrompt, setUserPrompt] = useState('');
+  const [turns, setTurns] = useState([]);
+  const [reEditTarget, setReEditTarget] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [activeTurnId, setActiveTurnId] = useState(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [isPreparingPhotos, setIsPreparingPhotos] = useState(false);
+  const [templateImgLoaded, setTemplateImgLoaded] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState(null);
+  const [showBasePrompt, setShowBasePrompt] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [viewportBox, setViewportBox] = useState(null);
+
+  const fileInputRef = useRef(null);
+  const chatInputRef = useRef(null);
+  const threadEndRef = useRef(null);
+  const backdropPointerDownRef = useRef(false);
+  const composerToolbarRef = useRef(null);
+  const abortControllersRef = useRef(new Map());
+  const abortReasonsRef = useRef(new Map());
+
+  const templateImageUrl = template?.image_url || template?.thumbnail_url || '';
+  const adminExtraRefs = Array.isArray(template?.reference_images)
+    ? template.reference_images.filter(Boolean)
+    : [];
+  const activeModelMeta = getImageModelMeta(selectedModel);
+  const activeRatioObj =
+    IMAGE_ASPECT_RATIOS.find((r) => r.value === aspectRatio) || IMAGE_ASPECT_RATIOS[0];
+
+  const abortAllRequests = () => {
+    abortControllersRef.current.forEach((ctrl, id) => {
+      if (!abortReasonsRef.current.has(id)) {
+        abortReasonsRef.current.set(id, 'cancelled');
+      }
+      try {
+        ctrl.abort();
+      } catch (_err) {
+        // Ignore already-aborted controller
+      }
+    });
+    abortControllersRef.current.clear();
+  };
+
+  // Reset modal state whenever a different template is opened
+  useEffect(() => {
+    if (!template) return;
+    abortAllRequests();
+    setSelectedModel(getImageModelMeta(template.default_model).id);
+    setAspectRatio(getValidAspectRatio(template.aspect_ratio));
+    setIncludeTemplateRef(template.use_template_as_reference !== false);
+    setUserPhotos([]);
+    setUserPrompt('');
+    setTurns([]);
+    setReEditTarget(null);
+    setIsGenerating(false);
+    setActiveTurnId(null);
+    setElapsedSec(0);
+    setIsPreparingPhotos(false);
+    setTemplateImgLoaded(false);
+    setOpenDropdown(null);
+    setShowBasePrompt(false);
+    setZoomImageUrl(null);
+  }, [template]);
+
+  useEffect(() => {
+    return () => {
+      abortAllRequests();
+    };
+  }, []);
+
+  // Tick elapsed seconds cleanly while a generation is active
+  useEffect(() => {
+    if (!isGenerating) {
+      setElapsedSec(0);
+      return undefined;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isGenerating, activeTurnId]);
+
+  // Lock background scroll & track mobile visualViewport so soft keyboard never hides or closes the sheet
+  useEffect(() => {
+    if (!template || typeof window === 'undefined') return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const syncViewport = () => {
+      if (window.innerWidth >= 640) {
+        setViewportBox(null);
+        return;
+      }
+      const vv = window.visualViewport;
+      if (vv) {
+        setViewportBox({
+          height: Math.round(vv.height),
+          top: Math.round(vv.offsetTop),
+        });
+      } else {
+        setViewportBox({ height: window.innerHeight, top: 0 });
+      }
+    };
+
+    syncViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [template]);
+
+  // Close open dropdown menu when tapping outside the toolbar
+  useEffect(() => {
+    if (!openDropdown) return undefined;
+    const handleOutsidePointerDown = (e) => {
+      if (composerToolbarRef.current && !composerToolbarRef.current.contains(e.target)) {
+        setOpenDropdown(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [openDropdown]);
+
+  // Auto-grow textarea cleanly as the user types
+  useEffect(() => {
+    const el = chatInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [userPrompt]);
+
+  useEffect(() => {
+    if (turns.length > 0) {
+      setTimeout(() => {
+        threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }, 80);
+    }
+  }, [turns]);
+
+  const handleUploadUserPhotos = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+
+    const remaining = MAX_USER_REFERENCE_IMAGES - userPhotos.length;
+    if (remaining <= 0) {
+      showToast?.(`You can attach up to ${MAX_USER_REFERENCE_IMAGES} reference images.`, 'info');
+      return;
+    }
+
+    const toProcess = files.slice(0, remaining);
+    if (files.length > remaining) {
+      showToast?.(
+        `Added ${remaining} photo(s). Maximum ${MAX_USER_REFERENCE_IMAGES} reference images allowed.`,
+        'info'
+      );
+    }
+
+    setIsPreparingPhotos(true);
+    try {
+      const compressed = await Promise.all(
+        toProcess.map(async (file, idx) => {
+          const dataUrl = await compressImageFileToDataUrl(file, 1280, 0.88);
+          return {
+            id: `uref_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            dataUrl,
+            name: file.name || `Photo ${userPhotos.length + idx + 1}`,
+          };
+        })
+      );
+
+      setUserPhotos((prev) => [...prev, ...compressed].slice(0, MAX_USER_REFERENCE_IMAGES));
+    } catch {
+      showToast?.('Could not read one of the selected photos.', 'error');
+    } finally {
+      setIsPreparingPhotos(false);
+    }
+  };
+
+  const handleRemoveUserPhoto = (id) => {
+    setUserPhotos((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const buildGenerationPayloadFromSnapshot = (snap) => {
+    const photoUrls = (snap.userPhotos || []).map((p) => p.dataUrl);
+    const modelMeta = getImageModelMeta(snap.modelId);
+    const resolvedModelId = modelMeta.id;
+    const isNanoBanana2 = resolvedModelId === 'nano-banana-2';
+    const ratioObj = snap.ratioObj || IMAGE_ASPECT_RATIOS[0];
+    const trimmedInput = snap.trimmedInput || '';
+
+    if (snap.reEditTarget?.url) {
+      const editRefs = [snap.reEditTarget.url, ...photoUrls].slice(0, MAX_USER_REFERENCE_IMAGES);
+      const editInstruction = trimmedInput
+        ? `Edit Image 1 with this exact minor adjustment while keeping everything else in Image 1 (subject face, likeness, pose, outfit, composition, lighting, and background) consistent: ${trimmedInput}`
+        : `Refine and enhance Image 1 subtly while keeping face, pose, outfit, and composition identical.`;
+
+      return {
+        model: resolvedModelId,
+        prompt: editInstruction,
+        aspectRatio: ratioObj.value,
+        aspect_ratio: ratioObj.value,
+        size: ratioObj.size,
+        quality: 'medium',
+        ...(isNanoBanana2 ? { imageSize: '2K', resolution: '2K' } : {}),
+        image: editRefs[0],
+        referenceImages: editRefs,
+        folder: 'remix',
+        creditReason: 'image_template_reedit',
+      };
+    }
+
+    const combinedRefs = [...photoUrls];
+    const hasTemplateRef = snap.includeTemplateRef && Boolean(templateImageUrl);
+    if (hasTemplateRef) {
+      combinedRefs.push(templateImageUrl);
+    }
+    for (const extra of adminExtraRefs) {
+      if (combinedRefs.length >= MAX_USER_REFERENCE_IMAGES + 1) break;
+      if (extra && !combinedRefs.includes(extra)) {
+        combinedRefs.push(extra);
+      }
+    }
+
+    const baseTemplatePrompt =
+      template?.prompt?.trim() ||
+      'Recreate this trending visual aesthetic with crisp studio lighting and realistic likeness';
+
+    let finalPrompt = baseTemplatePrompt;
+    if (photoUrls.length > 0 && hasTemplateRef) {
+      const subjectRefLabel =
+        photoUrls.length === 1
+          ? 'the uploaded person/subject in Image 1'
+          : `the uploaded person/subject from Images 1-${photoUrls.length}`;
+      const styleRefIndex = photoUrls.length + 1;
+      finalPrompt = `Keep the exact face, identity, and likeness of ${subjectRefLabel}, and recreate the style, composition, lighting, outfit mood, and visual aesthetic of the template reference in Image ${styleRefIndex}. Template creative direction: ${baseTemplatePrompt}`;
+    } else if (photoUrls.length > 0) {
+      finalPrompt = `Using the uploaded subject photo(s) as visual identity reference: ${baseTemplatePrompt}`;
+    } else if (hasTemplateRef) {
+      finalPrompt = `Using the provided template image as reference: ${baseTemplatePrompt}`;
+    }
+
+    if (trimmedInput) {
+      finalPrompt += `\nUser requested changes: ${trimmedInput}`;
+    }
+
+    return {
+      model: resolvedModelId,
+      prompt: finalPrompt,
+      aspectRatio: ratioObj.value,
+      aspect_ratio: ratioObj.value,
+      size: ratioObj.size,
+      quality: 'medium',
+      ...(isNanoBanana2 ? { imageSize: '2K', resolution: '2K' } : {}),
+      ...(combinedRefs[0] ? { image: combinedRefs[0] } : {}),
+      referenceImages: combinedRefs,
+      folder: 'remix',
+      creditReason: 'image_template_remix',
+    };
+  };
+
+  const runTurnGeneration = async (snapshot, existingTurnId = null) => {
+    const modelMeta = getImageModelMeta(snapshot.modelId);
+    if (!isAdmin && !canAfford(null, modelMeta.cost)) {
+      showToast?.(`Insufficient Shorts! You need ${modelMeta.cost}⚡, but have ${shorts}⚡.`, 'error');
+      setActiveTab?.('pricing');
+      return;
+    }
+
+    const turnId = existingTurnId || `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const turnDisplayPrompt =
+      snapshot.trimmedInput ||
+      (snapshot.reEditTarget ? 'Refine generated image' : 'Recreate template with my photo');
+
+    const turnBase = {
+      id: turnId,
+      userPhotos: snapshot.reEditTarget
+        ? [{ id: 'reedit', dataUrl: snapshot.reEditTarget.url }, ...(snapshot.userPhotos || [])]
+        : [...(snapshot.userPhotos || [])],
+      prompt: turnDisplayPrompt,
+      modelLabel: modelMeta.label,
+      modelCost: modelMeta.cost,
+      isReEdit: Boolean(snapshot.reEditTarget),
+      isLoading: true,
+      cancelled: false,
+      resultUrl: null,
+      error: null,
+      snapshot,
+    };
+
+    if (existingTurnId) {
+      setTurns((prev) => prev.map((t) => (t.id === existingTurnId ? turnBase : t)));
+    } else {
+      setTurns((prev) => [...prev, turnBase]);
+    }
+
+    const controller = new AbortController();
+    abortControllersRef.current.set(turnId, controller);
+    abortReasonsRef.current.delete(turnId);
+
+    setActiveTurnId(turnId);
+    setIsGenerating(true);
+
+    const clientTimeoutId = setTimeout(() => {
+      if (!abortReasonsRef.current.has(turnId)) {
+        abortReasonsRef.current.set(turnId, 'timeout');
+      }
+      try {
+        controller.abort();
+      } catch (_err) {
+        // Ignore abort error
+      }
+    }, CLIENT_GENERATION_TIMEOUT_MS);
+
+    try {
+      const payload = buildGenerationPayloadFromSnapshot(snapshot);
+      const resp = await fetch(getApiUrl('/api/generate-image'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify(payload),
+      });
+
+      const data = await resp.json().catch(() => ({}));
+
+      if (resp.status === 401) {
+        setShowingAuthModal?.(true);
+        throw new Error('Please sign in to generate images.');
+      }
+
+      if (!resp.ok || !data?.url) {
+        throw new Error(data?.error || 'Image generation failed. Please try again.');
+      }
+
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId
+            ? { ...t, isLoading: false, cancelled: false, resultUrl: data.url, error: null }
+            : t
+        )
+      );
+    } catch (err) {
+      const abortReason = abortReasonsRef.current.get(turnId);
+      const isAbort = err?.name === 'AbortError' || Boolean(abortReason);
+      const isCancelled = abortReason === 'cancelled';
+      const msg = isAbort
+        ? isCancelled
+          ? 'Generation cancelled. Unused credits are refunded automatically.'
+          : 'Request timed out after 2 minutes. Credits are refunded automatically — tap Retry or switch model.'
+        : err?.message || 'Generation failed';
+
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId
+            ? { ...t, isLoading: false, cancelled: isCancelled, error: msg }
+            : t
+        )
+      );
+    } finally {
+      clearTimeout(clientTimeoutId);
+      abortControllersRef.current.delete(turnId);
+      abortReasonsRef.current.delete(turnId);
+      setActiveTurnId((curr) => (curr === turnId ? null : curr));
+      setIsGenerating(false);
+      refreshShorts?.();
+    }
+  };
+
+  const handleCancelTurn = (targetTurnId) => {
+    const id = targetTurnId || activeTurnId;
+    if (!id) return;
+    abortReasonsRef.current.set(id, 'cancelled');
+    const ctrl = abortControllersRef.current.get(id);
+    if (ctrl) {
+      try {
+        ctrl.abort();
+      } catch (_err) {
+        // Ignore already-aborted controller
+      }
+      abortControllersRef.current.delete(id);
+    }
+    setTurns((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              isLoading: false,
+              cancelled: true,
+              error: 'Generation cancelled. Unused credits are refunded automatically.',
+            }
+          : t
+      )
+    );
+    setActiveTurnId(null);
+    setIsGenerating(false);
+    showToast?.('Generation cancelled', 'info');
+  };
+
+  const handleDeleteTurn = (turnId) => {
+    if (abortControllersRef.current.has(turnId)) {
+      handleCancelTurn(turnId);
+    }
+    setTurns((prev) => prev.filter((t) => t.id !== turnId));
+    if (reEditTarget?.turnId === turnId) {
+      setReEditTarget(null);
+    }
+  };
+
+  const handleRetryTurn = async (turn) => {
+    if (isGenerating || !turn?.snapshot) return;
+    await runTurnGeneration(
+      {
+        ...turn.snapshot,
+        modelId: selectedModel || turn.snapshot.modelId,
+        ratioObj: activeRatioObj || turn.snapshot.ratioObj,
+      },
+      turn.id
+    );
+  };
+
+  const handleGenerate = async (e) => {
+    if (e) e.preventDefault();
+    if (isGenerating || isPreparingPhotos) return;
+
+    const trimmedInput = userPrompt.trim();
+    const currentReEdit = reEditTarget;
+
+    if (currentReEdit && !trimmedInput && userPhotos.length === 0) {
+      showToast?.('Describe the minor change you want to apply to this image.', 'info');
+      chatInputRef.current?.focus();
+      return;
+    }
+
+    if (!currentReEdit && userPhotos.length === 0 && !includeTemplateRef && !trimmedInput) {
+      showToast?.('Please upload a photo or describe what you want to create.', 'info');
+      return;
+    }
+
+    if (!isAdmin && !canAfford(null, activeModelMeta.cost)) {
+      showToast?.(`Insufficient Shorts! You need ${activeModelMeta.cost}⚡, but have ${shorts}⚡.`, 'error');
+      setActiveTab?.('pricing');
+      return;
+    }
+
+    const snapshot = {
+      trimmedInput,
+      userPhotos: [...userPhotos],
+      modelId: activeModelMeta.id,
+      ratioObj: activeRatioObj,
+      includeTemplateRef,
+      reEditTarget: currentReEdit ? { ...currentReEdit } : null,
+    };
+
+    setUserPrompt('');
+    setReEditTarget(null);
+    setOpenDropdown(null);
+
+    await runTurnGeneration(snapshot);
+  };
+
+  const handleDownload = async (rawUrl, turnId) => {
+    if (!rawUrl) return;
+    setDownloadingId(turnId);
+    const filename = `${(template?.title || 'zerolens-image').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.png`;
+    try {
+      const fetchUrl = rawUrl.startsWith('data:')
+        ? rawUrl
+        : resolveUrl(rawUrl, { proxy: true });
+      const res = await fetch(fetchUrl);
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+      showToast?.('Image downloaded!', 'success');
+    } catch {
+      window.open(resolveUrl(rawUrl), '_blank', 'noopener,noreferrer');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const handleStartReEdit = (turn) => {
+    if (!turn?.resultUrl) return;
+    setReEditTarget({ url: turn.resultUrl, turnId: turn.id });
+    setUserPhotos([]);
+    setTimeout(() => {
+      chatInputRef.current?.focus();
+    }, 60);
+  };
+
+  const handleClose = () => {
+    abortAllRequests();
+    onClose?.();
+  };
+
+  const handleTopUpShorts = () => {
+    abortAllRequests();
+    onClose?.();
+    setActiveTab?.('pricing');
+  };
+
+  return {
+    shorts,
+    templateImageUrl,
+    adminExtraRefs,
+    activeModelMeta,
+    selectedModel,
+    setSelectedModel,
+    aspectRatio,
+    setAspectRatio,
+    includeTemplateRef,
+    setIncludeTemplateRef,
+    userPhotos,
+    userPrompt,
+    setUserPrompt,
+    turns,
+    reEditTarget,
+    setReEditTarget,
+    isGenerating,
+    activeTurnId,
+    elapsedSec,
+    isPreparingPhotos,
+    templateImgLoaded,
+    setTemplateImgLoaded,
+    openDropdown,
+    setOpenDropdown,
+    showBasePrompt,
+    setShowBasePrompt,
+    zoomImageUrl,
+    setZoomImageUrl,
+    downloadingId,
+    viewportBox,
+    fileInputRef,
+    chatInputRef,
+    threadEndRef,
+    backdropPointerDownRef,
+    composerToolbarRef,
+    handleUploadUserPhotos,
+    handleRemoveUserPhoto,
+    handleCancelTurn,
+    handleDeleteTurn,
+    handleRetryTurn,
+    handleGenerate,
+    handleDownload,
+    handleStartReEdit,
+    handleClose,
+    handleTopUpShorts,
+  };
+}

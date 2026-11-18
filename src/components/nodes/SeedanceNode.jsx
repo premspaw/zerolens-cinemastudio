@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Zap, X, Plus, Loader2, ChevronDown, Film, Upload, Mic, Video } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { AssetsLibrary } from '../panels/AssetsLibrary'
-import { supabase } from '../../lib/supabase'
 import { getApiUrl } from '../../config/apiConfig'
 
 // ── Price table (per second) ──────────────────────────────
@@ -114,18 +113,32 @@ export const SeedanceNode = memo(({ id, data }) => {
         }
     }
 
-    // ── File upload ──
+    // ── File upload (Cloudflare R2 via /api/upload-asset) ──
     const handleFileUpload = async (e) => {
         const file = e.target.files?.[0]
-        if (!file || !supabase) return
+        if (!file) return
         setIsUploading(true)
         try {
-            const ext  = file.name.split('.').pop()
-            const path = `seedance/${Date.now()}.${ext}`
-            const { error } = await supabase.storage.from('assets').upload(path, file)
-            if (error) throw error
-            const { data: { publicUrl } } = supabase.storage.from('assets').getPublicUrl(path)
-            handleGalleryPick(publicUrl)
+            const dataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(reader.result)
+                reader.onerror = reject
+                reader.readAsDataURL(file)
+            })
+            const assetType = file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'image'
+            const resp = await fetch(getApiUrl('/api/upload-asset'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    data: dataUrl,
+                    type: assetType,
+                    filename: file.name,
+                    folder: 'uploads'
+                })
+            })
+            const json = await resp.json()
+            if (!resp.ok || !json?.url) throw new Error(json?.error || 'Upload failed')
+            handleGalleryPick(json.url)
         } catch (err) {
             console.error('[SeedanceNode] Upload failed:', err)
         } finally {

@@ -48,6 +48,9 @@ const ANIMATION_RELEVANT_SKILL_IDS = new Set([
   'veo3-prompting',
   'argon-video-editor',
   'zerolens-sfx-director',
+  'sfx-director',
+  'animation-multi-sfx',
+  'talking-head-context-sfx',
   'openverse-earshot-sfx',
   'earshot',
   'real-sound',
@@ -68,7 +71,7 @@ function ensureZAnimatorDirs() {
       coreDirectives: [
         'Every scene MUST contain 3 distinct depth layers: (1) Animated atmospheric backdrop with parallax/particles, (2) Bespoke multi-part SVG Hero Actor/Diagram in the center stage with continuous internal physics (never a static box), and (3) Kinetic word-by-word typography & lower-third karaoke captions.',
         'Every beat MUST follow a 3-phase motion arc driven purely by currentTime: Entrance (0.0–0.18 beatProgress with spring overshoot), Living Hold (0.18–0.82 beatProgress with continuous secondary motion, path morphing, floating props, or live data counters), and Transition Exit (0.82–1.0 beatProgress with whip-pan or scale morph).',
-        'Sound Design Law: Every beat MUST have ONE single story-specific physical sound effect in sfxCues (max 1 cue per beat) that matches the literal action/environment in visualDesc and script (e.g. wind gust for flying, water splash for ocean, blade swish for sword, deep impact for crash). NEVER add generic template whooshes, UI pops, kalimba chimes, or automatic risers.',
+        'Sound Design Law: Powered by ElevenLabs SFX v3. In ANIMATION mode, analyze EVERY sub-section and motionBeat inside each beat and emit ALL matching `sfxCues` (2-4 cues when multiple visual events happen: action foley, minor/minute UI pops, ambience, and scene transitions) with exact `offsetSec`. NEVER add music.',
         'Asset Understanding Law: When a reference image, voiceover audio, or custom script is provided, extract its exact color palette, character identity, emotional cadence, and visual medium and lock it across all scenes.',
       ],
       learnedRules: [
@@ -85,10 +88,10 @@ function ensureZAnimatorDirs() {
           rule: 'Never output plain text slideshows. Construct multi-part SVG illustrations (minimum 12-25 SVG primitives per scene: gradients, filters, paths, circles, animated groups) that visually act out the script.',
         },
         {
-          id: 'rule-story-specific-sfx',
+          id: 'rule-elevenlabs-sfx',
           addedAt: new Date().toISOString(),
           category: 'sound',
-          rule: 'Generate ONLY 1 story-matched diegetic sound effect per beat based on the physical action in the scene. Never layer a second template sound (no generic UI pops, kalimba notes, or template risers).',
+          rule: 'For animations, analyze all visual sections, transitions, and motionBeats to generate multiple ElevenLabs SFX cues per beat. For talking-head edits, keep SFX sparse & context-driven (transitions, opener, or payoff only).',
         },
       ],
       templateMastery: {
@@ -210,10 +213,10 @@ export function scanAllZAnimatorSkills({ force = false } = {}) {
   return cachedSkills;
 }
 
-const EARSHOT_SOUND_RULE = {
-  id: 'rule-earshot-sfx',
+const ELEVENLABS_SFX_RULE = {
+  id: 'rule-elevenlabs-sfx',
   category: 'sound',
-  rule: 'Sound is rendered by the ZeroLens SFX Director (zerolens-sfx-director skill; commercial-safe CC0 only). Animations get real Openverse environment + action foley plus wyzowl/sfx-kit moment hits; talking heads get sparse sfx-kit sounds ducked under the voice. In each beat describe the literal setting, the subject\'s action and the on-screen moments (e.g. "ocean waves", "car engine driving on sand", "flies past", "lands on a rock", "number counts up") so the director can match them. Never request music.',
+  rule: 'Sound is rendered by ElevenLabs SFX v3 (zerolens-sfx-director + animation-multi-sfx + talking-head-context-sfx). Animations get rich multi-section foley, minor/minute UI pops, world ambience, and cut transition sounds (2-4 cues per active beat). Talking-head Editor videos get context-sparse single cues ONLY at hook/cutaway transitions/ending (never fill routine speaking beats). Ducked cleanly under voice.',
 };
 
 const DURATION_SCENE_RULE = {
@@ -232,16 +235,25 @@ export function loadZAnimatorMemory() {
   ensureZAnimatorDirs();
   try {
     const memory = JSON.parse(fs.readFileSync(MEMORY_FILE, 'utf8'));
+    if (Array.isArray(memory.coreDirectives)) {
+      memory.coreDirectives = memory.coreDirectives.map((d) =>
+        typeof d === 'string' && d.includes('Sound Design Law:')
+          ? 'Sound Design Law: Powered by ElevenLabs SFX v3. In ANIMATION mode, analyze EVERY sub-section and motionBeat inside each beat and emit ALL matching sfxCues (2-4 cues when multiple visual events happen: action foley, minor/minute UI pops, ambience, and scene transitions) with exact offsetSec. Never add music.'
+          : d
+      );
+    }
     if (Array.isArray(memory.learnedRules)) {
       memory.learnedRules = memory.learnedRules.filter(
         (r) =>
           r.id !== 'rule-layered-sfx' &&
-          r.id !== EARSHOT_SOUND_RULE.id &&
+          r.id !== 'rule-story-specific-sfx' &&
+          r.id !== 'rule-earshot-sfx' &&
+          r.id !== ELEVENLABS_SFX_RULE.id &&
           r.id !== DURATION_SCENE_RULE.id &&
           r.id !== NO_TECHNICAL_TEXT_RULE.id
       );
       memory.learnedRules.push(
-        { ...EARSHOT_SOUND_RULE, addedAt: new Date().toISOString() },
+        { ...ELEVENLABS_SFX_RULE, addedAt: new Date().toISOString() },
         { ...DURATION_SCENE_RULE, addedAt: new Date().toISOString() },
         { ...NO_TECHNICAL_TEXT_RULE, addedAt: new Date().toISOString() }
       );

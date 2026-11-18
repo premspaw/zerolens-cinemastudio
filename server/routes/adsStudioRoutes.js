@@ -11,6 +11,7 @@ export default function createAdsStudioRouter(deps) {
         requireAuth,
         claimOrCreateSpend,
         consumeCredits,
+        refundCredits,
         handleOpenAI,
         handleGoogle,
         uploadImageToSupabase,
@@ -350,15 +351,12 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
             console.error('[ADS-STUDIO] Generation failed:', error.message);
 
             // Refund credits if deducted
-            if (spendSuccess && userId && userId !== 'anonymous' && deps.consumeCredits) {
+            if (spendSuccess && userId && userId !== 'anonymous') {
                 try {
-                    // Refund by negative consumption or adding credits
-                    if (supabaseAdmin) {
-                        const { data: profile } = await supabaseAdmin.from('profiles').select('shorts_balance').eq('id', userId).single();
-                        if (profile) {
-                            await supabaseAdmin.from('profiles').update({ shorts_balance: (profile.shorts_balance || 0) + totalCredits }).eq('id', userId);
-                            console.log(`[ADS-STUDIO] Refunded ${totalCredits}⚡ credits to user ${userId}`);
-                        }
+                    if (typeof refundCredits === 'function') {
+                        await refundCredits(userId, totalCredits, `ads_studio_${engineLower}_refund`);
+                    } else if (typeof consumeCredits === 'function') {
+                        await consumeCredits(userId, -totalCredits, `ads_studio_${engineLower}_refund`);
                     }
                 } catch (refundErr) {
                     console.warn('[ADS-STUDIO] Credit refund warning:', refundErr.message);

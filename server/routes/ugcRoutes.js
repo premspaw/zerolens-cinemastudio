@@ -64,6 +64,7 @@ export default function createRouter(deps) {
     const {
         consumeCredits,
         claimOrCreateSpend,
+        refundCredits,
         getVertexToken,
         upload,
         getGeminiClient,
@@ -87,6 +88,9 @@ export default function createRouter(deps) {
 
     // --- UGC / VIDEO ENDPOINTS ---
     router.post('/video', async (req, res) => {
+        let targetUserId = null;
+        let creditsCharged = 0;
+        let creditReasonCharged = 'ugc_video_generation';
         try {
             let user;
             try {
@@ -97,12 +101,13 @@ export default function createRouter(deps) {
             }
 
             const { image, script, bible, userId, duration, resolution, model, aspect_ratio } = req.body;
-            const targetUserId = user ? user.id : userId;
+            targetUserId = user ? user.id : userId;
 
             // Deduct credits: UGC Veo video costs 10 credits
             if (targetUserId) {
-                const creditReason = req.body.creditReason || 'ugc_video_generation';
-                await claimOrCreateSpend(targetUserId, 10, creditReason);
+                creditReasonCharged = req.body.creditReason || 'ugc_video_generation';
+                await claimOrCreateSpend(targetUserId, 10, creditReasonCharged);
+                creditsCharged = 10;
             }
 
             // Get credentials
@@ -379,9 +384,21 @@ export default function createRouter(deps) {
             }
 
             console.log(`[Video API] Success - video generated (${videoBuffer.byteLength} bytes)`);
+            creditsCharged = 0;
             res.json({ url: videoUrl });
         } catch (error) {
             console.error('[Video API] Error:', error);
+            if (creditsCharged > 0 && targetUserId) {
+                try {
+                    if (typeof refundCredits === 'function') {
+                        await refundCredits(targetUserId, creditsCharged, `${creditReasonCharged}_refund`);
+                    } else if (typeof consumeCredits === 'function') {
+                        await consumeCredits(targetUserId, -creditsCharged, `${creditReasonCharged}_refund`);
+                    }
+                } catch (refErr) {
+                    console.error('[UGC-REFUND-ERR]', refErr);
+                }
+            }
             res.status(error.status || 500).json({ error: error.message || 'Connection error', details: error.stack });
         }
     });

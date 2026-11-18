@@ -9,6 +9,7 @@ export default function createRouter(deps) {
     const previewVoices = new Set(['Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi']);
     const {
         consumeCredits,
+        getUserCreditSummary,
         requireAuth,
         storageService,
         supabaseAdmin,
@@ -197,20 +198,38 @@ export default function createRouter(deps) {
             const estOurCostUSD = estGoogleCost * 1.30;
             const estimatedCredits = Math.max(1, Math.ceil(estOurCostUSD * 100));
 
-            // Verify credit balance first
+            // Verify credit balance & expiry BEFORE calling Google TTS
+            let preCheckBalance = Infinity;
+            let isVoiceAdmin = false;
             if (targetUserId) {
-                const client = supabaseAdmin || supabase;
-                if (client) {
-                    const { data: profile } = await client
-                        .from('profiles')
-                        .select('shorts_balance, brand_voice')
-                        .eq('id', targetUserId)
-                        .single();
-                    const brandVoice = profile?.brand_voice || {};
-                    const fractionalShorts = brandVoice.fractional_shorts || 0;
-                    const balance = (profile?.shorts_balance ?? 0) + fractionalShorts;
-                    if (balance < estimatedCredits) {
-                        return res.status(402).json({ error: `Insufficient credits. This synthesis requires ~${estimatedCredits}⚡, but you only have ${balance}⚡.` });
+                if (typeof getUserCreditSummary === 'function') {
+                    const summary = await getUserCreditSummary(targetUserId, { email: user?.email });
+                    isVoiceAdmin = summary.isAdmin;
+                    preCheckBalance = summary.balance;
+                    if (summary.isExpired) {
+                        return res.status(402).json({ error: 'Your Shorts credits have expired. Please purchase a pack to continue.' });
+                    }
+                    if (!isVoiceAdmin && preCheckBalance < estimatedCredits) {
+                        return res.status(402).json({ error: `Insufficient credits. This synthesis requires ~${estimatedCredits}⚡, but you only have ${preCheckBalance}⚡.` });
+                    }
+                } else {
+                    const client = supabaseAdmin || supabase;
+                    if (client) {
+                        const { data: profile } = await client
+                            .from('profiles')
+                            .select('shorts_balance, brand_voice, role, email, credits_expires_at')
+                            .eq('id', targetUserId)
+                            .single();
+                        isVoiceAdmin = profile?.role === 'admin' || profile?.email === 'premspaw@gmail.com' || user?.email === 'premspaw@gmail.com';
+                        if (!isVoiceAdmin && profile?.credits_expires_at && new Date(profile.credits_expires_at) < new Date()) {
+                            return res.status(402).json({ error: 'Your Shorts credits have expired. Please purchase a pack to continue.' });
+                        }
+                        const brandVoice = profile?.brand_voice || {};
+                        const fractionalShorts = brandVoice.fractional_shorts || 0;
+                        preCheckBalance = (profile?.shorts_balance ?? 0) + fractionalShorts;
+                        if (!isVoiceAdmin && preCheckBalance < estimatedCredits) {
+                            return res.status(402).json({ error: `Insufficient credits. This synthesis requires ~${estimatedCredits}⚡, but you only have ${preCheckBalance}⚡.` });
+                        }
                     }
                 }
             }
@@ -356,15 +375,26 @@ export default function createRouter(deps) {
             }
 
             // Deduct credits after successful generation
+            let creditsCharged = 0;
+            let newBalance = null;
             if (targetUserId) {
-                const actualCredits = Math.max(1, Math.ceil(totalOurCostUSD * 100));
-                console.log(`[TTS] Consuming ${actualCredits} credits for user: ${targetUserId}`);
-                await consumeCredits(targetUserId, actualCredits);
+                const rawActualCredits = Math.max(1, Math.ceil(totalOurCostUSD * 100));
+                const chargeAmount = (!isVoiceAdmin && Number.isFinite(preCheckBalance))
+                    ? Math.max(1, Math.min(rawActualCredits, Math.floor(preCheckBalance) || rawActualCredits))
+                    : rawActualCredits;
+                console.log(`[TTS] Consuming ${chargeAmount} credits for user: ${targetUserId}`);
+                const spendResult = await consumeCredits(targetUserId, chargeAmount, 'yourvoice_tts', { email: user?.email });
+                creditsCharged = chargeAmount;
+                if (spendResult && typeof spendResult === 'object' && typeof spendResult.newBalance === 'number') {
+                    newBalance = spendResult.newBalance;
+                }
             }
 
             res.json({ 
                 url: publicUrl, 
                 fileName,
+                creditsCharged,
+                ...(newBalance !== null ? { newBalance } : {}),
                 tokens: {
                     input: promptTokenCount,
                     output: candidatesTokenCount,

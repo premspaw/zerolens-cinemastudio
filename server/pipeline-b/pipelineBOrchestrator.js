@@ -29,6 +29,7 @@ export async function executePipelineBRun({
   userScript = '',
   templateId = 'storyExplainer',
   cuttingPace = 'normal',
+  soundEffectsEnabled = true,
   onProgress = () => {},
   uploadToCloud = null,
 }) {
@@ -92,25 +93,66 @@ export async function executePipelineBRun({
     logEvent('CAPTIONS_ALIGNED_TO_REAL_WORDS', { rawWords: rawWords.length, keptWords: editWords.length, phrases: manifest.captions.length, fps });
   }
 
-  // Attach deterministic SFX cues to Beat EDL at intentional visual entrances & transitions
+  // Attach or re-align SFX cues to final snapped Beat EDL at intentional visual entrances & transitions
   if (!Array.isArray(manifest.sfxEvents) || manifest.sfxEvents.length === 0) {
     const sfxEvents = [];
     (manifest.edlSegments || []).forEach((seg, i) => {
       const t = seg.editStart;
       const isAnimated = seg.placement !== 'none' && seg.layout !== 'jump_cut_only';
       if (seg.layout === 'APPENDED_FULL_ANIMATION') {
-        sfxEvents.push({ time: Math.max(0, +(t - 0.5).toFixed(2)), type: 'RISER', intensity: 0.85 });
-        sfxEvents.push({ time: +t.toFixed(2), type: 'SUCCESS_CHORD', intensity: 0.95 });
+        sfxEvents.push({
+          time: Math.max(0, +(t - 0.5).toFixed(2)),
+          segIdx: i,
+          type: 'RISER',
+          prompt: 'Subtle smooth modern cinematic riser swell leading into finale, no music, no voices',
+          durationSeconds: 0.9,
+          intensity: 0.85,
+        });
+        sfxEvents.push({
+          time: +t.toFixed(2),
+          segIdx: i,
+          type: 'SUCCESS_CHORD',
+          prompt: 'Warm soft clean completion chime shimmer, subtle studio, no music, no voices',
+          durationSeconds: 1.2,
+          intensity: 0.95,
+        });
       } else {
         if (i > 0 && (isAnimated || seg.layout === 'full_broll_cutaway')) {
-          sfxEvents.push({ time: +t.toFixed(2), type: 'WHOOSH', intensity: 0.80 });
+          sfxEvents.push({
+            time: +t.toFixed(2),
+            segIdx: i,
+            type: 'WHOOSH',
+            prompt: 'Smooth silky airy UI whoosh transition swish, dry studio, no music, no voices',
+            durationSeconds: 0.75,
+            intensity: 0.80,
+          });
         }
         if (isAnimated) {
-          sfxEvents.push({ time: +(t + 0.05).toFixed(2), type: 'POP', intensity: 0.78 });
+          sfxEvents.push({
+            time: +(t + 0.05).toFixed(2),
+            segIdx: i,
+            type: 'POP',
+            prompt: 'Clean crisp subtle UI pop click on graphic reveal, dry studio, no music, no voices',
+            durationSeconds: 0.65,
+            intensity: 0.78,
+          });
         }
       }
     });
     manifest.sfxEvents = sfxEvents;
+  } else {
+    manifest.sfxEvents = manifest.sfxEvents.map((ev) => {
+      if (typeof ev?.segIdx === 'number' && manifest.edlSegments?.[ev.segIdx]) {
+        const seg = manifest.edlSegments[ev.segIdx];
+        const minT = Number(seg.editStart) || 0;
+        const maxT = Math.max(minT, (Number(seg.editEnd) || minT) - 0.12);
+        return {
+          ...ev,
+          time: +Math.min(maxT, Math.max(minT, Number(ev.time) || minT)).toFixed(2),
+        };
+      }
+      return ev;
+    });
   }
 
   // Stage 3: Frame-Accurate Fast Cutting
@@ -176,30 +218,35 @@ export async function executePipelineBRun({
     } catch {}
   }
 
-  // Stage 7: AI Sound Effects Generation (wyzowl CC0 SFX + Earshot)
-  onProgress('GENERATING_SOUND_EFFECTS', 96);
+  // Stage 7: AI Sound Effects Generation (ElevenLabs SFX v3 + Earshot CC0 fallback)
   let soundEffectsTrack = null;
-  try {
-    const sfxResult = await generatePipelineBSoundEffects({
-      runDir,
-      manifest,
-      editPlan,
-      duration: probe.duration,
-      runId,
-      topic: manifest?.scenes?.[0]?.title || '',
-      onLog: (ev, meta) => logEvent(ev, meta),
-    });
-    if (sfxResult?.success) {
-      soundEffectsTrack = {
-        url: sfxResult.soundEffectsUrl,
-        cues: sfxResult.cues || [],
-        count: sfxResult.cueCount || 0,
-      };
-      logEvent('SFX_GENERATION_SUCCESS', { cueCount: sfxResult.cueCount });
+  if (soundEffectsEnabled) {
+    onProgress('GENERATING_SOUND_EFFECTS', 96);
+    const editedTimelineDuration = Number(editPlan?.cleanDuration || manifest?.totalDuration || probe.duration) || 10;
+    try {
+      const sfxResult = await generatePipelineBSoundEffects({
+        runDir,
+        manifest,
+        editPlan,
+        duration: editedTimelineDuration,
+        runId,
+        topic: manifest?.scenes?.[0]?.title || '',
+        onLog: (ev, meta) => logEvent(ev, meta),
+      });
+      if (sfxResult?.success) {
+        soundEffectsTrack = {
+          url: sfxResult.soundEffectsUrl,
+          cues: sfxResult.cues || [],
+          count: sfxResult.cueCount || 0,
+        };
+        logEvent('SFX_GENERATION_SUCCESS', { cueCount: sfxResult.cueCount });
+      }
+    } catch (sfxErr) {
+      console.warn('[PIPELINE-B] SFX generation error:', sfxErr.message);
+      logEvent('SFX_GENERATION_FAILED', { error: sfxErr.message });
     }
-  } catch (sfxErr) {
-    console.warn('[PIPELINE-B] SFX generation error:', sfxErr.message);
-    logEvent('SFX_GENERATION_FAILED', { error: sfxErr.message });
+  } else {
+    logEvent('SFX_SKIPPED_BY_TOGGLE', { soundEffectsEnabled: false });
   }
 
   // Stage 8: Final Packaging, Token Accounting & +50% Margin Shorts Calculation
@@ -240,7 +287,7 @@ export async function executePipelineBRun({
   const hydrogenFallbacksCount = logEntries.filter((l) => l.event === 'HERO_BEAT_TIER2_FALLBACK').length;
   const framingFallback = !logEntries.some((l) => l.event === 'FRAMING_ANALYSIS_SUCCESS');
   const ffmpegFallback = Boolean(cutResult?.fallbackUsed);
-  const sfxFallback = Boolean(sfxFailLog) || !soundEffectsTrack;
+  const sfxFallback = soundEffectsEnabled && (Boolean(sfxFailLog) || !soundEffectsTrack);
   const asrFailed = (Boolean(asrFailLog) && rawWords.length === 0) || (!['deepgram', 'whisper'].includes(asr?.source) && rawWords.length === 0);
   editPlan.executionAudit = {
     asrMode: asrFailed ? 'fallback' : (asr?.source || 'deepgram'),

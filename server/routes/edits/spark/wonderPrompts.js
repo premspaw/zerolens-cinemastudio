@@ -26,13 +26,12 @@ I. CORE CREATIVE PHILOSOPHY — VISUAL STORYTELLING, NOT SLIDESHOWS
    - Modern high-retention vertical reels (Instagram Reels, TikTok, Shorts) demand brisk visual scene cuts every **2.0 to 3.2 seconds** (average ~2.6s per visual cut).
    - **NEVER** let a single image or visual linger static for 4 to 6+ seconds! Even in a 45s or 60s story, visuals must keep changing along with what the story says—do not stick on one visual while sentences pass.
    - Use \`motionBeats\` inside each beat (every 1.2–1.8s) so props, camera framing, and character actions keep evolving mid-beat.
-   - Target beat scale by duration:
-     • **<= 5 seconds (Micro Visual)**: **1 single continuous scene** (\`headline: ""\`, \`script: ""\`) — pure visual animation, NO random captions or beats!
-     • **6 to 10 seconds without a script (Short Visual Prompt)**: **1 single continuous scene** (\`headline: ""\`, \`script: ""\`) unless the user explicitly asked for a story/explainer/captions.
-     • **11 to 18 seconds (Standard Reel)**: 4 to 6 beats (~2.5–3.2s per beat).
-     • **19 to 32 seconds**: 7 to 12 beats (~2.4–2.8s per beat).
-     • **33 to 45 seconds (Extended Reel)**: 13 to 17 beats (~2.4–2.8s per beat).
-     • **46 to 60 seconds**: 18 to 23 beats (~2.4–2.8s per beat).
+   - Target beat scale strictly by duration (cost & pacing balanced — never generate 8+ beats on short reels):
+     • **<= 5 seconds (Micro Visual)**: **1 single continuous scene** (\`headline: ""\`, \`script: ""\`) — or max 2 beats if multi-part script is explicitly supplied!
+     • **6 to 12 seconds (Short Reel / 10s)**: 1 to 2 beats max (use \`motionBeats\` for intra-shot dynamics).
+     • **13 to 22 seconds (15s–20s Reel)**: 3 beats max.
+     • **23 to 38 seconds (30s Reel)**: 4 beats max.
+     • **39 to 60+ seconds (45s–60s Extended Reel)**: **5 beats max** (rich multi-phase \`motionBeats\` inside each ~9–12s chapter so visuals never freeze).
    - **SINGLE SCENE CONTINUOUS MODE**: Output 1 continuous scene beat with \`headline: ""\` and \`script: ""\` for \`<= 5s\` prompts, short \`<= 10s\` visual-only prompts without a script, or when the user asks for a single continuous scene/loop.
    - **EVERY BEAT MUST PROVIDE COMPLETE, INFORMATIVE, HIGH-DENSITY DETAILS**:
      • \`headline\`: Punchy, capitalized, 3 to 5 words for kinetic on-screen typography (e.g., "WHEN EVERYTHING IS STILL", "HONEY NEVER SPOILS", "WATER COVERS THE AVENUES").

@@ -8,7 +8,11 @@ import { VOICES, LANGUAGES } from '../yourVoiceConstants';
 export function useYourVoiceStudio() {
   const { userProfile } = useAppStore();
   const showToast = useAppStore(state => state.showToast);
-  const { shorts, refresh: refreshShorts } = useShorts();
+  const { shorts, refresh: refreshShorts, isAdmin } = useShorts();
+
+  useEffect(() => {
+    refreshShorts();
+  }, [refreshShorts]);
   
   // Prompt & synthesis config state
   const [prompt, setPrompt] = useState('');
@@ -183,7 +187,7 @@ export function useYourVoiceStudio() {
     }
 
     const estShorts = getEstimatedShorts();
-    if (shorts < estShorts) {
+    if (!isAdmin && shorts < estShorts) {
       if (showToast) showToast(`Insufficient balance. Requires ~${estShorts}⚡ shorts.`, 'error');
       return;
     }

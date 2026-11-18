@@ -217,7 +217,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   );
 
   return (
-    <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none min-w-0">
+    <div className="flex items-center gap-2 flex-nowrap overflow-x-auto scrollbar-none min-w-0 py-0.5">
       {/* 1. Format / Template Selector Pill */}
       {!hideFormatPill && <button
         type="button"

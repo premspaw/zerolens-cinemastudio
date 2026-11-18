@@ -1,27 +1,28 @@
+import { useCallback } from 'react'
 import { useAppStore } from '../store'
-import { supabase } from '../lib/supabase'
 import { SHORTS_COST } from '../config/shortsConfig'
 
 export const useShorts = () => {
     const { userShorts, spendShorts, refundShorts, fetchBalance, isAdmin } = useAppStore()
     const userProfile = useAppStore(s => s.userProfile)
 
+    const cleanShorts = Math.round((Number(userShorts) || 0) * 100) / 100
+    const isUserAdmin = userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com' || isAdmin
+
     const spend = async (costKey, overrideAmount = null) => {
         const amount = overrideAmount !== null ? overrideAmount : SHORTS_COST[costKey]
         if (!amount) return { success: false, reason: 'unknown_cost' }
-        const targetUserId = userProfile?.id || (isAdmin ? 'admin-user' : null)
+        const targetUserId = userProfile?.id || (isUserAdmin ? 'local_admin' : null)
         if (!targetUserId) return { success: false, reason: 'unauthenticated' }
-        
-        const isUserAdmin = userProfile?.role === 'admin' || isAdmin
 
-        if (userShorts >= amount) {
-            return await spendShorts(userProfile?.id || 'admin', amount, costKey)
+        if (cleanShorts >= amount) {
+            return await spendShorts(targetUserId, amount, costKey)
         }
 
         // If admin with low balance, deduct available and allow generation to proceed
         if (isUserAdmin) {
-            if (userShorts > 0) {
-                await spendShorts(userProfile?.id || 'admin', userShorts, costKey)
+            if (cleanShorts > 0) {
+                await spendShorts(targetUserId, cleanShorts, costKey)
             }
             return { success: true };
         }
@@ -32,16 +33,18 @@ export const useShorts = () => {
     const refund = async (costKey, overrideAmount = null) => {
         const amount = overrideAmount !== null ? overrideAmount : SHORTS_COST[costKey]
         if (!amount) return
-        const targetUserId = userProfile?.id || (isAdmin ? 'admin-user' : null)
+        const targetUserId = userProfile?.id || (isUserAdmin ? 'local_admin' : null)
         if (!targetUserId) return
-        await refundShorts(userProfile?.id || 'admin', amount, costKey)
+        await refundShorts(targetUserId, amount, costKey)
     }
 
     const canAfford = (costKey, overrideAmount = null) => {
-        if (userProfile?.role === 'admin' || isAdmin) return true
+        if (isUserAdmin) return true
         const amount = overrideAmount !== null ? overrideAmount : (SHORTS_COST[costKey] || 0)
-        return userShorts >= amount
+        return cleanShorts >= amount
     }
 
-    return { shorts: userShorts, spend, refund, canAfford, refresh: () => userProfile?.id ? fetchBalance(userProfile.id) : null }
+    const refresh = useCallback((uid) => fetchBalance(uid || userProfile?.id), [fetchBalance, userProfile?.id])
+
+    return { shorts: cleanShorts, isAdmin: isUserAdmin, spend, refund, canAfford, refresh }
 }

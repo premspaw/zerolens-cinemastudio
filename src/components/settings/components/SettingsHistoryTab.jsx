@@ -2,11 +2,34 @@ import React from 'react';
 import { Clock, RefreshCw, Loader2 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 
+const classifyTx = (tx) => {
+  const amt = Number(tx?.amount || 0);
+  const label = `${tx?.reason || ''} ${tx?.action_type || ''}`.toLowerCase();
+  if (amt > 0) {
+    if (label.includes('refund')) {
+      return { kind: 'refund', badge: 'Refunded', badgeClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30', amtClass: 'text-emerald-400 bg-emerald-500/10', dotClass: 'bg-emerald-400' };
+    }
+    if (label.includes('payment') || label.includes('razorpay') || label.includes('purchase') || label.includes('topup') || label.includes('grant')) {
+      return { kind: 'topup', badge: 'Top-Up', badgeClass: 'bg-[#D5FF40]/10 text-[#D5FF40] border-[#D5FF40]/30', amtClass: 'text-[#D5FF40] bg-[#D5FF40]/10', dotClass: 'bg-[#D5FF40]' };
+    }
+    return { kind: 'bonus', badge: 'Credited', badgeClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30', amtClass: 'text-emerald-400 bg-emerald-500/10', dotClass: 'bg-emerald-400' };
+  }
+  return { kind: 'debit', badge: 'Debited', badgeClass: 'bg-white/5 text-zinc-300 border-white/10', amtClass: 'text-zinc-200 bg-white/5', dotClass: 'bg-red-400' };
+};
+
 export default function SettingsHistoryTab({
   fetchUserTransactions,
   loadingTransactions,
   userTransactions
 }) {
+  const totals = (userTransactions || []).reduce((acc, tx) => {
+    const amt = Number(tx?.amount || 0);
+    if (amt < 0) acc.spent += Math.abs(amt);
+    else if (classifyTx(tx).kind === 'refund') acc.refunded += amt;
+    else acc.added += amt;
+    return acc;
+  }, { spent: 0, refunded: 0, added: 0 });
+
   return (
     <div className="p-4 sm:p-6 rounded-2xl bg-[#11131A] border border-white/10 space-y-4 font-['Poppins',sans-serif]">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
@@ -16,7 +39,7 @@ export default function SettingsHistoryTab({
             <span>Credit Usage &amp; History</span>
           </h3>
           <p className="text-xs text-zinc-400 mt-0.5 max-w-2xl leading-relaxed">
-            Recent Shorts debits and refunds across your generations.
+            Verified Shorts ledger across all studios — debits, automatic failure refunds, and top-ups.
           </p>
         </div>
 
@@ -30,6 +53,23 @@ export default function SettingsHistoryTab({
           <span>Refresh</span>
         </button>
       </div>
+
+      {!loadingTransactions && userTransactions.length > 0 && (
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="p-3 rounded-xl bg-[#0B0D13] border border-white/[0.07]">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Recent Spent</div>
+            <div className="text-sm sm:text-base font-bold font-mono text-white mt-0.5 tabular-nums">{totals.spent}⚡</div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#0B0D13] border border-white/[0.07]">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Refunded</div>
+            <div className="text-sm sm:text-base font-bold font-mono text-emerald-400 mt-0.5 tabular-nums">+{totals.refunded}⚡</div>
+          </div>
+          <div className="p-3 rounded-xl bg-[#0B0D13] border border-white/[0.07]">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Added / Top-Up</div>
+            <div className="text-sm sm:text-base font-bold font-mono text-[#D5FF40] mt-0.5 tabular-nums">+{totals.added}⚡</div>
+          </div>
+        </div>
+      )}
 
       {loadingTransactions ? (
         <div className="p-10 flex flex-col items-center justify-center gap-3 text-zinc-400">
@@ -48,6 +88,7 @@ export default function SettingsHistoryTab({
           <div className="space-y-2 md:hidden">
             {userTransactions.map((tx, idx) => {
               const isCredit = Number(tx.amount) > 0;
+              const meta = classifyTx(tx);
               const dateStr = tx.created_at
                 ? new Date(tx.created_at).toLocaleString('en-US', {
                     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
@@ -58,19 +99,19 @@ export default function SettingsHistoryTab({
                 <div key={tx.id || idx} className="p-3 rounded-xl bg-[#0B0D13] border border-white/[0.07] space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-white truncate">
-                      {tx.reason || tx.action_type || 'Shorts Transaction'}
+                      {tx.reason && tx.reason !== 'claimed' ? `${tx.action_type || 'Transaction'} · ${tx.reason}` : (tx.action_type || tx.reason || 'Shorts Transaction')}
                     </span>
                     <span className={cn(
                       "px-2 py-0.5 rounded font-mono text-xs font-bold shrink-0 tabular-nums",
-                      isCredit ? "text-emerald-400 bg-emerald-500/10" : "text-zinc-200 bg-white/5"
+                      meta.amtClass
                     )}>
                       {isCredit ? `+${tx.amount}` : `${tx.amount}`}⚡
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-zinc-400">
                     <span>{dateStr}</span>
-                    <span className={isCredit ? "text-emerald-400 font-medium" : "text-zinc-400"}>
-                      {isCredit ? 'Refund / Bonus' : 'Debited'}
+                    <span className={cn("px-2 py-0.5 rounded-full text-[9px] font-bold border", meta.badgeClass)}>
+                      {meta.badge}
                     </span>
                   </div>
                 </div>
@@ -93,6 +134,7 @@ export default function SettingsHistoryTab({
             <tbody className="divide-y divide-white/5 font-mono">
               {userTransactions.map((tx, idx) => {
                 const isCredit = Number(tx.amount) > 0;
+                const meta = classifyTx(tx);
                 const dateStr = tx.created_at
                   ? new Date(tx.created_at).toLocaleString('en-US', {
                     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
@@ -106,32 +148,23 @@ export default function SettingsHistoryTab({
                     </td>
                     <td className="py-3 font-sans font-bold text-white text-xs">
                       <div className="flex items-center gap-2">
-                        <span className={cn(
-                          "w-2 h-2 rounded-full shrink-0",
-                          isCredit ? "bg-emerald-400" : "bg-red-400"
-                        )} />
-                        <span className="truncate max-w-xs">{tx.reason || tx.action_type || 'Shorts Transaction'}</span>
+                        <span className={cn("w-2 h-2 rounded-full shrink-0", meta.dotClass)} />
+                        <span className="truncate max-w-xs">
+                          {tx.reason && tx.reason !== 'claimed' ? `${tx.action_type || 'Transaction'} · ${tx.reason}` : (tx.action_type || tx.reason || 'Shorts Transaction')}
+                        </span>
                       </div>
                     </td>
                     <td className="py-3 text-[10px] text-zinc-500 font-mono">
                       {tx.id ? `${String(tx.id).slice(0, 8)}...` : '—'}
                     </td>
                     <td className="py-3 font-mono font-black text-xs">
-                      <span className={cn(
-                        "px-2 py-0.5 rounded",
-                        isCredit ? "text-emerald-400 bg-emerald-500/10" : "text-zinc-200 bg-white/5"
-                      )}>
+                      <span className={cn("px-2 py-0.5 rounded", meta.amtClass)}>
                         {isCredit ? `+${tx.amount}` : `${tx.amount}`}⚡
                       </span>
                     </td>
                     <td className="py-3 pr-2 text-right">
-                      <span className={cn(
-                        "px-2 py-0.5 rounded-full text-[9px] font-bold border",
-                        isCredit
-                          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                          : "bg-white/5 text-zinc-300 border-white/10"
-                      )}>
-                        {isCredit ? 'Refund / Bonus' : 'Debited'}
+                      <span className={cn("px-2 py-0.5 rounded-full text-[9px] font-bold border", meta.badgeClass)}>
+                        {meta.badge}
                       </span>
                     </td>
                   </tr>

@@ -241,8 +241,7 @@ export function useAvatarStudio(userId = 'anon') {
                     console.debug('[Avatar Studio] Project Box auto-save fallback:', syncErr);
                 }
 
-                // Refresh credits balance in UI and sync gallery
-                refreshShorts();
+                // Sync gallery
                 fetchGallery();
                 useAppStore.getState().fetchUnifiedGallery(userId);
             }
@@ -250,6 +249,7 @@ export function useAvatarStudio(userId = 'anon') {
             console.error('[Avatar generate-board failed]:', err);
             setError(err.message || 'Generation failed. Check console.');
         } finally {
+            refreshShorts();
             setGenerating(false);
         }
     };

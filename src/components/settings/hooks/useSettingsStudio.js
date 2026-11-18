@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { useAppStore } from '../../../store';
+import { useShorts } from '../../../hooks/useShorts';
 import { getApiUrl } from '../../../config/apiConfig';
 import {
   Coins, FolderOpen, Clock, Shield, Cpu, User, Sliders, ShieldCheck, Bell
@@ -8,10 +9,16 @@ import {
 
 export function useSettingsStudio() {
   const profile = useAppStore(state => state.userProfile);
+  const storeIsAdmin = useAppStore(state => state.isAdmin);
   const fetchUserProfile = useAppStore(state => state.fetchUserProfile);
   const setUserProfile = useAppStore(state => state.setUserProfile);
   const setActiveTabGlobal = useAppStore(state => state.setActiveTab);
   const showToast = useAppStore(state => state.showToast);
+  const { shorts: userCredits, refresh: refreshShorts } = useShorts();
+
+  useEffect(() => {
+    refreshShorts();
+  }, [refreshShorts]);
 
   const [authUser, setAuthUser] = useState(null);
   const [activeTab, setActiveTab] = useState('credits'); // Default to credits & subscription
@@ -70,7 +77,12 @@ export function useSettingsStudio() {
   const [autoMcpEnhance, setAutoMcpEnhance] = useState(() => localStorage.getItem('pref_auto_mcp') === 'true');
 
   // Admin Trial API settings & permissions
-  const isAdmin = Boolean(profile?.email === 'premspaw@gmail.com' || authUser?.email === 'premspaw@gmail.com');
+  const isAdmin = Boolean(
+    storeIsAdmin ||
+    profile?.role === 'admin' ||
+    profile?.email === 'premspaw@gmail.com' ||
+    authUser?.email === 'premspaw@gmail.com'
+  );
   const [useAdminTrialKey, setUseAdminTrialKey] = useState(false);
   const [adminTrialKey, setAdminTrialKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
@@ -84,10 +96,19 @@ export function useSettingsStudio() {
     setLoadingTransactions(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || 'dev_mode_token';
+      const token = session?.access_token || (import.meta.env.DEV ? 'dev_mode_token' : null);
+      if (!token) {
+        setUserTransactions([]);
+        return;
+      }
       const res = await fetch(getApiUrl('/api/credits/history'), {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { 'Authorization': `Bearer ${token}` },
+        cache: 'no-store'
       });
+      if (!res.ok) {
+        setUserTransactions([]);
+        return;
+      }
       const data = await res.json();
       if (data.success && Array.isArray(data.transactions)) {
         setUserTransactions(data.transactions);
@@ -151,6 +172,10 @@ export function useSettingsStudio() {
   useEffect(() => {
     if (activeTab === 'credits' && (profile?.id || authUser?.id)) {
       const userId = profile?.id || authUser?.id;
+      if (userId === 'local_admin') {
+        setBillingHistory([]);
+        return;
+      }
       const fetchBillingHistory = async () => {
         try {
           const { data } = await supabase
@@ -178,18 +203,16 @@ export function useSettingsStudio() {
       if (!user) throw new Error('You are not logged in.');
 
       const payload = {
-        id: user.id,
-        email: user.email || null,
         full_name: fullName,
         marketing_emails: marketingEmails,
         security_alerts: securityAlerts,
-        two_factor_enabled: twoFactorEnabled,
         updated_at: new Date().toISOString()
       };
 
       const { data, error } = await supabase
         .from('profiles')
-        .upsert(payload, { onConflict: 'id' })
+        .update(payload)
+        .eq('id', user.id)
         .select('*')
         .single();
 
@@ -265,19 +288,20 @@ export function useSettingsStudio() {
   const displayName = fullName || profile?.full_name || authUser?.user_metadata?.full_name || authUser?.user_metadata?.name || '';
   const displayEmail = authUser?.email || profile?.email || '';
   const firstWord = displayName.split(' ')[0] || displayEmail.split('@')[0] || 'Creator';
-  const userCredits = profile?.shorts_balance ?? 100;
-  const currentTier = profile?.tier || 'PRO';
+  const currentTier = profile?.tier || 'FREE';
 
   const tabs = [
     { id: 'credits', label: 'Credits & Plans', icon: Coins, badge: `${userCredits}⚡` },
     { id: 'history', label: 'Usage', icon: Clock },
     { id: 'assets', label: 'Assets', icon: FolderOpen },
     { id: 'profile', label: 'Profile', icon: User },
-    { id: 'preferences', label: 'Preferences', icon: Sliders, mobileHidden: true },
+    { id: 'preferences', label: 'Preferences', icon: Sliders },
     { id: 'security', label: 'Security', icon: ShieldCheck },
     { id: 'notifications', label: 'Alerts', icon: Bell },
-    { id: 'mcp', label: 'Connectors', icon: Cpu, badge: 'Live', mobileHidden: true },
-    ...(isAdmin ? [{ id: 'admin-audit', label: 'Admin Audit', icon: Shield, badge: 'Admin', mobileHidden: true }] : [])
+    ...(isAdmin ? [
+      { id: 'mcp', label: 'Connectors', icon: Cpu, badge: 'Live', mobileHidden: true },
+      { id: 'admin-audit', label: 'Admin Audit', icon: Shield, badge: 'Admin', mobileHidden: true }
+    ] : [])
   ];
 
   return {

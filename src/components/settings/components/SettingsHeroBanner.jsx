@@ -16,6 +16,11 @@ export default function SettingsHeroBanner({
   handleTopUpRenew
 }) {
   const shortId = (profile?.id || authUser?.id || '').slice(0, 10);
+  const expiresAt = profile?.credits_expires_at ? new Date(profile.credits_expires_at) : null;
+  const isExpired = Boolean(expiresAt && !isNaN(expiresAt.getTime()) && expiresAt.getTime() <= Date.now());
+  const expiresLabel = expiresAt && !isNaN(expiresAt.getTime())
+    ? expiresAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
 
   return (
     <section className="rounded-2xl bg-[#11131A] border border-white/10 p-4 sm:p-5">
@@ -54,12 +59,23 @@ export default function SettingsHeroBanner({
                 <button
                   type="button"
                   onClick={handleCopyUserId}
-                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-zinc-300 hover:text-[#D5FF40] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-zinc-300 hover:text-[#D5FF40] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
                   title="Copy full User ID"
                 >
                   <span>ID: {shortId}</span>
                   {copiedId ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
                 </button>
+              )}
+              {expiresLabel && (
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                    isExpired
+                      ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                      : 'bg-white/5 text-zinc-300 border-white/10'
+                  }`}
+                >
+                  {isExpired ? `Expired (${expiresLabel})` : `Valid until ${expiresLabel}`}
+                </span>
               )}
             </div>
           </div>

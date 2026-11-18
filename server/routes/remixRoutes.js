@@ -42,11 +42,29 @@ export default function createRouter(deps) {
         resolveToPublicUrl, 
         requireAuth, 
         consumeCredits,
+        refundCredits,
         supabase,
         supabaseAdmin,
         saveLocalAsset,
         upload
     } = deps;
+
+    const refundRemixCharge = async (targetUserId, amount, reason) => {
+        if (!targetUserId || !amount || amount <= 0) return false;
+        try {
+            if (typeof refundCredits === 'function') {
+                await refundCredits(targetUserId, amount, reason);
+                return true;
+            }
+            if (typeof consumeCredits === 'function') {
+                await consumeCredits(targetUserId, -amount, reason);
+                return true;
+            }
+        } catch (err) {
+            console.warn('[REMIX-REFUND] Failed to refund credits:', err.message);
+        }
+        return false;
+    };
 
     const uploadMiddleware = upload || multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 
@@ -97,6 +115,8 @@ export default function createRouter(deps) {
 
         // Credit key mapping
         const creditKey = `remix_motion_transfer_${chosenResolution}`;
+        const motionCost = ({ '480p': 36, '720p': 63, '1080p': 90 })[chosenResolution];
+        let creditsCharged = 0;
 
         try {
             // Resolve URLs if sent as data URIs / local files / supabase paths
@@ -140,7 +160,8 @@ export default function createRouter(deps) {
             const shouldPollServerSide = req.body.sync === true;
 
             if(!deps.claimOrCreateSpend)throw new Error('Billing service unavailable');
-            await deps.claimOrCreateSpend(userId,({ '480p':36,'720p':63,'1080p':90 })[chosenResolution],creditKey);
+            await deps.claimOrCreateSpend(userId, motionCost, creditKey);
+            creditsCharged = motionCost;
             const result = await client.subscribe(
                 'higgsfield/genjutsu/motion-transfer/v1.0',
                 {
@@ -154,7 +175,7 @@ export default function createRouter(deps) {
                 }
             );
 
-            if(result?.request_id)await deps.updateJobStatus?.(result.request_id,result.status,{userId});
+            if(result?.request_id)await deps.updateJobStatus?.(result.request_id,result.status,{userId, cost: motionCost, creditKey, refunded: false});
             console.log(`[REMIX] Job response received:`, {
                 status: result.status,
                 request_id: result.request_id,
@@ -164,6 +185,9 @@ export default function createRouter(deps) {
             // Async mode (default): Return immediately so client polls without gateway/proxy timeouts
             if (!shouldPollServerSide) {
                 if (result.status === 'failed') {
+                    await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+                    creditsCharged = 0;
+                    if (result?.request_id) await deps.updateJobStatus?.(result.request_id, 'failed', { userId, cost: motionCost, creditKey, refunded: true });
                     return res.status(500).json({
                         error: sanitizeServerError(result.error) || 'Motion Transfer generation could not be completed.',
                         requestId: result.request_id
@@ -175,6 +199,7 @@ export default function createRouter(deps) {
                     status: result.status || 'processing',
                     requestId: result.request_id,
                     creditKey,
+                    creditCost: motionCost,
                     meta: {
                         prompt,
                         resolution: chosenResolution
@@ -183,6 +208,8 @@ export default function createRouter(deps) {
             }
 
             if (result.status === 'failed') {
+                await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+                creditsCharged = 0;
                 return res.status(500).json({
                     error: sanitizeServerError(result.error) || 'Motion Transfer generation could not be completed. Any deducted Shorts have been refunded. Please try again or contact support@zerolens.in',
                     requestId: result.request_id
@@ -191,6 +218,8 @@ export default function createRouter(deps) {
 
             const outputVideoUrl = result.video?.url;
             if (!outputVideoUrl) {
+                await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+                creditsCharged = 0;
                 return res.status(500).json({
                     error: 'Motion Transfer could not complete output synthesis. Please try again or contact support@zerolens.in',
                     details: result
@@ -276,7 +305,11 @@ export default function createRouter(deps) {
 
         } catch (error) {
             console.error('[REMIX] Error executing motion-transfer:', error);
-            return res.status(500).json({
+            if (creditsCharged > 0) {
+                await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+            }
+            const statusCode = error?.status === 402 ? 402 : 500;
+            return res.status(statusCode).json({
                 error: sanitizeServerError(error.message) || 'Motion Transfer service temporarily unavailable. Please contact support@zerolens.in.',
                 details: error.toString()
             });
@@ -314,6 +347,8 @@ export default function createRouter(deps) {
 
         // Credit key mapping
         const creditKey = `object_swap_${chosenResolution}`;
+        const swapCost = ({ '480p': 36, '720p': 63, '1080p': 90 })[chosenResolution];
+        let creditsCharged = 0;
 
         try {
             // Resolve URLs if sent as data URIs / local files / supabase paths
@@ -357,7 +392,8 @@ export default function createRouter(deps) {
             const shouldPollServerSide = req.body.sync === true;
 
             if(!deps.claimOrCreateSpend)throw new Error('Billing service unavailable');
-            await deps.claimOrCreateSpend(userId,({ '480p':36,'720p':63,'1080p':90 })[chosenResolution],creditKey);
+            await deps.claimOrCreateSpend(userId, swapCost, creditKey);
+            creditsCharged = swapCost;
             const result = await client.subscribe(
                 'higgsfield/genjutsu/object-swap/v1.0',
                 {
@@ -371,7 +407,7 @@ export default function createRouter(deps) {
                 }
             );
 
-            if(result?.request_id)await deps.updateJobStatus?.(result.request_id,result.status,{userId});
+            if(result?.request_id)await deps.updateJobStatus?.(result.request_id,result.status,{userId, cost: swapCost, creditKey, refunded: false});
             console.log(`[OBJECT-SWAP] Job response received:`, {
                 status: result.status,
                 request_id: result.request_id,
@@ -381,6 +417,9 @@ export default function createRouter(deps) {
             // Async mode (default): Return immediately so client polls without gateway/proxy timeouts
             if (!shouldPollServerSide) {
                 if (result.status === 'failed') {
+                    await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+                    creditsCharged = 0;
+                    if (result?.request_id) await deps.updateJobStatus?.(result.request_id, 'failed', { userId, cost: swapCost, creditKey, refunded: true });
                     return res.status(500).json({
                         error: sanitizeServerError(result.error) || 'Object Swap generation could not be completed.',
                         requestId: result.request_id
@@ -392,6 +431,7 @@ export default function createRouter(deps) {
                     status: result.status || 'processing',
                     requestId: result.request_id,
                     creditKey,
+                    creditCost: swapCost,
                     meta: {
                         prompt,
                         resolution: chosenResolution
@@ -400,6 +440,8 @@ export default function createRouter(deps) {
             }
 
             if (result.status === 'failed') {
+                await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+                creditsCharged = 0;
                 return res.status(500).json({
                     error: sanitizeServerError(result.error) || 'Object Swap generation could not be completed. Any deducted Shorts have been refunded. Please try again or contact support@zerolens.in',
                     requestId: result.request_id
@@ -408,6 +450,8 @@ export default function createRouter(deps) {
 
             const outputVideoUrl = result.video?.url;
             if (!outputVideoUrl) {
+                await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+                creditsCharged = 0;
                 return res.status(500).json({
                     error: 'Object Swap could not complete output synthesis. Please try again or contact support@zerolens.in',
                     details: result
@@ -502,7 +546,11 @@ export default function createRouter(deps) {
 
         } catch (error) {
             console.error('[OBJECT-SWAP] Error executing object-swap:', error);
-            return res.status(500).json({
+            if (creditsCharged > 0) {
+                await refundRemixCharge(userId, creditsCharged, `${creditKey}_refund`);
+            }
+            const statusCode = error?.status === 402 ? 402 : 500;
+            return res.status(statusCode).json({
                 error: sanitizeServerError(error.message) || 'Object Swap service temporarily unavailable. Please contact support@zerolens.in.',
                 details: error.toString()
             });
@@ -551,7 +599,7 @@ export default function createRouter(deps) {
                 // Re-host video to R2/Supabase if present
                 if (finalVideoUrl && typeof uploadVideoToSupabase === 'function') {
                     try {
-                        const saved = await uploadVideoToSupabase(finalVideoUrl, `remix_${Date.now()}.mp4`, req.query.userId || 'anon');
+                        const saved = await uploadVideoToSupabase(finalVideoUrl, `remix_${Date.now()}.mp4`, req.utilityUser.id);
                         if (saved) finalVideoUrl = saved;
                     } catch (e) {
                         console.warn('[REMIX-STATUS] Video re-host notice:', e.message);
@@ -564,7 +612,7 @@ export default function createRouter(deps) {
                         const imgResp = await fetch(finalImageUrl);
                         if (imgResp.ok) {
                             const ab = await imgResp.arrayBuffer();
-                            const saved = await storageService.uploadToGCS(Buffer.from(ab), `users/${req.query.userId || 'anon'}/generated/ai_influencer_${Date.now()}.png`, 'image/png');
+                            const saved = await storageService.uploadToGCS(Buffer.from(ab), `users/${req.utilityUser.id}/generated/ai_influencer_${Date.now()}.png`, 'image/png');
                             if (saved) finalImageUrl = saved;
                         }
                     } catch (e) {
@@ -587,17 +635,29 @@ export default function createRouter(deps) {
             }
 
             if (data.status === 'failed') {
+                let refunded = false;
+                if (ownedJob.cost > 0 && !ownedJob.refunded) {
+                    await deps.updateJobStatus?.(requestId, 'failed', { ...ownedJob, refunded: true });
+                    refunded = await refundRemixCharge(req.utilityUser.id, ownedJob.cost, `${ownedJob.creditKey || 'remix'}_refund`);
+                }
                 return res.json({
                     success: false,
                     status: 'failed',
+                    refunded,
                     error: sanitizeServerError(data.error) || 'Generation could not be completed.'
                 });
             }
 
             if (data.status === 'nsfw') {
+                let refunded = false;
+                if (ownedJob.cost > 0 && !ownedJob.refunded) {
+                    await deps.updateJobStatus?.(requestId, 'nsfw', { ...ownedJob, refunded: true });
+                    refunded = await refundRemixCharge(req.utilityUser.id, ownedJob.cost, `${ownedJob.creditKey || 'remix'}_refund`);
+                }
                 return res.json({
                     success: false,
                     status: 'nsfw',
+                    refunded,
                     error: '⚠️ Content Safety Policy Restriction: Generation flagged by safety filter.'
                 });
             }
@@ -661,6 +721,8 @@ export default function createRouter(deps) {
         const activeTier = tier || 'normal';
         const rawImageUrl = image_url || imageUrl || null;
         const rawItemImageUrls = (item_image_urls && item_image_urls.length > 0) ? item_image_urls : itemImageUrls;
+        const influencerCost = 6;
+        let creditsCharged = 0;
 
         try {
             console.log(`[AI-INFLUENCER] Resolving input reference photos if provided...`);
@@ -715,7 +777,8 @@ export default function createRouter(deps) {
             const shouldPollServerSide = req.body.sync === true;
 
             if(!deps.claimOrCreateSpend)throw new Error('Billing service unavailable');
-            await deps.claimOrCreateSpend(userId,6,'ai_influencer');
+            await deps.claimOrCreateSpend(userId, influencerCost, 'ai_influencer');
+            creditsCharged = influencerCost;
             const result = await client.subscribe(
                 'higgsfield/ai-influencer',
                 {
@@ -724,7 +787,7 @@ export default function createRouter(deps) {
                 }
             );
 
-            if(result?.request_id)await deps.updateJobStatus?.(result.request_id,result.status,{userId});
+            if(result?.request_id)await deps.updateJobStatus?.(result.request_id,result.status,{userId, cost: influencerCost, creditKey: 'ai_influencer', refunded: false});
             console.log(`[AI-INFLUENCER] Job response received:`, {
                 status: result.status,
                 request_id: result.request_id,
@@ -734,6 +797,9 @@ export default function createRouter(deps) {
             // Async mode (default): Return immediately so client polls without gateway/proxy timeouts
             if (!shouldPollServerSide) {
                 if (result.status === 'failed') {
+                    await refundRemixCharge(userId, creditsCharged, 'ai_influencer_refund');
+                    creditsCharged = 0;
+                    if (result?.request_id) await deps.updateJobStatus?.(result.request_id, 'failed', { userId, cost: influencerCost, creditKey: 'ai_influencer', refunded: true });
                     return res.status(500).json({
                         error: sanitizeServerError(result.error) || 'AI Influencer generation could not be completed.',
                         requestId: result.request_id
@@ -748,12 +814,14 @@ export default function createRouter(deps) {
                         tier: activeTier,
                         seed: inputPayload.seed,
                         selection,
-                        creditCost: 26
+                        creditCost: influencerCost
                     }
                 });
             }
 
             if (result.status === 'failed') {
+                await refundRemixCharge(userId, creditsCharged, 'ai_influencer_refund');
+                creditsCharged = 0;
                 return res.status(500).json({
                     error: sanitizeServerError(result.error) || 'AI Influencer generation could not be completed. Any deducted Shorts have been refunded. Please try again or contact support@zerolens.in',
                     requestId: result.request_id
@@ -762,6 +830,8 @@ export default function createRouter(deps) {
 
             const outputImageUrl = result.images?.[0]?.url;
             if (!outputImageUrl) {
+                await refundRemixCharge(userId, creditsCharged, 'ai_influencer_refund');
+                creditsCharged = 0;
                 return res.status(500).json({
                     error: 'AI Influencer sheet could not complete synthesis. Please try again or contact support@zerolens.in',
                     details: result
@@ -855,13 +925,17 @@ export default function createRouter(deps) {
                     tier: activeTier,
                     seed: inputPayload.seed,
                     selection,
-                    creditCost: 26
+                    creditCost: influencerCost
                 }
             });
 
         } catch (error) {
             console.error('[AI-INFLUENCER] Error executing ai-influencer:', error);
-            return res.status(500).json({
+            if (creditsCharged > 0) {
+                await refundRemixCharge(userId, creditsCharged, 'ai_influencer_refund');
+            }
+            const statusCode = error?.status === 402 ? 402 : 500;
+            return res.status(statusCode).json({
                 error: sanitizeServerError(error.message) || 'AI Influencer service temporarily unavailable. Please contact support@zerolens.in.',
                 details: error.toString()
             });

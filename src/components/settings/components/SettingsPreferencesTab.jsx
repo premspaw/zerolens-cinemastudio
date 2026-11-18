@@ -7,6 +7,8 @@ export default function SettingsPreferencesTab({
   setDefaultEngine,
   defaultAspect,
   setDefaultAspect,
+  defaultRes,
+  setDefaultRes,
   autoMcpEnhance,
   setAutoMcpEnhance,
   autoAudio,
@@ -68,11 +70,37 @@ export default function SettingsPreferencesTab({
           </div>
         </div>
 
+        {/* Default Output Resolution */}
+        {setDefaultRes && (
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-black uppercase tracking-widest text-zinc-300">
+              Default Output Resolution
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {['480p', '720p', '1080p'].map((resOpt) => (
+                <button
+                  key={resOpt}
+                  type="button"
+                  onClick={() => setDefaultRes(resOpt)}
+                  className={cn(
+                    "py-2.5 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer select-none truncate text-center",
+                    defaultRes === resOpt
+                      ? "bg-[#D5FF40]/15 border-[#D5FF40]/60 text-[#D5FF40] shadow-[0_0_15px_rgba(213,255,64,0.15)] font-black"
+                      : "bg-black/50 border-white/10 text-[#C0C2B8] hover:text-white"
+                  )}
+                >
+                  {resOpt}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Auto Prompt Enhancer */}
         <div className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.08] gap-3">
           <div className="space-y-0.5">
             <span className="text-xs font-bold text-white flex items-center gap-1.5">
-              <Wand2 size={13} className="text-[#D5FF40] shrink-0" /> Auto-Enhance Prompts with Vertex AI MCP
+              <Wand2 size={13} className="text-[#D5FF40] shrink-0" /> Auto-Enhance Studio Prompts
             </span>
             <p className="text-[11px] text-[#C0C2B8]">
               Expands prompts with cinematic camera direction and lighting keywords.

@@ -25,6 +25,7 @@ import {
 } from "@zeroedits/lib/pipeline-b/explainer-canvas-renderer";
 import { CaptionStyleId, CAPTION_STYLES, CAPTION_STYLE_LIST } from "@zeroedits/lib/captions/styles";
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
+import { getApiUrl } from "../../../../../config/apiConfig";
 import { type TalkingHeadExplainerStageProps } from "../talkingHeadConstants";
 
 export function useTalkingHeadStudio({
@@ -152,13 +153,14 @@ export function useTalkingHeadStudio({
     (cleanVideoUrl ? cleanVideoUrl.match(/run-b-[^/?#&]+/)?.[0] : undefined) ||
     (finalVideoUrl ? finalVideoUrl.match(/run-b-[^/?#&]+/)?.[0] : undefined);
 
-  const serverFinalUrl = runId ? `/api/pipeline-b/media/${runId}/final` : finalVideoUrl;
+  const serverFinalUrl = runId ? getApiUrl(`/api/pipeline-b/media/${runId}/final`) : (finalVideoUrl?.startsWith("/api/") ? getApiUrl(finalVideoUrl) : finalVideoUrl);
   const rawCleanSource = cleanVideoUrl || (editPlan as any)?.cleanVideoUrl;
   const normalizedCleanUrl = rawCleanSource
     ? rawCleanSource.replace(/\/final(\?.*)?$/, "/clean$1")
     : undefined;
+  const resolvedCleanUrl = normalizedCleanUrl?.startsWith("/api/") ? getApiUrl(normalizedCleanUrl) : normalizedCleanUrl;
   const serverCleanUrl =
-    normalizedCleanUrl || (runId ? `/api/pipeline-b/media/${runId}/clean` : undefined);
+    resolvedCleanUrl || (runId ? getApiUrl(`/api/pipeline-b/media/${runId}/clean`) : undefined);
 
   // Always use the clean cut video as the source for the unified template + live CC canvas stage
   const activeVideoSrc = serverCleanUrl || serverFinalUrl || finalVideoUrl;
@@ -187,7 +189,22 @@ export function useTalkingHeadStudio({
   const [userScenes, setUserScenes] = useState<SceneSegment[]>([]);
 
   useEffect(() => {
-    setUserScenes(initialScenes);
+    setUserScenes((prev) => {
+      if (!prev.length) return initialScenes;
+      return initialScenes.map((scene, idx) => {
+        const prevOverride =
+          prev.find((p) => p.manualShotOverride && (p.id === scene.id || Math.abs(p.start - scene.start) < 0.25)) ||
+          (prev[idx]?.manualShotOverride ? prev[idx] : undefined);
+        return prevOverride
+          ? {
+              ...scene,
+              shotType: prevOverride.shotType,
+              manualShotOverride: true,
+              animationLeadInSec: prevOverride.animationLeadInSec,
+            }
+          : scene;
+      });
+    });
   }, [initialScenes]);
 
   const activeScenes = userScenes.length > 0 ? userScenes : initialScenes;
@@ -235,29 +252,59 @@ export function useTalkingHeadStudio({
     ? activeVisualSegment.sparkCode
     : "";
   const hasExplicitSceneSpark = activeSceneSparkCode.trim().length > 30;
-  // Detect beat windows in Hydrogen's MasterReel so duplicate 2D canvas fallback visuals stay disabled across every MasterReel beat.
+  // Detect animated beat windows in Hydrogen's MasterReel (excluding empty tier1_rhythm speaker beats)
   const sparkCoveredWindows = useMemo(() => {
     if (!sparkCode || sparkCode.trim().length <= 30) return [];
     const matches = [
       ...sparkCode.matchAll(/\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g),
     ];
-    return matches.map((m) => ({ start: Number(m[1]), end: Number(m[2]) }));
+    return matches
+      .filter((m) => m[3] !== "tier1_rhythm")
+      .map((m) => ({ start: Number(m[1]), end: Number(m[2]) }));
   }, [sparkCode]);
   const hasMasterSpark = sparkCode.trim().length > 30;
-  const activeSparkCode = hasExplicitSceneSpark
+  const [sparkOverlayReady, setSparkOverlayReady] = useState(false);
+  const [sparkOverlayFailed, setSparkOverlayFailed] = useState(false);
+
+  const isUserSpeakerOverride = Boolean(
+    activeScene?.manualShotOverride && activeScene?.shotType === "fullscreen_speaker"
+  );
+  const isUserAnimOverride = Boolean(
+    activeScene?.manualShotOverride &&
+      (activeScene?.shotType === "fullscreen_animation" || activeScene?.shotType === "sam_cutout")
+  );
+
+  const rawActiveSparkCode = hasExplicitSceneSpark
     ? activeSceneSparkCode
     : (hasMasterSpark ? sparkCode : "");
+  // If user toggled this scene to SPEAKER in the timeline, hide the Spark overlay for this beat
+  const activeSparkCode = isUserSpeakerOverride ? "" : rawActiveSparkCode;
+
+  useEffect(() => {
+    setSparkOverlayReady(false);
+    setSparkOverlayFailed(false);
+  }, [activeSparkCode]);
+
+  const onSparkReady = useCallback(() => {
+    setSparkOverlayReady(true);
+    setSparkOverlayFailed(false);
+  }, []);
+
+  const onSparkError = useCallback(() => {
+    setSparkOverlayFailed(true);
+  }, []);
   const activeSparkStart = hasExplicitSceneSpark ? Number(activeVisualSegment?.start || 0) : 0;
   activeSparkStartRef.current = activeSparkStart;
   const activeSparkDuration = hasExplicitSceneSpark
     ? Math.max(0.5, Number(activeVisualSegment?.end || 0) - activeSparkStart)
     : duration;
   const hasSparkAtCurrentTime = useMemo(() => {
+    if (isUserSpeakerOverride) return false;
     if (hasExplicitSceneSpark) return true;
     if (!hasMasterSpark) return false;
     if (sparkCoveredWindows.length === 0) return !activeVideoSrc;
     return sparkCoveredWindows.some((w) => currentTime >= w.start && currentTime < w.end);
-  }, [hasExplicitSceneSpark, hasMasterSpark, sparkCoveredWindows, activeVideoSrc, currentTime]);
+  }, [isUserSpeakerOverride, hasExplicitSceneSpark, hasMasterSpark, sparkCoveredWindows, activeVideoSrc, currentTime]);
 
   // Derive active callout within current scene
   const activeFaceCallout = useMemo(() => {
@@ -474,7 +521,10 @@ export function useTalkingHeadStudio({
         captionStyleId,
         captionSizeScale,
         hideCaptions: true,
-        hideStoryVisuals: hasSparkAtCurrentTime,
+        hideStoryVisuals:
+          isUserSpeakerOverride ||
+          (!isUserAnimOverride && hasSparkAtCurrentTime && sparkOverlayReady && !sparkOverlayFailed) ||
+          (isUserAnimOverride && hasSparkAtCurrentTime && sparkOverlayReady && !sparkOverlayFailed),
         hiddenCalloutIds,
         cutoutPosition: isCustomCutoutPos
           ? { xPercent: cutoutXPercent, yPercent: cutoutYPercent }
@@ -490,6 +540,10 @@ export function useTalkingHeadStudio({
       duration,
       palette,
       hasSparkAtCurrentTime,
+      isUserSpeakerOverride,
+      isUserAnimOverride,
+      sparkOverlayReady,
+      sparkOverlayFailed,
       layoutMode,
       captionPosition,
       captionYOffset,
@@ -582,10 +636,11 @@ export function useTalkingHeadStudio({
       }
       return;
     }
-    const audio = new Audio(soundEffectsUrl);
+    const resolvedSfxUrl = soundEffectsUrl.startsWith("/api/") ? getApiUrl(soundEffectsUrl) : soundEffectsUrl;
+    const audio = new Audio(resolvedSfxUrl);
     audio.preload = "auto";
     audio.loop = false;
-    audio.volume = 0.40; // Softly ducked under speaker speech
+    audio.volume = 0.22; // Softly ducked well beneath speaker speech
     audio.muted = isMuted;
     soundEffectsAudioRef.current = audio;
 
@@ -783,7 +838,7 @@ export function useTalkingHeadStudio({
       .replace(/_+/g, "_")
       .replace(/^_|_$/g, "");
     const filename = `${cleanName || "Zee_Reel"}_1080x1920.mp4`;
-    const serverDirectUrl = runId ? `/api/pipeline-b/media/${runId}/final?download=1` : null;
+    const serverDirectUrl = runId ? getApiUrl(`/api/pipeline-b/media/${runId}/final?download=1`) : null;
 
     setDownloadModal({
       isOpen: true,
@@ -826,7 +881,18 @@ export function useTalkingHeadStudio({
           "Zee Editor Export",
           "/api/pipeline-b/jobs"
         );
-        const readyUrl = `/api/pipeline-b/media/${runId}/final?download=1&t=${Date.now()}`;
+        const readyUrl = getApiUrl(`/api/pipeline-b/media/${runId}/final?download=1&t=${Date.now()}`);
+        // Verify server media is reachable and actually returns video bytes (not an HTML/JSON error)
+        try {
+          const probe = await fetch(readyUrl, { method: "HEAD" });
+          const ctype = (probe.headers.get("content-type") || "").toLowerCase();
+          const clen = Number(probe.headers.get("content-length") || 0);
+          if (!probe.ok || ctype.includes("text/html") || ctype.includes("application/json") || (clen > 0 && clen < 4096)) {
+            throw new Error(`Exported media check failed (${probe.status}, ${ctype || "unknown"}, ${clen} bytes)`);
+          }
+        } catch (probeErr: any) {
+          throw new Error(probeErr?.message || "Exported MP4 is not ready on server.");
+        }
         setDownloadProgress(100);
         try {
           const a = document.createElement("a");
@@ -1120,6 +1186,8 @@ export function useTalkingHeadStudio({
     layoutMode,
     onExportMP4,
     onRecreateScene,
+    onSparkError,
+    onSparkReady,
     palette,
     paletteChoice,
     previewCropRatio,

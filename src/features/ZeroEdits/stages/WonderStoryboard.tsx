@@ -191,6 +191,8 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
           generatingStep={props.generatingStep}
           soundEffectsTrack={props.soundEffectsTrack}
           isPipelineB={studio.isPipelineB}
+          voiceEnabled={Boolean(props.voiceEnabled || (props.voiceTracks && props.voiceTracks.length > 0))}
+          topic={studio.concept}
           format={props.format}
           onSelectBeat={(idx) => {
             studio.setSelectedScene(idx);

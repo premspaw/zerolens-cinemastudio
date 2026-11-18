@@ -175,6 +175,9 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
     ]
 
     const { shorts, refresh } = useShorts()
+    const formattedShorts = Number.isInteger(shorts)
+        ? String(shorts)
+        : Number(shorts || 0).toFixed(2).replace(/\.?0+$/, '')
     const fetchUserProfile = useAppStore(state => state.fetchUserProfile)
 
     useEffect(() => {
@@ -182,7 +185,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
             const { data: { user } } = await supabase.auth.getUser()
             if (user) {
                 await fetchUserProfile(user.id)
-                refresh()
+                refresh(user.id)
             }
         }
         checkUser()
@@ -276,7 +279,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                             type="button"
                             onClick={() => setActiveTab('pricing')}
                             className="w-8 h-8 rounded-xl bg-[#D5FF40]/10 hover:bg-[#D5FF40]/20 border border-[#D5FF40]/25 text-[#D5FF40] flex items-center justify-center transition-all cursor-pointer"
-                            title={`${shorts} Shorts — Top Up`}
+                            title={`${formattedShorts} Shorts — Top Up`}
                         >
                             <Lightning weight="duotone" className="w-4 h-4" />
                         </button>
@@ -316,7 +319,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                         <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                             <div className="flex items-center gap-1.5 min-w-0">
                                 <Lightning weight="duotone" className="w-3.5 h-3.5 text-[#D5FF40] shrink-0" />
-                                <span className="text-[11px] font-extrabold text-white tabular-nums">{shorts}</span>
+                                <span className="text-[11px] font-extrabold text-white tabular-nums">{formattedShorts}</span>
                                 <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">Shorts</span>
                             </div>
                             <button

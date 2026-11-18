@@ -1,24 +1,14 @@
 import express from 'express';
 import fs from 'fs';
 import { sendWelcomeEmail } from '../services/emailService.js';
+import { createCreditService } from '../services/creditService.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
     const { requireAuth, supabaseAdmin, supabase, LOCAL_ASSETS_FILE } = deps;
-    const userSpendLocks = new Map();
-    const withUserSpendLock = async (userId, fn) => {
-        const key = String(userId || 'anon');
-        const prev = userSpendLocks.get(key) || Promise.resolve();
-        const run = prev.catch(() => {}).then(fn);
-        userSpendLocks.set(key, run);
-        try {
-            return await run;
-        } finally {
-            if (userSpendLocks.get(key) === run) {
-                userSpendLocks.delete(key);
-            }
-        }
-    };
+    const creditService = createCreditService({ supabaseAdmin, supabase });
+    const consumeCreditsFn = deps.consumeCredits || creditService.consumeCredits;
+    const getUserCreditSummaryFn = deps.getUserCreditSummary || creditService.getUserCreditSummary;
 
     // Helper to ensure requesting user is authorized as administrator
     async function requireAdmin(req) {
@@ -33,11 +23,33 @@ export default function createRouter(deps) {
             .eq('id', user.id)
             .maybeSingle();
 
-        if (profile?.role === 'admin') {
+        if (profile?.role === 'admin' || user?.email === 'premspaw@gmail.com') {
             return user;
         }
         throw Object.assign(new Error('Forbidden: Admin access required'), { status: 403 });
     }
+
+    /**
+     * GET /api/credits/balance
+     * Header: Authorization: Bearer <supabase_access_token>
+     * Single authoritative balance endpoint across all studio pages.
+     */
+    router.get('/credits/balance', async (req, res) => {
+        try {
+            const user = await requireAuth(req);
+            const summary = await getUserCreditSummaryFn(user.id, {
+                email: user.email,
+                full_name: user.user_metadata?.full_name || user.user_metadata?.name || ''
+            });
+            return res.json({
+                success: true,
+                ...summary
+            });
+        } catch (err) {
+            console.error('[CREDITS_BALANCE_ERROR]:', err);
+            res.status(err.status || 500).json({ error: err.message });
+        }
+    });
 
     /**
      * POST /api/credits/spend
@@ -65,124 +77,43 @@ export default function createRouter(deps) {
                 return res.status(503).json({ error: 'Database client unavailable.' });
             }
 
-            return await withUserSpendLock(user.id, async () => {
-            // 1. Fetch current balance (server-side, bypasses RLS intentionally)
-            let { data: profile } = await client
+            // Check if profile exists first so first-time spend triggers welcome email if newly provisioned
+            const { data: existingProfile } = await client
                 .from('profiles')
-                .select('*')
+                .select('id')
                 .eq('id', user.id)
                 .maybeSingle();
 
-            if (profile && profile.role !== 'admin' && user.email !== 'premspaw@gmail.com' && profile.credits_expires_at && new Date(profile.credits_expires_at) < new Date()) {
-                return res.status(402).json({ error: 'Your Shorts credits have expired. Please purchase a pack to continue.', balance: 0 });
-            }
+            const result = await consumeCreditsFn(user.id, amount, reason, {
+                email: user.email,
+                full_name: user.user_metadata?.full_name || user.user_metadata?.name || '',
+                claimable: true
+            });
 
-            if (!profile) {
+            if (!existingProfile && user.email) {
                 const initialBal = user.email === 'premspaw@gmail.com' ? 15000 : 60;
-                const defaultBv = {
-                    free_tier: true,
-                    free_video_credits: 50,
-                    free_image_credits: 10,
-                    free_gpt_images_used: 0,
-                    max_free_gpt_images: 2
-                };
-                await client.from('profiles').upsert({
-                    id: user.id,
-                    email: user.email || null,
-                    role: user.email === 'premspaw@gmail.com' ? 'admin' : 'user',
-                    tier: user.email === 'premspaw@gmail.com' ? 'ADMIN_ENTERPRISE' : 'FREE',
-                    shorts_balance: initialBal,
-                    brand_voice: defaultBv
-                });
-                profile = { shorts_balance: initialBal, brand_voice: defaultBv, tier: 'FREE', role: 'user' };
-                if (user.email) {
-                    sendWelcomeEmail({
-                        email: user.email,
-                        name: user.user_metadata?.full_name || '',
-                        shortsBalance: initialBal
-                    }).catch(err => console.error('[CREDITS_WELCOME_EMAIL] Error:', err));
-                }
+                sendWelcomeEmail({
+                    email: user.email,
+                    name: user.user_metadata?.full_name || '',
+                    shortsBalance: initialBal
+                }).catch(err => console.error('[CREDITS_WELCOME_EMAIL] Error:', err));
             }
 
-            const brandVoice = profile?.brand_voice || {};
-            const fractionalShorts = brandVoice.fractional_shorts || 0;
-            let currentBalance = (profile?.shorts_balance ?? 0) + fractionalShorts;
+            const newBalance = typeof result === 'object' && typeof result?.newBalance === 'number'
+                ? result.newBalance
+                : (await getUserCreditSummaryFn(user.id, { email: user.email })).balance;
 
-            if (currentBalance < amount) {
-                if (user.email === 'premspaw@gmail.com') {
-                    // Refill admin/dev balance for testing
-                    currentBalance = Math.max(15000, amount);
-                } else {
-                    return res.status(402).json({ error: 'Insufficient credits.', balance: currentBalance });
-                }
-            }
-
-            // Free Tier division enforcement: 10⚡ for Images, 50⚡ for Video
-            const isFreeTier = (!profile?.tier || profile.tier === 'FREE' || profile.tier === 'free') && profile?.role !== 'admin' && user.email !== 'premspaw@gmail.com';
-            const isImageSpend = reason === 'cinematic_image_generation' || reason.includes('image');
-            const isVideoSpend = reason === 'cinematic_video_generation' || reason.includes('video');
-
-            let updatedBrandVoice = { ...brandVoice };
-
-            if (isFreeTier) {
-                if (isImageSpend) {
-                    const currentImgCredits = typeof brandVoice.free_image_credits === 'number'
-                        ? brandVoice.free_image_credits
-                        : Math.min(10, Math.max(0, currentBalance - 50));
-                    if (currentImgCredits < amount) {
-                        return res.status(402).json({
-                            error: 'Free image credits exhausted (10⚡ limit reached). Your remaining 50⚡ credits are reserved for 1 full Video generation! Please top up Shorts to unlock unlimited images.',
-                            balance: currentBalance,
-                            freeImageCredits: currentImgCredits
-                        });
-                    }
-                    updatedBrandVoice.free_image_credits = Math.max(0, Number((currentImgCredits - amount).toFixed(2)));
-                } else if (isVideoSpend) {
-                    const currentVidCredits = typeof brandVoice.free_video_credits === 'number'
-                        ? brandVoice.free_video_credits
-                        : Math.min(50, currentBalance);
-                    if (currentVidCredits < amount) {
-                        return res.status(402).json({
-                            error: 'Free video credits exhausted (50⚡ limit reached). Please top up Shorts to continue generating videos.',
-                            balance: currentBalance,
-                            freeVideoCredits: currentVidCredits
-                        });
-                    }
-                    updatedBrandVoice.free_video_credits = Math.max(0, Number((currentVidCredits - amount).toFixed(2)));
-                }
-            }
-
-            const newTotalBalance = currentBalance - amount;
-            const newIntBalance = Math.floor(newTotalBalance);
-            const newFractBalance = Number((newTotalBalance - newIntBalance).toFixed(4));
-            updatedBrandVoice.fractional_shorts = newFractBalance;
-
-            // 2. Deduct balance
-            const { error: updateErr } = await client
-                .from('profiles')
-                .update({ 
-                    shorts_balance: newIntBalance,
-                    brand_voice: updatedBrandVoice
-                })
-                .eq('id', user.id);
-
-            if (updateErr) throw updateErr;
-
-            // 3. Audit log
-            await client.from('shorts_transactions').insert({
-                user_id: user.id,
-                amount: -Math.round(amount),
-                action_type: reason,
-                created_at: new Date().toISOString()
-            });
-
-            console.log(`[CREDITS] ✅ Spent ${amount} credits for user ${user.id} (${reason}). New balance: ${newTotalBalance}`);
-            res.json({ success: true, newBalance: newTotalBalance });
-            });
+            res.json({ success: true, newBalance });
 
         } catch (err) {
             console.error('[CREDITS_SPEND_ERROR]:', err);
-            res.status(err.status || 500).json({ error: err.message });
+            const status = err.status || 500;
+            res.status(status).json({
+                error: err.message,
+                ...(err.balance !== undefined ? { balance: err.balance } : {}),
+                ...(err.freeImageCredits !== undefined ? { freeImageCredits: err.freeImageCredits } : {}),
+                ...(err.freeVideoCredits !== undefined ? { freeVideoCredits: err.freeVideoCredits } : {})
+            });
         }
     });
 
@@ -431,7 +362,7 @@ export default function createRouter(deps) {
 
             const { data: users, error } = await client
                 .from('profiles')
-                .select('id, email, role, tier, shorts_balance, updated_at')
+                .select('id, email, role, tier, shorts_balance, brand_voice, credits_expires_at, updated_at')
                 .order('updated_at', { ascending: false })
                 .limit(100);
 
@@ -444,7 +375,12 @@ export default function createRouter(deps) {
                 return res.json({ success: true, users: basicUsers || [] });
             }
 
-            return res.json({ success: true, users: users || [] });
+            const normalizedUsers = (users || []).map((u) => ({
+                ...u,
+                total_shorts: Math.round(((u.shorts_balance ?? 0) + (u.brand_voice?.fractional_shorts ?? 0)) * 100) / 100
+            }));
+
+            return res.json({ success: true, users: normalizedUsers });
         } catch (err) {
             console.error('[ADMIN_USERS_ERROR]:', err);
             res.status(err.status || 500).json({ error: err.message });
@@ -537,9 +473,16 @@ export default function createRouter(deps) {
                 }
             }
 
+            const enrichedProfile = profile
+                ? {
+                    ...profile,
+                    total_shorts: Math.round(((profile.shorts_balance ?? 0) + (profile.brand_voice?.fractional_shorts ?? 0)) * 100) / 100
+                }
+                : { id: targetUserId, email: email || null, shorts_balance: 0, total_shorts: 0 };
+
             return res.json({
                 success: true,
-                profile: profile || { id: targetUserId, email: email || null, shorts_balance: 0 },
+                profile: enrichedProfile,
                 transactions,
                 assets,
                 billingHistory
@@ -625,7 +568,7 @@ export default function createRouter(deps) {
                 .eq('id', userId)
                 .maybeSingle();
 
-            const currentBal = profile?.shorts_balance ?? 50;
+            const currentBal = (profile?.shorts_balance ?? 0) + (profile?.brand_voice?.fractional_shorts || 0);
             let newBal;
             let deltaAmount;
 
@@ -640,12 +583,17 @@ export default function createRouter(deps) {
                 deltaAmount = Math.round(amount);
             }
 
+            const intPart = Math.floor(newBal);
+            const fractPart = Number((newBal - intPart).toFixed(4));
+            const updatedBrandVoice = { ...(profile?.brand_voice || {}), fractional_shorts: fractPart };
+
             // 2. Update profile
             const { error: updateErr } = await client
                 .from('profiles')
                 .upsert({
                     id: userId,
-                    shorts_balance: Math.round(newBal),
+                    shorts_balance: intPart,
+                    brand_voice: updatedBrandVoice,
                     updated_at: new Date().toISOString()
                 });
 

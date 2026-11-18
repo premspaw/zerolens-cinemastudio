@@ -240,6 +240,8 @@ export default function createRouter(deps) {
         requireAuth,
         resolveGoogleApiKey,
         claimOrCreateSpend,
+        consumeCredits,
+        refundCredits,
         VERTEX_PROJECT_ID,
         VERTEX_LOCATION,
         VERTEX_KEY,
@@ -1377,26 +1379,36 @@ export default function createRouter(deps) {
             const taskId = req.body.nodeId ? `veo-${req.body.nodeId}` : 'veo-default';
             broadcastProgress(taskId, 0, 0, `Error: ${error.message}`);
             
-            // Refund user credits if deducted
+            // Refund user credits if deducted (through unified credit service first)
             const targetUser = req.omniUserId;
             const chargedCredits = Number(req.omniCreditsCharged) || 0;
             let refundApplied = false;
-            if (targetUser && chargedCredits > 0 && (deps.supabaseAdmin || deps.supabase)) {
-                const dbClient = deps.supabaseAdmin || deps.supabase;
+            if (targetUser && chargedCredits > 0) {
                 try {
-                    const { data: prof, error: profileError } = await dbClient.from('profiles').select('shorts_balance').eq('id', targetUser).maybeSingle();
-                    if (profileError) throw profileError;
-                    if (prof) {
-                        const { error: balanceError } = await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + chargedCredits }).eq('id', targetUser);
-                        if (balanceError) throw balanceError;
+                    if (typeof refundCredits === 'function') {
+                        await refundCredits(targetUser, chargedCredits, 'omni_generation_refund', { detail: `Refund: ${error.message?.substring(0, 100)}` });
                         refundApplied = true;
-                        const { error: transactionError } = await dbClient.from('shorts_transactions').insert({
-                            user_id: targetUser,
-                            amount: chargedCredits,
-                            action_type: 'omni_generation_refund',
-                            reason: `Refund: ${error.message?.substring(0, 100)}`
-                        });
-                        if (transactionError) throw transactionError;
+                    } else if (typeof consumeCredits === 'function') {
+                        await consumeCredits(targetUser, -chargedCredits, 'omni_generation_refund');
+                        refundApplied = true;
+                    } else if (deps.supabaseAdmin || deps.supabase) {
+                        const dbClient = deps.supabaseAdmin || deps.supabase;
+                        const { data: prof, error: profileError } = await dbClient.from('profiles').select('shorts_balance').eq('id', targetUser).maybeSingle();
+                        if (profileError) throw profileError;
+                        if (prof) {
+                            const { error: balanceError } = await dbClient.from('profiles').update({ shorts_balance: (prof.shorts_balance || 0) + chargedCredits }).eq('id', targetUser);
+                            if (balanceError) throw balanceError;
+                            refundApplied = true;
+                            const { error: transactionError } = await dbClient.from('shorts_transactions').insert({
+                                user_id: targetUser,
+                                amount: Math.max(1, Math.round(chargedCredits)),
+                                action_type: 'omni_generation_refund',
+                                reason: `Refund: ${error.message?.substring(0, 100)}`
+                            });
+                            if (transactionError) throw transactionError;
+                        }
+                    }
+                    if (refundApplied) {
                         console.log(`[OMNI-I2V] Refunded ${chargedCredits} credits to user ${targetUser}`);
                     }
                 } catch (refErr) {

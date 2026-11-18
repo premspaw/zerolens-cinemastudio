@@ -94,11 +94,15 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
     }
   };
 
-  const { shorts, spend, refund, canAfford } = useShorts();
+  const { shorts, spend, refund, canAfford, refresh: refreshShorts } = useShorts();
   const userProfile = useAppStore(state => state.userProfile);
   const remixInitialData = useAppStore(state => state.remixInitialData);
   const clearRemixInitialData = useAppStore(state => state.clearRemixInitialData);
   const showToast = useAppStore(state => state.showToast);
+
+  useEffect(() => {
+    refreshShorts();
+  }, [refreshShorts]);
 
   // Apply template pre-population data if sent from Templates page
   useEffect(() => {
@@ -130,21 +134,17 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
   const isSwapMode = activeMode === 'object-swap';
   const isInfluencerMode = activeMode === 'ai-influencer';
 
+  const costKey = isInfluencerMode
+    ? 'ai_influencer'
+    : isSwapMode
+    ? `object_swap_${resolution}`
+    : `remix_motion_transfer_${resolution}`;
+
   const ratePerSec = resolution === '480p' ? 36 : resolution === '1080p' ? 90 : 63;
   const effectiveDuration = Math.max(1, Math.round(videoDuration || 5));
-  
-  // Cost: AI Influencer = 6 Shorts (₹6 / $0.065)
-  const costAmount = isInfluencerMode 
-    ? 6 
-    : isSwapMode 
-    ? ratePerSec * effectiveDuration 
-    : ratePerSec * effectiveDuration;
-  
-  const costKey = isInfluencerMode 
-    ? 'ai_influencer' 
-    : isSwapMode 
-    ? `object_swap_${resolution}` 
-    : `remix_motion_transfer_${resolution}`;
+
+  // Authoritative per-job flat credit cost from SHORTS_COST (matching backend remixRoutes.js)
+  const costAmount = SHORTS_COST[costKey] ?? (isInfluencerMode ? 6 : ratePerSec);
 
   // Persistent History Load on Mount + Database Sync
   useEffect(() => {
@@ -838,6 +838,8 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
         setIsGenerating(false);
         setErrorMessage(sanitizeUserErrorMessage(err, 'AI Influencer'));
         await refund('ai_influencer', 6);
+      } finally {
+        refreshShorts();
       }
       return;
     }
@@ -855,7 +857,7 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
     }
 
     if (!canAfford(costKey, costAmount)) {
-      setErrorMessage(`Insufficient Shorts balance. You need ${costAmount} Shorts (${ratePerSec} Shorts/s × ${effectiveDuration}s) for ${resolution} ${isSwapMode ? 'Object Swap' : 'Motion Remix'}.`);
+      setErrorMessage(`Insufficient Shorts balance. You need ${costAmount} Shorts for ${resolution} ${isSwapMode ? 'Object Swap' : 'Motion Remix'}.`);
       return;
     }
 
@@ -999,6 +1001,8 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
       setIsGenerating(false);
       setErrorMessage(sanitizeUserErrorMessage(err, isSwapMode ? 'Object Swap' : 'Motion Remix'));
       await refund(costKey, costAmount);
+    } finally {
+      refreshShorts();
     }
   };
 

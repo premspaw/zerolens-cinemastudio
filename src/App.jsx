@@ -235,6 +235,7 @@ function App() {
   const [isRecoveringPassword, setIsRecoveringPassword] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const userProfile = useAppStore(state => state.userProfile)
+  const fetchBalance = useAppStore(state => state.fetchBalance)
   const isAdmin = userProfile?.email === 'premspaw@gmail.com' || IS_LOCALHOST;
   const isShowingAuthModal = useAppStore(state => state.isShowingAuthModal);
   const setShowingAuthModal = useAppStore(state => state.setShowingAuthModal);
@@ -311,6 +312,25 @@ function App() {
       window.history.pushState({ tab: activeTab }, '', expectedPath);
     }
   }, [activeTab]);
+
+  // Keep unified Shorts credit balance synced across tab switches and window focus
+  useEffect(() => {
+    const uid = user?.id || userProfile?.id;
+    if (!uid || uid === 'local_admin') return;
+    fetchBalance(uid);
+  }, [activeTab, user?.id, userProfile?.id, fetchBalance]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleFocus = () => {
+      const uid = user?.id || useAppStore.getState().userProfile?.id;
+      if (uid && uid !== 'local_admin') {
+        fetchBalance(uid);
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [user?.id, fetchBalance]);
 
   // 3. Handle browser Back/Forward navigation
   useEffect(() => {

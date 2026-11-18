@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, Wand2, Zap, Loader2, Sparkles, Trash2 } from 'lucide-react';
+import { Play, Pause, Wand2, Zap, Sparkles, Trash2 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 import { getImageModelMeta } from '../templatesConstants';
@@ -97,14 +97,14 @@ export function TemplateCard({
             .catch(() => {});
         }
       }}
-      className="group relative rounded-xl sm:rounded-2xl overflow-hidden border border-[#2A2E3D] hover:border-[#D5FF40]/60 bg-[#0C0C0E] cursor-pointer transition-all duration-300 flex flex-col justify-between shadow-lg hover:shadow-[0_0_25px_rgba(213,255,64,0.2)]"
+      className="group relative rounded-xl sm:rounded-2xl overflow-hidden border border-[#2A2E3D] hover:border-[#D5FF40]/60 bg-[#0C0C0E] cursor-pointer touch-manipulation active:scale-[0.98] transition-transform duration-150 flex flex-col justify-between shadow-md sm:shadow-lg sm:hover:shadow-[0_0_25px_rgba(213,255,64,0.2)]"
     >
       {/* 9:16 Aspect Ratio Container */}
       <div className="relative w-full aspect-[9/16] overflow-hidden bg-[#07080A] flex flex-col justify-between">
         {/* Placeholder / Skeleton before load */}
         {!isLoaded && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#14161F] z-0">
-            <Loader2 className="w-5 h-5 text-[#D5FF40]/60 animate-spin" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#14161F] animate-pulse z-0">
+            <div className="w-7 h-7 rounded-full border-2 border-[#D5FF40]/30 border-t-[#D5FF40] animate-spin" />
             <span className="text-[8px] font-mono text-[#C0C2B8] mt-2 uppercase tracking-widest">
               Loading
             </span>

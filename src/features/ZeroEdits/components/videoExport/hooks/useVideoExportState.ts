@@ -3,6 +3,12 @@ import { StoryboardBeat, VoiceTrackInfo, GalleryBrollSegment } from "../videoExp
 import { renderFrameToCanvas } from "../utils/canvasRenderer";
 import { useAppStore } from "../../../../../store";
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
+import { getApiUrl } from "../../../../../config/apiConfig";
+
+function isInvalidMediaResponse(res: Response): boolean {
+  const ctype = (res.headers.get("content-type") || "").toLowerCase();
+  return ctype.includes("text/html") || ctype.includes("application/json");
+}
 
 // Logged-in user id for per-user R2 export paths (users/<id>/zeroedits/...).
 function userIdHeaders(): Record<string, string> {
@@ -230,7 +236,7 @@ export const useVideoExportState = ({
           "Zee Editor Export",
           "/api/pipeline-b/jobs"
         );
-        const finalUrl = `/api/pipeline-b/media/${pipelineBRunId}/final?download=1&t=${Date.now()}`;
+        const finalUrl = getApiUrl(`/api/pipeline-b/media/${pipelineBRunId}/final?download=1&t=${Date.now()}`);
         const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
         const fileName = `${cleanName || "Zee"}_Edited.mp4`;
         const isMobileBrowser =
@@ -238,6 +244,11 @@ export const useVideoExportState = ({
           /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
 
         if (isMobileBrowser) {
+          const probe = await fetch(finalUrl, { method: "HEAD", cache: "no-store", signal: abortController.signal });
+          const probeLen = Number(probe.headers.get("content-length") || 0);
+          if (!probe.ok || isInvalidMediaResponse(probe) || (probeLen > 0 && probeLen < 4096)) {
+            throw new Error(`Exported MP4 is unavailable or invalid (${probe.status}).`);
+          }
           setDownloadUrl(finalUrl);
           setExportFormat("mp4");
           setRenderedFps(30);
@@ -253,11 +264,11 @@ export const useVideoExportState = ({
         }
 
         const mediaResp = await fetch(finalUrl, { cache: "no-store", signal: abortController.signal });
-        if (!mediaResp.ok) {
+        if (!mediaResp.ok || isInvalidMediaResponse(mediaResp)) {
           throw new Error(`Failed to fetch exported MP4 file (HTTP ${mediaResp.status}).`);
         }
         const arrayBuf = await mediaResp.arrayBuffer();
-        if (!arrayBuf || arrayBuf.byteLength < 1000) {
+        if (!arrayBuf || arrayBuf.byteLength < 4096) {
           throw new Error("Exported MP4 file was empty or incomplete.");
         }
         const mp4Blob = new Blob([arrayBuf], { type: "video/mp4" });
@@ -345,24 +356,40 @@ export const useVideoExportState = ({
         const reuseExport = !pipelineBVideoUrl && !soundEffectsEnabled && !voiceTracks?.some(track => track.hasAudio)
           && !galleryBrollSegments.some(segment => segment.assetUrl);
         const cached = reuseExport && previousExport.current?.body === renderBody ? previousExport.current.blob : null;
-        const resp = cached ? new Response(cached) : await fetch("/api/render-video", {
+        const isMobileBrowser =
+          typeof navigator !== "undefined" &&
+          /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
+        const resp = cached ? new Response(cached) : await fetch(getApiUrl("/api/render-video"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: renderBody,
           signal: abortController.signal,
         });
 
-        if (!resp.ok) {
+        if (!resp.ok || isInvalidMediaResponse(resp)) {
           const errBody = await resp.json().catch(() => null);
           throw new Error(`Server render failed (HTTP ${resp.status})${errBody?.error ? `: ${errBody.error}` : ""}`);
         }
         const contentType = resp.headers.get("content-type") || "";
+        const headerDownloadPath = resp.headers.get("x-render-download-path");
 
         if (contentType.includes("video/mp4")) {
           // Direct server-rendered MP4 binary response
           const blob = cached || await resp.blob();
+          if (blob.size < 4096) {
+            throw new Error("Server returned an empty or invalid MP4 file.");
+          }
           if (reuseExport && blob.size) previousExport.current = { body: renderBody, blob };
-          const url = URL.createObjectURL(blob);
+          const cleanName = topic
+            .replace(/[^a-zA-Z0-9_-]/g, "_")
+            .slice(0, 30)
+            .replace(/_+/g, "_")
+            .replace(/^_|_$/g, "") || "SparkReel";
+          const fileName = `${cleanName}_${totalDuration}s_Reel.mp4`;
+          const directServerUrl = headerDownloadPath
+            ? getApiUrl(`${headerDownloadPath}?filename=${encodeURIComponent(fileName)}`)
+            : null;
+          const url = isMobileBrowser && directServerUrl ? directServerUrl : URL.createObjectURL(blob);
           setDownloadUrl(url);
           setExportFormat("mp4");
           setRenderedFps(30);
@@ -370,14 +397,9 @@ export const useVideoExportState = ({
           setProgress(100);
           renderedOk = true;
 
-          const cleanName = topic
-            .replace(/[^a-zA-Z0-9_-]/g, "_")
-            .slice(0, 30)
-            .replace(/_+/g, "_")
-            .replace(/^_|_$/g, "") || "SparkReel";
           const a = document.createElement("a");
           a.href = url;
-          a.download = `${cleanName}_${totalDuration}s_Reel.mp4`;
+          a.download = fileName;
           document.body.appendChild(a);
           a.click();
           setTimeout(() => {
@@ -391,6 +413,7 @@ export const useVideoExportState = ({
           let pending = new Uint8Array(0);
           let videoStarted = false;
           let renderFailure: string | null = null;
+          let streamDownloadPath: string | null = headerDownloadPath;
           const videoChunks: Uint8Array[] = [];
           const concat = (a: Uint8Array, b: Uint8Array) => {
             const merged = new Uint8Array(a.length + b.length);
@@ -416,6 +439,8 @@ export const useVideoExportState = ({
                 setPhase("rendering");
                 setHasMeasuredRemotionProgress(true);
                 setProgress(Math.min(88, Math.max(5, 5 + Math.floor(Number(event.progress || 0) * 83))));
+              } else if (event.type === "ready" && typeof event.downloadPath === "string") {
+                streamDownloadPath = event.downloadPath;
               } else if (event.type === "error" || event.type === "cancelled") {
                 renderFailure = event.error || "Export cancelled.";
               }
@@ -457,8 +482,20 @@ export const useVideoExportState = ({
             return copy.buffer;
           });
           const blob = new Blob(blobParts, { type: "video/mp4" });
+          if (blob.size < 4096) {
+            throw new Error("Rendered MP4 stream was empty or incomplete.");
+          }
           if (reuseExport && blob.size) previousExport.current = { body: renderBody, blob };
-          const url = URL.createObjectURL(blob);
+          const cleanName = topic
+            .replace(/[^a-zA-Z0-9_-]/g, "_")
+            .slice(0, 30)
+            .replace(/_+/g, "_")
+            .replace(/^_|_$/g, "") || "SparkReel";
+          const fileName = `${cleanName}_${totalDuration}s_Reel.mp4`;
+          const directServerUrl = streamDownloadPath
+            ? getApiUrl(`${streamDownloadPath}?filename=${encodeURIComponent(fileName)}`)
+            : null;
+          const url = isMobileBrowser && directServerUrl ? directServerUrl : URL.createObjectURL(blob);
           setDownloadUrl(url);
           setExportFormat("mp4");
           setRenderedFps(30);
@@ -466,14 +503,9 @@ export const useVideoExportState = ({
           setProgress(100);
           renderedOk = true;
 
-          const cleanName = topic
-            .replace(/[^a-zA-Z0-9_-]/g, "_")
-            .slice(0, 30)
-            .replace(/_+/g, "_")
-            .replace(/^_|_$/g, "") || "SparkReel";
           const a = document.createElement("a");
           a.href = url;
-          a.download = `${cleanName}_${totalDuration}s_Reel.mp4`;
+          a.download = fileName;
           document.body.appendChild(a);
           a.click();
           setTimeout(() => {
@@ -599,10 +631,10 @@ export const useVideoExportState = ({
             form.append("starts", JSON.stringify(starts));
             form.append("kinds", JSON.stringify(kinds));
             form.append("expectAudio", "true");
-            const muxResp = await fetch("/api/mux-export-audio", { method: "POST", headers: userIdHeaders(), body: form, signal: abortController.signal });
-            if (muxResp.ok) {
+            const muxResp = await fetch(getApiUrl("/api/mux-export-audio"), { method: "POST", headers: userIdHeaders(), body: form, signal: abortController.signal });
+            if (muxResp.ok && !isInvalidMediaResponse(muxResp)) {
               const muxedBuf = await muxResp.arrayBuffer();
-              if (muxedBuf && muxedBuf.byteLength > 1000) {
+              if (muxedBuf && muxedBuf.byteLength >= 4096) {
                 finalMp4Blob = new Blob([muxedBuf], { type: "video/mp4" });
                 finalExt = "mp4";
                 audioMuxed = true;
@@ -621,15 +653,15 @@ export const useVideoExportState = ({
         }
         try {
           setProgress(94);
-          const remuxResp = await fetch("/api/remux-mp4", {
+          const remuxResp = await fetch(getApiUrl("/api/remux-mp4"), {
             method: "POST",
             headers: { "Content-Type": "application/octet-stream", ...userIdHeaders() },
             body: await rawVideoBlob.arrayBuffer(),
             signal: abortController.signal,
           });
-          if (remuxResp.ok) {
+          if (remuxResp.ok && !isInvalidMediaResponse(remuxResp)) {
             const mp4Buf = await remuxResp.arrayBuffer();
-            if (mp4Buf && mp4Buf.byteLength > 1000) {
+            if (mp4Buf && mp4Buf.byteLength >= 4096) {
               finalMp4Blob = new Blob([mp4Buf], { type: "video/mp4" });
               finalExt = "mp4";
             }
@@ -637,6 +669,10 @@ export const useVideoExportState = ({
         } catch (remuxErr) {
           console.warn("[VideoExportModal] FFmpeg remux warning, using browser blob:", remuxErr);
         }
+      }
+
+      if (!finalMp4Blob || finalMp4Blob.size < 4096) {
+        throw new Error("Captured video was empty or corrupted. Please try again.");
       }
 
       setExportFormat(finalExt);

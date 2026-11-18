@@ -159,7 +159,7 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
         ref={containerRef}
         style={{
           width: studio.compact
-            ? "min(100%, calc((100dvh - 260px) * 9 / 16))"
+            ? "min(100%, calc((100dvh - 280px) * 9 / 16))"
             : "min(100%, calc((100dvh - 165px) * 9 / 16))",
         }}
         className={`aspect-[9/16] mx-auto rounded-[20px] border-2 border-[#2A2E3D] shadow-[0_18px_50px_-22px_rgba(0,0,0,0.8)] overflow-hidden relative bg-[#0B0C10] select-none flex flex-col items-center justify-center font-['Poppins',sans-serif] ${
@@ -248,7 +248,11 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
             topic={activeVisualSegment?.spokenReference || topic}
             showControls={false}
             className={`${isEditMode ? "pointer-events-auto" : "pointer-events-none"} absolute inset-0 z-20 !h-full !w-full !aspect-auto !rounded-none !border-0 !shadow-none`}
-            onError={(message) => setExportError(`Spark overlay: ${message}`)}
+            onReady={() => studio.onSparkReady()}
+            onError={(message) => {
+              studio.onSparkError();
+              setExportError(`Spark overlay: ${message}`);
+            }}
           />
         )}
 

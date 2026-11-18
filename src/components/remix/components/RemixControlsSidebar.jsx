@@ -783,7 +783,7 @@ export function RemixControlsSidebar({ studio }) {
                 <>
                   <Lightning size={16} weight="fill" />
                   <span>
-                    Generate • {isInfluencerMode ? '6 Shorts (₹6 · 2K Sheet)' : `${costAmount} Shorts (${effectiveDuration}s)`}
+                    Generate • {isInfluencerMode ? '6 Shorts (₹6 · 2K Sheet)' : `${costAmount} Shorts (${resolution})`}
                   </span>
                 </>
               )}

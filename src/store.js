@@ -6,6 +6,13 @@ import { supabase } from './lib/supabase';
 const _profileCache = {};
 const _profileCacheAt = {};
 const PROFILE_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+let _balanceFetchInflight = null;
+
+const roundShorts = (val) => Math.round((Number(val) || 0) * 100) / 100;
+const computeTotalShorts = (profile) => {
+    if (!profile) return 0;
+    return roundShorts((profile.shorts_balance ?? 0) + (profile.brand_voice?.fractional_shorts ?? 0));
+};
 
 /**
  * Categorizes an asset strictly into its originating studio domain:
@@ -54,7 +61,7 @@ export const useAppStore = create((set, get) => ({
     imageAnalysis: null,
     detailMatrix: null,
     activeCharacter: null,
-    userShorts: 60,
+    userShorts: 0,
     userProfile: null,
     showClaimCreditsModal: false,
     setShowClaimCreditsModal: (show) => set({ showClaimCreditsModal: !!show }),
@@ -987,14 +994,46 @@ export const useAppStore = create((set, get) => ({
         get().updateUniverseBible({ characters: bib.characters });
     },
 
-    setUserShorts: (shorts) => set({ userShorts: shorts }),
-    updateShortsBalance: (balance) => set((state) => ({
-        userShorts: Number(balance) || 0,
-        userProfile: state.userProfile ? { ...state.userProfile, shorts_balance: Number(balance) || 0 } : state.userProfile
-    })),
-    setUserProfile: (profile) => set({ userProfile: profile }),
+    setUserShorts: (shorts) => set({ userShorts: roundShorts(shorts) }),
+    updateShortsBalance: (balance) => set((state) => {
+        const cleanBalance = roundShorts(balance);
+        const uid = state.userProfile?.id;
+        const nextProfile = state.userProfile
+            ? {
+                ...state.userProfile,
+                shorts_balance: cleanBalance,
+                brand_voice: state.userProfile.brand_voice
+                    ? { ...state.userProfile.brand_voice, fractional_shorts: 0 }
+                    : state.userProfile.brand_voice
+            }
+            : state.userProfile;
+        if (uid && _profileCache[uid]) {
+            _profileCache[uid] = {
+                ..._profileCache[uid],
+                shorts_balance: cleanBalance,
+                brand_voice: _profileCache[uid].brand_voice
+                    ? { ..._profileCache[uid].brand_voice, fractional_shorts: 0 }
+                    : _profileCache[uid].brand_voice
+            };
+            _profileCacheAt[uid] = Date.now();
+        }
+        return {
+            userShorts: cleanBalance,
+            userProfile: nextProfile
+        };
+    }),
+    setUserProfile: (profile) => set((state) => {
+        if (profile?.id) {
+            _profileCache[profile.id] = profile;
+            _profileCacheAt[profile.id] = Date.now();
+        }
+        return {
+            userProfile: profile,
+            userShorts: profile ? computeTotalShorts(profile) : state.userShorts
+        };
+    }),
 
-    fetchUserProfile: async (userId) => {
+    fetchUserProfile: async (userId, options = {}) => {
         try {
             if (!userId || userId === 'local_admin') {
                 const fallbackProfile = {
@@ -1010,10 +1049,9 @@ export const useAppStore = create((set, get) => ({
             }
 
             const now = Date.now();
-            if (_profileCache[userId] && (now - (_profileCacheAt[userId] || 0)) < PROFILE_CACHE_TTL) {
+            if (!options?.force && _profileCache[userId] && (now - (_profileCacheAt[userId] || 0)) < PROFILE_CACHE_TTL) {
                 const cached = _profileCache[userId];
-                let totalShorts = (cached.shorts_balance ?? 60) + (cached.brand_voice?.fractional_shorts ?? 0);
-                set({ userProfile: cached, userShorts: totalShorts });
+                set({ userProfile: cached, userShorts: computeTotalShorts(cached) });
                 return;
             }
 
@@ -1085,8 +1123,9 @@ export const useAppStore = create((set, get) => ({
             if (data) {
                 _profileCache[userId] = data;
                 _profileCacheAt[userId] = Date.now();
-                let totalShorts = (data.shorts_balance ?? 60) + (data.brand_voice?.fractional_shorts ?? 0);
-                set({ userProfile: data, userShorts: totalShorts });
+                const totalShorts = computeTotalShorts(data);
+                const adminUser = data.role === 'admin' || data.email === 'premspaw@gmail.com';
+                set({ userProfile: data, userShorts: totalShorts, ...(adminUser ? { isAdmin: true } : {}) });
 
                 if (data.role === 'admin' || data.email === 'premspaw@gmail.com') {
                     (async () => {
@@ -1127,29 +1166,99 @@ export const useAppStore = create((set, get) => ({
     },
 
     fetchBalance: async (userId) => {
-        if (!userId) {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return;
-            userId = user.id;
+        if (_balanceFetchInflight) {
+            return _balanceFetchInflight;
         }
-        if (userId === 'local_admin') return;
-        try {
-            const { data } = await supabase
-                .from('profiles')
-                .select('shorts_balance, brand_voice')
-                .eq('id', userId)
-                .single();
-            if (data) {
-                let totalShorts = (data.shorts_balance ?? 50) + (data.brand_voice?.fractional_shorts ?? 0);
-                if (_profileCache[userId]) {
-                    _profileCache[userId].shorts_balance = data.shorts_balance;
-                    _profileCache[userId].brand_voice = data.brand_voice;
+        _balanceFetchInflight = (async () => {
+            try {
+                let targetUserId = userId;
+                if (!targetUserId) {
+                    const { data: { user } } = await supabase.auth.getUser();
+                    if (!user) return get().userShorts;
+                    targetUserId = user.id;
                 }
-                set({ userShorts: totalShorts });
+                if (targetUserId === 'local_admin') return get().userShorts;
+
+                // 1. Authoritative server balance endpoint (enforces expiry, fractional shorts, free-tier caps)
+                try {
+                    const { data: { session } } = await supabase.auth.getSession();
+                    const token = session?.access_token || (import.meta.env.DEV ? 'dev_mode_token' : null);
+                    if (token) {
+                        const resp = await fetch(getApiUrl('/api/credits/balance'), {
+                            method: 'GET',
+                            headers: { 'Authorization': `Bearer ${token}` },
+                            cache: 'no-store'
+                        });
+                        if (resp.ok) {
+                            const srv = await resp.json();
+                            if (typeof srv.balance === 'number') {
+                                const cleanBalance = roundShorts(srv.balance);
+                                set((state) => {
+                                    const nextProfile = state.userProfile
+                                        ? {
+                                            ...state.userProfile,
+                                            shorts_balance: cleanBalance,
+                                            credits_expires_at: srv.expiresAt ?? state.userProfile.credits_expires_at,
+                                            tier: srv.tier ?? state.userProfile.tier,
+                                            brand_voice: {
+                                                ...(state.userProfile.brand_voice || {}),
+                                                fractional_shorts: 0,
+                                                ...(srv.freeImageRemaining !== null && srv.freeImageRemaining !== undefined
+                                                    ? { free_image_credits: srv.freeImageRemaining }
+                                                    : {}),
+                                                ...(srv.freeVideoRemaining !== null && srv.freeVideoRemaining !== undefined
+                                                    ? { free_video_credits: srv.freeVideoRemaining }
+                                                    : {})
+                                            }
+                                        }
+                                        : state.userProfile;
+                                    if (targetUserId && _profileCache[targetUserId] && nextProfile) {
+                                        _profileCache[targetUserId] = nextProfile;
+                                        _profileCacheAt[targetUserId] = Date.now();
+                                    }
+                                    return {
+                                        userShorts: cleanBalance,
+                                        userProfile: nextProfile,
+                                        ...(srv.isAdmin ? { isAdmin: true } : {})
+                                    };
+                                });
+                                return cleanBalance;
+                            }
+                        }
+                    }
+                } catch (_) {
+                    // Fall back to direct Supabase query below
+                }
+
+                // 2. Fallback: read directly from Supabase profiles table
+                const { data } = await supabase
+                    .from('profiles')
+                    .select('shorts_balance, brand_voice, credits_expires_at, tier, role')
+                    .eq('id', targetUserId)
+                    .single();
+                if (data) {
+                    const expired = data.credits_expires_at && new Date(data.credits_expires_at).getTime() <= Date.now();
+                    const totalShorts = expired ? 0 : computeTotalShorts(data);
+                    set((state) => {
+                        const nextProfile = state.userProfile
+                            ? { ...state.userProfile, ...data }
+                            : state.userProfile;
+                        if (_profileCache[targetUserId]) {
+                            _profileCache[targetUserId] = { ..._profileCache[targetUserId], ...data };
+                            _profileCacheAt[targetUserId] = Date.now();
+                        }
+                        return { userShorts: totalShorts, userProfile: nextProfile };
+                    });
+                    return totalShorts;
+                }
+            } catch (err) {
+                console.error('Store: Fetch balance failed', err);
+            } finally {
+                _balanceFetchInflight = null;
             }
-        } catch (err) {
-            console.error('Store: Fetch balance failed', err);
-        }
+            return get().userShorts;
+        })();
+        return _balanceFetchInflight;
     },
 
     // ✅ S3 FIX: Credits are mutated SERVER-SIDE via /api/credits/* endpoints.
@@ -1157,13 +1266,10 @@ export const useAppStore = create((set, get) => ({
     // The frontend store does an optimistic UI update and syncs with server-confirmed balance.
     spendShorts: async (userId, amount, reason) => {
         const current = get().userShorts;
-        const newOptimistic = Math.max(0, current - amount);
+        const newOptimistic = roundShorts(Math.max(0, current - amount));
 
-        // Optimistic UI update
-        set({ userShorts: newOptimistic });
-        if (userId && _profileCache[userId]) {
-            _profileCache[userId].shorts_balance = newOptimistic;
-        }
+        // Optimistic UI update (sync both userShorts and userProfile so no view diverges)
+        get().updateShortsBalance(newOptimistic);
 
         try {
             // Get session token, with dev-mode fallback for local testing
@@ -1188,80 +1294,29 @@ export const useAppStore = create((set, get) => ({
 
             // Sync store with server-confirmed balance
             if (typeof data.newBalance === 'number') {
-                set({ userShorts: data.newBalance });
-                if (userId && _profileCache[userId]) {
-                    _profileCache[userId].shorts_balance = data.newBalance;
-                }
+                get().updateShortsBalance(data.newBalance);
             }
 
             return { success: true };
         } catch (err) {
             console.error('Store: Spend failed', err);
-            // In dev mode or for admin testing, preserve local optimistic deduction so credit decrement is clearly visible
-            const isDevOrAdmin = import.meta.env.DEV || get().isAdmin || get().userProfile?.role === 'admin';
-            if (isDevOrAdmin) {
-                console.warn('[Store:spendShorts] Server deduction failed, preserving local optimistic deduction for dev/admin:', err.message);
+            const isActualAdmin = get().isAdmin || get().userProfile?.role === 'admin' || get().userProfile?.email === 'premspaw@gmail.com';
+            if (isActualAdmin) {
+                console.warn('[Store:spendShorts] Server deduction skipped for admin:', err.message);
                 return { success: true };
             }
-            // Revert optimistic update on failure for non-admin production users
-            set({ userShorts: current });
-            if (userId && _profileCache[userId]) {
-                _profileCache[userId].shorts_balance = current;
-            }
+            // Revert optimistic update on failure for non-admin users
+            get().updateShortsBalance(current);
             return { success: false, reason: err.message || 'transaction_failed' };
         }
     },
 
-    refundShorts: async (userId, amount, reason) => {
-        const current = get().userShorts;
-        const newOptimistic = current + amount;
-        // Optimistic UI update
-        set({ userShorts: newOptimistic });
-        if (userId && _profileCache[userId]) {
-            _profileCache[userId].shorts_balance = newOptimistic;
-        }
-
-        try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token || (import.meta.env.DEV ? 'dev_mode_token' : null);
-            if (!token) throw new Error('No active session');
-
-            const response = await fetch(getApiUrl('/api/credits/refund'), {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({ amount, reason })
-            });
-
-            const data = await response.json().catch(() => ({}));
-
-            if (!response.ok) {
-                if (response.status === 403) {
-                    // Server security rule: refunds are verified and issued server-side by backend generators
-                    return;
-                }
-                throw new Error(data.error || `Server returned ${response.status}`);
-            }
-
-            // Sync store with server-confirmed balance
-            if (typeof data.newBalance === 'number') {
-                set({ userShorts: data.newBalance });
-                if (userId && _profileCache[userId]) {
-                    _profileCache[userId].shorts_balance = data.newBalance;
-                }
-            }
-        } catch (err) {
-            console.error('Store: Refund failed', err);
-            const isDevOrAdmin = import.meta.env.DEV || get().isAdmin || get().userProfile?.role === 'admin';
-            if (!isDevOrAdmin) {
-                set({ userShorts: current }); // Revert on failure for prod users
-                if (userId && _profileCache[userId]) {
-                    _profileCache[userId].shorts_balance = current;
-                }
-            }
-        }
+    refundShorts: async (userId, _amount, _reason) => {
+        // Server security rule: refunds are issued exclusively server-side on failure.
+        // Reconcile the UI against the authoritative server ledger instead of adding
+        // unverified optimistic credits that cause duplicate / divergent totals.
+        if (userId === 'local_admin') return;
+        await get().fetchBalance(userId);
     },
 
     updateNodeData: (nodeId, newData) => {

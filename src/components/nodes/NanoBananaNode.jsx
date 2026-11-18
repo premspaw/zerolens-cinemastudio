@@ -89,15 +89,28 @@ export const NanoBananaNode = memo(({ id, data }) => {
 
     const handleFileUpload = async (event) => {
         const file = event.target.files?.[0]
-        if (!file || !supabase) return
+        if (!file) return
         setIsUploading(true)
         try {
-            const ext = file.name.split('.').pop()
-            const path = `vault/banana_${Date.now()}.${ext}`
-            const { error } = await supabase.storage.from('assets').upload(path, file)
-            if (error) throw error
-            const { data: { publicUrl } } = supabase.storage.from('assets').getPublicUrl(path)
-            handleGalleryPick(publicUrl)
+            const dataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(reader.result)
+                reader.onerror = reject
+                reader.readAsDataURL(file)
+            })
+            const resp = await fetch(getApiUrl('/api/upload-asset'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    data: dataUrl,
+                    type: 'image',
+                    filename: file.name,
+                    folder: 'uploads'
+                })
+            })
+            const json = await resp.json()
+            if (!resp.ok || !json?.url) throw new Error(json?.error || 'Upload failed')
+            handleGalleryPick(json.url)
         } catch (err) {
             console.error('Upload failed', err)
         } finally {

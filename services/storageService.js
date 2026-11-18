@@ -214,72 +214,75 @@ export const uploadToGCS = async (data, fileName, contentType = 'image/png', tar
     const buffer = await toBuffer(data);
 
     if (r2Client) {
+        const isVideo = contentType.startsWith('video/');
+        const putParams = {
+            Bucket:        R2_BUCKET,
+            Key:           fileName,
+            Body:          buffer,
+            ContentType:   contentType,
+            ContentLength: buffer.length,   // ← critical: prevents chunked encoding that breaks range requests
+            CacheControl:  'public, max-age=31536000',
+            // For video: signal range-request support so CDN can forward Accept-Ranges correctly
+            ...(isVideo ? {
+                Metadata: {
+                    'accept-ranges': 'bytes',
+                    'x-content-type-options': 'nosniff',
+                }
+            } : {})
+        };
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                console.log(`[R2] Uploading ${fileName} → ${R2_BUCKET} (${buffer.length} bytes, ${contentType})${attempt > 1 ? ` [retry ${attempt}]` : ''}...`);
+                await r2Client.send(new PutObjectCommand(putParams));
+                const url = toPublicUrl(fileName);
+                console.log(`[R2] ✅ Uploaded: ${url}`);
+                return url;
+            } catch (err) {
+                console.error(`[R2] Upload attempt ${attempt} failed:`, err.message);
+                if (attempt < 2) {
+                    await new Promise(r => setTimeout(r, 400));
+                }
+            }
+        }
+        console.warn('[R2] Exhausted retries, falling back to GCS...');
+    }
+
+    // GCS fallback (only when explicit GCS credentials exist — never fall back to Supabase Storage)
+    if (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON) {
         try {
-            console.log(`[R2] Uploading ${fileName} → ${R2_BUCKET} (${buffer.length} bytes, ${contentType})...`);
-            const isVideo = contentType.startsWith('video/');
-            await r2Client.send(new PutObjectCommand({
-                Bucket:        R2_BUCKET,
-                Key:           fileName,
-                Body:          buffer,
-                ContentType:   contentType,
-                ContentLength: buffer.length,   // ← critical: prevents chunked encoding that breaks range requests
-                CacheControl:  'public, max-age=31536000',
-                // For video: signal range-request support so CDN can forward Accept-Ranges correctly
-                ...(isVideo ? {
-                    Metadata: {
-                        'accept-ranges': 'bytes',
-                        'x-content-type-options': 'nosniff',
-                    }
-                } : {})
-            }));
-            const url = toPublicUrl(fileName);
-            console.log(`[R2] ✅ Uploaded: ${url}`);
+            const bkt  = targetBucket && targetBucket !== GCS_BUCKET
+                ? gcsStorage.bucket(targetBucket)
+                : gcsBucket;
+            console.log(`[GCS] Uploading ${fileName} → ${targetBucket || GCS_BUCKET}...`);
+            const file = bkt.file(fileName);
+            await file.save(buffer, {
+                contentType,
+                resumable: false,
+                metadata: { cacheControl: 'public, max-age=31536000' },
+            });
+            const url = toPublicUrl(fileName, targetBucket || GCS_BUCKET);
+            console.log(`[GCS] ✅ Uploaded: ${url}`);
             return url;
         } catch (err) {
-            console.error('[R2] Upload failed, falling back to GCS:', err.message);
+            console.error('[GCS] Upload Failed:', err.message);
         }
     }
 
-    // GCS fallback
+    // Final fallback: local storage (never dump media into Supabase Storage)
     try {
-        const bkt  = targetBucket && targetBucket !== GCS_BUCKET
-            ? gcsStorage.bucket(targetBucket)
-            : gcsBucket;
-        console.log(`[GCS] Uploading ${fileName} → ${targetBucket || GCS_BUCKET}...`);
-        const file = bkt.file(fileName);
-        await file.save(buffer, {
-            contentType,
-            resumable: false,
-            metadata: { cacheControl: 'public, max-age=31536000' },
-        });
-        const url = toPublicUrl(fileName, targetBucket || GCS_BUCKET);
-        console.log(`[GCS] ✅ Uploaded: ${url}`);
+        const baseName = `${createHash('sha256').update(fileName).digest('hex')}${path.extname(fileName).replace(/[^.a-zA-Z0-9]/g, '')}`;
+        const publicAssetsDir = path.join(process.cwd(), 'public', 'assets');
+        if (!fs.existsSync(publicAssetsDir)) {
+            fs.mkdirSync(publicAssetsDir, { recursive: true });
+        }
+        const localFilePath = path.join(publicAssetsDir, baseName);
+        fs.writeFileSync(localFilePath, buffer);
+        const url = `/assets/${baseName}`;
+        console.log(`[LOCAL-STORAGE-FALLBACK] ✅ Saved locally: ${url}`);
         return url;
-    } catch (err) {
-        console.error('[GCS] Upload Failed, falling back to Supabase Storage:', err.message);
-        try {
-            const supabaseUrl = await uploadToSupabase(buffer, fileName, contentType);
-            if (supabaseUrl) return supabaseUrl;
-        } catch (subErr) {
-            console.error('[GCS -> SUPABASE] Fallback failed:', subErr.message);
-        }
-
-        // Final fallback: local storage
-        try {
-            const baseName = `${createHash('sha256').update(fileName).digest('hex')}${path.extname(fileName).replace(/[^.a-zA-Z0-9]/g, '')}`;
-            const publicAssetsDir = path.join(process.cwd(), 'public', 'assets');
-            if (!fs.existsSync(publicAssetsDir)) {
-                fs.mkdirSync(publicAssetsDir, { recursive: true });
-            }
-            const localFilePath = path.join(publicAssetsDir, baseName);
-            fs.writeFileSync(localFilePath, buffer);
-            const url = `/assets/${baseName}`;
-            console.log(`[LOCAL-STORAGE-FALLBACK] ✅ Saved locally: ${url}`);
-            return url;
-        } catch (localErr) {
-            console.error('[LOCAL-STORAGE-FALLBACK] Failed to save locally:', localErr.message);
-            throw err;
-        }
+    } catch (localErr) {
+        console.error('[LOCAL-STORAGE-FALLBACK] Failed to save locally:', localErr.message);
+        throw localErr;
     }
 };
 

@@ -101,13 +101,13 @@ export default function SettingsPage() {
             />
           )}
 
-          {studio.activeTab === 'admin-audit' && (
+          {studio.activeTab === 'admin-audit' && studio.isAdmin && (
             <SettingsAdminAuditTab
               setShowAuditModal={studio.setShowAuditModal}
             />
           )}
 
-          {studio.activeTab === 'mcp' && (
+          {studio.activeTab === 'mcp' && studio.isAdmin && (
             <SettingsMcpTab
               handleCopyMcp={studio.handleCopyMcp}
               copiedMcpKey={studio.copiedMcpKey}
@@ -131,6 +131,8 @@ export default function SettingsPage() {
               setDefaultEngine={studio.setDefaultEngine}
               defaultAspect={studio.defaultAspect}
               setDefaultAspect={studio.setDefaultAspect}
+              defaultRes={studio.defaultRes}
+              setDefaultRes={studio.setDefaultRes}
               autoMcpEnhance={studio.autoMcpEnhance}
               setAutoMcpEnhance={studio.setAutoMcpEnhance}
               autoAudio={studio.autoAudio}
@@ -146,6 +148,7 @@ export default function SettingsPage() {
               sendingReset={studio.sendingReset}
               resetEmailSent={studio.resetEmailSent}
               handleSignOut={studio.handleSignOut}
+              isAdmin={studio.isAdmin}
               useAdminTrialKey={studio.useAdminTrialKey}
               setUseAdminTrialKey={studio.setUseAdminTrialKey}
               showApiKey={studio.showApiKey}
@@ -169,10 +172,12 @@ export default function SettingsPage() {
       </div>
 
       {/* Admin User Credit Audit Modal */}
-      <UserCreditAuditModal
-        isOpen={studio.showAuditModal}
-        onClose={() => studio.setShowAuditModal(false)}
-      />
+      {studio.isAdmin && (
+        <UserCreditAuditModal
+          isOpen={studio.showAuditModal}
+          onClose={() => studio.setShowAuditModal(false)}
+        />
+      )}
     </div>
   );
 }

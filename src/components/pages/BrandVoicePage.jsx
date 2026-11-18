@@ -155,7 +155,20 @@ export default function BrandVoicePage() {
     const handleSave = async () => {
         if (!userProfile?.id) return
         setSaving(true)
-        const payload = { brandName, logoUrl, tagline, founderName, phoneNumber, address, whatTheyDo, brandColor, instagramHandle, website }
+        // Preserve credit-related fields stored inside brand_voice (fractional_shorts, free tier counters)
+        const payload = {
+            ...(userProfile.brand_voice || {}),
+            brandName,
+            logoUrl,
+            tagline,
+            founderName,
+            phoneNumber,
+            address,
+            whatTheyDo,
+            brandColor,
+            instagramHandle,
+            website
+        }
         try {
             const { error } = await supabase.from('profiles').update({
                 brand_voice: payload

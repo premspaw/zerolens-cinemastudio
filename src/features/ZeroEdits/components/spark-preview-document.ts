@@ -252,10 +252,13 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
       requestAnimationFrame(updateScale);
       return;
     }
-    const scale = Math.min(cw / COMP_WIDTH, ch / COMP_HEIGHT);
+    const scale = Math.max(0.05, Math.min(cw / COMP_WIDTH, ch / COMP_HEIGHT));
     rootEl.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
   }
   window.addEventListener('resize', updateScale);
+  document.addEventListener('visibilitychange', function() {
+    if (!document.hidden) updateScale();
+  });
   if (typeof ResizeObserver !== 'undefined' && containerEl) {
     new ResizeObserver(updateScale).observe(containerEl);
   }
@@ -951,11 +954,13 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
   window.addEventListener('message', function(event) {
     if (event.source !== window.parent || !event.data || event.data.previewId !== PREVIEW_ID || previewFailed) return;
     if (event.data.type === 'SET_PLAYING') {
+      updateScale();
       isPlaying = EXTERNAL_SYNC ? false : Boolean(event.data.isPlaying);
       lastTime = performance.now();
       renderFrame();
       if (!EXTERNAL_SYNC) sendTime();
     } else if (event.data.type === 'SEEK') {
+      updateScale();
       const requestedTime = Number(event.data.time);
       const nextTime = Number.isFinite(requestedTime) ? Math.max(0, Math.min(TOTAL_DURATION, requestedTime)) : 0;
       if (Math.abs(nextTime - currentTime) >= 0.0005 || !EXTERNAL_SYNC) {

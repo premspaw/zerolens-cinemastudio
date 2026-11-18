@@ -22,6 +22,7 @@ import {
   TEMPLATES,
   VOICE_OPTIONS,
 } from "../types";
+import { getApiUrl } from "../../../config/apiConfig";
 
 export interface PreviewCardProps {
   format: FormatType | string;
@@ -124,11 +125,12 @@ export default function PreviewCard({
 
   useEffect(() => {
     if (!soundEffectsUrl) return;
-    const audio = new Audio(soundEffectsUrl);
+    const resolvedSfxUrl = soundEffectsUrl.startsWith("/api/") ? getApiUrl(soundEffectsUrl) : soundEffectsUrl;
+    const audio = new Audio(resolvedSfxUrl);
     audio.preload = "auto";
     audio.loop = false;
-    // Full punch when there is no narration; duck under voice when narration is active.
-    audio.volume = hasActiveVoice ? 0.38 : 0.92;
+    // Gently duck SFX well underneath narration so speech is always clear
+    audio.volume = hasActiveVoice ? 0.22 : 0.90;
     soundEffectsAudioRef.current = audio;
 
     const handleUserUnlock = () => {
@@ -408,7 +410,6 @@ export default function PreviewCard({
           code={sparkCode}
           duration={durationNum}
           previewCropRatio={aspectRatio}
-          playbackTime={typeof beats[activeBeat]?.start === "number" ? beats[activeBeat].start : undefined}
           isGenerating={isGenerating}
           generatingStep={generatingStep}
           theme={effectiveTheme}

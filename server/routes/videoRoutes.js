@@ -87,9 +87,27 @@ export default function createRouter(deps) {
         resolveGoogleApiKey,
         consumeCredits,
         claimOrCreateSpend,
+        refundCredits,
         videoQueue,
         updateJobStatus
     } = deps;
+
+    const issueRefund = async (uid, amount, reason) => {
+        if (!uid || !amount || amount <= 0) return false;
+        try {
+            if (typeof refundCredits === 'function') {
+                await refundCredits(uid, amount, reason);
+                return true;
+            }
+            if (typeof consumeCredits === 'function') {
+                await consumeCredits(uid, -amount, reason);
+                return true;
+            }
+        } catch (refErr) {
+            console.warn('[VideoRoutes] Refund failed:', refErr.message);
+        }
+        return false;
+    };
 
     // Queue Status Polling Endpoints
     router.get('/job-status/:jobId', async (req, res) => {
@@ -109,6 +127,9 @@ export default function createRouter(deps) {
 
     // Veo Image-to-Video: Animate a keyframe image into a clip
     const handleVeoGenerate = async (req, res) => {
+        let veoUserId = null;
+        let veoCreditsCharged = 0;
+        let veoCreditReason = 'cinematic_video_generation';
         try {
             let identity;
             try {
@@ -119,6 +140,7 @@ export default function createRouter(deps) {
             }
             const { user, isAdmin } = identity;
             const targetUserId = user.id;
+            veoUserId = targetUserId;
             // Bind persistence and provider ownership to the verified session.
             req.body.userId = targetUserId;
             const { image, motionPrompt, prompt, duration = 8, aspectRatio = '16:9', nodeId, userId, generateAudio, resolution = '720p', model } = req.body;
@@ -144,9 +166,10 @@ export default function createRouter(deps) {
             }
 
             if (targetUserId) {
-                const creditReason = req.body.creditReason || 'cinematic_video_generation';
-                console.log(`[VEO-I2V] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (reason: ${creditReason})`);
-                await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                veoCreditReason = req.body.creditReason || 'cinematic_video_generation';
+                console.log(`[VEO-I2V] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (reason: ${veoCreditReason})`);
+                await claimOrCreateSpend(targetUserId, requiredCredits, veoCreditReason);
+                veoCreditsCharged = requiredCredits;
             }
 
             const taskId = nodeId ? `veo-${nodeId}` : 'veo-default';
@@ -530,9 +553,12 @@ export default function createRouter(deps) {
             res.json({ videoUrl });
         } catch (error) {
             console.error('[VEO-I2V] Error:', error);
+            if (veoCreditsCharged > 0 && veoUserId) {
+                await issueRefund(veoUserId, veoCreditsCharged, `${veoCreditReason}_refund`);
+            }
             const taskId = req.body.nodeId ? `veo-${req.body.nodeId}` : 'veo-default';
             broadcastProgress(taskId, 0, 0, `Error: ${error.message}`);
-            return res.status(500).json({ error: error.message || 'Video generation failed' });
+            return res.status(error.status || 500).json({ error: error.message || 'Video generation failed' });
         }
     };
 
@@ -562,6 +588,9 @@ export default function createRouter(deps) {
 
     // Kling Generation
     router.post('/kling/generate', async (req, res) => {
+        let targetUserId = null;
+        let creditsCharged = 0;
+        let creditReasonCharged = 'cinematic_video_generation';
         try {
             let user;
             try {
@@ -576,7 +605,7 @@ export default function createRouter(deps) {
 
             if (!apiKey) throw new Error("Kling API Key not configured. Please add KLING_API_KEY to your environment.");
 
-            const targetUserId = user ? user.id : userId;
+            targetUserId = user ? user.id : userId;
             let requiredCredits = typeof req.body.creditCost === 'number' && req.body.creditCost > 0
                 ? req.body.creditCost
                 : 7;
@@ -587,9 +616,10 @@ export default function createRouter(deps) {
             }
 
             if (targetUserId) {
-                const creditReason = req.body.creditReason || 'cinematic_video_generation';
-                console.log(`[KLING-GEN] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (reason: ${creditReason})`);
-                await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                creditReasonCharged = req.body.creditReason || 'cinematic_video_generation';
+                console.log(`[KLING-GEN] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (reason: ${creditReasonCharged})`);
+                await claimOrCreateSpend(targetUserId, requiredCredits, creditReasonCharged);
+                creditsCharged = requiredCredits;
             }
 
             console.log(`[KLING-ASYNC] Resolving assets for user ${targetUserId}...`);
@@ -659,9 +689,23 @@ export default function createRouter(deps) {
 
             const taskId = createData.data?.taskId;
             console.log(`[KLING-ASYNC] Task Created: ${taskId}`);
+            if (taskId && updateJobStatus) {
+                await updateJobStatus(taskId, 'processing', {
+                    userId: targetUserId,
+                    prompt: prompt || 'Kling Video',
+                    model: selectedModel || 'kling-3.0/video',
+                    cost: creditsCharged,
+                    creditKey: creditReasonCharged,
+                    refunded: false
+                });
+            }
+            creditsCharged = 0; // Handled via async job status
             res.json({ success: true, requestId: taskId });
         } catch (error) {
             console.error('[KLING-GEN-ERR]', error);
+            if (creditsCharged > 0 && targetUserId) {
+                await issueRefund(targetUserId, creditsCharged, `${creditReasonCharged}_refund`);
+            }
             res.status(500).json({ error: sanitizeServerError(error.message) });
         }
     });
@@ -718,7 +762,17 @@ export default function createRouter(deps) {
                 
                 return res.json({ status: 'completed', url: supabaseUrl });
             } else if (state === 'fail') {
-                return res.json({ status: 'failed', error: pollData.data.failMsg || 'Generation failed' });
+                const jobInfo = (await getJobStatus(requestId)) || {};
+                let refunded = Boolean(jobInfo.refunded);
+                if (jobInfo.cost > 0 && (jobInfo.userId || userId) && !jobInfo.refunded) {
+                    const refundUid = jobInfo.userId || userId;
+                    if (updateJobStatus) {
+                        await updateJobStatus(requestId, 'failed', { ...jobInfo, refunded: true });
+                    }
+                    await issueRefund(refundUid, jobInfo.cost, `${jobInfo.creditKey || 'kling_video'}_refund`);
+                    refunded = true;
+                }
+                return res.json({ status: 'failed', error: pollData.data.failMsg || 'Generation failed', refunded });
             }
 
             res.json({ status: 'processing' });
@@ -730,6 +784,9 @@ export default function createRouter(deps) {
 
     // Kling Motion Control Generation
     router.post('/kling/motion-control', async (req, res) => {
+        let targetUserId = null;
+        let creditsCharged = 0;
+        let creditReasonCharged = 'kling_motion_control';
         try {
             let user;
             try {
@@ -744,18 +801,19 @@ export default function createRouter(deps) {
 
             if (!apiKey) throw new Error("Kling API Key not configured. Please add KLING_API_KEY to your environment.");
 
-            const targetUserId = user ? user.id : userId;
+            targetUserId = user ? user.id : userId;
             const duration = req.body.duration || 5;
             const resolvedMode = (mode === 'pro' || mode === '1080p') ? '1080p' : '720p';
-            const rate = resolvedMode === '1080p' ? 9 : 7;
+            const rate = resolvedMode === '1080p' ? 18 : 14;
             const requiredCredits = typeof req.body.creditCost === 'number' && req.body.creditCost > 0
                 ? req.body.creditCost
                 : Math.ceil(rate * duration);
 
             if (targetUserId) {
-                const creditReason = req.body.creditReason || `kling_motion_control_${resolvedMode}`;
-                console.log(`[KLING-MOTION] Consuming ${requiredCredits} credits for user: ${targetUserId} (reason: ${creditReason})`);
-                await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                creditReasonCharged = req.body.creditReason || `kling_motion_control_${resolvedMode}`;
+                console.log(`[KLING-MOTION] Consuming ${requiredCredits} credits for user: ${targetUserId} (reason: ${creditReasonCharged})`);
+                await claimOrCreateSpend(targetUserId, requiredCredits, creditReasonCharged);
+                creditsCharged = requiredCredits;
             }
 
             console.log(`[KLING-MOTION] Resolving assets for user ${targetUserId}...`);
@@ -801,14 +859,6 @@ export default function createRouter(deps) {
 
             const createData = await createResp.json();
             if (createData.code !== 200) {
-                if (targetUserId) {
-                    try {
-                        const { refundCredits } = await import('../../services/creditService.js');
-                        if (refundCredits) await refundCredits(targetUserId, requiredCredits, `kling_motion_control_refund`);
-                    } catch (refErr) {
-                        console.error('[KLING-REFUND-ERR]', refErr);
-                    }
-                }
                 throw new Error(`Kling Motion Task Creation Failed: ${createData.msg || 'Unknown Error'}`);
             }
 
@@ -817,15 +867,22 @@ export default function createRouter(deps) {
 
             if (updateJobStatus) {
                 await updateJobStatus(taskId, 'processing', {
-                    userId:targetUserId,
+                    userId: targetUserId,
                     prompt: prompt || 'Motion Control Video',
-                    model: 'kling-3.0/motion-control'
+                    model: 'kling-3.0/motion-control',
+                    cost: creditsCharged,
+                    creditKey: creditReasonCharged,
+                    refunded: false
                 });
             }
+            creditsCharged = 0;
 
             res.json({ success: true, requestId: taskId });
         } catch (error) {
             console.error('[KLING-MOTION-ERR]', error);
+            if (creditsCharged > 0 && targetUserId) {
+                await issueRefund(targetUserId, creditsCharged, `${creditReasonCharged}_refund`);
+            }
             res.status(500).json({ error: sanitizeServerError(error.message) });
         }
     });
@@ -836,6 +893,9 @@ export default function createRouter(deps) {
     // Returns { jobId } immediately; frontend polls /video/job-status/:jobId
     // ─────────────────────────────────────────────────────────────
     router.post('/video/generate', async (req, res) => {
+        let targetUserId = null;
+        let creditsCharged = 0;
+        let creditReasonCharged = 'cinematic_video_generation';
         try {
             let user;
             try {
@@ -854,7 +914,7 @@ export default function createRouter(deps) {
                 engine
             } = req.body;
 
-            const targetUserId = user ? user.id : userId;
+            targetUserId = user ? user.id : userId;
 
             // --- Dynamic credit cost by provider ---
             let requiredCredits = 20;
@@ -876,9 +936,10 @@ export default function createRouter(deps) {
             }
 
             if (targetUserId) {
-                const creditReason = req.body.creditReason || 'cinematic_video_generation';
-                console.log(`[VIDEO-GENERATE] Consuming/Claiming ${requiredCredits} credits | user: ${targetUserId} | provider: ${provider} (reason: ${creditReason})`);
-                await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                creditReasonCharged = req.body.creditReason || 'cinematic_video_generation';
+                console.log(`[VIDEO-GENERATE] Consuming/Claiming ${requiredCredits} credits | user: ${targetUserId} | provider: ${provider} (reason: ${creditReasonCharged})`);
+                await claimOrCreateSpend(targetUserId, requiredCredits, creditReasonCharged);
+                creditsCharged = requiredCredits;
             }
 
             // --- Route to BullMQ if Redis is connected ---
@@ -889,13 +950,23 @@ export default function createRouter(deps) {
                     removeOnComplete: { age: 3600 },   // keep completed jobs 1hr
                     removeOnFail:    { age: 86400 }    // keep failed jobs 24hr
                 });
-                await updateJobStatus(job.id, 'queued', {userId:targetUserId});
+                await updateJobStatus(job.id, 'queued', {
+                    userId: targetUserId,
+                    cost: creditsCharged,
+                    creditKey: creditReasonCharged,
+                    refunded: false
+                });
+                creditsCharged = 0;
                 console.log(`[VIDEO-QUEUE] ✅ Job ${job.id} queued | provider: ${provider}`);
                 return res.json({ jobId: job.id, status: 'queued' });
             }
 
             // --- Fallback: Redis not available ---
             console.warn('[VIDEO-GENERATE] videoQueue unavailable — REDIS_URL not set or Redis unreachable.');
+            if (creditsCharged > 0 && targetUserId) {
+                await issueRefund(targetUserId, creditsCharged, `${creditReasonCharged}_refund`);
+                creditsCharged = 0;
+            }
             return res.status(503).json({
                 error: 'Queue system unavailable. Please add a Redis service in Railway and set REDIS_URL.',
                 hint: 'Railway → New Service → Redis → copy REDIS_URL into your app\'s environment variables.'
@@ -903,6 +974,9 @@ export default function createRouter(deps) {
 
         } catch (error) {
             console.error('[VIDEO-GENERATE-ERR]', error);
+            if (creditsCharged > 0 && targetUserId) {
+                await issueRefund(targetUserId, creditsCharged, `${creditReasonCharged}_refund`);
+            }
             res.status(error.status || 500).json({ error: error.message });
         }
     });
@@ -917,6 +991,7 @@ export default function createRouter(deps) {
         const outputPath = path.join(tempDir, `upscale_out_${Date.now()}_${Math.random().toString(36).substring(7)}.mp4`);
         let targetUserId = null;
         let requiredCredits = 0;
+        let creditsCharged = 0;
 
         try {
             let user;
@@ -951,6 +1026,7 @@ export default function createRouter(deps) {
                 const creditReason = req.body.creditReason || 'video_upscale_1080p';
                 console.log(`[VIDEO-UPSCALE] Consuming/Claiming ${requiredCredits} credits | user: ${targetUserId} | duration: ${durationSec}s`);
                 await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                creditsCharged = requiredCredits;
             }
 
             // Resolve source video URL
@@ -1075,6 +1151,7 @@ export default function createRouter(deps) {
 
             console.log(`[VIDEO-UPSCALE] 🏆 True 1080p Full HD Master uploaded: ${upscaledVideoUrl}`);
 
+            creditsCharged = 0;
             res.json({
                 success: true,
                 url: upscaledVideoUrl,
@@ -1086,14 +1163,9 @@ export default function createRouter(deps) {
             });
         } catch (error) {
             console.error('[VIDEO-UPSCALE-FAIL]', error);
-            // Refund credits if deducted
-            if (targetUserId && requiredCredits > 0) {
-                try {
-                    const { refundCredits } = await import('../../services/creditService.js');
-                    if (refundCredits) await refundCredits(targetUserId, requiredCredits, 'video_upscale_refund');
-                } catch (rErr) {
-                    console.error('[VIDEO-UPSCALE] Refund error:', rErr);
-                }
+            // Refund credits only if claimOrCreateSpend actually succeeded
+            if (targetUserId && creditsCharged > 0) {
+                await issueRefund(targetUserId, creditsCharged, 'video_upscale_refund');
             }
             res.status(error.status || 500).json({ error: error.message || 'Video upscale failed.' });
         } finally {

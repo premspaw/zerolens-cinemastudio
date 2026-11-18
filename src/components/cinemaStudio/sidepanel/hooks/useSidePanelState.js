@@ -139,11 +139,9 @@ export function useSidePanelState(props) {
   const backgroundSource = propBackgroundSource !== undefined ? propBackgroundSource : internalBackgroundSource;
   const setBackgroundSource = propSetBackgroundSource || setInternalBackgroundSource;
 
-  // Shorts Credit Balance (Syncs with global userShorts if prop is omitted or zero)
+  // Shorts Credit Balance (Authoritative global userShorts first, prop fallback)
   const storeUserShorts = useAppStore(state => state.userShorts);
-  const userCredits = (propUserCredits !== undefined && propUserCredits !== null && propUserCredits > 0)
-    ? propUserCredits
-    : (storeUserShorts ?? propUserCredits ?? 0);
+  const userCredits = storeUserShorts ?? propUserCredits ?? 0;
 
   // 8-second Cooldown & Double-click Prevention
   const [isCooldown, setIsCooldown] = useState(false);

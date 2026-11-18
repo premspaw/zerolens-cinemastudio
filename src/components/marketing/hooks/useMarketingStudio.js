@@ -37,8 +37,9 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     // Per-user localStorage key so admin-generated images never bleed into other users' galleries
     const mktLSKey = currentUserId ? `marketing_generation_history_${currentUserId}` : null;
     const userShorts = useAppStore(state => state.userShorts);
+    const storeIsAdmin = useAppStore(state => state.isAdmin);
     const userCredits = userShorts ?? 0;
-    const isAdmin = userProfile?.email === 'premspaw@gmail.com';
+    const isAdmin = storeIsAdmin || userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com';
 
     // Workspace mode: 'marketing' | 'ads-studio'
     const [workspaceMode, setWorkspaceMode] = useState(initialWorkspace);
@@ -129,7 +130,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         const activeEng = ADS_STUDIO_ENGINES.find(e => e.id === adsEngine) || ADS_STUDIO_ENGINES[0];
         const totalCredits = (activeEng?.cost || 3) * adsBatchSize;
 
-        if (userCredits < totalCredits) {
+        if (!isAdmin && userCredits < totalCredits) {
             alert(`Insufficient Shorts! You need ${totalCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
             useAppStore.getState().setActiveTab('pricing');
             return;
@@ -203,11 +204,11 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
                 return next;
             });
 
-            refreshShorts();
         } catch (err) {
             console.error('[Ads Studio Error]:', err);
             alert('Ads Studio generation failed: ' + (err.message || 'Unknown error'));
         } finally {
+            refreshShorts();
             setIsGenerating(false);
             setPollMsg('');
         }
@@ -1166,6 +1167,9 @@ Any written text, characters, letters, numbers, and labels inside the image must
                     });
 
                     const data = await resp.json();
+                    if (!resp.ok || !data?.videoUrl) {
+                        throw new Error(data?.error || 'Gemini Omni video generation failed.');
+                    }
                     const aspect = aspectMap[imageSize] || '9:16';
                     const newAsset = { url: data.videoUrl, ts: Date.now(), size: imageSize, aspect, type: 'video', folder: 'marketing', prompt: promptText };
                     useAppStore.getState().addUnifiedAsset(newAsset);
@@ -1353,13 +1357,12 @@ Any written text, characters, letters, numbers, and labels inside the image must
                     runBackgroundArchiving();
                 }
                 
-                refreshShorts();
             } catch (err) {
                 // Refund credits on failure
                 await refund(costKey, requiredCredits);
-                refreshShorts();
                 alert('Video generation failed: ' + (err?.message || 'Unknown error'));
             } finally {
+                refreshShorts();
                 setIsGenerating(false);
                 setPollMsg('');
             }
@@ -1614,14 +1617,13 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 setShowGeneratorPanel(false);
             }
             
-            refreshShorts();
         } catch (error) {
             // Refund credits on failure
             await refund(costKey, requiredCredits);
-            refreshShorts();
             console.error('Generation failed:', error?.message || error);
             alert('Generation failed: ' + (error?.message || 'Unknown error — check console'));
         } finally {
+            refreshShorts();
             setIsGenerating(false);
         }
     };

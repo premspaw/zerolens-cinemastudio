@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
 
 // Polyfill String.prototype array methods if generated animation code calls .map / .filter on string tokens
 try {
@@ -483,15 +484,16 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       .map((s) => s.trim())
       .filter((s) => s.length > 8);
 
-    // Scale pacing cleanly so 30s-60s reels stay crisp (~8-14 beats with rich mid-beat motionBeats)
-    // instead of 23+ scenes that double LLM storyboard & codegen latency.
-    const targetSecPerBeat = durationNum >= 45 ? 4.3 : durationNum > 20 ? 3.4 : durationNum > 15 ? 2.8 : 3.2;
-    const naturalBeatCount = Math.max(2, Math.min(14, Math.round(durationNum / targetSecPerBeat)));
+    // Scale shot count strictly by duration (cost & pacing parity: 5s->1-2, 10s->2, 15-20s->3, 30s->4, 45-60s->max 5).
+    const durationShotCap =
+      durationNum <= 6 ? 2 : durationNum <= 12 ? 2 : durationNum <= 22 ? 3 : durationNum <= 38 ? 4 : 5;
+    const naturalBeatCount =
+      durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 12) + 1));
 
     const targetBeatCount = isExplicitSingleScene
       ? 1
       : scriptLines.length >= 2
-        ? Math.max(2, Math.min(14, Math.round(durationNum / 3.0), scriptLines.length))
+        ? Math.max(durationNum <= 6 ? 1 : 2, Math.min(durationShotCap, scriptLines.length))
         : naturalBeatCount;
 
     // Build Z Animator Skill-Aware + Persistent Memory Context
@@ -566,7 +568,12 @@ ${internetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH 
 
 REQUIREMENTS:
 ${structureInstructions}
-3. Judge 1 single story-specific physical sound effect in \`sfxCues\` (EXACTLY 1 cue per beat with \`soundId\` chosen from Earshot physical bank IDs matching the literal scene action: "drip/drop" for ocean/water/waves, "whoosh_big/gust" for flying/sky/wind, "impact/deep" or "impact/blast" for heavy leaps/slams/thunder, "swish/blade" or "cut_hit/punch" or "impact/metal" for weapons/combat, "tap/knuckle" for fire/flames, "shimmer/m1" for divine/cosmic aura, "typing_key/clicky" or "glitch/burst" or "shutter/dslr" for tech/cameras, "swipe/paper" or "knock/wood" for crafts/wood, "mallet/glock" ONLY for money/coins, plus \`query\`, \`offsetSec\` accurate to the physical event, and \`reason\`). NEVER output 2 cues per beat and NEVER use generic template UI pops ("pro_pop_in/round", "ui_pop/soft") or generic kalimba ("pluck/kalimba")!
+3. Design rich, frame-synced **ElevenLabs Sound Effects** cues in \`sfxCues\` (analyze ALL sub-actions/sections and \`motionBeats\` inside each beat — use \`2–4\` cues when multiple visual sections, minor pops/ticks, or scene transitions occur, plus an explicit transition cue near the end of beats that cut to the next scene; use \`[]\` only if pure silence fits). Every cue MUST specify:
+   - \`offsetSec\`: exact seconds into the beat aligned to its matching visual event, \`motionBeats\` step, or transition boundary
+   - \`query\`: a vivid 5–15 word isolated physical/UI/transition sound prompt suitable for ElevenLabs SFX v3 ending with \`, no music, no voices\`
+   - \`category\`: \`"foley" | "hard" | "design" | "ambience"\`
+   - \`durationSec\`: clip length in seconds (\`0.3\`–\`2.5\`; use short \`0.3\`–\`0.45\`s for crisp minor/minute UI pops or ticks)
+   - \`reason\`: the exact visual section, \`motionBeats\` trigger, or transition it accompanies.
 4. Return ONLY valid JSON matching the Wonder Storyboard schema.`;
 
     const llmResult = await callUnifiedDirectorLLM({
@@ -1340,7 +1347,7 @@ export async function handleAudioStory(req, res, deps = {}) {
     const targetDuration =
       measuredDuration > 1
         ? Math.min(90, +measuredDuration.toFixed(2))
-        : Math.max(8, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
+        : Math.max(5, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
 
     // Image Storyteller 2 always directs exactly FIVE story beats, timed by
     // the narration — never an arbitrary scene count or equal timer. The
@@ -1790,6 +1797,39 @@ export async function handleAudioStoryMedia(req, res) {
       return false;
     };
 
+    const tryR2ProxyDownload = async (r2Key, filename) => {
+      try {
+        const storage = await import('../../services/storageService.js');
+        if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+          const candidateUrl = storage.getPublicUrl(r2Key);
+          const upstream = await fetch(candidateUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET' });
+          if (!upstream.ok) return false;
+          const upstreamLen = upstream.headers.get('content-length');
+          res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
+          if (upstreamLen) res.setHeader('Content-Length', upstreamLen);
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+          if (req.method === 'HEAD') {
+            res.status(200).end();
+            return true;
+          }
+          if (!upstream.body) return false;
+          res.status(200);
+          const nodeStream = typeof upstream.body.pipe === 'function' ? upstream.body : Readable.fromWeb(upstream.body);
+          nodeStream.on('error', () => {
+            if (!res.headersSent) res.status(502).end();
+            else res.destroy();
+          });
+          req.on('close', () => {
+            if (typeof nodeStream.destroy === 'function') nodeStream.destroy();
+          });
+          nodeStream.pipe(res);
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    };
+
     if (type === 'image') {
       const safeFile = path.basename(String(req.query.file || 'scene_1.png'));
       if (await tryR2Redirect(`audio-stories/${safeRunId}/${safeFile}`)) return;
@@ -1814,7 +1854,12 @@ export async function handleAudioStoryMedia(req, res) {
       ];
       const found = candidates.find((p) => fs.existsSync(p));
       if (!found) {
-        if (await tryR2Redirect(`audio-stories/${safeRunId}/final_cinematic_story.mp4`)) return;
+        const r2Key = `audio-stories/${safeRunId}/final_cinematic_story.mp4`;
+        if (isDownload) {
+          if (await tryR2ProxyDownload(r2Key, `image_story_${safeRunId}.mp4`)) return;
+        } else if (await tryR2Redirect(r2Key)) {
+          return;
+        }
         return res.status(404).json({ error: 'Rendered story MP4 not found' });
       }
       const stat = fs.statSync(found);
@@ -1962,7 +2007,7 @@ export async function handleProceduralStory(req, res, deps = {}) {
     const targetDuration =
       measuredDuration > 1
         ? Math.min(90, +measuredDuration.toFixed(2))
-        : Math.max(8, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
+        : Math.max(5, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
 
     // Inject Procedural Generative World skill & rules into Procedural Story Director
     const zBrainProcedural = buildZAnimatorPromptContext({

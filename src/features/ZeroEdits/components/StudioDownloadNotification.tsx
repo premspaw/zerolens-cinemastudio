@@ -1,5 +1,6 @@
 import React from "react";
 import { Loader2, CheckCircle2, X, Download, AlertCircle } from "lucide-react";
+import { getApiUrl } from "../../../config/apiConfig";
 
 export interface DownloadNotificationState {
   isOpen: boolean;
@@ -19,6 +20,13 @@ export default function StudioDownloadNotification({
   onClose,
 }: StudioDownloadNotificationProps) {
   if (!notification?.isOpen) return null;
+
+  const resolvedDownloadUrl = notification.downloadUrl.startsWith("/api/")
+    ? getApiUrl(notification.downloadUrl)
+    : notification.downloadUrl;
+  const isMobileBrowser =
+    typeof navigator !== "undefined" &&
+    /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
 
   return (
     <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-w-sm md:top-auto md:left-auto md:translate-x-0 md:translate-y-0 md:bottom-6 md:right-6 md:w-full z-[99999] bg-[#14161D] text-white border-2 border-[#D5FF40] rounded-2xl p-4 shadow-[0_15px_50px_rgba(0,0,0,0.85)] animate-fade-in flex flex-col gap-2.5">
@@ -59,36 +67,43 @@ export default function StudioDownloadNotification({
       </div>
       <div className="flex items-center gap-2 pt-1">
         <a
-          href={notification.downloadUrl}
+          href={resolvedDownloadUrl}
           download={notification.filename}
           onClick={async (e) => {
             if (
-              !notification.downloadUrl.startsWith("blob:") &&
-              !notification.downloadUrl.startsWith("data:")
+              !resolvedDownloadUrl.startsWith("blob:") &&
+              !resolvedDownloadUrl.startsWith("data:")
             ) {
+              if (isMobileBrowser) {
+                // Allow native mobile browser attachment download directly from the server URL
+                return;
+              }
               e.preventDefault();
               try {
-                const res = await fetch(notification.downloadUrl);
-                if (res.ok) {
+                const res = await fetch(resolvedDownloadUrl, { cache: "no-store" });
+                const ctype = (res.headers.get("content-type") || "").toLowerCase();
+                if (res.ok && !ctype.includes("text/html") && !ctype.includes("application/json")) {
                   const blob = await res.blob();
-                  const blobUrl = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = blobUrl;
-                  a.download = notification.filename;
-                  document.body.appendChild(a);
-                  a.click();
-                  setTimeout(() => {
-                    try {
-                      document.body.removeChild(a);
-                    } catch {}
+                  if (blob.size >= 4096) {
+                    const blobUrl = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = blobUrl;
+                    a.download = notification.filename;
+                    document.body.appendChild(a);
+                    a.click();
                     setTimeout(() => {
-                      try { URL.revokeObjectURL(blobUrl); } catch {}
-                    }, 60000);
-                  }, 1000);
-                  return;
+                      try {
+                        document.body.removeChild(a);
+                      } catch {}
+                      setTimeout(() => {
+                        try { URL.revokeObjectURL(blobUrl); } catch {}
+                      }, 60000);
+                    }, 1000);
+                    return;
+                  }
                 }
               } catch (_) {}
-              window.location.href = notification.downloadUrl;
+              window.location.href = resolvedDownloadUrl;
             }
           }}
           className="flex-1 py-2 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[11px] font-bold text-center transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
@@ -97,7 +112,7 @@ export default function StudioDownloadNotification({
           <span>Save Video (.MP4)</span>
         </a>
         <a
-          href={notification.downloadUrl}
+          href={resolvedDownloadUrl}
           target="_blank"
           rel="noreferrer"
           className="py-2 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] hover:bg-[#1C1F2B] text-white mono text-[11px] text-center transition cursor-pointer"

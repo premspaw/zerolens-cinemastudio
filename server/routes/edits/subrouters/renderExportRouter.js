@@ -1,0 +1,759 @@
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import crypto from 'crypto';
+import { spawn } from 'child_process';
+import fetch from 'node-fetch';
+import { handleAudioStoryMedia, renderClayReelToMp4, buildClayReelHtml, logGenerationLog } from '../../editsPipelineA.js';
+import { spliceSparkCodeBeats } from '../spark/spliceBeats.js';
+import { EDITS_PIPELINES } from '../pipelineRegistry.js';
+import { editsRenderQueue } from '../../../lib/editsQueue.js';
+
+// Helper: HTTP 206 Partial Content streaming
+export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4') => {
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ success: false, error: 'File not found' });
+  }
+
+  const stat = fs.statSync(filePath);
+  const fileSize = stat.size;
+  const range = req.headers.range;
+  const isDownload = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
+  const disposition = isDownload ? `attachment; filename="${path.basename(filePath)}"` : `inline; filename="${path.basename(filePath)}"`;
+
+  if (range) {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    const chunksize = end - start + 1;
+    const fileStream = fs.createReadStream(filePath, { start, end });
+    res.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': chunksize,
+      'Content-Type': contentType,
+      'Content-Disposition': disposition,
+    });
+    fileStream.pipe(res);
+  } else {
+    res.writeHead(200, {
+      'Content-Length': fileSize,
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Content-Disposition': disposition,
+    });
+    fs.createReadStream(filePath).pipe(res);
+  }
+};
+
+export function createRenderExportRouter(ctx) {
+  const router = express.Router();
+  const {
+    deps, storage, consumeCredits, upload, EDITS_ASYNC_JOBS, isAsyncJobRequest, runAsyncEditsJob,
+    STORYBANK_DIR, PROJECTS_DIR, PROJECTS_INDEX_FILE, SESSIONS_FILE, CREATOR_CONTEXT_FILE, PERSONAL_MD_FILE, USER_JSON_DIR, RUNS_ROOT,
+    ensureDirs, cleanReelsUserId, reelsUserId, resolveVerifiedReelsUserId, isSafeProjectId, reelsDbPath, scriptsDbPath,
+    r2JsonReady, userDiskFile, readUserJson, writeUserJson, sanitizeAndFilterReels, readUserReels,
+    DEFAULT_META_API_KEY, META_MODELS, getMetaBaseUrl, getModelApiKey, callMetaChat, parseJsonFromText,
+    memorySessions, scheduleSessionsFlush, getSession, sendTake,
+  } = ctx;
+
+  const resolvePipelineBAudioForRemux = (runIdParam, cleanUrlParam) => {
+    let resolvedRunId = String(runIdParam || '').trim();
+    if (!resolvedRunId && typeof cleanUrlParam === 'string') {
+      const m = cleanUrlParam.match(/\/api\/pipeline-b\/media\/([a-zA-Z0-9_-]{3,80})\/clean/);
+      if (m) resolvedRunId = m[1];
+    }
+    if (!/^[a-zA-Z0-9_-]{3,80}$/.test(resolvedRunId)) {
+      return { cleanAudioPath: null, sfxAudioPath: null };
+    }
+    const baseRunsDir = path.resolve(process.cwd(), 'workspace', 'pipeline-b', 'runs');
+    const runDir = path.resolve(baseRunsDir, resolvedRunId);
+    if (!runDir.startsWith(baseRunsDir + path.sep)) {
+      return { cleanAudioPath: null, sfxAudioPath: null };
+    }
+    const cleanAudioPath = path.join(runDir, 'clean_video.mp4');
+    const sfxAudioPath = path.join(runDir, 'sfx.wav');
+    return {
+      cleanAudioPath: fs.existsSync(cleanAudioPath) ? cleanAudioPath : null,
+      sfxAudioPath: fs.existsSync(sfxAudioPath) ? sfxAudioPath : null,
+    };
+  };
+
+  const probeHasAudioStream = (mediaPath) => new Promise((resolve) => {
+    if (!mediaPath || !fs.existsSync(mediaPath)) return resolve(false);
+    const proc = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', mediaPath]);
+    let out = '';
+    proc.stdout.on('data', (d) => { out += d.toString(); });
+    proc.on('close', (code) => resolve(code === 0 && out.trim().length > 0));
+    proc.on('error', () => resolve(false));
+  });
+
+  // Helper: Transcode or remux WebM/MP4/H.264 Annex-B or JPEG frame sequence to H.264 MP4 + synced audio
+  const remuxToH264Mp4 = async (inputBuffer, opts = {}) => {
+    const { runId = '', cleanVideoUrl = '', fps = 30, frameFiles = [] } = opts;
+    const tempId = crypto.randomBytes(8).toString('hex');
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `zeroedits-remux-${tempId}-`));
+    const outputPath = path.join(tempDir, 'out.mp4');
+
+    try {
+      const ffArgs = ['-y'];
+      if (Array.isArray(frameFiles) && frameFiles.length > 0) {
+        const sorted = [...frameFiles].sort((a, b) => {
+          const na = Number(String(a.fieldname || '').replace(/\D+/g, '')) || 0;
+          const nb = Number(String(b.fieldname || '').replace(/\D+/g, '')) || 0;
+          return na - nb;
+        });
+        sorted.forEach((f, idx) => {
+          fs.writeFileSync(path.join(tempDir, `frame_${String(idx).padStart(6, '0')}.jpg`), f.buffer);
+        });
+        ffArgs.push('-framerate', String(fps), '-i', path.join(tempDir, 'frame_%06d.jpg'));
+      } else {
+        const isAnnexB = inputBuffer.length >= 4
+          && inputBuffer[0] === 0 && inputBuffer[1] === 0
+          && (inputBuffer[2] === 1 || (inputBuffer[2] === 0 && inputBuffer[3] === 1));
+        const isMp4 = inputBuffer.length >= 8 && inputBuffer.subarray(4, 8).toString('ascii') === 'ftyp';
+        const ext = isAnnexB ? 'h264' : (isMp4 ? 'mp4' : 'webm');
+        const inputPath = path.join(tempDir, `in.${ext}`);
+        fs.writeFileSync(inputPath, inputBuffer);
+        if (isAnnexB) {
+          ffArgs.push('-f', 'h264', '-framerate', String(fps), '-i', inputPath);
+        } else {
+          ffArgs.push('-i', inputPath);
+        }
+      }
+
+      const { cleanAudioPath, sfxAudioPath } = resolvePipelineBAudioForRemux(runId, cleanVideoUrl);
+      const hasVoiceAudio = await probeHasAudioStream(cleanAudioPath);
+      const hasSfx = Boolean(hasVoiceAudio && sfxAudioPath && fs.existsSync(sfxAudioPath));
+
+      if (hasVoiceAudio) ffArgs.push('-i', cleanAudioPath);
+      if (hasSfx) ffArgs.push('-i', sfxAudioPath);
+
+      if (hasVoiceAudio && hasSfx) {
+        ffArgs.push(
+          '-filter_complex', '[2:a]volume=0.35[sfxa];[1:a][sfxa]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[outa]',
+          '-map', '0:v',
+          '-map', '[outa]',
+          '-c:a', 'aac', '-b:a', '192k',
+          '-shortest'
+        );
+      } else if (hasVoiceAudio) {
+        ffArgs.push('-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest');
+      }
+
+      ffArgs.push(
+        '-c:v', 'libx264',
+        '-preset', 'veryfast',
+        '-crf', '21',
+        '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart',
+        outputPath
+      );
+
+      await new Promise((resolve, reject) => {
+        const proc = spawn('ffmpeg', ffArgs);
+        let stderr = '';
+        proc.stderr.on('data', (d) => { stderr += d.toString(); });
+        proc.on('close', (code) => {
+          if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
+            resolve();
+          } else {
+            reject(new Error(`FFmpeg exited with code ${code}: ${stderr.slice(-300)}`));
+          }
+        });
+        proc.on('error', reject);
+      });
+
+      return fs.readFileSync(outputPath);
+    } finally {
+      try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (_) {}
+    }
+  };
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // 7. Video Export, Remuxing & Cloudflare R2 Uploads
+  // ──────────────────────────────────────────────────────────────────────────
+  const rawBodyParser = express.raw({
+    type: (r) => !String(r.headers['content-type'] || '').toLowerCase().includes('multipart/form-data'),
+    limit: '250mb',
+  });
+
+  router.post('/remux-mp4', rawBodyParser, upload.any(), async (req, res) => {
+    try {
+      const files = Array.isArray(req.files) ? req.files : (req.file ? [req.file] : []);
+      const videoFile = files.find((f) => f.fieldname === 'video');
+      const frameFiles = files.filter((f) => /^frame_\d+/i.test(f.fieldname));
+      let videoBuffer = null;
+      if (videoFile && videoFile.buffer) {
+        videoBuffer = videoFile.buffer;
+      } else if (Buffer.isBuffer(req.body) && req.body.length > 0) {
+        videoBuffer = req.body;
+      }
+
+      if ((!videoBuffer || videoBuffer.length === 0) && frameFiles.length === 0) {
+        return res.status(400).json({ success: false, error: 'No video payload received' });
+      }
+
+      // Check & deduct Shorts credits BEFORE running FFmpeg remux (claims client spend if already paid)
+      let verifiedUserId = req.headers['x-user-id'] || req.query.userId || null;
+      if (req.headers.authorization && typeof deps.requireAuth === 'function') {
+        try {
+          const authUser = await deps.requireAuth(req);
+          if (authUser?.id) verifiedUserId = authUser.id;
+        } catch (_) {}
+      }
+      const creditFn = deps.claimOrCreateSpend || consumeCredits;
+      if (verifiedUserId && creditFn) {
+        try {
+          await creditFn(verifiedUserId, 5, 'zeroedits_story_render');
+        } catch (credErr) {
+          const status = credErr?.status || (String(credErr?.message || '').includes('Insufficient') ? 402 : 400);
+          return res.status(status).json({ success: false, error: credErr.message });
+        }
+      }
+
+      console.log(`[EDITS-API] Remuxing video (${videoBuffer?.length || 0} bytes, ${frameFiles.length} frames, runId=${req.query.runId || 'none'})...`);
+      let finalBuffer = videoBuffer;
+      try {
+        finalBuffer = await editsRenderQueue.run('remux-mp4', () => remuxToH264Mp4(videoBuffer || Buffer.alloc(0), {
+          runId: req.query.runId || '',
+          cleanVideoUrl: req.query.cleanVideoUrl || '',
+          fps: Math.max(24, Math.min(60, Number(req.query.fps) || 30)),
+          frameFiles,
+        }));
+        console.log(`[EDITS-API] ✅ FFmpeg remux complete (${finalBuffer.length} bytes)`);
+      } catch (remuxErr) {
+        if (frameFiles.length > 0 || !videoBuffer) {
+          throw remuxErr;
+        }
+        console.warn('[EDITS-API] FFmpeg remux fallback, using raw buffer:', remuxErr.message);
+      }
+
+      // Upload to Cloudflare R2 in background and attach CDN header
+      const exportUserId = reelsUserId(req);
+      const exportFileName = `users/${exportUserId}/zeroedits/exports/zeroedits_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.mp4`;
+      let exportR2Url = null;
+      try {
+        if (storage && typeof storage.uploadToGCS === 'function') {
+          const r2Url = await storage.uploadToGCS(finalBuffer, exportFileName, 'video/mp4');
+          if (r2Url) {
+            exportR2Url = r2Url;
+            res.setHeader('X-CDN-Url', r2Url);
+            res.setHeader('X-R2-Bucket', process.env.R2_BUCKET_NAME || 'zerolensbucket-cdn');
+            console.log(`[EDITS-API] ✅ Export saved to R2: ${r2Url}`);
+          }
+        }
+      } catch (r2Err) {
+        console.warn('[EDITS-API] Optional R2 upload failed (continuing stream):', r2Err.message);
+      }
+
+      // Durable generation log: the finished video's R2 URL + export credits
+      await logGenerationLog(deps, {
+        req,
+        engine: 'spark',
+        stage: 'export',
+        credits: verifiedUserId ? 5 : 0,
+        status: 'ready',
+        videoUrl: exportR2Url,
+      });
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', finalBuffer.length);
+      const isDl = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
+      res.setHeader('Content-Disposition', `${isDl ? 'attachment' : 'inline'}; filename="zeroedits_reel.mp4"`);
+      return res.status(200).send(finalBuffer);
+    } catch (err) {
+      console.error('[EDITS-API] /remux-mp4 error:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Pipeline A has no server Remotion renderer in this deployment, so the
+  // browser canvas recorder produces the picture and THIS endpoint is where
+  // the sound actually enters the file: voice tracks at their start offsets
+  // plus the SFX bed, mixed with a limiter and muxed into the MP4.
+  router.post('/mux-export-audio', upload.fields([{ name: 'video', maxCount: 1 }, { name: 'audio', maxCount: 24 }]), async (req, res) => {
+    const tempId = crypto.randomBytes(8).toString('hex');
+    const tempDir = os.tmpdir();
+    const written = [];
+    try {
+      const videoFile = req.files?.video?.[0];
+      if (!videoFile?.buffer?.length) {
+        return res.status(400).json({ success: false, error: 'No video payload received' });
+      }
+      const audioFiles = req.files?.audio || [];
+      if (!audioFiles.length) {
+        console.warn('[EDITS-API] /mux-export-audio called without audio files; remuxing video to H.264 MP4');
+        const remuxed = await remuxToH264Mp4(videoFile.buffer);
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', remuxed.length);
+        const isDl = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
+        res.setHeader('Content-Disposition', `${isDl ? 'attachment' : 'inline'}; filename="zeroedits_reel.mp4"`);
+        return res.send(remuxed);
+      }
+      let starts = []; let kinds = [];
+      try { starts = JSON.parse(req.body?.starts || '[]'); } catch (_) {}
+      try { kinds = JSON.parse(req.body?.kinds || '[]'); } catch (_) {}
+
+      const videoExt = /mp4/i.test(videoFile.mimetype || '') || /\.mp4$/i.test(videoFile.originalname || '') ? 'mp4' : 'webm';
+      const videoPath = path.join(tempDir, `zeroedits-mux-v-${tempId}.${videoExt}`);
+      fs.writeFileSync(videoPath, videoFile.buffer); written.push(videoPath);
+      const audioPaths = audioFiles.map((f, i) => {
+        const p = path.join(tempDir, `zeroedits-mux-a-${tempId}-${i}.bin`);
+        fs.writeFileSync(p, f.buffer); written.push(p);
+        return p;
+      });
+      const outputPath = path.join(tempDir, `zeroedits-mux-out-${tempId}.mp4`); written.push(outputPath);
+
+      // Pipeline A A7/A8 mix: voice at unity, SFX/bed side-chain ducked
+      // under the voice, then loudness-normalized to -14 LUFS / -1 dBTP.
+      const filters = [];
+      const voiceLabels = [];
+      const sfxLabels = [];
+      audioPaths.forEach((_, i) => {
+        const startMs = Math.max(0, Math.round((Number(starts[i]) || 0) * 1000));
+        const isSfx = kinds[i] === 'sfx' || kinds[i] === 'bed' || kinds[i] === 'ambience';
+        const gain = isSfx ? 0.7 : 1.0;
+        filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
+        (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
+      });
+      let mixLabel = null;
+      if (voiceLabels.length && sfxLabels.length) {
+        const voiceMix = voiceLabels.length > 1 ? `${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:duration=longest:normalize=0[voice]` : null;
+        if (voiceMix) { filters.push(voiceMix); }
+        const voiceLabel = voiceMix ? '[voice]' : voiceLabels[0];
+        const sfxMix = sfxLabels.length > 1 ? `${sfxLabels.join('')}amix=inputs=${sfxLabels.length}:duration=longest:normalize=0[sfxraw]` : null;
+        if (sfxMix) { filters.push(sfxMix); }
+        const sfxLabel = sfxMix ? '[sfxraw]' : sfxLabels[0];
+        // Voice feeds both the mix (via asplit) and the ducker side-chain.
+        filters.push(`${voiceLabel}asplit=2[voiceMix][voiceKey]`);
+        filters.push(`${sfxLabel}[voiceKey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[sfxduck]`);
+        filters.push(`[voiceMix][sfxduck]amix=inputs=2:duration=longest:normalize=0[mixed]`);
+        mixLabel = '[mixed]';
+      } else {
+        const only = voiceLabels.length ? voiceLabels : sfxLabels;
+        if (only.length > 1) {
+          filters.push(`${only.join('')}amix=inputs=${only.length}:duration=longest:normalize=0[mixed]`);
+          mixLabel = '[mixed]';
+        } else {
+          mixLabel = only[0];
+        }
+      }
+      filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95[aout]`);
+      const audioMap = '[aout]';
+      const args = ['-y', '-i', videoPath];
+      audioPaths.forEach((p) => args.push('-i', p));
+      args.push(
+        '-filter_complex', filters.join(';'),
+        '-map', '0:v', '-map', audioMap,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+        outputPath
+      );
+      await new Promise((resolve, reject) => {
+        const proc = spawn('ffmpeg', args);
+        let stderr = '';
+        proc.stderr.on('data', (d) => { stderr += d.toString(); });
+        proc.on('close', (code) => {
+          if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) resolve();
+          else reject(new Error(`FFmpeg mux exited with code ${code}: ${stderr.slice(-300)}`));
+        });
+        proc.on('error', reject);
+      });
+      const outBuffer = fs.readFileSync(outputPath);
+      // Pipeline A A10: credits are charged exactly once — here, on a
+      // successful export with sound. Never before render, never on failure.
+      let muxUserId = req.headers['x-user-id'] || req.body?.userId;
+      if (req.headers.authorization && typeof deps.requireAuth === 'function') {
+        try {
+          const authUser = await deps.requireAuth(req);
+          if (authUser?.id) muxUserId = authUser.id;
+        } catch (_) {}
+      }
+      const creditFn = deps.claimOrCreateSpend || consumeCredits;
+      if (muxUserId && creditFn) {
+        try { await creditFn(muxUserId, 5, 'zeroedits_story_render'); } catch (credErr) { console.warn('[EDITS-API] Export credit deduction warning:', credErr.message); }
+      }
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', outBuffer.length);
+      const isDl = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
+      res.setHeader('Content-Disposition', `${isDl ? 'attachment' : 'inline'}; filename="zeroedits_reel.mp4"`);
+      res.send(outBuffer);
+      // Fire-and-forget: archive the finished export to R2 + generation_logs
+      (async () => {
+        try {
+          let r2Url = null;
+          if (storage && typeof storage.uploadToGCS === 'function') {
+            r2Url = await storage.uploadToGCS(
+              outBuffer,
+              `users/${reelsUserId(req)}/zeroedits/exports/zeroedits_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.mp4`,
+              'video/mp4'
+            );
+          }
+          await logGenerationLog(deps, {
+            req,
+            engine: 'spark',
+            stage: 'export',
+            status: 'ready',
+            videoUrl: r2Url || null,
+          });
+        } catch (_) {}
+      })();
+      return;
+    } catch (err) {
+      console.error('[EDITS-API] /mux-export-audio error:', err);
+      // Fallback: If audio filter failed, transcode raw video to H.264 MP4 so download succeeds
+      try {
+        const videoFile = req.files?.video?.[0];
+        if (videoFile?.buffer?.length) {
+          console.warn('[EDITS-API] Mux failed, falling back to remuxToH264Mp4 so user receives their video');
+          const remuxed = await remuxToH264Mp4(videoFile.buffer);
+          res.setHeader('Content-Type', 'video/mp4');
+          res.setHeader('Content-Length', remuxed.length);
+          const isDl = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
+          res.setHeader('Content-Disposition', `${isDl ? 'attachment' : 'inline'}; filename="zeroedits_reel.mp4"`);
+          return res.status(200).send(remuxed);
+        }
+      } catch (_) {}
+      return res.status(500).json({ success: false, error: err.message });
+    } finally {
+      written.forEach((p) => { try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {} });
+    }
+  });
+
+  router.post('/render-video', async (req, res) => {
+    try {
+      const {
+        sparkCode,
+        reelHtml,
+        storyboard,
+        beats = [],
+        format = 'clay3d',
+        world = 'studio',
+        duration = 15,
+        fps = 30,
+        aspectRatio = '9:16',
+        audioTracks = [],
+        soundEffectsUrl = '',
+        soundEffectsEnabled = true,
+        mobileFriendly = false,
+      } = req.body || {};
+
+      if (!sparkCode && !reelHtml && !storyboard && (!Array.isArray(beats) || beats.length === 0)) {
+        return res.status(400).json({ success: false, error: 'sparkCode, reelHtml, or storyboard is required' });
+      }
+
+      const durNum = Math.max(Number(duration) || 0, Number(storyboard?.duration) || 0) || 10;
+      const effectiveStoryboard = storyboard
+        ? { ...storyboard, duration: durNum }
+        : {
+            duration: durNum,
+            beats: Array.isArray(beats) && beats.length > 0 ? beats : [],
+            format: format || 'clay3d',
+            world: world || 'studio',
+          };
+
+      const normalizedAudioTracks = Array.isArray(audioTracks)
+        ? audioTracks
+            .filter((t) => t && t.url)
+            .map((t) => ({ url: String(t.url), start: Number(t.start) || 0 }))
+        : [];
+
+      const renderHash = crypto
+        .createHash('sha256')
+        .update(
+          JSON.stringify({
+            sparkCode: sparkCode || '',
+            reelHtml: reelHtml || '',
+            storyboard: effectiveStoryboard,
+            format,
+            world,
+            duration: durNum,
+            fps: Number(fps) || 30,
+            aspectRatio,
+            audioTracks: normalizedAudioTracks,
+            soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
+            soundEffectsEnabled: Boolean(soundEffectsEnabled),
+            mobileFriendly: Boolean(mobileFriendly),
+          })
+        )
+        .digest('hex')
+        .slice(0, 24);
+      const cacheDir = path.join(STORYBANK_DIR, 'renders');
+      const cachedMp4Path = path.join(cacheDir, `${renderHash}.mp4`);
+
+      if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+        const cachedBuf = fs.readFileSync(cachedMp4Path);
+        const downloadPath = `/api/render-video/file/${renderHash}`;
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', cachedBuf.length);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('X-Render-Download-Path', downloadPath);
+        res.setHeader('Access-Control-Expose-Headers', 'X-Render-Download-Path, Content-Disposition, Content-Length');
+        res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
+        return res.status(200).send(cachedBuf);
+      }
+
+      // Stream live progress events followed by --VIDEO--\n + binary MP4
+      // (consumed natively by useVideoExportState.ts)
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('X-Accel-Buffering', 'no');
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+      const emitProgress = (p) => {
+        if (res.writableEnded || res.destroyed) return;
+        try {
+          res.write(`${JSON.stringify({ type: 'progress', progress: Math.min(0.99, Math.max(0, Number(p) || 0)) })}\n`);
+        } catch (_) {}
+      };
+      emitProgress(0.02);
+
+      const resolveAudioToTempFile = async (srcUrl, tempDir, tag) => {
+        const raw = String(srcUrl || '').trim();
+        if (!raw) return null;
+        const outFile = path.join(tempDir, `rv-audio-${tag}.bin`);
+        if (raw.startsWith('data:')) {
+          const commaIdx = raw.indexOf(',');
+          if (commaIdx < 0) return null;
+          fs.writeFileSync(outFile, Buffer.from(raw.slice(commaIdx + 1), 'base64'));
+          return outFile;
+        }
+        if (raw.startsWith('/')) {
+          const localPublic = path.join(process.cwd(), 'public', raw.replace(/^\/+/, ''));
+          if (fs.existsSync(localPublic)) return localPublic;
+          const localUrl = `http://127.0.0.1:${process.env.PORT || 3002}${raw}`;
+          const r = await fetch(localUrl);
+          if (!r.ok) return null;
+          fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
+          return outFile;
+        }
+        if (/^https?:\/\//i.test(raw)) {
+          const r = await fetch(raw);
+          if (!r.ok) return null;
+          fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
+          return outFile;
+        }
+        if (fs.existsSync(raw)) return raw;
+        return null;
+      };
+
+      const mp4Buf = await editsRenderQueue.run('render-video', async () => {
+        if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+          return fs.readFileSync(cachedMp4Path);
+        }
+
+        const mixWavPath = null;
+        const isLandscape = aspectRatio === '16:9';
+        const hasExternalAudio = normalizedAudioTracks.length > 0 || (soundEffectsEnabled && Boolean(soundEffectsUrl));
+
+        const rendered = await renderClayReelToMp4({
+          html: reelHtml || undefined,
+          sparkCode: sparkCode || undefined,
+          storyboard: effectiveStoryboard,
+          mixWavPath: hasExternalAudio ? null : mixWavPath,
+          width: isLandscape ? 1280 : 720,
+          height: isLandscape ? 720 : 1280,
+          fps: Number(fps) || 30,
+          duration: durNum,
+          mobileFriendly: Boolean(mobileFriendly),
+          onProgress: (p) => emitProgress(hasExternalAudio ? p * 0.92 : p),
+        });
+
+        if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
+          throw new Error('Renderer did not produce an MP4 output file.');
+        }
+
+        let finalMp4Path = rendered.outMp4Path;
+        const tempAudioFiles = [];
+        let muxedOutPath = null;
+
+        if (hasExternalAudio) {
+          try {
+            const tempDir = path.dirname(rendered.outMp4Path);
+            const resolvedInputs = [];
+
+            for (let i = 0; i < normalizedAudioTracks.length; i++) {
+              const t = normalizedAudioTracks[i];
+              const f = await resolveAudioToTempFile(t.url, tempDir, `v-${i}`).catch(() => null);
+              if (f && fs.existsSync(f)) {
+                if (f.startsWith(tempDir)) tempAudioFiles.push(f);
+                resolvedInputs.push({ path: f, start: t.start, kind: 'voice' });
+              }
+            }
+
+            if (soundEffectsEnabled && soundEffectsUrl) {
+              const sf = await resolveAudioToTempFile(soundEffectsUrl, tempDir, 'sfx').catch(() => null);
+              if (sf && fs.existsSync(sf)) {
+                if (sf.startsWith(tempDir)) tempAudioFiles.push(sf);
+                resolvedInputs.push({ path: sf, start: 0, kind: 'sfx' });
+              }
+            } else if (mixWavPath) {
+              resolvedInputs.push({ path: mixWavPath, start: 0, kind: 'sfx' });
+            }
+
+            if (resolvedInputs.length > 0) {
+              muxedOutPath = path.join(tempDir, 'out_muxed.mp4');
+              const filters = [];
+              const voiceLabels = [];
+              const sfxLabels = [];
+              resolvedInputs.forEach((item, i) => {
+                const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
+                const isSfx = item.kind === 'sfx';
+                const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.38 : 1.0) : 1.0;
+                filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
+                (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
+              });
+
+              let mixLabel = null;
+              if (voiceLabels.length && sfxLabels.length) {
+                const voiceMix = voiceLabels.length > 1 ? `${voiceLabels.join('')}amix=inputs=${voiceLabels.length}:duration=longest:normalize=0[voice]` : null;
+                if (voiceMix) filters.push(voiceMix);
+                const voiceLabel = voiceMix ? '[voice]' : voiceLabels[0];
+                const sfxMix = sfxLabels.length > 1 ? `${sfxLabels.join('')}amix=inputs=${sfxLabels.length}:duration=longest:normalize=0[sfxraw]` : null;
+                if (sfxMix) filters.push(sfxMix);
+                const sfxLabel = sfxMix ? '[sfxraw]' : sfxLabels[0];
+                filters.push(`${voiceLabel}asplit=2[voiceMix][voiceKey]`);
+                filters.push(`${sfxLabel}[voiceKey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[sfxduck]`);
+                filters.push(`[voiceMix][sfxduck]amix=inputs=2:duration=longest:normalize=0[mixed]`);
+                mixLabel = '[mixed]';
+              } else {
+                const only = voiceLabels.length ? voiceLabels : sfxLabels;
+                if (only.length > 1) {
+                  filters.push(`${only.join('')}amix=inputs=${only.length}:duration=longest:normalize=0[mixed]`);
+                  mixLabel = '[mixed]';
+                } else {
+                  mixLabel = only[0];
+                }
+              }
+              filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
+
+              const ffMuxArgs = ['-y', '-i', rendered.outMp4Path];
+              resolvedInputs.forEach((item) => ffMuxArgs.push('-i', item.path));
+              ffMuxArgs.push(
+                '-filter_complex', filters.join(';'),
+                '-map', '0:v', '-map', '[aout]',
+                '-c:v', 'copy',
+                '-c:a', 'aac', '-b:a', mobileFriendly ? '128k' : '192k',
+                '-t', String(durNum),
+                '-movflags', '+faststart',
+                muxedOutPath
+              );
+
+              await new Promise((resolve, reject) => {
+                const proc = spawn('ffmpeg', ffMuxArgs);
+                let stderr = '';
+                proc.stderr.on('data', (d) => { stderr += d.toString(); });
+                proc.on('close', (code) => {
+                  if (code === 0 && fs.existsSync(muxedOutPath) && fs.statSync(muxedOutPath).size > 1000) resolve();
+                  else reject(new Error(`FFmpeg render-video mux failed (${code}): ${stderr.slice(-300)}`));
+                });
+                proc.on('error', reject);
+              });
+
+              finalMp4Path = muxedOutPath;
+            }
+          } catch (muxErr) {
+            console.warn('[/api/render-video] Audio mux warning (returning video):', muxErr?.message);
+          } finally {
+            tempAudioFiles.forEach((f) => { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} });
+          }
+        }
+
+        const buf = fs.readFileSync(finalMp4Path);
+        try {
+          if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+          fs.writeFileSync(cachedMp4Path, buf);
+        } catch (_) {}
+        return buf;
+      });
+
+      emitProgress(1);
+      try {
+        res.write(
+          `${JSON.stringify({
+            type: 'ready',
+            renderHash,
+            downloadPath: `/api/render-video/file/${renderHash}`,
+          })}\n`
+        );
+      } catch (_) {}
+      res.write('--VIDEO--\n');
+      res.end(mp4Buf);
+      return;
+    } catch (err) {
+      console.error('[/api/render-video] Render error:', err);
+      if (res.headersSent) {
+        try {
+          res.write(`${JSON.stringify({ type: 'error', error: err.message })}\n`);
+          res.end();
+        } catch (_) {}
+        return;
+      }
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Direct GET attachment endpoint for rendered Pipeline A MP4s (essential for mobile browsers)
+  router.get('/render-video/file/:hash', (req, res) => {
+    try {
+      const safeHash = String(req.params.hash || '').trim();
+      if (!/^[a-f0-9]{16,32}$/i.test(safeHash)) {
+        return res.status(400).json({ success: false, error: 'Invalid render hash' });
+      }
+      const filePath = path.join(STORYBANK_DIR, 'renders', `${safeHash}.mp4`);
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ success: false, error: 'Rendered video expired or not found' });
+      }
+      const stat = fs.statSync(filePath);
+      if (!stat.size || stat.size < 1000) {
+        return res.status(404).json({ success: false, error: 'Rendered video is incomplete' });
+      }
+
+      const rawName = String(req.query.filename || 'Zeroedits_Reel.mp4').trim();
+      const safeName = (rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'Zeroedits_Reel.mp4').slice(0, 80);
+      const finalName = safeName.toLowerCase().endsWith('.mp4') ? safeName : `${safeName}.mp4`;
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('Content-Disposition', `attachment; filename="${finalName}"`);
+
+      const range = req.headers.range;
+      if (range && req.method !== 'HEAD') {
+        const parts = range.replace(/bytes=/, '').split('-');
+        const rawStart = parseInt(parts[0], 10);
+        const rawEnd = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+        const start = Number.isFinite(rawStart) ? Math.max(0, rawStart) : 0;
+        const end = Number.isFinite(rawEnd) ? Math.min(stat.size - 1, rawEnd) : stat.size - 1;
+        if (start >= stat.size || end < start) {
+          res.setHeader('Content-Range', `bytes */${stat.size}`);
+          return res.status(416).end();
+        }
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+        res.setHeader('Content-Length', end - start + 1);
+        const stream = fs.createReadStream(filePath, { start, end });
+        req.on('close', () => stream.destroy());
+        return stream.pipe(res);
+      }
+
+      res.setHeader('Content-Length', stat.size);
+      if (req.method === 'HEAD') {
+        return res.status(200).end();
+      }
+      const stream = fs.createReadStream(filePath);
+      req.on('close', () => stream.destroy());
+      return stream.pipe(res);
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to read render file' });
+    }
+  });
+
+  router.all('/audio-story/media/:runId', (req, res) => {
+    return handleAudioStoryMedia(req, res);
+  });
+
+  return router;
+}

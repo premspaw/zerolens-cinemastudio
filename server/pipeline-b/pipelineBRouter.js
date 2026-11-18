@@ -6,6 +6,7 @@ import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { Readable } from 'stream';
 import { globalPipelineBQueue, stagePrivateRecording } from './queue/jobQueue.js';
 import { executePipelineBRun, exportPipelineBFinalVideo } from './pipelineBOrchestrator.js';
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
@@ -97,6 +98,9 @@ export default function createPipelineBRouter(deps = {}) {
           ...dispHeader,
         };
         res.writeHead(200, head);
+        if (req.method === 'HEAD') {
+          return res.end();
+        }
         const stream = fs.createReadStream(filePath);
         stream.on('error', () => {
           if (!res.headersSent) res.status(500).end();
@@ -158,15 +162,19 @@ export default function createPipelineBRouter(deps = {}) {
       const userScript = String(req.body?.script || req.body?.userScript || '').trim();
       const templateId = String(req.body?.templateId || 'storyExplainer').trim();
       const cuttingPace = ['fast', 'normal', 'slow'].includes(req.body?.cuttingPace) ? req.body.cuttingPace : 'normal';
+      const soundEffectsEnabled =
+        req.body?.soundEffectsEnabled !== 'false' &&
+        req.body?.soundEffectsEnabled !== false &&
+        req.body?.soundEffectsEnabled !== '0';
 
       // Enqueue the job immediately into our BullMQ / concurrency controller
       const uploadToCloud = typeof storage?.uploadToGCS === 'function' ? storage.uploadToGCS.bind(storage) : null;
       const queueStatus = await globalPipelineBQueue.enqueueJob({
-        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, privateSourceKey: phoneSession ? sourceR2Key : '', userScript, templateId, cuttingPace,
+        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, privateSourceKey: phoneSession ? sourceR2Key : '', userScript, templateId, cuttingPace, soundEffectsEnabled,
         runnerFn: async (onProgress) => {
           if (phoneSession) await stagePrivateRecording(sourceR2Key, rawVideoPath, storage.downloadPrivateR2ToFile);
           return executePipelineBRun({
-            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, onProgress, uploadToCloud,
+            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, soundEffectsEnabled, onProgress, uploadToCloud,
           });
         },
       });
@@ -321,10 +329,44 @@ export default function createPipelineBRouter(deps = {}) {
         ? st?.finalVideoUrl || (!fs.existsSync(path.join(runFolder, 'final.mp4')) ? (st?.cleanVideoUrl || st?.videoUrl) : null)
         : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl);
       const wantDownload = req.query.download === '1' || req.query.download === 'true';
+      const proxyUpstreamDownload = async (upstreamUrl) => {
+        const upstream = await fetch(upstreamUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET' });
+        if (!upstream.ok) return false;
+        const upstreamLen = upstream.headers.get('content-length');
+        const ext = isSfx ? 'wav' : 'mp4';
+        res.setHeader('Content-Type', upstream.headers.get('content-type') || contentType);
+        if (upstreamLen) res.setHeader('Content-Length', upstreamLen);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Content-Disposition', `attachment; filename="ZeroLens_${runId}_${type}.${ext}"`);
+        if (req.method === 'HEAD') {
+          res.status(200).end();
+          return true;
+        }
+        if (!upstream.body) return false;
+        res.status(200);
+        const nodeStream = typeof upstream.body.pipe === 'function' ? upstream.body : Readable.fromWeb(upstream.body);
+        nodeStream.on('error', () => {
+          if (!res.headersSent) res.status(502).end();
+          else res.destroy();
+        });
+        req.on('close', () => {
+          if (typeof nodeStream.destroy === 'function') nodeStream.destroy();
+        });
+        nodeStream.pipe(res);
+        return true;
+      };
+
       if (wantDownload && type === 'final' && targetPath && fs.existsSync(targetPath)) {
         return streamFileWithRange(targetPath, req, res, contentType);
       }
-      if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) return res.redirect(302, cloudUrl);
+      if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) {
+        if (wantDownload) {
+          const proxied = await proxyUpstreamDownload(cloudUrl).catch(() => false);
+          if (proxied) return;
+        } else {
+          return res.redirect(302, cloudUrl);
+        }
+      }
 
       if (targetPath && fs.existsSync(targetPath)) return streamFileWithRange(targetPath, req, res, contentType);
 
@@ -341,8 +383,13 @@ export default function createPipelineBRouter(deps = {}) {
             : null;
           if (r2Key) {
             const candidateUrl = storage.getPublicUrl(r2Key);
-            const head = await fetch(candidateUrl, { method: 'HEAD' }).catch(() => null);
-            if (head?.ok) return res.redirect(302, candidateUrl);
+            if (wantDownload) {
+              const proxied = await proxyUpstreamDownload(candidateUrl).catch(() => false);
+              if (proxied) return;
+            } else {
+              const head = await fetch(candidateUrl, { method: 'HEAD' }).catch(() => null);
+              if (head?.ok) return res.redirect(302, candidateUrl);
+            }
           }
         }
       } catch (_) {}

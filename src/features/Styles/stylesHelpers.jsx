@@ -1,0 +1,334 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronUp, ClipboardPaste, Clock, Download, FilePlus2, Film, FolderOpen, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
+import {
+  Icon3DClapper,
+  Icon3DFlame,
+  Icon3DMute,
+  Icon3DPlay,
+  Icon3DScript,
+  Icon3DSoundWave,
+  Icon3DSparkles,
+  Icon3DUpload,
+} from '../ZeroEdits/components/SketchDirectorIcons';
+import StudioInputConsole from '../ZeroEdits/components/StudioInputConsole';
+import CaptionLayerOverlay from '../ZeroEdits/components/CaptionLayerOverlay';
+import { TalkingHeadSubtitleDrawer } from '../ZeroEdits/stages/talkinghead/components/TalkingHeadSubtitleDrawer';
+import PipelineCStoryboard from './PipelineCStoryboard';
+import { VOICE_OPTIONS } from '../ZeroEdits/types';
+import { getApiUrl, getWsUrl } from '../../config/apiConfig';
+import { supabase } from '../../lib/supabase';
+import { useShorts } from '../../hooks/useShorts';
+
+export const WORKSPACE_KEY = 'zerolens.pipeline-c.z3d.workspace.v1';
+export const LEGACY_WORKSPACE_KEY = 'zerolens.styles.z3d.shared-workspace.v1';
+let activeWorkspaceStorageKey = WORKSPACE_KEY;
+export const getActiveWorkspaceStorageKey = () => activeWorkspaceStorageKey;
+export const setActiveWorkspaceStorageKey = (nextKey) => { activeWorkspaceStorageKey = nextKey; };
+export const TEMPLATE_SELECTION_KEY = 'zerolens.pipeline-c.selected-template.v1';
+export const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
+export const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
+export const isLiveActionTemplate = (templateId) => templateId === 'microDrama' || templateId === 'productAd';
+export const computeStoryVoiceSeed = (storyId = '', voiceId = 'GEMINI-KORE') => {
+  const input = `${storyId || 'story'}:${voiceId || 'GEMINI-KORE'}`;
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (Math.abs(hash) % 2000000000) + 100000;
+};
+// Maps every UI voice option to Google's official Gemini prebuilt voice model name
+// so Omni Flash & Argon never confuse human UI aliases (e.g. "Arjun", "Kavya", "Prabhat") with story characters.
+export const GOOGLE_PREBUILT_VOICE_BY_ID = {
+  'EN-IN': 'Kore', 'IN-SLANG': 'Kore', 'IN-NEERJA': 'Aoede', 'IN-KAVYA': 'Leda',
+  'IN-ARJUN': 'Orus', 'IN-VIHAAN-EN': 'Fenrir', 'IN-MAYA': 'Zephyr', 'IN-ROHIT': 'Puck',
+  'TE-MOHAN': 'Orus', 'TE-SHRUTI': 'Kore', 'TE-CHAITANYA': 'Puck', 'TE-BHAVANA': 'Aoede',
+  'TE-SURYA': 'Fenrir', 'TE-ANANYA': 'Leda', 'TE-KARTHIK': 'Charon', 'TE-DEEPTHI': 'Zephyr',
+  'HI-VIHAAN': 'Orus', 'HI-ANANYA': 'Aoede', 'IN-HINGLISH': 'Puck', 'HI-MADHUR': 'Fenrir',
+  'HI-SWARA': 'Leda', 'HI-ROSHAN': 'Charon', 'HI-PRIYA': 'Zephyr',
+  'KN-KIRAN': 'Orus', 'KN-DIVYA': 'Kore', 'IN-SOUTH': 'Charon', 'KN-CHETAN': 'Puck',
+  'KN-SAHANA': 'Aoede', 'KN-RAKESH': 'Fenrir',
+  'TA-VALLUVAR': 'Orus', 'TA-PALLAVI': 'Aoede', 'TA-KARTHIK': 'Fenrir', 'TA-MEERA': 'Leda',
+  'TA-SURYA': 'Puck', 'TA-ANITHA': 'Zephyr',
+  'ML-MIDHUN': 'Orus', 'ML-SOBHANA': 'Aoede', 'ML-RAHUL': 'Fenrir', 'ML-ANJALI': 'Kore', 'ML-ARUN': 'Puck',
+  'EN-US': 'Puck', 'GLOBAL-STUDIO': 'Zephyr', 'US-SLANG': 'Puck', 'US-JENNY': 'Aoede',
+  'US-GUY': 'Fenrir', 'US-ERIC': 'Orus', 'US-LEDA': 'Leda', 'US-DESPINA': 'Despina',
+  'US-ALGIEBA': 'Algieba', 'US-CALLIRRHOE': 'Callirrhoe',
+  'UK-SLANG': 'Charon', 'UK-FEMALE': 'Aoede', 'UK-ARTHUR': 'Orus', 'UK-LIBBY': 'Kore',
+  'UK-GEORGE': 'Puck', 'UK-BEATRICE': 'Zephyr',
+  'ES-MATEO': 'Orus', 'ES-SOFIA': 'Aoede', 'ES-ALVARO': 'Puck', 'ES-ELVIRA': 'Zephyr',
+  'FR-HENRI': 'Orus', 'FR-DENISE': 'Aoede', 'FR-ALAIN': 'Fenrir', 'FR-BRIGITTE': 'Kore',
+  'DE-CONRAD': 'Orus', 'DE-KATJA': 'Kore', 'DE-KILLIAN': 'Fenrir', 'DE-BERNA': 'Aoede',
+};
+export const resolveGooglePrebuiltVoice = (voiceId = 'GEMINI-KORE') => {
+  const key = String(voiceId || 'GEMINI-KORE').trim().toUpperCase();
+  if (GOOGLE_PREBUILT_VOICE_BY_ID[key]) return GOOGLE_PREBUILT_VOICE_BY_ID[key];
+  if (key.startsWith('GEMINI-')) {
+    const raw = key.slice('GEMINI-'.length);
+    return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+  }
+  return 'Kore';
+};
+export const userFacingAssetBadge = (badge = '') => {
+  const value = String(badge).toLowerCase();
+  if (value.includes('final cut')) return 'Final video';
+  if (value.includes('continuity frame')) return 'Scene continuation';
+  if (value.includes('location reference')) return 'Place guide';
+  if (value.includes('character sheet')) return 'Cast guide';
+  if (value.includes('keyframe')) return 'Scene image';
+  if (value.includes('nano banana') || value === 'nano banana') return 'Visual guide';
+  if (value.includes('omni flash') || value.includes('omni audio')) return 'Video with sound';
+  if (value === 'uploaded') return 'Uploaded';
+  if (value.startsWith('saved')) return 'Saved';
+  return badge || 'Asset';
+};
+export const userFacingStoryError = (message) => /r2|cloudflare|bucket|s3|endpoint|http \d+|api server|vertex ai|gemini|nano banana|omni flash|ffmpeg/i.test(String(message || ''))
+  ? 'Could not save or open this story. Check your connection and retry.'
+  : message || 'Could not save or open this story. Please retry.';
+export const TEMPLATES = [
+  { id: 'zack3d', name: 'Zack D 3D', subtitle: 'Curiosity-led 3D explainer', icon: <Icon3DSparkles className="w-4 h-4" />, settings: { storyForm: 'visual question, cause and effect, result', visualStyle: 'expressive stylized 3D, tactile clay/plastic, warm key light, contrasting rim light, macro depth of field', continuity: 'stable character proportions, materials, props, lighting and miniature world' } },
+  { id: 'microDrama', name: 'Micro Drama', subtitle: 'Character-driven short story', icon: <Icon3DClapper className="w-4 h-4" />, settings: { storyForm: 'character want, behavior-driven obstacle, rising stakes, turning point, visible consequence', visualStyle: 'grounded photoreal cinematic performance, natural human skin tone and fine skin texture, motivated photographic lighting, no glossy or airbrushed look', performance: 'specific facial expression, gaze, posture and gesture matched to each dialogue line; restrained natural acting and evolving reactions', continuity: 'stable face, anatomy, hands, wardrobe, props, location geography, lighting and screen direction; no morphing, flicker, duplicate limbs or unmotivated cuts' } },
+  { id: 'productAd', name: 'Product Ad', subtitle: 'Character-led cinematic product spot', icon: <Icon3DFlame className="w-4 h-4" />, settings: { storyForm: 'audience-relevant question or pain-point hook, character-led product use, visible benefit or demonstration, truthful payoff, concise brand/offer/CTA when supplied', visualStyle: 'cinematic photoreal product commercial with natural human skin tone and texture, tactile product detail, motivated photographic lighting, premium but believable finish', performance: 'characters behave naturally in a specific use situation; dialogue is conversational, benefit-led and never an invented testimonial', camera: 'cinematic vertical commercial coverage with product reveal, motivated over-the-shoulder or POV use, tactile product inserts, human reaction shots and composed hero shot', continuity: 'preserve exact product shape, packaging, label, colors, logo, character identity, wardrobe, location and product handling across every shot' } },
+];
+
+export const beatDurationsFor = (seconds) => {
+  const total = Math.max(3, Math.min(55, Number(seconds) || 10));
+  const count = Math.min(20, Math.max(1, Math.floor(total / 3)));
+  const base = Math.floor(total / count);
+  const remainder = total % count;
+  return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
+};
+export const isValidBeatSchedule = (durations, total) => Array.isArray(durations)
+  && durations.length >= 1
+  && durations.length <= 20
+  && durations.every((value) => Number.isFinite(Number(value)) && Number(value) >= 3 && Number(value) <= 15)
+  && Math.abs(durations.reduce((sum, value) => sum + Number(value), 0) - Number(total)) <= 0.01;
+export const timedDurationsFromPlan = (plan) => {
+  const beats = Array.isArray(plan?.beats) && plan.beats.length ? plan.beats : Array.isArray(plan?.scenes) ? plan.scenes : [];
+  if (!beats.length) return [];
+  return beats.map((beat) => {
+    const localDuration = Number(beat.endSec) - Number(beat.startSec);
+    const globalDuration = Number(beat.globalEndSec) - Number(beat.globalStartSec);
+    return localDuration > 0 ? localDuration : globalDuration > 0 ? globalDuration : Number(beat.sourceDuration || beat.duration);
+  });
+};
+export const formatClock = (seconds) => `${Math.floor((Number(seconds) || 0) / 60)}:${String(Math.floor((Number(seconds) || 0) % 60)).padStart(2, '0')}`;
+export const formatSavedStoryDate = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Saved story' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+};
+export const savedStoryStatusLabel = (status) => {
+  if (status === 'complete' || status === 'completed') return 'Ready';
+  if (status === 'error' || status === 'interrupted') return 'Needs attention';
+  if (status === 'draft' || !status) return 'Draft';
+  return 'In progress';
+};
+export const fileAsDataUrl = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(new Error('Could not read the selected image.'));
+  reader.readAsDataURL(file);
+});
+
+export async function planStory(topic, duration, durations, templateId, options = {}) {
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const planningTimeoutMs = 14 * 60 * 1000;
+  const timeout = window.setTimeout(() => controller.abort(), planningTimeoutMs);
+  const waitingNotice = window.setTimeout(() => options.onWaiting?.(), 12_000);
+  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: options.aspectRatio || '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled });
+
+  let data = {};
+  try {
+    const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+    const authTokenHeader = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
+    const authJsonHeaders = { 'Content-Type': 'application/json', ...authTokenHeader };
+    const authGetHeaders = { ...authTokenHeader };
+    // Use async start + polling to avoid Cloudflare's 100s HTTP 524 proxy timeout
+    const startRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story/start'), {
+      method: 'POST',
+      headers: authJsonHeaders,
+      signal: controller.signal,
+      body: payload,
+    });
+
+    if (startRes.status === 404) {
+      // Fallback to direct synchronous endpoint if server is older
+      let syncErr = null;
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const syncRes = await fetch(getApiUrl('/api/ugc/pipeline-c/plan-story'), {
+          method: 'POST',
+          headers: authJsonHeaders,
+          signal: controller.signal,
+          body: payload,
+        });
+        const syncText = await syncRes.text();
+        try { data = syncText ? JSON.parse(syncText) : {}; } catch (e) { data = { parseError: e.message }; }
+        if (syncRes.ok) {
+          syncErr = null;
+          break;
+        }
+        const msg = data.error || data.message || syncText.replace(/<[^>]*>/g, ' ').trim().slice(0, 500) || `HTTP ${syncRes.status}`;
+        syncErr = new Error(msg);
+        if (![502, 503, 504].includes(syncRes.status) || attempt === 3) break;
+        await new Promise((r) => setTimeout(r, attempt * 2500));
+      }
+      if (syncErr) throw syncErr;
+    } else {
+      const startText = await startRes.text();
+      let startData = {};
+      try { startData = startText ? JSON.parse(startText) : {}; } catch (parseErr) { startData = { parseError: parseErr.message }; }
+      if (!startRes.ok || !startData.jobId) {
+        throw new Error(startData.error || startData.message || `Failed to start story planning (HTTP ${startRes.status})`);
+      }
+
+      const jobId = startData.jobId;
+      let transientErrors = 0;
+      while (!controller.signal.aborted) {
+        await new Promise((r) => setTimeout(r, 1500));
+        let statusRes;
+        try {
+          statusRes = await fetch(getApiUrl(`/api/ugc/pipeline-c/plan-story/status/${encodeURIComponent(jobId)}`), {
+            cache: 'no-store',
+            headers: authGetHeaders,
+            signal: controller.signal,
+          });
+        } catch (netErr) {
+          if (netErr?.name === 'AbortError') throw netErr;
+          transientErrors++;
+          if (transientErrors >= 6) throw netErr;
+          continue;
+        }
+        if ([502, 503, 504].includes(statusRes.status) && transientErrors < 6) {
+          transientErrors++;
+          continue;
+        }
+        const statusText = await statusRes.text();
+        let statusData = {};
+        try { statusData = statusText ? JSON.parse(statusText) : {}; } catch (parseErr) { statusData = { parseError: parseErr.message }; }
+        if (!statusRes.ok || statusData.status === 'error') {
+          throw new Error(statusData.error || statusData.message || `Story planning failed (HTTP ${statusRes.status})`);
+        }
+        transientErrors = 0;
+        if (statusData.status === 'completed') {
+          data = statusData;
+          break;
+        }
+      }
+      if (controller.signal.aborted && !data.plan) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+    }
+  } catch (failure) {
+    if (externalSignal?.aborted) throw new DOMException('Generation stopped by user.', 'AbortError');
+    if (failure.name === 'AbortError') throw new Error('Story planning took more than 14 minutes. No images or video were generated. Please retry.');
+    throw new Error(failure.message || 'Could not connect to the story planner.');
+  } finally {
+    window.clearTimeout(timeout);
+    window.clearTimeout(waitingNotice);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+  }
+  const plan = data.plan;
+  if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length !== durations.length || (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue))) throw new Error('The story plan was incomplete. Please retry.');
+  return { plan, modelUsed: data.modelUsed || 'gemini-4-argon', tokenUsage: data.tokenUsage || null, costBreakdown: data.costBreakdown || null };
+}
+export function waitForExport(taskId, onProgress, signal) {
+  return new Promise((resolve, reject) => {
+    let socket;
+    let settled = false;
+    let timeout;
+    const onAbort = () => finish(reject, new DOMException('Generation stopped by user.', 'AbortError'));
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
+      fn(value);
+    };
+    if (signal) {
+      if (signal.aborted) {
+        reject(new DOMException('Generation stopped by user.', 'AbortError'));
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    timeout = setTimeout(() => finish(reject, new Error('Export timed out. Generated clips remain in the gallery.')), 10 * 60 * 1000);
+    const connect = async () => {
+      try {
+        const { data: { session } = {} } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error('Sign in again to assemble the final video.');
+        socket = new WebSocket(getWsUrl());
+        socket.onopen = () => socket.send(JSON.stringify({ type: 'authenticate', token: session.access_token }));
+        socket.onmessage = (event) => {
+          const message = JSON.parse(event.data);
+          if (message.type === 'connected') socket.send(JSON.stringify({ type: 'subscribe', taskId }));
+          if (message.type === 'progress' && message.taskId === taskId) { onProgress?.(message.message); if (message.step === 0) finish(reject, new Error(message.message.replace(/^Export Failed:\s*/i, ''))); }
+          if (message.type === 'complete' && message.taskId === taskId) message.data?.url ? finish(resolve, message.data) : finish(reject, new Error('Export completed without a video URL.'));
+        };
+        socket.onerror = () => finish(reject, new Error('Lost connection to the export service.'));
+        socket.onclose = () => { if (!settled) finish(reject, new Error('Export status connection closed unexpectedly.')); };
+      } catch (error) {
+        finish(reject, error);
+      }
+    };
+    void connect();
+  });
+}
+
+export function readWorkspace(key = activeWorkspaceStorageKey) {
+  try {
+    const current = localStorage.getItem(key);
+    if (current) return JSON.parse(current);
+    if (key !== WORKSPACE_KEY) return {};
+    const legacy = localStorage.getItem(LEGACY_WORKSPACE_KEY);
+    if (!legacy) return {};
+    localStorage.setItem(key, legacy);
+    return JSON.parse(legacy);
+  } catch { return {}; }
+}
+
+export function buildPipelineCProjectCheckpoint(source) {
+  const durableAssets = (Array.isArray(source.assets) ? source.assets : [])
+    .filter((asset) => asset?.storyId === source.activeStoryId && typeof asset.url === 'string' && /^https:\/\//i.test(asset.url));
+  const reusableCharacters = (Array.isArray(source.reusableCharacters) ? source.reusableCharacters : [])
+    .filter((item) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url));
+  return {
+    activeStoryId: source.activeStoryId,
+    topic: source.topic,
+    templateId: source.templateId,
+    templateName: source.templateName,
+    plannerModel: source.plannerModel,
+    planTokenUsage: source.planTokenUsage,
+    planCostBreakdown: source.planCostBreakdown,
+    status: source.status,
+    pipelineStage: source.pipelineStage,
+    plan: source.plan,
+    storyArc: source.storyArc,
+    script: source.script,
+    beats: source.beats,
+    characters: source.characters,
+    locationBible: source.locationBible,
+    durations: source.durations,
+    totalDuration: source.totalDuration,
+    voice: source.voice,
+    voiceEnabled: source.voiceEnabled,
+    soundEffectsEnabled: source.soundEffectsEnabled,
+    continuityLocked: source.continuityLocked,
+    sceneEdits: source.sceneEdits,
+    manualDraft: source.manualDraft,
+    pendingProduction: source.pendingProduction,
+    voiceReferenceUrl: source.voiceReferenceUrl,
+    voiceReferenceFileName: source.voiceReferenceFileName,
+    history: Array.isArray(source.history) ? source.history.slice(-100) : [],
+    reusableCharacters,
+    assets: durableAssets,
+    clientUpdatedAt: source.clientUpdatedAt || Date.now(),
+  };
+}
+

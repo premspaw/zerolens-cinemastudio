@@ -91,7 +91,9 @@ export async function compositeHydrogenFinalMp4({
       '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
     ];
     if (hasSfx && probe.hasAudio) {
-      filterGraphs.push('[2:a]volume=0.35[sfxa];[0:a][sfxa]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[outa]');
+      filterGraphs.push(
+        '[0:a]asplit=2[voiceOut][voiceKey];[2:a]volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]'
+      );
     }
 
     ffArgs.push(

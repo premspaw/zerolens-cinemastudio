@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { StoryboardBeat, WonderStoryboardProps, suppliedText } from "../storyboardTypes";
+import { getApiUrl } from "../../../../../config/apiConfig";
 
 export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   const {
@@ -76,7 +77,7 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
     setIsLoadingSuggestions(true);
     setRecreateError("");
     setSceneSuggestions([]);
-    fetch("/api/recreate-scene", {
+    fetch(getApiUrl("/api/recreate-scene"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,

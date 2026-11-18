@@ -28,6 +28,7 @@ import { fetchGenerationWithPolling, addTokenUsage } from "../lib/studio-generat
 import { calcReelShorts } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
+import { getApiUrl } from "../../../config/apiConfig";
 import type { CreditNotificationState } from "../components/StudioCreditNotification";
 
 export type StudioMode = "create" | "autoEdit";
@@ -724,20 +725,28 @@ export function useZeroEditsStudio() {
   }, []);
 
   const triggerUserDownload = useCallback((url: string, filename: string, title?: string) => {
+    const resolvedBaseUrl = url.startsWith("/api/") ? getApiUrl(url) : url;
+    const isMediaStream = !resolvedBaseUrl.startsWith("blob:") && !resolvedBaseUrl.startsWith("data:");
+    const initialDownloadUrl = isMediaStream
+      ? (resolvedBaseUrl.includes("?")
+          ? (!resolvedBaseUrl.includes("download=") ? `${resolvedBaseUrl}&download=1` : resolvedBaseUrl)
+          : `${resolvedBaseUrl}?download=1`)
+      : resolvedBaseUrl;
+
     setActiveDownloadNotification({
       isOpen: true,
       status: "downloading",
       filename,
-      downloadUrl: url,
+      downloadUrl: initialDownloadUrl,
       message: title ? `Preparing ${title}...` : "Starting MP4 download...",
     });
 
     (async () => {
       try {
         // 1. If it's already a blob: or data: URL, trigger direct anchor download immediately
-        if (url.startsWith("blob:") || url.startsWith("data:")) {
+        if (!isMediaStream) {
           const a = document.createElement("a");
-          a.href = url;
+          a.href = initialDownloadUrl;
           a.download = filename;
           document.body.appendChild(a);
           a.click();
@@ -757,77 +766,90 @@ export function useZeroEditsStudio() {
           return;
         }
 
-        // 2. For mobile devices or same-origin /api/ attachment URLs, avoid loading huge MP4s into JS RAM
-        const downloadUrl = url.includes("?")
-          ? (!url.includes("download=") ? `${url}&download=1` : url)
-          : `${url}?download=1`;
+        // 2. Validate media endpoint and choose mobile native attachment download vs desktop blob download
+        const downloadUrl = initialDownloadUrl;
         const isMobileBrowser =
           typeof navigator !== "undefined" &&
           /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
-        const isSameOriginApi = downloadUrl.startsWith("/") || (typeof window !== "undefined" && downloadUrl.startsWith(window.location.origin));
+        const isSameOriginApi =
+          url.startsWith("/api/") ||
+          downloadUrl.startsWith("/") ||
+          (typeof window !== "undefined" && downloadUrl.startsWith(window.location.origin));
 
-        if (!(isMobileBrowser && isSameOriginApi)) {
-          try {
-            const res = await fetch(downloadUrl);
-            if (res.ok) {
-              const blob = await res.blob();
-              const blobUrl = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = blobUrl;
-              a.download = filename;
-              document.body.appendChild(a);
-              a.click();
-              setTimeout(() => {
-                try { document.body.removeChild(a); } catch {}
-                // Revoke after 60s so user can also click Save in notification card if needed
-                setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 60000);
-              }, 1000);
-
-              setActiveDownloadNotification((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      status: "ready",
-                      downloadUrl: blobUrl,
-                      message: "Download ready! If not saved automatically, click below to save:",
-                    }
-                  : null
-              );
-              return;
-            }
-          } catch (fetchErr) {
-            console.warn("[triggerUserDownload] blob fetch failed, falling back to direct navigation:", fetchErr);
+        if (isMobileBrowser) {
+          // Verify headers so we never trigger a corrupt ~KB HTML/JSON save on mobile
+          const probe = await fetch(downloadUrl, { method: "HEAD", cache: "no-store" });
+          const ctype = (probe.headers.get("content-type") || "").toLowerCase();
+          const clen = Number(probe.headers.get("content-length") || 0);
+          if (!probe.ok || ctype.includes("text/html") || ctype.includes("application/json") || (clen > 0 && clen < 4096)) {
+            throw new Error(`Video unavailable (${probe.status}, ${ctype || "unknown"}, ${clen} bytes)`);
           }
+          const a = document.createElement("a");
+          a.href = downloadUrl;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            try { document.body.removeChild(a); } catch {}
+          }, 1000);
+
+          setActiveDownloadNotification((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "ready",
+                  downloadUrl,
+                  message: "Download started! Tap Save Video below if your browser prompts or did not save it:",
+                }
+              : null
+          );
+          return;
         }
 
-        // 3. Fallback: direct anchor click without target="_blank" so browsers download directly
-        const a = document.createElement("a");
-        a.href = downloadUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => {
-          try { document.body.removeChild(a); } catch {}
-        }, 1000);
+        if (isSameOriginApi || /^https?:\/\//i.test(downloadUrl)) {
+          const res = await fetch(downloadUrl, { cache: "no-store" });
+          const ctype = (res.headers.get("content-type") || "").toLowerCase();
+          if (!res.ok || ctype.includes("text/html") || ctype.includes("application/json")) {
+            throw new Error(`Invalid media response (HTTP ${res.status}, ${ctype || "unknown"})`);
+          }
+          const blob = await res.blob();
+          if (!blob || blob.size < 4096) {
+            throw new Error(`Downloaded file was too small or corrupt (${blob?.size ?? 0} bytes).`);
+          }
+          const blobUrl = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = blobUrl;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            try { document.body.removeChild(a); } catch {}
+            // Revoke after 60s so user can also click Save in notification card if needed
+            setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 60000);
+          }, 1000);
 
-        setActiveDownloadNotification((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: "ready",
-                downloadUrl,
-                message: "Download started! If not saved automatically, click below to save:",
-              }
-            : null
-        );
-      } catch (err) {
+          setActiveDownloadNotification((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "ready",
+                  downloadUrl: blobUrl,
+                  message: "Download ready! If not saved automatically, click below to save:",
+                }
+              : null
+          );
+          return;
+        }
+
+        throw new Error("Unsupported download URL.");
+      } catch (err: any) {
         console.error("[triggerUserDownload] download failed:", err);
         setActiveDownloadNotification((prev) =>
           prev
             ? {
                 ...prev,
                 status: "error",
-                message: "Download failed. Please try again or open directly.",
+                message: err?.message || "Download failed. Please re-render or try again.",
               }
             : null
         );
@@ -1062,6 +1084,38 @@ export function useZeroEditsStudio() {
   const updateMessage = (messageId: string, patch: Partial<ChatMessageItem>) => {
     setMessages((previous) =>
       previous.map((message) => (message.id === messageId ? { ...message, ...patch } : message))
+    );
+  };
+
+  /** Applies rendered SFX track & folds ElevenLabs usage tokens into storyboard tokenUsage without extra billing. */
+  const applySfxResultToMessage = (messageId: string, sfxJson: any) => {
+    if (!sfxJson?.data?.url) return;
+    const resolvedSfxUrl = String(sfxJson.data.url).startsWith("/api/")
+      ? getApiUrl(sfxJson.data.url)
+      : sfxJson.data.url;
+    const sfxUsage = sfxJson.data.usage;
+    const sfxTokenPatch =
+      sfxUsage && Number(sfxUsage.totalTokens) > 0
+        ? {
+            promptTokens: Number(sfxUsage.promptTokens) || 0,
+            completionTokens: Number(sfxUsage.completionTokens) || 0,
+            totalTokens: Number(sfxUsage.totalTokens) || 0,
+            estimated: true,
+          }
+        : null;
+    setMessages((previous) =>
+      previous.map((message) => {
+        if (message.id !== messageId) return message;
+        return {
+          ...message,
+          soundEffectsTrack: {
+            url: resolvedSfxUrl,
+            count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
+            cues: sfxJson.data.cues || [],
+          },
+          ...(sfxTokenPatch ? { tokenUsage: addTokenUsage(message.tokenUsage, sfxTokenPatch) } : {}),
+        };
+      })
     );
   };
 
@@ -1513,8 +1567,29 @@ export function useZeroEditsStudio() {
     setGeneratingStep(`Recreating Scene ${sceneIndex + 1} for you...`);
 
     try {
-      const currentBeat = targetMessage.beats?.[sceneIndex];
-      const res = await fetch("/api/recreate-scene", {
+      const segFallback = targetMessage.editPlan?.visualSegments?.[sceneIndex];
+      const edlFallback = targetMessage.editPlan?.edlSegments?.[sceneIndex];
+      const currentBeat =
+        targetMessage.beats?.[sceneIndex] ||
+        (segFallback
+          ? {
+              id: sceneIndex + 1,
+              label: segFallback.headlineText || `Scene ${sceneIndex + 1}`,
+              start: segFallback.start,
+              end: segFallback.end,
+              headline: segFallback.headlineText,
+              script: segFallback.spokenReference,
+              motion: segFallback.motionIntent,
+            }
+          : edlFallback
+          ? {
+              id: sceneIndex + 1,
+              label: `Scene ${sceneIndex + 1}`,
+              start: edlFallback.editStart,
+              end: edlFallback.editEnd,
+            }
+          : undefined);
+      const res = await fetch(getApiUrl("/api/recreate-scene"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
         body: JSON.stringify({
@@ -1530,8 +1605,8 @@ export function useZeroEditsStudio() {
           sceneIndex,
           userInstruction: instruction,
           visualStyle,
-          customStart,
-          customEnd,
+          customStart: customStart ?? currentBeat?.start,
+          customEnd: customEnd ?? currentBeat?.end,
           currentBeat,
           storyboard: targetMessage.storyboard,
           beats: targetMessage.beats || [],
@@ -1571,35 +1646,52 @@ export function useZeroEditsStudio() {
           ...(data.updatedVisualSegment || {}),
           ...(data.updatedMotionCode ? { sparkCode: data.updatedMotionCode } : {}),
         };
-        const nextVisualSegments = (targetMessage.editPlan?.visualSegments || []).map(
-          (seg: any, i: number) => (i === sceneIndex ? mergedUpdatedSeg : seg)
-        );
+        const prevSegs = Array.isArray(targetMessage.editPlan?.visualSegments)
+          ? [...targetMessage.editPlan.visualSegments]
+          : [];
+        const matchIdx =
+          typeof data.matchedSegIdx === "number" && data.matchedSegIdx >= 0 && data.matchedSegIdx < prevSegs.length
+            ? data.matchedSegIdx
+            : prevSegs.findIndex(
+                (seg: any) =>
+                  typeof seg?.start === "number" &&
+                  typeof mergedUpdatedSeg?.start === "number" &&
+                  Math.abs(seg.start - mergedUpdatedSeg.start) < 0.35
+              );
+        if (matchIdx >= 0) {
+          prevSegs[matchIdx] = mergedUpdatedSeg;
+        } else if (sceneIndex < prevSegs.length) {
+          prevSegs[sceneIndex] = mergedUpdatedSeg;
+        } else {
+          prevSegs.push(mergedUpdatedSeg);
+        }
+        prevSegs.sort((a: any, b: any) => Number(a?.start || 0) - Number(b?.start || 0));
+
         updateMessage(targetMessage.id, {
           beats: nextBeats,
           sparkCode: targetMessage.sparkCode,
           editPlan: targetMessage.editPlan
             ? {
                 ...targetMessage.editPlan,
-                visualSegments: nextVisualSegments,
+                visualSegments: prevSegs,
               }
             : data.updatedEditPlan || targetMessage.editPlan,
-          text: `✨ Recreated Auto-Edit Scene ${sceneIndex + 1} (${mergedUpdatedSeg.start}s–${mergedUpdatedSeg.end}s) with Argon + Hydrogen!`,
+          text: `✨ Recreated Scene ${sceneIndex + 1} animation (${mergedUpdatedSeg.start}s–${mergedUpdatedSeg.end}s) cleanly in the preview!`,
         });
         if (data.updatedMotionCode) {
           setCodeModalContent(data.updatedMotionCode);
           setRegeneratedSceneCode(data.updatedMotionCode);
           setRegeneratedSceneDuration(
-            Math.max(0.5, data.updatedVisualSegment.end - data.updatedVisualSegment.start)
+            Math.max(0.5, Number(mergedUpdatedSeg.end || 3) - Number(mergedUpdatedSeg.start || 0))
           );
-          setRegeneratedSceneStart(Math.max(0, data.updatedVisualSegment.start));
+          setRegeneratedSceneStart(Math.max(0, Number(mergedUpdatedSeg.start || 0)));
           setRegeneratedSceneCameraPacing(
-            Array.isArray(data.updatedVisualSegment.cameraPacing)
-              ? data.updatedVisualSegment.cameraPacing
+            Array.isArray(mergedUpdatedSeg.cameraPacing)
+              ? mergedUpdatedSeg.cameraPacing
               : []
           );
           setIsFullReelMode(false);
           setCodeModalBeat(nextBeats[sceneIndex]);
-          setIsCodeModalOpen(true);
         }
         return data;
       } else {
@@ -1641,6 +1733,28 @@ export function useZeroEditsStudio() {
           typeof data.updatedBeat?.start === "number" ? data.updatedBeat.start : 0;
         setModalElapsed(targetStart);
         setReplayKey((k) => k + 1);
+
+        if (soundEffectsEnabled && finalBeats.length > 0) {
+          const totalDur = Math.max(
+            ...finalBeats.map((b: any) => (typeof b.end === "number" ? b.end : 0)),
+            5
+          );
+          void fetch(getApiUrl("/api/create-sound-effects"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+            body: JSON.stringify({
+              duration: totalDur,
+              beats: finalBeats,
+              format: targetMessage.format || format,
+              topic: targetMessage.topic || targetMessage.text || "",
+              voiceEnabled: Boolean(targetMessage.voiceEnabled || targetMessage.voiceTracks?.length),
+              force: true,
+            }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((sfxJson) => applySfxResultToMessage(targetMessage.id, sfxJson))
+            .catch(() => {});
+        }
         return data;
       }
     } catch (err: any) {
@@ -2003,7 +2117,7 @@ export function useZeroEditsStudio() {
           });
 
           if (soundEffectsEnabled) {
-            void fetch("/api/create-sound-effects", {
+            void fetch(getApiUrl("/api/create-sound-effects"), {
               method: "POST",
               headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
               body: JSON.stringify({
@@ -2015,17 +2129,7 @@ export function useZeroEditsStudio() {
               }),
             })
               .then((r) => (r.ok ? r.json() : null))
-              .then((sfxJson) => {
-                if (sfxJson?.data?.url) {
-                  updateMessage(botMsgId, {
-                    soundEffectsTrack: {
-                      url: sfxJson.data.url,
-                      count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
-                      cues: sfxJson.data.cues || [],
-                    },
-                  });
-                }
-              })
+              .then((sfxJson) => applySfxResultToMessage(botMsgId, sfxJson))
               .catch(() => {});
           }
         } catch (err: any) {
@@ -2275,7 +2379,7 @@ export function useZeroEditsStudio() {
           const sfxUrl: string | undefined = soundEffectsEnabled ? json.data.soundEffectsTrack?.url : undefined;
           const sfxTrack: ChatMessageItem["soundEffectsTrack"] = soundEffectsEnabled ? json.data.soundEffectsTrack : undefined;
           if (soundEffectsEnabled) {
-            void fetch("/api/create-sound-effects", {
+            void fetch(getApiUrl("/api/create-sound-effects"), {
               method: "POST",
               headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
               body: JSON.stringify({
@@ -2287,17 +2391,7 @@ export function useZeroEditsStudio() {
               }),
             })
               .then((r) => (r.ok ? r.json() : null))
-              .then((sfxJson) => {
-                if (sfxJson?.data?.url) {
-                  updateMessage(typingMessage.id, {
-                    soundEffectsTrack: {
-                      url: sfxJson.data.url,
-                      count: sfxJson.data.count ?? sfxJson.data.cues?.length ?? 0,
-                      cues: sfxJson.data.cues || [],
-                    },
-                  });
-                }
-              })
+              .then((sfxJson) => applySfxResultToMessage(typingMessage.id, sfxJson))
               .catch(() => {});
           }
 
@@ -2571,6 +2665,7 @@ export function useZeroEditsStudio() {
           autoEditTemplate === "auto" ? "storyExplainer" : autoEditTemplate
         );
         formData.append("cuttingPace", cuttingPace);
+        formData.append("soundEffectsEnabled", String(Boolean(soundEffectsEnabled)));
         if (autoEditTemplate === "gallery") {
           for (const clip of galleryClips) {
             const file = galleryFilesByIdRef.current.get(clip.id);
@@ -2580,7 +2675,7 @@ export function useZeroEditsStudio() {
 
         setGeneratingStep("Uploading video for Gemini 4 Argon analysis...");
 
-        const response = await fetch("/api/pipeline-b/upload", {
+        const response = await fetch(getApiUrl("/api/pipeline-b/upload"), {
           method: "POST",
           body: formData,
         });
@@ -2621,7 +2716,7 @@ export function useZeroEditsStudio() {
             if (pollInFlight) return;
             pollInFlight = true;
             try {
-              const statusRes = await fetch(`/api/pipeline-b/status/${runId}`);
+              const statusRes = await fetch(getApiUrl(`/api/pipeline-b/status/${runId}`));
               if (!statusRes.ok) {
                 consecutiveErrors++;
                 if (consecutiveErrors >= 20) {

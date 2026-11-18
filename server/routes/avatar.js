@@ -16,6 +16,7 @@ export default function createRouter(deps) {
         getOpenAIClient,
         openaiChat,
         consumeCredits,
+        refundCredits,
         requireAuth,
         resolveGoogleApiKey,
         getVertexToken,
@@ -87,7 +88,9 @@ export default function createRouter(deps) {
      * Body: { boardType: string, refImageUrl: string, additionalContext: string, userId: string }
      * Generates one of the 6 GPT Image 2 Reference Boards
      */
-    router.post(['/avatar/generate-board', '/generate-board'], async (req, res) => {
+    router.post(['/avatar/generate-board', '/generate-board'], utilityAuth, async (req, res) => {
+        const userId = req.utilityUser?.id || req.body?.userId;
+        let creditsCharged = 0;
         try {
             const {
                 boardType,
@@ -97,14 +100,13 @@ export default function createRouter(deps) {
                 wardrobeRefUrl,    // wardrobe/outfit
                 propRefUrl,        // prop/accessory
                 additionalContext = '',
-                userId,
                 model = 'gpt2',
                 aspectRatio = '1:1',
                 boardMeta = {}
             } = req.body;
 
             if (!userId) {
-                return res.status(400).json({ error: 'User must be authenticated to generate.' });
+                return res.status(401).json({ error: 'User must be authenticated to generate.' });
             }
             if (!boardType) {
                 return res.status(400).json({ error: 'Board type is required.' });
@@ -120,7 +122,8 @@ export default function createRouter(deps) {
                 console.log(`[Avatar Board] 🎁 Free tier image generation granted for user: ${userId} using engine: ${model}`);
             } else {
                 console.log(`[Avatar Board] Consuming ${requiredCredits} credits for user: ${userId} using engine: ${model}`);
-                await consumeCredits(userId, requiredCredits);
+                await consumeCredits(userId, requiredCredits, 'avatar_board_generation');
+                creditsCharged = requiredCredits;
             }
 
             const isValidImageUrl = (url) => {
@@ -541,7 +544,18 @@ Limit the entire description to under 300 words. Do not refer to the images as "
             });
         } catch (err) {
             console.error('[Avatar generate-board error]:', err);
-            res.status(500).json({ error: err.message });
+            if (creditsCharged > 0 && userId) {
+                try {
+                    if (typeof refundCredits === 'function') {
+                        await refundCredits(userId, creditsCharged, 'avatar_board_refund');
+                    } else if (typeof consumeCredits === 'function') {
+                        await consumeCredits(userId, -creditsCharged, 'avatar_board_refund');
+                    }
+                } catch (refErr) {
+                    console.warn('[Avatar generate-board] Refund failed:', refErr.message);
+                }
+            }
+            res.status(err.status || 500).json({ error: err.message });
         }
     });
 

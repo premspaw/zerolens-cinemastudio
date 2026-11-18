@@ -9,6 +9,7 @@ import {
 } from "./SketchDirectorIcons";
 import type { Beat, ChatMessageItem } from "../types";
 import { fmtTime, planStudioSoundDesign, type StudioSoundCue } from "../lib/studioSoundDesign";
+import { getApiUrl } from "../../../config/apiConfig";
 import {
   SOUND_LABELS,
   nextSoundKind,
@@ -25,15 +26,17 @@ interface StudioSoundDesignPanelProps {
   onSelectBeat?: (index: number) => void;
   onSoundTrackGenerated?: (track: NonNullable<ChatMessageItem["soundEffectsTrack"]>) => void;
   isPipelineB?: boolean;
+  voiceEnabled?: boolean;
+  topic?: string;
   format?: string;
   embedded?: boolean;
 }
 
 /**
  * Sound Design inside the Storyboard — visible *while the video is
- * generating*. Uses zerolens-sfx-director rules:
- * - Z-Editor (talkingHead): sparse UI/graphic SFX from wyzowl/sfx-kit ducked under speech
- * - Animator (animation): Openverse CC0 environment + action foley + sfx-kit moments
+ * generating*. Uses ElevenLabs SFX v3 + zerolens-sfx-director rules:
+ * - Z-Editor (talkingHead): sparse UI/graphic SFX ducked under speech
+ * - Animator (animation): environment ambience + foley + minute micro-beats
  */
 export default function StudioSoundDesignPanel({
   beats,
@@ -44,6 +47,8 @@ export default function StudioSoundDesignPanel({
   onSelectBeat,
   onSoundTrackGenerated,
   isPipelineB = false,
+  voiceEnabled = false,
+  topic = "",
   format,
   embedded = false,
 }: StudioSoundDesignPanelProps) {
@@ -68,9 +73,14 @@ export default function StudioSoundDesignPanel({
     setRendering(true);
     setError("");
     try {
+      const hasManualAdjustments = Object.keys(overrides).length > 0 || muted.size > 0;
       const payloadBeats = beats.map((beat, i) => {
         const cue = activeCues.find((c) => c.beatIndex === i);
         const existingSoundId = !overrides[i] ? cue?.soundId || (beat.sfxCues?.[0] as any)?.soundId : undefined;
+        if (!hasManualAdjustments && !cue) {
+          const { sfxCues: _ignored, ...rest } = beat || {};
+          return { ...rest, sound: beat.sound || "" };
+        }
         return {
           ...beat,
           sound: cue?.description || beat.sound || "",
@@ -89,7 +99,7 @@ export default function StudioSoundDesignPanel({
       });
       const resolvedMode = isPipelineB ? "talkingHead" : "animation";
       const resolvedFormat = isPipelineB ? "talkingHead" : (format || "paperCard");
-      const res = await fetch("/api/create-sound-effects", {
+      const res = await fetch(getApiUrl("/api/create-sound-effects"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -97,15 +107,20 @@ export default function StudioSoundDesignPanel({
           beats: payloadBeats,
           format: resolvedFormat,
           mode: resolvedMode,
-          plan: false,
+          topic,
+          voiceEnabled: Boolean(isPipelineB || voiceEnabled),
+          plan: !hasManualAdjustments,
           force: true,
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || "Sound track render failed.");
       if (!json.data?.url) throw new Error("No sounds were needed for this story.");
+      const resolvedUrl = String(json.data.url).startsWith("/api/")
+        ? getApiUrl(json.data.url)
+        : json.data.url;
       onSoundTrackGenerated?.({
-        url: json.data.url,
+        url: resolvedUrl,
         count: json.data.count ?? json.data.cues?.length ?? activeCues.length,
         cues: json.data.cues || [],
       });
@@ -141,7 +156,7 @@ export default function StudioSoundDesignPanel({
 
         <div className="flex items-center gap-1.5">
           <span className="rounded-full border border-teal-400/30 bg-teal-500/10 px-2 py-0.5 font-mono text-[8.5px] font-semibold text-teal-200">
-            {isPipelineB ? "Voice-Led · sfx-kit CC0" : "Picture-Led · Openverse CC0 + sfx-kit"}
+            {isPipelineB ? "ElevenLabs SFX · Voice-Ducked" : voiceEnabled ? "ElevenLabs SFX · Narrator-Ducked" : "ElevenLabs SFX · Scene-Synced"}
           </span>
           {isGenerating && <Loader2 size={13} className="shrink-0 animate-spin text-teal-300" />}
         </div>
@@ -250,7 +265,7 @@ export default function StudioSoundDesignPanel({
           <button
             type="button"
             onClick={renderFullTrack}
-            disabled={rendering || !activeCues.length}
+            disabled={rendering || !beats.length}
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-400/50 bg-teal-400 px-3 py-2 text-xs font-bold text-[#0A0B0E] transition hover:bg-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 disabled:opacity-40 cursor-pointer"
           >
             {rendering ? <Loader2 size={13} className="animate-spin" /> : <Icon3DSoundWave className="size-4" />}
@@ -263,22 +278,27 @@ export default function StudioSoundDesignPanel({
             </span>
           </button>
           {error && <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[9.5px] text-red-300">{error}</p>}
-          {soundEffectsTrack?.url && (
-            <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-1.5">
-              <span className="shrink-0 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#00FF87]">
-                SFX{soundEffectsTrack.count ? ` · ${soundEffectsTrack.count} cues` : ""}
-              </span>
-              <audio controls src={soundEffectsTrack.url} className="h-7 min-w-0 flex-1" />
-              <a
-                href={soundEffectsTrack.url}
-                download="zeroedits-sound-effects.wav"
-                title="Download SFX track"
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[#2A2E3D] bg-[#14161D] transition hover:border-[#D5FF40]"
-              >
-                <Icon3DDownload className="size-3.5" />
-              </a>
-            </div>
-          )}
+          {soundEffectsTrack?.url && (() => {
+            const trackHref = String(soundEffectsTrack.url).startsWith("/api/")
+              ? getApiUrl(soundEffectsTrack.url)
+              : soundEffectsTrack.url;
+            return (
+              <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-1.5">
+                <span className="shrink-0 font-mono text-[8.5px] font-bold uppercase tracking-wider text-[#00FF87]">
+                  SFX{soundEffectsTrack.count ? ` · ${soundEffectsTrack.count} cues` : ""}
+                </span>
+                <audio controls src={trackHref} className="h-7 min-w-0 flex-1" />
+                <a
+                  href={trackHref}
+                  download="zeroedits-sound-effects.m4a"
+                  title="Download SFX track"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[#2A2E3D] bg-[#14161D] transition hover:border-[#D5FF40]"
+                >
+                  <Icon3DDownload className="size-3.5" />
+                </a>
+              </div>
+            );
+          })()}
         </div>
       )}
     </section>

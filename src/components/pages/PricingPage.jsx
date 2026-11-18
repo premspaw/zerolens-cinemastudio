@@ -44,7 +44,7 @@ const PricingPage = () => {
             yearlyText: "One-time · 3 Months Validity",
             creditsSummary: "300 Shorts Credits",
             description: "Quick kickstart with 3 months credit validity and all AI tools.",
-            image: "https://jdepbrbujambxvtdiwla.supabase.co/storage/v1/object/public/templates/2a3c4c1e-fd65-4909-bfee-36190c085d94.png",
+            image: "https://cdn.zerolens.in/pricing/starter-card.png",
             outputSummary: [
                 { label: "5–10s UGC Video Ads", count: "4–6 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
                 { label: "Product Ads (5–10s)", count: "4–5 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },

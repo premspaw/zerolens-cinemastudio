@@ -519,8 +519,10 @@ export default function ZeroEditsPage() {
             onDownloadMp4={() => {
               if (studio.activeMessage?.audioStory) {
                 if (studio.activeMessage.audioStory.finalVideoUrl) {
+                  const baseUrl = studio.activeMessage.audioStory.finalVideoUrl;
+                  const dlUrl = baseUrl.includes("?") ? `${baseUrl}&download=1` : `${baseUrl}?download=1`;
                   studio.triggerUserDownload(
-                    `${studio.activeMessage.audioStory.finalVideoUrl}&download=1`,
+                    dlUrl,
                     `${(
                       studio.activeMessage.audioStory.title || "Story_Reel"
                     ).replace(/[^a-zA-Z0-9_-]/g, "_")}.mp4`,
@@ -673,14 +675,8 @@ export default function ZeroEditsPage() {
             </div>
 
             {/* MOBILE ONLY (< lg): Tab 2 — Preview Area + Scene Controls + Download + Gallery */}
-            {!isDesktopViewport && (hasOpenedMobilePreview || mobileEditTab === "preview") && (
-              <div
-                className={
-                  mobileEditTab === "preview"
-                    ? "lg:hidden flex-1 min-h-0 flex flex-col"
-                    : "hidden"
-                }
-              >
+            {!isDesktopViewport && mobileEditTab === "preview" && (
+              <div className="lg:hidden flex-1 min-h-0 flex flex-col">
                 <StudioMobilePreviewGalleryTab
                   activeMessage={studio.activeMessage || null}
                   messages={studio.messages}

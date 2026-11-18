@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles, Zap, X, Plus, Loader2, ChevronDown, Film, Upload } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { AssetsLibrary } from '../panels/AssetsLibrary'
-import { supabase } from '../../lib/supabase'
 import { getApiUrl } from '../../config/apiConfig'
 
 // ── Slot Row sub-component ──────────────────────────────────
@@ -95,24 +94,24 @@ export const Seedance15ProNode = memo(({ id, data }) => {
     // ── Direct File Upload to Supabase ──
     const handleFileUpload = async (event) => {
         const file = event.target.files?.[0]
-        if (!file || !supabase) return
+        if (!file) return
 
         setIsUploading(true)
         try {
-            const ext = file.name.split('.').pop()
-            const path = `vault/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
+            // Uploading via Cloudflare R2 API
 
-            const { data, error } = await supabase.storage
-                .from('assets') 
-                .upload(path, file)
 
-            if (error) throw error
+            const dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); }); const assetType = file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'image'; const resp = await fetch(getApiUrl('/api/upload-asset'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: dataUrl, type: assetType, filename: file.name, folder: 'uploads' }) }); const { url: publicUrl, error } = await resp.json(); if (!resp.ok || !publicUrl) throw new Error(error || 'Upload failed'); handleGalleryPick(publicUrl)
 
-            const { data: { publicUrl } } = supabase.storage
-                .from('assets')
-                .getPublicUrl(path)
 
-            handleGalleryPick(publicUrl)
+
+
+
+
+
+
+
+
         } catch (err) {
             console.error('Seedance15ProNode: Upload failed', err)
             window.toast?.('Upload failed - check connection', 'error')

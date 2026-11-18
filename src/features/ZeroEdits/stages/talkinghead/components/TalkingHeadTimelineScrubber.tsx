@@ -18,6 +18,7 @@ export function TalkingHeadTimelineScrubber({ studio }: { studio: TalkingHeadStu
   const {
     activeSceneIndex = 0,
     activeScenes = [],
+    drawSingleFrame,
     isCutoutTemplate = false,
     handleSeekScene,
     setUserScenes,
@@ -89,9 +90,19 @@ export function TalkingHeadTimelineScrubber({ studio }: { studio: TalkingHeadStu
                         const nextShot = order[(curIdx + 1) % order.length];
                         setUserScenes((prev) => (prev.length > 0 ? prev : activeScenes).map((item, sIdx) =>
                           sIdx === idx
-                            ? { ...item, shotType: nextShot, animationLeadInSec: nextShot === "sam_cutout" ? 0.8 : undefined }
+                            ? {
+                                ...item,
+                                shotType: nextShot,
+                                manualShotOverride: true,
+                                animationLeadInSec: nextShot === "sam_cutout" ? 0.8 : undefined,
+                              }
                             : item
                         ));
+                        if (activeSceneIndex !== idx) {
+                          handleSeekScene(idx);
+                        } else if (typeof drawSingleFrame === "function") {
+                          requestAnimationFrame(() => drawSingleFrame());
+                        }
                       }}
                       className={`px-1.5 py-0.2 rounded mono text-[7.5px] font-extrabold border transition cursor-pointer ${shotColor}`}
                       title="Switch this scene between face and animation"
@@ -104,12 +115,18 @@ export function TalkingHeadTimelineScrubber({ studio }: { studio: TalkingHeadStu
                         disabled={recreatingSceneIdx !== null}
                         onClick={async (e) => {
                           e.stopPropagation();
+                          if (activeSceneIndex !== idx) {
+                            handleSeekScene(idx);
+                          }
                           try {
                             setRecreatingSceneIdx(idx);
+                            const wantsFull = sc.shotType === "fullscreen_animation" || sc.shotType === "sam_cutout";
                             await onRecreateScene(
                               idx,
-                              "Recreate animation for this scene with fresh, script-grounded visual layout and motion",
-                              undefined
+                              wantsFull
+                                ? `Create a brand new full-screen animation for Scene ${idx + 1}: ${sc.headlineText || sc.spokenReference || ""}`
+                                : `Create a fresh speaker-safe overlay animation for Scene ${idx + 1}: ${sc.headlineText || sc.spokenReference || ""}`,
+                              wantsFull ? "fullscreen" : "auto"
                             );
                           } catch (err) {
                             console.warn("Failed to recreate scene:", err);
@@ -118,7 +135,7 @@ export function TalkingHeadTimelineScrubber({ studio }: { studio: TalkingHeadStu
                           }
                         }}
                         className="px-1.5 py-0.5 rounded mono text-[7.5px] font-extrabold bg-amber-500/15 hover:bg-amber-400 hover:text-black text-amber-300 border border-amber-400/40 transition flex items-center gap-0.5 cursor-pointer ml-auto"
-                        title="Recreate animation for this scene only"
+                        title="Recreate a brand new animation for this scene"
                       >
                         {recreatingSceneIdx === idx ? (
                           <Loader2 size={7.5} className="animate-spin" />

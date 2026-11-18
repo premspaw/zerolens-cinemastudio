@@ -67,9 +67,15 @@ export function useStudioPageState() {
   const { userProfile, updateShortsBalance, fetchUnifiedGallery } = useAppStore();
   const setShowingAuthModal = useAppStore(state => state.setShowingAuthModal);
   const userId = userProfile?.id || null;
-  const userCredits = useAppStore(state => state.userShorts) ?? 100;
+  const userCredits = useAppStore(state => state.userShorts) ?? 0;
   const spendShorts = useAppStore(state => state.spendShorts);
   const refreshShorts = useAppStore(state => state.fetchBalance);
+
+  useEffect(() => {
+    if (typeof refreshShorts === 'function') {
+      refreshShorts(userId);
+    }
+  }, [refreshShorts, userId]);
 
   // Video Extension States for Gemini Omni 1.1 Flash
   const storeExtensionSourceVideo = useAppStore(state => state.extensionSourceVideo);
@@ -1626,9 +1632,8 @@ export function useStudioPageState() {
               /* ignore */
             }
 
-            const spentCredits = (motionMode === 'pro' ? 9 : 7) * motionDur;
-            if (typeof updateShortsBalance === 'function') {
-              updateShortsBalance(Math.max(0, userCredits - spentCredits));
+            if (typeof refreshShorts === 'function') {
+              await refreshShorts(userId);
             }
             if (showToast) showToast('Kling 3.0 Motion Control video rendered!', 'success');
             return;

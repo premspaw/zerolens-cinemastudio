@@ -349,8 +349,13 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
       ]
     : rawBeatsInput;
 
-  // Viral short-form pacing: ~3.5s per shot (3 to 4.5s average), never 6-10s static shots
-  const naturalCount = Math.max(2, Math.round(durationNum / 3.6));
+  // Duration-proportional natural count: 5s->1-2, 10s->2, 15-20s->3, 30s->4, 45-60s->max 5 shots;
+  // when explicit rawBeats (>= 2) are passed in (e.g. structured storyboards/tests), preserve their count.
+  const durationShotCap =
+    durationNum <= 6 ? 2 : durationNum <= 12 ? 2 : durationNum <= 22 ? 3 : durationNum <= 38 ? 4 : 5;
+  const naturalCount =
+    durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 12) + 1));
+
   const targetCount = isSingleScene ? 1 : rawBeats.length >= 2 ? rawBeats.length : naturalCount;
   const step = +(durationNum / targetCount).toFixed(2);
   const minBeatDur = Math.max(0.8, Math.min(1.8, +(step * 0.75).toFixed(2)));

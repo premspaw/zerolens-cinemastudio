@@ -2,6 +2,7 @@ import React from "react";
 import { Loader2 } from "lucide-react";
 import { Icon3DFlame, Icon3DSparkles, Icon3DSwap } from "../../../components/SketchDirectorIcons";
 import { StoryboardBeat, sceneTiming } from "../storyboardTypes";
+import { getApiUrl } from "../../../../../config/apiConfig";
 
 interface StoryboardSceneRecreateComposerProps {
   activeIndex: number;
@@ -65,7 +66,7 @@ export default function StoryboardSceneRecreateComposer({
     setRecreateError("");
     setSceneSuggestions([]);
     try {
-      const response = await fetch("/api/recreate-scene", {
+      const response = await fetch(getApiUrl("/api/recreate-scene"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

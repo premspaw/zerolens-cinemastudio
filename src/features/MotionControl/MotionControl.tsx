@@ -25,8 +25,12 @@ const fileToBase64 = (file: File): Promise<string> => {
 
 export default function MotionControl() {
   const { userProfile, showToast } = useAppStore();
-  const { shorts, refresh: refreshShorts } = useShorts();
+  const { shorts, isAdmin, refresh: refreshShorts } = useShorts();
   const userId = userProfile?.id || 'local_user';
+
+  useEffect(() => {
+    refreshShorts();
+  }, [refreshShorts]);
 
   // Gallery grid hooks
   const { 
@@ -180,7 +184,7 @@ export default function MotionControl() {
     }
 
     const cost = getCreditCost();
-    if (shorts < cost) {
+    if (!isAdmin && shorts < cost) {
       showToast(`Insufficient Credits: You need ${cost} Shorts, but only have ${shorts}.`, 'error');
       useAppStore.getState().setActiveTab('pricing');
       return;
@@ -225,6 +229,7 @@ export default function MotionControl() {
             character_orientation: characterOrientation,
             background_source: backgroundSource,
             duration: motionVideo?.duration || 5,
+            creditCost: cost,
             userId
           })
         });
@@ -256,6 +261,7 @@ export default function MotionControl() {
             resolution: seedanceResolution,
             userId,
             generateAudio: false,
+            creditCost: cost,
             creditReason: 'seedance_motion_control'
           })
         });

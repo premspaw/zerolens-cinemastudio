@@ -9,10 +9,13 @@ import { LOCATION_STYLES, LOCATION_LIGHTING_CHOICES, PROP_STYLES } from '../avat
 export function useAvatarStudioState() {
   const userProfile = useAppStore(state => state.userProfile);
   const userShorts = useAppStore(state => state.userShorts);
-  const isAdmin = userProfile?.email === 'premspaw@gmail.com';
-  const { shorts, canAfford, refresh: refreshShorts } = useShorts();
+  const { shorts, canAfford, refresh: refreshShorts, isAdmin } = useShorts();
   const userCredits = shorts ?? userShorts ?? 0;
   const userId = userProfile?.id || 'anon';
+
+  useEffect(() => {
+    refreshShorts();
+  }, [refreshShorts]);
 
   // Free Tier Tracker: 3 Free Images for Regular Users with Nano Banana 2
   const [freeImagesRemaining, setFreeImagesRemaining] = useState(() => getFreeImagesRemaining(userId));

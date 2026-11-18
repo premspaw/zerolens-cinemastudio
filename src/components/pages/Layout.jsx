@@ -43,9 +43,61 @@ const FULL_BLEED_TABS = new Set([
 
 export function Layout({ children, activeTab, setActiveTab }) {
     const [isCollapsed, setIsCollapsed] = useState(false)
+    const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false)
+    const [mobileViewportHeight, setMobileViewportHeight] = useState(null)
     const isAdmin = useAppStore(state => state.isAdmin);
     const setIsAdmin = useAppStore(state => state.setIsAdmin);
     const setShowAdminLogin = useAppStore(state => state.setShowAdminLogin);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        let baselineHeight = window.innerHeight;
+
+        const syncMobileViewport = () => {
+            if (window.innerWidth >= 768) {
+                setIsMobileKeyboardOpen(false);
+                setMobileViewportHeight(null);
+                return;
+            }
+            const vv = window.visualViewport;
+            const currentHeight = vv ? vv.height : window.innerHeight;
+            if (currentHeight > baselineHeight) {
+                baselineHeight = currentHeight;
+            }
+            const activeEl = document.activeElement;
+            const isTextInputFocused = Boolean(
+                activeEl &&
+                (activeEl.tagName === 'TEXTAREA' ||
+                    (activeEl.tagName === 'INPUT' &&
+                        !['checkbox', 'radio', 'file', 'range', 'button', 'submit'].includes(
+                            (activeEl.getAttribute('type') || '').toLowerCase()
+                        )) ||
+                    activeEl.getAttribute('contenteditable') === 'true')
+            );
+            const keyboardVisible =
+                baselineHeight - currentHeight > 120 ||
+                (isTextInputFocused && Boolean(vv) && vv.height < window.innerHeight - 80);
+
+            setIsMobileKeyboardOpen(keyboardVisible);
+            setMobileViewportHeight(keyboardVisible ? Math.round(currentHeight) : null);
+        };
+
+        syncMobileViewport();
+        const vv = window.visualViewport;
+        vv?.addEventListener('resize', syncMobileViewport);
+        vv?.addEventListener('scroll', syncMobileViewport);
+        window.addEventListener('resize', syncMobileViewport);
+        document.addEventListener('focusin', syncMobileViewport);
+        document.addEventListener('focusout', syncMobileViewport);
+
+        return () => {
+            vv?.removeEventListener('resize', syncMobileViewport);
+            vv?.removeEventListener('scroll', syncMobileViewport);
+            window.removeEventListener('resize', syncMobileViewport);
+            document.removeEventListener('focusin', syncMobileViewport);
+            document.removeEventListener('focusout', syncMobileViewport);
+        };
+    }, []);
 
     useEffect(() => {
         const handler = (e) => {
@@ -68,7 +120,10 @@ export function Layout({ children, activeTab, setActiveTab }) {
     }, [isAdmin, setIsAdmin, setShowAdminLogin]);
 
     return (
-        <div className="flex flex-col md:flex-row h-screen bg-black text-white overflow-hidden relative">
+        <div
+            style={mobileViewportHeight ? { height: `${mobileViewportHeight}px` } : undefined}
+            className="flex flex-col md:flex-row h-[100dvh] bg-black text-white overflow-hidden relative"
+        >
             {/* Desktop Sidebar */}
             <div className="hidden md:block">
                 <Sidebar
@@ -80,7 +135,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 />
             </div>
 
-            <main className={`flex-1 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} pb-20 md:pb-0`}>
+            <main className={`flex-1 min-h-0 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${isMobileKeyboardOpen ? 'pb-0' : 'pb-[72px] md:pb-0'}`}>
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />
                 <motion.div
                     key={activeTab}
@@ -97,10 +152,12 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 </motion.div>
             </main>
 
-            {/* Mobile Navigation */}
-            <div className="md:hidden">
-                <MobileNav activeTab={activeTab} setActiveTab={setActiveTab} />
-            </div>
+            {/* Mobile Navigation (hidden while soft keyboard is open so it never covers the chat bar) */}
+            {!isMobileKeyboardOpen && (
+                <div className="md:hidden">
+                    <MobileNav activeTab={activeTab} setActiveTab={setActiveTab} />
+                </div>
+            )}
 
             {/* Admin Security Portal */}
             <AdminLoginModal />

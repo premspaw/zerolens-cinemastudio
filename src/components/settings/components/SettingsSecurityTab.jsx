@@ -7,6 +7,7 @@ export default function SettingsSecurityTab({
   sendingReset,
   resetEmailSent,
   handleSignOut,
+  isAdmin,
   useAdminTrialKey,
   setUseAdminTrialKey,
   showApiKey,
@@ -59,7 +60,8 @@ export default function SettingsSecurityTab({
         </div>
       </div>
 
-      {/* Developer & Admin API Configuration (Desktop only — hidden on mobile) */}
+      {/* Developer & Admin API Configuration (Admin & Desktop only) */}
+      {isAdmin && (
       <div className="hidden md:block p-6 rounded-2xl bg-[#11131A] border border-white/10 space-y-4">
         <div>
           <h3 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
@@ -120,6 +122,7 @@ export default function SettingsSecurityTab({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

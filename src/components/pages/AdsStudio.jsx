@@ -97,8 +97,12 @@ const PROMPT_PRESETS = [
 export default function AdsStudio({ onBackToMarketing }) {
     const userProfile = useAppStore(state => state.userProfile);
     const currentUserId = userProfile?.id || null;
-    const { shorts, refresh: refreshShorts, canAfford, spend, refund } = useShorts();
+    const { shorts, refresh: refreshShorts, canAfford, spend, refund, isAdmin } = useShorts();
     const userCredits = shorts ?? 0;
+
+    useEffect(() => {
+        refreshShorts();
+    }, [refreshShorts]);
 
     // Form state
     const [engine, setEngine] = useState('higgsfield/ads-studio/v1.0');
@@ -201,7 +205,7 @@ export default function AdsStudio({ onBackToMarketing }) {
             return;
         }
 
-        if (userCredits < totalCreditsRequired) {
+        if (!isAdmin && userCredits < totalCreditsRequired) {
             alert(`Insufficient Shorts! You need ${totalCreditsRequired}⚡, but you have ${userCredits}⚡. Please top up your credits.`);
             useAppStore.getState().setActiveTab('pricing');
             return;
@@ -273,11 +277,11 @@ export default function AdsStudio({ onBackToMarketing }) {
                 return updated;
             });
 
-            refreshShorts();
         } catch (err) {
             console.error('[AdsStudio] Generation failed:', err);
             alert('Generation failed: ' + (err.message || 'Unknown error'));
         } finally {
+            refreshShorts();
             setIsGenerating(false);
             setPollMsg('');
         }

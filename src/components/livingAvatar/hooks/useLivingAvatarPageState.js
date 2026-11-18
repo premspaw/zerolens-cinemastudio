@@ -8,15 +8,20 @@ import {
 } from '../../../services/supabaseService';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { useLivingAvatar } from '../../../hooks/useLivingAvatar';
+import { useShorts } from '../../../hooks/useShorts';
 
 export function useLivingAvatarPageState() {
   const {
     userProfile,
-    userShorts,
     setActiveCharacter,
     activeCharacter,
     showToast,
   } = useAppStore();
+  const { shorts: userShorts, spend, canAfford, refresh: refreshShorts } = useShorts();
+
+  useEffect(() => {
+    refreshShorts();
+  }, [refreshShorts]);
 
   const userId = userProfile?.id || 'anon';
 
@@ -228,7 +233,7 @@ export function useLivingAvatarPageState() {
       showToast('Acoustic DNA Error: Please upload a voice blueprint to clone.', 'error');
       return;
     }
-    if (userShorts < 3) {
+    if (!canAfford('avatar_forge', 3)) {
       showToast(
         'Deduction Blocked: 3 Credits required to forge a premium Character Sheet.',
         'error'
@@ -266,16 +271,9 @@ export function useLivingAvatarPageState() {
       }
 
       setForgeStep('Deducting character creation credits...');
-      const spendRes = await fetch(getApiUrl('/api/credits/spend'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,
-        },
-        body: JSON.stringify({ amount: 3, reason: `Forge character: ${characterName}` }),
-      });
+      const spendRes = await spend('avatar_forge', 3);
 
-      if (!spendRes.ok) {
+      if (!spendRes?.success) {
         throw new Error('Credit deduction failed. Insufficient shorts balance.');
       }
 
@@ -329,6 +327,7 @@ export function useLivingAvatarPageState() {
       console.error(err);
       showToast(err.message || 'Forge execution failed. Retrying in debug mode...', 'error');
     } finally {
+      refreshShorts();
       setIsForging(false);
       setForgeStep('');
     }

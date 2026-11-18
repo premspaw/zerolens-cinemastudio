@@ -1,18 +1,16 @@
 ---
 name: zerolens-sfx-director
-description: The ZeroLens sound-effects director. Decides, sources, places and mixes scene-matched sound effects for every ZeroLens output, with two different rule sets - TALKING HEAD (voice-led: sparse UI/graphic SFX from wyzowl/sfx-kit, ducked under speech) and ANIMATION (picture-led: real Openverse CC0 environment + action foley, plus sfx-kit moment hits). Commercial-safe only (CC0 / Public Domain). Use whenever a reel, edit, animation or script needs sound effects, or when sound "sounds the same every time", "sounds fake", or "covers the voice". SFX only - never music.
+description: The ZeroLens sound-effects director powered by ElevenLabs SFX v3 (with Openverse/sfx-kit/Earshot fallback). Uses two strict mode rules - EDITOR / TALKING HEAD (context-first, sparse opener/transitions/ending only, never filling every beat, ducked cleanly under speech) and ANIMATION / COMMERCIAL (duration-scaled multi-section & transition sound design matching key visual sub-actions, ambience, micro-beats, and cut transitions). SFX only - never music.
 ---
 
 # ZeroLens SFX Director
 
-ZeroLens is a **commercial** product. Every sound in an output must be free for commercial use and
-modification **without asking the end user to credit anyone**. The director combines three sources:
+The ZeroLens sound-effects director runs **ElevenLabs SFX v3 (`eleven_text_to_sound_v3`)** via [elevenLabsSfxService.js](file:///c:/Users/Hemanth/Documents/zerolens/SANDBOX-AI-STUDIO/server/services/elevenLabsSfxService.js) (with CC0 Earshot / Openverse fallback) and enforces two distinct creative modes:
 
-| Source | What it is | Licence | Use it for |
-|---|---|---|---|
-| **wyzowl/sfx-kit** (`data/z-animator/sfx/wyzowl-sfx-kit`, 320 WAV, 48 kHz/24-bit) | Designed SFX with full placement data (`sounds.json`: use_for, avoid_for, tags, `sync.at`, `under_voiceover_db`, fits_seconds, pairs_with) | CC0 1.0 | Moments: cuts, pops, whooshes, impacts, splashes, counts, money, typing, notifications, shimmers |
-| **Openverse** (`api.openverse.org/v1/audio`, WordPress/openverse) | Real field / foley recordings (Freesound, Wikimedia...) | Filtered to **CC0 + PDM** and `license_type=commercial,modification` | Real-world environments and actions: ocean, wind, car engine, forest, rain, fire, crowd |
-| **Earshot** (`earshot/`) | Decode, measure, realness check, best-window trim, loudness | (tool) | Verifying and trimming Openverse takes; offline fallback bank |
+| Mode | When used | Core Philosophy |
+|---|---|---|
+| **Editor (`talkingHead` / Pipeline B)** | Talking-head edits, podcasts, yapping reels, hormozi cuts | **Context-sparse (`3–6` cues total)**: analyze start/transitions/ending; add ONLY 1 clean sound where genuinely needed (hook card, cutaway transition, finale payoff). Plain speech cuts stay SILENT. Zero minute-tick spam. Sidechain-ducked under voice. |
+| **Animator (`animation` / Pipeline A)** | Multi-scene animations (`clay3d`, `paperCard`, `anime`, `paperCut`, `procedural`, `imageStory`, etc.) | **Rich & multi-section (`2–4` cues per active beat + transitions)**: analyze every visual sub-action (`motionBeats`, props, impacts, ambience bed, minor/minute UI pops, and scene-to-scene transitions) so SFX moves with every part of the animation. |
 
 > [!IMPORTANT]
 > The sfx-kit README states its sounds are **synthesised by code** (modelled on real materials, approved by

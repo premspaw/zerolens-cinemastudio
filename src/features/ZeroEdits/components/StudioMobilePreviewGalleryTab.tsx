@@ -11,6 +11,7 @@ import {
   type VideoAspectRatio,
 } from "../types";
 import type { GalleryClipItem } from "../lib/pipeline-b/explainer-canvas-renderer";
+import { getApiUrl } from "../../../config/apiConfig";
 
 export interface StudioMobilePreviewGalleryTabProps {
   activeMessage: ChatMessageItem | null;
@@ -170,8 +171,11 @@ export default function StudioMobilePreviewGalleryTab({
 
   const handleDownloadClick = () => {
     if (effectiveMessage?.audioStory?.finalVideoUrl) {
+      const rawUrl = effectiveMessage.audioStory.finalVideoUrl;
+      const resolvedUrl = rawUrl.startsWith("/api/") ? getApiUrl(rawUrl) : rawUrl;
+      const downloadUrl = resolvedUrl.includes("?") ? `${resolvedUrl}&download=1` : `${resolvedUrl}?download=1`;
       triggerUserDownload(
-        `${effectiveMessage.audioStory.finalVideoUrl}&download=1`,
+        downloadUrl,
         `${(effectiveMessage.audioStory.title || "Story_Reel").replace(
           /[^a-zA-Z0-9_-]/g,
           "_"
@@ -186,7 +190,8 @@ export default function StudioMobilePreviewGalleryTab({
     }
     if (effectiveMessage?.finalDownloadUrl || effectiveMessage?.videoUrl) {
       const url = effectiveMessage.finalDownloadUrl || effectiveMessage.videoUrl!;
-      const downloadUrl = url.includes("?") ? `${url}&download=1` : `${url}?download=1`;
+      const resolvedUrl = url.startsWith("/api/") ? getApiUrl(url) : url;
+      const downloadUrl = resolvedUrl.includes("?") ? `${resolvedUrl}&download=1` : `${resolvedUrl}?download=1`;
       triggerUserDownload(
         downloadUrl,
         `${activeTitle.replace(/[^a-zA-Z0-9_-]/g, "_")}.mp4`,

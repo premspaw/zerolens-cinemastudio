@@ -58,9 +58,11 @@ function mediapipeWasmPlugin() {
 export default defineConfig({
   plugins: [react(), mediapipeWasmPlugin()],
   optimizeDeps: {
+    include: ['react', 'react-dom', 'react-dom/client', 'zustand'],
     exclude: ['@mediapipe/tasks-vision'],
   },
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@zeroedits': path.resolve(__dirname, './src/features/ZeroEdits'),
       '@': path.resolve(__dirname, './src'),

@@ -184,27 +184,27 @@ export default function SettingsCreditsTab({
             <div className="border-t border-white/[0.07] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
               <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
                 <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Zap className="size-3.5 text-[#D5FF40]" /> Omni Flash Video
+                  <Zap className="size-3.5 text-[#D5FF40]" /> Omni Flash 1.2 Video
                 </span>
-                <p className="font-bold text-white font-mono tabular-nums">5 cr / sec (4s = 20⚡)</p>
+                <p className="font-bold text-white font-mono tabular-nums">9–14⚡ / sec (720p/1080p)</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
                 <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Film className="size-3.5 text-cyan-400" /> Kling Motion Driver
+                  <Film className="size-3.5 text-cyan-400" /> Remix &amp; Object Swap
                 </span>
-                <p className="font-bold text-white font-mono tabular-nums">7 cr / sec (5s = 35⚡)</p>
+                <p className="font-bold text-white font-mono tabular-nums">36 / 63 / 90⚡ per render</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
                 <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Layers className="size-3.5 text-violet-400" /> 4K AI Upscaler
+                  <Layers className="size-3.5 text-violet-400" /> Video 1080p Upscaler
                 </span>
-                <p className="font-bold text-white font-mono tabular-nums">2 cr / upscale</p>
+                <p className="font-bold text-white font-mono tabular-nums">5⚡ / sec</p>
               </div>
               <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
                 <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Volume2 className="size-3.5 text-emerald-400" /> Neural Speech
+                  <Volume2 className="size-3.5 text-emerald-400" /> Your Voice TTS
                 </span>
-                <p className="font-bold text-emerald-300 font-mono">Included Free</p>
+                <p className="font-bold text-emerald-300 font-mono tabular-nums">From 0.1⚡ / gen</p>
               </div>
             </div>
           )}

@@ -1162,36 +1162,27 @@ export default function createRouter(deps) {
         }
     });
 
-    // Landing Assets Library (secured)
+    // Landing Assets Library (secured, backed by Cloudflare R2 CDN)
     router.get('/landing-assets-library', async (req, res) => {
         try {
             await requireAuth(req);
-            if (!supabase) return res.json({ assets: [] });
+            if (!storageService || typeof storageService.listAssetsGCS !== 'function') {
+                return res.json({ assets: [] });
+            }
 
-            const folders = ['', 'videos', 'generated', 'refs'];
+            const folders = ['videos/', 'generated/', 'refs/'];
             const allAssets = [];
 
             for (const folder of folders) {
-                const { data, error } = await supabase.storage
-                    .from('assets')
-                    .list(folder, { limit: 100, sortBy: { column: 'created_at', order: 'desc' } });
-
-                if (error || !data) continue;
-
-                const files = data
-                    .filter(f => f.id !== null)
-                    .map(file => {
-                        const pathStr = folder ? `${folder}/${file.name}` : file.name;
-                        return {
-                            id: file.id,
-                            name: file.name,
-                            url: supabase.storage.from('assets').getPublicUrl(pathStr).data.publicUrl,
-                            type: file.name.match(/\.(mp4|webm|mov)$/i) ? 'video' : 'image',
-                            size: file.metadata?.size || 0,
-                            created_at: file.created_at
-                        };
-                    });
-
+                const items = await storageService.listAssetsGCS(folder).catch(() => []);
+                const files = (items || []).map(file => ({
+                    id: file.id || file.name,
+                    name: file.name,
+                    url: file.url,
+                    type: String(file.name).match(/\.(mp4|webm|mov)$/i) ? 'video' : 'image',
+                    size: file.size || 0,
+                    created_at: file.date || null
+                }));
                 allAssets.push(...files);
             }
 

@@ -76,8 +76,8 @@ export default function TemplatesPage() {
 
   return (
     <div className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-[#0C0C0E] text-white relative select-none font-['Poppins',sans-serif]">
-      {/* Ambient Neon Background Glows */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {/* Ambient Neon Background Glows (desktop only to keep mobile scrolling & taps smooth) */}
+      <div className="pointer-events-none hidden sm:block absolute inset-0 overflow-hidden">
         <div className="absolute top-0 left-1/3 w-[600px] max-w-full h-[350px] bg-gradient-to-b from-[#D5FF40]/10 via-emerald-500/5 to-transparent blur-[140px]" />
         <div className="absolute top-1/2 right-0 w-[450px] max-w-full h-[450px] bg-[#D5FF40]/5 blur-[150px]" />
       </div>

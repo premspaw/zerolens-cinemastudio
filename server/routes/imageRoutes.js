@@ -9,6 +9,7 @@ export default function createRouter(deps) {
     const {
         consumeCredits,
         claimOrCreateSpend,
+        refundCredits,
         handleGoogle,
         handleOpenAI,
         openaiChat,
@@ -19,6 +20,23 @@ export default function createRouter(deps) {
         VERTEX_PROJECT_ID,
         VERTEX_LOCATION
     } = deps;
+
+    const issueRefund = async (uid, amount, reason) => {
+        if (!uid || !amount || amount <= 0) return false;
+        try {
+            if (typeof refundCredits === 'function') {
+                await refundCredits(uid, amount, reason);
+                return true;
+            }
+            if (typeof consumeCredits === 'function') {
+                await consumeCredits(uid, -amount, reason);
+                return true;
+            }
+        } catch (err) {
+            console.warn('[ImageRoutes] Refund failed:', err.message);
+        }
+        return false;
+    };
 
     router.get('/test-key-image', utilityAuth, async (req, res) => {
         try {
@@ -156,12 +174,15 @@ export default function createRouter(deps) {
                 }
             }
 
+            let creditsCharged = 0;
+            const creditReason = req.body.creditReason || 'cinematic_image_generation';
             if (targetUserId && requiredCredits > 0) {
-                const creditReason = req.body.creditReason || 'cinematic_image_generation';
                 console.log(`[Generate Image] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} using model: ${model} (reason: ${creditReason})`);
                 await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                creditsCharged = requiredCredits;
             }
 
+            let gptIncremented = false;
             if (isGptModel && isFreeTier && client && targetUserId) {
                 try {
                     const latestBv = profile?.brand_voice || {};
@@ -169,19 +190,104 @@ export default function createRouter(deps) {
                     await client.from('profiles').update({
                         brand_voice: { ...latestBv, free_gpt_images_used: newGptCount }
                     }).eq('id', targetUserId);
+                    gptIncremented = true;
                     console.log(`[Generate Image] ✅ Free tier user ${targetUserId} used GPT image (${newGptCount}/2).`);
                 } catch (gptCountErr) {
                     console.warn('[Generate Image] Failed to increment free_gpt_images_used:', gptCountErr.message);
                 }
             }
 
-            if (modelLower.includes('gpt') || modelLower.includes('sunburst') || modelLower.includes('flare') || modelLower.includes('dall') || modelLower.includes('openai')) {
-                return await handleOpenAI(req, res);
+            // Capture non-2xx responses from handleOpenAI/handleGoogle so deducted credits are auto-refunded on generation failure
+            let capturedStatus = 200;
+            const origStatus = res.status.bind(res);
+            const origJson = res.json.bind(res);
+            let refundedOnce = false;
+            let settled = false;
+            const routeController = new AbortController();
+            req._generationSignal = routeController.signal;
+
+            const ensureRefundOnFailure = async () => {
+                if (refundedOnce || creditsCharged <= 0 || !targetUserId) return;
+                refundedOnce = true;
+                await issueRefund(targetUserId, creditsCharged, `${creditReason}_refund`);
+                if (gptIncremented && client) {
+                    try {
+                        const { data: curProf } = await client.from('profiles').select('brand_voice').eq('id', targetUserId).maybeSingle();
+                        if (curProf?.brand_voice) {
+                            const curUsed = curProf.brand_voice.free_gpt_images_used || 0;
+                            await client.from('profiles').update({
+                                brand_voice: { ...curProf.brand_voice, free_gpt_images_used: Math.max(0, curUsed - 1) }
+                            }).eq('id', targetUserId);
+                        }
+                    } catch (_) {}
+                }
+            };
+
+            const hardTimeoutMs = 110000;
+            let timedOut = false;
+            const timeoutHandle = setTimeout(() => {
+                timedOut = true;
+                routeController.abort(new Error('Image generation timed out after 110s'));
+            }, hardTimeoutMs);
+
+            const onClientClose = () => {
+                if (!settled && !res.writableFinished) {
+                    console.warn(`[Generate Image] Client disconnected/cancelled before completion for user ${targetUserId}`);
+                    routeController.abort(new Error('Client cancelled image generation'));
+                    ensureRefundOnFailure().catch(() => {});
+                }
+            };
+            res.on('close', onClientClose);
+
+            const guardedRes = new Proxy(res, {
+                get(target, prop) {
+                    if (prop === 'status') {
+                        return (code) => {
+                            capturedStatus = code;
+                            origStatus(code);
+                            return guardedRes;
+                        };
+                    }
+                    if (prop === 'json') {
+                        return async (body) => {
+                            settled = true;
+                            const isFailure = capturedStatus >= 400 || (!body?.url && !body?.imageUrl && !body?.jobId && body?.error);
+                            if (isFailure) {
+                                await ensureRefundOnFailure();
+                            }
+                            if (res.headersSent || res.writableEnded) return res;
+                            return origJson(body);
+                        };
+                    }
+                    const val = target[prop];
+                    return typeof val === 'function' ? val.bind(target) : val;
+                }
+            });
+
+            try {
+                if (modelLower.includes('gpt') || modelLower.includes('sunburst') || modelLower.includes('flare') || modelLower.includes('dall') || modelLower.includes('openai')) {
+                    return await handleOpenAI(req, guardedRes);
+                }
+                return await handleGoogle(req, guardedRes);
+            } catch (handlerErr) {
+                await ensureRefundOnFailure();
+                if (timedOut && !res.headersSent) {
+                    settled = true;
+                    return res.status(504).json({
+                        error: 'Image generation timed out. Your Shorts credits were refunded automatically — please retry or switch models.',
+                        code: 'generation_timeout'
+                    });
+                }
+                throw handlerErr;
+            } finally {
+                clearTimeout(timeoutHandle);
+                res.off('close', onClientClose);
             }
-            return await handleGoogle(req, res);
         } catch (err) {
             console.error('[Generate Image Error]:', err.message);
-            res.status(err.status || 500).json({ error: err.message });
+            if (!res.headersSent) {
+                res.status(err.status || 500).json({ error: err.message });
+            }
         }
     });
 
@@ -189,6 +295,8 @@ export default function createRouter(deps) {
 
     // Edit Image (Inpainting/Outpainting)
     router.post('/edit-image', async (req, res) => {
+        let targetUserId = null;
+        let editCreditsCharged = 0;
         try {
             let user;
             try {
@@ -203,7 +311,7 @@ export default function createRouter(deps) {
                 return res.status(400).json({ error: 'Base image and mask image are required.' });
             }
 
-            const targetUserId = user ? user.id : userId;
+            targetUserId = user ? user.id : userId;
             const { default: fetch } = await import('node-fetch');
 
             // 1. Deduct credits: Nano Banana 2 inpaint costs 2 credits, GPT inpaint costs 3 credits
@@ -223,7 +331,8 @@ export default function createRouter(deps) {
 
             if (targetUserId) {
                 console.log(`[Inpaint] Consuming ${requiredCredits} credits for user: ${targetUserId} using model: ${model}`);
-                await consumeCredits(targetUserId, requiredCredits);
+                await consumeCredits(targetUserId, requiredCredits, 'image_inpaint');
+                editCreditsCharged = requiredCredits;
             }
 
             const toBuffer = async (str) => {
@@ -449,10 +558,14 @@ export default function createRouter(deps) {
             const storageService = await import('../../services/storageService.js');
             const r2Url = await storageService.uploadToGCS(buffer, outputFileName, 'image/png');
 
+            editCreditsCharged = 0;
             res.json({ url: r2Url });
         } catch (error) {
             console.error('Edit Image Error:', error);
-            res.status(500).json({ error: error.message });
+            if (editCreditsCharged > 0 && targetUserId) {
+                await issueRefund(targetUserId, editCreditsCharged, 'image_inpaint_refund');
+            }
+            res.status(error.status || 500).json({ error: error.message });
         }
     });
 

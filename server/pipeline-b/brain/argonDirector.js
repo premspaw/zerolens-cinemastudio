@@ -424,7 +424,7 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
 6. EDL rawStart/rawEnd MUST land on word timestamps from the transcript (rawStart = first kept word's start, rawEnd = last kept word's end).
 7. PACE DIRECTIVE: ${paceDirective}
 8. For each scene: set "shouldAnimate" (true/false), "placement" ("none" | "above_head" | "below_chin" | "shoulder_left" | "shoulder_right" | "fullscreen"), "visualStyle", "beatRole", and a detailed "motionIntent" explaining the exact metaphor, objects, and smooth start->middle->exit choreography for those exact spoken words.
-9. Output strict 1:1 duration EDL segments, matching scenes (segIdx aligned 1:1 to edlSegments[].idx), captions, and intentional sfxEvents.
+9. Output strict 1:1 duration EDL segments, matching scenes (segIdx aligned 1:1 to edlSegments[].idx), captions, and intentional \`sfxEvents\` (each with exact edited-timeline \`time\`, \`segIdx\`, \`type\`, vivid ElevenLabs \`prompt\`, \`durationSeconds\`, \`intensity\`, and \`reason\` strictly anchored to animated entrances, cutaways, or key visual/spoken beats — never on quiet plain-speaker cuts).
 `.trim();
 
     const contents = [
