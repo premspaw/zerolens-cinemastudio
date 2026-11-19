@@ -37,9 +37,13 @@ export function useScriptRoom({
 }: ScriptRoomProps) {
   const { canAfford, spend, refund } = useShorts();
   const { brain, hydrated, addSpokenOrTypedMemory } = useZeeBrain();
-  // Logged-in Supabase user ID (same pattern as Editing Studio useZeroEditsStudio.ts)
+  // Logged-in Supabase user ID — never fall back to a shared "anon" workspace
+  const rawUserId =
+    (useAppStore((state: any) => state.userProfile?.id) as string | undefined) || "";
   const userId =
-    (useAppStore((state: any) => state.userProfile?.id) as string | undefined) || "anon";
+    rawUserId && !["anon", "anonymous", "default", "default-creator", "guest"].includes(rawUserId.toLowerCase())
+      ? rawUserId
+      : "";
 
   const [selectedId, setSelectedId] = useState("");
   const [drafts, setDrafts] = useState<Record<string, ScriptDraft>>({});
@@ -241,6 +245,10 @@ export function useScriptRoom({
 
   // Hydrate per-user Script Room workspace from Cloudflare R2 + Server Disk (/api/zeroedits/scripts)
   useEffect(() => {
+    if (!userId) {
+      setCloudHydrated(false);
+      return;
+    }
     let cancelled = false;
     void (async () => {
       try {
@@ -349,7 +357,7 @@ export function useScriptRoom({
 
   // Debounced per-user sync to Cloudflare R2 + Server Disk (/api/zeroedits/scripts)
   useEffect(() => {
-    if (!draftsReady || !cloudHydrated) return;
+    if (!draftsReady || !cloudHydrated || !userId) return;
     const timer = setTimeout(() => {
       void fetch(`/api/zeroedits/scripts?userId=${encodeURIComponent(userId)}`, {
         method: "PUT",

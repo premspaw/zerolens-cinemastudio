@@ -215,18 +215,22 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
 
   const trainAgent = async () => {
     const {
-      getAI, script, setTrainedStrategy, setIsTraining, knowledgeBase,
+      currentUserId, setTrainedStrategy, setIsTraining, knowledgeBase,
     } = ctxRef.current;
     if (knowledgeBase.length === 0) return;
 
     setIsTraining(true);
     try {
-      const ai = getAI();
       const allContent = knowledgeBase.map((kb: KnowledgeBaseEntry) => kb.content).join('\n\n---\n\n');
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: `Analyze the following viral UGC scripts and documents. 
+      const resp = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gemini-3.8-flash',
+          userId: currentUserId,
+          parts: [{
+            text: `Analyze the following viral UGC scripts and documents. 
         Extract a "Viral Strategy" that includes:
         1. Common Hook Patterns
         2. Pacing and Timing Secrets
@@ -236,11 +240,14 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
         SCRIPTS TO ANALYZE:
         ${allContent}
         
-        Return a concise, high-impact "Viral Strategy" that can be used to guide future script generation.`,
+        Return a concise, high-impact "Viral Strategy" that can be used to guide future script generation.`
+          }]
+        })
       });
 
-      const strategy = response.text || '';
-      setTrainedStrategy(strategy);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'Training failed');
+      setTrainedStrategy(data.text || '');
     } catch (error) {
       console.error('Training failed:', error);
     } finally {
@@ -250,17 +257,23 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
 
   const testApiConnection = async () => {
     const {
-      getAI, showToast, handleApiError, setIsTestingApi,
+      currentUserId, showToast, handleApiError, setIsTestingApi,
     } = ctxRef.current;
     setIsTestingApi(true);
     try {
-      const ai = getAI();
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: "API Connection Test. Respond with 'OK' if you can hear me.",
+      const resp = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gemini-3.8-flash',
+          userId: currentUserId,
+          parts: [{ text: "API Connection Test. Respond with 'OK' if you can hear me." }]
+        })
       });
-      if (response.text?.toLowerCase().includes('ok')) {
-        showToast("API Connection Verified: Success", "success");
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'API connection failed');
+      if (String(data.text || '').toLowerCase().includes('ok')) {
+        showToast("API Connection Verified: Success (Vertex AI)", "success");
       } else {
         showToast("API Connection Verified: Unexpected Response", "info");
       }

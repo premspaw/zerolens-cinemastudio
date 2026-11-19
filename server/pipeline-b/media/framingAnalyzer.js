@@ -146,9 +146,10 @@ export async function analyzeSpeakerFraming({
   ].join('\n');
 
   try {
+    // Route fast framing vision through PRIMARY_MODEL (gemini-4-hydrogen)
     const res = await callUnifiedDirectorLLM({
-      role: 'argon',
-      engine: 'argon',
+      role: 'router',
+      engine: 'hydrogen',
       preferGemini: true,
       systemInstruction: 'You are a precise computer-vision film director that returns strict JSON coordinates.',
       userPrompt: prompt,

@@ -20,7 +20,7 @@ interface ConsolePopoversProps {
   activePopover: "format" | "engine" | "timing" | "voice" | null;
   setActivePopover: (v: "format" | "engine" | "timing" | "voice" | null) => void;
   studioMode: "create" | "autoEdit";
-  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
+  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
   setAutoEditTemplate: (t: any) => void;
   engine?: EngineType;
   setEngine?: (e: EngineType) => void;
@@ -544,40 +544,67 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
               : FORMAT_OPTIONS.map((f) => {
                   const isSelected = format === f.id;
                   return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => {
-                        setFormat(f.id);
-                        setActivePopover(null);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[12px] text-left transition ${
-                        isSelected
-                          ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs font-bold"
-                          : "hover:bg-[#1C1F2B] text-white"
-                      }`}
-                    >
-                      <span
-                        className="w-6 h-6 rounded-full border border-[#2A2E3D] grid place-items-center text-[10px] font-bold shrink-0 shadow-xs"
-                        style={{
-                          background: f.swatch,
-                          color: f.id === "blackNeon" ? "white" : "#111",
+                    <div key={f.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormat(f.id);
+                          setActivePopover(null);
                         }}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[12px] text-left transition ${
+                          isSelected
+                            ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs font-bold"
+                            : "hover:bg-[#1C1F2B] text-white"
+                        }`}
                       >
-                        Aa
-                      </span>
-                      <span className="flex-1">
-                        <span className="block text-[12px] font-semibold">{f.label}</span>
                         <span
-                          className={`block mono text-[9.5px] ${
-                            isSelected ? "text-[#0A0B0E]/70" : "text-[#C0C2B8]"
-                          }`}
+                          className="w-6 h-6 rounded-full border border-[#2A2E3D] grid place-items-center text-[10px] font-bold shrink-0 shadow-xs"
+                          style={{
+                            background: f.swatch,
+                            color: f.id === "blackNeon" ? "white" : "#111",
+                          }}
                         >
-                          {f.desc}
+                          {f.id === "motion3d" ? "3D" : "Aa"}
                         </span>
-                      </span>
-                      {isSelected && <Check size={16} className="text-[#0A0B0E]" />}
-                    </button>
+                        <span className="flex-1">
+                          <span className="block text-[12px] font-semibold">{f.label}</span>
+                          <span
+                            className={`block mono text-[9.5px] ${
+                              isSelected ? "text-[#0A0B0E]/70" : "text-[#C0C2B8]"
+                            }`}
+                          >
+                            {f.desc}
+                          </span>
+                        </span>
+                        {isSelected && <Check size={16} className="text-[#0A0B0E]" />}
+                      </button>
+                      {f.id === "motion3d" && (
+                        <div className="pl-9 pr-2 pb-1.5 pt-1 flex flex-wrap gap-1">
+                          {[
+                            { label: "3D Product", dot: "#E4002B" },
+                            { label: "Kinetic Poster", dot: "#FF2A85" },
+                            { label: "Medical Luxury", dot: "#0D9488" },
+                            { label: "SaaS UI", dot: "#38BDF8" },
+                            { label: "Educational", dot: "#2563EB" },
+                          ].map((sub) => (
+                            <button
+                              key={sub.label}
+                              type="button"
+                              onClick={() => {
+                                setFormat("motion3d");
+                                setActivePopover(null);
+                                if (onOpenTemplateHouse) onOpenTemplateHouse();
+                              }}
+                              title={`Preview ${sub.label} in Template House`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#10131C] border border-[#2E364D] hover:border-[#D5FF40]/60 text-[9px] mono text-[#D7DBE8] hover:text-[#D5FF40] transition cursor-pointer"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: sub.dot }} />
+                              <span>{sub.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
           </div>

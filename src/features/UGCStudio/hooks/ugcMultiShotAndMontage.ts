@@ -719,9 +719,12 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
         let primaryImage: string | undefined = allRefImages[0];
         let secondaryImage: string | undefined = allRefImages[1];
 
-        const targetModel = imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.5-sunburst'
-          : imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.5-flare'
-          : 'gpt-image-2';
+        const targetModel =
+          imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst'
+            ? 'gpt-image-2.6-sunburst'
+            : imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare'
+            ? 'gpt-image-2.6-flare'
+            : 'gpt-image-2';
 
         setMontageImgProgressMsg(`${targetModel} Generating…`);
         const gptRes = await fetch(getApiUrl('/api/generate-image'), {

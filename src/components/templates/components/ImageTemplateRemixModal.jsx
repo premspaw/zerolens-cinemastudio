@@ -17,9 +17,17 @@ export function ImageTemplateRemixModal({ template, onClose }) {
     templateImageUrl,
     adminExtraRefs,
     activeModelMeta,
+    activeQualityMeta,
+    activeCost,
     setSelectedModel,
     aspectRatio,
     setAspectRatio,
+    quality,
+    setQuality,
+    outputFormat,
+    setOutputFormat,
+    background,
+    setBackground,
     includeTemplateRef,
     setIncludeTemplateRef,
     userPhotos,
@@ -254,9 +262,17 @@ export function ImageTemplateRemixModal({ template, onClose }) {
           openDropdown={openDropdown}
           composerToolbarRef={composerToolbarRef}
           activeModelMeta={activeModelMeta}
+          activeQualityMeta={activeQualityMeta}
+          activeCost={activeCost}
           setSelectedModel={setSelectedModel}
           aspectRatio={aspectRatio}
           setAspectRatio={setAspectRatio}
+          quality={quality}
+          setQuality={setQuality}
+          outputFormat={outputFormat}
+          setOutputFormat={setOutputFormat}
+          background={background}
+          setBackground={setBackground}
           isGenerating={isGenerating}
           activeTurnId={activeTurnId}
           elapsedSec={elapsedSec}

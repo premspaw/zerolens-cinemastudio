@@ -124,17 +124,43 @@ export function createEditsContext(router, deps = {}) {
   // Per-user ZeroEdits reel & script library in R2 (same pattern as YourVoice:
   // one JSON file per user at users/<userId>/<storeName>.json with local disk
   // fallback so data survives refresh, server restarts, and device changes).
+  // Strict multi-tenant isolation: shared placeholder IDs (anon, default-creator,
+  // guest, etc.) are NEVER read or written as a shared library.
   // ──────────────────────────────────────────────────────────────────────────
+  const SHARED_PLACEHOLDER_USER_IDS = new Set([
+    '',
+    'anon',
+    'anonymous',
+    'default',
+    'default-creator',
+    'default_creator',
+    'guest',
+    'public',
+    'unknown',
+    'null',
+    'undefined',
+  ]);
+  const isSharedPlaceholderUserId = (raw) =>
+    SHARED_PLACEHOLDER_USER_IDS.has(String(raw || '').trim().toLowerCase());
   const cleanReelsUserId = (raw) =>
     String(raw || 'anon').trim().replace(/[^\w-]+/g, '_') || 'anon';
-  const reelsUserId = (req) =>
-    cleanReelsUserId(req.headers['x-user-id'] || req.body?.userId || req.query?.userId || 'anon');
+  const reelsUserId = (req) => {
+    const raw = req.headers['x-user-id'] || req.body?.userId || req.query?.userId || '';
+    if (isSharedPlaceholderUserId(raw)) return null;
+    return cleanReelsUserId(raw);
+  };
   const resolveVerifiedReelsUserId = async (req) => {
     if (req.headers.authorization && typeof deps.requireAuth === 'function') {
       try {
         const user = await deps.requireAuth(req);
-        if (user?.id) return cleanReelsUserId(user.id);
-      } catch (_) {}
+        if (user?.id && !isSharedPlaceholderUserId(user.id)) {
+          return cleanReelsUserId(user.id);
+        }
+        return null;
+      } catch (_) {
+        // Never fall back to a spoofable query/header/shared ID when a Bearer token fails verification
+        return null;
+      }
     }
     return reelsUserId(req);
   };
@@ -260,11 +286,14 @@ export function createEditsContext(router, deps = {}) {
   };
 
   const readUserReels = async (userId) => {
-    const parsed = await readUserJson(userId, 'zeroedits-reels', []);
+    if (!userId || isSharedPlaceholderUserId(userId)) return [];
+    const uid = cleanReelsUserId(userId);
+    const parsed = await readUserJson(uid, 'zeroedits-reels', []);
     const rawList = Array.isArray(parsed) ? parsed : [];
-    const { cleaned, changed } = sanitizeAndFilterReels(rawList);
-    if (changed) {
-      writeUserJson(userId, 'zeroedits-reels', cleaned).catch(() => {});
+    const ownedOnly = rawList.filter((r) => !r?.ownerUserId || cleanReelsUserId(r.ownerUserId) === uid);
+    const { cleaned, changed } = sanitizeAndFilterReels(ownedOnly);
+    if (changed || ownedOnly.length !== rawList.length) {
+      writeUserJson(uid, 'zeroedits-reels', cleaned).catch(() => {});
     }
     return cleaned;
   };
@@ -435,7 +464,7 @@ export function createEditsContext(router, deps = {}) {
   return {
     deps, storage, consumeCredits, upload, EDITS_ASYNC_JOBS, isAsyncJobRequest, runAsyncEditsJob,
     STORYBANK_DIR, PROJECTS_DIR, PROJECTS_INDEX_FILE, SESSIONS_FILE, CREATOR_CONTEXT_FILE, PERSONAL_MD_FILE, USER_JSON_DIR, RUNS_ROOT,
-    ensureDirs, cleanReelsUserId, reelsUserId, resolveVerifiedReelsUserId, isSafeProjectId, reelsDbPath, scriptsDbPath,
+    ensureDirs, isSharedPlaceholderUserId, cleanReelsUserId, reelsUserId, resolveVerifiedReelsUserId, isSafeProjectId, reelsDbPath, scriptsDbPath,
     r2JsonReady, userDiskFile, readUserJson, writeUserJson, sanitizeAndFilterReels, readUserReels,
     DEFAULT_META_API_KEY, META_MODELS, getMetaBaseUrl, getModelApiKey, callMetaChat, parseJsonFromText,
     memorySessions, scheduleSessionsFlush, getSession, sendTake,

@@ -14,11 +14,168 @@ import { renderClayReelToMp4 } from '../../clayPipelineRenderer.js';
 import { editsRenderQueue } from '../../../lib/editsQueue.js';
 import { streamFileWithRange } from './renderExportRouter.js';
 import { getRegisteredTemplateManifests } from '../templates/templateManifests.js';
+import { buildMotion3dFallbackCode } from '../templates/motion3d/motion3dGenerator.js';
 
 const DEMO_STORAGE_DIR = path.join(process.cwd(), 'workspace', 'template-demos');
+const SAVED_DEMOS_DIR = path.join(process.cwd(), 'server', 'routes', 'edits', 'templates', 'motion3d', 'demos');
+const R2_MANIFEST_PATH = path.join(DEMO_STORAGE_DIR, 'r2-manifest.json');
 const inFlightDemoRenders = new Map();
 
+function sanitizeDemoId(id) {
+  return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function readR2Manifest() {
+  try {
+    if (fs.existsSync(R2_MANIFEST_PATH)) {
+      return JSON.parse(fs.readFileSync(R2_MANIFEST_PATH, 'utf-8')) || {};
+    }
+  } catch (_) {}
+  return {};
+}
+
+function writeR2ManifestEntry(id, r2Url) {
+  if (!r2Url) return;
+  try {
+    fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
+    const manifest = readR2Manifest();
+    manifest[sanitizeDemoId(id)] = { url: r2Url, updatedAt: new Date().toISOString() };
+    fs.writeFileSync(R2_MANIFEST_PATH, JSON.stringify(manifest, null, 2), 'utf-8');
+  } catch (_) {}
+}
+
+function loadSavedTemplateDemo(id) {
+  const safeId = sanitizeDemoId(id);
+  const candidates = [
+    path.join(SAVED_DEMOS_DIR, `${safeId}.json`),
+    path.join(DEMO_STORAGE_DIR, `${safeId}.json`),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
+        if (parsed && typeof parsed.code === 'string' && parsed.code.trim().length > 50) {
+          return parsed;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
 export const TEMPLATE_HOUSE_CATALOG = [
+  {
+    id: 'motion3d',
+    targetFormat: 'motion3d',
+    label: '3D Motion (Adaptive)',
+    shortLabel: '3D Motion',
+    category: '3D Motion',
+    tagline: 'Prompt-adaptive Three.js 3D products, kinetic posters, medical luxury & SaaS spatial UI.',
+    swatch: 'linear-gradient(135deg, #E4002B 0%, #FFB800 50%, #0C0A09 100%)',
+    accent: '#FFB800',
+    demoDurationSec: 6,
+    samplePrompt: '5 sec video for KFC Bucket Fest promotion ₹399',
+    sampleBeats: [
+      { id: 1, start: 0, end: 1.5, headline: 'CRAVING THE CRUNCH?', script: 'Hot and crispy crunch in every bite.' },
+      { id: 2, start: 1.5, end: 4.1, headline: 'HOT & CRISPY · 10 PC', script: 'Ten pieces packed in the iconic striped bucket.' },
+      { id: 3, start: 4.1, end: 6.0, headline: 'ORDER NOW · ₹399', script: 'Order on the KFC App for ₹399.' },
+    ],
+  },
+  {
+    id: 'motion3d-product',
+    targetFormat: 'motion3d',
+    forceArchetype: 'PHYSICAL_3D_PRODUCT',
+    forceDomainSubType: 'product_promo',
+    label: '3D Product Promo',
+    shortLabel: '3D Product',
+    category: '3D Motion',
+    tagline: 'Three.js 3D product hero with wrap-around label, anisotropic rim glare & particle bursts.',
+    swatch: 'linear-gradient(135deg, #090A0F 0%, #CCFF00 55%, #00F0FF 100%)',
+    accent: '#CCFF00',
+    demoDurationSec: 6,
+    samplePrompt: 'Gym Whey Protein Isolate Tub promo with electric volt lime rim lighting',
+    sampleBeats: [
+      { id: 1, start: 0, end: 1.5, headline: 'FUEL EVERY REP', script: 'Pure isolate fuel engineered for peak recovery.' },
+      { id: 2, start: 1.5, end: 4.1, headline: '27G ISOLATE · ZERO SUGAR', script: 'Spinning 3D protein tub with volt energy burst.' },
+      { id: 3, start: 4.1, end: 6.0, headline: 'APEX WHEY PRO', script: 'Shop Apex Whey Pro now.' },
+    ],
+  },
+  {
+    id: 'motion3d-poster',
+    targetFormat: 'motion3d',
+    forceArchetype: 'KINETIC_RETAIL_POSTER',
+    forceDomainSubType: 'retail_offer',
+    label: 'Kinetic Retail Poster',
+    shortLabel: 'Poster',
+    category: '3D Motion',
+    tagline: 'High-contrast beat color inversions, diagonal speed stripes & rotated retail sticker stamps.',
+    swatch: 'linear-gradient(135deg, #FF2A85 0%, #FFE600 55%, #0B0B10 100%)',
+    accent: '#FF2A85',
+    demoDurationSec: 6,
+    samplePrompt: 'Flash Sale 50% OFF weekend drop promotional poster reel',
+    sampleBeats: [
+      { id: 1, start: 0, end: 1.5, headline: 'FLASH DROP LIVE', script: 'Weekend exclusive drop starts right now.' },
+      { id: 2, start: 1.5, end: 4.1, headline: '50% OFF · LIMITED RUN', script: 'Bold high-contrast kinetic poster promo.' },
+      { id: 3, start: 4.1, end: 6.0, headline: 'CLAIM OFFER NOW', script: 'Grab yours before the timer runs out.' },
+    ],
+  },
+  {
+    id: 'motion3d-medical',
+    targetFormat: 'motion3d',
+    forceArchetype: 'EDITORIAL_LUXURY',
+    forceDomainSubType: 'medical_luxury',
+    label: 'Medical & Luxury',
+    shortLabel: 'Medical',
+    category: '3D Motion',
+    tagline: 'Clinical emerald & champagne gold PBR pedestals with slow caustic glare & serif typography.',
+    swatch: 'linear-gradient(135deg, #0D9488 0%, #D4AF37 55%, #0B1316 100%)',
+    accent: '#D4AF37',
+    demoDurationSec: 6,
+    samplePrompt: 'Derma Aura Skin & Hair Clinic clinical serum promo with champagne gold caustic lighting',
+    sampleBeats: [
+      { id: 1, start: 0, end: 1.5, headline: 'CLINICAL RADIANCE', script: 'Dermatologist-led skin and hair restoration.' },
+      { id: 2, start: 1.5, end: 4.1, headline: 'DERMATOLOGIST PROTOCOL', script: 'Sculpted glass serum pedestal under gold caustic light.' },
+      { id: 3, start: 4.1, end: 6.0, headline: 'BOOK CONSULTATION', script: 'Reserve your private clinic consultation.' },
+    ],
+  },
+  {
+    id: 'motion3d-saas',
+    targetFormat: 'motion3d',
+    forceArchetype: 'SAAS_SPATIAL_UI',
+    forceDomainSubType: 'saas_ui',
+    label: 'SaaS Spatial UI',
+    shortLabel: 'SaaS UI',
+    category: '3D Motion',
+    tagline: 'gl3d.js WebGL2 3D supersampled UI panels with glass sheen sweep & continuous orbit camera.',
+    swatch: 'linear-gradient(135deg, #07080C 0%, #38BDF8 55%, #818CF8 100%)',
+    accent: '#38BDF8',
+    demoDurationSec: 6,
+    samplePrompt: 'ZeroLens AI SaaS dashboard launch video with 3D spatial UI panels',
+    sampleBeats: [
+      { id: 1, start: 0, end: 1.5, headline: 'SHIP 10X FASTER', script: 'Your creative workflow in spatial 3D.' },
+      { id: 2, start: 1.5, end: 4.1, headline: 'REAL-TIME WORKSPACE', script: 'Live telemetry dashboards orbiting with glass sheen.' },
+      { id: 3, start: 4.1, end: 6.0, headline: 'START FREE TRIAL', script: 'Launch your workspace in seconds.' },
+    ],
+  },
+  {
+    id: 'motion3d-edu',
+    targetFormat: 'motion3d',
+    forceArchetype: 'PHYSICAL_3D_PRODUCT',
+    forceDomainSubType: 'educational',
+    label: 'Educational 3D',
+    shortLabel: 'Edu 3D',
+    category: '3D Motion',
+    tagline: '3D orbital knowledge prism, step-by-step concept rings & crisp educational motion breakdowns.',
+    swatch: 'linear-gradient(135deg, #0F172A 0%, #2563EB 55%, #F59E0B 100%)',
+    accent: '#2563EB',
+    demoDurationSec: 6,
+    samplePrompt: 'Educational 3D explainer on how orbital physics and gravity work in 3 steps',
+    sampleBeats: [
+      { id: 1, start: 0, end: 1.5, headline: 'MASTER THE CONCEPT', script: 'Break complex science into three clear visual steps.' },
+      { id: 2, start: 1.5, end: 4.1, headline: 'VISUAL BREAKDOWN', script: '3D geometric prism and orbiting rings show the mechanics.' },
+      { id: 3, start: 4.1, end: 6.0, headline: 'LEARN STEP BY STEP', script: 'Understand every layer at a glance.' },
+    ],
+  },
   {
     id: 'toon3d',
     label: 'Toon 3D Story',
@@ -395,7 +552,40 @@ function getDemoMp4Path(id) {
 }
 
 function buildTemplateDemoPreview(item) {
-  const engineFormat = PIPELINE_A_TEMPLATES[item.id] ? item.id : 'paperCard';
+  const saved = loadSavedTemplateDemo(item.id);
+  if (saved) {
+    return {
+      code: saved.code,
+      source: saved.generatedBy || 'hydrogen',
+      storyboard: saved.storyboard || {
+        title: item.label,
+        duration: item.demoDurationSec || 6,
+        format: item.targetFormat || item.id,
+        beats: item.sampleBeats,
+      },
+    };
+  }
+  const engineFormat = item.targetFormat || (PIPELINE_A_TEMPLATES[item.id] ? item.id : 'paperCard');
+  if (engineFormat === 'motion3d') {
+    const code = buildMotion3dFallbackCode({
+      beats: item.sampleBeats,
+      duration: item.demoDurationSec || 6,
+      topic: item.samplePrompt,
+      forceArchetype: item.forceArchetype || null,
+      forceDomainSubType: item.forceDomainSubType || null,
+      asHtml: true,
+    });
+    return {
+      code,
+      source: 'fallback',
+      storyboard: {
+        title: item.label,
+        duration: item.demoDurationSec || 6,
+        format: 'motion3d',
+        beats: item.sampleBeats,
+      },
+    };
+  }
   return buildPipelineATemplateCode({
     beats: item.sampleBeats,
     format: engineFormat,
@@ -404,11 +594,33 @@ function buildTemplateDemoPreview(item) {
   });
 }
 
-async function ensureTemplateDemoMp4(item, ctx) {
+async function uploadDemoMp4ToR2(itemId, mp4Path, ctx) {
+  if (typeof ctx?.storage?.uploadToR2 !== 'function') return null;
+  try {
+    const buf = fs.readFileSync(mp4Path);
+    const r2Url = await ctx.storage.uploadToR2(
+      buf,
+      `template-demos/${sanitizeDemoId(itemId)}.mp4`,
+      'video/mp4'
+    );
+    if (r2Url) writeR2ManifestEntry(itemId, r2Url);
+    return r2Url || null;
+  } catch (err) {
+    console.warn(`[TemplateHouse] R2 upload failed for ${itemId}:`, err?.message || err);
+    return null;
+  }
+}
+
+async function ensureTemplateDemoMp4(item, ctx, { force = false } = {}) {
   fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
   const targetPath = getDemoMp4Path(item.id);
-  if (fs.existsSync(targetPath) && fs.statSync(targetPath).size > 4096) {
-    return { filePath: targetPath, cached: true };
+  if (!force && fs.existsSync(targetPath) && fs.statSync(targetPath).size > 4096) {
+    const manifest = readR2Manifest();
+    let r2Url = manifest[sanitizeDemoId(item.id)]?.url || null;
+    if (!r2Url) {
+      r2Url = await uploadDemoMp4ToR2(item.id, targetPath, ctx);
+    }
+    return { filePath: targetPath, cached: true, r2Url };
   }
 
   if (inFlightDemoRenders.has(item.id)) {
@@ -419,7 +631,7 @@ async function ensureTemplateDemoMp4(item, ctx) {
     try {
       const built = buildTemplateDemoPreview(item);
       const rendered = await editsRenderQueue.run('render-video', async () => {
-        if (fs.existsSync(targetPath) && fs.statSync(targetPath).size > 4096) {
+        if (!force && fs.existsSync(targetPath) && fs.statSync(targetPath).size > 4096) {
           return { outMp4Path: targetPath, alreadyReady: true };
         }
         return renderClayReelToMp4({
@@ -435,7 +647,8 @@ async function ensureTemplateDemoMp4(item, ctx) {
       });
 
       if (rendered?.alreadyReady && fs.existsSync(targetPath)) {
-        return { filePath: targetPath, cached: true };
+        const manifest = readR2Manifest();
+        return { filePath: targetPath, cached: true, r2Url: manifest[sanitizeDemoId(item.id)]?.url || null };
       }
 
       if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
@@ -453,17 +666,7 @@ async function ensureTemplateDemoMp4(item, ctx) {
         }
       } catch (_) {}
 
-      let r2Url = null;
-      try {
-        if (ctx?.storage?.isR2Configured?.() && typeof ctx?.storage?.uploadToR2 === 'function') {
-          r2Url = await ctx.storage.uploadToR2(
-            fs.createReadStream(targetPath),
-            `template-demos/${item.id}.mp4`,
-            'video/mp4'
-          );
-        }
-      } catch (_) {}
-
+      const r2Url = await uploadDemoMp4ToR2(item.id, targetPath, ctx);
       return { filePath: targetPath, cached: false, r2Url };
     } finally {
       inFlightDemoRenders.delete(item.id);
@@ -479,11 +682,15 @@ export function createTemplateHouseRouter(ctx) {
 
   const handleListCatalog = (_req, res) => {
     fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
+    const manifest = readR2Manifest();
     const items = getAllCatalogItems().map((item) => {
       const mp4Path = getDemoMp4Path(item.id);
       const demoReady = fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096;
+      const saved = loadSavedTemplateDemo(item.id);
+      const r2Url = manifest[sanitizeDemoId(item.id)]?.url || saved?.r2Url || null;
       return {
         id: item.id,
+        targetFormat: item.targetFormat || item.id,
         label: item.label,
         shortLabel: item.shortLabel,
         category: item.category,
@@ -493,6 +700,8 @@ export function createTemplateHouseRouter(ctx) {
         demoDurationSec: item.demoDurationSec,
         samplePrompt: item.samplePrompt,
         demoReady,
+        hasSavedHydrogenDemo: !!saved,
+        r2Url,
         demoVideoUrl: `/api/template-house/${item.id}/demo.mp4`,
         previewEndpoint: `/api/template-house/${item.id}/preview`,
         generateEndpoint: `/api/template-house/${item.id}/generate`,
@@ -512,6 +721,7 @@ export function createTemplateHouseRouter(ctx) {
       data: {
         id: item.id,
         duration: item.demoDurationSec || 6,
+        source: built.source || 'template',
         previewCode: built.code,
         storyboard: built.storyboard,
       },
@@ -547,14 +757,16 @@ export function createTemplateHouseRouter(ctx) {
     if (!item) {
       return res.status(404).json({ success: false, error: 'Unknown template ID' });
     }
+    const force = req.query.force === '1' || req.body?.force === true;
     try {
-      const result = await ensureTemplateDemoMp4(item, ctx);
+      const result = await ensureTemplateDemoMp4(item, ctx, { force });
       return res.json({
         success: true,
         data: {
           id: item.id,
           cached: result.cached,
           demoReady: true,
+          r2Url: result.r2Url || null,
           demoVideoUrl: `/api/template-house/${item.id}/demo.mp4`,
         },
       });
@@ -563,12 +775,13 @@ export function createTemplateHouseRouter(ctx) {
     }
   };
 
-  const handleGenerateAllDemos = async (_req, res) => {
+  const handleGenerateAllDemos = async (req, res) => {
+    const force = req.query.force === '1' || req.body?.force === true;
     const results = [];
     for (const item of getAllCatalogItems()) {
       try {
-        const out = await ensureTemplateDemoMp4(item, ctx);
-        results.push({ id: item.id, ok: true, cached: out.cached });
+        const out = await ensureTemplateDemoMp4(item, ctx, { force });
+        results.push({ id: item.id, ok: true, cached: out.cached, r2Url: out.r2Url || null });
       } catch (err) {
         results.push({ id: item.id, ok: false, error: err?.message || 'failed' });
       }

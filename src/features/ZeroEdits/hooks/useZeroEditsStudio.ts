@@ -334,7 +334,35 @@ export function useZeroEditsStudio() {
     return true;
   };
 
-  // Load persisted history safely on client mount
+  // Strict per-user isolation: NEVER fall back to a shared "default-creator" or "anon" bucket.
+  const effectiveUserId = useMemo(() => {
+    const raw = String(userId || "").trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    if (
+      lower === "anon" ||
+      lower === "anonymous" ||
+      lower === "default" ||
+      lower === "default-creator" ||
+      lower === "default_creator" ||
+      lower === "guest" ||
+      lower === "public"
+    ) {
+      return null;
+    }
+    return raw;
+  }, [userId]);
+  const reelsStorageKey = effectiveUserId ? `paper_studio_reels_v5_${effectiveUserId}` : null;
+  const selectedStorageKey = effectiveUserId
+    ? `paper_studio_selected_reel_v2_${effectiveUserId}`
+    : null;
+  const activeUserIdRef = useRef<string | null>(effectiveUserId);
+  activeUserIdRef.current = effectiveUserId;
+  const cloudHydratedForRef = useRef<string | null>(null);
+  const cloudReelsJsonRef = useRef<string>("");
+  const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // One-time mount setup (tab query param, pageshow guard, clear legacy unscoped global cache)
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -361,16 +389,100 @@ export function useZeroEditsStudio() {
     window.addEventListener("pageshow", handlePageShow);
 
     try {
-      const saved = localStorage.getItem("paper_studio_reels_v4");
-      const savedSelectedId = localStorage.getItem("paper_studio_selected_reel_v1");
+      // Purge legacy unscoped localStorage keys so reels from a previous account on this browser can never leak
+      ["paper_studio_reels_v1", "paper_studio_reels_v2", "paper_studio_reels_v3", "paper_studio_reels_v4", "paper_studio_selected_reel_v1"].forEach((k) => {
+        try {
+          localStorage.removeItem(k);
+        } catch {}
+      });
       const rawSavedScroll = sessionStorage.getItem("paper_studio_chat_scroll_v1");
       const savedScroll = rawSavedScroll !== null ? Number(rawSavedScroll) : NaN;
       restoreChatScrollRef.current =
         Number.isFinite(savedScroll) && savedScroll >= 0 ? savedScroll : null;
+    } catch {}
+    hasHydratedHistoryRef.current = true;
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
+
+  useEffect(() => {
+    if (skipSelectedPersistRef.current) {
+      skipSelectedPersistRef.current = false;
+      return;
+    }
+    if (selectedMessageId && selectedStorageKey) {
+      try {
+        localStorage.setItem(selectedStorageKey, selectedMessageId);
+      } catch {}
+    }
+  }, [selectedMessageId, selectedStorageKey]);
+
+  // Save history to per-user localStorage cache only after this exact user's library has hydrated
+  useEffect(() => {
+    if (!hasHydratedHistoryRef.current) return;
+    if (!effectiveUserId || !reelsStorageKey) return;
+    if (cloudHydratedForRef.current !== effectiveUserId) return;
+    if (!messages || messages.length === 0) return;
+    const timer = setTimeout(() => {
+      try {
+        const ownedMessages = messages.filter(
+          (m: any) => !isRealReel(m) || !m?.ownerUserId || m.ownerUserId === effectiveUserId
+        );
+        localStorage.setItem(
+          reelsStorageKey,
+          JSON.stringify(slimReelsForStorage(ownedMessages))
+        );
+      } catch {
+        try {
+          const ultraSlim = slimReelsForStorage(messages.slice(-5)).map((m: any) => ({
+            ...m,
+            audioStory: m?.audioStory
+              ? { ...m.audioStory, audioDataUrl: undefined, waveform: undefined }
+              : undefined,
+          }));
+          localStorage.setItem(reelsStorageKey, JSON.stringify(ultraSlim));
+        } catch {
+          // Browser storage full — R2 copy remains the durable store
+        }
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [messages, effectiveUserId, reelsStorageKey]);
+
+  // ── Per-user reel library in R2 + server disk: users/<userId>/zeroedits-reels.json ──
+  // Reset state cleanly whenever the signed-in user changes so Admin/User A videos
+  // can NEVER bleed into User B or logged-out visitors.
+  useEffect(() => {
+    if (cloudSaveTimerRef.current) {
+      clearTimeout(cloudSaveTimerRef.current);
+      cloudSaveTimerRef.current = null;
+    }
+    cloudHydratedRef.current = false;
+    cloudHydratedForRef.current = null;
+    cloudReelsJsonRef.current = "";
+
+    if (!effectiveUserId || !reelsStorageKey) {
+      // Signed out or auth not resolved yet: show only public showcase templates, never another user's videos
+      skipNextMessageScrollRef.current = true;
+      setMessages(SHOWCASE_REELS);
+      setSelectedMessageId("reel-1");
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    // 1. Hydrate instant per-user localStorage cache (strictly scoped to effectiveUserId)
+    let localInitial: ChatMessageItem[] = SHOWCASE_REELS;
+    let preferredSelectedId: string | null = "reel-1";
+    try {
+      const saved = localStorage.getItem(reelsStorageKey);
+      const savedSelectedId = selectedStorageKey ? localStorage.getItem(selectedStorageKey) : null;
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const cleaned = parsed.filter(filterValidHydratedReel);
+          const cleaned = parsed
+            .filter(filterValidHydratedReel)
+            .filter((m: any) => !isRealReel(m) || !m?.ownerUserId || m.ownerUserId === effectiveUserId);
           const repaired = cleaned.map((m: any) => {
             const cleanedText =
               typeof m?.text === "string"
@@ -400,143 +512,128 @@ export function useZeroEditsStudio() {
               : { ...strippedProcedural, text: cleanedText };
           });
           if (repaired.length > 0) {
-            skipNextMessageScrollRef.current = true;
-            setMessages(repaired);
+            localInitial = repaired;
             const lastRealReel = [...repaired].reverse().find(isRealReel);
             const fallbackId = lastRealReel?.id || repaired[repaired.length - 1]?.id || "reel-1";
-            const preferredId =
+            preferredSelectedId =
               savedSelectedId && repaired.some((m: any) => m?.id === savedSelectedId)
                 ? savedSelectedId
                 : fallbackId;
-            setSelectedMessageId(preferredId);
-
-            // Auto-recover any Pipeline B message whose run completed on disk
-            repaired.forEach((m: any) => {
-              if (
-                m?.pipelineBRunId &&
-                (!m?.videoUrl ||
-                  m?.generationStatus === "error" ||
-                  m?.generationStatus === "rendering" ||
-                  m?.generationStatus === "storyboarding" ||
-                  !Array.isArray(m?.beats) ||
-                  m?.beats.length === 0)
-              ) {
-                fetch(`/api/pipeline-b/status/${m.pipelineBRunId}`)
-                  .then((r) => (r.ok ? r.json() : null))
-                  .then((data) => {
-                    const st = data?.state || data?.result;
-                    const isDone = (data?.status === "COMPLETED" || st?.status === "completed" || st?.currentStage === "PREVIEW_READY");
-                    if (st && isDone && (st.editPlan || st.manifest)) {
-                      const unwrappedSt =
-          st?.editPlan && typeof st.editPlan === "object" && st.editPlan.editPlan
-            ? { ...st, ...st.editPlan }
-            : st;
-        const editPlan = unwrappedSt?.editPlan || unwrappedSt;
-                      if (editPlan.samBox) {
-                        delete editPlan.samBox.frameMasks;
-                      }
-                      const beats = buildBeatsFromEditPlan(editPlan);
-                      const rId = st.runId || m.pipelineBRunId;
-                      const bust = Date.now();
-                      const resolvedCleanUrl = data?.cleanVideoUrl || st?.cleanVideoUrl || editPlan?.cleanVideoUrl || `/api/pipeline-b/media/${rId}/clean?t=${bust}`;
-                      const resolvedSfx = data?.soundEffectsUrl || st?.soundEffectsUrl || editPlan?.soundEffectsUrl;
-                      setMessages((prev) =>
-                        prev.map((msg) =>
-                          msg.id === m.id
-                            ? {
-                                ...msg,
-                                generationStatus: "ready",
-                                generationError: undefined,
-                                pipeline: "pipeline-b",
-                                pipelineBRunId: rId,
-                                videoUrl: resolvedCleanUrl,
-                                finalDownloadUrl: data?.finalVideoUrl || st?.finalVideoUrl || `/api/pipeline-b/media/${rId}/final?t=${bust}`,
-                                sparkCode: data?.sparkCode || data?.motionCode || st?.sparkCode || st?.motionCode || st?.editPlan?.sparkCode || st?.editPlan?.motionCode || editPlan?.sparkCode || editPlan?.motionCode || msg.sparkCode || "",
-                                soundEffectsTrack: data?.soundEffectsTrack || st?.soundEffectsTrack || editPlan?.soundEffectsTrack || msg.soundEffectsTrack || (resolvedSfx ? { url: resolvedSfx } : undefined),
-                                editPlan,
-                                beats: beats.length > 0 ? beats : msg.beats,
-                                text:
-                                  msg.text && !msg.text.includes("interrupted")
-                                    ? msg.text
-                                    : "✨ Zee is done! Your edited reel is ready in the preview area.",
-                              }
-                            : msg
-                        )
-                      );
-                    }
-                  })
-                  .catch(() => {});
-              }
-            });
           }
         }
       }
     } catch (e) {
-      console.warn("Could not load reels from localStorage", e);
-    } finally {
-      hasHydratedHistoryRef.current = true;
+      console.warn("Could not load per-user reels from localStorage", e);
     }
-    return () => window.removeEventListener("pageshow", handlePageShow);
-  }, []);
 
-  useEffect(() => {
-    if (skipSelectedPersistRef.current) {
-      skipSelectedPersistRef.current = false;
-      return;
-    }
-    if (selectedMessageId)
-      localStorage.setItem("paper_studio_selected_reel_v1", selectedMessageId);
-  }, [selectedMessageId]);
+    skipNextMessageScrollRef.current = true;
+    setMessages(localInitial);
+    setSelectedMessageId(preferredSelectedId);
 
-  // Save history to localStorage (debounced instant cache only — durable copy is in R2)
-  useEffect(() => {
-    if (!hasHydratedHistoryRef.current) return;
-    if (!messages || messages.length === 0) return;
-    const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(
-          "paper_studio_reels_v4",
-          JSON.stringify(slimReelsForStorage(messages))
-        );
-      } catch {
-        try {
-          ["paper_studio_reels_v1", "paper_studio_reels_v2", "paper_studio_reels_v3"].forEach((k) =>
-            localStorage.removeItem(k)
-          );
-          const ultraSlim = slimReelsForStorage(messages.slice(-5)).map((m: any) => ({
-            ...m,
-            audioStory: m?.audioStory
-              ? { ...m.audioStory, audioDataUrl: undefined, waveform: undefined }
-              : undefined,
-          }));
-          localStorage.setItem("paper_studio_reels_v4", JSON.stringify(ultraSlim));
-        } catch {
-          // Browser storage full — R2 copy remains the durable store
-        }
+    // Auto-recover any of THIS user's Pipeline B messages whose run completed on disk
+    localInitial.forEach((m: any) => {
+      if (
+        m?.pipelineBRunId &&
+        (!m?.videoUrl ||
+          m?.generationStatus === "error" ||
+          m?.generationStatus === "rendering" ||
+          m?.generationStatus === "storyboarding" ||
+          !Array.isArray(m?.beats) ||
+          m?.beats.length === 0)
+      ) {
+        fetch(`/api/pipeline-b/status/${m.pipelineBRunId}`, {
+          headers: { "x-user-id": effectiveUserId },
+          signal: controller.signal,
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (cancelled || activeUserIdRef.current !== effectiveUserId) return;
+            const st = data?.state || data?.result;
+            const isDone =
+              data?.status === "COMPLETED" ||
+              st?.status === "completed" ||
+              st?.currentStage === "PREVIEW_READY";
+            if (st && isDone && (st.editPlan || st.manifest)) {
+              const unwrappedSt =
+                st?.editPlan && typeof st.editPlan === "object" && st.editPlan.editPlan
+                  ? { ...st, ...st.editPlan }
+                  : st;
+              const editPlan = unwrappedSt?.editPlan || unwrappedSt;
+              if (editPlan.samBox) {
+                delete editPlan.samBox.frameMasks;
+              }
+              const beats = buildBeatsFromEditPlan(editPlan);
+              const rId = st.runId || m.pipelineBRunId;
+              const bust = Date.now();
+              const resolvedCleanUrl =
+                data?.cleanVideoUrl ||
+                st?.cleanVideoUrl ||
+                editPlan?.cleanVideoUrl ||
+                `/api/pipeline-b/media/${rId}/clean?t=${bust}`;
+              const resolvedSfx =
+                data?.soundEffectsUrl || st?.soundEffectsUrl || editPlan?.soundEffectsUrl;
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === m.id
+                    ? {
+                        ...msg,
+                        ownerUserId: effectiveUserId,
+                        generationStatus: "ready",
+                        generationError: undefined,
+                        pipeline: "pipeline-b",
+                        pipelineBRunId: rId,
+                        videoUrl: resolvedCleanUrl,
+                        finalDownloadUrl:
+                          data?.finalVideoUrl ||
+                          st?.finalVideoUrl ||
+                          `/api/pipeline-b/media/${rId}/final?t=${bust}`,
+                        sparkCode:
+                          data?.sparkCode ||
+                          data?.motionCode ||
+                          st?.sparkCode ||
+                          st?.motionCode ||
+                          st?.editPlan?.sparkCode ||
+                          st?.editPlan?.motionCode ||
+                          editPlan?.sparkCode ||
+                          editPlan?.motionCode ||
+                          msg.sparkCode ||
+                          "",
+                        soundEffectsTrack:
+                          data?.soundEffectsTrack ||
+                          st?.soundEffectsTrack ||
+                          editPlan?.soundEffectsTrack ||
+                          msg.soundEffectsTrack ||
+                          (resolvedSfx ? { url: resolvedSfx } : undefined),
+                        editPlan,
+                        beats: beats.length > 0 ? beats : msg.beats,
+                        text:
+                          msg.text && !msg.text.includes("interrupted")
+                            ? msg.text
+                            : "✨ Zee is done! Your edited reel is ready in the preview area.",
+                      }
+                    : msg
+                )
+              );
+            }
+          })
+          .catch(() => {});
       }
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [messages]);
+    });
 
-  // ── Per-user reel library in R2 + server disk: users/<userId>/zeroedits-reels.json ──
-  const effectiveUserId = userId && userId !== "anon" ? userId : "default-creator";
-  const cloudReelsReadyForRef = useRef<string | null>(null);
-  const cloudReelsJsonRef = useRef<string>("");
-  const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Load this user's saved reels from server disk / R2 once hydrated.
-  useEffect(() => {
-    if (!hasHydratedHistoryRef.current) return;
-    if (cloudReelsReadyForRef.current === effectiveUserId) return;
-    cloudReelsReadyForRef.current = effectiveUserId;
+    // 2. Load THIS user's saved reels from server disk / R2
     fetch(`/api/zeroedits/reels?userId=${encodeURIComponent(effectiveUserId)}`, {
       headers: { "x-user-id": effectiveUserId },
+      signal: controller.signal,
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
+        if (cancelled || activeUserIdRef.current !== effectiveUserId) return;
         if (!json?.success) return;
         const cloud: any[] = Array.isArray(json.data) ? json.data : [];
-        const cleaned = cloud.filter(filterValidHydratedReel);
+        const cleaned = cloud
+          .filter(filterValidHydratedReel)
+          .filter((cm: any) => !cm?.ownerUserId || cm.ownerUserId === effectiveUserId)
+          .map((cm: any) => ({ ...cm, ownerUserId: effectiveUserId }));
         cloudReelsJsonRef.current = JSON.stringify(
           slimReelsForStorage(cleaned.filter(isRealReel))
         );
@@ -544,9 +641,11 @@ export function useZeroEditsStudio() {
           skipNextMessageScrollRef.current = true;
           setMessages((prev) => {
             const mergedMap = new Map<string, any>();
-            // Start with local messages so in-progress or freshly generated code is never lost
+            // Start only with showcase items + this user's own local messages
             (prev || []).forEach((m: any) => {
-              if (m?.id) mergedMap.set(m.id, m);
+              if (!m?.id) return;
+              if (isRealReel(m) && m.ownerUserId && m.ownerUserId !== effectiveUserId) return;
+              mergedMap.set(m.id, m);
             });
             // Merge cloud messages, keeping the richest version of sparkCode / beats
             cleaned.forEach((cm: any) => {
@@ -557,6 +656,7 @@ export function useZeroEditsStudio() {
                 mergedMap.set(cm.id, {
                   ...existing,
                   ...cm,
+                  ownerUserId: effectiveUserId,
                   sparkCode: cm.sparkCode || existing.sparkCode || "",
                   storyboard: cm.storyboard || existing.storyboard,
                   beats:
@@ -575,13 +675,15 @@ export function useZeroEditsStudio() {
           const lastCloudReal = [...cleaned].reverse().find(isRealReel);
           const fallbackCloudId = lastCloudReal?.id || cleaned[cleaned.length - 1]?.id;
           setSelectedMessageId((prev) => {
-            if (!prev) return fallbackCloudId || prev;
+            if (!prev || prev === "reel-1") return fallbackCloudId || prev;
             return prev;
           });
         }
       })
       .catch(() => {})
       .finally(() => {
+        if (cancelled || activeUserIdRef.current !== effectiveUserId) return;
+        cloudHydratedForRef.current = effectiveUserId;
         cloudHydratedRef.current = true;
         if (restoreChatScrollRef.current !== null && !userScrolledChatRef.current && chatContainerRef.current) {
           const targetTop = restoreChatScrollRef.current;
@@ -593,11 +695,17 @@ export function useZeroEditsStudio() {
           });
         }
       });
-  }, [effectiveUserId]);
 
-  // Save the whole library to server disk + R2 whenever reels change (debounced so rapid ticks don't spam JSON.stringify/PUT).
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [effectiveUserId, reelsStorageKey, selectedStorageKey]);
+
+  // Save THIS user's library to server disk + R2 whenever reels change (ONLY after hydration for this exact user).
   useEffect(() => {
-    if (cloudReelsReadyForRef.current !== effectiveUserId) return;
+    if (!effectiveUserId) return;
+    if (cloudHydratedForRef.current !== effectiveUserId) return;
     if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
     const isActivelyGenerating = messages.some(
       (m: any) =>
@@ -611,8 +719,12 @@ export function useZeroEditsStudio() {
     const delayMs = isActivelyGenerating ? 1500 : hasReadyReel ? 400 : 800;
 
     cloudSaveTimerRef.current = setTimeout(() => {
-      // Send full reels (including voiceTracks/SFX data: URIs) to the server so R2 persists permanent CDN audio URLs.
-      const reels = messages.filter(isRealReel);
+      if (activeUserIdRef.current !== effectiveUserId) return;
+      // Send only this user's own reels (stamped with ownerUserId) so R2 never cross-writes accounts.
+      const reels = messages
+        .filter(isRealReel)
+        .filter((m: any) => !m?.ownerUserId || m.ownerUserId === effectiveUserId)
+        .map((m: any) => ({ ...m, ownerUserId: effectiveUserId }));
       const payload = JSON.stringify(slimReelsForStorage(reels));
       if (payload === cloudReelsJsonRef.current) return;
 
@@ -623,6 +735,7 @@ export function useZeroEditsStudio() {
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((json) => {
+          if (activeUserIdRef.current !== effectiveUserId) return;
           if (json?.success) {
             cloudReelsJsonRef.current = payload;
             if (Array.isArray(json.reels) && json.reels.length > 0) {
@@ -1020,6 +1133,7 @@ export function useZeroEditsStudio() {
     if (selectedMessageId === messageId) {
       setSelectedMessageId(null);
     }
+    if (!effectiveUserId) return;
     fetch("/api/zeroedits/reels/delete", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-user-id": effectiveUserId },
@@ -2417,7 +2531,7 @@ export function useZeroEditsStudio() {
             voice: json.data.voice || voice,
             voiceEnabled: Boolean(voiceEnabled || activeVoiceTracks?.length),
             voiceTracks: activeVoiceTracks,
-            soundEffectsTrack: sfxTrack || (sfxUrl ? { url: sfxUrl } : undefined),
+            ...(sfxTrack || sfxUrl ? { soundEffectsTrack: sfxTrack || { url: sfxUrl! } } : {}),
             beats: generatedBeats,
             tokenUsage: json.data.tokenUsage || undefined,
             storyboard: {
@@ -2677,6 +2791,7 @@ export function useZeroEditsStudio() {
           autoEditTemplate === "auto" ? "storyExplainer" : autoEditTemplate
         );
         formData.append("cuttingPace", cuttingPace);
+        formData.append("engine", engine);
         formData.append("soundEffectsEnabled", String(Boolean(soundEffectsEnabled)));
         if (autoEditTemplate === "gallery") {
           for (const clip of galleryClips) {
@@ -2689,6 +2804,7 @@ export function useZeroEditsStudio() {
 
         const response = await fetch(getApiUrl("/api/pipeline-b/upload"), {
           method: "POST",
+          headers: effectiveUserId ? { "x-user-id": effectiveUserId } : undefined,
           body: formData,
         });
 
@@ -2728,7 +2844,9 @@ export function useZeroEditsStudio() {
             if (pollInFlight) return;
             pollInFlight = true;
             try {
-              const statusRes = await fetch(getApiUrl(`/api/pipeline-b/status/${runId}`));
+              const statusRes = await fetch(getApiUrl(`/api/pipeline-b/status/${runId}`), {
+                headers: effectiveUserId ? { "x-user-id": effectiveUserId } : undefined,
+              });
               if (!statusRes.ok) {
                 consecutiveErrors++;
                 if (consecutiveErrors >= 20) {

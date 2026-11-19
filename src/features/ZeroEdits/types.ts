@@ -15,11 +15,13 @@ export type FormatType =
   | "glass"
   | "clay3d"
   | "toon3d"
-  | "stickman";
+  | "motion3d"
+  | "stickman"
+  | "fable_cutout_story";
 
 export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
 
-export type EngineType = "spark" | "gemini" | "codex" | "claude";
+export type EngineType = "spark" | "gemini" | "hydrogen" | "neon" | "codex" | "claude";
 
 export interface EngineOption {
   id: EngineType;
@@ -41,27 +43,39 @@ export const ENGINE_OPTIONS: EngineOption[] = [
   {
     id: "gemini",
     label: "Very Smart",
-    subLabel: "- Aragon + Hydrogen",
-    modelTag: "Aragon director • Hydrogen codegen",
+    subLabel: "- Hydrogen + Neon",
+    modelTag: "Hydrogen brain • Neon coder",
     status: "connected",
     badgeColor: "#38BDF8",
-    desc: "Aragon directs the storyboard; Gemini 4 Hydrogen writes the animation code",
+    desc: "Gemini 4 Hydrogen directs the story & framing; Gemini 4 Neon writes heavy-lifting 60fps animation code",
     userLabel: "Very Smart",
     userBadge: "Default",
-    userDesc: "Best all-around story direction and scene animation.",
+    userDesc: "Best all-around story direction and heavy-lifting scene animation.",
     isDefault: true,
   },
   {
-    id: "spark",
+    id: "hydrogen",
     label: "Hydrogen",
-    subLabel: "- animation code",
-    modelTag: "Gemini 4 Hydrogen • code writer",
+    subLabel: "- full Hydrogen",
+    modelTag: "Gemini 4 Hydrogen • brain + code",
     status: "connected",
     badgeColor: "#D5FF40",
-    desc: "Gemini 4 Hydrogen writes Aragon-directed Pipeline A animation code",
+    desc: "Gemini 4 Hydrogen handles both story direction and animation code synthesis",
     userLabel: "Hydrogen",
     userBadge: "Fast",
-    userDesc: "Quick, snappy motion coding for fast scene builds.",
+    userDesc: "Fast, unified Hydrogen brain and motion coding.",
+  },
+  {
+    id: "neon",
+    label: "Neon Coder",
+    subLabel: "- Gemini 4 Neon",
+    modelTag: "Gemini 4 Neon • heavy codegen",
+    status: "connected",
+    badgeColor: "#A855F7",
+    desc: "Gemini 4 Neon adapter for high-density 5-layer storytelling and multimodal video directing",
+    userLabel: "Neon",
+    userBadge: "Coder",
+    userDesc: "High-density visual coding and multimodal motion graphics.",
   },
   {
     id: "claude",
@@ -250,6 +264,7 @@ export interface Beat {
 
 export interface ChatMessageItem {
   id: string;
+  ownerUserId?: string;
   role: "user" | "assistant";
   text: string;
   typing?: boolean;
@@ -409,6 +424,13 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "Three.js cel-shaded 3D story world with parallax ridges, orbiting cameras & ink outlines",
     font: "Nunito, Plus Jakarta Sans",
   },
+  motion3d: {
+    bg: "#08090C",
+    paper: "#12151E",
+    accent: "#FFB800",
+    effect: "Prompt-adaptive Three.js 3D products, kinetic retail posters, medical/luxury caustic & SaaS spatial UI",
+    font: "Anton, Playfair Display, Inter",
+  },
   stickman: {
     bg: "#E4DFD3",
     paper: "#EDE9DF",
@@ -438,6 +460,13 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Toon 3D",
     swatch: "linear-gradient(135deg, #FFF6E3 0%, #E8644A 52%, #1B1330 100%)",
     desc: "Three.js cel-shaded 3D story world with parallax ridges & orbiting cameras",
+  },
+  {
+    id: "motion3d",
+    label: "3D Motion",
+    shortLabel: "3D Motion",
+    swatch: "linear-gradient(135deg, #E4002B 0%, #FFB800 50%, #0C0A09 100%)",
+    desc: "Prompt-adaptive 3D products, kinetic posters, medical luxury & SaaS spatial UI",
   },
   {
     id: "clay3d",
@@ -526,7 +555,7 @@ export const FORMAT_OPTIONS: {
 ];
 
 export const AUTO_EDIT_TEMPLATE_OPTIONS: {
-  id: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
+  id: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
   label: string;
   shortLabel?: string;
   swatch: string;
@@ -538,6 +567,13 @@ export const AUTO_EDIT_TEMPLATE_OPTIONS: {
     shortLabel: "Yapping",
     swatch: "linear-gradient(135deg, #14182B 0%, #D5FF40 50%, #FFE600 100%)",
     desc: "High face-value yapping edit + script-driven pop-up motions & short 3s visual bursts",
+  },
+  {
+    id: "motion3d",
+    label: "3D Motion",
+    shortLabel: "3D Motion",
+    swatch: "linear-gradient(135deg, #E4002B 0%, #FFB800 50%, #0C0A09 100%)",
+    desc: "Prompt-adaptive 3D product, kinetic poster, medical luxury & SaaS UI overlays (?alpha=1)",
   },
   {
     id: "auto",

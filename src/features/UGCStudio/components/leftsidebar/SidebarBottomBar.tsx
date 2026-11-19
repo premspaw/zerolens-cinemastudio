@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Loader2, ChevronDown, Layout, Sparkles, Camera } from 'lucide-react';
+import { Loader2, ChevronDown, Sparkles, Camera } from 'lucide-react';
 import { useUGC } from '../../context/UGCContext';
 import { Dropdown } from '../Dropdown';
 import { SCENE_STYLES } from '../../constants/videoStyles';
@@ -8,6 +8,7 @@ import { useAppStore } from '../../../../store';
 
 export function SidebarBottomBar() {
   const {
+    isMobile,
     activeTab,
     getImageCost,
     imgEngine,
@@ -39,86 +40,116 @@ export function SidebarBottomBar() {
   } = useUGC();
 
   const hasAdminAccess = Boolean(isAdmin || isGlobalAdmin);
+  const isImageOptionalOnMobile = isMobile && activeTab !== 'ai-avatar' && activeTab !== 'talking-head';
+  const [mobileImageGenOpen, setMobileImageGenOpen] = React.useState(false);
 
   return (
-    <div className="shrink-0 border-t border-white/[0.07] bg-neutral-900/60 md:bg-neutral-900/90 z-20 font-sans">
-      <div className="p-3 space-y-2.5">
-        {/* Screen style + engine + ratio grouped row */}
-        <div className={`grid ${activeTab === 'podcast' ? 'grid-cols-2' : 'grid-cols-3'} items-end gap-1.5 rounded-xl border border-white/[0.07] bg-neutral-950/70 p-2`}>
-          <div className="min-w-0">
-            <span className="text-[10px] font-medium text-neutral-400 mb-1 block">Engine</span>
-            <select
-              value={imgEngine}
-              onChange={e => {
-                const val = e.target.value;
-                if (!hasAdminAccess && (val.startsWith('gpt') || val.includes('sunburst') || val.includes('flare'))) {
-                  showToast?.('ChatGPT Image is a Pro feature. Upgrade to unlock.', 'info');
-                  useAppStore.getState().setActiveTab('pricing');
-                  return;
-                }
-                setImgEngine(val as any);
-              }}
-              aria-label="Image Engine"
-              className="w-full bg-neutral-900 border border-white/[0.08] px-2 py-1.5 rounded-lg text-[11px] font-medium text-neutral-200 outline-none cursor-pointer hover:border-white/20 transition-colors"
-            >
-              <option value="nb2-lite" className="bg-neutral-950">Nano Banana Lite (0.5 Cr)</option>
-              <option value="nb2" className="bg-neutral-950">Nano Banana 2.1 (1 Cr)</option>
-              <option value="gpt-image-2.5-flare" className="bg-neutral-950">{!hasAdminAccess ? 'GPT 2.5 Flare (Pro)' : 'GPT 2.5 Flare (1.5 Cr)'}</option>
-              <option value="gpt-image-2.5-sunburst" className="bg-neutral-950">{!hasAdminAccess ? 'GPT 2.5 Sunburst (Pro)' : 'GPT 2.5 Sunburst (2.5 Cr)'}</option>
-            </select>
-          </div>
-          <div className="min-w-0">
-            <span className="text-[10px] font-medium text-neutral-400 mb-1 block">Ratio</span>
-            <Dropdown
-              label=""
-              value={aspectRatio}
-              options={['9:16', '16:9', '1:1']}
-              onChange={(ratio) => setAspectRatio(ratio as any)}
-              direction="up"
-              icon={Layout}
-            />
-          </div>
+    <div className={isMobile ? "rounded-2xl border border-white/[0.07] bg-neutral-900/70 overflow-hidden font-sans" : "shrink-0 border-t border-white/[0.07] bg-neutral-900/90 z-20 font-sans"}>
+      {isImageOptionalOnMobile && (
+        <button
+          type="button"
+          aria-expanded={mobileImageGenOpen}
+          onClick={() => setMobileImageGenOpen(prev => !prev)}
+          className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-neutral-950 text-[#c8f135]">
+            <Camera className="size-3.5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold text-white">Image Generator</span>
+            <span className="block text-[11px] text-neutral-400 truncate">
+              {imgEngine === 'nb2-lite' ? 'NB2 Lite' : imgEngine === 'nb2' ? 'NB2 2.1' : imgEngine.includes('flare') ? 'Flare 2.6' : 'Sunburst 2.6'} · {aspectRatio}
+            </span>
+          </span>
+          <span className={`text-[10px] font-medium shrink-0 ${isGeneratingMontageImg ? 'text-[#c8f135]' : 'text-neutral-400'}`}>
+            {isGeneratingMontageImg ? 'Generating...' : 'Optional'}
+          </span>
+          <ChevronDown className={`size-4 text-neutral-400 transition-transform duration-200 ${mobileImageGenOpen ? 'rotate-180' : ''}`} />
+        </button>
+      )}
+      {(!isImageOptionalOnMobile || mobileImageGenOpen) && (
+      <div className={`p-2 md:p-3 space-y-2 ${isImageOptionalOnMobile ? 'border-t border-white/[0.06] pt-2' : ''}`}>
+        {/* Single-line Engine + Ratio + Scene Style row */}
+        <div className={`grid ${activeTab === 'podcast' ? 'grid-cols-2' : 'grid-cols-[minmax(0,1.2fr)_minmax(0,0.72fr)_minmax(0,1.08fr)]'} items-end gap-1.5 rounded-xl border border-white/[0.07] bg-neutral-950/70 p-2`}>
+          <Dropdown
+            label="Engine"
+            ariaLabel="Image Engine"
+            value={imgEngine}
+            direction="auto"
+            menuWidth={210}
+            options={[
+              { value: 'nb2-lite', label: 'NB2 Lite', badge: '0.5⚡' },
+              { value: 'nb2', label: 'NB2 2.1', badge: '1⚡' },
+              { value: 'gpt-image-2.6-flare', label: 'Flare 2.6', badge: !hasAdminAccess ? 'Pro' : '1.5⚡' },
+              { value: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', badge: !hasAdminAccess ? 'Pro' : '2.5⚡' },
+            ]}
+            onChange={(val: string) => {
+              if (!hasAdminAccess && (val.startsWith('gpt') || val.includes('sunburst') || val.includes('flare'))) {
+                showToast?.('ChatGPT Image is a Pro feature. Upgrade to unlock.', 'info');
+                useAppStore.getState().setActiveTab('pricing');
+                return;
+              }
+              setImgEngine(val as any);
+            }}
+          />
+
+          <Dropdown
+            label="Ratio"
+            ariaLabel="Aspect Ratio"
+            value={aspectRatio}
+            direction="auto"
+            menuWidth={120}
+            options={['9:16', '16:9', '1:1']}
+            onChange={(ratio: string) => setAspectRatio(ratio as any)}
+          />
 
           {activeTab !== 'podcast' && (
-            <label className="min-w-0 rounded-lg border border-white/[0.08] bg-neutral-900 px-2 py-1">
-              <span className="block truncate text-[10px] font-medium text-neutral-400">Scene Style</span>
-              <span className="relative mt-0.5 block">
-                <select
-                  value={selectedSceneStyle || (activeTab === 'ai-avatar' ? 'fast_pace' : 'normal_talking')}
-                  onChange={e => setSelectedSceneStyle(e.target.value)}
-                  className="w-full appearance-none truncate border-0 bg-transparent py-0.5 pr-4 text-[11px] font-medium text-neutral-200 outline-none cursor-pointer"
-                >
-                  {activeTab === 'ai-avatar' ? (
-                    <>
-                      <option value="fast_pace" className="bg-neutral-950">Multi-Shot Fast Pace</option>
-                      <option value="slow_pace" className="bg-neutral-950">Slow Pace / Casual</option>
-                      <option value="walk_talk" className="bg-neutral-950">Walk &amp; Talk Vlog</option>
-                      <option value="desk_work" className="bg-neutral-950">Desk Work &amp; Talking</option>
-                      <option value="grwm_makeup" className="bg-neutral-950">GRWM / Makeup &amp; Styling</option>
-                      <option value="daily_activity" className="bg-neutral-950">Daily Activity &amp; Chat</option>
-                      <option value="explainer" className="bg-neutral-950">Informational / Explainer</option>
-                    </>
-                  ) : Object.entries(SCENE_STYLES).map(([styleId, style]) => (
-                    <option key={styleId} value={styleId} className="bg-neutral-950">{style.name.replace(/^[^a-zA-Z]+/, '')}</option>
-                  ))}
-                </select>
-                <ChevronDown className="size-3 pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-neutral-400" />
-              </span>
-            </label>
+            <Dropdown
+              label="Scene Style"
+              ariaLabel="Scene Style"
+              value={selectedSceneStyle || (activeTab === 'ai-avatar' ? 'fast_pace' : 'normal_talking')}
+              direction="auto"
+              menuWidth={220}
+              options={
+                activeTab === 'ai-avatar'
+                  ? [
+                      { value: 'fast_pace', label: 'Multi-Shot Fast Pace' },
+                      { value: 'slow_pace', label: 'Slow Pace / Casual' },
+                      { value: 'walk_talk', label: 'Walk & Talk Vlog' },
+                      { value: 'desk_work', label: 'Desk Work & Talking' },
+                      { value: 'grwm_makeup', label: 'GRWM / Makeup & Styling' },
+                      { value: 'daily_activity', label: 'Daily Activity & Chat' },
+                      { value: 'explainer', label: 'Informational / Explainer' },
+                    ]
+                  : Object.entries(SCENE_STYLES).map(([styleId, style]) => ({
+                      value: styleId,
+                      label: style.name.replace(/^[^a-zA-Z]+/, ''),
+                    }))
+              }
+              onChange={(val: string) => setSelectedSceneStyle(val)}
+            />
           )}
         </div>
 
         {(imgEngine.startsWith('gpt') || imgEngine.includes('sunburst') || imgEngine.includes('flare')) && (
           <div className="flex items-center gap-2 px-1">
-            <span className="text-[11px] font-medium text-neutral-400">Quality</span>
-            <select value={gpt2Quality} onChange={e => setGpt2Quality(e.target.value as any)} className="min-w-0 flex-1 bg-neutral-900 border border-white/[0.08] px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-neutral-200 outline-none cursor-pointer">
-              <option value="auto">Auto</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="xhigh">X-High</option>
-              <option value="max">Max</option>
-            </select>
+            <span className="text-[11px] font-medium text-neutral-400 shrink-0">Quality</span>
+            <Dropdown
+              ariaLabel="Image Quality"
+              value={gpt2Quality}
+              direction="auto"
+              menuWidth={160}
+              className="flex-1"
+              options={[
+                { value: 'auto', label: 'Auto' },
+                { value: 'low', label: 'Low' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'high', label: 'High' },
+                { value: 'xhigh', label: 'X-High' },
+                { value: 'max', label: 'Max' },
+              ]}
+              onChange={(val: string) => setGpt2Quality(val as any)}
+            />
           </div>
         )}
 
@@ -213,6 +244,7 @@ export function SidebarBottomBar() {
           </motion.button>
         )}
       </div>
+      )}
     </div>
   );
 }

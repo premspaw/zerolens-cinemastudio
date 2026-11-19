@@ -444,20 +444,25 @@ const openaiChat = async (messages, model = 'gpt-4o', jsonMode = false, options 
 };
 
 let _geminiClient = null;
-const getGeminiClient = (apiKey) => {
-    // 1. If VERTEX_KEY is configured on the backend, ALWAYS use Vertex AI as PRIMARY
+const _vertexGeminiClients = new Map();
+const getGeminiClient = (apiKey, explicitLocation = 'global') => {
+    // 1. If VERTEX_KEY is configured on the backend, ALWAYS use Vertex AI as PRIMARY (global hosts Gemini 3.x/2.5/TTS/NB2.1)
     if (VERTEX_KEY) {
-        console.log(`[GEMINI-CLIENT] Initializing Vertex AI Gemini Client as PRIMARY: project=${VERTEX_PROJECT_ID}, location=${VERTEX_LOCATION}`);
+        const targetLoc = explicitLocation || 'global';
+        if (_vertexGeminiClients.has(targetLoc)) {
+            return _vertexGeminiClients.get(targetLoc);
+        }
+        console.log(`[GEMINI-CLIENT] Initializing Vertex AI Gemini Client as PRIMARY: project=${VERTEX_PROJECT_ID}, location=${targetLoc}`);
         const authOptions = {};
         if (typeof VERTEX_KEY === 'string') {
             authOptions.keyFilename = VERTEX_KEY;
         } else {
             authOptions.credentials = VERTEX_KEY;
         }
-        return new GoogleGenAI({
+        const vClient = new GoogleGenAI({
             vertexai: true,
             project: VERTEX_PROJECT_ID,
-            location: VERTEX_LOCATION,
+            location: targetLoc,
             googleAuthOptions: authOptions,
             headers: {
                 'Referer': `${APP_ORIGIN}/`,
@@ -476,6 +481,8 @@ const getGeminiClient = (apiKey) => {
                 }
             }
         });
+        _vertexGeminiClients.set(targetLoc, vClient);
+        return vClient;
     }
 
     const isExplicitStudioKey = typeof apiKey === 'string' && (apiKey.startsWith('AIza') || apiKey.startsWith('AQ.'));

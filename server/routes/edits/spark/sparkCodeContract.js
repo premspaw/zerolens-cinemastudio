@@ -20,6 +20,15 @@ export function sparkCodeContractError(code = '') {
   const src = String(code || '');
   if (!src.trim()) return 'Empty code returned';
   if (/^\s*<!doctype\s+html/i.test(src) || /^\s*<html[\s>]/i.test(src) || /<script\s+id=["']storyboard["']/i.test(src)) {
+    if (/data-z8-nitrogen=["']1["']/.test(src) || (/window\.renderAt\s*=/.test(src) && /<canvas[^>]+id=["']c["']/.test(src))) {
+      if (!/window\.renderFrame\s*=/.test(src) && !/window\.renderAt\s*=/.test(src)) {
+        return 'Z8 Nitrogen HTML must expose window.renderAt(t) / window.renderFrame(t)';
+      }
+      if (/\bMath\.random\s*\(|\bfetch\s*\(|\bXMLHttpRequest\b|\blocalStorage\b/.test(src)) {
+        return 'Z8 Nitrogen HTML must be deterministic and network-free';
+      }
+      return null;
+    }
     if (/@toon3d\/toonkit/.test(src)) {
       const m = src.match(/<script\s+id=["']storyboard["'][^>]*>([\s\S]*?)<\/script>/i);
       if (!m?.[1]) return 'Missing Toon3D storyboard JSON script block';
@@ -131,4 +140,56 @@ export function sparkCodeSyntaxError(code = '') {
   } catch (err) {
     return err?.message || 'Transpile check failed';
   }
+}
+
+/**
+ * Lightweight visual-density quality gate for Pipeline A TSX animations.
+ * Catches sparse / single-layer stub scenes so POST /api/code can automatically
+ * trigger a `high`-thinking retry with explicit 5-layer depth feedback.
+ */
+export function sparkVisualDensityError(code = '', storyboard = null, format = '') {
+  const src = String(code || '').trim();
+  if (!src) return 'Generated code is empty';
+  // Standalone HTML pipelines (motion3d / toon3d / clayHtml) have their own validators
+  if (/^\s*<!doctype\s+html/i.test(src) || /^\s*<html[\s>]/i.test(src) || /<script\s+id=["']storyboard["']/i.test(src)) {
+    return null;
+  }
+  // Canvas / Three.js WebGL scenes draw procedurally via imperative calls
+  const usesThreeOrCanvas = /\bwindow\.THREE\b|\bTHREE\.\w+|\bgetContext\s*\(\s*['"](?:2d|webgl2?)['"]\s*\)/.test(src);
+  if (usesThreeOrCanvas) {
+    const drawCallCount = (src.match(/\b(Mesh|Group|ShaderMaterial|fillRect|stroke|arc|bezierCurveTo|lineTo|beginPath|BufferGeometry)\b/g) || []).length;
+    if (drawCallCount < 4) {
+      return `Sparse 3D/Canvas scene (only ${drawCallCount} geometry/draw primitives). Build a full 5-layer depth stack with 6-8 visual elements per beat.`;
+    }
+    return null;
+  }
+
+  const svgPrimitives = (src.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line)\b/gi) || []).length;
+  const layerGroups = (src.match(/<g\b/gi) || []).length;
+  const gradientDefs = (src.match(/<(?:linearGradient|radialGradient)\b/gi) || []).length;
+  const beats = Array.isArray(storyboard?.beats) ? storyboard.beats : [];
+
+  if (svgPrimitives < 10) {
+    return `Sparse single-layer visual (only ${svgPrimitives} SVG primitives). Render a 5-layer depth stack (sky+halo, ghosted far backdrop, detailed midground set pieces, cast+props, foreground framing) with 6-8 visual elements per beat.`;
+  }
+  if (layerGroups < 3 && gradientDefs < 2) {
+    return `Insufficient visual depth layering (${layerGroups} <g> groups, ${gradientDefs} gradients). Construct distinct background, far backdrop, midground, cast/prop, and foreground layers.`;
+  }
+  if (beats.length > 1) {
+    const hasBeatDispatch =
+      /switch\s*\(\s*(?:activeIdx|activeBeat|beatIndex|sceneIndex|currentBeat|[\w.]*[Hh]ero[Kk]ey)/i.test(src) ||
+      /(?:activeIdx|activeBeat|beatIndex|sceneIndex)\s*===/.test(src) ||
+      /(?:scenes?|renderers?|HEROES|BEAT_SCENES)\s*\[/.test(src) ||
+      /currentTime\s*>=/.test(src);
+    if (!hasBeatDispatch) {
+      return `Multi-beat storyboard (${beats.length} beats) lacks per-beat scene dispatch. Render distinct visual compositions across beats.`;
+    }
+  }
+  if (format === 'fable_cutout_story') {
+    const hasLightHairlineOutline = /#(?:dcdad2|e[0-9a-f]e[0-9a-f][d-f][0-9a-f]|eae8e0|f[0-5][f0-5][0-9a-f][e-f][0-9a-f]|e5e3db|e2e0d8)/i.test(src) || /stroke\s*[:=]\s*["'\{][^"'}]*#[d-f][0-9a-f][d-f][0-9a-f][c-f][0-9a-f]/i.test(src);
+    if (!hasLightHairlineOutline && svgPrimitives < 24) {
+      return 'Fable cutout story missing crisp light hairline outlines (#DCDAD2-#EAE8E0) and layered cutout cast density.';
+    }
+  }
+  return null;
 }

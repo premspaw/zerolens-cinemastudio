@@ -35,14 +35,15 @@ export default function LeftSidebar() {
         className={cn(
           "h-full flex flex-col relative z-[45]",
           isMobile
-            ? "w-full flex-1 min-h-0 overflow-y-auto custom-scrollbar bg-neutral-950"
+            ? "w-full flex-1 min-h-0 overflow-hidden bg-neutral-950"
             : "w-auto overflow-hidden border-r border-white/[0.07] bg-neutral-900/90"
         )}
         style={{ minWidth: 0, willChange: isMobile ? 'opacity' : 'width, opacity', transform: 'translateZ(0)' }}
       >
         <div className={cn(
-          "p-3.5 space-y-3.5",
-          isMobile ? "shrink-0" : "flex-1 overflow-y-auto custom-scrollbar"
+          isMobile
+            ? "flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-1.5 pt-1.5 pb-1.5 space-y-1.5"
+            : "flex-1 overflow-y-auto custom-scrollbar p-3.5 space-y-3.5"
         )}>
           {activeTab === 'edit' ? (
             <EditTabSidebar />
@@ -55,13 +56,20 @@ export default function LeftSidebar() {
           ) : (
             <DefaultUgcSidebar />
           )}
+
+          {/* On mobile, Image Engine / Generator is an optional collapsible section inside the top setup area */}
+          {isMobile && <SidebarBottomBar />}
         </div>
 
-        {/* Bottom Controls Bar (always accessible on mobile across tabs) */}
-        <SidebarBottomBar />
+        {/* Desktop Bottom Controls Bar */}
+        {!isMobile && <SidebarBottomBar />}
 
-        {/* Inline Chat/Generation Dock on mobile so it flows naturally below Setup without overlapping */}
-        {isMobile && <UGCChatDock />}
+        {/* Mobile Chat/Script/Video Dock pinned flush above MobileNav (and above soft keyboard when typing) */}
+        {isMobile && (
+          <div className="shrink-0 bg-neutral-950">
+            <UGCChatDock />
+          </div>
+        )}
       </motion.div>
 
       {/* Drawer toggle button (Desktop only) */}

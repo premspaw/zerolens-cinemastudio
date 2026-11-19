@@ -535,9 +535,6 @@ Return a JSON array of objects, each object structured as:
       ].filter(Boolean).join(', ');
 
       const isFirstRoom = filledRooms[0]?.id === room.id;
-
-      const ai = new GoogleGenAI({ apiKey: getApiKey() });
-      
       const minWords = Math.round(room.duration * 1.8);
       const maxWords = Math.round(room.duration * 2.2);
 
@@ -595,11 +592,13 @@ Return a JSON object structured exactly as:
         }
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: parts,
-        config: {
-          responseMimeType: 'application/json',
+      const serverResp = await fetch(getApiUrl('/api/ugc/generate-text'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gemini-2.5-flash',
+          parts,
+          userId: currentUserId,
           responseSchema: {
             type: 'OBJECT',
             properties: {
@@ -608,11 +607,14 @@ Return a JSON object structured exactly as:
             },
             required: ['script', 'prompt']
           }
-        }
+        })
       });
 
-      const responseText = response.text;
-      if (!responseText) throw new Error("Empty response from AI");
+      const serverData = await serverResp.json().catch(() => ({}));
+      if (!serverResp.ok || !serverData.text) {
+        throw new Error(serverData.error || 'Empty response from AI');
+      }
+      const responseText = serverData.text;
       
       const generated = JSON.parse(responseText) as { script: string; prompt: string };
       
@@ -1187,7 +1189,7 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.5-sunburst' : imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.5-flare' : imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2.1',
+          model: imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.6-sunburst' : imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.6-flare' : imgEngine === 'gpt2' ? 'gpt-image-2' : imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : imgEngine === 'nb2-open' ? 'nano-banana-2-open' : 'nano-banana-2.1',
           prompt,
           aspect_ratio: aspectRatio,
           size: '2K',
@@ -1268,8 +1270,6 @@ SKIN REALISM: Enforce ultra-realistic human skin with visible pores, natural ski
     addToGallery({ id: galleryId, type: 'video', url: '', loading: true });
 
     try {
-      const ai = new GoogleGenAI({ apiKey: getApiKey() });
-
       let imagePayload: { imageBytes: string; mimeType: string } | undefined;
 
       if (startFrameImg) {

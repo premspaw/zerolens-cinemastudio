@@ -54,13 +54,28 @@ export function ImageTemplateTurnCard({
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-white leading-snug">{turn.prompt}</p>
           </div>
-          <div className="flex items-center justify-end gap-1.5 text-[9px] font-mono text-[#C0C2B8]/70">
+          <div className="flex items-center justify-end gap-1.5 flex-wrap text-[9px] font-mono text-[#C0C2B8]/70">
             {turn.isReEdit && (
               <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">
                 Re-edit
               </span>
             )}
             <span>{turn.modelLabel}</span>
+            {turn.qualityLabel && (
+              <span className="px-1.5 py-0.5 rounded bg-white/5 text-[#C0C2B8]">
+                {turn.qualityLabel}
+              </span>
+            )}
+            {turn.outputFormat && turn.outputFormat !== 'png' && (
+              <span className="px-1.5 py-0.5 rounded bg-[#D5FF40]/15 text-[#D5FF40] uppercase">
+                {turn.outputFormat}
+              </span>
+            )}
+            {turn.background === 'transparent' && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                Transparent
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -186,6 +201,17 @@ export function ImageTemplateTurnCard({
               <button
                 type="button"
                 onClick={() => onZoomImage(turn.resultUrl)}
+                style={
+                  turn.background === 'transparent'
+                    ? {
+                        backgroundImage:
+                          'linear-gradient(45deg, #1b1e28 25%, transparent 25%), linear-gradient(-45deg, #1b1e28 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1e28 75%), linear-gradient(-45deg, transparent 75%, #1b1e28 75%)',
+                        backgroundSize: '18px 18px',
+                        backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0px',
+                        backgroundColor: '#12141c',
+                      }
+                    : undefined
+                }
                 className="relative w-full rounded-xl overflow-hidden bg-black block group cursor-pointer touch-manipulation"
               >
                 <img
@@ -193,6 +219,11 @@ export function ImageTemplateTurnCard({
                   alt="Generated result"
                   className="w-full max-h-[55vh] object-contain mx-auto"
                 />
+                {turn.outputFormat === 'gif' && (
+                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-[#D5FF40]/40 text-[9px] font-mono font-black text-[#D5FF40]">
+                    GIF
+                  </span>
+                )}
                 <span className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-white/80 group-hover:text-[#D5FF40]">
                   <Maximize2 size={12} />
                 </span>
@@ -201,7 +232,7 @@ export function ImageTemplateTurnCard({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onDownloadTurn(turn.resultUrl, turn.id)}
+                  onClick={() => onDownloadTurn(turn.resultUrl, turn.id, turn.outputFormat)}
                   disabled={downloadingId === turn.id}
                   className="flex-1 py-2.5 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-60"
                 >

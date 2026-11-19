@@ -288,6 +288,20 @@ export function generateTemplatePalette(format = 'clay3d', seedHex = '#F4A23A', 
       '--cream': '#FFFBEB',
       '--cheek': '#F59E0B',
     },
+    motion3d: {
+      '--sky-top': '#140407',
+      '--sky-bot': '#08090C',
+      '--ground-top': '#1C1014',
+      '--ground-bot': '#08090C',
+      '--hero-light': '#FFE082',
+      '--hero-mid': '#E4002B',
+      '--hero-dark': '#88001A',
+      '--accent': '#FFB800',
+      '--accent-dark': '#B27B00',
+      '--stroke': '#111111',
+      '--cream': '#FFFFFF',
+      '--cheek': '#FFB800',
+    },
   };
   return FORMAT_PALETTE_PRESETS[fmt] || generateClayPalette(seedHex, mood, promptHint);
 }
@@ -645,7 +659,7 @@ async function getSharedRenderBrowser() {
   const { chromium } = await import('playwright');
   _sharedRenderBrowser = await chromium.launch({
     headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--js-flags=--max-old-space-size=512'],
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--js-flags=--max-old-space-size=512'],
   });
   return _sharedRenderBrowser;
 }

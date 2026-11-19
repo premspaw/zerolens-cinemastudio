@@ -83,7 +83,11 @@ export async function callArgonSearchTool(query) {
   const { client } = await getArgonGenAIClient();
   if (!client) throw new Error('Argon GenAI client not configured');
 
-  const models = ['gemini-4-argon'];
+  const models = [...new Set([
+    process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+    process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon',
+    process.env.ARGON_MODEL || 'gemini-4-argon',
+  ].filter(Boolean))];
   for (const model of models) {
     try {
       const response = await client.models.generateContent({
@@ -261,6 +265,8 @@ export async function analyzeVideoWithArgon({
   rawWords = [],
   cuttingPace = 'normal',
   templateId = 'storyExplainer',
+  engine = '',
+  modelOverride = '',
   onLog = () => {},
 }) {
   onLog('ARGON_ANALYSIS_STARTED', { videoPath, cloudVideoUrl, hasScript: !!userScript, rawDuration, cuttingPace, templateId });
@@ -437,13 +443,22 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
       },
     ];
 
-    // 3. Candidate models (Gemini 4 Argon on Vertex AI)
-    const candidateModels = ['gemini-4-argon'];
+    // 3. Candidate models: VIDEO_DIRECTOR_MODEL (gemini-4-neon) -> PRIMARY_MODEL (gemini-4-hydrogen)
+    const normalizedEngine = String(engine || '').trim().toLowerCase();
+    const defaultCandidates = [
+      process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon',
+      process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+    ];
+    const candidateModels = [...new Set([
+      ...(modelOverride ? [String(modelOverride).trim()] : []),
+      ...(normalizedEngine === 'hydrogen' ? [process.env.PRIMARY_MODEL || 'gemini-4-hydrogen'] : []),
+      ...defaultCandidates,
+    ].filter(Boolean))];
     let lastError = null;
 
     for (const modelName of candidateModels) {
       try {
-        const isThinking = /argon|thinking/i.test(modelName);
+        const isThinking = /argon|hydrogen|neon|carbon|thinking/i.test(modelName);
         onLog('INVOKING_GEMINI_DIRECTOR', { model: modelName, isThinking, cuttingPace, templateId });
 
         const config = {

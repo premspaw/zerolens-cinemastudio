@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -440,6 +441,7 @@ export function createSfxAudioRouter(ctx) {
             });
             plannedBeats = planned.beats;
           }
+          let rawResult = null;
           if (isElevenLabsSfxConfigured()) {
             try {
               const elRes = await renderTimelineSoundtrackWithElevenLabs({
@@ -452,61 +454,77 @@ export function createSfxAudioRouter(ctx) {
                 outputPath: path.join(os.tmpdir(), `elevenlabs-sfx-${id}.wav`),
               });
               if (elRes?.success && elRes.file && fs.existsSync(elRes.file)) {
-                return elRes;
+                rawResult = elRes;
+              } else {
+                console.warn('[ELEVENLABS-SFX] Returned no audio file, falling back to Earshot:', elRes?.error || 'unknown');
               }
             } catch (elErr) {
               console.warn('[ELEVENLABS-SFX] Generation failed, falling back to Earshot:', elErr?.message);
             }
           }
-          return runEarshotPython({
-            action: 'soundtrack',
-            duration,
-            beats: plannedBeats,
-            format,
-            mode: req.body?.mode || undefined,
-            topic: sfxTopic,
-            voiceEnabled,
-          });
+          if (!rawResult) {
+            rawResult = await runEarshotPython({
+              action: 'soundtrack',
+              duration,
+              beats: plannedBeats,
+              format,
+              mode: req.body?.mode || undefined,
+              topic: sfxTopic,
+              voiceEnabled,
+            });
+          }
+          if (!rawResult?.success || (!rawResult.file && !rawResult.url)) {
+            return rawResult;
+          }
+
+          // Persist rendered audio to public/sfx (+ R2) BEFORE renderOnce caches it so
+          // cache hits always retain a valid `url` even after `file` is stripped/cleaned.
+          let publicSfxUrl = rawResult.url || null;
+          const wavFilename = `earshot-${id}.wav`;
+          const m4aFilename = `earshot-${id}.m4a`;
+          const wavDest = path.join(sfxDir, wavFilename);
+          const m4aDest = path.join(sfxDir, m4aFilename);
+          try {
+            if (rawResult.file && fs.existsSync(rawResult.file)) {
+              fs.copyFileSync(rawResult.file, wavDest);
+              if (rawResult.engine === 'elevenlabs-sfx-v3') {
+                fs.rmSync(rawResult.file, { force: true });
+              }
+            } else if (typeof rawResult.url === 'string' && rawResult.url.startsWith('data:audio/wav;base64,')) {
+              const rawBuf = Buffer.from(rawResult.url.slice('data:audio/wav;base64,'.length), 'base64');
+              fs.writeFileSync(wavDest, rawBuf);
+            }
+            if (fs.existsSync(wavDest)) {
+              const m4aOk = await new Promise((resolve) => {
+                const proc = spawn('ffmpeg', ['-y', '-i', wavDest, '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', m4aDest]);
+                proc.on('error', () => resolve(false));
+                proc.on('close', (code) => resolve(code === 0 && fs.existsSync(m4aDest) && fs.statSync(m4aDest).size > 0));
+              });
+              if (m4aOk && fs.existsSync(m4aDest)) {
+                publicSfxUrl = `/api/sfx/${m4aFilename}`;
+                await persistSfxToR2(m4aDest, m4aFilename, 'audio/mp4');
+                fs.rmSync(wavDest, { force: true });
+              } else {
+                publicSfxUrl = `/api/sfx/${wavFilename}`;
+                await persistSfxToR2(wavDest, wavFilename, 'audio/wav');
+              }
+            }
+          } catch (_) {}
+
+          return {
+            ...rawResult,
+            url: publicSfxUrl,
+            file: undefined,
+          };
         },
         { force: forceSfx }
       );
-      if (earshotRes && earshotRes.success && (earshotRes.file || earshotRes.url)) {
-        let publicSfxUrl = earshotRes.url;
-        const wavFilename = `earshot-${id}.wav`;
-        const m4aFilename = `earshot-${id}.m4a`;
-        const wavDest = path.join(sfxDir, wavFilename);
-        const m4aDest = path.join(sfxDir, m4aFilename);
-        try {
-          if (earshotRes.file && fs.existsSync(earshotRes.file)) {
-            fs.copyFileSync(earshotRes.file, wavDest);
-            if (earshotRes.engine === 'elevenlabs-sfx-v3') {
-              fs.rmSync(earshotRes.file, { force: true });
-            }
-          } else if (typeof earshotRes.url === 'string' && earshotRes.url.startsWith('data:audio/wav;base64,')) {
-            const rawBuf = Buffer.from(earshotRes.url.slice('data:audio/wav;base64,'.length), 'base64');
-            fs.writeFileSync(wavDest, rawBuf);
-          }
-          if (fs.existsSync(wavDest)) {
-            const m4aOk = await new Promise((resolve) => {
-              const proc = spawn('ffmpeg', ['-y', '-i', wavDest, '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', m4aDest]);
-              proc.on('error', () => resolve(false));
-              proc.on('close', (code) => resolve(code === 0 && fs.existsSync(m4aDest) && fs.statSync(m4aDest).size > 0));
-            });
-            if (m4aOk && fs.existsSync(m4aDest)) {
-              publicSfxUrl = `/api/sfx/${m4aFilename}`;
-              await persistSfxToR2(m4aDest, m4aFilename, 'audio/mp4');
-              fs.rmSync(wavDest, { force: true });
-            } else {
-              publicSfxUrl = `/api/sfx/${wavFilename}`;
-              await persistSfxToR2(wavDest, wavFilename, 'audio/wav');
-            }
-          }
-        } catch (_) {}
-        console.log(`[EARSHOT-SFX] Rendered ${earshotRes.cues?.length || 0} cues (${earshotRes.preset} palette, ${duration}s) via ${earshotRes.engine}`);
+      if (earshotRes && earshotRes.success && earshotRes.url) {
+        console.log(`[EARSHOT-SFX] Rendered ${earshotRes.cues?.length || 0} cues (${earshotRes.preset} palette, ${duration}s) via ${earshotRes.engine}${earshotRes.cached ? ' [cached]' : ''}`);
         return res.json({
           success: true,
           data: {
-            url: publicSfxUrl,
+            url: earshotRes.url,
             count: earshotRes.cues?.length || 0,
             cues: earshotRes.cues || [],
             engine: earshotRes.engine,

@@ -65,6 +65,42 @@ export const STYLE_PROFILES = Object.freeze({
     hydrogenGuidance:
       'Use a cinematic high-contrast studio aesthetic: deep charcoal/obsidian backdrops, crisp dramatic rim lighting, purposeful spotlight gradients, and strong editorial typography.',
   },
+  motion_3d: {
+    id: 'motion_3d',
+    label: 'Z8 Prompt-Adaptive 3D Motion',
+    primaryAccent: '#FFB800',
+    secondaryAccent: '#E4002B',
+    paletteMood: 'prompt-extracted brand colors, 3D product/gl3d spatial panels, studio rim & sunburst glare, kinetic retail/luxury typography',
+    hydrogenGuidance:
+      'Use the Z8 Argon + Nitrogen 3D Motion design language: extract colors and glare mood strictly from the spoken topic (Physical 3D Product -> Three.js/3D shaded mesh + sunburst glare + particles; Medical/Luxury -> obsidian/emerald + champagne gold caustic sweep + serif; SaaS UI -> spatial gl3d glass UI panels + sheen band; Retail/Offer -> bold color inversion + rotated sticker stamps; Educational -> 3D prism/diagram nodes). In local negative-space beats keep background 100% transparent so only the 3D object, glare, and badge float beside the speaker.',
+  },
+  medical_luxury: {
+    id: 'medical_luxury',
+    label: 'Medical & Editorial Luxury',
+    primaryAccent: '#0D9488',
+    secondaryAccent: '#D4AF37',
+    paletteMood: 'clinical emerald/teal (#0D9488), champagne gold (#D4AF37), clean pearl & deep slate',
+    hydrogenGuidance:
+      'Use a refined medical & clinical luxury aesthetic: crisp pearl/obsidian surfaces, clinical teal (#0D9488) and champagne gold (#D4AF37) accents, smooth anatomical/cellular vector diagrams, caustic light sweeps, and serene editorial typography.',
+  },
+  educational_explainer: {
+    id: 'educational_explainer',
+    label: 'Educational Visual Breakdown',
+    primaryAccent: '#2563EB',
+    secondaryAccent: '#F59E0B',
+    paletteMood: 'high-clarity studio slate/cream, cobalt blue (#2563EB) & amber (#F59E0B) step diagrams',
+    hydrogenGuidance:
+      'Use a crystal-clear educational explainer aesthetic: progressive step-by-step animated diagrams, cause-and-effect arrows, clean visual metaphors, and labeled geometric callouts synced directly to the speaker’s explanation.',
+  },
+  product_promo: {
+    id: 'product_promo',
+    label: '3D Product & Promotional Impact',
+    primaryAccent: '#E4002B',
+    secondaryAccent: '#FFB800',
+    paletteMood: 'bold brand floods, studio rim glare, rotated price/offer badges, kinetic bursts',
+    hydrogenGuidance:
+      'Use a high-converting product promo aesthetic: bold brand color energy, 3D-shaded hero product props with specular rim highlights, sunburst glare bursts, and punchy rotated promo/price sticker stamps.',
+  },
 });
 
 export const PACE_PROFILES = Object.freeze({
@@ -109,8 +145,18 @@ export function inferVisualDirection({ templateId = 'storyExplainer', text = '',
   }
   if (templateId === 'paperCard') return { domain: 'editorial', designStyle: 'editorial_paper', ...STYLE_PROFILES.editorial_paper };
   if (templateId === 'clay3d') return { domain: 'creative', designStyle: 'clay_tactile', ...STYLE_PROFILES.clay_tactile };
+  if (templateId === 'motion3d') return { domain: 'adaptive_3d', designStyle: 'motion_3d', ...STYLE_PROFILES.motion_3d };
 
   const lower = String(text || '').toLowerCase();
+  if (/\b(clinic|derma|skin|hair|dental|medical|doctor|pharma|hospital|serum|aesthetic|medspa|luxury|watch|jewelry|perfume)\b/.test(lower)) {
+    return { domain: 'medical_luxury', designStyle: 'medical_luxury', ...STYLE_PROFILES.medical_luxury };
+  }
+  if (/\b(kfc|burger|protein|whey|supplement|sneaker|bottle|can|promo|promotion|discount|sale|offer|product|unbox|launch|brand)\b/.test(lower)) {
+    return { domain: 'product_promo', designStyle: 'product_promo', ...STYLE_PROFILES.product_promo };
+  }
+  if (/\b(educat|lesson|learn|study|explain|course|tutorial|science|physics|biology|chemistry|math|history|student|exam|step by step)\b/.test(lower)) {
+    return { domain: 'educational', designStyle: 'educational_explainer', ...STYLE_PROFILES.educational_explainer };
+  }
   if (/\b(ui|ux|design|figma|app|saas|website|software|code|api|ai|workflow|product|interface|dashboard|tool)\b/.test(lower)) {
     return { domain: 'tech_product', designStyle: 'ui_ux_glass', ...STYLE_PROFILES.ui_ux_glass };
   }

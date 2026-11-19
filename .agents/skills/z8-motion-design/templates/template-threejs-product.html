@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Z8 Prompt-Adaptive Three.js 3D Product & Kinetic Poster Template</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@600;700;800;900&family=JetBrains+Mono:wght@600;700&display=swap');
+  html, body { margin: 0; background: #08090C; height: 100%; overflow: hidden; font-family: 'Inter', sans-serif; }
+  body.alpha-mode { background: transparent; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; display: block; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// Z8 Argon + Nitrogen Prompt-Adaptive 3D Product & Kinetic Poster Starter
+// Driven by Argon's prompt-extracted THEME object (colors, glare, 3D geometry, particles, and kinetic poster beats).
+// Page contract: canvas #c, window.renderAt(t), window.TOTAL, window.ready, window.EVENTS, ?t=, ?scale=, ?alpha=1.
+const q = new URLSearchParams(location.search);
+const SCALE = parseFloat(q.get('scale') || '1');
+const IS_ALPHA = q.get('alpha') === '1';
+if (IS_ALPHA) document.body.classList.add('alpha-mode');
+
+const W = 1920, H = 1080;
+
+// Argon Prompt-Extracted Theme & Beat Config (Dynamically replaced per prompt!)
+const THEME = {
+  brandName: "KFC BUCKET FEST",
+  hookWords: ["CRAVING", "THE", "CRUNCH?"],
+  showcaseTitle: "HOT & CRISPY",
+  priceText: "₹399",
+  ctaText: "ORDER ON KFC APP · GET ₹399 →",
+  primaryColor: "#E4002B",     // Extracted from prompt (e.g. KFC Red, Gym Volt Lime, Luxury Gold)
+  secondaryColor: "#FFFFFF",   // Crisp stripe/contrast color
+  accentGold: "#FFB800",       // Glare / crumb / badge gold
+  darkVoid: "#140407",         // Deep contrast tone
+  glareIntensity: 0.85
+};
+
+const B = {
+  hook:     [0.0, 1.25],
+  showcase: [1.25, 3.45],
+  payoff:   [3.45, 5.0],
+  end:      5.0
+};
+const END = B.end;
+
+window.EVENTS = [
+  { name: 'hook.stomp',   t: 0.05 },
+  { name: 'hero.slam',    t: 0.25 },
+  { name: 'crunch.burst', t: 1.25 },
+  { name: 'badge.pop',    t: 1.55 },
+  { name: 'stripe.lock',  t: 3.45 },
+  { name: 'cta.stamp',    t: 3.75 },
+  { name: 'end',          t: 5.00 }
+];
+
+const cv = document.getElementById('c');
+cv.width = W * SCALE; cv.height = H * SCALE;
+const MAIN = cv.getContext('2d');
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const prog = (t, a, b) => clamp01((t - a) / (b - a));
+const outExpo = k => (k = clamp01(k)) >= 1 ? 1 : 1 - Math.pow(2, -10 * k);
+const outBack = k => { k = clamp01(k); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+
+// Offscreen Three.js WebGL Renderer (composited with 2D kinetic poster background & foreground overlays)
+const glCanvas = document.createElement('canvas');
+glCanvas.width = W * SCALE; glCanvas.height = H * SCALE;
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W * SCALE, H * SCALE, false);
+renderer.outputEncoding = THREE.sRGBEncoding;
+
+const scene3D = new THREE.Scene();
+const camera3D = new THREE.PerspectiveCamera(36, W / H, 0.1, 100);
+
+// Prompt-Adaptive Studio Lighting & Glare Rig
+scene3D.add(new THREE.AmbientLight(0xffffff, 0.7));
+const keyLight = new THREE.DirectionalLight(0xfff4e0, 1.8);
+keyLight.position.set(5, 8, 7);
+scene3D.add(keyLight);
+const rimLight = new THREE.PointLight(THEME.primaryColor, 3.2, 28);
+rimLight.position.set(-6, 4, -4);
+scene3D.add(rimLight);
+
+const heroGroup = new THREE.Group();
+scene3D.add(heroGroup);
+
+// Build 360-degree wrap-around product texture
+function makeProductTexture() {
+  const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+  const g = c.getContext('2d');
+  const stripes = 16, sw = c.width / stripes;
+  for (let i = 0; i < stripes; i++) {
+    g.fillStyle = i % 2 === 0 ? THEME.primaryColor : THEME.secondaryColor;
+    g.fillRect(i * sw, 0, sw + 2, c.height);
+  }
+  g.fillStyle = THEME.primaryColor;
+  g.beginPath(); g.roundRect(704, 180, 640, 640, 48); g.fill();
+  g.lineWidth = 18; g.strokeStyle = '#FFFFFF'; g.stroke();
+  g.font = '900 220px Anton, Impact, sans-serif';
+  g.fillStyle = '#FFFFFF'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(THEME.brandName.split(' ')[0], 1024, 450);
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+const bodyMesh = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.75, 1.28, 3.1, 64, 1, true),
+  new THREE.MeshStandardMaterial({ map: makeProductTexture(), roughness: 0.25, metalness: 0.08, side: THREE.DoubleSide })
+);
+heroGroup.add(bodyMesh);
+
+function render(t) {
+  MAIN.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  MAIN.clearRect(0, 0, W, H);
+
+  // 1. Prompt-Adaptive Background Poster Layer + Glare Rays
+  if (!IS_ALPHA) {
+    MAIN.fillStyle = t < B.showcase[0] ? THEME.primaryColor : THEME.darkVoid;
+    MAIN.fillRect(0, 0, W, H);
+    const rg = MAIN.createRadialGradient(W/2, H/2, 30, W/2, H/2, 850);
+    rg.addColorStop(0, `rgba(255, 184, 0, ${0.35 * THEME.glareIntensity})`);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    MAIN.fillStyle = rg;
+    MAIN.fillRect(0, 0, W, H);
+  }
+
+  // 2. Update Three.js 3D Product Mesh & Camera
+  const slamP = outBack(prog(t, 0.05, 0.75));
+  heroGroup.position.set(0, lerp(-5, -0.25, slamP), 0);
+  heroGroup.rotation.y = -Math.PI * 0.5 + t * 1.45;
+  camera3D.position.set(0, 0.35, lerp(11.5, 7.2, outExpo(prog(t, 0, 0.8))));
+  camera3D.lookAt(0, 0, 0);
+  renderer.render(scene3D, camera3D);
+
+  MAIN.setTransform(1, 0, 0, 1, 0, 0);
+  MAIN.drawImage(glCanvas, 0, 0);
+
+  // 3. Foreground Kinetic Typography & Specular Glare Sweep
+  MAIN.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  MAIN.font = '900 110px Anton, Impact, sans-serif';
+  MAIN.fillStyle = '#FFFFFF';
+  MAIN.textAlign = 'center';
+  const headline = t < B.showcase[0] ? THEME.hookWords.join(' ') : (t < B.payoff[0] ? THEME.showcaseTitle : THEME.brandName);
+  MAIN.fillText(headline, W / 2, 150);
+}
+
+window.TOTAL = END;
+window.renderAt = t => render(t);
+window.ready = Promise.resolve().then(() => {
+  if (q.has('t')) render(parseFloat(q.get('t')));
+  else {
+    let t0 = performance.now();
+    (function tick(now) { render(((now - t0) / 1000) % END); requestAnimationFrame(tick); })(t0);
+  }
+  return true;
+});
+</script>
+</body>
+</html>

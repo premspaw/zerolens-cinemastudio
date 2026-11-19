@@ -3,6 +3,10 @@
 import fs from 'fs';
 import path from 'path';
 import { callUnifiedDirectorLLM } from '../../routes/edits/shared/llm.js';
+import {
+  PIPELINE_B_CODER_FUNCTION_DECLARATIONS,
+  createPipelineBCoderToolHandlers,
+} from '../../routes/edits/spark/neonTools.js';
 import { generateCraftSvgSceneCode, deriveMicroCalloutData } from './svgSceneLibrary.js';
 import { validateSceneCode, smokeTestSceneMath, checkBoundingBoxCompliance } from './motionCodeGate.js';
 import { computeHeroHash, getCachedHeroScene, saveCachedHeroScene } from './heroCache.js';
@@ -15,6 +19,7 @@ import {
 import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
 import { inferVisualDirection, getPaceProfile, buildHydrogenScenePrompts } from './motionStyleProfiles.js';
 
+export const CODER_MODEL = process.env.CODER_MODEL || 'gemini-4-neon';
 export const HYDROGEN_MODEL = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
 export { extractSpeakerReferenceFrame, extractThreeBeatSampleFrames, deriveMicroCalloutData };
 
@@ -113,12 +118,20 @@ export function generateDynamicSceneCode(sc, idx = 0) {
  */
 export async function invokeHydrogenSceneCoder({
   client = null,
-  modelName = HYDROGEN_MODEL,
+  modelName = CODER_MODEL,
+  engine = '',
   sc,
   referenceFrame = null,
   safeBox = null,
   onLog = () => {},
 }) {
+  const normalizedEngine = String(engine || '').trim().toLowerCase();
+  const resolvedModelName =
+    modelName && modelName !== CODER_MODEL
+      ? modelName
+      : normalizedEngine === 'hydrogen'
+        ? HYDROGEN_MODEL
+        : CODER_MODEL;
   const dur = Math.max(0.3, (sc.end || 0) - (sc.start || 0));
   const box = safeBox || computePostZoomSafeBox((sc.scene || 1) - 1, sc.zoom || 1.15);
   const isFullScreen = sc.local === false || box.zone === 'fullscreen';
@@ -127,7 +140,7 @@ export async function invokeHydrogenSceneCoder({
     box,
     dur,
     isFullScreen,
-    modelName,
+    modelName: resolvedModelName,
   });
 
   const cleanReturnedCode = (rawText = '') =>
@@ -149,11 +162,11 @@ export async function invokeHydrogenSceneCoder({
       let timer = null;
       try {
         const timeoutPromise = new Promise((_, rej) => {
-          timer = setTimeout(() => rej(new Error('Hydrogen scene timeout 150s')), 150000);
+          timer = setTimeout(() => rej(new Error('Coder scene timeout 150s')), 150000);
         });
         const res = await Promise.race([
           client.models.generateContent({
-            model: modelName,
+            model: resolvedModelName,
             contents: [
               {
                 role: 'user',
@@ -165,36 +178,47 @@ export async function invokeHydrogenSceneCoder({
             ],
             config: {
               temperature: tryNo === 1 ? 0.65 : 0.25,
-              thinkingConfig: { thinkingLevel: tryNo === 1 ? 'MEDIUM' : 'LOW' },
+              thinkingConfig: { thinkingLevel: tryNo === 1 ? 'MEDIUM' : 'HIGH' },
             },
           }),
           timeoutPromise,
         ]);
         const usage = extractGeminiUsage(res, promptText.length + sceneSystemPrompt.length, (res?.text || '').length);
-        onLog('HYDROGEN_TOKEN_USAGE', { scene: sc.scene, model: modelName, ...usage });
+        onLog('HYDROGEN_TOKEN_USAGE', { scene: sc.scene, model: resolvedModelName, ...usage });
         return cleanReturnedCode(res.text || '');
       } finally {
         if (timer) clearTimeout(timer);
       }
     }
 
+    const sceneToolHandlers = createPipelineBCoderToolHandlers({
+      sceneNumber: sc.scene,
+      duration: dur,
+      safeBox: box,
+    });
     const res = await callUnifiedDirectorLLM({
-      role: 'hydrogen',
-      engine: 'argon',
+      role: 'coder',
+      engine: engine || 'neon',
+      modelOverride: resolvedModelName,
+      allowEngineOverride: Boolean(normalizedEngine && ['hydrogen', 'codex', 'claude'].includes(normalizedEngine)),
       preferGemini: true,
-      hydrogenOnly: true,
+      hydrogenOnly: normalizedEngine === 'hydrogen',
       systemInstruction: sceneSystemPrompt,
       userPrompt: promptText,
       inlineMedia: referenceFrame
         ? [{ mimeType: 'image/jpeg', data: referenceFrame.toString('base64') }]
         : [],
-      reasoningEffort: tryNo === 1 ? 'medium' : 'low',
+      reasoningEffort: tryNo === 1 ? 'medium' : 'high',
       maxOutputTokens: 16384,
       temperature: tryNo === 1 ? 0.65 : 0.25,
+      enableContextCache: true,
+      functionDeclarations: PIPELINE_B_CODER_FUNCTION_DECLARATIONS,
+      toolHandlers: sceneToolHandlers,
+      maxToolRounds: 2,
       timeoutMs: 150000,
     });
     const usage = extractGeminiUsage(res, promptText.length + sceneSystemPrompt.length, (res?.text || '').length);
-    onLog('HYDROGEN_TOKEN_USAGE', { scene: sc.scene, model: modelName, ...usage });
+    onLog('HYDROGEN_TOKEN_USAGE', { scene: sc.scene, model: res?.modelUsed || resolvedModelName, ...usage });
     return cleanReturnedCode(res?.text || '');
   };
 
@@ -364,11 +388,19 @@ export async function generateHydrogenVisualOverlay({
   cleanVideoPath,
   duration = 10,
   runId = '',
-  modelName = HYDROGEN_MODEL,
+  modelName = CODER_MODEL,
+  engine = '',
   coderClient = null,
   onLog = () => {},
 }) {
-  onLog('HYDROGEN_MOTION_OVERLAY_STARTED', { runId, cleanVideoPath, duration, model: modelName });
+  const normalizedEngine = String(engine || '').trim().toLowerCase();
+  const resolvedCoderModel =
+    modelName && modelName !== CODER_MODEL
+      ? modelName
+      : normalizedEngine === 'hydrogen'
+        ? HYDROGEN_MODEL
+        : CODER_MODEL;
+  onLog('HYDROGEN_MOTION_OVERLAY_STARTED', { runId, cleanVideoPath, duration, model: resolvedCoderModel, engine: normalizedEngine || 'default' });
 
   const rawScenes = editPlan?.visualSegments || manifest?.scenes || [];
   const transcriptSegs = editPlan?.transcript || [];
@@ -516,7 +548,8 @@ export async function generateHydrogenVisualOverlay({
 
         const heroCode = await invokeHydrogenSceneCoder({
           client: coderClient,
-          modelName,
+          modelName: resolvedCoderModel,
+          engine,
           sc,
           referenceFrame,
           safeBox: sc.safeBox,

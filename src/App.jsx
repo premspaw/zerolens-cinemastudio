@@ -73,6 +73,7 @@ const McpConnectionPage = lazyWithRetry(() => import('./components/pages/McpConn
 const RemixStudio = lazyWithRetry(() => import('./components/pages/RemixStudio'));
 const ObjectSwapStudio = lazyWithRetry(() => import('./components/pages/ObjectSwapStudio'));
 const TemplatesPage = lazyWithRetry(() => import('./components/pages/TemplatesPage'));
+const ImageChatPage = lazyWithRetry(() => import('./components/pages/ImageChatPage'));
 const StylesPage = lazyWithRetry(() => import('./features/Styles/StylesPage'));
 const EditsPage = lazyWithRetry(() => import('./features/ZeroEdits'));
 const EditsMobileRecordPage = lazyWithRetry(() => import('./features/ZeroEdits/MobileRecordPage'));
@@ -209,6 +210,7 @@ const FULL_HEIGHT_TABS = new Set([
   'yourvoice',
   'mcp-connection',
   'templates',
+  'image',
   'styles',
   'ai',
   'ai-create',
@@ -253,6 +255,7 @@ function App() {
         'marketing',
         'ads-studio',
         'templates',
+        'image',
         'styles',
         'ai',
         'ai-create',
@@ -521,6 +524,8 @@ function App() {
         return <ScriptWriterPage onSendToStudio={() => setActiveTab('edits')} />;
       case 'templates':
         return <TemplatesPage />;
+      case 'image':
+        return <ImageChatPage />;
       case 'styles':
         return <StylesPage />;
       case 'ai':

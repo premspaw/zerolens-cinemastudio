@@ -111,6 +111,7 @@ export const TEMPLATES: Array<{
   isAvailable: boolean;
 }> = [
   { id: "cutout", name: "ZAI Cutout (Talking Head + Cutouts)", category: "High Energy", isAvailable: true },
+  { id: "motion3d", name: "3D Motion (Product, Poster, Medical, SaaS, Edu)", category: "3D Adaptive", isAvailable: true },
   { id: "stickman", name: "Stickman DEMIC (Minimalist Contrast)", category: "Narrative", isAvailable: true },
   { id: "paperCut", name: "Paper Cut (Tactile Handmade Scenery)", category: "Narrative", isAvailable: true },
   { id: "clay3d", name: "Clay 3D (Plasticine Stop-Motion)", category: "Artistic", isAvailable: true },

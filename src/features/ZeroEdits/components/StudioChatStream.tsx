@@ -167,10 +167,10 @@ export default function StudioChatStream({
         </div>
       )}
 
-      {/* Zee Welcome & Live Agent Greeting Banner (hidden on mobile once reels exist) */}
+      {/* Zee Welcome Banner (only shown before any storyboard/reel exists so it never duplicates the Storyboard status box) */}
       <div
         className={`w-full max-w-[780px] mx-auto rounded-[20px] border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] via-[#181B24] to-[#14161D] p-3 sm:p-4 shadow-[0_4px_18px_rgba(0,0,0,0.5)] ${
-          messages.some((m) => m.role === "assistant") ? "hidden lg:block" : ""
+          messages.some((m) => m.role === "assistant") ? "hidden" : ""
         }`}
       >
         <Pip

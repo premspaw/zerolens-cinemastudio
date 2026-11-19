@@ -167,6 +167,8 @@ export function createSparkCodeRouter(ctx) {
     gallery: 'GALLERY B-ROLL: photo-led scenes — large framed visual panels that swap per beat on obsidian, lime #D5FF40 accents, captions as lower-third bars.',
     storyExplainer: 'YAPPING EXPLAINER: high-energy talking-head companion graphics on dark #14182B, lime #D5FF40 + yellow #FFE600 pop-up cards, 3-second visual bursts per beat, big kinetic words.',
     stickman: 'STICKMAN DEMIC: warm parchment paper (#E4DFD3 -> #C8C1B2) with #161614 horizon ground line at 71%, minimalist articulated stick figures (#FFFFFF head + #161614 round-cap ink limbs + #D93829 crimson accent dress/counters/rewind arrows), diagonal-hatched props (#C86D44, #6E9942), split-screen comparison or rewind storytelling, and all-caps black/red header.',
+    motion3d: '3D MOTION (Z8 Argon + Nitrogen): prompt-adaptive 3D product promos (Three.js 3D meshes + sunburst glare + particles), kinetic retail posters, medical/luxury caustic gold promos, educational 3D explainers, or gl3d.js SaaS spatial UI panels — always matching the prompt colors, glare, and geometry.',
+    fable_cutout_story: 'FABLE CUTOUT STORY: 5-layer storybook cutout diorama (sky + celestial halo, ghosted far backdrop, detailed midground set pieces, 3-6 varied cast members with crisp #DCDAD2-#EAE8E0 light hairline outlines + micro-detailed props, foreground framing, centered single-word captions) with dynamic per-beat palettePreset shifts.',
     auto: 'AI DECIDES: pick the visual world that best fits the topic, but keep it ONE consistent world for the whole reel (not a mix).',
   };
   const directionForFormat = (format) => FORMAT_DIRECTIONS[String(format || 'auto')] || FORMAT_DIRECTIONS.auto;

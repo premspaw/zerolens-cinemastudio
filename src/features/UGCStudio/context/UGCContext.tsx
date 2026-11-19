@@ -184,8 +184,8 @@ export interface UGCContextType {
   setImageStyle: (v: any) => void;
   aspectRatio: '9:16' | '16:9' | '1:1';
   setAspectRatio: (v: any) => void;
-  imgEngine: 'nb2' | 'gpt-image-2.5-sunburst' | 'gpt-image-2.5-flare' | 'gpt2' | 'nb2-lite' | 'nb2-open' | 'nano_banana' | 'nano-banana-pro' | 'sd' | 'imagen';
-  setImgEngine: (v: 'nb2' | 'gpt-image-2.5-sunburst' | 'gpt-image-2.5-flare' | 'gpt2' | 'nb2-lite' | 'nb2-open' | 'nano_banana' | 'nano-banana-pro' | 'sd' | 'imagen') => void;
+  imgEngine: 'nb2' | 'gpt-image-2.6-sunburst' | 'gpt-image-2.6-flare' | 'gpt-image-2.5-sunburst' | 'gpt-image-2.5-flare' | 'gpt2' | 'nb2-lite' | 'nb2-open' | 'nano_banana' | 'nano-banana-pro' | 'sd' | 'imagen';
+  setImgEngine: (v: 'nb2' | 'gpt-image-2.6-sunburst' | 'gpt-image-2.6-flare' | 'gpt-image-2.5-sunburst' | 'gpt-image-2.5-flare' | 'gpt2' | 'nb2-lite' | 'nb2-open' | 'nano_banana' | 'nano-banana-pro' | 'sd' | 'imagen') => void;
 
   // ── Video output ──────────────────────────────────────────────────────────
   generatedVideo: string;

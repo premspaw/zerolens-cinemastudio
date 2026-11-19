@@ -18,6 +18,9 @@ export function createReelsLibraryRouter(ctx) {
 
   router.get('/zeroedits/reels', async (req, res) => {
     const userId = await resolveVerifiedReelsUserId(req);
+    if (!userId) {
+      return res.json({ success: true, data: [], userId: null, storage: 'isolated-empty' });
+    }
     const reels = await readUserReels(userId);
     return res.json({ success: true, data: reels, userId, storage: r2JsonReady() ? 'r2+disk' : 'disk' });
   });
@@ -56,13 +59,18 @@ export function createReelsLibraryRouter(ctx) {
   router.put('/zeroedits/reels', async (req, res) => {
     try {
       const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) {
+        return res.status(401).json({ success: false, error: 'Authenticated user required to save reels.' });
+      }
       if (!Array.isArray(req.body?.reels)) {
         return res.status(400).json({ success: false, error: 'reels array is required' });
       }
-      const rawIncoming = req.body.reels.filter((r) => r && r.id);
+      const rawIncoming = req.body.reels.filter(
+        (r) => r && r.id && (!r.ownerUserId || cleanReelsUserId(r.ownerUserId) === userId)
+      );
       const incoming = await Promise.all(
         rawIncoming.map(async (r) => {
-          const next = { ...r };
+          const next = { ...r, ownerUserId: userId };
           if (Array.isArray(next.voiceTracks)) {
             next.voiceTracks = await Promise.all(
               next.voiceTracks.map(async (vt) =>
@@ -135,6 +143,9 @@ export function createReelsLibraryRouter(ctx) {
   router.post('/zeroedits/reels/delete', async (req, res) => {
     try {
       const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) {
+        return res.status(401).json({ success: false, error: 'Authenticated user required to delete reels.' });
+      }
       const id = req.body?.id;
       if (!id) return res.status(400).json({ success: false, error: 'id is required' });
       const reels = (await readUserReels(userId)).filter((r) => r?.id !== id);
@@ -179,6 +190,14 @@ export function createReelsLibraryRouter(ctx) {
   router.get('/zeroedits/scripts', async (req, res) => {
     try {
       const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) {
+        return res.json({
+          success: true,
+          userId: null,
+          data: emptyScriptWorkspace(),
+          storage: 'isolated-empty',
+        });
+      }
       const raw = await readUserJson(userId, 'zeroedits-scripts', emptyScriptWorkspace());
       const workspace = {
         ...emptyScriptWorkspace(),
@@ -205,6 +224,9 @@ export function createReelsLibraryRouter(ctx) {
   router.put('/zeroedits/scripts', async (req, res) => {
     try {
       const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) {
+        return res.status(401).json({ success: false, error: 'Authenticated user required to save scripts.' });
+      }
       const body = req.body?.workspace || req.body || {};
       const current = await readUserJson(userId, 'zeroedits-scripts', emptyScriptWorkspace());
       const next = {
@@ -265,9 +287,13 @@ export function createReelsLibraryRouter(ctx) {
     }
   });
 
-  router.get('/studio/project', (req, res) => {
+  router.get('/studio/project', async (req, res) => {
     try {
       ensureDirs();
+      const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) {
+        return res.json({ success: true, projects: [] });
+      }
       const { id } = req.query;
       if (id !== undefined) {
         if (!isSafeProjectId(id)) {
@@ -278,6 +304,9 @@ export function createReelsLibraryRouter(ctx) {
           return res.status(404).json({ success: false, error: 'Project not found' });
         }
         const project = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (project?.ownerUserId && cleanReelsUserId(project.ownerUserId) !== userId) {
+          return res.status(403).json({ success: false, error: 'Forbidden' });
+        }
         return res.json({ success: true, project });
       }
 
@@ -289,14 +318,16 @@ export function createReelsLibraryRouter(ctx) {
       const projects = [];
       for (const item of indexData.projects || []) {
         const file = path.join(PROJECTS_DIR, `${item.id}.json`);
+        let proj = item;
         if (fs.existsSync(file)) {
           try {
-            projects.push(JSON.parse(fs.readFileSync(file, 'utf8')));
+            proj = JSON.parse(fs.readFileSync(file, 'utf8'));
           } catch {
-            projects.push(item);
+            proj = item;
           }
-        } else {
-          projects.push(item);
+        }
+        if (proj?.ownerUserId && cleanReelsUserId(proj.ownerUserId) === userId) {
+          projects.push(proj);
         }
       }
       projects.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
@@ -307,9 +338,13 @@ export function createReelsLibraryRouter(ctx) {
     }
   });
 
-  router.post('/studio/project', (req, res) => {
+  router.post('/studio/project', async (req, res) => {
     try {
       ensureDirs();
+      const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) {
+        return res.status(401).json({ success: false, error: 'Authenticated user required to save project.' });
+      }
       const body = req.body || {};
       if (!body.title || !body.formatType) {
         return res.status(400).json({ success: false, error: 'Missing title or formatType' });
@@ -319,10 +354,20 @@ export function createReelsLibraryRouter(ctx) {
         return res.status(400).json({ success: false, error: 'Invalid project id' });
       }
       const id = body.id || `proj-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const existingFile = path.join(PROJECTS_DIR, `${id}.json`);
+      if (fs.existsSync(existingFile)) {
+        try {
+          const prevProj = JSON.parse(fs.readFileSync(existingFile, 'utf8'));
+          if (prevProj?.ownerUserId && cleanReelsUserId(prevProj.ownerUserId) !== userId) {
+            return res.status(403).json({ success: false, error: 'Forbidden' });
+          }
+        } catch (_) {}
+      }
       const now = new Date().toISOString();
 
       const fullProject = {
         id,
+        ownerUserId: userId,
         title: body.title,
         formatType: body.formatType,
         description: body.description || '',
@@ -365,6 +410,7 @@ export function createReelsLibraryRouter(ctx) {
       index.projects = (index.projects || []).filter(p => p.id !== id);
       index.projects.unshift({
         id,
+        ownerUserId: userId,
         title: fullProject.title,
         formatType: fullProject.formatType,
         updatedAt: now,
@@ -378,14 +424,26 @@ export function createReelsLibraryRouter(ctx) {
     }
   });
 
-  router.delete('/studio/project', (req, res) => {
+  router.delete('/studio/project', async (req, res) => {
     try {
+      const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) {
+        return res.status(401).json({ success: false, error: 'Authenticated user required.' });
+      }
       const { id } = req.query;
       if (!isSafeProjectId(id)) {
         return res.status(400).json({ success: false, error: 'Invalid project id' });
       }
       const file = path.join(PROJECTS_DIR, `${id}.json`);
-      if (fs.existsSync(file)) fs.unlinkSync(file);
+      if (fs.existsSync(file)) {
+        try {
+          const existing = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (existing?.ownerUserId && cleanReelsUserId(existing.ownerUserId) !== userId) {
+            return res.status(403).json({ success: false, error: 'Forbidden' });
+          }
+        } catch (_) {}
+        fs.unlinkSync(file);
+      }
       const mdFile = path.join(PROJECTS_DIR, `${id}.md`);
       if (fs.existsSync(mdFile)) fs.unlinkSync(mdFile);
 
@@ -587,8 +645,9 @@ export function createReelsLibraryRouter(ctx) {
   router.get('/context-memory', async (req, res) => {
     try {
       ensureDirs();
-      const userId = reelsUserId(req);
-      const snapshot = await readUserJson(userId, 'creator-context', null, CREATOR_CONTEXT_FILE);
+      const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) return res.json({ success: true, userId: null, snapshot: null });
+      const snapshot = await readUserJson(userId, 'creator-context', null);
       return res.json({ success: true, userId, snapshot: snapshot || null });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
@@ -598,10 +657,11 @@ export function createReelsLibraryRouter(ctx) {
   router.post('/context-memory', async (req, res) => {
     try {
       ensureDirs();
-      const userId = reelsUserId(req);
+      const userId = await resolveVerifiedReelsUserId(req);
+      if (!userId) return res.status(401).json({ success: false, error: 'Authenticated user required.' });
       const body = req.body || {};
       const snapshot = body.snapshot || body;
-      await writeUserJson(userId, 'creator-context', snapshot, CREATOR_CONTEXT_FILE);
+      await writeUserJson(userId, 'creator-context', snapshot);
       return res.json({ success: true, userId });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });

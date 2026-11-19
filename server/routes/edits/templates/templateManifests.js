@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { buildToon3dFallbackCode } from './toon3d/toon3dFallback.js';
+import { buildMotion3dFallbackCode } from './motion3d/motion3dGenerator.js';
 
 const CUSTOM_MANIFESTS = new Map();
 
@@ -100,6 +101,54 @@ registerTemplateManifest({
     { id: 4, start: 11, end: 15, headline: 'RETURN AT DAWN', script: 'The wind always brings it back.' },
   ],
   fallbackBuilder: buildToon3dFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'motion3d',
+  label: '3D Motion',
+  shortLabel: '3D Motion',
+  category: '3D & Adaptive',
+  tagline: 'Prompt-adaptive Three.js 3D product, kinetic retail poster, medical/luxury & SaaS spatial UI engine.',
+  swatch: 'linear-gradient(135deg, #E4002B 0%, #FFB800 48%, #0C0A09 100%)',
+  accent: '#FFB800',
+  skill: '.agents/skills/z8-motion-design/SKILL.md',
+  files: [
+    'server/routes/edits/templates/motion3d/motion3dGenerator.js',
+    'src/services/argonTechnician.ts',
+    'src/services/nitrogenCoder.ts',
+    '.agents/skills/z8-motion-design/SKILL.md',
+  ],
+  keywordsRegex: /\b(3d\s*motion|motion\s*3d|product\s*ad|product\s*promo|kfc|whey|protein\s*tub|kinetic\s*poster|flash\s*sale|skin\s*clinic|medical\s*promo|saas\s*ui|gl3d)\b/i,
+  theme: {
+    name: '3D Motion (Argon + Nitrogen Adaptive)',
+    bg: '#08090C',
+    paper: '#12151E',
+    ink: '#FFFFFF',
+    accent: '#FFB800',
+    secondary: '#E4002B',
+    muted: '#94A3B8',
+    border: 'rgba(255, 184, 0, 0.25)',
+    fontDisplay: "'Anton', 'Playfair Display', 'Inter', sans-serif",
+    fontSans: "'Inter', 'Plus Jakarta Sans', sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      'Prompt-adaptive 3D product, kinetic poster, medical/luxury caustic & SaaS spatial UI motion engine with dynamic brand colors, glare physics, and 3D particle bursts',
+  },
+  direction: `### VISUAL SYSTEM: Z8 3D MOTION (ARGON TECHNICIAN + NITROGEN CODER)
+- **NEVER FORCE A GENERIC SAAS UI CARD**: Classify the user's prompt into one of 4 archetypes:
+  1. \`PHYSICAL_3D_PRODUCT\` (food, gym/protein, retail products, educational 3D concepts): Three.js 3D hero geometry + 2D kinetic poster color floods, rotating sunburst glare rays, 140 burst particles, and Anton stomp typography.
+  2. \`KINETIC_RETAIL_POSTER\` (sales, offers, sports hype, high-energy promo): Beat color inversions, diagonal speed stripes, rotated sticker badges, radial impact glare.
+  3. \`EDITORIAL_LUXURY\` (medical/hair & skin clinics, luxury watches/jewelry/perfumes, real estate): Obsidian/pearl stage, metallic & caustic gold glare sweep, Playfair Display serif typography.
+  4. \`SAAS_SPATIAL_UI\` (SaaS, dashboards, AI tools, software education): \`gl3d.js\` WebGL2 3D panels with 2x supersampled canvas textures, glass sheen band, and word-by-word rise typography.
+- **Full-Bleed & Transparent Overlay Ready**: Supports 9:16 full-bleed stage and \`?alpha=1\` transparent overlays.`,
+  demoDurationSec: 6,
+  samplePrompt: '5 sec video for KFC Bucket Fest promotion ₹399',
+  sampleBeats: [
+    { id: 1, start: 0, end: 1.5, headline: 'CRAVING THE CRUNCH?', script: 'Craving the hot and crispy crunch?' },
+    { id: 2, start: 1.5, end: 4.1, headline: 'HOT & CRISPY · 10 PC', script: 'Ten pieces packed in the iconic striped bucket.' },
+    { id: 3, start: 4.1, end: 6.0, headline: 'ORDER NOW · ₹399', script: 'Order on the app today for ₹399.' },
+  ],
+  fallbackBuilder: buildMotion3dFallbackCode,
 });
 
 

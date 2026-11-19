@@ -43,6 +43,16 @@ export const TEMPLATE_MANIFESTS = Object.freeze({
     zoomLevels: [1.0, 1.12],
     captionPlacement: 'bottom_safe_band',
   }),
+  motion3d: Object.freeze({
+    id: 'motion3d',
+    name: '3D Motion (Argon + Nitrogen)',
+    allowedLayouts: ['negative_space_overlay', 'full_broll_cutaway', 'jump_cut_only'],
+    tierRatios: { tier1: 0.45, tier2: 0.25, tier3: 0.30 },
+    maxCutawayDuration: 3.8,
+    faceValueTargetPercent: 0.72,
+    zoomLevels: [1.0, 1.12, 1.16],
+    captionPlacement: 'bottom_safe_band',
+  }),
 });
 
 export const VISUAL_DESIGN_STYLES = Object.freeze([
@@ -53,6 +63,10 @@ export const VISUAL_DESIGN_STYLES = Object.freeze([
   'blueprint_diagram',
   'organic_story',
   'cinematic_dark',
+  'motion_3d',
+  'medical_luxury',
+  'educational_explainer',
+  'product_promo',
 ]);
 
 export const EDIT_MANIFEST_JSON_SCHEMA = {

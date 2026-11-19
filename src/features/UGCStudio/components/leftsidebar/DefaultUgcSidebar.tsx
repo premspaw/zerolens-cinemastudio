@@ -70,24 +70,28 @@ export function DefaultUgcSidebar() {
     leftPanelMode === 'video' && Boolean(sourceVideo),
   ].filter(Boolean).length;
 
+  const uploadedRefCount = [characterImg, productImg, locationImg].filter(Boolean).length;
+
   return (
-    <div className="space-y-3 font-sans">
-      <section className="rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-3">
-      <div className="flex items-center justify-between w-full mb-2">
+    <div className="space-y-1.5 md:space-y-3 font-sans">
+      <section className="rounded-xl md:rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-2 md:p-3">
+      <div className="flex items-center justify-between w-full mb-1.5 md:mb-2">
         <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
           <Camera className="size-3.5 text-[#c8f135]" /> Reference Assets
         </h2>
         <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
-          {getImageCost()}
+          {isMobile ? `${uploadedRefCount}/3` : getImageCost()}
         </span>
       </div>
 
-      <p className="mb-2.5 text-[11px] text-neutral-400">Slots: 1 Person, 2 Product, 3 Stage, 4 Scene-specific</p>
+      {!isMobile && (
+        <p className="mb-2.5 text-[11px] text-neutral-400">Slots: 1 Person, 2 Product, 3 Stage, 4 Scene-specific</p>
+      )}
       {/* Three fixed identity/product/location references; Image 4 is scene-specific in Multi-Ref video mode. */}
-      <div className="grid grid-cols-3 items-start gap-2">
+      <div className="grid grid-cols-3 items-start gap-1.5 md:gap-2">
         {/* Person */}
         <div className="space-y-1">
-          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
+          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${characterImg ? 'border border-[#c8f135]/40' : 'border border-dashed border-white/[0.15]'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'character')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {characterImg ? (
               <>
@@ -96,23 +100,24 @@ export function DefaultUgcSidebar() {
                   type="button"
                   onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setCharacterImg(null); }}
                   aria-label="Remove person image"
-                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                  className="absolute top-1.5 right-1.5 z-20 size-5 rounded-full bg-black/85 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer touch-manipulation"
                 >
                   <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
-                <User className="size-4" />
+              <div className="flex flex-col items-center gap-1 text-neutral-400 group-hover:text-[#c8f135] transition-colors">
+                <User className="size-5 md:size-4" />
+                <span className="text-[11px] font-medium md:hidden">Person</span>
               </div>
             )}
           </div>
-          <p className="text-[10px] text-center font-medium text-neutral-400">1. Person</p>
+          <p className="hidden md:block text-[10px] text-center font-medium text-neutral-300">1. Person</p>
         </div>
 
         {/* Product */}
         <div className="space-y-1">
-          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
+          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${productImg ? 'border border-[#c8f135]/40' : 'border border-dashed border-white/[0.15]'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'product')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {productImg ? (
               <>
@@ -121,35 +126,24 @@ export function DefaultUgcSidebar() {
                   type="button"
                   onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setProductImg(null); }}
                   aria-label="Remove product image"
-                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                  className="absolute top-1.5 right-1.5 z-20 size-5 rounded-full bg-black/85 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer touch-manipulation"
                 >
                   <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
-                <Package className="size-4" />
+              <div className="flex flex-col items-center gap-1 text-neutral-400 group-hover:text-[#c8f135] transition-colors">
+                <Package className="size-5 md:size-4" />
+                <span className="text-[11px] font-medium md:hidden">Product</span>
               </div>
             )}
           </div>
-          <p className="text-[10px] text-center font-medium text-neutral-400">2. Product</p>
-          {isMobile && (
-            <button
-              type="button"
-              onClick={() => void analyzeProduct()}
-              disabled={isAnalyzing || !productImg}
-              className="w-full flex items-center justify-center gap-1 rounded-lg border border-[#c8f135]/25 bg-[#c8f135]/10 px-1.5 py-1 text-[10px] font-medium text-[#d9ff72] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-              aria-label={productAnalysis ? 'Re-scan product' : 'Scan product'}
-            >
-              {isAnalyzing ? <Loader2 className="size-2.5 animate-spin" /> : <Search className="size-2.5" />}
-              {isAnalyzing ? 'Scanning' : productAnalysis ? 'Re-Scan' : 'Scan'}
-            </button>
-          )}
+          <p className="hidden md:block text-[10px] text-center font-medium text-neutral-300">2. Product</p>
         </div>
 
         {/* Stage */}
         <div className="space-y-1">
-          <div className="relative group h-20 sm:h-auto sm:aspect-square bg-neutral-950 border border-white/[0.08] rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center">
+          <div className={`relative group h-24 md:h-auto md:aspect-square bg-neutral-950 rounded-xl overflow-hidden cursor-pointer hover:border-[#c8f135]/50 transition-colors flex items-center justify-center touch-manipulation ${locationImg ? 'border border-[#c8f135]/40' : 'border border-dashed border-white/[0.15]'}`}>
             <input type="file" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'location')} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
             {locationImg ? (
               <>
@@ -158,20 +152,34 @@ export function DefaultUgcSidebar() {
                   type="button"
                   onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); setLocationImg(null); }}
                   aria-label="Remove stage image"
-                  className="absolute top-1 right-1 z-20 size-5 rounded-full bg-black/80 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                  className="absolute top-1.5 right-1.5 z-20 size-5 rounded-full bg-black/85 text-neutral-200 hover:text-white hover:bg-red-500 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer touch-manipulation"
                 >
                   <X className="size-3" />
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-1 text-neutral-500 group-hover:text-[#c8f135] transition-colors">
-                <MapPin className="size-4" />
+              <div className="flex flex-col items-center gap-1 text-neutral-400 group-hover:text-[#c8f135] transition-colors">
+                <MapPin className="size-5 md:size-4" />
+                <span className="text-[11px] font-medium md:hidden">Stage</span>
               </div>
             )}
           </div>
-          <p className="text-[10px] text-center font-medium text-neutral-400">3. Stage</p>
+          <p className="hidden md:block text-[10px] text-center font-medium text-neutral-300">3. Stage</p>
         </div>
       </div>
+
+      {/* Mobile full-width Scan Product CTA directly under compact 3-slot grid when a product is uploaded */}
+      {isMobile && productImg && (
+        <button
+          type="button"
+          onClick={() => void analyzeProduct()}
+          disabled={isAnalyzing}
+          className="mt-2 w-full min-h-8 flex items-center justify-center gap-1.5 rounded-xl border border-[#c8f135]/30 bg-[#c8f135]/10 hover:bg-[#c8f135]/20 px-3 py-1.5 text-[11px] font-semibold text-[#d9ff72] disabled:opacity-50 cursor-pointer touch-manipulation active:scale-[0.99] transition-all"
+        >
+          {isAnalyzing ? <Loader2 className="size-3 animate-spin" /> : <Search className="size-3" />}
+          <span>{isAnalyzing ? 'Scanning Product...' : productAnalysis ? 'Re-Scan Product' : 'Scan Product Details'}</span>
+        </button>
+      )}
       </section>
 
       {/* Product Scan section (on mobile, shows notes once scanned; button lives under Product slot) */}
@@ -231,10 +239,10 @@ export function DefaultUgcSidebar() {
           type="button"
           aria-expanded={toolsOpen}
           onClick={() => setToolsOpen(prev => !prev)}
-          className="flex w-full items-center gap-3 p-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer"
+          className="flex w-full items-center gap-2.5 md:gap-3 px-2.5 py-2 md:p-3 text-left transition-colors hover:bg-white/[0.03] cursor-pointer touch-manipulation"
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-neutral-950 text-[#c8f135]">
-            <Film className="size-4" />
+          <span className="flex size-8 md:size-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-neutral-950 text-[#c8f135]">
+            <Film className="size-3.5 md:size-4" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-semibold text-white">Reference Tools</span>

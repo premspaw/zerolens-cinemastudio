@@ -278,12 +278,10 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
 
   const transcribeAudio = async (file: File) => {
     const {
-      getAI, setScript, handleApiError, setIsGeneratingScript,
+      currentUserId, setScript, handleApiError, setIsGeneratingScript,
     } = ctxRef.current;
     setIsGeneratingScript(true);
     try {
-      const ai = getAI();
-
       const base64Audio = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve((reader.result as string).split(',')[1]);
@@ -291,18 +289,23 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         reader.readAsDataURL(file);
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: [{
+      const response = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gemini-3.8-flash',
+          userId: currentUserId,
           parts: [
-            { inlineData: { mimeType: file.type, data: base64Audio } },
+            { inlineData: { mimeType: file.type || 'audio/mpeg', data: base64Audio } },
             { text: `Transcribe this audio exactly. Return ONLY the transcription text.` }
           ]
-        }]
+        })
       });
 
-      if (response.text) {
-        setScript(response.text.trim());
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Audio transcription failed');
+      if (data.text) {
+        setScript(String(data.text).trim());
       }
     } catch (e) {
       handleApiError(e, "Audio transcription");
@@ -330,14 +333,12 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
 
   const generateImageSuggestions = async (imageUrl: string) => {
     const {
-      getAI, setImageSuggestions, setIsGeneratingSuggestions, fetchImageAsBlob,
+      currentUserId, setImageSuggestions, setIsGeneratingSuggestions, fetchImageAsBlob,
     } = ctxRef.current;
     if (!imageUrl) return;
     setIsGeneratingSuggestions(true);
     setImageSuggestions([]);
     try {
-      const ai = getAI();
-
       let base64Data = '';
       let mimeType = 'image/png';
 
@@ -354,9 +355,13 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: [{
+      const resp = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gemini-3.8-flash',
+          userId: currentUserId,
+          generationConfig: { responseMimeType: 'application/json' },
           parts: [
             {
               inlineData: {
@@ -366,13 +371,11 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
             },
             { text: "Analyze this image and provide 5 short, creative suggestions for how to change or refine this scene for a UGC (User Generated Content) ad. The suggestions should be concise (max 10 words each) and focus on different angles, actions, or environmental changes. IMPORTANT: If the product is clothing, ensure suggestions involve the creator WEARING it naturally. Format the output as a simple JSON array of strings." }
           ]
-        }],
-        config: {
-          responseMimeType: "application/json",
-        }
+        })
       });
 
-      const suggestions = safeJsonParse(response.text);
+      const data = await resp.json().catch(() => ({}));
+      const suggestions = safeJsonParse(data.text);
       setImageSuggestions(Array.isArray(suggestions) ? suggestions : []);
     } catch (err) {
       console.error("Failed to generate suggestions", err);
@@ -382,7 +385,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
 
   const generateImage = async (overridePrompt?: string | React.MouseEvent | any): Promise<string> => {
     const {
-      spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getApiKey, getAI, characterImg, productImg, locationImg, productDetails, showToast, handleApiError, imageStyle, aspectRatio, setGeneratedImg, setGeneratedVideo, activeProjectId, gallery, setGallery, setGalleryTab, addToGallery, updateGalleryItem, imgEngine, gpt2Quality, setIsGeneratingImage, setImageProgressMsg, generateImageSuggestions, getImageCost,
+      spend, refund, currentUserId, isGlobalAdmin, isAdmin, setActiveTab, getApiKey, getAI, characterImg, productImg, locationImg, styleRefImg, productDetails, showToast, handleApiError, imageStyle, aspectRatio, setGeneratedImg, setGeneratedVideo, activeProjectId, gallery, setGallery, setGalleryTab, addToGallery, updateGalleryItem, imgEngine, gpt2Quality, setIsGeneratingImage, setImageProgressMsg, generateImageSuggestions, getImageCost,
     } = ctxRef.current;
     const imgCost = getImageCost();
     const isFreeEligible = !isAdmin && !isGlobalAdmin && (imgEngine === 'nb2' || imgEngine === 'nb2-lite') && getFreeImagesRemaining(currentUserId) > 0;
@@ -554,11 +557,16 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         if (productImg?.file) refImages.push(await readFileAsBase64(productImg.file));
         if (locationImg?.file) refImages.push(await readFileAsBase64(locationImg.file));
 
-        const targetModel = imgEngine === 'gpt-image-2.5-sunburst' ? 'gpt-image-2.5-sunburst'
-          : imgEngine === 'gpt-image-2.5-flare' ? 'gpt-image-2.5-flare'
-          : imgEngine === 'gpt2' ? 'gpt-image-2'
-          : imgEngine === 'nano_banana' ? 'nano-banana-pro'
-          : 'gpt-image-2.5-sunburst';
+        const targetModel =
+          imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst'
+            ? 'gpt-image-2.6-sunburst'
+            : imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare'
+            ? 'gpt-image-2.6-flare'
+            : imgEngine === 'gpt2'
+            ? 'gpt-image-2'
+            : imgEngine === 'nano_banana'
+            ? 'nano-banana-pro'
+            : 'gpt-image-2.6-sunburst';
 
         setImageProgressMsg(`Synthesizing Frame with ${targetModel}...`);
 
@@ -619,9 +627,14 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
             }
           }
         }
-      } else if (!ai) {
-        // No client-side key — dispatch to backend server with full credentials & queue support
-        const modelName = imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : 'nano-banana-2.1';
+      } else {
+        // Always route NB2 / NB2-Lite / NB2-Open through backend (/api/generate-image: Vertex AI PRIMARY -> AI Studio fallback)
+        const modelName =
+          imgEngine === 'nb2-lite'
+            ? 'nano-banana-2-lite'
+            : imgEngine === 'nb2-open'
+            ? 'nano-banana-2-open'
+            : 'nano-banana-2.1';
         setImageProgressMsg('Processing Reference Assets...');
         const refImages: string[] = [];
         const readFileAsBase64 = (f: File): Promise<string> =>
@@ -634,6 +647,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         if (characterImg?.file) refImages.push(await readFileAsBase64(characterImg.file));
         if (productImg?.file) refImages.push(await readFileAsBase64(productImg.file));
         if (locationImg?.file) refImages.push(await readFileAsBase64(locationImg.file));
+        if (styleRefImg?.file) refImages.push(await readFileAsBase64(styleRefImg.file));
 
         setImageProgressMsg(`Synthesizing Frame with ${modelName}...`);
 
@@ -646,6 +660,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
             aspect_ratio: aspectRatio,
             aspectRatio,
             quality: 'auto',
+            imageSize: '1K',
             size: aspectRatio === '16:9' ? '1536x1024' : aspectRatio === '1:1' ? '1024x1024' : '1024x1536',
             userId: currentUserId,
             folder: activeProjectId || 'default',
@@ -671,74 +686,27 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
           setGeneratedVideo('');
           updateGalleryItem(placeholderImgId, { url, loading: false });
           generateImageSuggestions(url);
-        }
-      } else {
-        // gemini-nano-banana-2.1 = Nano Banana 2.1
-        const modelName = imgEngine === 'nb2-lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1';
-
-        console.log(`[NB2 generateImage] Starting — model: ${modelName}, aspectRatio: ${aspectRatio}, parts: ${contents.length}`);
-        console.time('[NB2 generateImage] API call duration');
-
-        const NB2_TIMEOUT_MS = 90_000;
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('[NB2] Image generation timed out after 90s — try again')), NB2_TIMEOUT_MS)
-        );
-
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: modelName,
-            contents: [{ parts: contents }],
-            config: {
-              responseModalities: ['TEXT', 'IMAGE'],
-              responseFormat: {
-                image: {
-                  aspectRatio: aspectRatio,
-                  imageSize: '1K',
-                }
-              },
-              thinkingConfig: {
-                thinkingLevel: 'minimal',
-              },
-            } as any,
-          }),
-          timeoutPromise
-        ]);
-
-        console.timeEnd('[NB2 generateImage] API call duration');
-        const candidateCount = response.candidates?.length ?? 0;
-        console.log(`[NB2 generateImage] Response candidates: ${candidateCount}`);
-        if (candidateCount === 0) console.warn('[NB2 generateImage] WARNING: 0 candidates — possible safety block or empty response');
-
-        setImageProgressMsg('Processing Visual Output...');
-        for (const part of response.candidates?.[0]?.content?.parts || []) {
-          if (part.inlineData) {
-            const url = `data:image/png;base64,${part.inlineData.data}`;
-            generatedUrl = url;
-            try {
-              const byteCharacters = atob(part.inlineData.data || '');
-              const byteNumbers = new Array(byteCharacters.length);
-              for (let i = 0; i < byteCharacters.length; i++) {
-                byteNumbers[i] = byteCharacters.charCodeAt(i);
-              }
-              const byteArray = new Uint8Array(byteNumbers);
-              const blob = new Blob([byteArray], { type: 'image/png' });
-              const publicUrl = await uploadToSupabase(blob, 'image', promptText, currentUserId);
-              const finalUrl = publicUrl || url;
+        } else if (gptData.jobId) {
+          setImageProgressMsg('Queued — polling for result...');
+          const pollUrl = getApiUrl(`/api/job-status/${gptData.jobId}`);
+          let attempts = 0;
+          while (attempts < 30) {
+            await new Promise(r => setTimeout(r, 3000));
+            attempts++;
+            const pollRes = await fetch(pollUrl);
+            const pollData = await pollRes.json();
+            if (pollData.status === 'done' && (pollData.imageUrl || pollData.url)) {
+              const finalUrl = pollData.imageUrl || pollData.url;
               generatedUrl = finalUrl;
-              setImageProgressMsg('Finalizing Frame...');
               setGeneratedImg(finalUrl);
               setGeneratedVideo('');
-              // Update the placeholder that was added at the start of generation
               updateGalleryItem(placeholderImgId, { url: finalUrl, loading: false });
               generateImageSuggestions(finalUrl);
-            } catch (uploadErr) {
-              console.error(uploadErr);
-              setGeneratedImg(url);
-              setGeneratedVideo('');
-              updateGalleryItem(placeholderImgId, { url, loading: false });
-              generateImageSuggestions(url);
+              break;
             }
-            break;
+            if (pollData.status === 'error') {
+              throw new Error(`Queue job failed: ${pollData.error || 'Unknown'}`);
+            }
           }
         }
       }
@@ -787,15 +755,22 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     addToGallery({ id: placeholderImgId, type: 'image', url: '', loading: true });
 
     try {
-      const ai = getAI();
-      const contents: any[] = [];
+      const readFileAsDataUrl = (f: File): Promise<string> =>
+        new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = ev => resolve(ev.target?.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(f);
+        });
+
+      const refImages: string[] = [];
 
       // Add person image if uploaded
-      if (thPersonImg) contents.push(await fileToGenerativePart(thPersonImg.file));
+      if (thPersonImg?.file) refImages.push(await readFileAsDataUrl(thPersonImg.file));
       // Add product image ONLY if provided by user
-      if (thProductImg) contents.push(await fileToGenerativePart(thProductImg.file));
+      if (thProductImg?.file) refImages.push(await readFileAsDataUrl(thProductImg.file));
       // Add location image if provided
-      if (thLocationImg) contents.push(await fileToGenerativePart(thLocationImg.file));
+      if (thLocationImg?.file) refImages.push(await readFileAsDataUrl(thLocationImg.file));
 
       let promptInstructions = '';
       const thAnatomyProportions = `ANATOMICAL PROPORTIONS & FRAMING (CRITICAL): Perfectly realistic, anatomically correct human proportions. Standard natural head-to-shoulder and head-to-torso ratio (head is natural and proportional to body, NEVER enlarged, NEVER oversized, NOT a bobblehead). Upper-body / mid-torso framing with comfortable breathing room above the head and across the shoulders. Natural perspective, zero wide-angle distortion, zero fisheye distortion.`;
@@ -828,8 +803,8 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         const ageText = thSpokespersonAge === '20-25' ? 'young 20-25 year old' : thSpokespersonAge === '35-45' ? 'mature 35-45 year old' : '25-35 year old';
         const outfitText = thSpokespersonOutfit.trim() ? `, wearing ${thSpokespersonOutfit.trim()}` : '';
         const poseText = thSpokespersonPose.trim() ? `. Pose/expression: ${thSpokespersonPose.trim()}.` : '';
-        // Add style reference image to contents if provided
-        if (styleRefImg) contents.push(await fileToGenerativePart(styleRefImg.file));
+        // Add style reference image if provided
+        if (styleRefImg?.file) refImages.push(await readFileAsDataUrl(styleRefImg.file));
         const styleRefNote = styleRefImg ? ' Match the artistic style, lighting mood, and color palette from the style reference image.' : '';
 
         if (thSpokespersonShotType === 'character-sheet') {
@@ -845,35 +820,35 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
         }
       }
       promptInstructions += ` Style: Ultra-realistic 8k resolution, natural human proportions and head-to-shoulder ratio, natural skin texture with micro pores, photorealistic skin tone falloff, sharp facial details, crisp tack-sharp focus on eyes, raw unedited iPhone camera aesthetic, zero plastic airbrushing.`;
-      contents.push({ text: promptInstructions });
 
-      const response = await ai.models.generateContent({
-        model: imgEngine === 'nb2-lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1',
-        contents: [{ parts: contents }],
-        config: {
-          responseModalities: ['TEXT', 'IMAGE'],
-          responseFormat: { image: { aspectRatio: '9:16', imageSize: '1K' } },
-          thinkingConfig: { thinkingLevel: 'minimal' },
-        } as any,
+      const targetModel = imgEngine === 'nb2-lite' ? 'nano-banana-2-lite' : 'nano-banana-2.1';
+      const resp = await fetch(getApiUrl('/api/generate-image'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: targetModel,
+          prompt: promptInstructions,
+          aspect_ratio: '9:16',
+          aspectRatio: '9:16',
+          imageSize: '1K',
+          userId: currentUserId,
+          folder: 'talking-head',
+          creditReason: 'talking_head_image',
+          referenceImages: refImages,
+          ...(refImages[0] && { image: refImages[0] }),
+          ...(refImages[1] && { secondImage: refImages[1] }),
+        }),
       });
 
-      for (const part of response.candidates?.[0]?.content?.parts || []) {
-        if (part.inlineData) {
-          const url = `data:image/png;base64,${part.inlineData.data}`;
-          setThGeneratedImg(url);
-          // Upload to Supabase
-          const byteChars = atob(part.inlineData.data || '');
-          const byteArr = new Uint8Array(byteChars.length);
-          for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
-          const blob = new Blob([byteArr], { type: 'image/png' });
-          const publicUrl = await uploadToSupabase(blob, 'image', promptInstructions, currentUserId);
-          const finalUrl = publicUrl || url;
-          setThGeneratedImg(finalUrl);
-          updateGalleryItem(placeholderImgId, { url: finalUrl, loading: false, prompt: promptInstructions });
-          showToast('AI Spokesperson ready!', 'success');
-          break;
-        }
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !(data.url || data.imageUrl)) {
+        throw new Error(data.error || data.message || `Talking Head generation failed (${resp.status})`);
       }
+
+      const finalUrl = data.url || data.imageUrl;
+      setThGeneratedImg(finalUrl);
+      updateGalleryItem(placeholderImgId, { url: finalUrl, loading: false, prompt: promptInstructions });
+      showToast('AI Spokesperson ready!', 'success');
     } catch (e) {
       if (!isAdmin && !isGlobalAdmin) refund('veo_fast', imgCost as any);
       updateGalleryItem(placeholderImgId, { loading: false, url: '' });
@@ -1014,83 +989,37 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
 
   const regenerateImage = async () => {
     const {
-      currentUserId, getAI, handleApiError, aspectRatio, generatedImg, setGeneratedImg, imageEditPrompt, setImageEditPrompt, setIsRegeneratingImage, addToGallery, fetchImageAsBlob, generateImageSuggestions,
+      currentUserId, handleApiError, aspectRatio, generatedImg, setGeneratedImg, imageEditPrompt, setImageEditPrompt, setIsRegeneratingImage, addToGallery, generateImageSuggestions,
     } = ctxRef.current;
     if (!generatedImg || !imageEditPrompt) return;
     setIsRegeneratingImage(true);
     try {
-      const ai = getAI();
-
-      // Convert current base64 image to part
-      let base64Data = '';
-      let mimeType = 'image/png';
-
-      if (generatedImg.startsWith('data:')) {
-        base64Data = generatedImg.split(',')[1].trim();
-        mimeType = generatedImg.split(';')[0].split(':')[1].trim();
-      } else {
-        // If it's a URL, fetch it and convert to base64
-        const blob = await fetchImageAsBlob(generatedImg);
-        mimeType = blob.type;
-        base64Data = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
-          reader.readAsDataURL(blob);
-        });
-      }
-
-      const imagePart = {
-        inlineData: {
-          data: base64Data,
-          mimeType: mimeType
-        }
-      };
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-image',
-        contents: [{
-          parts: [
-            imagePart,
-            { text: `Edit this image based on this request: ${imageEditPrompt}. Maintain the same person and product if they are present.` }
-          ]
-        }],
-        config: {
-          imageConfig: {
-            aspectRatio: aspectRatio as any
-          }
-        }
+      const resp = await fetch(getApiUrl('/api/generate-image'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'nano-banana-2.1',
+          prompt: `Edit this image based on this request: ${imageEditPrompt}. Maintain the same person and product if they are present.`,
+          aspect_ratio: aspectRatio,
+          aspectRatio,
+          imageSize: '1K',
+          userId: currentUserId,
+          folder: 'ugc-edits',
+          creditReason: 'ugc_image_regenerate',
+          image: generatedImg,
+          referenceImages: [generatedImg],
+        }),
       });
 
-      for (const part of response.candidates?.[0]?.content?.parts || []) {
-        if (part.inlineData) {
-          const url = `data:image/png;base64,${part.inlineData.data}`;
-
-          // Convert base64 to Blob and upload to Supabase
-          try {
-            const byteCharacters = atob(part.inlineData.data || '');
-            const byteNumbers = new Array(byteCharacters.length);
-            for (let i = 0; i < byteCharacters.length; i++) {
-              byteNumbers[i] = byteCharacters.charCodeAt(i);
-            }
-            const byteArray = new Uint8Array(byteNumbers);
-            const blob = new Blob([byteArray], { type: 'image/png' });
-
-            const publicUrl = await uploadToSupabase(blob, 'image', imageEditPrompt, currentUserId);
-            if (publicUrl) {
-              setGeneratedImg(publicUrl);
-              addToGallery({ id: Date.now().toString(), type: 'image', url: publicUrl });
-              generateImageSuggestions(publicUrl);
-            } else {
-              setGeneratedImg(url);
-              generateImageSuggestions(url);
-            }
-          } catch (err) {
-            console.error("Supabase upload failed for regenerated image", err);
-            setGeneratedImg(url);
-            generateImageSuggestions(url);
-          }
-        }
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !(data.url || data.imageUrl)) {
+        throw new Error(data.error || data.message || `Image regeneration failed (${resp.status})`);
       }
+
+      const finalUrl = data.url || data.imageUrl;
+      setGeneratedImg(finalUrl);
+      addToGallery({ id: Date.now().toString(), type: 'image', url: finalUrl });
+      generateImageSuggestions(finalUrl);
       setImageEditPrompt(''); // Clear prompt after success
     } catch (e) {
       handleApiError(e, "Image regeneration");
@@ -1102,8 +1031,8 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     const {
       imgEngine,
     } = ctxRef.current;
-    if (imgEngine === 'gpt-image-2.5-sunburst') return 2.5;
-    if (imgEngine === 'gpt-image-2.5-flare') return 1.5;
+    if (imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst') return 2.5;
+    if (imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare') return 1.5;
     if (imgEngine === 'gpt2') return 2;
     if (imgEngine === 'nb2-lite') return 0.5;
     if (imgEngine === 'nano_banana' || imgEngine === 'nano-banana-pro') return 3;

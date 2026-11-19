@@ -86,6 +86,45 @@ export default function createRouter(deps) {
 
     const VERTEX_LOCATION = deps.VERTEX_LOCATION || VERTEX_LOCATIONEarly;
 
+    const resolveStudioApiKey = (apiKey) => {
+        if (apiKey && apiKey !== 'VERTEX_AI_CLIENT' && (apiKey.startsWith('AIza') || apiKey.startsWith('AQ.'))) {
+            return apiKey;
+        }
+        return (
+            process.env.ADMIN_GOOGLE_API_KEY ||
+            process.env.GOOGLE_API_KEY ||
+            process.env.VITE_GOOGLE_API_KEY ||
+            process.env.GEMINI_API_KEY ||
+            null
+        );
+    };
+
+    const extractGeminiText = (result) => {
+        if (!result) return '';
+        if (typeof result.text === 'string') return result.text;
+        if (typeof result.text === 'function') return result.text();
+        if (typeof result.response?.text === 'function') return result.response.text();
+        if (typeof result.response?.text === 'string') return result.response.text;
+        return result.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text || '';
+    };
+
+    const runGeminiVertexFirst = async ({ req, userId, payload, label = 'UGC-AI' }) => {
+        const apiKey = await resolveGoogleApiKey(req, userId, true);
+        let primaryErr = null;
+        try {
+            const primaryClient = getGeminiClient(apiKey);
+            return await primaryClient.models.generateContent(payload);
+        } catch (err) {
+            primaryErr = err;
+            console.warn(`[${label}] Vertex AI primary (${payload.model}) failed: ${err.message}. Falling back to Google AI Studio...`);
+        }
+
+        const studioKey = resolveStudioApiKey(apiKey);
+        if (!studioKey) throw primaryErr;
+        const studioClient = new GoogleGenAI({ apiKey: studioKey });
+        return await studioClient.models.generateContent(payload);
+    };
+
     // --- UGC / VIDEO ENDPOINTS ---
     router.post('/video', async (req, res) => {
         let targetUserId = null;
@@ -321,8 +360,8 @@ export default function createRouter(deps) {
 
                         let pollUrl = `https://generativelanguage.googleapis.com/v1beta/${operationName}`;
                         let pollHeaders = {};
-                        if (apiKey) {
-                            pollUrl += `?key=${apiKey}`;
+                        if (studioKey) {
+                            pollUrl += `?key=${studioKey}`;
                         } else {
                             pollHeaders['Authorization'] = `Bearer ${vertexToken}`;
                         }
@@ -348,8 +387,8 @@ export default function createRouter(deps) {
                         if (videoUri) {
                             let downloadUrl = videoUri;
                             let downloadHeaders = {};
-                            if (apiKey) {
-                                downloadUrl += `&key=${apiKey}`;
+                            if (studioKey) {
+                                downloadUrl += `${downloadUrl.includes('?') ? '&' : '?'}key=${studioKey}`;
                             } else {
                                 downloadHeaders['Authorization'] = `Bearer ${vertexToken}`;
                             }
@@ -423,9 +462,6 @@ export default function createRouter(deps) {
                 'sulafat', 'umbriel', 'vindemiatrix', 'zephyr', 'zubenelgenubi'
             ];
 
-            const apiKey = await resolveGoogleApiKey(req, req.body.userId, true);
-            const gemini = getGeminiClient(apiKey);
-
             if (multiSpeaker) {
                 const s1 = host1Name || 'Speaker 1';
                 const s2 = host2Name || 'Speaker 2';
@@ -464,29 +500,34 @@ ${transcript}`;
                 console.log(`[UGC-SPEECH] Multi-speaker TTS — s1: ${s1}, s2: ${s2}, text length: ${text?.length || 0}`);
                 console.log(`[UGC-SPEECH] Structured prompt: ${structuredPrompt.substring(0, 300)}...`);
 
-                const result = await gemini.models.generateContent({
-                    model: 'gemini-3.1-flash-tts-preview',
-                    contents: [{ role: 'user', parts: [{ text: structuredPrompt }] }],
-                    config: {
-                        safetySettings: [
-                            { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                            { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                            { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                            { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                        ],
-                        responseModalities: ['AUDIO'],
-                        speechConfig: {
-                            multiSpeakerVoiceConfig: {
-                                speakerVoiceConfigs: [
-                                    {
-                                        speaker: s1,
-                                        voiceConfig: { prebuiltVoiceConfig: { voiceName: v1 } },
-                                    },
-                                    {
-                                        speaker: s2,
-                                        voiceConfig: { prebuiltVoiceConfig: { voiceName: v2 } },
-                                    },
-                                ],
+                const result = await runGeminiVertexFirst({
+                    req,
+                    userId: req.body.userId,
+                    label: 'UGC-SPEECH',
+                    payload: {
+                        model: 'gemini-3.1-flash-tts-preview',
+                        contents: [{ role: 'user', parts: [{ text: structuredPrompt }] }],
+                        config: {
+                            safetySettings: [
+                                { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+                                { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+                                { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+                                { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+                            ],
+                            responseModalities: ['AUDIO'],
+                            speechConfig: {
+                                multiSpeakerVoiceConfig: {
+                                    speakerVoiceConfigs: [
+                                        {
+                                            speaker: s1,
+                                            voiceConfig: { prebuiltVoiceConfig: { voiceName: v1 } },
+                                        },
+                                        {
+                                            speaker: s2,
+                                            voiceConfig: { prebuiltVoiceConfig: { voiceName: v2 } },
+                                        },
+                                    ],
+                                },
                             },
                         },
                     },
@@ -506,20 +547,25 @@ ${transcript}`;
             const voiceName = allowedVoices.includes(voiceRaw) ? voiceRaw : 'kore';
             console.log(`[UGC-SPEECH] Single-speaker TTS — voice: ${voiceName}, text: "${text.substring(0, 200)}${text.length > 200 ? '...' : ''}"`);
 
-            const result = await gemini.models.generateContent({
-                model: 'gemini-3.1-flash-tts-preview',
-                contents: [{ role: 'user', parts: [{ text }] }],
-                config: {
-                    safetySettings: [
-                        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                    ],
-                    responseModalities: ['AUDIO'],
-                    speechConfig: {
-                        voiceConfig: {
-                            prebuiltVoiceConfig: { voiceName },
+            const result = await runGeminiVertexFirst({
+                req,
+                userId: req.body.userId,
+                label: 'UGC-SPEECH',
+                payload: {
+                    model: 'gemini-3.1-flash-tts-preview',
+                    contents: [{ role: 'user', parts: [{ text }] }],
+                    config: {
+                        safetySettings: [
+                            { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+                            { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+                            { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+                            { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+                        ],
+                        responseModalities: ['AUDIO'],
+                        speechConfig: {
+                            voiceConfig: {
+                                prebuiltVoiceConfig: { voiceName },
+                            },
                         },
                     },
                 },
@@ -561,27 +607,33 @@ ${transcript}`;
             }
 
             const audioBase64 = req.file.buffer.toString('base64');
-            const apiKey = await resolveGoogleApiKey(req, req.utilityUser.id);
-            const gemini = getGeminiClient(apiKey);
-
             const audioPart = { inlineData: { mimeType, data: audioBase64 } };
 
             console.log(`[UGC-VOICE] Transcribing ${req.file.originalname} (${mimeType}, ${(req.file.size / 1024).toFixed(0)} KB)`);
-            const transcribeResult = await gemini.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: [{ role: 'user', parts: [audioPart, { text: 'Transcribe this audio exactly as spoken. Output only the transcript text, no labels or formatting.' }] }],
+            const transcribeResult = await runGeminiVertexFirst({
+                req,
+                userId: req.utilityUser.id,
+                label: 'UGC-VOICE-TRANSCRIBE',
+                payload: {
+                    model: 'gemini-2.5-flash',
+                    contents: [{ role: 'user', parts: [audioPart, { text: 'Transcribe this audio exactly as spoken. Output only the transcript text, no labels or formatting.' }] }],
+                },
             });
-            const transcript = transcribeResult.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+            const transcript = extractGeminiText(transcribeResult).trim();
 
             console.log(`[UGC-VOICE] Transcript (${transcript.length} chars) — extracting style…`);
-            const styleResult = await gemini.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: [{
-                    role: 'user',
-                    parts: [
-                        audioPart,
-                        {
-                            text: `You are a voice coach analysing a speaker's unique delivery style.
+            const styleResult = await runGeminiVertexFirst({
+                req,
+                userId: req.utilityUser.id,
+                label: 'UGC-VOICE-STYLE',
+                payload: {
+                    model: 'gemini-2.5-flash',
+                    contents: [{
+                        role: 'user',
+                        parts: [
+                            audioPart,
+                            {
+                                text: `You are a voice coach analysing a speaker's unique delivery style.
 
 Listen to the recording and return a single compact paragraph (max 70 words) describing:
 1. Pace & rhythm (fast / slow / varied, pauses, rushing)
@@ -590,11 +642,12 @@ Listen to the recording and return a single compact paragraph (max 70 words) des
 4. Any distinctive accent, slang, or verbal habits
 
 Output ONLY the style description — no preamble, no headings.`,
-                        },
-                    ],
-                }],
+                            },
+                        ],
+                    }],
+                },
             });
-            const style = styleResult.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+            const style = extractGeminiText(styleResult).trim();
 
             if (!transcript && !style) {
                 return res.status(422).json({ error: 'Could not extract content from audio — ensure the file contains clear speech.' });
@@ -614,13 +667,17 @@ Output ONLY the style description — no preamble, no headings.`,
             const { characterName, niche, hookStyle, script } = req.body;
             broadcastProgress('ugc-hook', 1, 3, 'Generating viral hook script...');
 
-            const result = await client.models.generateContent({
-                model: 'gemini-2.5-flash',
-                config: { responseMimeType: "application/json" },
-                contents: [{
-                    role: 'user',
-                    parts: [{
-                        text: `You are a viral UGC content strategist. Generate a hook script for a ${niche} creator named ${characterName}.
+            const result = await runGeminiVertexFirst({
+                req,
+                userId: req.body.userId,
+                label: 'UGC-HOOK',
+                payload: {
+                    model: 'gemini-2.5-flash',
+                    config: { responseMimeType: "application/json" },
+                    contents: [{
+                        role: 'user',
+                        parts: [{
+                            text: `You are a viral UGC content strategist. Generate a hook script for a ${niche} creator named ${characterName}.
 
 HOOK STYLE: ${hookStyle}
 ${script ? `USER DIRECTION: ${script}` : ''}
@@ -634,11 +691,12 @@ Generate a JSON response:
 }
 
 Return ONLY valid JSON.`
+                        }]
                     }]
-                }]
+                },
             });
 
-            const text = result.text?.() ?? result.response?.text?.() ?? '';
+            const text = extractGeminiText(result);
             let hookData;
             try {
                 const jsonMatch = text.match(/\{[\s\S]*\}/);
@@ -687,13 +745,17 @@ Return ONLY valid JSON.`
             const { script, style } = req.body;
             broadcastProgress('ugc-captions', 1, 2, 'Generating caption overlays...');
 
-            const aiResp = await client.models.generateContent({
-                model: 'gemini-2.5-flash',
-                config: { responseMimeType: "application/json" },
-                contents: [{
-                    role: 'user',
-                    parts: [{
-                        text: `You are a UGC caption designer. Break this script into caption segments for a ${style} overlay style.
+            const aiResp = await runGeminiVertexFirst({
+                req,
+                userId: req.body.userId,
+                label: 'UGC-CAPTIONS',
+                payload: {
+                    model: 'gemini-2.5-flash',
+                    config: { responseMimeType: "application/json" },
+                    contents: [{
+                        role: 'user',
+                        parts: [{
+                            text: `You are a UGC caption designer. Break this script into caption segments for a ${style} overlay style.
 
 SCRIPT: "${script}"
 STYLE: ${style}
@@ -708,11 +770,12 @@ Generate JSON:
 }
 
 Return ONLY valid JSON.`
+                        }]
                     }]
-                }]
+                },
             });
 
-            const text = aiResp.text?.() ?? aiResp.response?.text?.() ?? '';
+            const text = extractGeminiText(aiResp);
             let captionData;
             try {
                 const jsonMatch = text.match(/\{[\s\S]*\}/);
@@ -1109,31 +1172,39 @@ Return ONLY valid JSON.`
 
             let keyframeUrl = null;
             try {
-                // Primary: Vertex AI with gemini-2.5-flash-image
-                const keyframeResult = await withRetry(() => client.models.generateContent({
-                    model: 'gemini-2.5-flash-image',
-                    config: { responseModalities: ['IMAGE', 'TEXT'] },
-                    contents: [{
-                        role: 'user',
-                        parts: [
-                            { text: keyframePrompt },
-                            ...imageParts
-                        ]
-                    }]
-                }));
+                // Primary: Vertex AI (global) with gemini-nano-banana-2.1 -> gemini-2.5-flash-image
+                for (const vImgModel of ['gemini-nano-banana-2.1', 'gemini-2.5-flash-image']) {
+                    try {
+                        const keyframeResult = await withRetry(() => client.models.generateContent({
+                            model: vImgModel,
+                            config: { responseModalities: ['IMAGE', 'TEXT'] },
+                            contents: [{
+                                role: 'user',
+                                parts: [
+                                    { text: keyframePrompt },
+                                    ...imageParts
+                                ]
+                            }]
+                        }));
 
-                const imgPart = keyframeResult.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-                if (imgPart?.inlineData?.data) {
-                    keyframeUrl = `data:image/png;base64,${imgPart.inlineData.data}`;
+                        const imgPart = keyframeResult.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                        if (imgPart?.inlineData?.data) {
+                            keyframeUrl = `data:image/png;base64,${imgPart.inlineData.data}`;
+                            break;
+                        }
+                    } catch (innerErr) {
+                        console.warn(`[UGC-PREVIEW] Vertex keyframe (${vImgModel}) failed:`, innerErr.message);
+                    }
                 }
+                if (!keyframeUrl) throw new Error('Vertex AI keyframe models returned no image');
             } catch (vKeyErr) {
                 console.warn('[UGC-PREVIEW] Vertex keyframe generation failed, trying AI Studio fallback:', vKeyErr.message);
-                const studioKey = process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
+                const studioKey = resolveStudioApiKey();
                 if (studioKey) {
                     try {
                         const studioAi = new GoogleGenAI({ apiKey: studioKey });
                         const fallbackRes = await studioAi.models.generateContent({
-                            model: 'gemini-nano-banana-2.1',
+                            model: 'gemini-3.1-flash-image',
                             config: { responseModalities: ['IMAGE', 'TEXT'] },
                             contents: [{
                                 role: 'user',
@@ -1362,8 +1433,8 @@ Return ONLY valid JSON.`
 
                         let pollUrl = `https://generativelanguage.googleapis.com/v1beta/${operationName}`;
                         let pollHeaders = {};
-                        if (apiKey) {
-                            pollUrl += `?key=${apiKey}`;
+                        if (studioKey) {
+                            pollUrl += `?key=${studioKey}`;
                         } else {
                             pollHeaders['Authorization'] = `Bearer ${token}`;
                         }
@@ -1396,8 +1467,8 @@ Return ONLY valid JSON.`
                     } else if (videoData.uri) {
                         let downloadUrl = videoData.uri;
                         let downloadHeaders = {};
-                        if (apiKey) {
-                            downloadUrl = `${videoData.uri}&key=${apiKey}`;
+                        if (studioKey) {
+                            downloadUrl = `${videoData.uri}${videoData.uri.includes('?') ? '&' : '?'}key=${studioKey}`;
                         } else {
                             downloadHeaders['Authorization'] = `Bearer ${token}`;
                         }
@@ -2000,8 +2071,8 @@ Return ONLY valid JSON.`
                         'gemini-2.5-flash'
                     ])).filter(Boolean);
 
-                const studioApiKey = process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY;
-                const apiKey = await resolveGoogleApiKey(req, userId);
+                const apiKey = await resolveGoogleApiKey(req, userId, true);
+                const studioApiKey = resolveStudioApiKey(apiKey);
 
                 let responseText = '';
                 let lastError = null;
@@ -2197,8 +2268,8 @@ Return ONLY valid JSON.`
             const selectedModel = model || 'gemini-2.5-flash';
             console.log(`[UGC-TEXT] Server-side text generation — requested model: ${selectedModel}`);
 
-            const studioApiKey = process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY;
-            const apiKey = await resolveGoogleApiKey(req, userId);
+            const apiKey = await resolveGoogleApiKey(req, userId, true);
+            const studioApiKey = resolveStudioApiKey(apiKey);
             
             const config = {};
             if (responseSchema) {

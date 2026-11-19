@@ -4,6 +4,7 @@
 // Template-free; Wonder, Spark, Storyteller, Procedural and the AI-Decides
 // router all call through here.
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { GoogleAuth } from 'google-auth-library';
@@ -13,6 +14,91 @@ import { buildTokenUsage } from './tokenUsage.js';
 export { parseDataUri, extractResponseOutputText };
 
 let cachedVertexAuth = null;
+const VERTEX_PROMPT_CACHE = new Map();
+
+/**
+ * Normalizes Gemini 4 thinking level. Never emits `xhigh`.
+ */
+function sanitizeGemini4ThinkingLevel(level, fallback = 'medium') {
+  const raw = String(level || '').trim().toLowerCase();
+  if (!raw) return fallback;
+  if (raw === 'none' || raw === '0' || raw === 'off') return 'none';
+  if (raw === 'xhigh' || raw === 'high') return 'high';
+  if (raw === 'low') return 'low';
+  if (raw === 'medium') return 'medium';
+  return fallback;
+}
+
+/**
+ * Resolves (or lazily creates) a Vertex AI Context Cache resource for large static
+ * system prompts (e.g. HYDROGEN_PIPELINE_A_SYSTEM_PROMPT + SKILL.md) on gemini-4-neon.
+ * Gracefully returns null if caching is disabled, prompt is small, or the endpoint rejects it.
+ */
+async function resolveVertexCachedContent({
+  token,
+  projectId,
+  region,
+  modelId,
+  systemInstruction = '',
+  functionDeclarations = null,
+  ttlSeconds = 3600,
+}) {
+  if (!token || !systemInstruction || systemInstruction.length < 2500) return null;
+  if (process.env.VERTEX_CONTEXT_CACHE === 'false') return null;
+  if (!/neon/i.test(modelId)) return null;
+
+  const hasFnDecls = Array.isArray(functionDeclarations) && functionDeclarations.length > 0;
+  const cacheKey = crypto
+    .createHash('sha256')
+    .update(`${projectId}|${region}|${modelId}|${systemInstruction}|${hasFnDecls ? JSON.stringify(functionDeclarations) : ''}`)
+    .digest('hex');
+
+  const now = Date.now();
+  const existing = VERTEX_PROMPT_CACHE.get(cacheKey);
+  if (existing) {
+    if (existing.disabledUntil && existing.disabledUntil > now) return null;
+    if (existing.name && existing.expiresAt > now + 60_000) return existing.name;
+  }
+
+  try {
+    const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
+    const url = `https://${host}/v1beta1/projects/${projectId}/locations/${region}/cachedContents`;
+    const modelResource = `projects/${projectId}/locations/${region}/publishers/google/models/${modelId}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: modelResource,
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        ...(hasFnDecls ? { tools: [{ functionDeclarations }] } : {}),
+        ttl: `${ttlSeconds}s`,
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) {
+      VERTEX_PROMPT_CACHE.set(cacheKey, { disabledUntil: now + 10 * 60_000 });
+      return null;
+    }
+    const data = await res.json();
+    const cacheName = data?.name ? String(data.name) : null;
+    if (!cacheName) {
+      VERTEX_PROMPT_CACHE.set(cacheKey, { disabledUntil: now + 10 * 60_000 });
+      return null;
+    }
+    const expiresAt = data?.expireTime ? Date.parse(data.expireTime) : now + ttlSeconds * 1000;
+    VERTEX_PROMPT_CACHE.set(cacheKey, {
+      name: cacheName,
+      expiresAt: Number.isFinite(expiresAt) ? expiresAt : now + ttlSeconds * 1000,
+    });
+    return cacheName;
+  } catch (_) {
+    VERTEX_PROMPT_CACHE.set(cacheKey, { disabledUntil: now + 5 * 60_000 });
+    return null;
+  }
+}
 
 /**
  * Automatically acquires a Vertex AI OAuth2 access token using:
@@ -59,19 +145,33 @@ export async function getSharedVertexToken(deps = {}) {
 }
 
 export const AVAILABLE_BRAINS = {
+  hydrogen: {
+    id: 'hydrogen',
+    label: 'Gemini 4 Hydrogen (Primary Brain)',
+    models: ['gemini-4-hydrogen'],
+    provider: 'vertex-gemini',
+    description: 'Vertex AI Gemini 4 Hydrogen primary story, prompt analysis, and framing director',
+  },
+  neon: {
+    id: 'neon',
+    label: 'Gemini 4 Neon (Coding Agent)',
+    models: ['gemini-4-neon'],
+    provider: 'vertex-gemini',
+    description: 'Vertex AI Gemini 4 Neon heavy-lifting animation coder & multimodal video director with context caching',
+  },
   argon: {
     id: 'argon',
-    label: 'Gemini 4 Argon (Primary Brain)',
+    label: 'Gemini 4 Argon (Legacy Fallback)',
     models: ['gemini-4-argon'],
     provider: 'vertex-gemini',
-    description: 'Vertex AI Gemini 4 Argon with 1M tokens, live search/maps grounding, and zero-waste token allocation',
+    description: 'Vertex AI Gemini 4 Argon legacy fallback brain',
   },
   gemini: {
     id: 'gemini',
-    label: 'Gemini 4 Argon',
-    models: ['gemini-4-argon'],
+    label: 'Gemini 4 Hydrogen + Neon',
+    models: ['gemini-4-hydrogen', 'gemini-4-neon'],
     provider: 'vertex-gemini',
-    description: 'Google Gemini 4 Argon primary video & code generation engine',
+    description: 'Google Gemini 4 Hydrogen primary brain paired with Gemini 4 Neon coding agent',
   },
   codex: {
     id: 'codex',
@@ -91,25 +191,26 @@ export const AVAILABLE_BRAINS = {
 
 export function normalizeBrainKey(input = '') {
   const raw = String(input || '').trim().toLowerCase();
-  // Per user instruction: do not use meta model. Map spark/meta/muse to Argon 4 (gemini-4-argon).
-  if (raw === 'spark' || raw === 'meta' || raw === 'muse') return 'argon';
+  if (raw === 'neon' || raw === 'nexxon' || raw === 'gemini-4-neon' || raw === 'coder') return 'neon';
+  if (raw === 'hydrogen' || raw === 'gemini-4-hydrogen') return 'hydrogen';
+  if (raw === 'spark' || raw === 'meta' || raw === 'muse') return 'hydrogen';
   if (raw === 'openai' || raw === 'codex' || raw === 'gpt' || raw === 'gpt-5.4' || raw === 'ultra') return 'codex';
-  if (raw === 'argon' || raw === 'gemini-4-argon' || raw === 'very_smart') return 'argon';
-  if (raw === 'gemini' || raw === 'google') return 'argon';
+  if (raw === 'argon' || raw === 'gemini-4-argon') return 'argon';
+  if (raw === 'gemini' || raw === 'google' || raw === 'very_smart') return 'gemini';
   if (raw === 'claude' || raw === 'anthropic' || raw === 'sonnet' || raw === 'claude-sonnet-5') return 'claude';
-  return raw || 'argon';
+  return raw || 'hydrogen';
 }
 
-let activePrimaryBrain = normalizeBrainKey(process.env.PRIMARY_AI_BRAIN || 'argon');
+let activePrimaryBrain = normalizeBrainKey(process.env.PRIMARY_AI_BRAIN || 'hydrogen');
 
 export function getActiveBrain() {
-  return AVAILABLE_BRAINS[activePrimaryBrain] || AVAILABLE_BRAINS.argon;
+  return AVAILABLE_BRAINS[activePrimaryBrain] || AVAILABLE_BRAINS.hydrogen;
 }
 
-export function setActiveBrain(brainKey = 'argon') {
+export function setActiveBrain(brainKey = 'hydrogen') {
   const key = normalizeBrainKey(brainKey);
   if (!AVAILABLE_BRAINS[key]) {
-    throw new Error(`Unknown brain "${brainKey}". Supported brains: ${Object.keys(AVAILABLE_BRAINS).join(', ')} (aliases: spark, openai, meta)`);
+    throw new Error(`Unknown brain "${brainKey}". Supported brains: ${Object.keys(AVAILABLE_BRAINS).join(', ')} (aliases: nexxon, spark, openai, meta)`);
   }
   activePrimaryBrain = key;
   process.env.PRIMARY_AI_BRAIN = key;
@@ -118,9 +219,9 @@ export function setActiveBrain(brainKey = 'argon') {
 }
 
 /**
- * Call Google Gemini (via Vertex AI FIRST with service-account credentials, then Google AI Studio API Key)
- * using Gemini 4 (`gemini-4-argon`), Gemini 3.8 (`gemini-3.8-flash`), and Gemini 3.1 Pro (`gemini-3.1-pro-preview`).
- * Never uses legacy Gemini 2.5 models.
+ * Call Google Gemini via Vertex AI using Gemini 4 (`gemini-4-hydrogen`, `gemini-4-neon`,
+ * legacy `gemini-4-argon`) and Gemini 3.8 (`gemini-3.8-flash`).
+ * Supports Vertex AI Context/Prompt Caching on `gemini-4-neon` for static system prompts.
  */
 export async function callGeminiModel({
   deps = {},
@@ -132,9 +233,13 @@ export async function callGeminiModel({
   maxOutputTokens = 16384,
   thinkingLevel = 'low',
   thinkingBudget = undefined,
-  preferredModels = [process.env.ARGON_MODEL || 'gemini-4-argon'],
+  preferredModels = [process.env.PRIMARY_MODEL || 'gemini-4-hydrogen'],
   enableGoogleSearch = false,
   enableUrlContext = false,
+  enableContextCache = false,
+  functionDeclarations = null,
+  toolHandlers = null,
+  maxToolRounds = 3,
   timeoutMs = 150000,
 }) {
   let dependencyGoogleKey = '';
@@ -169,17 +274,30 @@ export async function callGeminiModel({
   }
   parts.push({ text: userPrompt });
 
-  const buildPayload = (modelId = '', includeThinking = true) => {
-    const isThinkingModel = includeThinking && /thinking|argon|carbon|hydrogen|reasoning/i.test(modelId) && !/flash/i.test(modelId);
-    const isLevelOnlyThinking = /argon|carbon|hydrogen/i.test(modelId);
+  const canAttachFunctionTools =
+    !enableGoogleSearch &&
+    !enableUrlContext &&
+    Array.isArray(functionDeclarations) &&
+    functionDeclarations.length > 0;
+
+  const buildPayload = (
+    modelId = '',
+    includeThinking = true,
+    cachedContentName = null,
+    conversationContents = [{ role: 'user', parts }],
+    includeFunctionTools = true
+  ) => {
+    const isThinkingModel = includeThinking && /thinking|argon|carbon|hydrogen|neon|reasoning/i.test(modelId) && !/flash/i.test(modelId);
+    const isLevelOnlyThinking = /argon|carbon|hydrogen|neon/i.test(modelId);
     const resolvedThinkingConfig = (() => {
       if (!includeThinking) return undefined;
-      // Gemini 4 models reject thinkingBudget (HTTP 400); they use thinkingLevel.
+      // Gemini 4 models reject thinkingBudget (HTTP 400); they use thinkingLevel (never xhigh).
       if (isLevelOnlyThinking) {
-        if (!thinkingLevel || thinkingLevel === 'none' || thinkingLevel === 0) {
+        const sanitized = sanitizeGemini4ThinkingLevel(thinkingLevel, 'none');
+        if (!sanitized || sanitized === 'none') {
           return undefined;
         }
-        return { thinkingLevel: String(thinkingLevel).toUpperCase() };
+        return { thinkingLevel: sanitized.toUpperCase() };
       }
       if (typeof thinkingBudget === 'number') {
         return { thinkingBudget };
@@ -192,36 +310,40 @@ export async function callGeminiModel({
         return { thinkingBudget: 0 };
       }
       if (thinkingLevel && isThinkingModel) {
-        return { thinkingLevel };
+        return { thinkingLevel: sanitizeGemini4ThinkingLevel(thinkingLevel, 'medium') };
       }
       return undefined;
     })();
 
+    const inlineTools = [];
+    if (!cachedContentName) {
+      if (enableUrlContext) inlineTools.push({ url_context: {} });
+      if (enableGoogleSearch) inlineTools.push({ google_search: {} });
+      if (includeFunctionTools && canAttachFunctionTools) {
+        inlineTools.push({ functionDeclarations });
+      }
+    }
+
     return {
-      ...(systemInstruction
-        ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
-        : {}),
-      contents: [{ role: 'user', parts }],
+      ...(cachedContentName
+        ? { cachedContent: cachedContentName }
+        : systemInstruction
+          ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
+          : {}),
+      contents: conversationContents,
       generationConfig: {
         temperature,
         maxOutputTokens,
         ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
         ...(resolvedThinkingConfig ? { thinkingConfig: resolvedThinkingConfig } : {}),
       },
-      ...(enableGoogleSearch || enableUrlContext
-        ? {
-            tools: [
-              ...(enableUrlContext ? [{ url_context: {} }] : []),
-              ...(enableGoogleSearch ? [{ google_search: {} }] : []),
-            ],
-          }
-        : {}),
+      ...(inlineTools.length > 0 ? { tools: inlineTools } : {}),
     };
   };
 
   let lastErr = null;
 
-  // 1. Try Vertex AI FIRST (uses new-zerolens-api service account with live Gemini 4 Argon & Gemini 2.5/3.8 Flash)
+  // 1. Try Vertex AI FIRST (uses new-zerolens-api service account with Gemini 4 Hydrogen/Neon & legacy fallbacks)
   try {
     const token = await getSharedVertexToken(deps);
     if (token) {
@@ -229,59 +351,116 @@ export async function callGeminiModel({
       const defaultRegion = deps.VERTEX_REGION || process.env.GOOGLE_VERTEX_REGION || 'us-central1';
       for (const modelId of preferredModels) {
         try {
-          // Gemini 4 Hydrogen, Carbon, and Argon are published under global.
-          const region = /hydrogen|carbon|argon/i.test(modelId) ? 'global' : defaultRegion;
+          // Gemini 4 Neon, Hydrogen, Carbon, and Argon are published under global.
+          const region = /neon|hydrogen|carbon|argon/i.test(modelId) ? 'global' : defaultRegion;
           const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
-          const apiVersion = enableGoogleSearch || enableUrlContext || /hydrogen/i.test(modelId) ? 'v1beta1' : 'v1';
+          const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon/i.test(modelId) ? 'v1beta1' : 'v1';
           const url = `https://${host}/${apiVersion}/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;
           const authHeaders = { Authorization: `Bearer ${token}` };
-          const request = (headers) => fetch(url, {
+
+          // Lazily resolve Vertex Context Cache for static system prompts (+ tools) on gemini-4-neon
+          let cachedContentName = null;
+          if (enableContextCache && /neon/i.test(modelId) && systemInstruction) {
+            cachedContentName = await resolveVertexCachedContent({
+              token,
+              projectId,
+              region,
+              modelId,
+              systemInstruction,
+              functionDeclarations: canAttachFunctionTools ? functionDeclarations : null,
+            });
+          }
+
+          let includeThinking = true;
+          let includeFunctionTools = canAttachFunctionTools;
+          const conversationContents = [{ role: 'user', parts }];
+          const toolCallsExecuted = [];
+          const maxRounds = includeFunctionTools && toolHandlers ? Math.max(1, Number(maxToolRounds) || 3) : 0;
+
+          const sendRequest = () => fetch(url, {
             method: 'POST',
             headers: {
-              ...headers,
+              ...authHeaders,
               'Content-Type': 'application/json',
             },
-            body: JSON.stringify(buildPayload(modelId, true)),
+            body: JSON.stringify(buildPayload(modelId, includeThinking, cachedContentName, conversationContents, includeFunctionTools)),
             signal: AbortSignal.timeout(timeoutMs || 180000),
           });
-          const activeAuthHeaders = authHeaders;
-          let res = await request(activeAuthHeaders);
-          if (res.status === 400) {
-            const err400 = await res.text().catch(() => '');
-            if (/thinking/i.test(err400)) {
-              res = await fetch(url, {
-                method: 'POST',
-                headers: {
-                  ...activeAuthHeaders,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(buildPayload(modelId, false)),
-                signal: AbortSignal.timeout(timeoutMs || 180000),
-              });
-            } else {
-              throw new Error(`Vertex Gemini (${modelId}) HTTP 400: ${err400.slice(0, 240)}`);
+
+          for (let round = 0; round <= maxRounds; round++) {
+            let res = await sendRequest();
+            if (res.status === 400 || (res.status === 404 && cachedContentName)) {
+              const errBody = await res.text().catch(() => '');
+              if (cachedContentName && /cached|cache|not found/i.test(errBody)) {
+                cachedContentName = null;
+                res = await sendRequest();
+              } else if (includeThinking && /thinking/i.test(errBody)) {
+                includeThinking = false;
+                res = await sendRequest();
+              } else if (includeFunctionTools && /tool|function/i.test(errBody)) {
+                includeFunctionTools = false;
+                cachedContentName = null;
+                res = await sendRequest();
+              } else {
+                throw new Error(`Vertex Gemini (${modelId}) HTTP ${res.status}: ${errBody.slice(0, 240)}`);
+              }
             }
+            if (!res.ok) {
+              const errText = await res.text().catch(() => '');
+              throw new Error(`Vertex Gemini (${modelId}) HTTP ${res.status}: ${errText.slice(0, 240)}`);
+            }
+            const data = await res.json();
+            const candidate = data?.candidates?.[0];
+            const responseParts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+            const functionCallParts = responseParts.filter((p) => p && p.functionCall && p.functionCall.name);
+
+            if (functionCallParts.length > 0 && toolHandlers && round < maxRounds) {
+              conversationContents.push({ role: 'model', parts: responseParts });
+              const fnResponseParts = [];
+              for (const part of functionCallParts) {
+                const { name, args } = part.functionCall;
+                toolCallsExecuted.push(name);
+                let resultObj;
+                try {
+                  const handler = toolHandlers[name];
+                  if (typeof handler !== 'function') {
+                    resultObj = { error: `Unknown tool: ${name}` };
+                  } else {
+                    const out = await handler(args || {});
+                    resultObj = out && typeof out === 'object' ? out : { result: out };
+                  }
+                } catch (toolErr) {
+                  resultObj = { error: toolErr?.message || String(toolErr) };
+                }
+                fnResponseParts.push({
+                  functionResponse: {
+                    name,
+                    response: resultObj,
+                  },
+                });
+              }
+              conversationContents.push({ role: 'user', parts: fnResponseParts });
+              continue;
+            }
+
+            const text = responseParts
+              .map((p) => p?.text || '')
+              .join('')
+              .trim();
+            if (text) {
+              return {
+                text,
+                modelUsed: modelId,
+                provider: 'vertex-gemini',
+                cachedContentUsed: Boolean(cachedContentName),
+                toolCallsExecuted,
+                usageMetadata: data?.usageMetadata || null,
+                groundingMetadata: candidate?.groundingMetadata || null,
+                urlContextMetadata: candidate?.urlContextMetadata || null,
+              };
+            }
+            throw new Error(`Vertex Gemini (${modelId}) returned empty text (finishReason: ${candidate?.finishReason || 'unknown'})`);
           }
-          if (!res.ok) {
-            const errText = await res.text().catch(() => '');
-            throw new Error(`Vertex Gemini (${modelId}) HTTP ${res.status}: ${errText.slice(0, 240)}`);
-          }
-          const data = await res.json();
-          const candidate = data?.candidates?.[0];
-          const text = (candidate?.content?.parts || [])
-            .map((p) => p?.text || '')
-            .join('')
-            .trim();
-          if (text) {
-            return {
-              text,
-              modelUsed: modelId,
-              provider: 'vertex-gemini',
-              groundingMetadata: candidate?.groundingMetadata || null,
-              urlContextMetadata: candidate?.urlContextMetadata || null,
-            };
-          }
-          throw new Error(`Vertex Gemini (${modelId}) returned empty text (finishReason: ${candidate?.finishReason || 'unknown'})`);
         } catch (err) {
           lastErr = err;
           console.warn(`[PipelineA Vertex Gemini] ${modelId} failed:`, err?.message || err);
@@ -656,27 +835,36 @@ export async function callClaudeModel({
 }
 
 /**
- * Unified director/code-generation LLM caller. Aragon remains the Pipeline A
- * storyboard director; Pipeline A's legacy "spark" code-generation role is
- * implemented by Gemini 4 Hydrogen.
+ * Unified director/code-generation LLM caller.
+ * - Director / Storyboard / Router roles (`wonder`, `router`, `argon`) default to
+ *   `PRIMARY_MODEL || 'gemini-4-hydrogen'` (with `ARGON_MODEL` as legacy fallback).
+ * - Animation / Motion Coding roles (`coder`, `hydrogen`, `spark`) default to
+ *   `CODER_MODEL || 'gemini-4-neon'` with `medium` thinking (escalate to `high`
+ *   only on retries; never `xhigh`) and Vertex AI context caching enabled.
  */
 export async function callUnifiedDirectorLLM({
   deps = {},
-  role = 'wonder', // 'wonder' | 'hydrogen' | legacy 'spark' | 'router'
-  engine = 'spark', // 'spark' | 'gemini' | 'codex' | 'claude'
+  role = 'wonder', // 'wonder' | 'router' | 'argon' | 'coder' | 'hydrogen' | legacy 'spark'
+  engine = 'spark', // 'gemini' | 'hydrogen' | 'neon' | 'spark' | 'codex' | 'claude' | 'argon'
+  modelOverride = null,
+  allowEngineOverride = false,
   systemInstruction = '',
   userPrompt = '',
   referenceImageDataUri = null,
   inlineMedia = [],
   jsonSchema = null,
   jsonMode = false,
-  reasoningEffort = 'high',
+  reasoningEffort = undefined,
   maxOutputTokens = 16384,
   temperature = 0.7,
   preferGemini = false,
   hydrogenOnly = false,
   enableGoogleSearch = false,
   enableUrlContext = false,
+  enableContextCache = undefined,
+  functionDeclarations = null,
+  toolHandlers = null,
+  maxToolRounds = 3,
   timeoutMs = 150000,
 }) {
   const allMedia = [
@@ -684,24 +872,50 @@ export async function callUnifiedDirectorLLM({
     ...(inlineMedia || []),
   ];
 
-  const metaModel =
-    role === 'spark'
-      ? process.env.META_SPARK_MODEL || 'muse-spark-1.3'
-      : process.env.META_WONDER_MODEL || 'muse-wonder-1.0';
-
-  const argonModel = process.env.ARGON_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-argon';
+  const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
+  const legacyArgonModel = process.env.ARGON_MODEL || 'gemini-4-argon';
+  const coderModel = process.env.CODER_MODEL || 'gemini-4-neon';
   const hydrogenModel = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
-  const isPipelineACodegen = role === 'hydrogen' || role === 'spark';
-  const geminiModels = isPipelineACodegen
-    ? (hydrogenOnly
-        ? [hydrogenModel]
-        : [...new Set([hydrogenModel, argonModel].filter(Boolean))])
-    : [argonModel];
 
-  const resolvedCodegenThinking =
-    reasoningEffort === 'low' || reasoningEffort === 'medium' || reasoningEffort === 'high'
-      ? reasoningEffort
-      : 'medium';
+  const normalizedRole = String(role || 'wonder').trim().toLowerCase();
+  const isPipelineACodegen =
+    normalizedRole === 'coder' ||
+    normalizedRole === 'hydrogen' ||
+    normalizedRole === 'spark';
+
+  const currentBrainKey = getActiveBrain().id;
+  const normalizedEngine = normalizeBrainKey(engine);
+  const effectiveEngine =
+    normalizedEngine && AVAILABLE_BRAINS[normalizedEngine]
+      ? normalizedEngine
+      : currentBrainKey;
+
+  const geminiModels = (() => {
+    if (modelOverride && typeof modelOverride === 'string') {
+      return [...new Set([modelOverride.trim(), coderModel, primaryModel, legacyArgonModel].filter(Boolean))];
+    }
+    if (isPipelineACodegen) {
+      if (hydrogenOnly) {
+        return [hydrogenModel];
+      }
+      if (effectiveEngine === 'hydrogen' && allowEngineOverride) {
+        return [...new Set([hydrogenModel, coderModel, legacyArgonModel].filter(Boolean))];
+      }
+      return [...new Set([coderModel, hydrogenModel, legacyArgonModel].filter(Boolean))];
+    }
+    // Brain / Director / Router roles default to PRIMARY_MODEL (gemini-4-hydrogen), keeping ARGON_MODEL only as legacy fallback
+    if (effectiveEngine === 'neon' && allowEngineOverride) {
+      return [...new Set([coderModel, primaryModel, legacyArgonModel].filter(Boolean))];
+    }
+    return [...new Set([primaryModel, legacyArgonModel].filter(Boolean))];
+  })();
+
+  // Default to `medium` thinking for codegen; only escalate to `high` on explicit retry; never use `xhigh`.
+  const resolvedCodegenThinking = sanitizeGemini4ThinkingLevel(reasoningEffort, 'medium');
+  const shouldUseContextCache =
+    typeof enableContextCache === 'boolean'
+      ? enableContextCache
+      : isPipelineACodegen;
 
   const tryGemini = async () =>
     callGeminiModel({
@@ -717,6 +931,10 @@ export async function callUnifiedDirectorLLM({
       preferredModels: geminiModels,
       enableGoogleSearch,
       enableUrlContext,
+      enableContextCache: shouldUseContextCache,
+      functionDeclarations,
+      toolHandlers,
+      maxToolRounds,
       timeoutMs,
     });
 
@@ -748,35 +966,32 @@ export async function callUnifiedDirectorLLM({
         systemInstruction,
         userPrompt,
         outputText: result.text || '',
-        usage: null,
+        usage: result.usageMetadata || null,
       });
     }
     return result;
   };
 
-  // Brain-based engine selection; Pipeline A codegen retains its explicit Hydrogen model.
-  // Meta model is disabled per user directive. Fail-fast on model errors with no random fallbacks.
-  const currentBrainKey = getActiveBrain().id;
-  const normalizedEngine = normalizeBrainKey(engine);
-  const effectiveEngine =
-    normalizedEngine && AVAILABLE_BRAINS[normalizedEngine]
-      ? normalizedEngine
-      : currentBrainKey;
-
   // Build the provider plan for this request.
   const enginePriorityMap = {
+    hydrogen: [tryGemini],
+    neon: [tryGemini],
     argon: [tryGemini],
     gemini: [tryGemini],
     muse: [tryGemini],
     spark: [tryGemini],
-    codex: [tryCodex],
-    claude: [tryClaude],
+    codex: [tryCodex, tryGemini],
+    claude: [tryClaude, tryGemini],
   };
 
-  // Pipeline A Stage 2 is intentionally pinned to Hydrogen. The UI's selected
-  // brain controls other workflows but must not switch this coding stage back
-  // to Aragon, Codex, or Claude.
-  const plan = isPipelineACodegen ? [tryGemini] : enginePriorityMap[effectiveEngine] || enginePriorityMap.argon;
+  // Pipeline A Stage 2 defaults to Gemini (CODER_MODEL = gemini-4-neon),
+  // while optionally respecting an explicit engine override from the UI if provided.
+  const useExplicitUiOverride =
+    Boolean(allowEngineOverride) &&
+    (effectiveEngine === 'codex' || effectiveEngine === 'claude');
+  const plan = isPipelineACodegen
+    ? (useExplicitUiOverride ? enginePriorityMap[effectiveEngine] : [tryGemini])
+    : (enginePriorityMap[effectiveEngine] || [tryGemini]);
   let lastBrainErr = null;
 
   for (const fn of plan) {
@@ -788,5 +1003,5 @@ export async function callUnifiedDirectorLLM({
     }
   }
 
-  throw lastBrainErr || new Error(`[UnifiedLLM ${role}] ${isPipelineACodegen ? 'Hydrogen' : 'Argon 4'} execution failed.`);
+  throw lastBrainErr || new Error(`[UnifiedLLM ${role}] ${isPipelineACodegen ? 'Neon Coder' : 'Hydrogen Brain'} execution failed.`);
 }

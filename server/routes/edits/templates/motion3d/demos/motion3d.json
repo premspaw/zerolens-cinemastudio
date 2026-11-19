@@ -1,0 +1,619 @@
+{
+  "id": "motion3d",
+  "label": "3D Motion (Adaptive)",
+  "topic": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.",
+  "duration": 6,
+  "generatedBy": "gemini-4-hydrogen",
+  "modelUsed": "gemini-4-hydrogen",
+  "createdAt": "2026-11-18T15:07:32.286Z",
+  "storyboard": {
+    "title": "KFC Hot & Crispy Bucket Fest Rs 399 — 3D Product Commercial",
+    "duration": 6,
+    "fps": 30,
+    "seed": 99617,
+    "world": "studio",
+    "aspectRatio": "9:16",
+    "format": "motion3d",
+    "palette": {
+      "--sky-top": "#140407",
+      "--sky-bot": "#08090C",
+      "--ground-top": "#1C1014",
+      "--ground-bot": "#08090C",
+      "--hero-light": "#FFE082",
+      "--hero-mid": "#E4002B",
+      "--hero-dark": "#88001A",
+      "--accent": "#FFB800",
+      "--accent-dark": "#B27B00",
+      "--stroke": "#111111",
+      "--cream": "#FFFFFF",
+      "--cheek": "#FFB800"
+    },
+    "globalDirection": {
+      "artStyle": "Prompt-adaptive 3D product, kinetic poster, medical/luxury caustic & SaaS spatial UI motion engine with dynamic brand colors, glare physics, and 3D particle bursts",
+      "lighting": "Studio three-point lighting with rim highlights",
+      "cameraPhilosophy": "Continuous 60fps parallax and depth-of-field motion",
+      "colorProgression": "Primary #08090C -> Surface #12151E -> Accent #FFB800 & #E4002B",
+      "soundscape": "Synchronized tactile foley, whooshes, and warm bass impacts"
+    },
+    "theme": {
+      "name": "3D Motion (Argon + Nitrogen Adaptive)",
+      "bg": "#08090C",
+      "paper": "#12151E",
+      "ink": "#FFFFFF",
+      "accent": "#FFB800",
+      "secondary": "#E4002B",
+      "muted": "#94A3B8",
+      "border": "rgba(255, 184, 0, 0.25)",
+      "fontDisplay": "'Anton', 'Playfair Display', 'Inter', sans-serif",
+      "fontSans": "'Inter', 'Plus Jakarta Sans', sans-serif",
+      "fontMono": "'JetBrains Mono', monospace",
+      "effect": "Prompt-adaptive 3D product, kinetic poster, medical/luxury caustic & SaaS spatial UI motion engine with dynamic brand colors, glare physics, and 3D particle bursts"
+    },
+    "beats": [
+      {
+        "id": 1,
+        "role": "scene",
+        "label": "Continuous Scene",
+        "start": 0,
+        "end": 6,
+        "durNum": 6,
+        "duration": "6s",
+        "headline": "6 SEC 3D PRODUCT COMMERCIAL",
+        "caption": "6 SEC 3D",
+        "subtitle": "6 sec 3D product commercial\nfor KFC Hot & Crispy Bucket",
+        "script": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.",
+        "text": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.",
+        "visualDesc": "A high-impact 3D product commercial stage set in deep obsidian darkness (#08090C) pierced by a volumetric crimson spotlight (#E4002B) and rotating golden sunburst glare rays (#FFB800). In the center stage, an iconic cylindrical 3D tapered bucket with glossy vertical crimson (#E4002B) and crisp white (#FFFFFF) stripes spins dynamically on its vertical axis with tilted spring suspension and specular studio rim highlights. At 1.4 seconds, a mouthwatering crown of golden-brown, heavily textured flaky Hot & Crispy fried chicken drumsticks and wings erupts upward from the bucket rim in slow-motion suspension, scattering 140 golden crunch crumb particles, red chili sparks, and rising heat steam wisps across the foreground depth plane. At 3.0 seconds, bold kinetic Anton stamp typography slams onto the upper and lower stage—'HOT & CRISPY BUCKET FEST' in stacked white and gold blocks above, and a rotated crimson-and-gold retail impact sticker badge 'RS 399' stamping into the lower foreground with a radial shockwave glare.",
+        "heroKey": "kfc_crispy_bucket",
+        "world": "studio",
+        "props": [
+          "red and white striped 3D bucket",
+          "golden fried chicken drumsticks",
+          "flying crispy batter crumbs and",
+          "Rs 399 golden stamp badge"
+        ],
+        "motion": "Phase 1 (0.0s–1.4s): The red-and-white striped 3D bucket rockets up from the bottom edge with a 360-degree Y-axis spin and elastic spring overshoot while crimson spotlight cones and rotating golden sunburst rays ignite behind it. Phase 2 (1.4s–3.6s): The bucket settles into a continuous tilted hero rotation as golden crispy chicken pieces launch upward from the open top rim with physics-driven buoyancy, triggering an outward radial explosion of 140 3D golden batter crumbs and spice flakes. Phase 3 (3.6s–6.0s): Kinetic Anton stamp typography ('BUCKET FEST' and 'RS 399' badge) slams onto the stage with heavy Z-axis camera shake, specular gold light sweep, and sustained floating crumb drift.",
+        "camera": "auto-zoom-in",
+        "layout": "full-bleed-scene",
+        "lighting": "Prompt-adaptive 3D product, kinetic poster, medical/luxury caustic & SaaS spatial UI motion engine with dynamic brand colors, glare physics, and 3D particle bursts",
+        "transition": "cross-dissolve",
+        "tone": "cinematic",
+        "renderNotes": "Draw custom multi-part SVG artwork for \"6 SEC 3D PRODUCT COMMERCIAL\" using 3D Motion (Argon + Nitrogen Adaptive) palette (#08090C, #FFB800, #E4002B).",
+        "voiceover": {
+          "enabled": true,
+          "script": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.",
+          "voiceTone": "engaging, expressive storyteller",
+          "emphasisWords": [
+            "6",
+            "SEC",
+            "3D"
+          ]
+        },
+        "sfxCues": [
+          {
+            "soundId": "whoosh_big/gust",
+            "category": "design",
+            "query": "Deep cinematic wind whoosh of a 3D product bucket spinning into spotlight, no music, no voices",
+            "offsetSec": 0.1,
+            "gainDb": -5.5,
+            "reason": "Accompanies the rapid 360-degree spin entrance of the red-and-white striped 3D bucket into the crimson spotlight at 0.1s."
+          },
+          {
+            "soundId": "tap/knuckle",
+            "category": "foley",
+            "query": "Crispy golden fried chicken crunch burst with hot sizzle and flying batter crumbs, no music, no voices",
+            "offsetSec": 1.4,
+            "gainDb": -4.5,
+            "reason": "Synced to the 1.4s eruption of golden crispy fried chicken pieces and 140 flying crunch crumb particles bursting from the bucket."
+          }
+        ],
+        "sound": {
+          "whoosh": "none",
+          "riser": "none",
+          "impact": "none",
+          "ambience": "none"
+        },
+        "elements": [
+          {
+            "id": "crimson_sunburst_backdrop",
+            "type": "environment",
+            "content": "A high-impact 3D product commercial stage set in deep obsidian darkness (#08090C) pierced by a volumetric crimson spotlight (#E4002B) and rotating golden sunburst glare rays (#FFB800). In the center stage, an iconic cylindrical 3D tapered bucket with glossy vertical crimson (#E4002B) and crisp white (#FFFFFF) stripes spins dynamically on its vertical axis with tilted spring suspension and specular studio rim highlights. At 1.4 seconds, a mouthwatering crown of golden-brown, heavily textured flaky Hot & Crispy fried chicken drumsticks and wings erupts upward from the bucket rim in slow-motion suspension, scattering 140 golden crunch crumb particles, red chili sparks, and rising heat steam wisps across the foreground depth plane. At 3.0 seconds, bold kinetic Anton stamp typography slams onto the upper and lower stage—'HOT & CRISPY BUCKET FEST' in stacked white and gold blocks above, and a rotated crimson-and-gold retail impact sticker badge 'RS 399' stamping into the lower foreground with a radial shockwave glare.",
+            "subtext": "",
+            "position": "center",
+            "style": "Deep obsidian stage (#08090C) with volumetric crimson spotlight cone (#E4002B), diagonal retail speed stripes, and 16 rotating golden sunburst glare rays (#FFB800 at 25% opacity) pulsing from the center."
+          },
+          {
+            "id": "hero_3d_striped_bucket",
+            "type": "illustration",
+            "content": "A high-impact 3D product commercial stage set in deep obsidian darkness (#08090C) pierced by a volumetric crimson spotlight (#E4002B) and rotating golden sunburst glare rays (#FFB800). In the center stage, an iconic cylindrical 3D tapered bucket with glossy vertical crimson (#E4002B) and crisp white (#FFFFFF) stripes spins dynamically on its vertical axis with tilted spring suspension and specular studio rim highlights. At 1.4 seconds, a mouthwatering crown of golden-brown, heavily textured flaky Hot & Crispy fried chicken drumsticks and wings erupts upward from the bucket rim in slow-motion suspension, scattering 140 golden crunch crumb particles, red chili sparks, and rising heat steam wisps across the foreground depth plane. At 3.0 seconds, bold kinetic Anton stamp typography slams onto the upper and lower stage—'HOT & CRISPY BUCKET FEST' in stacked white and gold blocks above, and a rotated crimson-and-gold retail impact sticker badge 'RS 399' stamping into the lower foreground with a radial shockwave glare.",
+            "subtext": "",
+            "position": "center",
+            "style": "Tapered 3D cylindrical bucket rendered with alternating vertical #E4002B red and #FFFFFF white glossy stripes, metallic gold rim bevel, realistic cylindrical shading gradients, and cast floor shadow."
+          },
+          {
+            "id": "crispy_chicken_burst_crown",
+            "type": "illustration",
+            "content": "A high-impact 3D product commercial stage set in deep obsidian darkness (#08090C) pierced by a volumetric crimson spotlight (#E4002B) and rotating golden sunburst glare rays (#FFB800). In the center stage, an iconic cylindrical 3D tapered bucket with glossy vertical crimson (#E4002B) and crisp white (#FFFFFF) stripes spins dynamically on its vertical axis with tilted spring suspension and specular studio rim highlights. At 1.4 seconds, a mouthwatering crown of golden-brown, heavily textured flaky Hot & Crispy fried chicken drumsticks and wings erupts upward from the bucket rim in slow-motion suspension, scattering 140 golden crunch crumb particles, red chili sparks, and rising heat steam wisps across the foreground depth plane. At 3.0 seconds, bold kinetic Anton stamp typography slams onto the upper and lower stage—'HOT & CRISPY BUCKET FEST' in stacked white and gold blocks above, and a rotated crimson-and-gold retail impact sticker badge 'RS 399' stamping into the lower foreground with a radial shockwave glare.",
+            "subtext": "",
+            "position": "center",
+            "style": "Multi-part layered golden-amber (#FFB800 / #D97706 / #92400E) crispy fried chicken drumsticks and hot wings erupting out of the bucket top with detailed craggy batter ridges, specular oil highlights, and rising translucent steam curls."
+          },
+          {
+            "id": "crunch_crumb_particle_field",
+            "type": "illustration",
+            "content": "A high-impact 3D product commercial stage set in deep obsidian darkness (#08090C) pierced by a volumetric crimson spotlight (#E4002B) and rotating golden sunburst glare rays (#FFB800). In the center stage, an iconic cylindrical 3D tapered bucket with glossy vertical crimson (#E4002B) and crisp white (#FFFFFF) stripes spins dynamically on its vertical axis with tilted spring suspension and specular studio rim highlights. At 1.4 seconds, a mouthwatering crown of golden-brown, heavily textured flaky Hot & Crispy fried chicken drumsticks and wings erupts upward from the bucket rim in slow-motion suspension, scattering 140 golden crunch crumb particles, red chili sparks, and rising heat steam wisps across the foreground depth plane. At 3.0 seconds, bold kinetic Anton stamp typography slams onto the upper and lower stage—'HOT & CRISPY BUCKET FEST' in stacked white and gold blocks above, and a rotated crimson-and-gold retail impact sticker badge 'RS 399' stamping into the lower foreground with a radial shockwave glare.",
+            "subtext": "",
+            "position": "center",
+            "style": "140 procedural 3D golden crumb fragments, flaky crust clusters, and crimson chili specks flying radially outward with depth-of-field scale variance and orbital drift."
+          },
+          {
+            "id": "kinetic_stamp_typography",
+            "type": "illustration",
+            "content": "HOT & CRISPY BUCKET FEST • RS 399",
+            "subtext": "",
+            "position": "center",
+            "style": "Heavy Anton uppercase kinetic poster stamp blocks: top stacked 'HOT & CRISPY' in #FFB800 gold and 'BUCKET FEST' in pure #FFFFFF with deep crimson drop shadow, paired with a bottom-right tilted #E4002B & #FFB800 octagonal price stamp 'RS 399' with a metallic sheen sweep."
+          }
+        ],
+        "animationCues": [
+          {
+            "at": 0,
+            "target": "hero_3d_striped_bucket",
+            "action": "spring-enter",
+            "easing": "cubic-bezier(0.22, 1, 0.36, 1)",
+            "detail": "Phase 1 (0.0s–1.4s): The red-and-white striped 3D bucket rockets up from the bottom edge with a 360-degree Y-axis spin and elastic spring overshoot while crimson spotlight cones and rotating golden sunburst rays ignite behind it. Phase 2 (1.4s–3.6s): The bucket settles into a continuous tilted hero rotation as golden crispy chicken pieces launch upward from the open top rim with physics-driven buoyancy, triggering an outward radial explosion of 140 3D golden batter crumbs and spice flakes. Phase 3 (3.6s–6.0s): Kinetic Anton stamp typography ('BUCKET FEST' and 'RS 399' badge) slams onto the stage with heavy Z-axis camera shake, specular gold light sweep, and sustained floating crumb drift."
+          },
+          {
+            "at": 0.25,
+            "target": "crispy_chicken_burst_crown",
+            "action": "spring-enter",
+            "easing": "cubic-bezier(0.22, 1, 0.36, 1)",
+            "detail": "Phase 1 (0.0s–1.4s): The red-and-white striped 3D bucket rockets up from the bottom edge with a 360-degree Y-axis spin and elastic spring overshoot while crimson spotlight cones and rotating golden sunburst rays ignite behind it. Phase 2 (1.4s–3.6s): The bucket settles into a continuous tilted hero rotation as golden crispy chicken pieces launch upward from the open top rim with physics-driven buoyancy, triggering an outward radial explosion of 140 3D golden batter crumbs and spice flakes. Phase 3 (3.6s–6.0s): Kinetic Anton stamp typography ('BUCKET FEST' and 'RS 399' badge) slams onto the stage with heavy Z-axis camera shake, specular gold light sweep, and sustained floating crumb drift."
+          },
+          {
+            "at": 0.5,
+            "target": "kinetic_stamp_typography",
+            "action": "spring-enter",
+            "easing": "cubic-bezier(0.22, 1, 0.36, 1)",
+            "detail": "Phase 1 (0.0s–1.4s): The red-and-white striped 3D bucket rockets up from the bottom edge with a 360-degree Y-axis spin and elastic spring overshoot while crimson spotlight cones and rotating golden sunburst rays ignite behind it. Phase 2 (1.4s–3.6s): The bucket settles into a continuous tilted hero rotation as golden crispy chicken pieces launch upward from the open top rim with physics-driven buoyancy, triggering an outward radial explosion of 140 3D golden batter crumbs and spice flakes. Phase 3 (3.6s–6.0s): Kinetic Anton stamp typography ('BUCKET FEST' and 'RS 399' badge) slams onto the stage with heavy Z-axis camera shake, specular gold light sweep, and sustained floating crumb drift."
+          },
+          {
+            "at": 0.75,
+            "target": "crunch_crumb_particle_field",
+            "action": "spring-enter",
+            "easing": "cubic-bezier(0.22, 1, 0.36, 1)",
+            "detail": "Phase 1 (0.0s–1.4s): The red-and-white striped 3D bucket rockets up from the bottom edge with a 360-degree Y-axis spin and elastic spring overshoot while crimson spotlight cones and rotating golden sunburst rays ignite behind it. Phase 2 (1.4s–3.6s): The bucket settles into a continuous tilted hero rotation as golden crispy chicken pieces launch upward from the open top rim with physics-driven buoyancy, triggering an outward radial explosion of 140 3D golden batter crumbs and spice flakes. Phase 3 (3.6s–6.0s): Kinetic Anton stamp typography ('BUCKET FEST' and 'RS 399' badge) slams onto the stage with heavy Z-axis camera shake, specular gold light sweep, and sustained floating crumb drift."
+          }
+        ],
+        "motionBeats": [
+          {
+            "cueText": "iconic red-and-white striped 3D bucket spinning in crimson spotlight",
+            "startSec": 0,
+            "target": "hero_3d_striped_bucket",
+            "action": "3D striped bucket launches into the crimson spotlight with a rapid 360-degree axial spin and elastic scale bounce from 0.2x to 1.08x before settling at 1.0x.",
+            "endState": "Striped 3D bucket hovering center-stage under a glowing crimson spotlight cone with continuous slow 3D axial rotation.",
+            "holdReason": ""
+          },
+          {
+            "cueText": "golden crispy chicken crunch burst, sunburst glare rays, crumb particles",
+            "startSec": 1.4,
+            "target": "crispy_chicken_burst_crown",
+            "action": "Golden fried chicken drumsticks and wings burst upward from the bucket rim as rotating golden sunburst glare rays ignite and 140 crispy crumb particles explode radially outward.",
+            "endState": "Overflowing crown of hot crispy chicken suspended in dynamic slow-motion above the bucket surrounded by orbiting golden crumbs and sunburst rays.",
+            "holdReason": ""
+          },
+          {
+            "cueText": "bold kinetic stamp typography",
+            "startSec": 3.2,
+            "target": "kinetic_stamp_typography",
+            "action": "Bold Anton 'HOT & CRISPY BUCKET FEST' headline and tilted 'RS 399' retail sticker slam down from Z-space with a radial golden shockwave and glossy caustic light sweep.",
+            "endState": "Full commercial lockup holding strong with shimmering Rs 399 stamp badge, rotating sunburst rays, and drifting crispy crumbs through 6.0s.",
+            "holdReason": "reading"
+          }
+        ]
+      }
+    ],
+    "scenes": [
+      {
+        "id": 1,
+        "t0": 0,
+        "t1": 6,
+        "world": "studio",
+        "hero": {
+          "object": "kfc_crispy_bucket",
+          "heroKey": "kfc_crispy_bucket",
+          "personality": "cinematic",
+          "action": "Phase 1 (0.0s–1.4s): The red-and-white striped 3D bucket rockets up from the bottom edge with a 360-degree Y-axis spin and elastic spring overshoot while crimson spotlight cones and rotating golden sunburst rays ignite behind it. Phase 2 (1.4s–3.6s): The bucket settles into a continuous tilted hero rotation as golden crispy chicken pieces launch upward from the open top rim with physics-driven buoyancy, triggering an outward radial explosion of 140 3D golden batter crumbs and spice flakes. Phase 3 (3.6s–6.0s): Kinetic Anton stamp typography ('BUCKET FEST' and 'RS 399' badge) slams onto the stage with heavy Z-axis camera shake, specular gold light sweep, and sustained floating crumb drift.",
+          "props": [
+            "red and white striped 3D bucket",
+            "golden fried chicken drumsticks",
+            "flying crispy batter crumbs and",
+            "Rs 399 golden stamp badge"
+          ]
+        },
+        "caption": {
+          "text": "6 SEC 3D PRODUCT COMMERCIAL",
+          "keyword": "COMMERCIAL",
+          "tin": 0.08,
+          "tout": 5.92
+        },
+        "number": {
+          "value": 6,
+          "unit": "",
+          "label": "COMMERCIAL",
+          "tin": 0.15,
+          "tout": 5.9
+        },
+        "subtitle": {
+          "text": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.",
+          "parts": [
+            {
+              "word": "6",
+              "t0": 0,
+              "t1": 0.158
+            },
+            {
+              "word": "sec",
+              "t0": 0.158,
+              "t1": 0.316
+            },
+            {
+              "word": "3D",
+              "t0": 0.316,
+              "t1": 0.474
+            },
+            {
+              "word": "product",
+              "t0": 0.474,
+              "t1": 0.632
+            },
+            {
+              "word": "commercial",
+              "t0": 0.632,
+              "t1": 0.789
+            },
+            {
+              "word": "for",
+              "t0": 0.789,
+              "t1": 0.947
+            },
+            {
+              "word": "KFC",
+              "t0": 0.947,
+              "t1": 1.105
+            },
+            {
+              "word": "Hot",
+              "t0": 1.105,
+              "t1": 1.263
+            },
+            {
+              "word": "&",
+              "t0": 1.263,
+              "t1": 1.421
+            },
+            {
+              "word": "Crispy",
+              "t0": 1.421,
+              "t1": 1.579
+            },
+            {
+              "word": "Bucket",
+              "t0": 1.579,
+              "t1": 1.737
+            },
+            {
+              "word": "Fest",
+              "t0": 1.737,
+              "t1": 1.895
+            },
+            {
+              "word": "Rs",
+              "t0": 1.895,
+              "t1": 2.053
+            },
+            {
+              "word": "399:",
+              "t0": 2.053,
+              "t1": 2.211
+            },
+            {
+              "word": "iconic",
+              "t0": 2.211,
+              "t1": 2.368
+            },
+            {
+              "word": "red-and-white",
+              "t0": 2.368,
+              "t1": 2.526
+            },
+            {
+              "word": "striped",
+              "t0": 2.526,
+              "t1": 2.684
+            },
+            {
+              "word": "3D",
+              "t0": 2.684,
+              "t1": 2.842
+            },
+            {
+              "word": "bucket",
+              "t0": 2.842,
+              "t1": 3
+            },
+            {
+              "word": "spinning",
+              "t0": 3,
+              "t1": 3.158
+            },
+            {
+              "word": "in",
+              "t0": 3.158,
+              "t1": 3.316
+            },
+            {
+              "word": "crimson",
+              "t0": 3.316,
+              "t1": 3.474
+            },
+            {
+              "word": "spotlight,",
+              "t0": 3.474,
+              "t1": 3.632
+            },
+            {
+              "word": "golden",
+              "t0": 3.632,
+              "t1": 3.789
+            },
+            {
+              "word": "crispy",
+              "t0": 3.789,
+              "t1": 3.947
+            },
+            {
+              "word": "chicken",
+              "t0": 3.947,
+              "t1": 4.105
+            },
+            {
+              "word": "crunch",
+              "t0": 4.105,
+              "t1": 4.263
+            },
+            {
+              "word": "burst,",
+              "t0": 4.263,
+              "t1": 4.421
+            },
+            {
+              "word": "sunburst",
+              "t0": 4.421,
+              "t1": 4.579
+            },
+            {
+              "word": "glare",
+              "t0": 4.579,
+              "t1": 4.737
+            },
+            {
+              "word": "rays,",
+              "t0": 4.737,
+              "t1": 4.895
+            },
+            {
+              "word": "crumb",
+              "t0": 4.895,
+              "t1": 5.053
+            },
+            {
+              "word": "particles,",
+              "t0": 5.053,
+              "t1": 5.211
+            },
+            {
+              "word": "and",
+              "t0": 5.211,
+              "t1": 5.368
+            },
+            {
+              "word": "bold",
+              "t0": 5.368,
+              "t1": 5.526
+            },
+            {
+              "word": "kinetic",
+              "t0": 5.526,
+              "t1": 5.684
+            },
+            {
+              "word": "stamp",
+              "t0": 5.684,
+              "t1": 5.842
+            },
+            {
+              "word": "typography.",
+              "t0": 5.842,
+              "t1": 6
+            }
+          ]
+        },
+        "sfx": [
+          {
+            "t": 0.1,
+            "cue": "whoosh",
+            "gain": 0.53
+          },
+          {
+            "t": 1.4,
+            "cue": "burst",
+            "gain": 0.6
+          }
+        ]
+      }
+    ],
+    "analysis": {
+      "topic": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in ",
+      "domain": "health",
+      "language": "en",
+      "emotion": "curiosity",
+      "hook": "6 SEC 3D PRODUCT COMMERCIAL",
+      "beats": [
+        "scene"
+      ],
+      "beatItems": [
+        {
+          "idea": "6 SEC 3D PRODUCT COMMERCIAL",
+          "vo_text": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.",
+          "keyword": "COMMERCIAL",
+          "metaphor_object": "kfc_crispy_bucket"
+        }
+      ],
+      "number": {
+        "value": 6,
+        "unit": "",
+        "label": "crispy"
+      },
+      "facts": [
+        "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography."
+      ],
+      "factItems": [
+        {
+          "claim": "6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.",
+          "source_url": "user-input"
+        }
+      ],
+      "hero": {
+        "object": "kfc_crispy_bucket",
+        "personality": "curious"
+      },
+      "world": "studio",
+      "palette_seed": "#E05A47",
+      "mood": "warm",
+      "duration_target": 6,
+      "keyNumber": "6",
+      "keywords": [
+        "crispy",
+        "bucket",
+        "product",
+        "commercial",
+        "fest",
+        "iconic",
+        "white",
+        "striped"
+      ],
+      "heroIdea": "A high-impact 3D product commercial stage set in deep obsidian darkness (#08090C) pierced by a volumetric crimson spotlight (#E4002B) and rotating golden sunburst glare rays (#FFB800). In the center stage, an iconic cylindrical 3D tapered bucket with glossy vertical crimson (#E4002B) and crisp white (#FFFFFF) stripes spins dynamically on its vertical axis with tilted spring suspension and specular studio rim highlights. At 1.4 seconds, a mouthwatering crown of golden-brown, heavily textured flaky Hot & Crispy fried chicken drumsticks and wings erupts upward from the bucket rim in slow-motion suspension, scattering 140 golden crunch crumb particles, red chili sparks, and rising heat steam wisps across the foreground depth plane. At 3.0 seconds, bold kinetic Anton stamp typography slams onto the upper and lower stage—'HOT & CRISPY BUCKET FEST' in stacked white and gold blocks above, and a rotated crimson-and-gold retail impact sticker badge 'RS 399' stamping into the lower foreground with a radial shockwave glare."
+    },
+    "claims": [
+      {
+        "text": "6",
+        "status": "verified",
+        "source": "user-input",
+        "beatId": 1,
+        "field": "headline"
+      },
+      {
+        "text": "3",
+        "status": "verified",
+        "source": "user-input",
+        "beatId": 1,
+        "field": "headline"
+      },
+      {
+        "text": "6",
+        "status": "verified",
+        "source": "user-input",
+        "beatId": 1,
+        "field": "script"
+      },
+      {
+        "text": "3",
+        "status": "verified",
+        "source": "user-input",
+        "beatId": 1,
+        "field": "script"
+      },
+      {
+        "text": "399",
+        "status": "verified",
+        "source": "user-input",
+        "beatId": 1,
+        "field": "script"
+      },
+      {
+        "text": "3",
+        "status": "verified",
+        "source": "user-input",
+        "beatId": 1,
+        "field": "script"
+      }
+    ],
+    "timeline": {
+      "duration": 6,
+      "fps": 30,
+      "beats": [
+        {
+          "id": 1,
+          "start": 0,
+          "end": 6
+        }
+      ]
+    },
+    "cueSheet": [
+      {
+        "t": 0,
+        "time": 0,
+        "cue": "amb_studio",
+        "gain": 0.12,
+        "beatId": 1,
+        "kind": "ambience",
+        "soundId": "",
+        "query": "soft room tone bed",
+        "gainDb": -18,
+        "reason": "Scene ambience bed"
+      },
+      {
+        "t": 0.1,
+        "time": 0.1,
+        "cue": "whoosh",
+        "gain": 0.53,
+        "beatId": 1,
+        "kind": "design",
+        "soundId": "whoosh_big/gust",
+        "query": "Deep cinematic wind whoosh of a 3D product bucket spinning into spotlight, no music, no voices",
+        "gainDb": -5.5,
+        "reason": "Accompanies the rapid 360-degree spin entrance of the red-and-white striped 3D bucket into the crimson spotlight at 0.1s."
+      },
+      {
+        "t": 1.4,
+        "time": 1.4,
+        "cue": "burst",
+        "gain": 0.6,
+        "beatId": 1,
+        "kind": "foley",
+        "soundId": "tap/knuckle",
+        "query": "Crispy golden fried chicken crunch burst with hot sizzle and flying batter crumbs, no music, no voices",
+        "gainDb": -4.5,
+        "reason": "Synced to the 1.4s eruption of golden crispy fried chicken pieces and 140 flying crunch crumb particles bursting from the bucket."
+      }
+    ],
+    "cues": [
+      {
+        "t": 0.1,
+        "cue": "whoosh",
+        "gain": 0.53
+      },
+      {
+        "t": 1.4,
+        "cue": "burst",
+        "gain": 0.6
+      }
+    ],
+    "captionsSrt": "1\n00:00:00,000 --> 00:00:06,000\n6 sec 3D product commercial for KFC Hot & Crispy Bucket Fest Rs 399: iconic red-and-white striped 3D bucket spinning in crimson spotlight, golden crispy chicken crunch burst, sunburst glare rays, crumb particles, and bold kinetic stamp typography.\n",
+    "contentHash": "1f05b5d16f34e2e70e4d0f52",
+    "characterBible": null
+  },
+  "code": "import React from 'react';\n\nfunction clamp(v: number, min = 0, max = 1): number {\n  return v < min ? min : v > max ? max : v;\n}\n\nfunction lerp(a: number, b: number, t: number): number {\n  return a + (b - a) * t;\n}\n\nfunction easeOutCubic(t: number): number {\n  const x = clamp(t);\n  return 1 - Math.pow(1 - x, 3);\n}\n\nfunction easeOutBack(t: number, s = 1.70158): number {\n  const x = clamp(t) - 1;\n  return 1 + (s + 1) * x * x * x + s * x * x;\n}\n\nfunction easeOutExpo(t: number): number {\n  const x = clamp(t);\n  return x === 1 ? 1 : 1 - Math.pow(2, -10 * x);\n}\n\nfunction seededHash(n: number): number {\n  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;\n  return x - Math.floor(x);\n}\n\ninterface CrumbSeed {\n  angle: number;\n  elev: number;\n  speed: number;\n  spinX: number;\n  spinY: number;\n  scale: number;\n  driftPhase: number;\n  colorHex: number;\n  cssColor: string;\n}\n\nconst CRUMB_SEEDS: CrumbSeed[] = Array.from({ length: 140 }, (_, i) => {\n  const h1 = seededHash(i * 7 + 1);\n  const h2 = seededHash(i * 7 + 2);\n  const h3 = seededHash(i * 7 + 3);\n  const h4 = seededHash(i * 7 + 4);\n  const h5 = seededHash(i * 7 + 5);\n  const h6 = seededHash(i * 7 + 6);\n  const palette = [\n    { hex: 0xffb800, css: '#FFB800' },\n    { hex: 0xd97706, css: '#D97706' },\n    { hex: 0xfde68a, css: '#FDE68A' },\n    { hex: 0xb45309, css: '#B45309' },\n    { hex: 0xe4002b, css: '#E4002B' },\n  ];\n  const pick = palette[Math.floor(h6 * palette.length) % palette.length];\n  return {\n    angle: h1 * Math.PI * 2,\n    elev: (h2 - 0.15) * 1.4,\n    speed: 1.4 + h3 * 3.2,\n    spinX: (h4 - 0.5) * 10,\n    spinY: (h5 - 0.5) * 10,\n    scale: 0.045 + h2 * 0.085,\n    driftPhase: h4 * Math.PI * 2,\n    colorHex: pick.hex,\n    cssColor: pick.css,\n  };\n});\n\ninterface ChickenPieceSeed {\n  x: number;\n  z: number;\n  baseY: number;\n  peakY: number;\n  rotY: number;\n  tiltZ: number;\n  scale: number;\n  delay: number;\n  isDrumstick: boolean;\n}\n\nconst CHICKEN_SEEDS: ChickenPieceSeed[] = [\n  { x: 0.0, z: 0.15, baseY: 0.25, peakY: 1.55, rotY: 0.2, tiltZ: -0.22, scale: 1.12, delay: 0.0, isDrumstick: true },\n  { x: -0.52, z: 0.25, baseY: 0.2, peakY: 1.32, rotY: -0.6, tiltZ: 0.45, scale: 1.0, delay: 0.05, isDrumstick: true },\n  { x: 0.55, z: 0.18, baseY: 0.2, peakY: 1.38, rotY: 0.8, tiltZ: -0.48, scale: 1.04, delay: 0.08, isDrumstick: true },\n  { x: -0.28, z: -0.35, baseY: 0.15, peakY: 1.48, rotY: 2.1, tiltZ: 0.28, scale: 0.96, delay: 0.04, isDrumstick: false },\n  { x: 0.34, z: -0.32, baseY: 0.15, peakY: 1.42, rotY: -2.0, tiltZ: -0.32, scale: 0.98, delay: 0.09, isDrumstick: false },\n  { x: -0.65, z: -0.1, baseY: 0.1, peakY: 1.08, rotY: 1.2, tiltZ: 0.65, scale: 0.9, delay: 0.12, isDrumstick: false },\n  { x: 0.66, z: -0.08, baseY: 0.1, peakY: 1.12, rotY: -1.3, tiltZ: -0.62, scale: 0.92, delay: 0.14, isDrumstick: false },\n  { x: 0.02, z: 0.48, baseY: 0.18, peakY: 1.16, rotY: 0.05, tiltZ: 0.14, scale: 0.95, delay: 0.11, isDrumstick: true },\n];\n\nexport default function GeneratedReel({ currentTime = 0 }: { currentTime?: number }) {\n  const t = clamp(Number.isFinite(currentTime) ? currentTime : 0, 0, 6);\n\n  const containerRef = React.useRef<HTMLDivElement | null>(null);\n  const [webglReady, setWebglReady] = React.useState<boolean>(true);\n\n  const threeRef = React.useRef<{\n    renderer: any;\n    scene: any;\n    camera: any;\n    bucketGroup: any;\n    chickenGroup: any;\n    chickenPieces: any[];\n    crumbMeshes: any[];\n    rimLight: any;\n    disposables: any[];\n  } | null>(null);\n\n  // Initialize Three.js scene once\n  React.useLayoutEffect(() => {\n    const container = containerRef.current;\n    const THREE = typeof window !== 'undefined' ? (window as any).THREE : null;\n\n    if (!container || !THREE) {\n      setWebglReady(false);\n      return;\n    }\n\n    let renderer: any;\n    try {\n      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });\n    } catch {\n      setWebglReady(false);\n      return;\n    }\n\n    const width = container.clientWidth || 390;\n    const height = container.clientHeight || 693;\n    renderer.setPixelRatio(Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2));\n    renderer.setSize(width, height);\n    renderer.setClearColor(0x000000, 0);\n    renderer.domElement.style.width = '100%';\n    renderer.domElement.style.height = '100%';\n    renderer.domElement.style.display = 'block';\n\n    container.innerHTML = '';\n    container.appendChild(renderer.domElement);\n\n    const scene = new THREE.Scene();\n    const camera = new THREE.PerspectiveCamera(40, width / Math.max(1, height), 0.1, 50);\n    camera.position.set(0, 0.55, 6.4);\n\n    const disposables: any[] = [];\n\n    // Lighting rig\n    const ambient = new THREE.AmbientLight(0xfff3e0, 0.72);\n    scene.add(ambient);\n\n    const keyLight = new THREE.DirectionalLight(0xfff3e0, 1.55);\n    keyLight.position.set(3.2, 5.0, 4.5);\n    scene.add(keyLight);\n\n    const rimLight = new THREE.PointLight(0xe4002b, 3.2, 16);\n    rimLight.position.set(-2.6, 1.8, -2.5);\n    scene.add(rimLight);\n\n    const goldBounce = new THREE.PointLight(0xffb800, 1.8, 12);\n    goldBounce.position.set(2.4, -1.5, 2.5);\n    scene.add(goldBounce);\n\n    // Procedural Striped Bucket Texture\n    const texCanvas = document.createElement('canvas');\n    texCanvas.width = 1024;\n    texCanvas.height = 512;\n    const ctx = texCanvas.getContext('2d');\n    if (ctx) {\n      const stripeCount = 14;\n      const stripeW = texCanvas.width / stripeCount;\n      for (let s = 0; s < stripeCount; s++) {\n        ctx.fillStyle = s % 2 === 0 ? '#E4002B' : '#FFFFFF';\n        ctx.fillRect(s * stripeW, 0, stripeW + 1, texCanvas.height);\n      }\n      // Subtle top & bottom gloss band\n      const topBand = ctx.createLinearGradient(0, 0, 0, 56);\n      topBand.addColorStop(0, 'rgba(20, 4, 7, 0.35)');\n      topBand.addColorStop(1, 'rgba(20, 4, 7, 0)');\n      ctx.fillStyle = topBand;\n      ctx.fillRect(0, 0, texCanvas.width, 56);\n\n      // Center crimson emblem band\n      ctx.fillStyle = '#140407';\n      ctx.fillRect(0, 178, texCanvas.width, 132);\n      ctx.fillStyle = '#FFB800';\n      ctx.fillRect(0, 172, texCanvas.width, 8);\n      ctx.fillRect(0, 308, texCanvas.width, 8);\n    }\n\n    const bucketTex = new THREE.CanvasTexture(texCanvas);\n    bucketTex.wrapS = THREE.RepeatWrapping;\n    bucketTex.wrapT = THREE.ClampToEdgeWrapping;\n    disposables.push(bucketTex);\n\n    // Hero Bucket Group\n    const bucketGroup = new THREE.Group();\n    scene.add(bucketGroup);\n\n    const outerGeo = new THREE.CylinderGeometry(1.18, 0.84, 1.95, 48, 1, true);\n    const outerMat = new THREE.MeshStandardMaterial({\n      map: bucketTex,\n      roughness: 0.28,\n      metalness: 0.08,\n    });\n    const outerMesh = new THREE.Mesh(outerGeo, outerMat);\n    outerMesh.position.y = -0.35;\n    bucketGroup.add(outerMesh);\n    disposables.push(outerGeo, outerMat);\n\n    // Inner bucket lining\n    const innerGeo = new THREE.CylinderGeometry(1.14, 0.81, 1.9, 36, 1, true);\n    const innerMat = new THREE.MeshStandardMaterial({\n      color: 0x24060b,\n      roughness: 0.85,\n      side: THREE.BackSide,\n    });\n    const innerMesh = new THREE.Mesh(innerGeo, innerMat);\n    innerMesh.position.y = -0.35;\n    bucketGroup.add(innerMesh);\n    disposables.push(innerGeo, innerMat);\n\n    // Bottom cap\n    const bottomGeo = new THREE.CircleGeometry(0.84, 36);\n    const bottomMat = new THREE.MeshStandardMaterial({ color: 0x140407, roughness: 0.7 });\n    const bottomMesh = new THREE.Mesh(bottomGeo, bottomMat);\n    bottomMesh.rotation.x = Math.PI / 2;\n    bottomMesh.position.y = -1.32;\n    bucketGroup.add(bottomMesh);\n    disposables.push(bottomGeo, bottomMat);\n\n    // Metallic Gold Rim Bevel\n    const rimGeo = new THREE.TorusGeometry(1.18, 0.055, 16, 48);\n    const rimMat = new THREE.MeshStandardMaterial({\n      color: 0xffb800,\n      roughness: 0.22,\n      metalness: 0.72,\n    });\n    const rimMesh = new THREE.Mesh(rimGeo, rimMat);\n    rimMesh.rotation.x = Math.PI / 2;\n    rimMesh.position.y = 0.62;\n    bucketGroup.add(rimMesh);\n    disposables.push(rimGeo, rimMat);\n\n    // Crispy Chicken Group\n    const chickenGroup = new THREE.Group();\n    bucketGroup.add(chickenGroup);\n\n    const crispyMatMain = new THREE.MeshStandardMaterial({\n      color: 0xd97706,\n      roughness: 0.58,\n      metalness: 0.06,\n      flatShading: true,\n    });\n    const crispyMatHighlight = new THREE.MeshStandardMaterial({\n      color: 0xffb800,\n      roughness: 0.44,\n      metalness: 0.1,\n      flatShading: true,\n    });\n    const boneMat = new THREE.MeshStandardMaterial({\n      color: 0xfef3c7,\n      roughness: 0.4,\n    });\n    const nuggetGeo = new THREE.IcosahedronGeometry(0.32, 1);\n    const flakeGeo = new THREE.DodecahedronGeometry(0.16, 0);\n    const boneGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.45, 10);\n    disposables.push(crispyMatMain, crispyMatHighlight, boneMat, nuggetGeo, flakeGeo, boneGeo);\n\n    const chickenPieces: any[] = CHICKEN_SEEDS.map((seed, idx) => {\n      const piece = new THREE.Group();\n\n      const body = new THREE.Mesh(nuggetGeo, idx % 2 === 0 ? crispyMatMain : crispyMatHighlight);\n      body.scale.set(1.05, 1.35, 0.95);\n      piece.add(body);\n\n      // Add craggy batter clusters\n      for (let b = 0; b < 5; b++) {\n        const bh1 = seededHash(idx * 17 + b * 3 + 1);\n        const bh2 = seededHash(idx * 17 + b * 3 + 2);\n        const bh3 = seededHash(idx * 17 + b * 3 + 3);\n        const flake = new THREE.Mesh(flakeGeo, b % 2 === 0 ? crispyMatHighlight : crispyMatMain);\n        flake.position.set(\n          (bh1 - 0.5) * 0.42,\n          (bh2 - 0.3) * 0.48,\n          (bh3 - 0.5) * 0.42\n        );\n        flake.rotation.set(bh1 * 3, bh2 * 3, bh3 * 3);\n        flake.scale.setScalar(0.75 + bh1 * 0.65);\n        piece.add(flake);\n      }\n\n      if (seed.isDrumstick) {\n        const bone = new THREE.Mesh(boneGeo, boneMat);\n        bone.position.set(0, -0.42, 0);\n        piece.add(bone);\n      }\n\n      piece.position.set(seed.x, seed.baseY, seed.z);\n      piece.rotation.set(0.15, seed.rotY, seed.tiltZ);\n      piece.scale.setScalar(seed.scale);\n      chickenGroup.add(piece);\n      return piece;\n    });\n\n    // 140 Crumb Particles\n    const crumbGeo = new THREE.DodecahedronGeometry(1, 0);\n    disposables.push(crumbGeo);\n    const crumbMats = [\n      new THREE.MeshStandardMaterial({ color: 0xffb800, roughness: 0.45, flatShading: true }),\n      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.55, flatShading: true }),\n      new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.4, flatShading: true }),\n      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.6, flatShading: true }),\n      new THREE.MeshStandardMaterial({ color: 0xe4002b, roughness: 0.35, flatShading: true }),\n    ];\n    crumbMats.forEach((m) => disposables.push(m));\n\n    const crumbMeshes: any[] = CRUMB_SEEDS.map((seed, i) => {\n      const mat = crumbMats[i % crumbMats.length];\n      const mesh = new THREE.Mesh(crumbGeo, mat);\n      mesh.visible = false;\n      scene.add(mesh);\n      return mesh;\n    });\n\n    threeRef.current = {\n      renderer,\n      scene,\n      camera,\n      bucketGroup,\n      chickenGroup,\n      chickenPieces,\n      crumbMeshes,\n      rimLight,\n      disposables,\n    };\n\n    const handleResize = () => {\n      if (!containerRef.current || !threeRef.current) return;\n      const w = containerRef.current.clientWidth || 390;\n      const h = containerRef.current.clientHeight || 693;\n      threeRef.current.camera.aspect = w / Math.max(1, h);\n      threeRef.current.camera.updateProjectionMatrix();\n      threeRef.current.renderer.setSize(w, h);\n    };\n\n    if (typeof window !== 'undefined') {\n      window.addEventListener('resize', handleResize);\n    }\n\n    return () => {\n      if (typeof window !== 'undefined') {\n        window.removeEventListener('resize', handleResize);\n      }\n      if (threeRef.current) {\n        threeRef.current.disposables.forEach((d) => {\n          if (d && typeof d.dispose === 'function') d.dispose();\n        });\n        threeRef.current.renderer.dispose();\n        threeRef.current = null;\n      }\n    };\n  }, []);\n\n  // Deterministic timeline update\n  React.useLayoutEffect(() => {\n    const state = threeRef.current;\n    if (!state) return;\n\n    const { renderer, scene, camera, bucketGroup, chickenPieces, crumbMeshes, rimLight } = state;\n\n    // Phase 1 (0.0s - 1.4s): Bucket launch & 360 spin\n    const enterP = clamp(t / 1.15);\n    const enterBack = easeOutBack(enterP, 1.4);\n    const bucketY = lerp(-3.6, -0.32, enterBack) + Math.sin(t * 2.2) * 0.045;\n    const bucketScale = lerp(0.25, 1.0, easeOutCubic(enterP));\n\n    // Continuous spin: rapid 360 in phase 1, smooth hero rotation after\n    const spinPhase1 = easeOutCubic(clamp(t / 1.4)) * Math.PI * 2;\n    const spinContinuous = Math.max(0, t - 1.4) * 0.85;\n    bucketGroup.position.set(0, bucketY, 0);\n    bucketGroup.scale.setScalar(bucketScale);\n    bucketGroup.rotation.y = spinPhase1 + spinContinuous;\n    bucketGroup.rotation.z = Math.sin(t * 1.4) * 0.065 - 0.05;\n    bucketGroup.rotation.x = 0.14 + Math.cos(t * 1.1) * 0.03;\n\n    // Phase 2 (1.4s - 3.6s): Crispy chicken eruption\n    const burstRaw = Math.max(0, t - 1.4);\n    chickenPieces.forEach((piece, idx) => {\n      const seed = CHICKEN_SEEDS[idx];\n      const localP = clamp((burstRaw - seed.delay) / 0.85);\n      const lift = easeOutBack(localP, 1.55);\n      const hover = burstRaw > 0.3 ? Math.sin(t * 2.6 + idx * 0.9) * 0.075 * clamp(burstRaw) : 0;\n      piece.position.y = lerp(seed.baseY, seed.peakY, lift) + hover;\n      piece.rotation.z = seed.tiltZ + Math.sin(t * 1.8 + idx) * 0.06 * clamp(burstRaw);\n      piece.rotation.y = seed.rotY + burstRaw * 0.25;\n    });\n\n    // 140 Crumb particles radial explosion at t = 1.4s\n    const crumbT = Math.max(0, t - 1.4);\n    crumbMeshes.forEach((mesh, i) => {\n      if (crumbT <= 0.01) {\n        mesh.visible = false;\n        return;\n      }\n      mesh.visible = true;\n      const seed = CRUMB_SEEDS[i];\n      const burstProgress = easeOutExpo(clamp(crumbT / 1.9));\n      const radius = 0.3 + seed.speed * burstProgress;\n      const x = Math.cos(seed.angle) * radius + Math.sin(t * 1.3 + seed.driftPhase) * 0.08;\n      const z = Math.sin(seed.angle) * radius;\n      const gravityDrop = crumbT * crumbT * 0.14;\n      const y =\n        bucketY +\n        0.75 +\n        seed.elev * burstProgress * 1.45 -\n        gravityDrop +\n        Math.cos(t * 1.7 + seed.driftPhase) * 0.06;\n\n      mesh.position.set(x, y, z);\n      mesh.rotation.set(t * seed.spinX, t * seed.spinY, t * 1.5);\n      const fadeOut = 1 - clamp((t - 5.2) / 0.8) * 0.35;\n      const popIn = clamp(crumbT / 0.15);\n      mesh.scale.setScalar(seed.scale * popIn * fadeOut);\n    });\n\n    // Camera auto-zoom-in + impact micro-shake at 1.4s & 3.2s\n    const camZoom = lerp(6.6, 5.55, easeOutCubic(t / 6.0));\n    const shake1 = Math.max(0, 1 - Math.abs(t - 1.45) / 0.22) * 0.08;\n    const shake2 = Math.max(0, 1 - Math.abs(t - 3.25) / 0.24) * 0.11;\n    const shakeTotal = shake1 + shake2;\n    const shakeX = Math.sin(t * 62) * shakeTotal;\n    const shakeY = Math.cos(t * 54) * shakeTotal;\n\n    camera.position.set(shakeX, 0.55 + shakeY, camZoom);\n    camera.lookAt(0, 0.15, 0);\n\n    // Dynamic rim pulse\n    rimLight.intensity = 2.8 + Math.sin(t * 4.0) * 0.5;\n\n    renderer.render(scene, camera);\n  }, [t]);\n\n  // Derived 2D animation states from currentTime\n  const sunburstOpacity = clamp(t / 0.7) * (0.28 + 0.08 * Math.sin(t * 3.2));\n  const sunburstRot = t * 16;\n\n  // Shockwave rings at 1.4s (chicken burst) and 3.2s (typography stamp)\n  const burstRingP = t >= 1.4 ? clamp((t - 1.4) / 0.75) : 0;\n  const stampRingP = t >= 3.2 ? clamp((t - 3.2) / 0.75) : 0;\n\n  // Kinetic Stamp Typography (Phase 3: 3.0s - 6.0s)\n  const headlineP = clamp((t - 3.0) / 0.42);\n  const headlineScale = lerp(2.1, 1.0, easeOutBack(headlineP, 1.25));\n  const headlineOpacity = clamp((t - 3.0) / 0.16);\n\n  const badgeP = clamp((t - 3.28) / 0.45);\n  const badgeScale = lerp(2.4, 1.0, easeOutBack(badgeP, 1.45));\n  const badgeOpacity = clamp((t - 3.28) / 0.15);\n  const sheenPos = lerp(-120, 220, clamp((t - 3.8) / 1.2));\n\n  // Container camera shake synced with 3D\n  const domShake1 = Math.max(0, 1 - Math.abs(t - 1.45) / 0.22) * 5;\n  const domShake2 = Math.max(0, 1 - Math.abs(t - 3.25) / 0.24) * 7;\n  const domShakeX = Math.sin(t * 62) * (domShake1 + domShake2);\n  const domShakeY = Math.cos(t * 54) * (domShake1 + domShake2);\n\n  // Fallback SVG bucket transforms if WebGL is unavailable\n  const fbEnterP = clamp(t / 1.15);\n  const fbBucketY = lerp(340, 0, easeOutBack(fbEnterP, 1.35)) + Math.sin(t * 2.2) * 5;\n  const fbChickenP = easeOutBack(clamp((t - 1.4) / 0.8), 1.4);\n\n  return (\n    <div\n      style={{\n        position: 'relative',\n        width: '100%',\n        height: '100%',\n        overflow: 'hidden',\n        backgroundColor: '#08090C',\n        fontFamily: \"'Anton', 'Impact', 'Inter', sans-serif\",\n        userSelect: 'none',\n        transform: `translate3d(${domShakeX.toFixed(2)}px, ${domShakeY.toFixed(2)}px, 0)`,\n      }}\n    >\n      {/* Layer 1: Deep Obsidian + Volumetric Crimson Spotlight + Diagonal Speed Stripes */}\n      <div\n        style={{\n          position: 'absolute',\n          inset: 0,\n          background:\n            'radial-gradient(circle at 50% 48%, rgba(228, 0, 43, 0.58) 0%, rgba(120, 6, 24, 0.32) 38%, rgba(20, 4, 7, 0.92) 72%, #08090C 100%)',\n        }}\n      />\n\n      {/* Subtle Diagonal Retail Speed Stripes */}\n      <div\n        style={{\n          position: 'absolute',\n          inset: '-20%',\n          opacity: 0.08,\n          backgroundImage:\n            'repeating-linear-gradient(-28deg, #FFB800 0px, #FFB800 2px, transparent 2px, transparent 28px)',\n          transform: `translateY(${((t * 36) % 28).toFixed(1)}px)`,\n        }}\n      />\n\n      {/* Volumetric Spotlight Cone */}\n      <svg\n        viewBox=\"0 0 390 693\"\n        preserveAspectRatio=\"none\"\n        style={{\n          position: 'absolute',\n          inset: 0,\n          width: '100%',\n          height: '100%',\n          pointerEvents: 'none',\n        }}\n      >\n        <defs>\n          <linearGradient id=\"spotCone\" x1=\"50%\" y1=\"0%\" x2=\"50%\" y2=\"100%\">\n            <stop offset=\"0%\" stopColor=\"#FFB800\" stopOpacity=\"0.32\" />\n            <stop offset=\"45%\" stopColor=\"#E4002B\" stopOpacity=\"0.22\" />\n            <stop offset=\"100%\" stopColor=\"#08090C\" stopOpacity=\"0\" />\n          </linearGradient>\n          <radialGradient id=\"floorGlow\" cx=\"50%\" cy=\"50%\" r=\"50%\">\n            <stop offset=\"0%\" stopColor=\"#E4002B\" stopOpacity=\"0.65\" />\n            <stop offset=\"100%\" stopColor=\"#08090C\" stopOpacity=\"0\" />\n          </radialGradient>\n        </defs>\n\n        <polygon\n          points=\"145,-20 245,-20 385,693 5,693\"\n          fill=\"url(#spotCone)\"\n          opacity={clamp(t / 0.5) * 0.9}\n        />\n\n        {/* Rotating 16-Ray Golden Sunburst Glare */}\n        <g\n          transform={`translate(195 355) rotate(${sunburstRot.toFixed(2)})`}\n          opacity={sunburstOpacity}\n        >\n          {Array.from({ length: 16 }, (_, i) => {\n            const angle = (i * 360) / 16;\n            return (\n              <polygon\n                key={i}\n                points=\"0,0 -22,-460 22,-460\"\n                fill={i % 2 === 0 ? '#FFB800' : '#E4002B'}\n                transform={`rotate(${angle})`}\n              />\n            );\n          })}\n        </g>\n\n        {/* Floor Crimson Rim Pool */}\n        <ellipse cx=\"195\" cy=\"520\" rx=\"145\" ry=\"34\" fill=\"url(#floorGlow)\" opacity={clamp(t / 0.8)} />\n\n        {/* Shockwave Rings */}\n        {burstRingP > 0 && burstRingP < 1 && (\n          <circle\n            cx=\"195\"\n            cy=\"315\"\n            r={30 + burstRingP * 230}\n            fill=\"none\"\n            stroke=\"#FFB800\"\n            strokeWidth={6 * (1 - burstRingP)}\n            opacity={1 - burstRingP}\n          />\n        )}\n        {stampRingP > 0 && stampRingP < 1 && (\n          <circle\n            cx=\"195\"\n            cy=\"355\"\n            r={40 + stampRingP * 260}\n            fill=\"none\"\n            stroke=\"#FFFFFF\"\n            strokeWidth={5 * (1 - stampRingP)}\n            opacity={(1 - stampRingP) * 0.8}\n          />\n        )}\n      </svg>\n\n      {/* Layer 2: Three.js 3D Product Canvas */}\n      <div\n        ref={containerRef}\n        style={{\n          position: 'absolute',\n          inset: 0,\n          width: '100%',\n          height: '100%',\n          zIndex: 2,\n          pointerEvents: 'none',\n        }}\n      />\n\n      {/* Graceful SVG Fallback if WebGL/THREE is unavailable */}\n      {!webglReady && (\n        <svg\n          viewBox=\"0 0 390 693\"\n          style={{\n            position: 'absolute',\n            inset: 0,\n            width: '100%',\n            height: '100%',\n            zIndex: 2,\n          }}\n        >\n          <g transform={`translate(195 ${380 + fbBucketY})`}>\n            {/* Chicken Crown */}\n            <g transform={`translate(0 ${lerp(30, -75, fbChickenP)})`} opacity={t >= 1.35 ? 1 : 0.25}>\n              <ellipse cx=\"-42\" cy=\"-12\" rx=\"34\" ry=\"26\" fill=\"#D97706\" />\n              <ellipse cx=\"42\" cy=\"-16\" rx=\"36\" ry=\"28\" fill=\"#FFB800\" />\n              <ellipse cx=\"0\" cy=\"-34\" rx=\"42\" ry=\"32\" fill=\"#B45309\" />\n              <circle cx=\"-18\" cy=\"-42\" r=\"18\" fill=\"#FFB800\" />\n              <circle cx=\"24\" cy=\"-36\" r=\"16\" fill=\"#D97706\" />\n            </g>\n            {/* Striped Tapered Bucket */}\n            <polygon points=\"-92,-30 92,-30 66,135 -66,135\" fill=\"#FFFFFF\" />\n            <polygon points=\"-76,-30 -44,-30 -32,135 -54,135\" fill=\"#E4002B\" />\n            <polygon points=\"-16,-30 16,-30 12,135 -12,135\" fill=\"#E4002B\" />\n            <polygon points=\"44,-30 76,-30 54,135 32,135\" fill=\"#E4002B\" />\n            <rect x=\"-95\" y=\"-36\" width=\"190\" height=\"12\" rx=\"6\" fill=\"#FFB800\" />\n          </g>\n        </svg>\n      )}\n\n      {/* Layer 3: Rising Heat Steam Wisps + Kinetic Stamp Typography & RS 399 Badge */}\n      <svg\n        viewBox=\"0 0 390 693\"\n        style={{\n          position: 'absolute',\n          inset: 0,\n          width: '100%',\n          height: '100%',\n          zIndex: 3,\n          pointerEvents: 'none',\n        }}\n      >\n        {/* Rising Translucent Heat Steam Wisps after 1.4s */}\n        {t >= 1.4 && (\n          <g opacity={clamp((t - 1.4) / 0.6) * 0.35}>\n            {[0, 1, 2].map((w) => {\n              const offset = ((t - 1.4) * 38 + w * 24) % 90;\n              const xBase = 145 + w * 48;\n              const yBase = 290 - offset;\n              const alpha = Math.sin((offset / 90) * Math.PI);\n              return (\n                <path\n                  key={w}\n                  d={`M ${xBase} ${yBase} Q ${xBase - 14} ${yBase - 24} ${xBase + 4} ${yBase - 48} T ${xBase - 6} ${yBase - 88}`}\n                  fill=\"none\"\n                  stroke=\"#FFF3E0\"\n                  strokeWidth=\"3.5\"\n                  strokeLinecap=\"round\"\n                  opacity={alpha}\n                />\n              );\n            })}\n          </g>\n        )}\n      </svg>\n\n      {/* Upper Kinetic Stamp Headline (Phase 3: 3.0s - 6.0s) */}\n      {t >= 3.0 && (\n        <div\n          style={{\n            position: 'absolute',\n            top: '8.5%',\n            left: 0,\n            right: 0,\n            zIndex: 4,\n            display: 'flex',\n            flexDirection: 'column',\n            alignItems: 'center',\n            textAlign: 'center',\n            pointerEvents: 'none',\n            opacity: headlineOpacity,\n            transform: `scale(${headlineScale.toFixed(3)})`,\n          }}\n        >\n          <div\n            style={{\n              fontSize: 'clamp(28px, 8.2vw, 52px)',\n              fontWeight: 900,\n              lineHeight: 0.95,\n              letterSpacing: '0.03em',\n              color: '#FFB800',\n              textTransform: 'uppercase',\n              textShadow: '0 4px 0 #140407, 0 8px 24px rgba(228, 0, 43, 0.75)',\n            }}\n          >\n            HOT &amp; CRISPY\n          </div>\n          <div\n            style={{\n              marginTop: '4px',\n              padding: '4px 18px',\n              backgroundColor: '#E4002B',\n              border: '2px solid #FFB800',\n              boxShadow: '0 6px 0 #140407, 0 12px 28px rgba(0, 0, 0, 0.65)',\n              fontSize: 'clamp(34px, 10vw, 64px)',\n              fontWeight: 900,\n              lineHeight: 1.0,\n              letterSpacing: '0.04em',\n              color: '#FFFFFF',\n              textTransform: 'uppercase',\n              transform: 'skewX(-6deg)',\n            }}\n          >\n            BUCKET FEST\n          </div>\n        </div>\n      )}\n\n      {/* Lower Foreground Rotated RS 399 Stamp Badge (Phase 3: 3.28s - 6.0s) */}\n      {t >= 3.28 && (\n        <div\n          style={{\n            position: 'absolute',\n            bottom: '9.5%',\n            right: '8%',\n            zIndex: 5,\n            pointerEvents: 'none',\n            opacity: badgeOpacity,\n            transform: `rotate(-8deg) scale(${badgeScale.toFixed(3)})`,\n          }}\n        >\n          <div\n            style={{\n              position: 'relative',\n              overflow: 'hidden',\n              padding: '10px 22px',\n              background: 'linear-gradient(135deg, #E4002B 0%, #99001B 100%)',\n              border: '3px solid #FFB800',\n              borderRadius: '10px',\n              boxShadow: '0 8px 0 #140407, 0 16px 32px rgba(228, 0, 43, 0.65)',\n              display: 'flex',\n              flexDirection: 'column',\n              alignItems: 'center',\n            }}\n          >\n            <span\n              style={{\n                fontSize: 'clamp(12px, 3.2vw, 18px)',\n                fontWeight: 800,\n                letterSpacing: '0.16em',\n                color: '#FFB800',\n                lineHeight: 1,\n              }}\n            >\n              ONLY AT\n            </span>\n            <span\n              style={{\n                fontSize: 'clamp(36px, 10.5vw, 62px)',\n                fontWeight: 900,\n                letterSpacing: '0.02em',\n                color: '#FFFFFF',\n                lineHeight: 1.02,\n                textShadow: '0 3px 0 #140407',\n              }}\n            >\n              RS 399\n            </span>\n\n            {/* Glossy Metallic Sheen Sweep */}\n            <div\n              style={{\n                position: 'absolute',\n                top: '-30%',\n                bottom: '-30%',\n                width: '45%',\n                left: `${sheenPos.toFixed(1)}%`,\n                background:\n                  'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,243,224,0.55) 50%, rgba(255,255,255,0) 100%)',\n                transform: 'skewX(-22deg)',\n                pointerEvents: 'none',\n              }}\n            />\n          </div>\n        </div>\n      )}\n    </div>\n  );\n}",
+  "r2Url": "https://cdn.zerolens.in/template-demos/motion3d.mp4"
+}

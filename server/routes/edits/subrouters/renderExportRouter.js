@@ -242,9 +242,9 @@ export function createRenderExportRouter(ctx) {
           hasSfx = true;
         }
       }
-      hasSfx = Boolean(hasVoiceAudio && hasSfx && sfxAudioPath && fs.existsSync(sfxAudioPath));
+      hasSfx = Boolean(hasSfx && sfxAudioPath && fs.existsSync(sfxAudioPath));
 
-      if (!hasVoiceAudio && (resolvedRunId || cleanVideoUrl)) {
+      if (!hasVoiceAudio && !hasSfx && (resolvedRunId || cleanVideoUrl)) {
         console.warn(`[EDITS-API] remuxToH264Mp4: No audio stream found for runId=${resolvedRunId || 'none'} cleanVideoUrl=${cleanVideoUrl || 'none'}`);
       }
 
@@ -267,6 +267,14 @@ export function createRenderExportRouter(ctx) {
             '-map', '0:v:0',
             '-map', '1:a:0',
             '-af', 'aresample=async=1:first_pts=0',
+            '-c:a', 'aac', '-b:a', '192k',
+            '-shortest'
+          );
+        } else if (useSfx) {
+          ffArgs.push(
+            '-map', '0:v:0',
+            '-map', '1:a:0',
+            '-af', 'aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo',
             '-c:a', 'aac', '-b:a', '192k',
             '-shortest'
           );
@@ -296,11 +304,11 @@ export function createRenderExportRouter(ctx) {
         proc.on('error', reject);
       });
 
-      if (hasVoiceAudio && hasSfx) {
+      if (hasSfx) {
         try {
           await runFfmpegMux(true);
         } catch (sfxMuxErr) {
-          console.warn('[EDITS-API] remuxToH264Mp4 SFX mix failed, retrying with voice audio only:', sfxMuxErr.message);
+          console.warn('[EDITS-API] remuxToH264Mp4 SFX mix failed, retrying without SFX:', sfxMuxErr.message);
           await runFfmpegMux(false);
         }
       } else {

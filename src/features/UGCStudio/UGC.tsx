@@ -34,8 +34,16 @@ export default function UGC() {
     showToast,
     timeline,
     isTimelineOpen,
-    setIsTimelineOpen
+    setIsTimelineOpen,
+    isGeneratingImage,
+    isGeneratingVideo,
+    isGeneratingMontageImg,
+    thIsGeneratingImg,
   } = contextValue as any;
+
+  const isAnyGenerating = Boolean(
+    isGeneratingImage || isGeneratingVideo || isGeneratingMontageImg || thIsGeneratingImg
+  );
 
   const hideMobileTabs = activeTab === 'home-tour' || activeTab === 'edit';
 
@@ -56,33 +64,36 @@ export default function UGC() {
 
         {/* MOBILE VIEW TAB SWITCHER */}
         {isMobile && !hideMobileTabs && (
-          <div className="flex md:hidden items-center justify-between px-3 py-2 bg-neutral-950 border-b border-white/[0.07] shrink-0 z-30">
-            <div className="flex items-center gap-1 bg-neutral-900/90 p-1 rounded-xl border border-white/[0.07] w-full">
+          <div className="flex md:hidden items-center justify-between px-3 py-2 bg-neutral-950/95 backdrop-blur-md border-b border-white/[0.07] shrink-0 z-30">
+            <div className="flex items-center gap-1 bg-neutral-900/95 p-1 rounded-2xl border border-white/[0.08] w-full">
               <button
                 type="button"
                 onClick={() => setMobileTab('controls')}
                 className={cn(
-                  "flex-1 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer",
+                  "flex-1 min-h-9 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation active:scale-[0.98]",
                   mobileTab === 'controls'
-                    ? "bg-white text-neutral-950 shadow-sm"
+                    ? "bg-[#c8f135] text-neutral-950 shadow-sm font-bold"
                     : "text-neutral-400 hover:text-white"
                 )}
               >
                 <Sliders className="size-3.5" />
-                <span>Studio Setup</span>
+                <span>Create</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMobileTab('gallery')}
                 className={cn(
-                  "flex-1 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer relative",
+                  "flex-1 min-h-9 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer touch-manipulation active:scale-[0.98] relative",
                   mobileTab === 'gallery'
-                    ? "bg-white text-neutral-950 shadow-sm"
+                    ? "bg-[#c8f135] text-neutral-950 shadow-sm font-bold"
                     : "text-neutral-400 hover:text-white"
                 )}
               >
                 <Film className="size-3.5" />
                 <span>Gallery</span>
+                {isAnyGenerating && (
+                  <span className="size-2 rounded-full bg-emerald-400 animate-ping" />
+                )}
                 {gallery?.length > 0 && (
                   <span className={cn(
                     "text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-full leading-none",

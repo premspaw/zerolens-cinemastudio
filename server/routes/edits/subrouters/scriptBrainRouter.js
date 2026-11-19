@@ -34,6 +34,8 @@ export function createScriptBrainRouter(ctx, trainingStore) {
       console.warn('[EDITS-API] Meta Muse Wonder script-brain fallback:', metaErr.message);
     }
     try {
+      const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
+      const legacyArgonModel = process.env.ARGON_MODEL || 'gemini-4-argon';
       const gemRes = await callGeminiModel({
         deps,
         systemInstruction: sysPrompt,
@@ -41,7 +43,7 @@ export function createScriptBrainRouter(ctx, trainingStore) {
         jsonMode: true,
         temperature: options.temperature ?? 0.75,
         maxOutputTokens: maxTokens,
-        preferredModels: [process.env.SCRIPT_MODEL, 'gemini-3.8-flash', 'gemini-4-argon', 'gemini-3.1-pro-preview'].filter(Boolean),
+        preferredModels: [...new Set([process.env.SCRIPT_MODEL || primaryModel, primaryModel, 'gemini-3.8-flash', legacyArgonModel].filter(Boolean))],
       });
       if (gemRes?.text) return gemRes.text;
     } catch (_) {}

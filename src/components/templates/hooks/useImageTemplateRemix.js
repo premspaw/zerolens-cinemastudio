@@ -5,11 +5,16 @@ import { useShorts } from '../../../hooks/useShorts';
 import {
   IMAGE_ASPECT_RATIOS,
   MAX_USER_REFERENCE_IMAGES,
+  DEFAULT_IMAGE_QUALITY,
+  DEFAULT_IMAGE_OUTPUT_FORMAT,
+  DEFAULT_IMAGE_BACKGROUND,
   getImageModelMeta,
+  getImageQualityMeta,
+  getImageGenerationCost,
   compressImageFileToDataUrl,
 } from '../templatesConstants';
 
-export const CLIENT_GENERATION_TIMEOUT_MS = 65000;
+export const CLIENT_GENERATION_TIMEOUT_MS = 140000;
 
 export const getValidAspectRatio = (ratio) =>
   IMAGE_ASPECT_RATIOS.some((r) => r.value === ratio) ? ratio : '9:16';
@@ -49,8 +54,11 @@ export function useImageTemplateRemix({ template, onClose }) {
   const [aspectRatio, setAspectRatio] = useState(() =>
     getValidAspectRatio(template?.aspect_ratio)
   );
+  const [quality, setQuality] = useState(DEFAULT_IMAGE_QUALITY);
+  const [outputFormat, setOutputFormatState] = useState(DEFAULT_IMAGE_OUTPUT_FORMAT);
+  const [background, setBackgroundState] = useState(DEFAULT_IMAGE_BACKGROUND);
   const [includeTemplateRef, setIncludeTemplateRef] = useState(
-    template?.use_template_as_reference !== false
+    Boolean(template) && template?.use_template_as_reference !== false
   );
   const [userPhotos, setUserPhotos] = useState([]);
   const [userPrompt, setUserPrompt] = useState('');
@@ -80,8 +88,24 @@ export function useImageTemplateRemix({ template, onClose }) {
     ? template.reference_images.filter(Boolean)
     : [];
   const activeModelMeta = getImageModelMeta(selectedModel);
+  const activeQualityMeta = getImageQualityMeta(quality);
+  const activeCost = getImageGenerationCost(activeModelMeta.id, quality);
   const activeRatioObj =
     IMAGE_ASPECT_RATIOS.find((r) => r.value === aspectRatio) || IMAGE_ASPECT_RATIOS[0];
+
+  const setOutputFormat = (nextFmt) => {
+    setOutputFormatState(nextFmt);
+    if (nextFmt === 'jpeg' && background === 'transparent') {
+      setBackgroundState('opaque');
+    }
+  };
+
+  const setBackground = (nextBg) => {
+    setBackgroundState(nextBg);
+    if (nextBg === 'transparent' && outputFormat === 'jpeg') {
+      setOutputFormatState('png');
+    }
+  };
 
   const abortAllRequests = () => {
     abortControllersRef.current.forEach((ctrl, id) => {
@@ -103,6 +127,9 @@ export function useImageTemplateRemix({ template, onClose }) {
     abortAllRequests();
     setSelectedModel(getImageModelMeta(template.default_model).id);
     setAspectRatio(getValidAspectRatio(template.aspect_ratio));
+    setQuality(DEFAULT_IMAGE_QUALITY);
+    setOutputFormatState(DEFAULT_IMAGE_OUTPUT_FORMAT);
+    setBackgroundState(DEFAULT_IMAGE_BACKGROUND);
     setIncludeTemplateRef(template.use_template_as_reference !== false);
     setUserPhotos([]);
     setUserPrompt('');
@@ -251,6 +278,16 @@ export function useImageTemplateRemix({ template, onClose }) {
     const isNanoBanana2 = resolvedModelId === 'nano-banana-2';
     const ratioObj = snap.ratioObj || IMAGE_ASPECT_RATIOS[0];
     const trimmedInput = snap.trimmedInput || '';
+    const resolvedQuality = isNanoBanana2 ? 'medium' : (snap.quality || DEFAULT_IMAGE_QUALITY);
+    const resolvedFormat = isNanoBanana2 ? 'png' : (snap.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT);
+    const resolvedBackground = isNanoBanana2 ? undefined : (snap.background || DEFAULT_IMAGE_BACKGROUND);
+
+    const advancedFields = isNanoBanana2
+      ? { imageSize: '2K', resolution: '2K' }
+      : {
+          output_format: resolvedFormat,
+          ...(resolvedBackground ? { background: resolvedBackground } : {}),
+        };
 
     if (snap.reEditTarget?.url) {
       const editRefs = [snap.reEditTarget.url, ...photoUrls].slice(0, MAX_USER_REFERENCE_IMAGES);
@@ -264,17 +301,17 @@ export function useImageTemplateRemix({ template, onClose }) {
         aspectRatio: ratioObj.value,
         aspect_ratio: ratioObj.value,
         size: ratioObj.size,
-        quality: 'medium',
-        ...(isNanoBanana2 ? { imageSize: '2K', resolution: '2K' } : {}),
+        quality: resolvedQuality,
+        ...advancedFields,
         image: editRefs[0],
         referenceImages: editRefs,
-        folder: 'remix',
-        creditReason: 'image_template_reedit',
+        folder: template ? 'remix' : 'image-chat',
+        creditReason: template ? 'image_template_reedit' : 'image_chat_reedit',
       };
     }
 
     const combinedRefs = [...photoUrls];
-    const hasTemplateRef = snap.includeTemplateRef && Boolean(templateImageUrl);
+    const hasTemplateRef = Boolean(template) && snap.includeTemplateRef && Boolean(templateImageUrl);
     if (hasTemplateRef) {
       combinedRefs.push(templateImageUrl);
     }
@@ -285,26 +322,31 @@ export function useImageTemplateRemix({ template, onClose }) {
       }
     }
 
-    const baseTemplatePrompt =
-      template?.prompt?.trim() ||
-      'Recreate this trending visual aesthetic with crisp studio lighting and realistic likeness';
+    let finalPrompt = trimmedInput;
+    if (template) {
+      const baseTemplatePrompt =
+        template?.prompt?.trim() ||
+        'Recreate this trending visual aesthetic with crisp studio lighting and realistic likeness';
 
-    let finalPrompt = baseTemplatePrompt;
-    if (photoUrls.length > 0 && hasTemplateRef) {
-      const subjectRefLabel =
-        photoUrls.length === 1
-          ? 'the uploaded person/subject in Image 1'
-          : `the uploaded person/subject from Images 1-${photoUrls.length}`;
-      const styleRefIndex = photoUrls.length + 1;
-      finalPrompt = `Keep the exact face, identity, and likeness of ${subjectRefLabel}, and recreate the style, composition, lighting, outfit mood, and visual aesthetic of the template reference in Image ${styleRefIndex}. Template creative direction: ${baseTemplatePrompt}`;
-    } else if (photoUrls.length > 0) {
-      finalPrompt = `Using the uploaded subject photo(s) as visual identity reference: ${baseTemplatePrompt}`;
-    } else if (hasTemplateRef) {
-      finalPrompt = `Using the provided template image as reference: ${baseTemplatePrompt}`;
-    }
+      finalPrompt = baseTemplatePrompt;
+      if (photoUrls.length > 0 && hasTemplateRef) {
+        const subjectRefLabel =
+          photoUrls.length === 1
+            ? 'the uploaded person/subject in Image 1'
+            : `the uploaded person/subject from Images 1-${photoUrls.length}`;
+        const styleRefIndex = photoUrls.length + 1;
+        finalPrompt = `Keep the exact face, identity, and likeness of ${subjectRefLabel}, and recreate the style, composition, lighting, outfit mood, and visual aesthetic of the template reference in Image ${styleRefIndex}. Template creative direction: ${baseTemplatePrompt}`;
+      } else if (photoUrls.length > 0) {
+        finalPrompt = `Using the uploaded subject photo(s) as visual identity reference: ${baseTemplatePrompt}`;
+      } else if (hasTemplateRef) {
+        finalPrompt = `Using the provided template image as reference: ${baseTemplatePrompt}`;
+      }
 
-    if (trimmedInput) {
-      finalPrompt += `\nUser requested changes: ${trimmedInput}`;
+      if (trimmedInput) {
+        finalPrompt += `\nUser requested changes: ${trimmedInput}`;
+      }
+    } else if (!finalPrompt && photoUrls.length > 0) {
+      finalPrompt = 'Enhance and reimagine the uploaded reference image(s) with crisp studio lighting and high detail';
     }
 
     return {
@@ -313,19 +355,21 @@ export function useImageTemplateRemix({ template, onClose }) {
       aspectRatio: ratioObj.value,
       aspect_ratio: ratioObj.value,
       size: ratioObj.size,
-      quality: 'medium',
-      ...(isNanoBanana2 ? { imageSize: '2K', resolution: '2K' } : {}),
+      quality: resolvedQuality,
+      ...advancedFields,
       ...(combinedRefs[0] ? { image: combinedRefs[0] } : {}),
       referenceImages: combinedRefs,
-      folder: 'remix',
-      creditReason: 'image_template_remix',
+      folder: template ? 'remix' : 'image-chat',
+      creditReason: template ? 'image_template_remix' : 'image_chat',
     };
   };
 
   const runTurnGeneration = async (snapshot, existingTurnId = null) => {
     const modelMeta = getImageModelMeta(snapshot.modelId);
-    if (!isAdmin && !canAfford(null, modelMeta.cost)) {
-      showToast?.(`Insufficient Shorts! You need ${modelMeta.cost}⚡, but have ${shorts}⚡.`, 'error');
+    const resolvedCost = getImageGenerationCost(modelMeta.id, snapshot.quality);
+    const qualityMeta = getImageQualityMeta(snapshot.quality);
+    if (!isAdmin && !canAfford(null, resolvedCost)) {
+      showToast?.(`Insufficient Shorts! You need ${resolvedCost}⚡, but have ${shorts}⚡.`, 'error');
       setActiveTab?.('pricing');
       return;
     }
@@ -333,7 +377,11 @@ export function useImageTemplateRemix({ template, onClose }) {
     const turnId = existingTurnId || `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const turnDisplayPrompt =
       snapshot.trimmedInput ||
-      (snapshot.reEditTarget ? 'Refine generated image' : 'Recreate template with my photo');
+      (snapshot.reEditTarget
+        ? 'Refine generated image'
+        : template
+        ? 'Recreate template with my photo'
+        : 'Generate from reference photo');
 
     const turnBase = {
       id: turnId,
@@ -342,7 +390,10 @@ export function useImageTemplateRemix({ template, onClose }) {
         : [...(snapshot.userPhotos || [])],
       prompt: turnDisplayPrompt,
       modelLabel: modelMeta.label,
-      modelCost: modelMeta.cost,
+      modelCost: resolvedCost,
+      qualityLabel: modelMeta.supportsAdvanced ? qualityMeta.shortLabel : '2K',
+      outputFormat: modelMeta.supportsAdvanced ? (snapshot.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT) : 'png',
+      background: modelMeta.supportsAdvanced ? (snapshot.background || DEFAULT_IMAGE_BACKGROUND) : 'auto',
       isReEdit: Boolean(snapshot.reEditTarget),
       isLoading: true,
       cancelled: false,
@@ -414,7 +465,7 @@ export function useImageTemplateRemix({ template, onClose }) {
       const msg = isAbort
         ? isCancelled
           ? 'Generation cancelled. Unused credits are refunded automatically.'
-          : 'Request timed out after 65s. Credits are refunded automatically — tap Retry or switch model.'
+          : 'Request timed out after 140s. Credits are refunded automatically — tap Retry or switch model.'
         : err?.message || 'Generation failed';
 
       setTurns((prev) =>
@@ -514,6 +565,9 @@ export function useImageTemplateRemix({ template, onClose }) {
         ...turn.snapshot,
         modelId: selectedModel || turn.snapshot.modelId,
         ratioObj: activeRatioObj || turn.snapshot.ratioObj,
+        quality: quality || turn.snapshot.quality,
+        outputFormat: outputFormat || turn.snapshot.outputFormat,
+        background: background || turn.snapshot.background,
       },
       turn.id
     );
@@ -533,12 +587,18 @@ export function useImageTemplateRemix({ template, onClose }) {
     }
 
     if (!currentReEdit && userPhotos.length === 0 && !includeTemplateRef && !trimmedInput) {
-      showToast?.('Please upload a photo or describe what you want to create.', 'info');
+      showToast?.(
+        template
+          ? 'Please upload a photo or describe what you want to create.'
+          : 'Describe the image you want to create or upload a reference photo.',
+        'info'
+      );
+      chatInputRef.current?.focus();
       return;
     }
 
-    if (!isAdmin && !canAfford(null, activeModelMeta.cost)) {
-      showToast?.(`Insufficient Shorts! You need ${activeModelMeta.cost}⚡, but have ${shorts}⚡.`, 'error');
+    if (!isAdmin && !canAfford(null, activeCost)) {
+      showToast?.(`Insufficient Shorts! You need ${activeCost}⚡, but have ${shorts}⚡.`, 'error');
       setActiveTab?.('pricing');
       return;
     }
@@ -548,6 +608,9 @@ export function useImageTemplateRemix({ template, onClose }) {
       userPhotos: [...userPhotos],
       modelId: activeModelMeta.id,
       ratioObj: activeRatioObj,
+      quality,
+      outputFormat,
+      background,
       includeTemplateRef,
       reEditTarget: currentReEdit ? { ...currentReEdit } : null,
     };
@@ -559,10 +622,17 @@ export function useImageTemplateRemix({ template, onClose }) {
     await runTurnGeneration(snapshot);
   };
 
-  const handleDownload = async (rawUrl, turnId) => {
+  const handleDownload = async (rawUrl, turnId, preferredFormat) => {
     if (!rawUrl) return;
     setDownloadingId(turnId);
-    const filename = `${(template?.title || 'zerolens-image').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.png`;
+    const urlLower = String(rawUrl).toLowerCase();
+    let ext = preferredFormat || 'png';
+    if (urlLower.startsWith('data:image/gif') || urlLower.includes('.gif')) ext = 'gif';
+    else if (urlLower.startsWith('data:image/webp') || urlLower.includes('.webp')) ext = 'webp';
+    else if (urlLower.startsWith('data:image/jpeg') || urlLower.includes('.jpg') || urlLower.includes('.jpeg')) ext = 'jpg';
+    else if (ext === 'jpeg') ext = 'jpg';
+
+    const filename = `${(template?.title || 'zerolens-image').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.${ext}`;
     try {
       const fetchUrl = rawUrl.startsWith('data:')
         ? rawUrl
@@ -606,15 +676,35 @@ export function useImageTemplateRemix({ template, onClose }) {
     setActiveTab?.('pricing');
   };
 
+  const handleClearChat = () => {
+    abortAllRequests();
+    setTurns([]);
+    setReEditTarget(null);
+    setUserPhotos([]);
+    setUserPrompt('');
+    setIsGenerating(false);
+    setActiveTurnId(null);
+    setOpenDropdown(null);
+    setZoomImageUrl(null);
+  };
+
   return {
     shorts,
     templateImageUrl,
     adminExtraRefs,
     activeModelMeta,
+    activeQualityMeta,
+    activeCost,
     selectedModel,
     setSelectedModel,
     aspectRatio,
     setAspectRatio,
+    quality,
+    setQuality,
+    outputFormat,
+    setOutputFormat,
+    background,
+    setBackground,
     includeTemplateRef,
     setIncludeTemplateRef,
     userPhotos,
@@ -652,5 +742,6 @@ export function useImageTemplateRemix({ template, onClose }) {
     handleStartReEdit,
     handleClose,
     handleTopUpShorts,
+    handleClearChat,
   };
 }

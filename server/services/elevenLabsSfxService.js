@@ -34,7 +34,7 @@ export function getElevenLabsClient() {
   const key = String(process.env.ELEVENLABS_API_KEY || '').trim();
   if (!key) return null;
   if (!cachedClient || cachedApiKey !== key) {
-    cachedClient = new ElevenLabsClient();
+    cachedClient = new ElevenLabsClient({ apiKey: key });
     cachedApiKey = key;
   }
   return cachedClient;
@@ -200,7 +200,13 @@ function inferAnimationEnvironmentPrompt(topic = '', beats = []) {
 function inferAnimationCuePrompt(beat, idx) {
   const explicitCue = Array.isArray(beat?.sfxCues) ? beat.sfxCues[0] : null;
   if (explicitCue?.query && String(explicitCue.query).trim().length > 2) {
-    const durGuess = explicitCue.category === 'foley' || explicitCue.category === 'hard' ? 1.5 : 1.0;
+    const explicitDur = Number(explicitCue.durationSec || explicitCue.durationSeconds);
+    const durGuess =
+      Number.isFinite(explicitDur) && explicitDur > 0
+        ? explicitDur
+        : explicitCue.category === 'foley' || explicitCue.category === 'hard'
+        ? 1.5
+        : 1.0;
     return {
       text: String(explicitCue.query).trim(),
       durationSeconds: durGuess,
@@ -295,7 +301,7 @@ export function buildElevenLabsCuePlan({
       const clampedOffset = Math.min(Math.max(0, spec.offsetSec || 0), Math.max(0, beatDur - 0.12));
       const at = Math.max(0, Math.min(safeDuration - 0.3, Number((bStart + clampedOffset).toFixed(2))));
       if (lastTime >= 0 && at - lastTime < 1.6) continue;
-      if (spec.text === lastPrompt && list.length > 2) continue;
+      if (spec.text === lastPrompt && list.length > 2 && lastTime >= 0 && at - lastTime < 4.0) continue;
 
       lastTime = at;
       lastPrompt = spec.text;
@@ -305,7 +311,7 @@ export function buildElevenLabsCuePlan({
         durationSeconds: Math.max(0.5, Math.min(spec.durationSeconds, Math.max(0.5, safeDuration - at))),
         promptInfluence: 0.72,
         loop: false,
-        gainDb: -22.0,
+        gainDb: -13.0,
         role: spec.role,
         beatIndex: i,
       });
@@ -373,7 +379,7 @@ export function buildElevenLabsCuePlan({
       }
       const at = Math.max(0, Math.min(safeDuration - 0.25, Number((bStart + safeOffset).toFixed(2))));
       if (lastFgTime >= 0 && at - lastFgTime < 0.28) continue;
-      if (spec.text === lastFgPrompt && list.length > 2) continue;
+      if (spec.text === lastFgPrompt && list.length > 2 && lastFgTime >= 0 && at - lastFgTime < 3.5) continue;
 
       lastFgTime = at;
       lastFgPrompt = spec.text;

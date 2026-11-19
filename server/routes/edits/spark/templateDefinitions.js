@@ -173,6 +173,21 @@ export const PIPELINE_A_TEMPLATES = {
     effect:
       'DEMIC-style minimalist 2D stick-figure storytelling on warm parchment (#E4DFD3) with crisp #161614 ink rigs, crimson #D93829 contrast highlights, hatched props, split-screen comparisons, and VHS rewind reveals',
   },
+  fable_cutout_story: {
+    name: 'Fable Cutout Story (5-Layer Storybook Diorama)',
+    bg: '#161B26',
+    paper: '#222A3A',
+    ink: '#EAE8E0',
+    accent: '#E8A849',
+    secondary: '#6CA6C1',
+    muted: '#B8B6AE',
+    border: 'rgba(220, 218, 210, 0.35)',
+    fontDisplay: "'Fraunces', 'Instrument Serif', 'Playfair Display', Georgia, serif",
+    fontSans: "'Plus Jakarta Sans', 'Inter', sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      '5-layer storybook cutout diorama with per-beat atmospheric palettePreset shifts (morning_pastoral, night_tragedy, stormy_maritime, feudal_noir, dusk_betrayal, dawn_redemption), ghosted far backdrops, 3-6 varied cutout cast members with crisp #DCDAD2-#EAE8E0 hairline outlines, micro-detailed props, foreground framing, and centered single-word captions',
+  },
 };
 
 export const FORMAT_DIRECTIONS = {
@@ -261,6 +276,16 @@ export const FORMAT_DIRECTIONS = {
 - **Strict 4-Color Ink Discipline**: Ink black (\`#161614\`), pure white (\`#FFFFFF\` heads/clocks), crimson red (\`#D93829\` contrast words, hearts, rewind \`<<\`, winning counters, dress), and earthy terracotta (\`#C86D44\`) / sage green (\`#6E9942\`) props with 45-degree diagonal ink hatching and \`#161614\` outlines.
 - **Articulated Stick-Figure Rigs & Expressions**: 2-segment arms & legs anchored to the ground line, crisp calm/angry/sad eye & mouth expressions, plus Archetype A (Conflict -> VHS \`<< REWIND\` -> Growth) or Archetype B (Split-Screen Clock + Counter Race \`#1\` vs \`#17\`) and top 2-line all-caps headline with typewriter reveal.
 - **Zero Neon / Zero Technical Text**: Never use blue/purple neon gradients or debug strings (\`60 FPS\`, \`SEED\`, etc.) on screen.`,
+
+  fable_cutout_story: `### VISUAL SYSTEM: FABLE CUTOUT STORY (5-LAYER STORYBOOK DIORAMA)
+- **5-Layer Depth Stack & 6–8 Visual Elements Per Beat (Mandatory)**:
+  1. **Layer 1 (Sky + Celestial Halo)**: Rich multi-stop atmospheric sky gradient matching the beat's \`palettePreset\` (\`morning_pastoral\`, \`night_tragedy\`, \`stormy_maritime\`, \`feudal_noir\`, \`dusk_betrayal\`, \`dawn_redemption\`, or custom tokens) with a radiant sun/moon celestial halo, mist bands, clouds, or stars.
+  2. **Layer 2 (Ghosted Far Backdrop)**: Soft atmospheric-perspective silhouettes (distant hills, castle spires, harbor masts, village roofs, mountain ridges at 0.25–0.45 opacity).
+  3. **Layer 3 (Detailed Midground Set Pieces)**: Layered architectural & natural set pieces (trees with foliage clusters, cobblestone roads, timber walls, ship hulls, bridges, glowing windows/lanterns, ground planes).
+  4. **Layer 4 (Varied Cast + Micro-Detailed Props)**: Lock recurring \`cast[]\` IDs across cuts; render 3–6 varied cast silhouettes/characters (or the exact story cast) with crisp light hairline cutout outlines (\`#DCDAD2\` to \`#EAE8E0\`, \`strokeWidth="1.5"\`–\`"2.2"\`), varied heights/postures/wardrobe, plus story props with fine micro-details (folds, buckles, ripples, embers, instruments, tools).
+  5. **Layer 5 (Foreground Framing + Centered Single-Word Captions)**: Edge-framing silhouettes (foliage boughs, reeds, stone arches, drifting dust/rain/snow particles) + crisp centered single-word kinetic narration captions synchronized deterministically to \`currentTime\`.
+- **Dynamic Palette Shifts & Camera Variety**: Shift \`palettePreset\` across emotional turns and cycle framing (\`Wide\` establishing → \`Medium Action\` → \`Mood Cut\` close-up). Never reuse a single flat background or single-layer card across beats.
+- **Zero Technical Text**: NEVER display template names, beat IDs, FPS readouts, or telemetry badges on screen.`,
 };
 
 // Merge any plug-in template manifests registered in templateManifests.js
@@ -280,6 +305,7 @@ export function pickSmartFormat(prompt = '') {
       return manifest.id;
     }
   }
+  if (/fable|parable|moral\s+story|folktale|folk\s+tale|aesop|panchatantra|allegory|once\s+upon\s+a\s+time|bedtime\s+story|fable_cutout_story/i.test(lower)) return 'fable_cutout_story';
   if (/stick[\s-]?man|stick[\s-]?figure|demic|whiteboard|doodle|perfectionist.*action|with anger/i.test(lower)) return 'stickman';
   if (/clay|claymation|plasticine|stop[\s-]?motion|3d cute|playful character/i.test(lower)) return 'clay3d';
   if (/paper[\s-]?cut|diorama|shadow\s*box|origami|layered paper/i.test(lower)) return 'paperCut';

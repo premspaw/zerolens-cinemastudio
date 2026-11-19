@@ -5,7 +5,7 @@ import { generateSceneImageNanoBanana, callGeminiModel } from '../../editsPipeli
 import { callUnifiedDirectorLLM } from '../shared/llm.js';
 import { spliceSparkCodeBeats } from '../spark/spliceBeats.js';
 import { buildPipelineATemplateCode } from '../spark/templateFallback.js';
-import { HYDROGEN_MODEL, invokeHydrogenSceneCoder, generateTier2ComponentCode, buildStandaloneSceneOverlayTsx, computePostZoomSafeBox, extractSpeakerReferenceFrame } from '../../../pipeline-b/media/motionDirector.js';
+import { CODER_MODEL, HYDROGEN_MODEL, invokeHydrogenSceneCoder, generateTier2ComponentCode, buildStandaloneSceneOverlayTsx, computePostZoomSafeBox, extractSpeakerReferenceFrame } from '../../../pipeline-b/media/motionDirector.js';
 
 export function createRecreateSceneRouter(ctx) {
   const router = express.Router();
@@ -36,6 +36,7 @@ export function createRecreateSceneRouter(ctx) {
         currentSparkCode,
         format,
         topic,
+        engine = 'hydrogen',
       } = req.body || {};
       const beatLabel = currentBeat?.label || currentBeat?.role || `Scene ${Number(sceneIndex) + 1}`;
       const scriptText =
@@ -51,10 +52,10 @@ export function createRecreateSceneRouter(ctx) {
           const llmRes = await callUnifiedDirectorLLM({
             deps,
             role: 'wonder',
-            engine: 'argon',
+            engine: engine || 'hydrogen',
             preferGemini: true,
             jsonMode: true,
-            systemInstruction: 'You are Gemini 4 Argon Creative Director. Return ONLY valid JSON: {"suggestions":["idea 1","idea 2","idea 3","idea 4"]}',
+            systemInstruction: 'You are Gemini 4 Hydrogen Creative Director. Return ONLY valid JSON: {"suggestions":["idea 1","idea 2","idea 3","idea 4"]}',
             userPrompt: `Suggest 4 punchy visual direction ideas for beat "${beatLabel}" with script "${scriptText}"${userInstruction ? ` and instruction "${userInstruction}"` : ''}.`,
             maxOutputTokens: 384,
             reasoningEffort: 'low',
@@ -112,15 +113,15 @@ export function createRecreateSceneRouter(ctx) {
       const beatDur = Math.max(0.5, +(beatEnd - beatStart).toFixed(2));
 
       let aiBeat = null;
-      let directorModelUsed = 'gemini-4-argon';
+      let directorModelUsed = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
       try {
         const llmRes = await callUnifiedDirectorLLM({
           deps,
           role: 'wonder',
-          engine: 'argon',
+          engine: engine || 'hydrogen',
           preferGemini: true,
           jsonMode: true,
-          systemInstruction: 'You are Gemini 4 Argon Creative Director. Return ONLY valid JSON: {"headline":"2-4 words","script":"spoken script or line","visualDesc":"visual details","motion":"motion choreography","camera":"camera movement","sfxCues":[{"offsetSec":0.1,"query":"concrete isolated ElevenLabs SFX prompt, no music, no voices","category":"foley|hard|design","durationSec":0.8,"reason":"action"}]}. Be concise and fast.',
+          systemInstruction: 'You are Gemini 4 Hydrogen Creative Director. Return ONLY valid JSON: {"headline":"2-4 words","script":"spoken script or line","visualDesc":"visual details","motion":"motion choreography","camera":"camera movement","sfxCues":[{"offsetSec":0.1,"query":"concrete isolated ElevenLabs SFX prompt, no music, no voices","category":"foley|hard|design","durationSec":0.8,"reason":"action"}]}. Be concise and fast.',
           userPrompt: `Recreate Scene ${Number(sceneIndex) + 1} (${beatStart}s–${beatEnd}s). Current script: "${scriptText}". Instruction: "${userInstruction || 'Make it punchier with high-contrast motion'}".`,
           maxOutputTokens: 700,
           reasoningEffort: 'low',
@@ -225,8 +226,10 @@ export function createRecreateSceneRouter(ctx) {
           motionIntent: `${userInstruction ? `${userInstruction}. ` : ''}${refreshedBeat.motion || ''} ${refreshedBeat.visualDesc || ''}`.trim(),
         };
 
+        const activeCoderModel = engine === 'hydrogen' ? HYDROGEN_MODEL : CODER_MODEL;
         let hydrogenFnCode = await invokeHydrogenSceneCoder({
-          modelName: HYDROGEN_MODEL,
+          modelName: activeCoderModel,
+          engine,
           sc: scSpec,
           referenceFrame,
           safeBox,
@@ -294,7 +297,7 @@ export function createRecreateSceneRouter(ctx) {
           updatedMotionCode,
           scene: refreshedBeat,
           currentBeat: refreshedBeat,
-          modelUsed: usedHydrogen ? `${directorModelUsed} -> ${HYDROGEN_MODEL}` : directorModelUsed,
+          modelUsed: usedHydrogen ? `${directorModelUsed} -> ${activeCoderModel}` : directorModelUsed,
         });
       }
 

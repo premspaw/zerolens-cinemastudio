@@ -7,7 +7,8 @@ import { getApiUrl } from "../../../config/apiConfig";
 import { createSparkPreviewDocument } from "./spark-preview-document";
 
 export interface TemplateHouseItem {
-  id: FormatType;
+  id: FormatType | string;
+  targetFormat?: FormatType;
   label: string;
   shortLabel: string;
   category: string;
@@ -29,7 +30,7 @@ interface TemplateHouseModalProps {
   onSelectTemplate: (id: FormatType, samplePrompt?: string) => void;
 }
 
-const CATEGORIES = ["All", "Character & Story", "Editorial & Minimal", "High Impact", "Generative"];
+const CATEGORIES = ["All", "3D Motion", "Character & Story", "Editorial & Minimal", "High Impact", "Generative"];
 
 export function TemplateHouseIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -73,7 +74,7 @@ function TemplateDemoCard({
   item: TemplateHouseItem;
   isSelected: boolean;
   onSelect: () => void;
-  onDemoGenerated: (id: FormatType) => void;
+  onDemoGenerated: (id: FormatType | string) => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState(false);
@@ -403,9 +404,9 @@ export default function TemplateHouseModal({
                 <TemplateDemoCard
                   key={item.id}
                   item={item}
-                  isSelected={selectedFormat === item.id}
+                  isSelected={selectedFormat === item.id || (Boolean(item.targetFormat) && selectedFormat === item.targetFormat && item.id === "motion3d")}
                   onSelect={() => {
-                    onSelectTemplate(item.id, item.samplePrompt);
+                    onSelectTemplate((item.targetFormat || item.id) as FormatType, item.samplePrompt);
                     onClose();
                   }}
                   onDemoGenerated={(id) =>

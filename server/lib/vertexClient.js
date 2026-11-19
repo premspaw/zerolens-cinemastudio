@@ -12,8 +12,9 @@ import { GoogleAuth } from 'google-auth-library';
 const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
 
 // Exact Model to Vertex Location Mapping
-// Gemini 4 Hydrogen, Argon, Carbon, and 3.8 are published under 'global'
+// Gemini 4 Neon, Hydrogen, Argon, Carbon, and 3.8 are published under 'global'
 export const VERTEX_MODEL_LOCATIONS = Object.freeze({
+  'gemini-4-neon': 'global',
   'gemini-4-hydrogen': 'global',
   'gemini-4-argon': 'global',
   'gemini-4-carbon': 'global',
@@ -72,16 +73,16 @@ export async function getVertexAccessToken() {
 
 /**
  * Returns an authenticated GoogleGenAI client configured strictly for Vertex AI.
- * Routes model calls to their exact Vertex location (global for gemini-4-argon).
+ * Routes model calls to their exact Vertex location (global for Gemini 4 models).
  */
-export async function getVertexGenAIClient({ model = 'gemini-4-argon', locationOverride = null, timeoutMs = 150000 } = {}) {
+export async function getVertexGenAIClient({ model = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', locationOverride = null, timeoutMs = 150000 } = {}) {
   const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || KEY_FILE_PATH;
   if (!fs.existsSync(keyFilePath)) {
     throw new Error(`[VERTEX-CLIENT] Service account key file not found: ${keyFilePath}`);
   }
 
   const token = await getVertexAccessToken();
-  const location = locationOverride || VERTEX_MODEL_LOCATIONS[model] || (model.includes('argon') ? 'global' : 'global');
+  const location = locationOverride || VERTEX_MODEL_LOCATIONS[model] || (/argon|hydrogen|neon|carbon/i.test(model) ? 'global' : 'global');
   const projectId = process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
 
   const client = new GoogleGenAI({
@@ -101,7 +102,7 @@ export async function getVertexGenAIClient({ model = 'gemini-4-argon', locationO
  * Invokes a Vertex AI model with automatic error handling, thinkingConfig sanity, and retry backoff.
  */
 export async function callVertexGenerateContent({
-  model = 'gemini-4-argon',
+  model = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
   contents,
   systemInstruction = null,
   temperature = 0.7,
@@ -112,13 +113,14 @@ export async function callVertexGenerateContent({
 }) {
   const { client, location } = await getVertexGenAIClient({ model, timeoutMs });
 
-  const isGemini4 = /argon|carbon|hydrogen/i.test(model);
+  const isGemini4 = /argon|carbon|hydrogen|neon/i.test(model);
+  const safeThinkingLevel = String(thinkingLevel || '').toLowerCase() === 'xhigh' ? 'high' : thinkingLevel;
   const config = {
     temperature,
     ...(systemInstruction ? { systemInstruction } : {}),
     ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
-    ...(isGemini4 && thinkingLevel && thinkingLevel !== 'none'
-      ? { thinkingConfig: { thinkingLevel } }
+    ...(isGemini4 && safeThinkingLevel && safeThinkingLevel !== 'none'
+      ? { thinkingConfig: { thinkingLevel: safeThinkingLevel } }
       : {}),
   };
 

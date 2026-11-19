@@ -75,7 +75,18 @@ export class PipelineBJobQueue {
         this.bullWorker = new Worker(
           'pipeline-b-jobs',
           async (job) => {
-            const { runId, videoPath, cloudVideoUrl = '', userScript = '', templateId = 'storyExplainer', cuttingPace = 'normal' } = job.data || {};
+            const {
+              runId,
+              videoPath,
+              cloudVideoUrl = '',
+              userScript = '',
+              templateId = 'storyExplainer',
+              cuttingPace = 'normal',
+              engine = '',
+              modelOverride = '',
+              soundEffectsEnabled = true,
+              ownerUserId = '',
+            } = job.data || {};
             const jobCtx = {
               runId, videoPath, userScript, templateId,
               status: 'PROCESSING', currentStage: 'ANALYSIS_STARTED', progress: 10,
@@ -114,7 +125,17 @@ export class PipelineBJobQueue {
               const result = customRunner
                 ? await customRunner(onProgress)
                 : await executePipelineBRun({
-                    runId, videoPath: resolvedVideoPath, cloudVideoUrl, userScript, templateId, cuttingPace, onProgress,
+                    runId,
+                    videoPath: resolvedVideoPath,
+                    cloudVideoUrl,
+                    userScript,
+                    templateId,
+                    cuttingPace,
+                    engine,
+                    modelOverride,
+                    soundEffectsEnabled,
+                    ownerUserId,
+                    onProgress,
                   });
 
               if (!customRunner && result) {
@@ -166,7 +187,20 @@ export class PipelineBJobQueue {
   /**
    * Registers or enqueues a new video processing job.
    */
-  async enqueueJob({ runId, videoPath, cloudVideoUrl = '', privateSourceKey = '', userScript = '', templateId = 'storyExplainer', cuttingPace = 'normal', runnerFn }) {
+  async enqueueJob({
+    runId,
+    videoPath,
+    cloudVideoUrl = '',
+    privateSourceKey = '',
+    userScript = '',
+    templateId = 'storyExplainer',
+    cuttingPace = 'normal',
+    engine = '',
+    modelOverride = '',
+    soundEffectsEnabled = true,
+    ownerUserId = '',
+    runnerFn,
+  }) {
     if (!runId) throw new Error('runId is required to enqueue a job');
     await this._initPromise;
 
@@ -177,6 +211,10 @@ export class PipelineBJobQueue {
       userScript,
       templateId,
       cuttingPace,
+      engine,
+      modelOverride,
+      soundEffectsEnabled,
+      ownerUserId: ownerUserId || undefined,
       status: 'QUEUED',
       currentStage: 'WAITING_IN_QUEUE',
       progress: 5,
@@ -194,7 +232,7 @@ export class PipelineBJobQueue {
       await this.saveState(initialJob);
       await this.bullQueue.add(
         'process-video',
-        { runId, videoPath, cloudVideoUrl, privateSourceKey, userScript, templateId, cuttingPace },
+        { runId, videoPath, cloudVideoUrl, privateSourceKey, userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId },
         { jobId: runId }
       );
       return await this.getJobStatus(runId);
@@ -242,6 +280,11 @@ export class PipelineBJobQueue {
             cloudVideoUrl: job.cloudVideoUrl,
             userScript: job.userScript,
             templateId: job.templateId,
+            cuttingPace: job.cuttingPace || 'normal',
+            engine: job.engine || '',
+            modelOverride: job.modelOverride || '',
+            soundEffectsEnabled: job.soundEffectsEnabled !== false,
+            ownerUserId: job.ownerUserId || '',
             onProgress,
           });
 

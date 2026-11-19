@@ -67,6 +67,10 @@ NEVER use one generic dark technical/HUD style for every topic. Read the video's
 - **\`blueprint_diagram\`**: Crisp schematic grid, connected nodes, mechanical/system clarity — best for engineering, physics, architecture, step-by-step systems.
 - **\`organic_story\`**: Warm atmospheric illustrations, natural gradients, expressive metaphors — best for health, biology, psychology, travel, human stories.
 - **\`cinematic_dark\`**: High-contrast dramatic studio visuals — best for urgent warnings, finance/risk, intense hooks.
+- **\`motion_3d\`**: Prompt-adaptive 3D Motion (Three.js 3D product props, sunburst/caustic glare, \`gl3d\` spatial UI panels, rotated kinetic badges) — best when \`motion3d\` template is selected or when transparent 3D overlays / 3D product promos are needed.
+- **\`medical_luxury\`**: Clinical emerald/teal & champagne gold aesthetic with anatomical/cellular diagrams and serene luxury lighting — best for medical, dermatology, clinics, aesthetic healthcare, and luxury products.
+- **\`educational_explainer\`**: Step-by-step animated diagrams, cause-and-effect visuals, and labeled concept breakdowns — best for educational explainers, tutorials, science, and lessons.
+- **\`product_promo\`**: Bold brand color floods, 3D hero product props, sunburst glare, and rotated offer/price stamps — best for promotional offers, retail launches, food/beverage, and gym/supplement ads.
 
 Set top-level \`visualDirection\` (\`domain\`, \`designStyle\`, \`paletteMood\`, \`primaryAccent\`, \`secondaryAccent\`, \`editingRhythmNote\`) and match every animated \`scenes[]\` entry to that cohesive visual world.
 

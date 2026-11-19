@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import {
   Camera, FileText, Film, Layout, RotateCcw,
-  Folder, Trash2, Loader2, Sparkles, ChevronDown, ChevronUp, X, Send
+  Folder, Trash2, Loader2, Sparkles, ChevronDown, ChevronUp, X, Send, ClipboardPaste, SlidersHorizontal
 } from 'lucide-react';
 import { Dropdown } from './Dropdown';
 import { FastScriptTextarea } from './FastScriptTextarea';
@@ -81,6 +81,21 @@ export function UGCChatDock() {
   } = useUGC();
   const isMultiRef = videoOutputMode === 'multi-ref';
   const isPreparingVideo = isGeneratingScript || isGeneratingAudio || isGeneratingSplitPrompt || isGeneratingGeneralPrompt;
+  const [mobileSettingsOpen, setMobileSettingsOpen] = React.useState(false);
+
+  const handlePasteToScript = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip && clip.trim()) {
+        setScript(clip.trim());
+        showToast?.('Pasted from clipboard', 'success');
+      } else {
+        showToast?.('Clipboard is empty', 'info');
+      }
+    } catch {
+      showToast?.('Tap inside the box and long-press to Paste', 'info');
+    }
+  };
   const [keyboardViewport, setKeyboardViewport] = React.useState({
     open: false,
     height: 0,
@@ -298,7 +313,7 @@ export function UGCChatDock() {
     <div
       className={
         isMobile
-          ? 'relative w-full z-10 px-3 pt-2.5 pb-6'
+          ? 'relative w-full z-10 p-0'
           : `absolute left-1/2 -translate-x-1/2 z-20 px-3 sm:px-4 pb-4 transition-[width,bottom] duration-150 ease-out ${isSidebarOpen ? 'w-[min(100%,59rem)]' : 'w-[min(100%,67rem)]'}`
       }
       style={!isMobile && keyboardViewport.open ? { bottom: `${keyboardViewport.bottomInset}px` } : !isMobile ? { bottom: 0 } : undefined}
@@ -306,11 +321,15 @@ export function UGCChatDock() {
       <motion.div
         initial={isMobile ? false : { y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        className={`bg-neutral-900/95 backdrop-blur-xl border border-white/[0.08] ${!isMobile ? 'shadow-[0_-18px_50px_rgba(0,0,0,0.55)]' : ''} rounded-2xl transition-colors overflow-visible`}
+        className={`bg-neutral-900/95 backdrop-blur-xl transition-colors overflow-visible ${
+          isMobile
+            ? 'border-t border-white/[0.1] rounded-t-2xl rounded-b-none'
+            : 'border border-white/[0.08] shadow-[0_-18px_50px_rgba(0,0,0,0.55)] rounded-2xl'
+        }`}
       >
         {/* Tab switcher: Script | Video */}
-        <div className="relative z-30 flex flex-col md:flex-row md:items-center gap-2 md:gap-0 border-b border-white/[0.07] bg-neutral-950/40 p-2 md:p-0 rounded-t-2xl">
-          <div className="flex items-center gap-0 w-full md:w-auto pr-11 md:pr-0">
+        <div className="relative z-30 flex flex-col md:flex-row md:items-center gap-0 border-b border-white/[0.07] bg-neutral-950/40 p-0 rounded-t-2xl">
+          <div className="flex items-center gap-0 w-full md:w-auto">
             {([
               { id: 'script' as const, label: activeTab === 'podcast' ? 'Podcast Script' : activeTab === 'talking-head' ? 'Image' : 'Script', icon: activeTab === 'talking-head' ? Camera : FileText },
               { id: 'video' as const, label: activeTab === 'podcast' ? 'Podcast Clip' : activeTab === 'talking-head' ? 'Talking Head Video' : 'Video', icon: Film },
@@ -319,18 +338,18 @@ export function UGCChatDock() {
                 key={tab.id}
                 type="button"
                 onClick={() => {
-                  if (tab.id === 'video' && activeTab === 'ugc') {
+                  if (tab.id === 'video' && activeTab === 'ugc' && script.trim()) {
                     void prepareVideoFromScript();
                   } else {
                     setChatTab(tab.id);
                     setIsChatCollapsed(false);
                   }
                 }}
-                disabled={tab.id === 'video' && activeTab === 'ugc' && (!script.trim() || isPreparingVideo)}
-                className={`flex-grow md:flex-grow-0 flex items-center justify-center gap-1.5 px-4 md:px-5 py-2.5 text-xs font-semibold transition-colors border-b-2 cursor-pointer ${
+                disabled={tab.id === 'video' && activeTab === 'ugc' && isPreparingVideo}
+                className={`flex-grow md:flex-grow-0 flex items-center justify-center gap-1.5 px-4 md:px-5 py-2 md:py-2.5 text-xs font-semibold transition-colors border-b-2 cursor-pointer touch-manipulation ${
                   chatTab === tab.id
                     ? 'border-[#c8f135] text-[#c8f135] bg-[#c8f135]/[0.07]'
-                    : tab.id === 'video' && activeTab === 'ugc' && (!script.trim() || isPreparingVideo)
+                    : tab.id === 'video' && activeTab === 'ugc' && isPreparingVideo
                       ? 'border-transparent text-neutral-600 cursor-not-allowed'
                       : 'border-transparent text-neutral-400 hover:text-white hover:bg-white/[0.03]'
                 }`}
@@ -340,7 +359,7 @@ export function UGCChatDock() {
               </button>
             ))}
             {isMobile && activeTab === 'ugc' && chatTab === 'video' && (
-              <div className="shrink-0 pl-1.5">
+              <div className="shrink-0 px-1.5">
                 <Dropdown
                   label=""
                   value={aspectRatio}
@@ -348,44 +367,59 @@ export function UGCChatDock() {
                   onChange={ratio => setAspectRatio(ratio as any)}
                   direction="up"
                   icon={Layout}
-                  className="w-[68px] shrink-0"
+                  menuWidth={120}
+                  className="w-[78px] shrink-0"
                 />
               </div>
             )}
           </div>
-          {/* Script-tab dropdowns pushed right */}
-          {chatTab === 'script' && !isChatCollapsed && (
-            <div className="ml-0 md:ml-auto flex items-center gap-1.5 px-1 md:px-3 overflow-x-auto no-scrollbar py-0.5" style={{ scrollbarWidth: 'none' }}>
-              <Dropdown label="" value={language} options={LANGUAGES} onChange={setLanguage} direction="up" className="w-[68px] md:w-[74px] shrink-0" />
-              <Dropdown label="" value={voice} options={VOICES} onChange={setVoice} direction="up" className="w-[60px] md:w-[68px] shrink-0" />
+          {/* Mobile compact settings toggle strip (keeps prompt & buttons pinned above keyboard) */}
+          {isMobile && chatTab === 'script' && !isChatCollapsed && (
+            <button
+              type="button"
+              onClick={() => setMobileSettingsOpen(prev => !prev)}
+              className="flex md:hidden items-center justify-between gap-2 px-3 py-1.5 border-t border-white/[0.06] text-[11px] text-neutral-300 hover:text-white cursor-pointer touch-manipulation"
+            >
+              <span className="flex items-center gap-1.5 min-w-0 truncate">
+                <SlidersHorizontal className="size-3 text-[#c8f135] shrink-0" />
+                <span className="truncate font-medium">
+                  {language} · {voice} · {scriptDuration.replace(' seconds', 's')} · {multiShotPrompt ? 'Multi-Shot' : 'Normal'}
+                </span>
+              </span>
+              <ChevronDown className={`size-3.5 text-neutral-400 shrink-0 transition-transform duration-150 ${mobileSettingsOpen ? 'rotate-180 text-[#c8f135]' : ''}`} />
+            </button>
+          )}
+          {/* Script-tab dropdowns (always visible on desktop; collapsible on mobile) */}
+          {chatTab === 'script' && !isChatCollapsed && (!isMobile || mobileSettingsOpen) && (
+            <div className="ml-0 md:ml-auto flex flex-wrap md:flex-nowrap items-center gap-1.5 px-2.5 py-2 md:px-3 md:py-0.5 border-t border-white/[0.06] md:border-t-0">
+              <Dropdown label="" value={language} options={LANGUAGES} onChange={setLanguage} direction="up" menuWidth={170} className="min-w-[82px] md:w-[86px] shrink-0" />
+              <Dropdown label="" value={voice} options={VOICES} onChange={setVoice} direction="up" menuWidth={150} className="min-w-[78px] md:w-[80px] shrink-0" />
 
               <div className="flex items-center rounded-xl border border-white/[0.08] bg-neutral-950 p-0.5 shrink-0">
-                <button type="button" onClick={() => setMultiShotPrompt(false)} aria-pressed={!multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${!multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Normal</button>
-                <button type="button" onClick={() => setMultiShotPrompt(true)} aria-pressed={multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Shot</button>
+                <button type="button" onClick={() => setMultiShotPrompt(false)} aria-pressed={!multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[11px] md:text-[10px] font-medium transition-colors cursor-pointer touch-manipulation ${!multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Normal</button>
+                <button type="button" onClick={() => setMultiShotPrompt(true)} aria-pressed={multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[11px] md:text-[10px] font-medium transition-colors cursor-pointer touch-manipulation ${multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Shot</button>
               </div>
 
-              <Dropdown label="" value={scriptDuration} options={['15 seconds', '30 seconds', '45 seconds', '60 seconds']} onChange={setScriptDuration} direction="up" className="w-[74px] md:w-[86px] shrink-0" />
+              <Dropdown label="" value={scriptDuration} options={['15 seconds', '30 seconds', '45 seconds', '60 seconds']} onChange={setScriptDuration} direction="up" menuWidth={145} className="min-w-[92px] md:w-[96px] shrink-0" />
               <Dropdown
                 label=""
-                value={SCRIPT_TONES[selectedScriptTone] ? SCRIPT_TONES[selectedScriptTone].name : selectedScriptTone}
-                options={Object.values(SCRIPT_TONES).map((t: any) => `${t.category}: ${t.name}`)}
-                onChange={(val: string) => {
-                  const key = Object.keys(SCRIPT_TONES).find(k => `${SCRIPT_TONES[k].category}: ${SCRIPT_TONES[k].name}` === val);
-                  if (key) setSelectedScriptTone(key);
-                }}
+                value={selectedScriptTone}
+                options={Object.entries(SCRIPT_TONES).map(([key, t]: [string, any]) => ({ value: key, label: t.name, badge: t.category }))}
+                onChange={setSelectedScriptTone}
                 direction="up"
-                className="w-[78px] md:w-[98px] shrink-0"
+                menuWidth={240}
+                className="min-w-[104px] md:w-[112px] shrink-0"
               />
             </div>
           )}
 
-          {/* Collapse / expand toggle — far right */}
+          {/* Collapse / expand toggle — desktop floating dock only */}
           <button
             type="button"
             onClick={() => setIsChatCollapsed(!isChatCollapsed)}
             title={isChatCollapsed ? 'Expand dock' : 'Collapse dock'}
             aria-label={isChatCollapsed ? 'Expand dock' : 'Collapse dock'}
-            className="absolute right-2 top-2 md:relative md:right-0 md:top-0 md:ml-auto md:mr-2 shrink-0 size-9 flex items-center justify-center rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/[0.1] text-neutral-200 transition-colors cursor-pointer"
+            className="hidden md:flex md:ml-auto md:mr-2 shrink-0 size-9 items-center justify-center rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-white/[0.1] text-neutral-200 transition-colors cursor-pointer"
           >
             {isChatCollapsed ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
           </button>
@@ -398,7 +432,7 @@ export function UGCChatDock() {
           transition={{ duration: 0.2, ease: 'easeInOut' }}
           className={
             isMobile
-              ? `${isChatCollapsed ? 'overflow-hidden' : 'overflow-visible'}`
+              ? `${isChatCollapsed ? 'overflow-hidden' : 'max-h-[58dvh] overflow-y-auto overscroll-contain custom-scrollbar'}`
               : `max-h-[72vh] ${isChatCollapsed ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`
           }
           style={{
@@ -477,9 +511,9 @@ export function UGCChatDock() {
               )}
 
               {/* Script textarea */}
-              <div className="relative px-3 sm:px-4 pt-2.5">
+              <div className="relative px-2.5 sm:px-4 pt-2">
                 {(isGeneratingScript || isExtractingPrompts) && (
-                  <div className="absolute inset-x-3 sm:inset-x-4 inset-y-2.5 z-10 bg-black/65 backdrop-blur-sm rounded-xl flex items-center justify-center gap-2">
+                  <div className="absolute inset-x-2.5 sm:inset-x-4 inset-y-2 z-10 bg-black/65 backdrop-blur-sm rounded-xl flex items-center justify-center gap-2">
                     <Loader2 className="size-4 animate-spin text-[#c8f135]" />
                     <p className="text-xs font-medium text-[#c8f135]">{isExtractingPrompts ? 'Extracting prompts' : activeTab === 'podcast' ? 'Writing podcast' : 'Writing script'}</p>
                   </div>
@@ -487,25 +521,51 @@ export function UGCChatDock() {
                 <FastScriptTextarea
                   value={script}
                   onChange={(val) => setScript(val)}
-                  className="w-full h-28 bg-neutral-950 border border-white/[0.08] rounded-xl font-sans text-xs sm:text-sm text-neutral-100 resize-none focus:outline-none focus:border-[#c8f135]/50 placeholder:text-neutral-500 leading-relaxed px-3.5 py-2.5 pr-20 transition-colors"
-                  placeholder={activeTab === 'podcast' ? 'Your podcast script will appear here, or type episode direction' : 'Your UGC script will appear here, or type your creative direction'}
+                  className="w-full h-24 sm:h-28 bg-neutral-950 border border-white/[0.1] rounded-xl font-sans text-[16px] sm:text-sm text-neutral-100 resize-none focus:outline-none focus:border-[#c8f135]/60 placeholder:text-neutral-500 leading-relaxed px-3 py-2 pr-20 transition-colors select-text touch-manipulation"
+                  placeholder={activeTab === 'podcast' ? 'Paste or write your podcast script...' : 'Paste or write your script here...'}
                 />
-                {script && !isGeneratingScript && !isExtractingPrompts && (
-                  <button
-                    type="button"
-                    onClick={() => generateScript?.()}
-                    title="Rewrite script using the current settings"
-                    aria-label="Rewrite script"
-                    className="absolute right-5 top-4 flex items-center gap-1 rounded-lg bg-neutral-900 border border-white/[0.1] px-2 py-1 text-[11px] font-medium text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="size-3" />
-                    <span>Rewrite</span>
-                  </button>
+                {!isGeneratingScript && !isExtractingPrompts && (
+                  <div className="absolute right-4 sm:right-5 top-3.5 flex items-center gap-1">
+                    {!script ? (
+                      <button
+                        type="button"
+                        onClick={handlePasteToScript}
+                        title="Paste script from clipboard"
+                        aria-label="Paste script"
+                        className="flex items-center gap-1 rounded-lg bg-neutral-900 border border-white/[0.12] px-2 py-1 text-[11px] font-medium text-[#c8f135] hover:bg-neutral-800 transition-colors cursor-pointer touch-manipulation"
+                      >
+                        <ClipboardPaste className="size-3" />
+                        <span>Paste</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => generateScript?.()}
+                          title="Rewrite script using the current settings"
+                          aria-label="Rewrite script"
+                          className="flex items-center gap-1 rounded-lg bg-neutral-900 border border-white/[0.1] px-2 py-1 text-[11px] font-medium text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer touch-manipulation"
+                        >
+                          <RotateCcw className="size-3" />
+                          <span>Rewrite</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScript('')}
+                          title="Clear script"
+                          aria-label="Clear script"
+                          className="p-1 rounded-lg bg-neutral-900 border border-white/[0.1] text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer touch-manipulation"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
 
               {/* Bottom action bar */}
-              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-3 sm:px-4 pt-2 pb-3">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 px-2 sm:px-4 pt-1.5 sm:pt-2 pb-2 sm:pb-3">
                 {/* Folder Selector Pill */}
                 <div className="hidden sm:flex items-center gap-1.5 bg-neutral-950 hover:bg-neutral-800 border border-white/[0.08] rounded-xl px-2.5 py-1.5 shrink-0 transition-colors">
                   <Folder className="size-3.5 text-[#c8f135]" />
@@ -543,8 +603,8 @@ export function UGCChatDock() {
                   type="text"
                   value={userPrompt}
                   onChange={(e) => setUserPrompt(e.target.value)}
-                  placeholder={activeTab === 'podcast' ? 'Podcast direction (topic, host angle, product points)' : 'Creative direction (e.g. energetic demo, focus on results)'}
-                  className="w-full sm:flex-1 min-w-0 sm:min-w-[140px] bg-neutral-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-[#c8f135]/50 transition-colors"
+                  placeholder={activeTab === 'podcast' ? 'Podcast direction (topic, host angle)' : 'Direction / paste prompt notes...'}
+                  className="w-full sm:flex-1 min-w-0 sm:min-w-[140px] bg-neutral-950 border border-white/[0.1] rounded-xl px-3 py-2 text-[16px] sm:text-xs text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-[#c8f135]/60 transition-colors select-text touch-manipulation"
                   onKeyDown={(e) => { if (e.key === 'Enter' && !isGeneratingScript) generateScript?.(); }}
                 />
                 <button
@@ -558,9 +618,12 @@ export function UGCChatDock() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { void prepareVideoFromScript(); }}
-                  disabled={!script || isPreparingVideo}
-                  className={`hidden sm:flex px-4 py-2 rounded-xl text-xs font-semibold transition-colors items-center gap-1.5 cursor-pointer ${!script || isPreparingVideo ? 'bg-neutral-800 text-neutral-500' : 'bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950'}`}
+                  onClick={() => {
+                    if (script.trim()) void prepareVideoFromScript();
+                    else { setChatTab('video'); setIsChatCollapsed(false); }
+                  }}
+                  disabled={isPreparingVideo}
+                  className={`hidden sm:flex px-4 py-2 rounded-xl text-xs font-semibold transition-colors items-center gap-1.5 cursor-pointer ${isPreparingVideo ? 'bg-neutral-800 text-neutral-500' : 'bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950'}`}
                 >
                   {(isGeneratingSplitPrompt || isGeneratingGeneralPrompt) ? <Loader2 className="size-3.5 animate-spin" /> : <Film className="size-3.5" />}
                   Video
@@ -570,15 +633,18 @@ export function UGCChatDock() {
                     type="button"
                     onClick={() => generateScript?.()}
                     disabled={isGeneratingScript}
-                    className="min-h-11 rounded-xl bg-white hover:bg-neutral-200 text-neutral-950 px-3 text-xs font-semibold disabled:opacity-50 cursor-pointer transition-colors"
+                    className="min-h-10 rounded-xl bg-white hover:bg-neutral-200 text-neutral-950 px-3 text-xs font-semibold disabled:opacity-50 cursor-pointer touch-manipulation active:scale-[0.98] transition-all"
                   >
                     {isGeneratingScript ? <Loader2 className="size-4 mx-auto animate-spin" /> : <span className="flex items-center justify-center gap-1.5"><Sparkles className="size-3.5" />{script.trim() ? 'Rewrite Script' : 'Write Script'}</span>}
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void prepareVideoFromScript(); }}
-                    disabled={!script.trim() || isPreparingVideo}
-                    className="min-h-11 rounded-xl bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950 px-3 text-xs font-semibold disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer transition-colors"
+                    onClick={() => {
+                      if (script.trim()) void prepareVideoFromScript();
+                      else { setChatTab('video'); setIsChatCollapsed(false); }
+                    }}
+                    disabled={isPreparingVideo}
+                    className="min-h-10 rounded-xl bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950 px-3 text-xs font-semibold disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer touch-manipulation active:scale-[0.98] transition-all"
                   >
                     {isPreparingVideo ? <Loader2 className="size-4 mx-auto animate-spin" /> : <span className="flex items-center justify-center gap-1.5"><Film className="size-3.5" />Open Video</span>}
                   </button>

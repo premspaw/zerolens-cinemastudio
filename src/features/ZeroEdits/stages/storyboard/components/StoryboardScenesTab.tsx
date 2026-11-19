@@ -316,18 +316,20 @@ export default function StoryboardScenesTab({
                 </p>
               </div>
 
-              {/* Interactive Scene-Aware Zee Director Reaction */}
-              <div className="mt-3 rounded-xl border border-[#2A2E3D]/80 bg-[#0D0F16] px-3 py-2">
-                <Pip
-                  mood={scenePersona.mood}
-                  action={scenePersona.action}
-                  size={44}
-                  orientation="horizontal"
-                  interactive={true}
-                  showDialogue={true}
-                  question={scenePersona.commentary}
-                />
-              </div>
+              {/* Interactive Scene-Aware Zee Director Reaction (hidden while generating so StoryboardBottomActions shows a single status box) */}
+              {!disabled && (
+                <div className="mt-3 rounded-xl border border-[#2A2E3D]/80 bg-[#0D0F16] px-3 py-2">
+                  <Pip
+                    mood={scenePersona.mood}
+                    action={scenePersona.action}
+                    size={44}
+                    orientation="horizontal"
+                    interactive={true}
+                    showDialogue={true}
+                    question={scenePersona.commentary}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Voiceover, Visual, and Motion Details */}

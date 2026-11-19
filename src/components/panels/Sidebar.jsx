@@ -1,4 +1,4 @@
-import { FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, ShieldCheck, VideoCamera, Coins, Megaphone, UserFocus, MicrophoneStage, UsersThree, ChatCircle, Microphone, Palette, Cpu, ArrowsClockwise, Sparkle, Scissors, Lightning } from '@phosphor-icons/react'
+import { FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, ShieldCheck, VideoCamera, Coins, Megaphone, UserFocus, MicrophoneStage, UsersThree, ChatCircle, Microphone, Palette, Cpu, ArrowsClockwise, Sparkle, Scissors, Lightning, Image as ImageIcon } from '@phosphor-icons/react'
 
 import logo from '../../assets/acs-icon.svg'
 import BrandLogo from '../common/BrandLogo'
@@ -159,6 +159,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
     const navItems = [
         { id: 'edits', label: 'AI Reel Editor', icon: Scissors, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.35)]' },
         { id: 'ai', label: 'AI', icon: Sparkle, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_18px_rgba(200,241,53,0.35)]' },
+        { id: 'image', label: 'Image', icon: ImageIcon, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.35)]' },
         { id: 'ugc', label: 'UGC Engine', icon: UsersThree, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.1)]' },
         { id: 'avatar', label: 'Avatar Studio', icon: UserFocus, color: 'text-emerald-400', bgColor: 'bg-emerald-400', hoverColor: 'group-hover/navitem:text-emerald-400', glow: 'shadow-[0_0_15px_rgba(52,211,153,0.1)]' },
         { id: 'living-avatar', label: 'Living Avatar', icon: ChatCircle, color: 'text-[#00FFFF]', bgColor: 'bg-[#00FFFF]', hoverColor: 'group-hover/navitem:text-[#00FFFF]', glow: 'shadow-[0_0_15px_rgba(0,255,255,0.15)]' },
@@ -197,6 +198,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
             const allowedForRegular = new Set([
                 'edits',
                 'ai',
+                'image',
                 'ugc',
                 'avatar',
                 'cinematic-studio',

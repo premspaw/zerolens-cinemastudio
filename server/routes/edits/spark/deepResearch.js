@@ -65,8 +65,10 @@ ${userScript ? `User Script: "${userScript}"` : ''}
 Selected Visual Template: "${format}"`;
 
   try {
-    // 1. Primary: Gemini 4 Argon with Google Search Grounding (uses global endpoint via callGeminiModel)
-    const primaryModel = process.env.ARGON_MODEL || 'gemini-4-argon';
+    // 1. Primary: Gemini 4 Hydrogen (PRIMARY_MODEL) with Google Search Grounding; Argon kept as legacy fallback
+    const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
+    const legacyFallbackModel = process.env.ARGON_MODEL || 'gemini-4-argon';
+    const preferredModels = [...new Set([primaryModel, legacyFallbackModel].filter(Boolean))];
     try {
       const groundedRes = await callGeminiModel({
         deps,
@@ -77,7 +79,7 @@ Selected Visual Template: "${format}"`;
         temperature: 0.2,
         maxOutputTokens: 2048,
         thinkingLevel: 'none',
-        preferredModels: [primaryModel],
+        preferredModels,
         enableGoogleSearch: true,
         timeoutMs: 15000,
       });
@@ -98,7 +100,7 @@ Selected Visual Template: "${format}"`;
       temperature: 0.2,
       maxOutputTokens: 2048,
       thinkingLevel: 'none',
-      preferredModels: [primaryModel],
+      preferredModels,
       timeoutMs: 12000,
     });
     const parsedFallback = extractJsonObject(fallbackRes?.text);
@@ -140,7 +142,7 @@ Summarize the verified findings concisely in plain text with:
       temperature: 0.2,
       maxOutputTokens: 1200,
       thinkingLevel: 'none',
-      preferredModels: [process.env.ARGON_MODEL || 'gemini-4-argon'],
+      preferredModels: [...new Set([process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', process.env.ARGON_MODEL || 'gemini-4-argon'].filter(Boolean))],
       enableGoogleSearch: true,
       timeoutMs: 18000,
     });

@@ -1176,12 +1176,8 @@ export default function createRouter(deps) {
                 )
             );
 
-            // Option B: Multi-Key Google AI Studio Fallback (Only for non-admin users, strictly skipped for admins)
-            if (!success && isAdmin) {
-                console.log(`[OMNI-I2V] 🛡️ [Admin User] Skipping Google AI Studio fallback. Strictly enforcing Vertex AI execution.`);
-            }
-
-            if (!success && !isVertexPolicyViolation && !isAdmin) {
+            // Option B: Multi-Key Google AI Studio Fallback when Vertex AI fails (skip only on explicit policy violations)
+            if (!success && !isVertexPolicyViolation) {
                 const candidateKeys = [
                     (apiKey && apiKey !== 'VERTEX_AI_CLIENT') ? apiKey : null,
                     process.env.ADMIN_GOOGLE_API_KEY,

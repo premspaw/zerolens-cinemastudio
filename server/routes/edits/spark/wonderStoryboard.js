@@ -500,46 +500,67 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
     ]);
     const sceneTextLower = `${headline} ${script} ${visualDesc}`.toLowerCase();
 
-    // Give one stage authority over silence: explicit [] must survive normalization
+    // Give one stage authority over silence: explicit [] must survive normalization,
+    // while valid ElevenLabs SFX v3 cues (`query` + optional `durationSec`, without legacy `soundId`)
+    // MUST be preserved intact instead of being dropped into [].
     const hasExplicitArray = Array.isArray(rb.sfxCues);
+    const normalizedExplicitCues = hasExplicitArray
+      ? rb.sfxCues
+          .filter((c) => c && (String(c.query || c.prompt || '').trim() || String(c.soundId || '').trim()) && String(c.query || c.prompt || '').trim().toLowerCase() !== 'none')
+          .slice(0, 3) // Allow up to 3 foreground/transition cues per shot
+          .map((c) => {
+            const rawId = String(c.soundId || '').trim();
+            const rawQuery = String(c.query || c.prompt || '').trim();
+            const inferred = inferredCues[0];
+            const isGenericTemplate =
+              !rawQuery &&
+              GENERIC_TEMPLATE_SOUND_IDS.has(rawId) &&
+              inferred &&
+              inferred.soundId !== rawId &&
+              !/\b(kalimba|money|coin|cash|ui|button|badge|notification)\b/.test(sceneTextLower);
+            const rawDur = Number(c.durationSec ?? c.durationSeconds);
+            const durationSec = Number.isFinite(rawDur) && rawDur > 0
+              ? Math.min(4.0, Math.max(0.25, +rawDur.toFixed(2)))
+              : undefined;
+            const maxOffset = Math.max(0, +(durNum - 0.12).toFixed(2));
+            const offsetSec = Math.min(
+              maxOffset,
+              Math.max(0, typeof c.offsetSec === 'number' && Number.isFinite(c.offsetSec) ? +c.offsetSec.toFixed(2) : (inferred?.offsetSec ?? 0.15))
+            );
+            if (isGenericTemplate) {
+              return {
+                soundId: inferred.soundId,
+                category: inferred.category,
+                query: inferred.query,
+                offsetSec,
+                ...(durationSec !== undefined ? { durationSec } : {}),
+                gainDb: typeof c.gainDb === 'number' ? c.gainDb : inferred.gainDb,
+                reason: inferred.reason,
+              };
+            }
+            const targetSoundId = rawId && rawId.toLowerCase() !== 'none'
+              ? rawId
+              : (inferred?.soundId && inferred.soundId.toLowerCase() !== 'none' ? inferred.soundId : '');
+            const finalQuery = rawQuery || inferred?.query || targetSoundId;
+            if (!finalQuery || finalQuery.toLowerCase() === 'none') {
+              return null;
+            }
+            return {
+              ...(targetSoundId ? { soundId: targetSoundId } : {}),
+              category: String(c.category || inferred?.category || 'foley'),
+              query: finalQuery,
+              offsetSec,
+              ...(durationSec !== undefined ? { durationSec } : {}),
+              gainDb: typeof c.gainDb === 'number' ? c.gainDb : -7.5,
+              reason: String(c.reason || inferred?.reason || 'Story-matched ElevenLabs sound cue'),
+            };
+          })
+          .filter(Boolean)
+      : [];
     const sfxCues = hasExplicitArray
       ? (rb.sfxCues.length === 0
           ? [] // Explicit silence: intentional [] must be preserved
-          : rb.sfxCues
-              .filter((c) => c && (String(c.query || '').trim() || String(c.soundId || '').trim()) && String(c.query || '').toLowerCase() !== 'none')
-              .slice(0, 2) // Budget: 1-2 foreground cues per shot
-              .map((c) => {
-                const rawId = String(c.soundId || '').trim();
-                const inferred = inferredCues[0];
-                const isGenericTemplate =
-                  GENERIC_TEMPLATE_SOUND_IDS.has(rawId) &&
-                  inferred &&
-                  inferred.soundId !== rawId &&
-                  !/\b(kalimba|money|coin|cash|ui|button|badge|notification)\b/.test(sceneTextLower);
-                if (isGenericTemplate) {
-                  return {
-                    soundId: inferred.soundId,
-                    category: inferred.category,
-                    query: inferred.query,
-                    offsetSec: Math.min(+(durNum * 0.65).toFixed(2), typeof c.offsetSec === 'number' ? c.offsetSec : inferred.offsetSec),
-                    gainDb: typeof c.gainDb === 'number' ? c.gainDb : inferred.gainDb,
-                    reason: inferred.reason,
-                  };
-                }
-                const targetSoundId = rawId || inferred?.soundId || '';
-                if (!targetSoundId || targetSoundId.toLowerCase() === 'none') {
-                  return null;
-                }
-                return {
-                  soundId: targetSoundId,
-                  category: String(c.category || inferred?.category || 'foley'),
-                  query: String(c.query || inferred?.query || targetSoundId).trim(),
-                  offsetSec: Math.min(+(durNum * 0.65).toFixed(2), typeof c.offsetSec === 'number' ? c.offsetSec : 0.15),
-                  gainDb: typeof c.gainDb === 'number' ? c.gainDb : -7.5,
-                  reason: String(c.reason || inferred?.reason || 'Story-matched physical sound cue'),
-                };
-              })
-              .filter(Boolean))
+          : (normalizedExplicitCues.length > 0 ? normalizedExplicitCues : inferredCues.slice(0, 2)))
       : inferredCues.slice(0, 2);
 
     const cleanCue = (val) => {
@@ -584,6 +605,25 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
           }))
       : inferMotionBeatsForBeat({ headline, script, visualDesc, durNum, elements, props: beatProps });
 
+    const rawPalettePreset = String(rb.palettePreset || '').trim();
+    const palettePreset = rawPalettePreset || (
+      i === 0 ? 'morning_pastoral' :
+      /night|traged|dark|shadow|grief|fear/i.test(`${visualDesc} ${script}`) ? 'night_tragedy' :
+      /storm|sea|ocean|ship|rain|thunder|wave/i.test(`${visualDesc} ${script}`) ? 'stormy_maritime' :
+      /king|castle|lord|court|sword|feudal|noir/i.test(`${visualDesc} ${script}`) ? 'feudal_noir' :
+      /dusk|betray|lie|sunset|twilight|cheat/i.test(`${visualDesc} ${script}`) ? 'dusk_betrayal' :
+      /dawn|hope|moral|redemp|sunrise|lesson/i.test(`${visualDesc} ${script}`) ? 'dawn_redemption' :
+      'morning_pastoral'
+    );
+    const paletteTokens = rb.paletteTokens && typeof rb.paletteTokens === 'object' ? rb.paletteTokens : null;
+    const castIds = Array.isArray(rb.castIds)
+      ? rb.castIds.map((c) => String(c || '').trim()).filter(Boolean)
+      : Array.isArray(rb.cast)
+        ? rb.cast.map((c) => (typeof c === 'string' ? c.trim() : String(c?.id || '').trim())).filter(Boolean)
+        : [];
+    const framingCycle = ['Wide', 'Medium Action', 'Mood Cut'];
+    const cameraFraming = String(rb.cameraFraming || framingCycle[i % framingCycle.length]).trim();
+
     beats.push({
       id: i + 1,
       role,
@@ -598,6 +638,10 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
       script,
       text: script,
       visualDesc,
+      palettePreset,
+      ...(paletteTokens ? { paletteTokens } : {}),
+      ...(castIds.length ? { castIds } : {}),
+      cameraFraming,
       heroKey,
       world: beatWorld,
       props: beatProps,
@@ -714,6 +758,21 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
 
   const seedInt = [...String(prompt || 'zerolens')].reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) >>> 0), 1337) % 1000000;
 
+  const normalizedCast = Array.isArray(raw?.cast)
+    ? raw.cast
+        .filter((c) => c && (c.id || c.name))
+        .map((c, idx) => ({
+          id: String(c.id || `cast_${idx + 1}`).trim(),
+          name: String(c.name || c.id || `Character ${idx + 1}`).trim(),
+          role: String(c.role || 'supporting').trim(),
+          silhouette: String(c.silhouette || '').trim(),
+          wardrobe: String(c.wardrobe || '').trim(),
+          palette: String(c.palette || '').trim(),
+          outlineColor: String(c.outlineColor || '#EAE8E0').trim(),
+          signatureProp: String(c.signatureProp || '').trim(),
+        }))
+    : [];
+
   return {
     title: String(raw?.title || prompt || 'ZeroEdits Motion Reel').slice(0, 90),
     duration: durationNum,
@@ -723,6 +782,7 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
     aspectRatio,
     format: formatUsed,
     palette: templatePalette,
+    ...(normalizedCast.length ? { cast: normalizedCast } : {}),
     globalDirection: {
       artStyle: String(raw?.globalDirection?.artStyle || templateTheme.effect),
       lighting: String(raw?.globalDirection?.lighting || 'Studio three-point lighting with rim highlights'),

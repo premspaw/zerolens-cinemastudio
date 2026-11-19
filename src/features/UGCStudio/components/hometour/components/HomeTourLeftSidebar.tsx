@@ -304,8 +304,8 @@ export function HomeTourLeftSidebar({ state }: { state: HomeTourState }) {
                 <option value="nb2-lite" className="bg-[#0a0a0c]">NB2 Lite (0.5 cr)</option>
                 <option value="nb2" className="bg-[#0a0a0c]">NB2 (1 cr)</option>
                 <option value="nb2-open" className="bg-[#0a0a0c]">NB2 GA (1 cr)</option>
-                <option value="gpt-image-2.5-flare" className="bg-[#0a0a0c]">GPT 2.5 Flare (1.5 cr)</option>
-                <option value="gpt-image-2.5-sunburst" className="bg-[#0a0a0c]">GPT 2.5 Sunburst (2.5 cr)</option>
+                <option value="gpt-image-2.6-flare" className="bg-[#0a0a0c]">Flare 2.6 (1.5⚡)</option>
+                <option value="gpt-image-2.6-sunburst" className="bg-[#0a0a0c]">Sunburst 2.6 (2.5⚡)</option>
                 <option value="gpt2" className="bg-[#0a0a0c]">GPT 2 (2 cr)</option>
               </select>
             </div>

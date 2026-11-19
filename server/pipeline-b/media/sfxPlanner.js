@@ -224,7 +224,7 @@ export async function generatePipelineBSoundEffects({
         }
 
         // 1B. If this beat has no explicit cues yet and has animation/transition/visual motion (or opener),
-        // add ElevenLabs transition & animation reveal cues
+        // add varied ElevenLabs transition & animation reveal cues so beats never collide on duplicate text
         if (sfxCues.length === 0) {
           const isAnimated =
             i === 0 ||
@@ -232,20 +232,39 @@ export async function generatePipelineBSoundEffects({
             Boolean(visualDesc && visualDesc.trim().length > 4) ||
             (edl.placement && edl.placement !== 'none' && edl.layout !== 'jump_cut_only');
           if (isAnimated) {
-            if (i > 0) {
+            const isLast = i === segmentCount - 1 && segmentCount > 1;
+            if (i === 0) {
               sfxCues.push({
-                query: 'Smooth silky airy UI whoosh transition swish, dry studio, no music, no voices',
+                query: 'Clean crisp subtle UI pop arrival click for opening hook, dry studio, no music, no voices',
+                category: 'pop',
+                durationSec: 0.7,
+                offsetSec: 0.04,
+              });
+            } else if (isLast) {
+              sfxCues.push({
+                query: 'Warm subtle glass chime resolution accent for final payoff, dry studio, no music, no voices',
+                category: 'ding',
+                durationSec: 0.9,
+                offsetSec: 0.05,
+              });
+            } else if (edl.layout === 'full_broll_cutaway' || edl.placement === 'fullscreen') {
+              sfxCues.push({
+                query: 'Smooth silky airy UI whoosh cutaway transition swish, dry studio, no music, no voices',
                 category: 'whoosh',
                 durationSec: 0.75,
                 offsetSec: 0.0,
               });
+            } else {
+              const variedReveal = i % 2 === 1
+                ? 'Crisp modern tactile glass tap pop for overlay graphic reveal, dry studio, no music, no voices'
+                : 'Soft crisp paper card slide flick with subtle pop accent, dry studio, no music, no voices';
+              sfxCues.push({
+                query: variedReveal,
+                category: 'pop',
+                durationSec: 0.65,
+                offsetSec: 0.05,
+              });
             }
-            sfxCues.push({
-              query: 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices',
-              category: 'pop',
-              durationSec: 0.65,
-              offsetSec: 0.05,
-            });
           }
         }
 
@@ -290,6 +309,8 @@ export async function generatePipelineBSoundEffects({
       if (elRes?.success && fs.existsSync(targetWavPath) && fs.statSync(targetWavPath).size >= 200) {
         cuesOut = elRes.cues || [];
         console.log(`[PIPELINE-B-SFX] ✅ ElevenLabs SFX v3 generated ${cuesOut.length} cue(s) -> ${targetWavPath}`);
+      } else {
+        console.warn('[PIPELINE-B-SFX] ElevenLabs SFX returned no audio, falling back to Earshot:', elRes?.error || 'unknown');
       }
     } catch (elErr) {
       console.warn('[PIPELINE-B-SFX] ElevenLabs SFX failed, falling back to Earshot:', elErr.message);
@@ -365,7 +386,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath }) {
     }
     const hasSfx = Boolean(sfxPath && fs.existsSync(sfxPath));
     const filterComplex = hasSfx
-      ? '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[vout];[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]'
+      ? '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[vout];[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.75[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=5:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]'
       : '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[vout]';
 
     const args = [

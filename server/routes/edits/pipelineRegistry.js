@@ -139,6 +139,22 @@ export const EDITS_PIPELINES = {
     status: 'extracted',
   },
 
+  fable_cutout_story: {
+    label: 'Fable Cutout Story',
+    kind: 'spark-code',
+    skill: 'zerolens-fable-story-animation-SKILL.md',
+    files: [
+      'server/routes/edits/spark/templateDefinitions.js',
+      'server/routes/edits/spark/templateFallback.js',
+      'server/routes/edits/spark/wonderPrompts.js',
+      'server/routes/edits/spark/wonderStoryboard.js',
+      'server/routes/edits/spark/hydrogenPrompts.js',
+      'server/routes/edits/spark/sparkCodeContract.js',
+      'server/routes/edits/spark/pipelineQA.js',
+    ],
+    status: 'extracted',
+  },
+
   stickman: {
     label: 'Stickman DEMIC',
     kind: 'spark-code',

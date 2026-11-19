@@ -7,7 +7,7 @@ import { probeMediaExact } from './media/mediaProbe.js';
 import { analyzeVideoWithArgon } from './brain/argonDirector.js';
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
-import { generateHydrogenVisualOverlay, HYDROGEN_MODEL } from './media/motionDirector.js';
+import { generateHydrogenVisualOverlay, CODER_MODEL, HYDROGEN_MODEL } from './media/motionDirector.js';
 import { generatePipelineBSoundEffects } from './media/sfxPlanner.js';
 import { compositeHydrogenFinalMp4 } from './media/overlayCompositor.js';
 import {
@@ -29,7 +29,10 @@ export async function executePipelineBRun({
   userScript = '',
   templateId = 'storyExplainer',
   cuttingPace = 'normal',
+  engine = '',
+  modelOverride = '',
   soundEffectsEnabled = true,
+  ownerUserId = '',
   onProgress = () => {},
   uploadToCloud = null,
 }) {
@@ -52,9 +55,10 @@ export async function executePipelineBRun({
   const asr = await transcribeWords({ videoPath, runDir, onLog: (ev, meta) => logEvent(ev, meta) });
   const rawWords = asr.words || [];
 
-  // Stage 2: Gemini 4 Argon Video Analysis & EDL Planning
+  // Stage 2: Video Analysis & EDL Planning (VIDEO_DIRECTOR_MODEL = gemini-4-neon -> PRIMARY_MODEL = gemini-4-hydrogen)
+  const resolvedDirectorModel = modelOverride || (String(engine || '').toLowerCase() === 'hydrogen' ? (process.env.PRIMARY_MODEL || 'gemini-4-hydrogen') : (process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon'));
   onProgress('ARGON_ANALYZING', 40);
-  logEvent('ARGON_DISPATCHED', { model: 'gemini-4-argon', rawDuration: probe.duration, cloudVideoUrl, asrWords: rawWords.length });
+  logEvent('ARGON_DISPATCHED', { model: resolvedDirectorModel, engine: engine || 'default', rawDuration: probe.duration, cloudVideoUrl, asrWords: rawWords.length });
   const manifest = await analyzeVideoWithArgon({
     videoPath,
     cloudVideoUrl,
@@ -64,6 +68,8 @@ export async function executePipelineBRun({
     rawWords,
     cuttingPace,
     templateId,
+    engine,
+    modelOverride,
     onLog: (ev, meta) => logEvent(ev, meta),
   });
 
@@ -194,7 +200,8 @@ export async function executePipelineBRun({
     qaReport,
   });
 
-  // Stage 6: AI Motion Graphics Generation (Argon Plan -> Gemini 4 Hydrogen TSX Coder)
+  // Stage 6: AI Motion Graphics Generation (CODER_MODEL = gemini-4-neon, or explicit UI engine override)
+  const resolvedCoderModel = modelOverride || (String(engine || '').toLowerCase() === 'hydrogen' ? HYDROGEN_MODEL : CODER_MODEL);
   onProgress('GENERATING_MOTION_GRAPHICS', 92);
   let motionCode = '';
   try {
@@ -204,12 +211,14 @@ export async function executePipelineBRun({
       cleanVideoPath,
       duration: probe.duration,
       runId,
+      modelName: resolvedCoderModel,
+      engine,
       onLog: (ev, meta) => logEvent(ev, meta),
     });
-    logEvent('MOTION_OVERLAY_GENERATED', { length: motionCode.length, model: HYDROGEN_MODEL });
+    logEvent('MOTION_OVERLAY_GENERATED', { length: motionCode.length, model: resolvedCoderModel, engine: engine || 'default' });
   } catch (motionErr) {
-    console.warn('[PIPELINE-B] Hydrogen motion overlay error:', motionErr.message);
-    logEvent('MOTION_OVERLAY_FAILED', { error: motionErr.message, model: HYDROGEN_MODEL });
+    console.warn('[PIPELINE-B] Motion overlay error:', motionErr.message);
+    logEvent('MOTION_OVERLAY_FAILED', { error: motionErr.message, model: resolvedCoderModel, engine: engine || 'default' });
   }
 
   if (motionCode) {
@@ -348,10 +357,13 @@ export async function executePipelineBRun({
   }
   editPlan.cleanVideoUrl = resolvedCleanUrl;
   if (resolvedSfxUrl) editPlan.soundEffectsUrl = resolvedSfxUrl;
+  if (ownerUserId) editPlan.ownerUserId = ownerUserId;
 
   const finalState = {
     runId, status: 'completed', currentStage: 'PREVIEW_READY', progress: 100,
+    ...(ownerUserId ? { ownerUserId } : {}),
     rawVideoPath: videoPath, cleanVideoPath, cleanVideoUrl: resolvedCleanUrl, videoUrl: resolvedCleanUrl,
+    soundEffectsEnabled: Boolean(soundEffectsEnabled),
     ...(resolvedSfxUrl ? { soundEffectsUrl: resolvedSfxUrl } : {}),
     ...(cloudSfxUrl ? { cloudSfxUrl } : {}),
     soundEffectsTrack: soundEffectsTrack || (resolvedSfxUrl ? { url: resolvedSfxUrl } : null),

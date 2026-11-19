@@ -12,6 +12,7 @@ import { executePipelineBRun, exportPipelineBFinalVideo } from './pipelineBOrche
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
 import { generateHydrogenVisualOverlay } from './media/motionDirector.js';
+import { generatePipelineBSoundEffects } from './media/sfxPlanner.js';
 import { callArgonSearchTool } from './brain/argonDirector.js';
 import { buildCaptionSegments } from './media/wordTranscriber.js';
 import { isAsyncJobRequest, runAsyncJob, getAsyncJob } from '../routes/edits/shared/asyncJobs.js';
@@ -26,6 +27,46 @@ export default function createPipelineBRouter(deps = {}) {
   const storage = deps.storageService;
   const consumeCredits = deps.consumeCredits;
   const runsRoot = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs');
+
+  const SHARED_PLACEHOLDER_IDS = new Set([
+    '', 'anon', 'anonymous', 'default', 'default-creator', 'default_creator', 'guest', 'public', 'unknown', 'null', 'undefined',
+  ]);
+  const cleanUserId = (raw) => String(raw || '').trim().replace(/[^\w-]+/g, '_');
+  const resolvePipelineBUserId = async (req) => {
+    if (req.headers?.authorization && typeof deps.requireAuth === 'function') {
+      try {
+        const user = await deps.requireAuth(req);
+        const uid = cleanUserId(user?.id);
+        return uid && !SHARED_PLACEHOLDER_IDS.has(uid.toLowerCase()) ? uid : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    const raw = req.headers?.['x-user-id'] || req.body?.userId || req.query?.userId || '';
+    const uid = cleanUserId(raw);
+    return uid && !SHARED_PLACEHOLDER_IDS.has(uid.toLowerCase()) ? uid : null;
+  };
+  const readDiskRunOwner = (runFolder) => {
+    try {
+      const sf = path.join(runFolder, 'state.json');
+      if (!fs.existsSync(sf)) return '';
+      const st = JSON.parse(fs.readFileSync(sf, 'utf8'));
+      return cleanUserId(st?.ownerUserId || st?.editPlan?.ownerUserId || '');
+    } catch (_) {
+      return '';
+    }
+  };
+  const assertRunAccess = async (req, runFolder, state = null) => {
+    const ownerId = cleanUserId(
+      state?.ownerUserId || state?.editPlan?.ownerUserId || state?.result?.ownerUserId || readDiskRunOwner(runFolder)
+    );
+    if (!ownerId || SHARED_PLACEHOLDER_IDS.has(ownerId.toLowerCase())) return { allowed: true, ownerId: '' };
+    const callerId = await resolvePipelineBUserId(req);
+    if (!callerId || callerId !== ownerId) {
+      return { allowed: false, ownerId, callerId };
+    }
+    return { allowed: true, ownerId, callerId };
+  };
 
   router.use((req, res, next) => {
     res.set({
@@ -162,19 +203,22 @@ export default function createPipelineBRouter(deps = {}) {
       const userScript = String(req.body?.script || req.body?.userScript || '').trim();
       const templateId = String(req.body?.templateId || 'storyExplainer').trim();
       const cuttingPace = ['fast', 'normal', 'slow'].includes(req.body?.cuttingPace) ? req.body.cuttingPace : 'normal';
+      const engine = String(req.body?.engine || '').trim();
+      const modelOverride = String(req.body?.modelOverride || req.body?.coderModel || '').trim();
       const soundEffectsEnabled =
         req.body?.soundEffectsEnabled !== 'false' &&
         req.body?.soundEffectsEnabled !== false &&
         req.body?.soundEffectsEnabled !== '0';
+      const ownerUserId = (await resolvePipelineBUserId(req)) || '';
 
       // Enqueue the job immediately into our BullMQ / concurrency controller
       const uploadToCloud = typeof storage?.uploadToGCS === 'function' ? storage.uploadToGCS.bind(storage) : null;
       const queueStatus = await globalPipelineBQueue.enqueueJob({
-        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, privateSourceKey: phoneSession ? sourceR2Key : '', userScript, templateId, cuttingPace, soundEffectsEnabled,
+        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, privateSourceKey: phoneSession ? sourceR2Key : '', userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId,
         runnerFn: async (onProgress) => {
           if (phoneSession) await stagePrivateRecording(sourceR2Key, rawVideoPath, storage.downloadPrivateR2ToFile);
           return executePipelineBRun({
-            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, soundEffectsEnabled, onProgress, uploadToCloud,
+            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId, onProgress, uploadToCloud,
           });
         },
       });
@@ -216,11 +260,16 @@ export default function createPipelineBRouter(deps = {}) {
   router.get('/status/:runId', async (req, res) => {
     try {
       const { runId } = req.params;
+      const runFolder = path.join(runsRoot, runId);
       const status = await globalPipelineBQueue.getJobStatus(runId);
       const state = status.state || status.result || {
         runId, status: status.status === 'COMPLETED' ? 'completed' : 'processing',
         currentStage: status.currentStage, progress: status.progress,
       };
+      const access = await assertRunAccess(req, runFolder, { ...status, ...state });
+      if (!access.allowed) {
+        return res.status(403).json({ success: false, error: 'Forbidden: this video belongs to another user.' });
+      }
       const isDone =
         status.status === 'COMPLETED' ||
         state?.status === 'completed' ||
@@ -265,10 +314,15 @@ export default function createPipelineBRouter(deps = {}) {
   router.get('/preview/:runId', async (req, res) => {
     try {
       const { runId } = req.params;
+      const runFolder = path.join(runsRoot, runId);
       const status = await globalPipelineBQueue.getJobStatus(runId);
       const state = status.result || status;
+      const access = await assertRunAccess(req, runFolder, state);
+      if (!access.allowed) {
+        return res.status(403).json({ success: false, error: 'Forbidden: this video belongs to another user.' });
+      }
       const { resolvedMotion, resolvedSpark, resolvedSfxUrl, resolvedCleanUrl, soundEffectsTrack } =
-        resolveMediaFromState(runId, path.join(runsRoot, runId), state);
+        resolveMediaFromState(runId, runFolder, state);
 
       return res.json({
         success: true, motionCode: resolvedMotion, sparkCode: resolvedSpark,
@@ -427,6 +481,10 @@ export default function createPipelineBRouter(deps = {}) {
       }
 
       const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      const access = await assertRunAccess(req, runFolder, state);
+      if (!access.allowed) {
+        return res.status(403).json({ success: false, error: 'Forbidden: this video belongs to another user.' });
+      }
       const rawVideoPath = state.rawVideoPath || path.join(runFolder, 'raw_video.mp4');
       const cleanVideoPath = path.join(runFolder, 'clean_video.mp4');
       const rawDuration = Number(state.metadata?.duration) || Number(state.manifest?.totalDuration) || 30.0;
@@ -601,7 +659,7 @@ export default function createPipelineBRouter(deps = {}) {
         });
         if (state.editPlan) state.editPlan.qaReport = qaReport;
 
-        // Ensure motionCode is available (Argon -> Hydrogen chain)
+        // Ensure motionCode is available (Argon/Neon -> Coder chain)
         if (!state.motionCode) {
           try {
             state.motionCode = await generateHydrogenVisualOverlay({
@@ -615,12 +673,51 @@ export default function createPipelineBRouter(deps = {}) {
           } catch {}
         }
 
-        if (typeof storage?.uploadToGCS === 'function' && fs.existsSync(cleanVideoPath)) {
-          const cleanCloud = await storage.uploadToGCS(fs.readFileSync(cleanVideoPath), `pipeline-b/${runId}/clean_video_${Date.now()}.mp4`, 'video/mp4').catch(() => null);
-          if (cleanCloud) {
-            state.cleanVideoUrl = cleanCloud;
-            state.videoUrl = cleanCloud;
-            if (state.editPlan) state.editPlan.cleanVideoUrl = cleanCloud;
+        // Regenerate/sync ElevenLabs SFX track onto the updated cut timeline when enabled
+        const shouldGenerateSfx =
+          req.body?.soundEffectsEnabled !== false &&
+          req.body?.soundEffectsEnabled !== 'false' &&
+          state.soundEffectsEnabled !== false;
+        if (shouldGenerateSfx) {
+          try {
+            const sfxResult = await generatePipelineBSoundEffects({
+              runDir: runFolder,
+              manifest: state.manifest,
+              editPlan: state.editPlan,
+              duration: Math.max(1, Number(runningEdit) || Number(state.editPlan?.cleanDuration) || 10),
+              runId,
+              topic: state.manifest?.scenes?.[0]?.title || state.editPlan?.title || '',
+            });
+            if (sfxResult?.success) {
+              state.soundEffectsUrl = sfxResult.soundEffectsUrl;
+              state.soundEffectsTrack = {
+                url: sfxResult.soundEffectsUrl,
+                cues: sfxResult.cues || [],
+                count: sfxResult.cueCount || 0,
+              };
+              if (state.editPlan) {
+                state.editPlan.soundEffectsUrl = sfxResult.soundEffectsUrl;
+                state.editPlan.soundEffectsTrack = state.soundEffectsTrack;
+              }
+            }
+          } catch (sfxErr) {
+            console.warn('[PIPELINE-B-RESUME] SFX rebuild warning:', sfxErr.message);
+          }
+        }
+
+        if (typeof storage?.uploadToGCS === 'function') {
+          if (fs.existsSync(cleanVideoPath)) {
+            const cleanCloud = await storage.uploadToGCS(fs.readFileSync(cleanVideoPath), `pipeline-b/${runId}/clean_video_${Date.now()}.mp4`, 'video/mp4').catch(() => null);
+            if (cleanCloud) {
+              state.cleanVideoUrl = cleanCloud;
+              state.videoUrl = cleanCloud;
+              if (state.editPlan) state.editPlan.cleanVideoUrl = cleanCloud;
+            }
+          }
+          const sfxWavPath = path.join(runFolder, 'sfx.wav');
+          if (shouldGenerateSfx && fs.existsSync(sfxWavPath)) {
+            const sfxCloud = await storage.uploadToGCS(fs.readFileSync(sfxWavPath), `pipeline-b/${runId}/sfx.wav`, 'audio/wav').catch(() => null);
+            if (sfxCloud) state.cloudSfxUrl = sfxCloud;
           }
         }
         state.updatedAt = new Date().toISOString();
@@ -680,6 +777,10 @@ export default function createPipelineBRouter(deps = {}) {
         words,
       } = req.body || {};
       if (!runId) return res.status(400).json({ success: false, error: 'runId is required' });
+      const access = await assertRunAccess(req, path.join(runsRoot, runId));
+      if (!access.allowed) {
+        return res.status(403).json({ success: false, error: 'Forbidden: this video belongs to another user.' });
+      }
 
       const captionOverrides =
         words || captionStyleId || captionSizeScale !== undefined || captionYPercent !== undefined || hideCaptions !== undefined

@@ -31,7 +31,7 @@ export interface StudioInputConsoleProps {
   >;
   studioMode: "create" | "autoEdit";
   setStudioMode: React.Dispatch<React.SetStateAction<"create" | "autoEdit">>;
-  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "gallery";
+  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
   setAutoEditTemplate: (t: any) => void;
   cuttingPace?: "fast" | "normal" | "slow";
   setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;

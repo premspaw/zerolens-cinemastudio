@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Layout, FileText, Sparkles, Loader2, Film, X, ImagePlus } from 'lucide-react';
+import { ChevronDown, Layout, FileText, Sparkles, Loader2, Film, X, ImagePlus, ClipboardPaste } from 'lucide-react';
 import { useUGC } from '../context/UGCContext';
 import { resolveUrl } from '../../../config/apiConfig';
 import DropUpPortal from './DropUpPortal';
+import { Dropdown } from './Dropdown';
 import { CAMERA_PRESETS, MULTI_SHOT_PRESETS, getCameraPreset } from '../constants/videoStyles';
 import SplitSceneRefImages from './splitScenes/SplitSceneRefImages';
 
@@ -51,6 +52,7 @@ export default function VideoTab() {
     setAttachedRefImage,
     attachedRefImages,
     setAttachedRefImages,
+    showToast,
   } = useUGC();
   const isMultiRef = videoOutputMode === 'multi-ref';
   const isPromptUpdating = isGeneratingSplitPrompt || isGeneratingGeneralPrompt;
@@ -144,8 +146,31 @@ export default function VideoTab() {
     if (updatedScenes.length) void generateAllSplitPrompts(updatedScenes, false);
   };
 
+  const handlePasteVideoPrompt = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip && clip.trim()) {
+        const text = clip.trim();
+        setLocalPrompt(text);
+        setVideoPrompt(text);
+        if (splitScenes.length > 0) {
+          setSplitScenes((prev: any[]) =>
+            prev.map((s, idx) => (idx === activeSplitTab ? { ...s, prompt: text, promptMode: isMultiRef } : s))
+          );
+        }
+        showToast?.('Prompt pasted from clipboard', 'success');
+      } else {
+        showToast?.('Clipboard is empty', 'info');
+      }
+    } catch {
+      showToast?.('Tap inside the box and long-press to Paste', 'info');
+    }
+  };
+
+  const hasVideoInput = Boolean(script.trim() || localPrompt.trim() || videoPrompt.trim());
+
   return (
-    <div className="px-3 pt-2.5 pb-2.5 space-y-2.5 bg-neutral-900/40">
+    <div className="px-2.5 sm:px-3 pt-2 sm:pt-2.5 pb-2 sm:pb-2.5 space-y-2 sm:space-y-2.5 bg-neutral-900/40">
       {isGeneratingVideo && !isMultiRef && (
         <div role="status" aria-live="polite" className="flex items-center gap-2.5 rounded-xl border border-[#c8f135]/25 bg-[#c8f135]/[0.07] px-3 py-2 text-[#efffb1]">
           <Loader2 className="size-3.5 shrink-0 animate-spin text-[#c8f135]" />
@@ -194,11 +219,19 @@ export default function VideoTab() {
           </>
         )}
         <div className="ml-auto flex items-center gap-1.5">
-          <label className="text-[11px] font-medium text-neutral-400">Output</label>
-          <select value={videoResolution} onChange={event => setVideoResolution(event.target.value as any)} className="bg-neutral-900 border border-white/[0.08] rounded-lg px-2 py-1.5 text-[11px] font-medium text-neutral-200 outline-none focus:border-[#c8f135]/50 cursor-pointer">
-            <option value="720p" className="bg-neutral-950 text-white">720p HD</option>
-            <option value="1080p" className="bg-neutral-950 text-white">1080p</option>
-          </select>
+          <span className="text-[11px] font-medium text-neutral-400">Output</span>
+          <Dropdown
+            ariaLabel="Video Resolution"
+            value={videoResolution}
+            direction="up"
+            menuWidth={140}
+            className="w-[88px] shrink-0"
+            options={[
+              { value: '720p', label: '720p HD', badge: 'Fast' },
+              { value: '1080p', label: '1080p', badge: 'FHD' },
+            ]}
+            onChange={(val: string) => setVideoResolution(val as any)}
+          />
         </div>
       </div>
 
@@ -215,9 +248,43 @@ export default function VideoTab() {
               onBlur={handlePromptBlur}
               rows={2}
               aria-busy={isPromptUpdating}
-              className="w-full bg-transparent border-0 text-xs text-neutral-100 placeholder:text-neutral-500 focus:outline-none resize-none leading-relaxed px-3.5 pt-2.5 pb-1 min-h-[58px] font-sans rounded-t-2xl"
-              placeholder="Describe the scene, creator action, and product details"
+              className="w-full bg-transparent border-0 text-[16px] sm:text-xs text-neutral-100 placeholder:text-neutral-500 focus:outline-none resize-none leading-relaxed px-3 pt-2.5 pb-1.5 pr-16 min-h-[62px] font-sans rounded-t-2xl select-text touch-manipulation"
+              placeholder="Paste or describe your video prompt..."
             />
+            {!isPromptUpdating && (
+              <div className="absolute right-2 top-2 flex items-center gap-1">
+                {!localPrompt ? (
+                  <button
+                    type="button"
+                    onClick={handlePasteVideoPrompt}
+                    title="Paste prompt from clipboard"
+                    aria-label="Paste video prompt"
+                    className="flex items-center gap-1 rounded-lg bg-neutral-900 border border-white/[0.12] px-2 py-1 text-[11px] font-medium text-[#c8f135] hover:bg-neutral-800 transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <ClipboardPaste className="size-3" />
+                    <span>Paste</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalPrompt('');
+                      setVideoPrompt('');
+                      if (splitScenes.length > 0) {
+                        setSplitScenes((prev: any[]) =>
+                          prev.map((s, idx) => (idx === activeSplitTab ? { ...s, prompt: '' } : s))
+                        );
+                      }
+                    }}
+                    title="Clear prompt"
+                    aria-label="Clear video prompt"
+                    className="p-1 rounded-lg bg-neutral-900 border border-white/[0.1] text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
+            )}
             {isPromptUpdating && (
               <div role="status" aria-live="polite" className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-t-2xl border border-[#c8f135]/20 bg-neutral-950/85 text-xs font-medium text-[#eaff9d] backdrop-blur-sm">
                 <Loader2 className="size-3.5 animate-spin text-[#c8f135]" />
@@ -273,20 +340,18 @@ export default function VideoTab() {
           {/* Bottom Toolbar inside Chat Box */}
           <div className="flex items-center gap-1.5 px-2.5 py-2 border-t border-white/[0.07] bg-neutral-900/50 rounded-b-2xl overflow-x-auto no-scrollbar select-none" style={{ scrollbarWidth: 'none' }}>
             {/* Aspect Ratio Pill */}
-            {!(isMobile && activeTab === 'ugc') && <div className="relative flex-shrink-0">
-              <select
+            {!(isMobile && activeTab === 'ugc') && (
+              <Dropdown
+                ariaLabel="Aspect Ratio"
                 value={aspectRatio}
-                onChange={e => setAspectRatio(e.target.value as any)}
-                aria-label="Aspect Ratio"
-                className="appearance-none bg-neutral-900 hover:bg-neutral-800 border border-white/[0.08] rounded-lg pl-6 pr-5 py-1.5 text-[11px] font-medium text-neutral-200 cursor-pointer transition-colors"
-              >
-                <option value="9:16" className="bg-neutral-950 text-white">9:16</option>
-                <option value="16:9" className="bg-neutral-950 text-white">16:9</option>
-                <option value="1:1" className="bg-neutral-950 text-white">1:1</option>
-              </select>
-              <Layout className="size-3 absolute left-2 top-1/2 -translate-y-1/2 text-[#c8f135] pointer-events-none" />
-              <ChevronDown className="size-3 absolute right-1.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none" />
-            </div>}
+                options={['9:16', '16:9', '1:1']}
+                onChange={(ratio: string) => setAspectRatio(ratio as any)}
+                direction="up"
+                icon={Layout}
+                menuWidth={120}
+                className="w-[82px] flex-shrink-0"
+              />
+            )}
 
             <div className="relative flex-shrink-0">
               <button
@@ -515,12 +580,16 @@ export default function VideoTab() {
         {/* Generate button */}
         <button
           type="button"
-          onClick={splitScenes.length > 0 || script.trim() ? generateAllSceneVideos : () => generateVideo(videoPrompt || undefined)}
-          disabled={isGeneratingVideo || isPromptUpdating || !script.trim()}
-          className={`w-full sm:w-32 h-11 sm:h-auto rounded-2xl flex flex-row sm:flex-col items-center justify-center gap-2 sm:gap-1 transition-colors shrink-0 px-3 py-2 cursor-pointer disabled:cursor-not-allowed ${
+          onClick={
+            splitScenes.length > 0
+              ? generateAllSceneVideos
+              : () => generateVideo((localPrompt || videoPrompt || '').trim() || undefined)
+          }
+          disabled={isGeneratingVideo || isPromptUpdating || !hasVideoInput}
+          className={`w-full sm:w-32 h-11 sm:h-auto rounded-2xl flex flex-row sm:flex-col items-center justify-center gap-2 sm:gap-1 transition-all shrink-0 px-3 py-2 cursor-pointer touch-manipulation active:scale-[0.98] disabled:cursor-not-allowed ${
             isGeneratingVideo
               ? 'bg-neutral-900 border border-[#c8f135]/40 text-[#c8f135]'
-              : !script.trim() || isPromptUpdating
+              : !hasVideoInput || isPromptUpdating
               ? 'bg-neutral-800 text-neutral-500'
               : 'bg-[#c8f135] hover:bg-[#d8f85d] text-neutral-950 font-semibold'
           }`}

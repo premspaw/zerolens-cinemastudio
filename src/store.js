@@ -468,10 +468,12 @@ export const useAppStore = create((set, get) => ({
                 cachedContentName: null
             }
         });
-        // Clear local storage surgical traces if any
+        // Clear local storage surgical traces & legacy unscoped ZeroEdits caches if any
         localStorage.removeItem('hidden_filmstrip_frames');
         localStorage.removeItem('recent_filmstrip_frames');
         localStorage.removeItem('active_image_frame_id');
+        localStorage.removeItem('paper_studio_reels_v4');
+        localStorage.removeItem('paper_studio_selected_reel_v1');
     },
 
     // Director Settings

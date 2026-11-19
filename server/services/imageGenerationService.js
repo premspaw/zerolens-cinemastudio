@@ -104,16 +104,25 @@ export function createImageGenerationService(deps) {
             } = req.body;
 
             const openai = getOpenAIClient(true);
-            const targetModel = model || 'gpt-image-2.5-sunburst';
+            const targetModel = model || 'gpt-image-2.6-sunburst';
             const modelLower = targetModel.toLowerCase();
             const isEdit = !!image || (Array.isArray(referenceImages) && referenceImages.length > 0);
-            const finalFormat = output_format || format || 'png';
+
+            const rawFormat = String(output_format || format || 'png').toLowerCase();
+            const finalFormat =
+                rawFormat === 'jpg'
+                    ? 'jpeg'
+                    : ['png', 'jpeg', 'webp', 'gif'].includes(rawFormat)
+                    ? rawFormat
+                    : 'png';
 
             let finalQuality = 'auto';
             if (quality) {
                 const qLower = String(quality).toLowerCase();
                 if (['low', 'medium', 'high', 'xhigh', 'max', 'auto'].includes(qLower)) {
                     finalQuality = qLower;
+                } else if (qLower === 'extra') {
+                    finalQuality = 'xhigh';
                 } else if (qLower === 'hd' || qLower === '2k') {
                     finalQuality = 'xhigh';
                 } else if (qLower === '4k') {
@@ -123,9 +132,21 @@ export function createImageGenerationService(deps) {
                 }
             }
 
+            let finalBackground = null;
+            if (background) {
+                const bgLower = String(background).toLowerCase();
+                if (['transparent', 'opaque', 'auto'].includes(bgLower)) {
+                    finalBackground = bgLower === 'transparent' && finalFormat === 'jpeg' ? 'opaque' : bgLower;
+                }
+            }
+
             let finalSize = size || '1024x1024';
             if (finalSize === '1792x1024') finalSize = '1536x1024';
             if (finalSize === '1024x1792') finalSize = '1024x1536';
+            if (finalFormat === 'gif') {
+                // OpenAI lays out GIF frames onto a sprite sheet; fixed 1024+ sizes exceed the sheet pixel budget
+                finalSize = 'auto';
+            }
 
             const reqSignal = req?._generationSignal || null;
             if (reqSignal?.aborted) {
@@ -136,19 +157,22 @@ export function createImageGenerationService(deps) {
             if (isEdit) {
                 const { toFile } = await import('openai');
 
-                const allRefs = [
+                const rawRefs = [
                     ...(image ? [image] : []),
                     ...(secondImage ? [secondImage] : []),
                     ...(Array.isArray(referenceImages) ? referenceImages : []),
                 ];
+                const allRefs = Array.from(new Set(rawRefs.filter(Boolean)));
 
                 const resolvedFiles = await Promise.all(
                     allRefs.map(async (refItem, i) => {
                         try {
                             const resolved = await resolveImageToBuffer(refItem);
                             if (resolved) {
-                                return await toFile(resolved.buffer, `ref_${i + 1}.png`, {
-                                    type: resolved.mimeType || 'image/png',
+                                const refMime = resolved.mimeType || 'image/png';
+                                const refExt = refMime.split('/')[1]?.split(';')[0] || 'png';
+                                return await toFile(resolved.buffer, `ref_${i + 1}.${refExt}`, {
+                                    type: refMime,
                                 });
                             }
                         } catch (rErr) {
@@ -179,7 +203,7 @@ export function createImageGenerationService(deps) {
                     ...((finalFormat === 'jpeg' || finalFormat === 'webp') && output_compression !== undefined
                         ? { output_compression: Number(output_compression) }
                         : {}),
-                    ...(background ? { background } : {}),
+                    ...(finalBackground ? { background: finalBackground } : {}),
                     ...(moderation ? { moderation } : {}),
                 };
 
@@ -187,8 +211,8 @@ export function createImageGenerationService(deps) {
                     editParams.quality = finalQuality;
                 }
 
-                console.log(`[handleOpenAI] Dispatching edit with model: ${targetModel}, images: ${imagesList.length}, size: ${finalSize}, quality: ${finalQuality}`);
-                response = await openai.images.edit(editParams, { signal: createUpstreamSignal(reqSignal, 65000) });
+                console.log(`[handleOpenAI] Dispatching edit with model: ${targetModel}, images: ${imagesList.length}, size: ${finalSize}, quality: ${finalQuality}, format: ${finalFormat}, bg: ${finalBackground || 'default'}`);
+                response = await openai.images.edit(editParams, { signal: createUpstreamSignal(reqSignal, 130000) });
             } else {
                 const genParams = {
                     model: targetModel,
@@ -200,12 +224,12 @@ export function createImageGenerationService(deps) {
                     ...((finalFormat === 'jpeg' || finalFormat === 'webp') && output_compression !== undefined
                         ? { output_compression: Number(output_compression) }
                         : {}),
-                    ...(background ? { background } : {}),
+                    ...(finalBackground ? { background: finalBackground } : {}),
                     ...(moderation ? { moderation } : {}),
                 };
 
-                console.log(`[handleOpenAI] Dispatching generation with model: ${targetModel}, size: ${finalSize}, quality: ${finalQuality}`);
-                response = await openai.images.generate(genParams, { signal: createUpstreamSignal(reqSignal, 65000) });
+                console.log(`[handleOpenAI] Dispatching generation with model: ${targetModel}, size: ${finalSize}, quality: ${finalQuality}, format: ${finalFormat}, bg: ${finalBackground || 'default'}`);
+                response = await openai.images.generate(genParams, { signal: createUpstreamSignal(reqSignal, 130000) });
             }
 
             let imageBuffer;
@@ -228,12 +252,20 @@ export function createImageGenerationService(deps) {
             if (finalSize === '1536x1024' || finalSize === '1792x1024') aspectRatio = '16:9';
             else if (finalSize === '1024x1536' || finalSize === '1024x1792') aspectRatio = '9:16';
 
+            const mimeMap = {
+                jpeg: 'image/jpeg',
+                webp: 'image/webp',
+                gif: 'image/gif',
+                png: 'image/png',
+            };
+            const uploadMimeType = mimeMap[finalFormat] || 'image/png';
+
             const isGrid = !!req.body.isGrid;
             const extraMetadata = isGrid ? { isGrid: true } : {};
             const url = await uploadImageToSupabase(
                 imageBuffer,
                 userId,
-                `image/${finalFormat === 'jpeg' ? 'jpeg' : finalFormat === 'webp' ? 'webp' : 'png'}`,
+                uploadMimeType,
                 undefined,
                 folder,
                 aspectRatio,
@@ -460,7 +492,7 @@ export function createImageGenerationService(deps) {
                         model: activeModel,
                         contents: [{ role: 'user', parts: sharedParts }],
                         config: {
-                            abortSignal: createUpstreamSignal(reqSignal, 26000),
+                            abortSignal: createUpstreamSignal(reqSignal, 95000),
                             ...(resolvedSystemInstruction ? { systemInstruction: resolvedSystemInstruction } : {}),
                             maxOutputTokens: 8192,
                             temperature: 1,
@@ -524,20 +556,32 @@ export function createImageGenerationService(deps) {
                             ...new Set(
                                 activeModel === 'gemini-3.1-flash-lite-image'
                                     ? ['gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
-                                    : ['gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
+                                    : [activeModel, 'gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
                             ),
                         ];
                         for (const vModel of vertexGlobalModels) {
                             if (success || reqSignal?.aborted) break;
                             try {
                                 const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${VERTEX_PROJECT_ID}/locations/global/publishers/google/models/${vModel}:generateContent`;
-                                const vPayload = restPayload;
+                                const vPayload =
+                                    vModel === 'gemini-nano-banana-2.1' || vModel === 'gemini-3.1-flash-image' || vModel === 'gemini-3-pro-image-preview'
+                                        ? {
+                                              ...restPayload,
+                                              generationConfig: {
+                                                  ...restPayload.generationConfig,
+                                                  imageConfig: {
+                                                      ...restPayload.generationConfig.imageConfig,
+                                                      imageSize: finalImageSize,
+                                                  },
+                                              },
+                                          }
+                                        : restPayload;
 
-                                console.log(`[handleGoogle] [REST Vertex${vModel === activeModel ? ' PRIMARY' : ' LITE/NB2 FALLBACK'}] Calling ${vertexUrl}`);
+                                console.log(`[handleGoogle] [REST Vertex${vModel === activeModel ? ' PRIMARY' : ' FALLBACK'}] Calling ${vertexUrl}`);
                                 const restResp = await fetch(vertexUrl, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                                    signal: createUpstreamSignal(reqSignal, 20000),
+                                    signal: createUpstreamSignal(reqSignal, 60000),
                                     body: JSON.stringify(vPayload),
                                 });
                                 if (!restResp.ok) {
@@ -723,8 +767,8 @@ export function createImageGenerationService(deps) {
 
             if (!success || !b64) {
                 if (!reqSignal?.aborted && process.env.OPENAI_API_KEY) {
-                    console.warn(`[handleGoogle] Google image generation failed (${lastVertexError || lastStudioError}); auto-falling back to OpenAI flare...`);
-                    req.body.model = 'gpt-image-2.5-flare';
+                    console.warn(`[handleGoogle] Google image generation failed (${lastVertexError || lastStudioError}); auto-falling back to OpenAI flare 2.6...`);
+                    req.body.model = 'gpt-image-2.6-flare';
                     req._fallbackTriggered = true;
                     req._fallbackDiagnostics = {
                         requestedModel: model || activeModel,

@@ -66,13 +66,14 @@ import { sparkClayRichnessError, clayHasBeatSelection } from './edits/templates/
 import { CLAY_HERO_KEYS, resolveClayHeroKey, normalizeClayProps } from './edits/templates/clay3d/clayHeroes.js';
 import { buildClay3dFallbackCode } from './edits/templates/clay3d/clayFallback.js';
 import { validateToon3dSpec } from './edits/templates/toon3d/toon3dFallback.js';
+import { buildMotion3dPromptContext } from './edits/templates/motion3d/motion3dGenerator.js';
 import { PIPELINE_A_TEMPLATES, FORMAT_DIRECTIONS, pickSmartFormat } from './edits/spark/templateDefinitions.js';
 import { extractJsonObject, extractCodeBlock, extractResponseOutputText, parseDataUri } from './edits/shared/llmParsers.js';
 
 export { extractJsonObject, extractCodeBlock, extractResponseOutputText, parseDataUri };
-import { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError } from './edits/spark/sparkCodeContract.js';
+import { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError, sparkVisualDensityError } from './edits/spark/sparkCodeContract.js';
 
-export { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError };
+export { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError, sparkVisualDensityError };
 import { runPipelineAQA } from './edits/spark/pipelineQA.js';
 
 export { runPipelineAQA };
@@ -97,6 +98,10 @@ import {
   AVAILABLE_BRAINS,
 } from './edits/shared/llm.js';
 import { HYDROGEN_PIPELINE_A_SYSTEM_PROMPT } from './edits/spark/hydrogenPrompts.js';
+import {
+  PIPELINE_A_NEON_FUNCTION_DECLARATIONS,
+  createPipelineAToolHandlers,
+} from './edits/spark/neonTools.js';
 
 export {
   callGeminiModel,
@@ -485,11 +490,12 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       .map((s) => s.trim())
       .filter((s) => s.length > 8);
 
-    // Scale shot count strictly by duration (cost & pacing parity: 5s->1-2, 10s->2, 15-20s->3, 30s->4, 45-60s->max 5).
+    // Scale shot count: 2–3 distinct 3–4s visual beats per 10 seconds of narration
+    // (e.g. 5s->1-2, 10s->3, 15s->4, 20s->6, 30s->8-9, 45s->12-13, 60s->16).
     const durationShotCap =
-      durationNum <= 6 ? 2 : durationNum <= 12 ? 2 : durationNum <= 22 ? 3 : durationNum <= 38 ? 4 : 5;
+      durationNum <= 6 ? 2 : Math.max(3, Math.min(18, Math.ceil((durationNum / 10) * 3)));
     const naturalBeatCount =
-      durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 12) + 1));
+      durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 3.5)));
 
     const targetBeatCount = isExplicitSingleScene
       ? 1
@@ -529,16 +535,21 @@ Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exa
 1. Output **EXACTLY 1 continuous scene beat** in \`beats\` (\`id: 1\`, \`start: 0\`, \`end: ${durationNum}\`, \`durNum: ${durationNum}\`, \`role: "scene"\`, \`label: "Continuous Scene"\`).
 2. Set \`headline: ""\` and \`script: ""\` (EMPTY strings — do NOT invent random captions, headlines, or fake story narration for this pure visual animation!).
 3. Focus 100% of \`visualDesc\` and \`elements[]\` on how to build and animate the exact character/subject/object, environment, colors, and motion from the user's prompt ("${cleanPrompt}").`
-      : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} FAST-PACED VISUAL BEATS, ~2.0–3.2s PER CUT):
-1. Create EXACTLY ${targetBeatCount} contiguous beats from 0s to ${durationNum}s structured as an engaging Instagram Reel narrative arc. NEVER create 4–6 second static shots — visuals must change briskly every 2.0–3.2s along with what the story says!
-2. EVERY single beat MUST include rich, high-density story and art details:
-   - \`headline\`: Punchy, all-caps, 3 to 5 words for kinetic on-screen typography (e.g., "WHEN EVERYTHING IS STILL", "HONEY NEVER SPOILS", "WATER COVERS THE AVENUES").
-   - \`script\`: 1 spoken voiceover sentence (10 to 18 words) carrying compelling story content, facts, or dialogue.
-   - \`visualDesc\`: Rich, vivid 3 to 4 sentence visual director breakdown detailing the exact hero character/subject anatomy, materials, posture, environment, depth layers, color gradients, and physical action.
-   - \`elements[]\`: 4 to 6 distinct visual layers (\`"illustration"\`, \`"character"\`, \`"environment"\`, \`"headline"\`, \`"caption"\`).
-   - \`motion\`: Concrete mathematical and physical animation choreography for this beat, including continuous mid-beat action (Phase 1 entrance pop, Phase 2 story action/prop reveal at 1.5–3s as narrator speaks, Phase 3 settle).
-3. STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW:
-   - NEVER put template names ("Clay 3D", "Procedural", "Paper-Cut"), debug/FPS tags ("60 FPS"), phase badges ("01 / HOOK", "SCENE 01"), or timer counters ("0.0s / 15.0s") inside headlines or captions! Only real story content!`;
+      : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} DISTINCT 3–4s VISUAL BEATS, 2–3 BEATS PER 10s OF NARRATION):
+1. Create EXACTLY ${targetBeatCount} contiguous beats from 0s to ${durationNum}s structured as a gripping vertical story arc (~3–4s per beat; 2–3 distinct beats per 10 seconds of narration). NEVER hold a frozen visual while sentences pass!
+2. Define a top-level \`cast[]\` array locking character IDs, silhouettes, wardrobe, and outline colors across every cut so recurring characters remain consistent (3–6 varied cast members when story scenes feature groups/villages/courts).
+3. EVERY single beat MUST include rich, high-density story and art details:
+   - \`headline\`: Punchy, all-caps, 3 to 5 words for kinetic on-screen typography.
+   - \`script\`: 1 spoken voiceover sentence (8 to 16 words) carrying compelling story content, facts, or dialogue.
+   - \`palettePreset\`: Dynamic per-beat emotional atmosphere shift (\`"morning_pastoral"\` | \`"night_tragedy"\` | \`"stormy_maritime"\` | \`"feudal_noir"\` | \`"dusk_betrayal"\` | \`"dawn_redemption"\` | \`"custom"\` with \`paletteTokens\`). Shift the palette across emotional turns!
+   - \`castIds[]\`: Locked \`cast[].id\` entries present in this beat.
+   - \`cameraFraming\`: Vary framing across consecutive cuts (\`"Wide"\` → \`"Medium Action"\` → \`"Mood Cut"\`).
+   - \`visualDesc\`: Rich, vivid 3 to 4 sentence visual director breakdown detailing a 5-layer depth stack (Layer 1 sky + celestial halo, Layer 2 ghosted far backdrop, Layer 3 detailed midground set pieces, Layer 4 varied cast with crisp \`#DCDAD2\`–\`#EAE8E0\` light hairline outlines + story props with micro-details, Layer 5 foreground framing + centered single-word captions).
+   - \`elements[]\`: 6 to 8 distinct visual elements across the 5 depth layers (\`"sky-halo"\`, \`"far-backdrop"\`, \`"midground-set"\`, \`"character"\`, \`"prop"\`, \`"foreground-frame"\`, \`"headline"\`, \`"caption"\`).
+   - \`motion\`: Concrete mathematical and physical animation choreography for this beat, including continuous mid-beat action (Phase 1 entrance pop, Phase 2 story action/prop reveal, Phase 3 settle).
+   - \`sfxCues[]\`: Timestamped sound effects (\`offsetSec\`, \`query\`, \`category\`, \`durationSec\`, \`reason\`) anchored to concrete visual/story actions.
+4. STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW:
+   - NEVER put template names ("Clay 3D", "Procedural", "Paper-Cut", "Fable"), debug/FPS tags ("60 FPS"), phase badges ("01 / HOOK", "SCENE 01"), or timer counters ("0.0s / 15.0s") inside headlines or captions! Only real story content!`;
 
     const internetBrief = internetSearchEnabled
       ? await researchTopicWithGoogleSearch({ deps, prompt: cleanPrompt, userScript })
@@ -586,10 +597,10 @@ ${structureInstructions}
       referenceImageDataUri: referenceImage,
       jsonSchema: WONDER_STORYBOARD_JSON_SCHEMA,
       jsonMode: true,
-      reasoningEffort: 'high',
-      maxOutputTokens: 12288,
+      reasoningEffort: 'medium',
+      maxOutputTokens: 16384,
       temperature: 0.65,
-      preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || referenceImage),
+      preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'hydrogen' || engine === 'argon' || referenceImage),
       enableGoogleSearch: true,
       enableUrlContext: sourceUrls.length > 0,
       timeoutMs: 240000,
@@ -624,13 +635,13 @@ ${llmResult?.text || userDirectorPrompt}`,
 
     if (!parsedRaw || !Array.isArray(parsedRaw.beats) || parsedRaw.beats.length === 0) {
       const parseErrMsg = llmResult?.text
-        ? `Argon 4 did not return valid storyboard scenes. Model output preview: ${llmResult.text.slice(0, 300)}`
-        : 'Argon 4 returned an empty storyboard response.';
+        ? `Hydrogen director did not return valid storyboard scenes. Model output preview: ${llmResult.text.slice(0, 300)}`
+        : 'Hydrogen director returned an empty storyboard response.';
       console.error('[/api/generate]', parseErrMsg);
       return res.status(500).json({
         success: false,
         error: parseErrMsg,
-        modelUsed: llmResult?.modelUsed || 'gemini-4-argon',
+        modelUsed: llmResult?.modelUsed || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
       });
     }
     const validatedStoryboard = normalizeWonderStoryboard(parsedRaw, {
@@ -673,7 +684,7 @@ ${llmResult?.text || userDirectorPrompt}`,
         outputText: llmResult.text || '',
       });
     const costBreakdown = calculateVertexShortsCost({
-      model: llmResult.modelUsed || 'gemini-4-argon',
+      model: llmResult.modelUsed || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
       inputTokens: tokenUsage?.promptTokens || 0,
       outputTokens: tokenUsage?.completionTokens || 0,
       minShorts: 1,
@@ -850,6 +861,7 @@ THEME PALETTE:
 ${JSON.stringify(activeTheme, null, 2)}
 
 ${formatDirection}
+${resolvedFormat === 'motion3d' ? `\n${buildMotion3dPromptContext(topic || storyboard?.title || '', durationNum)}\n` : ''}
 ${zBrainCode.promptBlock}
 ${characterBible ? `
 ================================================================================
@@ -867,12 +879,21 @@ MANDATORY SUBJECT ILLUSTRATION LAW:
 Do NOT draw a generic circle, rectangle, or stick figure! Construct recognizable, detailed shapes, materials, anatomy, costume, facial details, and signature props matching this character and world. Use the visual medium that best supports the selected format!
 ================================================================================` : ''}
 
+STORYBOARD LOCKED CAST (KEEP IDENTITIES CONSISTENT ACROSS CUTS):
+${JSON.stringify(storyboard?.cast || [], null, 2)}
+
 STORYBOARD SCENE & VISUAL ELEMENTS TO RENDER:
 ${JSON.stringify(beats, null, 2)}
 
 CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMATION:
 0. **USER PROMPT STYLE INSTRUCTIONS (HIGHEST PRIORITY)**: If "${topic || storyboard?.title || ''}" specifies explicit style instructions (colors, lighting, medium, aesthetic, or visual mood), honor them directly in your JSX/SVG palette, materials, and rendering.
 1. Fill 100% of the 9:16 viewport edge-to-edge (no small inner phone box or wrapper!).
+1b. **MANDATORY 5-LAYER DEPTH STACK & 6–8 VISUAL ELEMENTS PER BEAT**:
+    - Layer 1 (Sky + Celestial Halo): Dynamic sky gradient honoring each beat's \`palettePreset\` (\`morning_pastoral\`, \`night_tragedy\`, \`stormy_maritime\`, \`feudal_noir\`, \`dusk_betrayal\`, \`dawn_redemption\`, or custom tokens) + glowing sun/moon halo, mist, stars, or clouds.
+    - Layer 2 (Ghosted Far Backdrop): Low-opacity distant hills, spires, villages, or skyline ridges (0.25–0.45 opacity) moving with subtle parallax.
+    - Layer 3 (Detailed Midground Set Pieces): Rich architectural & natural set pieces (trees, walls, bridges, ships, cobblestones, lanterns, ground terrain).
+    - Layer 4 (Varied Cast + Micro-Detailed Props): Keep locked \`cast[]\` identities consistent across cuts; draw 3–6 varied cast figures when scenes call for a cast/crowd with crisp light hairline outlines (\`#DCDAD2\`–\`#EAE8E0\`, \`1.2–2.2px\`) and story props with micro-details.
+    - Layer 5 (Foreground Framing + Centered Single-Word Captions): Outer-edge silhouettes (branches, reeds, arches, particles) + centered single-word kinetic captions synced to \`currentTime\` (unless pure single-scene / caption-free mode).
 2. **STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW**:
    - **NEVER** render any technical, algorithmic, template, or timing text on screen! Specifically, **NEVER** render \`"60 FPS"\`, \`"30 FPS"\`, \`"FBM"\`, \`"FBM × 3"\`, \`"mulberry32"\`, \`"ORGANIC SURFACE"\`, \`"PARALLAX 1.3x"\`, \`"SEED // ..."\`, \`"PHASE"\`, \`"TELEMETRY"\`, \`"SCENE 01"\`, \`"01 / HOOK"\`, \`"BEAT 1"\`, template names (\`"Clay 3D"\`, \`"Procedural"\`, \`"Paper-Cut"\`, etc.), or time counters (\`"0.0s / 5.0s"\`) anywhere in the JSX or SVG!
 ${
@@ -884,8 +905,8 @@ ${
      • **Environment, Sky, Water/Terrain & Colors**: Build 4 to 6 full-bleed depth layers with gradients, atmospheric perspective, lighting, and color matched to the prompt.
      • **Continuous 60fps Motion**: Drive every limb, wave, rotation, drift, and parallax smoothly from \`currentTime\` across the entire ${durationNum} seconds!`
     : `3. **MULTI-BEAT STORY REEL ARCHITECTURE (${beats.length} BEATS ACROSS ${durationNum}s) — RENDER ALL BEATS**:
-   - Embed the complete \`BEATS\` array with shot \`motionBeats\`, \`camera\`, and \`transition\`:
-     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], camera: b.camera || 'static-lock', transition: b.transition || 'cross-dissolve', motionBeats: b.motionBeats || [] })), null, 2)};\`
+   - Embed the complete \`BEATS\` array with shot \`palettePreset\`, \`castIds\`, \`cameraFraming\`, \`motionBeats\`, \`camera\`, and \`transition\`:
+     \`const BEATS = ${JSON.stringify(beats.map((b) => ({ id: b.id, start: b.start, end: b.end, headline: b.headline, script: b.script, palettePreset: b.palettePreset || 'morning_pastoral', ...(b.paletteTokens ? { paletteTokens: b.paletteTokens } : {}), castIds: b.castIds || [], cameraFraming: b.cameraFraming || 'Wide', heroKey: b.heroKey || '', world: b.world || '', props: b.props || [], camera: b.camera || 'static-lock', transition: b.transition || 'cross-dissolve', motionBeats: b.motionBeats || [] })), null, 2)};\`
    - **EXPLICIT HYDROGEN PLAYBACK RULE**:
      Schedule every beat at \`shotStart + beat.startSec\`. Start each action from the previous beat’s end state. Keep future reveals hidden until their cue. This prevents all the details from appearing in the first second.
      • For each motion beat in \`activeBeat.motionBeats\`: compute \`const mbTime = (activeBeat.start || 0) + mb.startSec; const isRevealed = currentTime >= mbTime;\`.
@@ -941,23 +962,39 @@ ${
     let lastSyntaxErr = null;
     let totalTokenUsage = null;
 
-    // Attempt 1: Gemini 4 Hydrogen is the Pipeline A code-writing model.
-    // Use low thinking on 30s-60s multi-beat reels to avoid long pre-token latency.
-    const codegenThinkingEffort = (durationNum >= 30 || beats.length >= 8) ? 'low' : 'medium';
+    // Attempt 1: CODER_MODEL (default gemini-4-neon) with `medium` thinking and Vertex context caching.
+    // Respect explicit UI engine override when provided (e.g. hydrogen, codex, claude).
+    const explicitEngineOverride = Boolean(
+      provider ||
+      req.body?.engineOverride ||
+      ['hydrogen', 'codex', 'claude'].includes(String(resolvedEngine || '').toLowerCase())
+    );
+    const codegenThinkingEffort = 'medium';
+    const neonToolHandlers = createPipelineAToolHandlers({
+      storyboard: { ...(storyboard || {}), beats, format: resolvedFormat, duration: durationNum },
+      format: resolvedFormat,
+      duration: durationNum,
+    });
     let primaryErr = null;
     try {
       const res1 = await callUnifiedDirectorLLM({
         deps,
-        role: 'hydrogen',
+        role: 'coder',
         engine: resolvedEngine,
+        modelOverride: model || null,
+        allowEngineOverride: explicitEngineOverride,
         systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
         userPrompt: userCodePrompt,
         reasoningEffort: codegenThinkingEffort,
         maxOutputTokens: 32768,
         temperature: 0.55,
-        preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
+        preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'neon' || engine === 'hydrogen' || engine === 'argon' || resolvedEngine === 'neon'),
         enableGoogleSearch: false,
         enableUrlContext: false,
+        enableContextCache: true,
+        functionDeclarations: PIPELINE_A_NEON_FUNCTION_DECLARATIONS,
+        toolHandlers: neonToolHandlers,
+        maxToolRounds: 3,
         timeoutMs: 240000,
       });
       candidateCode = extractCodeBlock(res1.text);
@@ -986,26 +1023,29 @@ ${
       }
     }
 
-    // One-shot Hydrogen syntax-repair retry if the first attempt had a syntax or contract error
+    // One-shot syntax-repair retry escalated to `high` thinking (never `xhigh`)
     if (candidateCode && lastSyntaxErr) {
-      console.warn(`[/api/code] Hydrogen syntax/contract error (${lastSyntaxErr}), running 1-shot repair pass...`);
+      console.warn(`[/api/code] Coder syntax/contract error (${lastSyntaxErr}), running 1-shot repair pass (high thinking)...`);
       try {
         const repairRes = await callUnifiedDirectorLLM({
           deps,
-          role: 'hydrogen',
+          role: 'coder',
           engine: resolvedEngine,
+          modelOverride: model || null,
+          allowEngineOverride: explicitEngineOverride,
           systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
           userPrompt: `${userCodePrompt}
 
 PREVIOUS ATTEMPT FAILED VALIDATION WITH ERROR: "${lastSyntaxErr}"
-Fix ONLY the reported error while preserving the full visual richness, storyboard beats, and determinism. Return ONLY the complete, valid TSX starting with \`import React from 'react';\`.
+Fix ONLY the reported error while preserving the full 5-layer visual richness, storyboard beats, and determinism. Return ONLY the complete, valid TSX starting with \`import React from 'react';\`.
 
 PREVIOUS CODE:
 ${candidateCode.slice(0, 24000)}`,
-          reasoningEffort: 'low',
+          reasoningEffort: 'high',
           maxOutputTokens: 32768,
           temperature: 0.25,
           preferGemini: true,
+          enableContextCache: true,
           timeoutMs: 180000,
         });
         const repairedCandidate = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(extractCodeBlock(repairRes.text)));
@@ -1027,17 +1067,17 @@ ${candidateCode.slice(0, 24000)}`,
           lastSyntaxErr = repairErr;
         }
       } catch (repairErr) {
-        console.warn('[/api/code] Hydrogen syntax-repair retry failed:', repairErr?.message);
+        console.warn('[/api/code] Coder syntax-repair retry failed:', repairErr?.message);
       }
     }
 
     // Strict no-fallback rule: show error directly so user/creator can diagnose and notify model team
     if (!candidateCode || lastSyntaxErr) {
       const codeErrMsg = lastSyntaxErr
-        ? `Hydrogen generated code with syntax error: ${lastSyntaxErr}`
+        ? `Coder generated code with syntax error: ${lastSyntaxErr}`
         : primaryErr?.message
-        ? `Hydrogen code generation failed: ${primaryErr.message}`
-        : 'Hydrogen generated empty or unparseable React component code.';
+        ? `Coder code generation failed: ${primaryErr.message}`
+        : 'Coder generated empty or unparseable React component code.';
       console.error('[/api/code]', codeErrMsg);
       return res.status(500).json({
         success: false,
@@ -1049,7 +1089,7 @@ ${candidateCode.slice(0, 24000)}`,
     candidateCode = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(candidateCode));
 
     const normalizedSb = validateWonderStoryboard(
-      { title: storyboard?.title || topic, beats },
+      { title: storyboard?.title || topic, cast: storyboard?.cast, beats },
       {
         durationNum,
         formatUsed: resolvedFormat,
@@ -1060,23 +1100,20 @@ ${candidateCode.slice(0, 24000)}`,
     );
 
     // Clay quality gate: syntax-valid LLM code can still be one cheap blob
-    // repeated for every beat. If it fails the richness check, replace it
-    // with the per-beat deterministic clay engine and SAY SO in the response
-    // (qualityNote) instead of silently shipping generic output.
+    // repeated for every beat. If it fails the richness check, retry once with `high` thinking.
     let qualityNote = null;
     if (resolvedFormat === 'clay3d') {
       const richErr = sparkClayRichnessError(candidateCode, normalizedSb);
       if (richErr) {
-        console.warn(`[/api/code] Clay quality gate rejected LLM output: ${richErr}. Retrying once with gate feedback...`);
-        // One retry with the gate's complaint fed back to the model — bespoke
-        // LLM heroes are worth one more attempt before the deterministic
-        // per-beat engine takes over.
+        console.warn(`[/api/code] Clay quality gate rejected LLM output: ${richErr}. Retrying once with high thinking...`);
         let retried = false;
         try {
           const resGate = await callUnifiedDirectorLLM({
             deps,
-            role: 'hydrogen',
+            role: 'coder',
             engine: resolvedEngine,
+            modelOverride: model || null,
+            allowEngineOverride: explicitEngineOverride,
             systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
             userPrompt: `${userCodePrompt}
 
@@ -1085,9 +1122,10 @@ MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)
             reasoningEffort: 'high',
             maxOutputTokens: 32768,
             temperature: 0.45,
-            preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'argon' || resolvedEngine === 'argon'),
+            preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'neon' || engine === 'hydrogen' || engine === 'argon'),
             enableGoogleSearch: false,
             enableUrlContext: false,
+            enableContextCache: true,
             timeoutMs: 180000,
           });
           const gatedCode = extractCodeBlock(resGate.text);
@@ -1106,10 +1144,64 @@ MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)
           console.warn('[/api/code] Clay quality-gate retry failed:', gateRetryErr?.message);
         }
         if (!retried) {
-          // Never discard syntax-valid bespoke LLM code in favor of generic fallback templates.
-          // The creator requires bespoke AI generation as per their script, not canned fallbacks.
           qualityNote = `Clay quality gate note (${richErr}) — bespoke LLM animation preserved.`;
           console.warn('[/api/code] Clay gate: preserving bespoke LLM animation.');
+        }
+      }
+    }
+
+    // Lightweight visual-density quality gate: catch sparse / single-layer scenes and
+    // automatically retry once with `high` thinking (never `xhigh`) enforcing the 5-layer depth stack.
+    if (resolvedFormat !== 'clay3d') {
+      const densityErr = sparkVisualDensityError(candidateCode, normalizedSb, resolvedFormat);
+      if (densityErr) {
+        console.warn(`[/api/code] Visual-density gate flagged sparse scene (${densityErr}). Retrying once with high thinking...`);
+        let densityRetried = false;
+        try {
+          const resDensity = await callUnifiedDirectorLLM({
+            deps,
+            role: 'coder',
+            engine: resolvedEngine,
+            modelOverride: model || null,
+            allowEngineOverride: explicitEngineOverride,
+            systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+            userPrompt: `${userCodePrompt}
+
+PREVIOUS ATTEMPT FAILED THE VISUAL-DENSITY GATE: "${densityErr}"
+MANDATORY FIX: Build a full 5-layer depth stack with 6–8 visual elements per beat:
+1. Sky + celestial halo matching each beat's \`palettePreset\`,
+2. Ghosted far backdrop (0.25–0.45 opacity hills/spires/horizons),
+3. Detailed midground set pieces (trees, walls, architecture, terrain),
+4. Varied cast members locked via \`cast[]\` with crisp light hairline outlines (#DCDAD2–#EAE8E0) + micro-detailed story props,
+5. Foreground edge framing + centered single-word captions (when captions apply).
+Ensure every beat dispatches a distinct visual composition. Return ONLY the complete fixed TSX.`,
+            reasoningEffort: 'high',
+            maxOutputTokens: 32768,
+            temperature: 0.45,
+            preferGemini: true,
+            enableGoogleSearch: false,
+            enableUrlContext: false,
+            enableContextCache: true,
+            timeoutMs: 180000,
+          });
+          const denseCode = extractCodeBlock(resDensity.text);
+          totalTokenUsage = addTokenUsage(
+            totalTokenUsage,
+            resDensity.usage ||
+              buildTokenUsage({ systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT, userPrompt: userCodePrompt, outputText: resDensity.text || '' })
+          );
+          const repairedDense = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(denseCode));
+          if (repairedDense && !sparkCodeSyntaxError(repairedDense) && !sparkVisualDensityError(repairedDense, normalizedSb, resolvedFormat)) {
+            candidateCode = repairedDense;
+            modelUsed = `${resDensity.modelUsed} (density-retry)`;
+            densityRetried = true;
+          }
+        } catch (densityRetryErr) {
+          console.warn('[/api/code] Visual-density retry failed:', densityRetryErr?.message);
+        }
+        if (!densityRetried) {
+          qualityNote = `Visual-density gate note (${densityErr}) — bespoke LLM animation preserved.`;
+          console.warn('[/api/code] Visual-density gate: preserving bespoke LLM animation.');
         }
       }
     }
@@ -1135,7 +1227,7 @@ MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)
     const qa = runPipelineAQA({ storyboard: normalizedSb, code: candidateCode, reelHtml, duration: durationNum });
 
     const costBreakdown = calculateVertexShortsCost({
-      model: modelUsed || 'gemini-4-argon',
+      model: modelUsed || process.env.CODER_MODEL || 'gemini-4-neon',
       inputTokens: totalTokenUsage?.promptTokens || 0,
       outputTokens: totalTokenUsage?.completionTokens || 0,
       minShorts: 1,
@@ -1353,9 +1445,8 @@ export async function handleAudioStory(req, res, deps = {}) {
         : Math.max(5, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
 
     // Image Storyteller 2 always directs exactly FIVE story beats, timed by
-    // the narration — never an arbitrary scene count or equal timer. The
-    // original Image Storyteller keeps its duration-based scene count.
-    const sceneCount = isStory2 ? 5 : Math.max(3, Math.min(7, Math.round(targetDuration / 3.8)));
+    // the narration. The original Image Storyteller scales to 2–3 distinct 3–4s beats per 10s.
+    const sceneCount = isStory2 ? 5 : Math.max(2, Math.min(18, Math.round(targetDuration / 3.5)));
 
     // Inject Z Animator Brain skills (e.g. clay-reel-director, anime-blitz-director) into Audio/Image Storyteller
     const zBrainStory = buildZAnimatorPromptContext({
@@ -1406,11 +1497,13 @@ ${styleInstruction}
 
 ${zBrainStory.promptBlock}
 
-Create exactly ${sceneCount} contiguous scenes covering 0s to ${targetDuration}s.
+Create exactly ${sceneCount} contiguous scenes (~3–4s each, 2–3 distinct beats per 10s of narration) covering 0s to ${targetDuration}s.
+Lock recurring \`cast[]\` IDs across cuts, shift per-beat \`palettePreset\` (\`morning_pastoral\` | \`night_tragedy\` | \`stormy_maritime\` | \`feudal_noir\` | \`dusk_betrayal\` | \`dawn_redemption\` | custom), vary \`cameraFraming\` (\`Wide\` → \`Medium Action\` → \`Mood Cut\`), and include timestamped \`sfxCues[]\`.
 Return JSON with:
 {
   "title": "Story Title",
   "style": "chosen style label",
+  "cast": [{ "id": "protagonist", "name": "...", "silhouette": "...", "wardrobe": "...", "outlineColor": "#EAE8E0" }],
   "characterAndWorldBible": {
     "artStylePromptLock": "...",
     "protagonistIdentitySheet": "...",
@@ -1421,12 +1514,16 @@ Return JSON with:
       "index": 0,
       "headline": "...",
       "spokenText": "...",
+      "palettePreset": "morning_pastoral | night_tragedy | stormy_maritime | feudal_noir | dusk_betrayal | dawn_redemption",
+      "castIds": ["protagonist"],
+      "cameraFraming": "Wide | Medium Action | Mood Cut",
       "characterAppearanceInScene": "...",
       "visualPrompt": "...",
       "cameraMotion": "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "dramatic_zoom" | "slow_drift",
       "atmosphere": "sakura" | "embers" | "rain" | "starlight" | "golden_dust" | "snow" | "wind_streaks" | "none",
       "lightingMood": "golden_hour" | "twilight" | "moonlight" | "neon_night" | "stormy" | "sunbeams",
-      "visualEffect": "divine_aura" | "lightning_flash" | "speed_lines" | "sun_flare" | "shockwave" | "magic_sparkles" | "none"
+      "visualEffect": "divine_aura" | "lightning_flash" | "speed_lines" | "sun_flare" | "shockwave" | "magic_sparkles" | "none",
+      "sfxCues": [{ "offsetSec": 0.1, "query": "isolated physical sound, no music, no voices", "category": "foley", "durationSec": 0.8, "reason": "visual event" }]
     }
   ]
 }`;
@@ -1438,7 +1535,7 @@ Return JSON with:
       userPrompt: directorUserPrompt,
       referenceImageDataUri,
       jsonMode: true,
-      reasoningEffort: 'high',
+      reasoningEffort: 'medium',
       maxOutputTokens: 8192,
       temperature: 0.65,
       preferGemini: true,
@@ -2030,9 +2127,9 @@ PREFERRED PROCEDURAL STYLE: "${preferredStyle}"
 
 ${zBrainProcedural.promptBlock}
 
-Ensure captions and scenes span 0s to ${targetDuration}s with vivid spoken narration and evolving keyframe tracks.`,
+Break every 10 seconds of narration into 2–3 distinct 3–4s visual beats covering 0s to ${targetDuration}s with dynamic per-beat \`palettePreset\` shifts (\`morning_pastoral\`, \`night_tragedy\`, \`stormy_maritime\`, \`feudal_noir\`, \`dusk_betrayal\`, \`dawn_redemption\`, or custom tokens), locked \`cast[]\` IDs across cuts, camera framing variety (\`Wide\` → \`Medium Action\` → \`Mood Cut\`), evolving keyframe tracks, and timestamped \`sfxCues[]\`.`,
       jsonMode: true,
-      reasoningEffort: 'high',
+      reasoningEffort: 'medium',
       maxOutputTokens: 6144,
       temperature: 0.6,
       preferGemini: true,

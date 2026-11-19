@@ -12,37 +12,67 @@ export const CATEGORIES = [
   { id: 'portrait', label: 'Portrait & Style', icon: Sparkles, color: 'text-emerald-400' },
 ];
 
-export const DEFAULT_IMAGE_TEMPLATE_MODEL = 'gpt-image-2.5-sunburst';
+export const DEFAULT_IMAGE_TEMPLATE_MODEL = 'gpt-image-2.6-sunburst';
 export const MAX_USER_REFERENCE_IMAGES = 9;
 
 export const IMAGE_TEMPLATE_MODELS = [
   {
-    id: 'gpt-image-2.5-sunburst',
-    label: 'Sunburst',
-    shortLabel: 'Sunburst',
-    badge: 'Default',
+    id: 'gpt-image-2.6-sunburst',
+    label: 'Sunburst 2.6',
+    shortLabel: 'Sunburst 2.6',
+    badge: '2.6',
     provider: 'OpenAI',
     cost: 2.5,
-    desc: 'Best photo + prompt remix & re-editing',
+    supportsAdvanced: true,
+    desc: 'Best photo + prompt remix, transparency & GIFs',
   },
   {
-    id: 'gpt-image-2.5-flare',
-    label: 'Flare',
-    shortLabel: 'Flare',
+    id: 'gpt-image-2.6-flare',
+    label: 'Flare 2.6',
+    shortLabel: 'Flare 2.6',
     badge: 'Fast',
     provider: 'OpenAI',
     cost: 1.5,
-    desc: 'Fast reference remix & styling',
+    supportsAdvanced: true,
+    desc: 'Fast 2.6 generation, transparent & GIF support',
   },
   {
     id: 'nano-banana-2',
-    label: 'Nano Banana 2.1',
-    shortLabel: 'NB 2.1',
+    label: 'NB2 2.1',
+    shortLabel: 'NB2 2.1',
     badge: '2K',
     provider: 'Google',
     cost: 1,
+    supportsAdvanced: false,
     desc: 'Photorealistic multi-reference · Standard 2K',
   },
+];
+
+export const DEFAULT_IMAGE_QUALITY = 'auto';
+
+export const IMAGE_QUALITIES = [
+  { value: 'auto', label: 'Auto', shortLabel: 'Auto', hint: 'Default balanced quality', delta: 0 },
+  { value: 'low', label: 'Low', shortLabel: 'Low', hint: 'Fast draft (-0.5⚡)', delta: -0.5 },
+  { value: 'medium', label: 'Medium', shortLabel: 'Med', hint: 'Standard detail', delta: 0 },
+  { value: 'high', label: 'High', shortLabel: 'High', hint: 'Sharp detail (+0.5⚡)', delta: 0.5 },
+  { value: 'xhigh', label: 'Extra', shortLabel: 'Extra', hint: 'Max fidelity (+1⚡)', delta: 1 },
+];
+
+export const DEFAULT_IMAGE_OUTPUT_FORMAT = 'png';
+
+export const IMAGE_OUTPUT_FORMATS = [
+  { value: 'png', label: 'PNG', hint: 'Static image' },
+  { value: 'gif', label: 'GIF', hint: 'Animated' },
+  { value: 'webp', label: 'WebP', hint: 'Compact' },
+  { value: 'jpeg', label: 'JPEG', hint: 'Opaque photo' },
+];
+
+export const DEFAULT_IMAGE_BACKGROUND = 'auto';
+
+export const IMAGE_BACKGROUNDS = [
+  { value: 'auto', label: 'Auto', hint: 'Default' },
+  { value: 'opaque', label: 'Opaque', hint: 'Solid bg' },
+  { value: 'transparent', label: 'Transparent', hint: 'No bg (α)' },
 ];
 
 export const IMAGE_ASPECT_RATIOS = [
@@ -52,11 +82,34 @@ export const IMAGE_ASPECT_RATIOS = [
   { value: '16:9', label: '16:9', hint: 'Landscape', size: '1536x1024' },
 ];
 
+const LEGACY_MODEL_ALIASES = {
+  'gpt-image-2.5-sunburst': 'gpt-image-2.6-sunburst',
+  'gpt-image-2.5-flare': 'gpt-image-2.6-flare',
+  'nano-banana-2.1': 'nano-banana-2',
+  nb2: 'nano-banana-2',
+};
+
 export function getImageModelMeta(modelId) {
+  const normalized = LEGACY_MODEL_ALIASES[modelId] || modelId;
   return (
-    IMAGE_TEMPLATE_MODELS.find((m) => m.id === modelId) ||
+    IMAGE_TEMPLATE_MODELS.find((m) => m.id === normalized) ||
     IMAGE_TEMPLATE_MODELS[0]
   );
+}
+
+export function getImageQualityMeta(quality) {
+  const q = String(quality || DEFAULT_IMAGE_QUALITY).toLowerCase();
+  const normalized = q === 'extra' || q === 'max' ? 'xhigh' : q;
+  return IMAGE_QUALITIES.find((item) => item.value === normalized) || IMAGE_QUALITIES[0];
+}
+
+export function getImageGenerationCost(modelId, quality = DEFAULT_IMAGE_QUALITY) {
+  const modelMeta = getImageModelMeta(modelId);
+  if (!modelMeta.supportsAdvanced) {
+    return modelMeta.cost;
+  }
+  const qMeta = getImageQualityMeta(quality);
+  return Math.max(0.5, Number((modelMeta.cost + qMeta.delta).toFixed(2)));
 }
 
 /**
@@ -105,4 +158,3 @@ export function compressImageFileToDataUrl(file, maxDim = 1280, quality = 0.88) 
     reader.readAsDataURL(file);
   });
 }
-

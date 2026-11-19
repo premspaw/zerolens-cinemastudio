@@ -8,13 +8,19 @@ import {
   Check,
   ChevronDown,
   Square,
+  SlidersHorizontal,
+  Gauge,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 import {
   IMAGE_TEMPLATE_MODELS,
   IMAGE_ASPECT_RATIOS,
+  IMAGE_QUALITIES,
+  IMAGE_OUTPUT_FORMATS,
+  IMAGE_BACKGROUNDS,
   MAX_USER_REFERENCE_IMAGES,
+  getImageGenerationCost,
 } from '../templatesConstants';
 import { formatElapsed } from '../hooks/useImageTemplateRemix';
 
@@ -44,15 +50,28 @@ export function ImageTemplateComposer({
   openDropdown,
   composerToolbarRef,
   activeModelMeta,
+  activeQualityMeta,
+  activeCost,
   setSelectedModel,
   aspectRatio,
   setAspectRatio,
+  quality,
+  setQuality,
+  outputFormat,
+  setOutputFormat,
+  background,
+  setBackground,
   isGenerating,
   activeTurnId,
   elapsedSec,
   handleCancelTurn,
   handleGenerate,
+  placeholder,
 }) {
+  const supportsAdvanced = Boolean(activeModelMeta?.supportsAdvanced);
+  const resolvedCost = activeCost ?? activeModelMeta?.cost ?? 1;
+  const isCustomAdvanced =
+    supportsAdvanced && (outputFormat !== 'png' || background !== 'auto');
   return (
     <form
       onSubmit={handleGenerate}
@@ -175,41 +194,41 @@ export function ImageTemplateComposer({
             placeholder={
               reEditTarget
                 ? 'Describe your tweak (e.g. red jacket, warmer light)...'
-                : 'Add any changes or mood (optional)...'
+                : placeholder || 'Add any changes or mood (optional)...'
             }
             className="w-full bg-transparent text-[16px] sm:text-sm text-white placeholder-[#C0C2B8]/50 focus:outline-none resize-none max-h-[120px] leading-snug select-text touch-manipulation"
           />
         </div>
 
-        {/* Bottom Controls Row: Model Dropdown + Larger Ratio Pill + Generate / Cancel CTA */}
+        {/* Bottom Controls Row: Model + Ratio + Quality + Format/Background + Generate / Cancel CTA */}
         <div
           ref={composerToolbarRef}
-          className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]"
+          className="relative flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-white/[0.07]"
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5 min-w-0">
             {/* Model Dropdown */}
-            <div className="relative">
+            <div className="sm:relative">
               <button
                 type="button"
                 onClick={() => setOpenDropdown((prev) => (prev === 'model' ? null : 'model'))}
                 className={cn(
-                  'h-9 sm:h-10 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer touch-manipulation active:scale-95',
+                  'h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation active:scale-95',
                   openDropdown === 'model'
                     ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
                     : 'bg-black/55 border-[#2C3144] hover:border-[#D5FF40]/60 text-white'
                 )}
               >
-                <Sparkles size={13} className="text-[#D5FF40] shrink-0" />
-                <span className="truncate max-w-[100px] sm:max-w-[130px]">
+                <Sparkles size={12} className="text-[#D5FF40] shrink-0" />
+                <span className="truncate max-w-[74px] sm:max-w-[125px]">
                   {activeModelMeta.shortLabel}
                 </span>
                 {activeModelMeta.badge === '2K' && (
-                  <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-[#D5FF40]/20 text-[#D5FF40] shrink-0">
+                  <span className="text-[9px] font-mono font-black px-1 py-0.5 rounded bg-[#D5FF40]/20 text-[#D5FF40] shrink-0">
                     2K
                   </span>
                 )}
                 <ChevronDown
-                  size={13}
+                  size={11}
                   className={cn(
                     'text-[#C0C2B8] shrink-0 transition-transform duration-150',
                     openDropdown === 'model' && 'rotate-180 text-[#D5FF40]'
@@ -275,13 +294,13 @@ export function ImageTemplateComposer({
             </div>
 
             {/* Aspect Ratio Dropdown Pill */}
-            <div className="relative">
+            <div className="sm:relative">
               <button
                 type="button"
                 onClick={() => setOpenDropdown((prev) => (prev === 'ratio' ? null : 'ratio'))}
                 aria-label="Aspect Ratio"
                 className={cn(
-                  'h-9 sm:h-10 px-3.5 rounded-xl border text-xs font-mono font-bold flex items-center gap-2 transition-all cursor-pointer touch-manipulation active:scale-95',
+                  'h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl border text-[11px] sm:text-xs font-mono font-bold flex items-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation active:scale-95',
                   openDropdown === 'ratio'
                     ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
                     : 'bg-black/55 border-[#2C3144] hover:border-[#D5FF40]/60 text-white'
@@ -295,9 +314,9 @@ export function ImageTemplateComposer({
                 />
                 <span>{aspectRatio}</span>
                 <ChevronDown
-                  size={13}
+                  size={11}
                   className={cn(
-                    'text-[#C0C2B8] shrink-0 transition-transform duration-150',
+                    'text-[#C0C2B8] shrink-0 transition-transform duration-150 hidden sm:block',
                     openDropdown === 'ratio' && 'rotate-180 text-[#D5FF40]'
                   )}
                 />
@@ -353,6 +372,180 @@ export function ImageTemplateComposer({
                 </div>
               )}
             </div>
+
+            {/* Quality Pill (Auto, Low, Medium, High, Extra — GPT Image 2.6) */}
+            {supportsAdvanced && (
+              <div className="sm:relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenDropdown((prev) => (prev === 'quality' ? null : 'quality'))}
+                  aria-label="Image Quality"
+                  className={cn(
+                    'h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation active:scale-95',
+                    openDropdown === 'quality'
+                      ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-white'
+                      : 'bg-black/55 border-[#2C3144] hover:border-[#D5FF40]/60 text-white'
+                  )}
+                >
+                  <Gauge size={12} className="text-[#D5FF40] shrink-0" />
+                  <span className="whitespace-nowrap">
+                    {activeQualityMeta?.shortLabel || 'Auto'}
+                  </span>
+                  <ChevronDown
+                    size={11}
+                    className={cn(
+                      'text-[#C0C2B8] shrink-0 transition-transform duration-150 hidden sm:block',
+                      openDropdown === 'quality' && 'rotate-180 text-[#D5FF40]'
+                    )}
+                  />
+                </button>
+
+                {openDropdown === 'quality' && (
+                  <div className="absolute bottom-full right-0 sm:left-0 sm:right-auto mb-2 w-60 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-1.5 z-40 space-y-1">
+                    <div className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
+                      Quality · {activeModelMeta.shortLabel}
+                    </div>
+                    {IMAGE_QUALITIES.map((q) => {
+                      const active = (quality || 'auto') === q.value;
+                      const tierCost = getImageGenerationCost(activeModelMeta.id, q.value);
+                      return (
+                        <button
+                          key={q.value}
+                          type="button"
+                          onClick={() => {
+                            setQuality?.(q.value);
+                            setOpenDropdown(null);
+                          }}
+                          className={cn(
+                            'w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation',
+                            active
+                              ? 'bg-[#D5FF40]/15 border border-[#D5FF40]/50 text-white'
+                              : 'hover:bg-white/[0.06] text-[#C0C2B8] border border-transparent'
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white leading-tight">
+                              {q.label}
+                            </div>
+                            <div className="text-[10px] text-[#C0C2B8]/75 truncate">
+                              {q.hint}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] font-mono font-bold text-[#D5FF40]">
+                              {tierCost}⚡
+                            </span>
+                            {active && <Check size={13} className="text-[#D5FF40]" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Advanced Format (PNG/GIF/WebP/JPEG) & Background (Auto/Opaque/Transparent) Pill */}
+            {supportsAdvanced && (
+              <div className="sm:relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenDropdown((prev) => (prev === 'advanced' ? null : 'advanced'))}
+                  aria-label="Output Format and Background"
+                  className={cn(
+                    'h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-all cursor-pointer touch-manipulation active:scale-95',
+                    openDropdown === 'advanced' || isCustomAdvanced
+                      ? 'bg-[#D5FF40]/15 border-[#D5FF40]/70 text-white'
+                      : 'bg-black/55 border-[#2C3144] hover:border-[#D5FF40]/60 text-white'
+                  )}
+                >
+                  <SlidersHorizontal size={12} className="text-[#D5FF40] shrink-0" />
+                  <span className="uppercase font-mono text-[10px] sm:text-[11px] whitespace-nowrap">
+                    {outputFormat || 'png'}
+                    {background === 'transparent' ? '·α' : background === 'opaque' ? '·S' : ''}
+                  </span>
+                  <ChevronDown
+                    size={11}
+                    className={cn(
+                      'text-[#C0C2B8] shrink-0 transition-transform duration-150 hidden sm:block',
+                      openDropdown === 'advanced' && 'rotate-180 text-[#D5FF40]'
+                    )}
+                  />
+                </button>
+
+                {openDropdown === 'advanced' && (
+                  <div className="absolute bottom-full right-0 sm:left-0 sm:right-auto mb-2 w-64 sm:w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#161926] border border-[#2E3448] shadow-[0_18px_45px_rgba(0,0,0,0.9)] p-2 z-40 space-y-2.5">
+                    <div>
+                      <div className="px-1.5 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
+                        Format
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {IMAGE_OUTPUT_FORMATS.map((fmt) => {
+                          const active = (outputFormat || 'png') === fmt.value;
+                          return (
+                            <button
+                              key={fmt.value}
+                              type="button"
+                              onClick={() => setOutputFormat?.(fmt.value)}
+                              className={cn(
+                                'min-w-0 px-2.5 py-1.5 rounded-xl text-left border transition-colors cursor-pointer touch-manipulation overflow-hidden',
+                                active
+                                  ? 'bg-[#D5FF40]/15 border-[#D5FF40]/60 text-white'
+                                  : 'bg-black/30 hover:bg-white/[0.06] border-white/10 text-[#C0C2B8]'
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-xs font-mono font-black text-white">
+                                  {fmt.label}
+                                </span>
+                                {active && <Check size={12} className="text-[#D5FF40] shrink-0" />}
+                              </div>
+                              <div className="text-[10px] text-[#C0C2B8]/70 truncate">
+                                {fmt.hint}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="border-t border-white/10 pt-2">
+                      <div className="px-1.5 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#C0C2B8]/70">
+                        Background
+                      </div>
+                      <div className="space-y-1">
+                        {IMAGE_BACKGROUNDS.map((bg) => {
+                          const active = (background || 'auto') === bg.value;
+                          return (
+                            <button
+                              key={bg.value}
+                              type="button"
+                              onClick={() => setBackground?.(bg.value)}
+                              className={cn(
+                                'w-full px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 transition-colors cursor-pointer touch-manipulation',
+                                active
+                                  ? 'bg-[#D5FF40]/15 border-[#D5FF40]/60 text-white'
+                                  : 'bg-black/30 hover:bg-white/[0.06] border-white/10 text-[#C0C2B8]'
+                              )}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold text-white">
+                                  {bg.label}
+                                </span>
+                                <span className="text-[10px] text-[#C0C2B8]/70 truncate">
+                                  {bg.hint}
+                                </span>
+                              </div>
+                              {active && <Check size={12} className="text-[#D5FF40] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Generate or Cancel CTA */}
@@ -360,9 +553,9 @@ export function ImageTemplateComposer({
             <button
               type="button"
               onClick={() => handleCancelTurn(activeTurnId)}
-              className="h-9 sm:h-10 px-4 sm:px-5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 hover:text-white border border-red-500/45 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
+              className="h-8 sm:h-9 px-3 sm:px-4 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 hover:text-white border border-red-500/45 font-black text-[11px] sm:text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0 ml-auto"
             >
-              <Square size={12} className="fill-current" />
+              <Square size={11} className="fill-current" />
               <span>Cancel</span>
               <span className="text-[10px] font-mono font-bold opacity-85">
                 {formatElapsed(elapsedSec)}
@@ -372,12 +565,12 @@ export function ImageTemplateComposer({
             <button
               type="submit"
               disabled={isPreparingPhotos}
-              className="h-9 sm:h-10 px-4 sm:px-5 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50 shrink-0"
+              className="h-8 sm:h-9 px-3 sm:px-4 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[11px] sm:text-xs uppercase tracking-wider flex items-center justify-center gap-1 sm:gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50 shrink-0 ml-auto"
             >
-              <Send size={14} className="stroke-[2.5]" />
+              <Send size={12} className="stroke-[2.5] hidden min-[420px]:block" />
               <span>{reEditTarget ? 'Apply' : 'Generate'}</span>
               <span className="text-[10px] font-mono font-bold opacity-80">
-                {activeModelMeta.cost}⚡
+                {resolvedCost}⚡
               </span>
             </button>
           )}

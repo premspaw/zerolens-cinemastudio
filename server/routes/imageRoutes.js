@@ -107,14 +107,14 @@ export default function createRouter(deps) {
             const modelLower = (model || '').toLowerCase();
             const q = (req.body.quality || 'medium').toLowerCase();
 
-            if (modelLower.includes('sunburst') || modelLower === 'gpt-image-2.5-sunburst') {
-                if (q === 'low') requiredCredits = 1.5;
-                else if (q === 'xhigh' || q === 'max') requiredCredits = 3.5;
-                else if (q === 'high') requiredCredits = 2.5;
+            if (modelLower.includes('sunburst') || modelLower === 'gpt-image-2.5-sunburst' || modelLower === 'gpt-image-2.6-sunburst') {
+                if (q === 'low') requiredCredits = 2;
+                else if (q === 'xhigh' || q === 'extra' || q === 'max') requiredCredits = 3.5;
+                else if (q === 'high') requiredCredits = 3;
                 else requiredCredits = 2.5; // medium / auto
-            } else if (modelLower.includes('flare') || modelLower === 'gpt-image-2.5-flare') {
+            } else if (modelLower.includes('flare') || modelLower === 'gpt-image-2.5-flare' || modelLower === 'gpt-image-2.6-flare') {
                 if (q === 'low') requiredCredits = 1;
-                else if (q === 'xhigh' || q === 'max') requiredCredits = 2.5;
+                else if (q === 'xhigh' || q === 'extra' || q === 'max') requiredCredits = 2.5;
                 else if (q === 'high') requiredCredits = 2;
                 else requiredCredits = 1.5; // medium / auto
             } else if (modelLower === 'gpt-image-2' || modelLower === 'gpt-image-pro') {
@@ -223,11 +223,11 @@ export default function createRouter(deps) {
                 }
             };
 
-            const hardTimeoutMs = 110000;
+            const hardTimeoutMs = 150000;
             let timedOut = false;
             const timeoutHandle = setTimeout(() => {
                 timedOut = true;
-                routeController.abort(new Error('Image generation timed out after 110s'));
+                routeController.abort(new Error('Image generation timed out after 150s'));
             }, hardTimeoutMs);
 
             const onClientClose = () => {
