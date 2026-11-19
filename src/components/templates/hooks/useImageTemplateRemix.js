@@ -42,7 +42,9 @@ export function useImageTemplateRemix({ template, onClose }) {
   const setShowingAuthModal = useAppStore((s) => s.setShowingAuthModal);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const showToast = useAppStore((s) => s.showToast);
+  const currentUserId = useAppStore((s) => s.userProfile?.id || null);
   const { shorts, canAfford, refresh: refreshShorts, isAdmin } = useShorts();
+  const isStandaloneImageChat = !template;
 
   useEffect(() => {
     refreshShorts?.();
@@ -63,6 +65,7 @@ export function useImageTemplateRemix({ template, onClose }) {
   const [userPhotos, setUserPhotos] = useState([]);
   const [userPrompt, setUserPrompt] = useState('');
   const [turns, setTurns] = useState([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [reEditTarget, setReEditTarget] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [activeTurnId, setActiveTurnId] = useState(null);
@@ -82,6 +85,9 @@ export function useImageTemplateRemix({ template, onClose }) {
   const composerToolbarRef = useRef(null);
   const abortControllersRef = useRef(new Map());
   const abortReasonsRef = useRef(new Map());
+  const turnsRef = useRef(turns);
+  const prevUserIdRef = useRef(currentUserId);
+  turnsRef.current = turns;
 
   const templateImageUrl = template?.image_url || template?.thumbnail_url || '';
   const adminExtraRefs = Array.isArray(template?.reference_images)
@@ -227,6 +233,61 @@ export function useImageTemplateRemix({ template, onClose }) {
       }, 80);
     }
   }, [turns]);
+
+  // Persist completed standalone Image Chat turns per-user in Cloudflare R2
+  const persistImageChatHistory = async (nextTurns) => {
+    if (!isStandaloneImageChat) return;
+    try {
+      const completed = (Array.isArray(nextTurns) ? nextTurns : []).filter(
+        (t) => t && !t.isLoading && !t.error && typeof t.resultUrl === 'string' && !t.resultUrl.startsWith('data:')
+      );
+      await fetch(getApiUrl('/api/image-chat/history'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ turns: completed }),
+      });
+    } catch (_err) {
+      // Non-fatal: generated image is already stored in R2 under users/<userId>/image-chat/
+    }
+  };
+
+  // Load authenticated user's own R2 Image Chat history on mount / account switch
+  useEffect(() => {
+    if (!isStandaloneImageChat) return undefined;
+
+    const prevUid = prevUserIdRef.current;
+    prevUserIdRef.current = currentUserId;
+
+    // Clear previous user's turns immediately on logout or account switch
+    if (prevUid && prevUid !== currentUserId) {
+      setTurns([]);
+      setReEditTarget(null);
+    }
+
+    let cancelled = false;
+    setIsLoadingHistory(true);
+    fetch(getApiUrl('/api/image-chat/history'))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && Array.isArray(data.turns)) {
+          setTurns((prev) => {
+            const inFlight = prev.filter((t) => t.isLoading);
+            return [...data.turns, ...inFlight];
+          });
+        } else if (!currentUserId) {
+          setTurns([]);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsLoadingHistory(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isStandaloneImageChat, currentUserId]);
 
   const handleUploadUserPhotos = async (fileList) => {
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
@@ -448,13 +509,14 @@ export function useImageTemplateRemix({ template, onClose }) {
         throw new Error(data?.error || 'Image generation failed. Please try again.');
       }
 
-      setTurns((prev) =>
-        prev.map((t) =>
-          t.id === turnId
-            ? { ...t, isLoading: false, cancelled: false, resultUrl: data.url, error: null }
-            : t
-        )
+      const nextTurns = turnsRef.current.map((t) =>
+        t.id === turnId
+          ? { ...t, isLoading: false, cancelled: false, resultUrl: data.url, error: null, createdAt: t.createdAt || new Date().toISOString() }
+          : t
       );
+      turnsRef.current = nextTurns;
+      setTurns(nextTurns);
+      void persistImageChatHistory(nextTurns);
     } catch (err) {
       const abortReason = abortReasonsRef.current.get(turnId);
       if (abortReason === 'retrying') {
@@ -536,7 +598,10 @@ export function useImageTemplateRemix({ template, onClose }) {
         setIsGenerating(false);
       }
     }
-    setTurns((prev) => prev.filter((t) => t.id !== turnId));
+    const nextTurns = turnsRef.current.filter((t) => t.id !== turnId);
+    turnsRef.current = nextTurns;
+    setTurns(nextTurns);
+    void persistImageChatHistory(nextTurns);
     if (reEditTarget?.turnId === turnId) {
       setReEditTarget(null);
     }
@@ -678,6 +743,7 @@ export function useImageTemplateRemix({ template, onClose }) {
 
   const handleClearChat = () => {
     abortAllRequests();
+    turnsRef.current = [];
     setTurns([]);
     setReEditTarget(null);
     setUserPhotos([]);
@@ -686,6 +752,9 @@ export function useImageTemplateRemix({ template, onClose }) {
     setActiveTurnId(null);
     setOpenDropdown(null);
     setZoomImageUrl(null);
+    if (isStandaloneImageChat) {
+      fetch(getApiUrl('/api/image-chat/history'), { method: 'DELETE' }).catch(() => {});
+    }
   };
 
   return {
@@ -711,6 +780,7 @@ export function useImageTemplateRemix({ template, onClose }) {
     userPrompt,
     setUserPrompt,
     turns,
+    isLoadingHistory,
     reEditTarget,
     setReEditTarget,
     isGenerating,

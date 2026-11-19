@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image as ImageIcon, RotateCcw, X } from 'lucide-react';
+import { Image as ImageIcon, Loader2, RotateCcw, X } from 'lucide-react';
 import { resolveUrl } from '../../config/apiConfig';
 import { useImageTemplateRemix } from '../templates/hooks/useImageTemplateRemix';
 import { ImageTemplateTurnCard } from '../templates/components/ImageTemplateTurnCard';
@@ -28,6 +28,7 @@ export default function ImageChatPage() {
     userPrompt,
     setUserPrompt,
     turns,
+    isLoadingHistory,
     reEditTarget,
     setReEditTarget,
     isGenerating,
@@ -56,17 +57,32 @@ export default function ImageChatPage() {
   } = useImageTemplateRemix({ template: null });
 
   return (
-    <div className="h-full w-full bg-[#0C0C0E] text-white flex flex-col relative overflow-hidden">
-      {/* Subtle ambient glow (desktop) */}
-      <div className="pointer-events-none hidden sm:block absolute inset-0 overflow-hidden">
-        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[560px] h-[280px] bg-[#D5FF40]/[0.06] rounded-full blur-[130px]" />
+    <div className="h-full w-full bg-[#07080B] text-white flex flex-col relative overflow-hidden">
+      {/* Layered ambient studio lighting + subtle dot grid (mobile & desktop) */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          className="absolute inset-0 opacity-90"
+          style={{
+            background:
+              'radial-gradient(62% 46% at 50% 18%, rgba(213, 255, 64, 0.09) 0%, rgba(16, 185, 129, 0.04) 42%, rgba(7, 8, 11, 0) 76%), radial-gradient(70% 50% at 50% 92%, rgba(99, 102, 241, 0.08) 0%, rgba(7, 8, 11, 0) 72%)',
+          }}
+        />
+        <div
+          className="absolute inset-0 opacity-[0.14]"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.28) 1px, transparent 1px)',
+            backgroundSize: '24px 24px',
+            maskImage: 'radial-gradient(ellipse 75% 65% at 50% 45%, #000 10%, transparent 80%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 75% 65% at 50% 45%, #000 10%, transparent 80%)',
+          }}
+        />
       </div>
 
       <div className="relative z-10 w-full max-w-3xl mx-auto h-full flex flex-col min-h-0">
         {/* Top Header Bar */}
-        <div className="shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-[#2A2E3D]/80 bg-[#0C0C0E]/90 backdrop-blur-md flex items-center justify-between gap-2">
+        <div className="shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-white/[0.07] bg-[#07080B]/75 backdrop-blur-xl flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[#D5FF40]/12 border border-[#D5FF40]/35 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-[#D5FF40]/12 border border-[#D5FF40]/30 flex items-center justify-center shrink-0">
               <ImageIcon size={16} className="text-[#D5FF40]" />
             </div>
             <div className="flex items-center gap-2 min-w-0">
@@ -84,7 +100,7 @@ export default function ImageChatPage() {
               <button
                 type="button"
                 onClick={handleClearChat}
-                className="px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] font-bold text-[#C0C2B8] hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-95"
+                className="px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.12] text-[11px] font-bold text-neutral-300 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-95"
                 title="Start a new image chat"
               >
                 <RotateCcw size={11} />
@@ -94,7 +110,7 @@ export default function ImageChatPage() {
             <button
               type="button"
               onClick={handleTopUpShorts}
-              className="px-2.5 py-1 rounded-full bg-[#1C1F2B] hover:border-[#D5FF40]/50 border border-[#2A2E3D] text-[11px] font-mono font-bold text-[#D5FF40] transition-colors cursor-pointer touch-manipulation"
+              className="px-2.5 py-1 rounded-full bg-neutral-900/90 hover:border-[#D5FF40]/50 border border-white/[0.1] text-[11px] font-mono font-bold text-[#D5FF40] transition-colors cursor-pointer touch-manipulation"
               title="Shorts balance"
             >
               {shorts}⚡
@@ -105,16 +121,17 @@ export default function ImageChatPage() {
         {/* Scrollable Chat Thread / Empty State */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-3 sm:px-5 py-4 space-y-4">
           {turns.length === 0 ? (
-            <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center px-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#D5FF40]/10 border border-[#D5FF40]/30 flex items-center justify-center mb-3 shadow-[0_0_24px_rgba(213,255,64,0.12)]">
-                <ImageIcon size={22} className="text-[#D5FF40]" />
-              </div>
-              <h2 className="text-base sm:text-lg font-black uppercase tracking-tight text-white">
-                Image Studio Chat
-              </h2>
-              <p className="text-xs sm:text-sm text-[#C0C2B8]/80 max-w-sm mt-1 leading-relaxed">
-                Describe any image to generate, or attach reference photos below to remix and edit.
-              </p>
+            <div className="h-full min-h-[220px] flex items-center justify-center text-center px-5">
+              {isLoadingHistory ? (
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-neutral-400 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+                  <Loader2 size={14} className="animate-spin text-[#D5FF40]" />
+                  <span>Loading your saved images...</span>
+                </div>
+              ) : (
+                <p className="text-sm sm:text-[15px] font-medium text-neutral-200/90 max-w-md leading-relaxed tracking-[-0.01em] px-5 py-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.07] backdrop-blur-md shadow-[0_12px_40px_rgba(0,0,0,0.35)]">
+                  Describe any image to generate, or attach reference photos below to remix and edit.
+                </p>
+              )}
             </div>
           ) : (
             turns.map((turn) => (

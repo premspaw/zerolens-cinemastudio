@@ -967,16 +967,19 @@ async function uploadVideoToSupabase(videoBuffer, userId, aspectRatio = '16:9', 
 
 async function uploadImageToSupabase(imageBuffer, userId, mimeType = 'image/jpeg', targetBucket = MARKETING_BUCKET, folder = 'generated', aspectRatio = '1:1', prompt = '', engine = '', extraMetadata = {}) {
     const pipelineC = extraMetadata.pipeline === 'pipeline-c';
-    const ext = mimeType.split('/')[1] || 'jpg';
-    const name = `gen_${userId || 'anon'}_${Date.now()}.${ext}`;
-    const cleanFolder = folder || 'generated';
-    let filePath = (userId && userId !== 'anon') ? `users/${userId}/${cleanFolder}/${name}` : `${cleanFolder}/anon/${name}`;
+    const ext = (mimeType.split('/')[1] || 'jpg').replace(/[^a-zA-Z0-9]/g, '') || 'jpg';
+    const cleanUserId = userId ? String(userId).trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+    const isScopedUser = Boolean(cleanUserId && cleanUserId.toLowerCase() !== 'anon' && cleanUserId.toLowerCase() !== 'anonymous');
+    const cleanFolder = String(folder || 'generated').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 60) || 'generated';
+    const name = `gen_${isScopedUser ? cleanUserId : 'anon'}_${Date.now()}.${ext}`;
+    let filePath = isScopedUser ? `users/${cleanUserId}/${cleanFolder}/${name}` : `${cleanFolder}/anon/${name}`;
     const projectId = extraMetadata.projectId || extraMetadata.project_id || (cleanFolder !== 'generated' ? cleanFolder : 'default');
 
     try {
         const publicUrl = pipelineC
             ? await storageService.uploadToR2(imageBuffer, filePath, mimeType)
             : await storageService.uploadToGCS(imageBuffer, filePath, mimeType, targetBucket);
+        console.log(`[R2-IMAGE] Saved ${filePath} (user=${isScopedUser ? cleanUserId : 'anon'}) -> ${publicUrl}`);
         
         // Save to local fallback database
         saveLocalAsset({

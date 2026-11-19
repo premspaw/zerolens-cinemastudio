@@ -1,5 +1,6 @@
 import express from 'express';
-
+import fs from 'fs';
+import path from 'path';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 
@@ -18,7 +19,9 @@ export default function createRouter(deps) {
         resolveGoogleApiKey,
         getVertexToken,
         VERTEX_PROJECT_ID,
-        VERTEX_LOCATION
+        VERTEX_LOCATION,
+        storageService,
+        uploadImageToSupabase
     } = deps;
 
     const issueRefund = async (uid, amount, reason) => {
@@ -97,9 +100,12 @@ export default function createRouter(deps) {
             }
 
             const { model } = req.body;
-            const targetUserId = user ? user.id : req.body.userId;
-            // handleGoogle uses this ID for user-scoped storage and the assets table.
-            // Always take it from the authenticated session, never the request body.
+            if (!user?.id) {
+                return res.status(401).json({ error: 'Authentication required to generate images.' });
+            }
+            const targetUserId = user.id;
+            // handleGoogle / handleOpenAI use this ID for per-user R2 storage (users/<userId>/...)
+            // and the assets table. Always take it from the authenticated session, never the request body.
             req.body.userId = targetUserId;
 
             // Deduct credits based on the model
@@ -311,7 +317,10 @@ export default function createRouter(deps) {
                 return res.status(400).json({ error: 'Base image and mask image are required.' });
             }
 
-            targetUserId = user ? user.id : userId;
+            if (!user?.id) {
+                return res.status(401).json({ error: 'Authentication required to edit images.' });
+            }
+            targetUserId = user.id;
             const { default: fetch } = await import('node-fetch');
 
             // 1. Deduct credits: Nano Banana 2 inpaint costs 2 credits, GPT inpaint costs 3 credits
@@ -549,14 +558,28 @@ export default function createRouter(deps) {
                 buffer = await dallEResp.buffer();
             }
 
-            // Save to standard R2 storage
-            const { v4: uuidv4 } = await import('uuid');
-            const uuid = uuidv4();
-            const outputFileName = `outputs/edits/${targetUserId || userId || 'anon'}/${uuid}.png`;
-            console.log(`[Inpaint] Transferring edited image to Cloudflare R2: ${outputFileName}`);
-            
-            const storageService = await import('../../services/storageService.js');
-            const r2Url = await storageService.uploadToGCS(buffer, outputFileName, 'image/png');
+            // Save per-user to Cloudflare R2 under users/<userId>/edits/
+            let r2Url;
+            if (typeof uploadImageToSupabase === 'function') {
+                r2Url = await uploadImageToSupabase(
+                    buffer,
+                    targetUserId,
+                    'image/png',
+                    undefined,
+                    'edits',
+                    '1:1',
+                    prompt || '',
+                    model || 'inpaint'
+                );
+            } else {
+                const { v4: uuidv4 } = await import('uuid');
+                const uuid = uuidv4();
+                const cleanUid = String(targetUserId).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+                const outputFileName = `users/${cleanUid}/edits/${uuid}.png`;
+                console.log(`[Inpaint] Transferring edited image to Cloudflare R2: ${outputFileName}`);
+                const activeStorage = storageService || await import('../../services/storageService.js');
+                r2Url = await activeStorage.uploadToGCS(buffer, outputFileName, 'image/png');
+            }
 
             editCreditsCharged = 0;
             res.json({ url: r2Url });
@@ -611,21 +634,26 @@ export default function createRouter(deps) {
     // OpenAI Canvas: Image Generation (DALL-E 3)
     router.post('/canvas/image', utilityAuth, async (req, res) => {
         try {
+            let user;
             try {
-                await requireAuth(req);
+                user = await requireAuth(req);
             } catch (authErr) {
                 return res.status(401).json({ error: 'Authentication required' });
-                
+            }
+            if (!user?.id) {
+                return res.status(401).json({ error: 'Authentication required' });
             }
             const { prompt, width, height } = req.body;
             let size = "1024x1024";
             if (width > height) size = "1536x1024";
             else if (height > width) size = "1024x1536";
             
-            // Reuse handleOpenAI standard behavior for safety and credit charge
+            // Reuse handleOpenAI standard behavior for safety and per-user R2 storage
             const mockReq = {
                 body: {
                     ...req.body,
+                    userId: user.id,
+                    folder: 'canvas',
                     model: 'gpt-image-2',
                     prompt: `Professional poster background, no text, ${prompt}`,
                     size,
@@ -722,6 +750,268 @@ export default function createRouter(deps) {
         } catch (err) {
             console.error('[MARKETING-PROMPT-ERR]', err);
             res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // Per-user Cloudflare R2 Image Chat history (users/<userId>/image-chat/history.json)
+    // Strictly isolated to the authenticated session user — never shared across users.
+    // ──────────────────────────────────────────────────────────────────────────
+    const SHARED_PLACEHOLDER_IDS = new Set([
+        '', 'anon', 'anonymous', 'default', 'default-creator', 'default_creator',
+        'guest', 'public', 'unknown', 'null', 'undefined'
+    ]);
+    const cleanImageChatUserId = (raw) => {
+        const s = String(raw || '').trim();
+        if (SHARED_PLACEHOLDER_IDS.has(s.toLowerCase())) return null;
+        const cleaned = s.replace(/[^a-zA-Z0-9_-]/g, '');
+        return cleaned || null;
+    };
+    const isRemoteOrAssetUrl = (u) => typeof u === 'string' && (/^https?:\/\//i.test(u) || u.startsWith('/assets/'));
+    const sanitizeImageChatTurns = (rawTurns) => {
+        if (!Array.isArray(rawTurns)) return [];
+        return rawTurns
+            .filter((t) => t && typeof t === 'object' && isRemoteOrAssetUrl(t.resultUrl))
+            .slice(-80)
+            .map((t) => {
+                const safePhotos = Array.isArray(t.userPhotos)
+                    ? t.userPhotos
+                        .filter((p) => p && isRemoteOrAssetUrl(p.dataUrl || p.url))
+                        .slice(0, 9)
+                        .map((p, idx) => ({
+                            id: String(p.id || `ref_${idx}`).slice(0, 64),
+                            dataUrl: p.dataUrl || p.url,
+                            name: String(p.name || `Ref ${idx + 1}`).slice(0, 80),
+                        }))
+                    : [];
+                const snap = t.snapshot && typeof t.snapshot === 'object' ? t.snapshot : null;
+                return {
+                    id: String(t.id || `turn_${Date.now()}`).slice(0, 80),
+                    prompt: String(t.prompt || '').slice(0, 2000),
+                    modelLabel: String(t.modelLabel || 'Image').slice(0, 80),
+                    modelCost: Number.isFinite(Number(t.modelCost)) ? Number(t.modelCost) : 1,
+                    qualityLabel: String(t.qualityLabel || 'Auto').slice(0, 32),
+                    outputFormat: String(t.outputFormat || 'png').slice(0, 16),
+                    background: String(t.background || 'auto').slice(0, 24),
+                    isReEdit: Boolean(t.isReEdit),
+                    isLoading: false,
+                    cancelled: false,
+                    resultUrl: t.resultUrl,
+                    error: null,
+                    userPhotos: safePhotos,
+                    createdAt: t.createdAt || new Date().toISOString(),
+                    ...(snap ? {
+                        snapshot: {
+                            trimmedInput: String(snap.trimmedInput || t.prompt || '').slice(0, 2000),
+                            userPhotos: safePhotos,
+                            modelId: String(snap.modelId || 'gpt-image-2.6-sunburst').slice(0, 80),
+                            ratioObj: snap.ratioObj && typeof snap.ratioObj === 'object'
+                                ? { value: String(snap.ratioObj.value || '9:16').slice(0, 16), size: String(snap.ratioObj.size || '1024x1536').slice(0, 24) }
+                                : { value: '9:16', size: '1024x1536' },
+                            quality: String(snap.quality || 'auto').slice(0, 24),
+                            outputFormat: String(snap.outputFormat || t.outputFormat || 'png').slice(0, 16),
+                            background: String(snap.background || t.background || 'auto').slice(0, 24),
+                            includeTemplateRef: false,
+                            reEditTarget: snap.reEditTarget && isRemoteOrAssetUrl(snap.reEditTarget.url)
+                                ? { url: snap.reEditTarget.url, turnId: String(snap.reEditTarget.turnId || '').slice(0, 80) }
+                                : null,
+                        }
+                    } : {}),
+                };
+            });
+    };
+    const getImageChatDiskFile = (cleanUid) =>
+        path.join(process.cwd(), 'data', 'image-chat', 'users', `${cleanUid}.json`);
+    const getActiveStorage = async () => storageService || await import('../../services/storageService.js');
+
+    router.get('/image-chat/history', async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch (_) {
+                return res.status(401).json({ error: 'Authentication required.' });
+            }
+            const cleanUid = cleanImageChatUserId(user?.id);
+            if (!cleanUid) {
+                return res.status(401).json({ error: 'Valid authenticated user required.' });
+            }
+
+            const r2Key = `users/${cleanUid}/image-chat/history.json`;
+            const diskFile = getImageChatDiskFile(cleanUid);
+            const activeStorage = await getActiveStorage();
+
+            let turns = null;
+            let source = 'r2';
+
+            if (activeStorage?.isR2Configured?.() && typeof activeStorage.readFromR2 === 'function') {
+                try {
+                    const raw = await activeStorage.readFromR2(r2Key);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (parsed?.ownerUserId === cleanUid && Array.isArray(parsed.turns)) {
+                            turns = sanitizeImageChatTurns(parsed.turns);
+                        }
+                    }
+                } catch (r2Err) {
+                    const msg = String(r2Err?.name || r2Err?.Code || r2Err?.message || '');
+                    if (!/NoSuchKey|NotFound|404/i.test(msg)) {
+                        console.warn(`[IMAGE-CHAT-R2] Read warning for ${r2Key}:`, r2Err.message);
+                    }
+                }
+            }
+
+            if (turns === null && fs.existsSync(diskFile)) {
+                try {
+                    const parsed = JSON.parse(fs.readFileSync(diskFile, 'utf8'));
+                    if (parsed?.ownerUserId === cleanUid && Array.isArray(parsed.turns)) {
+                        turns = sanitizeImageChatTurns(parsed.turns);
+                        source = 'local';
+                    }
+                } catch (_) {}
+            }
+
+            // Backfill from existing per-user R2 images under users/<userId>/image-chat/ on first load
+            if (turns === null && activeStorage?.isR2Configured?.() && typeof activeStorage.listAssetsGCS === 'function') {
+                try {
+                    const prefix = `users/${cleanUid}/image-chat/`;
+                    const items = await activeStorage.listAssetsGCS(prefix);
+                    const imgItems = (Array.isArray(items) ? items : [])
+                        .filter((item) => typeof item?.name === 'string' && item.name.startsWith(prefix) && /\.(png|jpe?g|webp|gif)$/i.test(item.name))
+                        .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+                        .slice(-40);
+                    if (imgItems.length > 0) {
+                        turns = imgItems.map((item, idx) => {
+                            const extMatch = item.name.match(/\.([a-z0-9]+)$/i);
+                            const ext = extMatch ? extMatch[1].toLowerCase() : 'png';
+                            return {
+                                id: `r2_${idx}_${item.name.split('/').pop()}`,
+                                prompt: 'Generated image',
+                                modelLabel: 'Saved in R2',
+                                modelCost: 0,
+                                qualityLabel: 'Saved',
+                                outputFormat: ext === 'jpg' ? 'jpeg' : ext,
+                                background: 'auto',
+                                isReEdit: false,
+                                isLoading: false,
+                                cancelled: false,
+                                resultUrl: item.url,
+                                error: null,
+                                userPhotos: [],
+                                createdAt: item.date || new Date().toISOString(),
+                            };
+                        });
+                        source = 'r2-backfill';
+                    }
+                } catch (listErr) {
+                    console.warn(`[IMAGE-CHAT-R2] List backfill failed for ${cleanUid}:`, listErr.message);
+                }
+            }
+
+            return res.json({
+                success: true,
+                userId: cleanUid,
+                r2Prefix: `users/${cleanUid}/image-chat/`,
+                source,
+                turns: turns || [],
+            });
+        } catch (err) {
+            console.error('[IMAGE-CHAT-HISTORY-GET]', err.message);
+            res.status(err.status || 500).json({ error: err.message });
+        }
+    });
+
+    router.put('/image-chat/history', async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch (_) {
+                return res.status(401).json({ error: 'Authentication required.' });
+            }
+            const cleanUid = cleanImageChatUserId(user?.id);
+            if (!cleanUid) {
+                return res.status(401).json({ error: 'Valid authenticated user required.' });
+            }
+
+            const turns = sanitizeImageChatTurns(req.body?.turns);
+            const payload = {
+                ownerUserId: cleanUid,
+                updatedAt: new Date().toISOString(),
+                turns,
+            };
+            const serialized = JSON.stringify(payload);
+            const r2Key = `users/${cleanUid}/image-chat/history.json`;
+            const diskFile = getImageChatDiskFile(cleanUid);
+
+            let savedToR2 = false;
+            const activeStorage = await getActiveStorage();
+            if (activeStorage?.isR2Configured?.() && typeof activeStorage.writeToR2 === 'function') {
+                try {
+                    await activeStorage.writeToR2(r2Key, serialized, 'application/json');
+                    savedToR2 = true;
+                } catch (r2Err) {
+                    console.warn(`[IMAGE-CHAT-R2] Write failed for ${r2Key}:`, r2Err.message);
+                }
+            }
+
+            try {
+                fs.mkdirSync(path.dirname(diskFile), { recursive: true });
+                fs.writeFileSync(diskFile, JSON.stringify(payload, null, 2), 'utf8');
+            } catch (_) {}
+
+            return res.json({
+                success: true,
+                userId: cleanUid,
+                r2Key,
+                savedToR2,
+                count: turns.length,
+            });
+        } catch (err) {
+            console.error('[IMAGE-CHAT-HISTORY-PUT]', err.message);
+            res.status(err.status || 500).json({ error: err.message });
+        }
+    });
+
+    router.delete('/image-chat/history', async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch (_) {
+                return res.status(401).json({ error: 'Authentication required.' });
+            }
+            const cleanUid = cleanImageChatUserId(user?.id);
+            if (!cleanUid) {
+                return res.status(401).json({ error: 'Valid authenticated user required.' });
+            }
+
+            const payload = {
+                ownerUserId: cleanUid,
+                updatedAt: new Date().toISOString(),
+                turns: [],
+            };
+            const r2Key = `users/${cleanUid}/image-chat/history.json`;
+            const diskFile = getImageChatDiskFile(cleanUid);
+
+            const activeStorage = await getActiveStorage();
+            if (activeStorage?.isR2Configured?.() && typeof activeStorage.writeToR2 === 'function') {
+                try {
+                    await activeStorage.writeToR2(r2Key, JSON.stringify(payload), 'application/json');
+                } catch (r2Err) {
+                    console.warn(`[IMAGE-CHAT-R2] Clear failed for ${r2Key}:`, r2Err.message);
+                }
+            }
+
+            try {
+                fs.mkdirSync(path.dirname(diskFile), { recursive: true });
+                fs.writeFileSync(diskFile, JSON.stringify(payload, null, 2), 'utf8');
+            } catch (_) {}
+
+            return res.json({ success: true, userId: cleanUid, cleared: true });
+        } catch (err) {
+            console.error('[IMAGE-CHAT-HISTORY-DELETE]', err.message);
+            res.status(err.status || 500).json({ error: err.message });
         }
     });
 

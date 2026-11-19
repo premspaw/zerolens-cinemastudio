@@ -75,7 +75,7 @@ export function ImageTemplateComposer({
   return (
     <form
       onSubmit={handleGenerate}
-      className="shrink-0 px-2.5 sm:px-4 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#08090C] via-[#0C0C0E] to-[#0C0C0E]/90 space-y-2"
+      className="shrink-0 px-2.5 sm:px-4 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#07080B] via-[#07080B]/85 to-transparent space-y-2"
     >
       {/* Re-edit Banner */}
       {reEditTarget && (
@@ -102,7 +102,7 @@ export function ImageTemplateComposer({
       )}
 
       {/* Floating Modern Composer Card */}
-      <div className="relative rounded-[22px] sm:rounded-3xl bg-[#151722] border border-[#2C3144] focus-within:border-[#D5FF40]/70 shadow-[0_-4px_28px_rgba(0,0,0,0.55)] p-2.5 sm:p-3 space-y-2 transition-colors">
+      <div className="relative rounded-[22px] sm:rounded-3xl bg-[#11131B]/95 backdrop-blur-xl border border-white/[0.1] focus-within:border-[#D5FF40]/65 shadow-[0_-6px_32px_rgba(0,0,0,0.6)] p-2.5 sm:p-3 space-y-2 transition-colors">
         {/* User Reference Photos Strip (up to 9 images) */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
           <input
