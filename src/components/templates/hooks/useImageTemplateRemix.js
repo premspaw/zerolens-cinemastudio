@@ -736,6 +736,29 @@ export function useImageTemplateRemix({ template, onClose }) {
     }, 60);
   };
 
+  const handleUseAsRef = (turn) => {
+    if (!turn?.resultUrl) return;
+    setReEditTarget(null);
+    setUserPhotos((prev) => {
+      if (prev.some((p) => p.dataUrl === turn.resultUrl)) return prev;
+      if (prev.length >= MAX_USER_REFERENCE_IMAGES) {
+        showToast?.(`Maximum ${MAX_USER_REFERENCE_IMAGES} reference images allowed.`, 'info');
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          id: `ref_${turn.id || Date.now()}`,
+          dataUrl: turn.resultUrl,
+          name: 'Reference',
+        },
+      ];
+    });
+    setTimeout(() => {
+      chatInputRef.current?.focus();
+    }, 60);
+  };
+
   const handleLightboxResult = (res) => {
     if (!res?.url) return;
     const isUpscale = res.kind === 'upscale';
@@ -878,6 +901,7 @@ export function useImageTemplateRemix({ template, onClose }) {
     handleGenerate,
     handleDownload,
     handleStartReEdit,
+    handleUseAsRef,
     handleLightboxResult,
     handleLightboxDelete,
     handleClose,

@@ -67,6 +67,7 @@ export function ImageTemplateRemixModal({ template, onClose }) {
     handleGenerate,
     handleDownload,
     handleStartReEdit,
+    handleUseAsRef,
     handleLightboxResult,
     handleLightboxDelete,
     handleClose,
@@ -268,6 +269,7 @@ export function ImageTemplateRemixModal({ template, onClose }) {
               onDeleteTurn={handleDeleteTurn}
               onDownloadTurn={handleDownload}
               onStartReEdit={handleStartReEdit}
+              onUseAsRef={handleUseAsRef}
               onTopUpShorts={handleTopUpShorts}
             />
           ))}

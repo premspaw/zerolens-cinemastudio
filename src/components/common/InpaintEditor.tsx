@@ -188,28 +188,28 @@ export function InpaintEditor({ imageUrl, userId, onClose, onDone }: InpaintEdit
           initial={{ scale: 0.93, y: 20 }}
           animate={{ scale: 1, y: 0 }}
           exit={{ scale: 0.93, y: 20 }}
-          className="relative w-full max-w-4xl h-[88vh] bg-[#0e0e11] border border-white/10 rounded-2xl overflow-hidden flex flex-col shadow-2xl"
+          className="relative w-full max-w-4xl h-[94dvh] md:h-[88vh] bg-[#0e0e11] border border-white/10 rounded-2xl overflow-hidden flex flex-col shadow-2xl"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-[#0e0e11] flex-none">
-            <div className="flex items-center gap-3">
-              <Pencil className="w-4 h-4 text-purple-400" />
-              <span className="font-black text-white text-sm uppercase tracking-wider">Brush Edit</span>
-              <span className="text-[10px] text-white/30 uppercase tracking-widest">
+          <div className="flex items-center justify-between px-3 sm:px-5 py-2.5 sm:py-3 border-b border-white/10 bg-[#0e0e11] flex-none gap-2">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <Pencil className="w-4 h-4 text-purple-400 shrink-0" />
+              <span className="font-black text-white text-xs sm:text-sm uppercase tracking-wider shrink-0">Draw & Edit</span>
+              <span className="hidden sm:inline text-[10px] text-white/30 uppercase tracking-widest truncate">
                 Paint the area · describe the change · hit Edit
               </span>
             </div>
             <button
               onClick={onClose}
-              className="w-7 h-7 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center transition-colors"
+              className="w-7 h-7 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center transition-colors shrink-0"
             >
               <X className="w-4 h-4 text-white/60" />
             </button>
           </div>
 
-          <div className="flex flex-1 overflow-hidden">
+          <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
             {/* Canvas area */}
-            <div className="flex-1 relative overflow-auto flex items-center justify-center bg-black/40 p-3">
+            <div className="flex-1 min-h-[200px] relative overflow-auto flex items-center justify-center bg-black/40 p-2 sm:p-3">
               <div className="relative inline-block">
                 <img
                   ref={imgRef}
@@ -217,11 +217,11 @@ export function InpaintEditor({ imageUrl, userId, onClose, onDone }: InpaintEdit
                   alt="edit base"
                   onLoad={initCanvas}
                   crossOrigin="anonymous"
-                  className="block rounded-xl max-w-full max-h-[70vh] object-contain"
+                  className="block rounded-xl max-w-full max-h-[42dvh] md:max-h-[70vh] object-contain"
                 />
                 <canvas
                   ref={canvasRef}
-                  className="absolute inset-0 rounded-xl"
+                  className="absolute inset-0 rounded-xl touch-none"
                   style={{ width: '100%', height: '100%', cursor: tool === 'eraser' ? 'cell' : 'crosshair' }}
                   onMouseDown={startDraw}
                   onMouseMove={e => isDrawing && draw(e)}
@@ -234,8 +234,8 @@ export function InpaintEditor({ imageUrl, userId, onClose, onDone }: InpaintEdit
               </div>
             </div>
 
-            {/* Right controls */}
-            <div className="w-60 flex-none border-l border-white/10 bg-[#111114] flex flex-col p-4 gap-4 overflow-y-auto custom-scrollbar">
+            {/* Controls: bottom sheet on mobile, right sidebar on desktop */}
+            <div className="w-full md:w-64 max-h-[44dvh] md:max-h-none flex-none border-t md:border-t-0 md:border-l border-white/10 bg-[#111114] flex flex-col p-3 sm:p-4 gap-3 sm:gap-4 overflow-y-auto custom-scrollbar">
               {/* Tools */}
               <div className="space-y-2">
                 <p className="text-[9px] font-black text-white/30 uppercase tracking-widest">Tool</p>

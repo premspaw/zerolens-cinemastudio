@@ -55,6 +55,7 @@ export default function ImageChatPage() {
     handleGenerate,
     handleDownload,
     handleStartReEdit,
+    handleUseAsRef,
     handleLightboxResult,
     handleLightboxDelete,
     handleTopUpShorts,
@@ -176,6 +177,7 @@ export default function ImageChatPage() {
                 onDeleteTurn={handleDeleteTurn}
                 onDownloadTurn={handleDownload}
                 onStartReEdit={handleStartReEdit}
+                onUseAsRef={handleUseAsRef}
                 onTopUpShorts={handleTopUpShorts}
               />
             ))
