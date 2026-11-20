@@ -234,7 +234,7 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                 else if (aspect_ratio === '16:9' || aspect_ratio === '21:9' || aspect_ratio === '3:2') size = '1536x1024';
 
                 const generatedImages = [];
-                const targetModel = engineLower.includes('flare') ? 'gpt-image-2.5-flare' : 'gpt-image-2.5-sunburst';
+                const targetModel = engineLower.includes('flare') ? 'gpt-image-2.6-flare' : 'gpt-image-2.6-sunburst';
 
                 // Generate batch
                 for (let i = 0; i < safeBatchSize; i++) {
@@ -243,7 +243,7 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                             model: targetModel,
                             prompt: enhancedAdPrompt + (safeBatchSize > 1 ? ` (Creative Variation ${i + 1})` : ''),
                             size,
-                            quality: 'hd',
+                            quality: 'auto',
                             userId,
                             folder: 'marketing-ads',
                             image: image_urls[0] || null,
@@ -306,12 +306,15 @@ Style & Layout: Billboard-grade commercial advertising photography, luxury studi
                     googleRatio = '16:9'; // Closest landscape match
                 }
 
+                const isNB2 = engineLower === 'nano-banana-2' || engineLower === 'nb2';
                 const mockReq = {
                     body: {
-                        model: 'gemini-3-pro-image-preview',
+                        model: isNB2 ? 'nano-banana-2' : 'gemini-3-pro-image-preview',
                         prompt: enhancedAdPrompt,
                         aspect_ratio: googleRatio,
-                        quality: '4K',
+                        quality: isNB2 ? 'medium' : '4K',
+                        imageSize: isNB2 ? '2K' : '4K',
+                        resolution: isNB2 ? '2K' : '4K',
                         userId,
                         folder: 'marketing-ads',
                         referenceImages: image_urls

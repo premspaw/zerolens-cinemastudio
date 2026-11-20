@@ -1,9 +1,10 @@
 import React from 'react';
 import {
   Sparkles, Video, Music, Image as ImageIcon, Film, Upload,
-  Plus, X, Volume2, VolumeX, Loader2
+  Plus, X, Loader2, Wand2, Check
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { useAppStore } from '../../../store';
 
 export function SeedanceTab({
   panelTab,
@@ -30,62 +31,64 @@ export function SeedanceTab({
   handlePromptBlur,
   updateCursorState,
   textareaRef,
-  generateAudio,
-  setGenerateAudio,
   showRefBoard,
   setShowRefBoard
 }) {
+  const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
+  const maxImages = panelTab === 'seedance-2.5' ? 30 : 9;
+  const maxTotal = panelTab === 'seedance-2.5' ? 38 : 17;
+  const hasAssets = activeSeedanceItems.length > 0;
+
   return (
-    <div className="space-y-3.5">
-      {/* Dynamic Reference Gallery Dock */}
-      <div className={cn("space-y-2.5 p-3 rounded-2xl bg-black/40 border border-white/[0.08] backdrop-blur-xl relative transition-all", seedanceAddMenuOpen ? "z-30" : "z-10")}>
-        <div className="flex items-center justify-between pb-1 border-b border-white/5">
-          <span className="text-[9.5px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
-            <Sparkles className="size-3 text-[#c8f135]" />
-            <span>{panelTab === 'seedance-2.5' ? 'Seedance 2.5 Multimodal References' : 'Reference Assets'}</span>
+    <div className="flex-1 flex flex-col gap-2.5 min-h-0">
+      {/* Reference Assets Card — Clean Box Uploader + Add More Box */}
+      <div className={cn("p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 relative transition-all", seedanceAddMenuOpen ? "z-30" : "z-10")}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5 truncate">
+            <Sparkles className="size-3.5 text-[#c8f135] shrink-0" />
+            <span className="truncate">{panelTab === 'seedance-2.5' ? 'Multimodal References' : 'Reference Assets'}</span>
           </span>
-          <span className="text-[8.5px] font-mono tabular-nums text-neutral-500">
-            {activeSeedanceItems.length > 0 ? `${activeSeedanceItems.length} Loaded` : 'Optional'} · Max {panelTab === 'seedance-2.5' ? '30 Images' : '9 Images'}
+          <span className="text-[10px] font-mono tabular-nums text-neutral-400 shrink-0">
+            {hasAssets ? `${activeSeedanceItems.length} loaded` : 'Optional'}
           </span>
         </div>
 
-        {/* Growing Row of Squircle Thumbnails */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+        {/* Box Thumbnails + Add / Add More Box */}
+        <div className="flex flex-wrap items-center gap-2">
           {activeSeedanceItems.map((item) => {
             const isCompact = activeSeedanceItems.length > 8;
             const isMicro = activeSeedanceItems.length > 16;
             const sizeClass = isMicro
-              ? "size-9 sm:size-10 rounded-lg text-[6.5px]"
+              ? "size-12 rounded-lg"
               : isCompact
-              ? "size-11 sm:size-12 rounded-xl text-[7px]"
-              : "size-14 sm:size-16 rounded-2xl text-[7.5px]";
+              ? "size-14 rounded-xl"
+              : "size-[76px] sm:size-20 rounded-xl";
 
             return (
               <div
                 key={item.id}
                 className={cn(
-                  "relative group overflow-hidden border border-white/20 bg-black/70 shadow-md flex items-center justify-center shrink-0 cursor-pointer transition-all",
+                  "relative group overflow-hidden border border-white/15 bg-neutral-950 flex items-center justify-center shrink-0 cursor-pointer transition-all",
                   sizeClass
                 )}
                 onClick={() => insertTagAtCursor(item.tag)}
-                title={`Click to insert ${item.tag} into prompt`}
+                title={`Insert ${item.tag}`}
               >
                 {item.type === 'video' ? (
                   <div className="relative w-full h-full">
                     <video src={item.url} className="w-full h-full object-cover" muted playsInline />
-                    <div className="absolute top-0.5 left-0.5 p-0.5 rounded bg-black/70 text-cyan-400">
+                    <div className="absolute top-1 left-1 p-0.5 rounded bg-black/75 text-cyan-400">
                       <Video size={8} />
                     </div>
                   </div>
                 ) : item.type === 'audio' ? (
                   <div className="flex flex-col items-center justify-center w-full h-full bg-emerald-950/40 p-1">
-                    <Music size={14} className="text-emerald-400 animate-pulse" />
+                    <Music size={14} className="text-emerald-400" />
                   </div>
                 ) : (
                   <img src={item.url} alt={item.label} className="w-full h-full object-cover" />
                 )}
 
-                {/* Remove Button */}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -93,75 +96,74 @@ export function SeedanceTab({
                     item.onRemove();
                   }}
                   aria-label={`Remove ${item.tag}`}
-                  className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/85 text-neutral-300 hover:text-white hover:bg-rose-600 transition-opacity opacity-100 md:opacity-0 md:group-hover:opacity-100 z-10 shadow-sm cursor-pointer"
-                  title={`Remove ${item.tag}`}
+                  className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/85 text-white hover:bg-rose-600 flex items-center justify-center transition-colors z-10 cursor-pointer"
                 >
                   <X size={9} />
                 </button>
 
-                {/* Tag Pill */}
-                <div className="absolute inset-x-0.5 bottom-0.5 py-0.2 px-0.5 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate border border-white/10 text-[7px]">
+                <div className="absolute inset-x-0.5 bottom-0.5 py-0.2 px-0.5 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
                   {item.tag}
                 </div>
               </div>
             );
           })}
 
-          {/* The (+) Add Asset Button */}
-          {activeSeedanceItems.length < (panelTab === 'seedance-2.5' ? 38 : 17) && (
+          {activeSeedanceItems.length < maxTotal && (
             <div className="relative z-40">
               <button
                 type="button"
                 onClick={() => setSeedanceAddMenuOpen(!seedanceAddMenuOpen)}
-                aria-label="Add Reference Asset"
+                aria-label={hasAssets ? 'Add More Assets' : 'Add Reference Asset'}
                 className={cn(
-                  "border border-dashed border-white/20 hover:border-[#c8f135]/80 bg-white/[0.02] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-white transition-colors cursor-pointer shrink-0 group",
-                  activeSeedanceItems.length > 16
-                    ? "size-9 sm:size-10 rounded-lg"
+                  "border border-dashed border-white/20 hover:border-[#c8f135]/70 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-1.5 text-neutral-300 hover:text-white transition-colors cursor-pointer shrink-0 px-2",
+                  !hasAssets
+                    ? "w-24 h-24 sm:w-28 sm:h-24 rounded-xl"
+                    : activeSeedanceItems.length > 16
+                    ? "size-12 rounded-lg gap-0.5"
                     : activeSeedanceItems.length > 8
-                    ? "size-11 sm:size-12 rounded-xl"
-                    : "size-14 sm:size-16 rounded-2xl"
+                    ? "size-14 rounded-xl gap-0.5"
+                    : "size-[76px] sm:size-20 rounded-xl gap-1"
                 )}
-                title="Add Reference Asset"
               >
-                <div className="size-5 rounded-full bg-white/[0.06] group-hover:bg-[#c8f135]/20 border border-white/10 group-hover:border-[#c8f135]/40 flex items-center justify-center transition-colors">
-                  <Plus size={12} className="text-neutral-400 group-hover:text-[#c8f135]" />
+                <div className="size-6 rounded-full bg-[#c8f135]/15 border border-[#c8f135]/35 flex items-center justify-center shrink-0">
+                  <Plus size={13} className="text-[#c8f135]" />
                 </div>
+                {activeSeedanceItems.length <= 16 && (
+                  <span className="text-[10px] font-semibold text-neutral-300 leading-tight text-center">
+                    {hasAssets ? 'Add More' : 'Add Assets'}
+                  </span>
+                )}
               </button>
 
-              {/* Dropdown Menu when (+) is clicked */}
               {seedanceAddMenuOpen && (
                 <>
                   <div
                     className="fixed inset-0 z-[240] bg-black/40"
                     onClick={() => setSeedanceAddMenuOpen(false)}
                   />
-                  <div 
-                    className="absolute left-0 top-full mt-2 z-[250] w-64 max-w-[calc(100vw-32px)] bg-[#12141d] border border-zinc-700 rounded-2xl p-1.5 shadow-[0_25px_80px_rgba(0,0,0,1)] space-y-1"
-                    style={{ backgroundColor: '#12141d' }}
+                  <div
+                    className="absolute left-0 top-full mt-2 z-[250] w-64 max-w-[calc(100vw-32px)] bg-neutral-900 border border-white/[0.12] rounded-2xl p-1.5 shadow-2xl space-y-1"
                   >
                     <button
                       type="button"
                       onClick={() => {
                         setSeedanceAddMenuOpen(false);
-                        const maxImages = panelTab === 'seedance-2.5' ? 30 : 9;
                         const emptyIdx = seedanceImages.findIndex((img, i) => i < maxImages && !img);
                         if (emptyIdx !== -1) seedanceImageRefs[emptyIdx]?.current?.click();
                       }}
-                      className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <ImageIcon size={13} className="text-amber-400" />
-                      <span className="tabular-nums">Upload Image ({seedanceImages.filter(Boolean).length}/{panelTab === 'seedance-2.5' ? 30 : 9})</span>
+                      <span className="tabular-nums">Upload Image ({seedanceImages.filter(Boolean).length}/{maxImages})</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setSeedanceAddMenuOpen(false);
-                        const maxImages = panelTab === 'seedance-2.5' ? 30 : 9;
                         const emptyIdx = seedanceImages.findIndex((img, i) => i < maxImages && !img);
                         setGalleryPickerSlot({ type: 'seedance_image', slotIdx: emptyIdx !== -1 ? emptyIdx : 0 });
                       }}
-                      className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Film size={13} className="text-amber-400" />
                       <span>Image from Gallery</span>
@@ -173,10 +175,10 @@ export function SeedanceTab({
                         const emptyIdx = seedanceVideos.findIndex(v => !v);
                         if (emptyIdx !== -1) seedanceVideoRefs[emptyIdx]?.current?.click();
                       }}
-                      className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Video size={13} className="text-cyan-400" />
-                      <span>Upload Driving Video (2-15s)</span>
+                      <span>Upload Driving Video (2–15s)</span>
                     </button>
                     <button
                       type="button"
@@ -185,7 +187,7 @@ export function SeedanceTab({
                         const emptyIdx = seedanceVideos.findIndex(v => !v);
                         setGalleryPickerSlot({ type: 'seedance_video', slotIdx: emptyIdx !== -1 ? emptyIdx : 0 });
                       }}
-                      className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Film size={13} className="text-cyan-400" />
                       <span>Video from Gallery</span>
@@ -197,10 +199,10 @@ export function SeedanceTab({
                         const emptyIdx = seedanceAudios.findIndex(a => !a);
                         if (emptyIdx !== -1) seedanceAudioRefs[emptyIdx]?.current?.click();
                       }}
-                      className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Music size={13} className="text-emerald-400" />
-                      <span>Upload Audio Track (1-3)</span>
+                      <span>Upload Audio Track (1–3)</span>
                     </button>
                     <button
                       type="button"
@@ -208,7 +210,7 @@ export function SeedanceTab({
                         setSeedanceAddMenuOpen(false);
                         seedanceFirstFrameInputRef.current?.click();
                       }}
-                      className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Upload size={13} className="text-[#c8f135]" />
                       <span>Upload Start Frame</span>
@@ -219,7 +221,7 @@ export function SeedanceTab({
                         setSeedanceAddMenuOpen(false);
                         seedanceLastFrameInputRef.current?.click();
                       }}
-                      className="w-full px-2 py-1.5 rounded-xl text-left text-xs font-bold text-zinc-300 hover:text-white hover:bg-white/[0.08] flex items-center gap-2 transition-all cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Upload size={13} className="text-[#c8f135]" />
                       <span>Upload End Frame</span>
@@ -231,30 +233,24 @@ export function SeedanceTab({
           )}
         </div>
 
-        {/* Dedicated Expanded Audio References Row */}
+        {/* Audio References List */}
         {seedanceAudios.some(Boolean) && (
-          <div className="pt-2 border-t border-white/5 space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[9px] font-mono tabular-nums text-emerald-400 font-bold flex items-center gap-1">
-                <Music size={11} /> Audio References ({seedanceAudios.filter(Boolean).length}/3)
-              </span>
-            </div>
+          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+            <span className="text-[10px] font-mono tabular-nums text-emerald-400 font-semibold flex items-center gap-1">
+              <Music size={11} /> Audio Tracks ({seedanceAudios.filter(Boolean).length}/3)
+            </span>
             <div className="space-y-1.5">
               {seedanceAudios.map((audUrl, idx) => {
                 if (!audUrl) return null;
                 return (
                   <div key={`audio_preview_${idx}`} className="flex items-center justify-between p-2 rounded-xl bg-emerald-950/30 border border-emerald-500/20 text-xs gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => insertTagAtCursor(`@audio${idx + 1}`)}
-                        className="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-mono text-[9px] font-bold cursor-pointer shrink-0"
-                        title="Insert tag into prompt"
-                      >
-                        @audio{idx + 1}
-                      </button>
-                      <span className="text-neutral-300 text-[10px] truncate">Audio Track {idx + 1}</span>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => insertTagAtCursor(`@audio${idx + 1}`)}
+                      className="px-2 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-mono text-[10px] font-bold cursor-pointer shrink-0"
+                    >
+                      @audio{idx + 1}
+                    </button>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <audio src={audUrl} controls className="h-6 w-32 scale-90" />
                       <button
@@ -262,7 +258,6 @@ export function SeedanceTab({
                         onClick={() => handleClearSeedanceAudio(idx)}
                         aria-label={`Remove Audio Track ${idx + 1}`}
                         className="p-1 rounded-lg hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 transition-colors cursor-pointer"
-                        title="Remove Audio"
                       >
                         <X size={12} />
                       </button>
@@ -275,19 +270,19 @@ export function SeedanceTab({
         )}
       </div>
 
-      {/* Dedicated Clean Prompt Box */}
-      <div className="space-y-2 p-3 rounded-2xl bg-black/40 border border-white/[0.08] backdrop-blur-xl relative z-0">
-        <div className="flex items-center justify-between">
-          <label className="text-[10px] font-black uppercase tracking-wider text-neutral-400">
-            Prompt
+      {/* Prompt Card */}
+      <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] flex-1 flex flex-col gap-2 min-h-[170px] relative z-0">
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <label className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+            <Sparkles className="size-3.5 text-[#c8f135]" />
+            <span>Scene Prompt</span>
           </label>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleVertexMcpEnhancePrompt}
               disabled={isMcpEnhancing}
-              className="px-2 py-0.5 rounded-lg bg-neutral-800/80 hover:bg-neutral-800 border border-white/10 text-neutral-200 hover:text-white text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
-              title="Enhance with Gemini MCP"
+              className="px-2 py-1 rounded-full bg-neutral-950/90 hover:bg-neutral-800 border border-white/[0.09] text-neutral-200 hover:text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
             >
               {isMcpEnhancing ? (
                 <>
@@ -305,8 +300,7 @@ export function SeedanceTab({
               type="button"
               onClick={handleAstraWritePrompt}
               disabled={isAstraWriting}
-              className="px-2 py-0.5 rounded-lg bg-neutral-800/80 hover:bg-neutral-800 border border-white/10 text-neutral-200 hover:text-white text-[9px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
-              title="Write prompt with Astra AI"
+              className="px-2 py-1 rounded-full bg-neutral-950/90 hover:bg-neutral-800 border border-white/[0.09] text-neutral-200 hover:text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
             >
               {isAstraWriting ? (
                 <>
@@ -315,11 +309,27 @@ export function SeedanceTab({
                 </>
               ) : (
                 <>
-                  <Sparkles className="size-2.5 text-neutral-300" />
+                  <Wand2 className="size-2.5 text-neutral-300" />
                   <span>Astra AI</span>
                 </>
               )}
             </button>
+            {isMobileKeyboardOpen && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  textareaRef?.current?.blur();
+                  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                    document.activeElement.blur();
+                  }
+                }}
+                className="md:hidden px-2.5 py-1 rounded-full bg-[#c8f135] text-black text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Check className="size-2.5 stroke-[3]" />
+                <span>Done</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -331,37 +341,22 @@ export function SeedanceTab({
           onSelect={updateCursorState}
           onKeyUp={updateCursorState}
           onMouseUp={updateCursorState}
-          placeholder="Describe what happens in your scene. Type @ to reference loaded images, videos, or audio"
+          placeholder="Describe what happens in your scene. Type @ to tag loaded images, videos, or audio"
           rows={5}
-          className="w-full bg-transparent p-2 text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed font-medium caret-[#c8f135] selection:bg-[#c8f135]/30 selection:text-white min-h-[100px] border border-white/5 rounded-xl"
+          className="w-full flex-1 bg-neutral-950/85 border border-white/[0.08] focus:border-[#c8f135]/70 rounded-xl p-2.5 text-[16px] md:text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed caret-[#c8f135] min-h-[120px] select-text touch-manipulation transition-colors"
         />
 
-        {/* Bottom Inner Prompt Row */}
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center justify-between text-[10px]">
           <button
             type="button"
             onClick={() => setShowRefBoard(!showRefBoard)}
-            className="text-[9.5px] font-mono text-zinc-400 hover:text-white flex items-center gap-1 transition-colors"
+            className="font-mono text-neutral-400 hover:text-[#c8f135] transition-colors cursor-pointer"
           >
-            <span>@ Reference Vault</span>
+            @ Reference Vault
           </button>
-
-          <button
-            type="button"
-            onClick={() => setGenerateAudio(!generateAudio)}
-            className={cn(
-              "flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[9.5px] font-bold transition-all",
-              generateAudio
-                ? "bg-[#c8f135]/20 border-[#c8f135]/40 text-[#c8f135]"
-                : "bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white"
-            )}
-          >
-            {generateAudio ? <Volume2 size={11} /> : <VolumeX size={11} />}
-            <span>{generateAudio ? 'SFX ON' : 'Audio OFF'}</span>
-          </button>
+          <span className="font-mono text-neutral-500 tabular-nums">{localPrompt.length}</span>
         </div>
       </div>
     </div>
   );
 }
-

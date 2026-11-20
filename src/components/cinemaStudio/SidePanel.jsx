@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../../lib/utils';
+import { useAppStore } from '../../store';
 import { useSidePanelState } from './sidepanel/hooks/useSidePanelState';
 import { SidePanelTabs } from './sidepanel/SidePanelTabs';
 import { PromptStudio } from './sidepanel/PromptStudio';
@@ -51,6 +52,7 @@ export const SidePanel = React.memo((props) => {
   } = props;
 
   const state = useSidePanelState(props);
+  const isMobileKeyboardOpen = useAppStore(s => s.isMobileKeyboardOpen);
 
   const renderPromptStudioWrapper = (placeholder) => (
     <PromptStudio
@@ -101,6 +103,7 @@ export const SidePanel = React.memo((props) => {
         transitionSubTab={state.transitionSubTab}
         setRemixEngine={state.setRemixEngine}
         motionEngine={state.motionEngine}
+        userCredits={state.userCredits}
       />
 
       {/* Hidden File Inputs */}
@@ -125,7 +128,7 @@ export const SidePanel = React.memo((props) => {
       ))}
 
       {/* 2. Scrollable Body Controls */}
-      <div className="flex-1 overflow-y-auto px-2.5 sm:px-4 py-3 space-y-3.5 custom-scrollbar pb-24">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-2 flex flex-col gap-2.5 custom-scrollbar">
         {(panelTab === 'seedance' || panelTab === 'seedance-2.5') ? (
           <SeedanceTab
             panelTab={panelTab}
@@ -258,8 +261,13 @@ export const SidePanel = React.memo((props) => {
             isVideoUploading={state.isVideoUploading}
           />
         )}
+      </div>
 
-        {/* Parameters Section (Ratio, Resolution, Duration, SFX, Engine) */}
+      {/* 3. Pinned Bottom Action Dock (hidden on mobile while soft keyboard is open so prompt & paste stay unobstructed) */}
+      <div className={cn(
+        "px-2 pt-2 pb-2.5 border-t border-white/[0.09] bg-neutral-950/95 backdrop-blur-xl shrink-0 z-20 space-y-2 mt-auto shadow-[0_-12px_32px_rgba(0,0,0,0.65)]",
+        isMobileKeyboardOpen && "hidden md:block"
+      )}>
         <ParametersSection
           panelTab={panelTab}
           transitionSubTab={state.transitionSubTab}
@@ -291,45 +299,49 @@ export const SidePanel = React.memo((props) => {
           motionRefVideoDuration={state.motionRefVideoDuration}
           motionMode={state.motionMode}
           setMotionMode={state.setMotionMode}
+          motionEngine={state.motionEngine}
+          characterOrientation={state.characterOrientation}
+          setCharacterOrientation={state.setCharacterOrientation}
+          backgroundSource={state.backgroundSource}
+          setBackgroundSource={state.setBackgroundSource}
           multiRefEngine={state.multiRefEngine}
           setMultiRefEngine={state.setMultiRefEngine}
           multiRefEngineOptions={state.multiRefEngineOptions}
           vortexDurationOptions={state.vortexDurationOptions}
           durationOptions={state.durationOptions}
         />
-      </div>
 
-      {/* 3. Sticky Action Bar Footer */}
-      <SidePanelFooter
-        panelTab={panelTab}
-        transitionSubTab={state.transitionSubTab}
-        activeEngine={activeEngine}
-        calculatedCredits={state.calculatedCredits}
-        userCredits={state.userCredits}
-        isCooldown={state.isCooldown}
-        isBusy={isBusy}
-        extensionSourceVideo={extensionSourceVideo}
-        triggerGenerateOmni={state.triggerGenerateOmni}
-        triggerGenerateRemix={state.triggerGenerateRemix}
-        triggerGenerateSeedance={state.triggerGenerateSeedance}
-        triggerGenerateMotion={state.triggerGenerateMotion}
-        triggerGenerateVeo={state.triggerGenerateVeo}
-        motionRefVideoPreview={state.motionRefVideoPreview}
-        motionRefVideo={state.motionRefVideo}
-        videoPreview={state.videoPreview}
-        promptText={promptText}
-        omniPromptText={omniPromptText}
-        localPrompt={state.localPrompt}
-        motionSubjectPreview={state.motionSubjectPreview}
-        motionSubjectImage={state.motionSubjectImage}
-        omniMultiImages={state.omniMultiImages}
-        omniMultiVideos={state.omniMultiVideos}
-        omniRefVideoPreview={state.omniRefVideoPreview}
-        canGenerate={canGenerate}
-        activeJobsCount={activeJobsCount}
-        maxConcurrent={maxConcurrent}
-        extensionDuration={extensionDuration}
-      />
+        <SidePanelFooter
+          panelTab={panelTab}
+          transitionSubTab={state.transitionSubTab}
+          activeEngine={activeEngine}
+          calculatedCredits={state.calculatedCredits}
+          userCredits={state.userCredits}
+          isCooldown={state.isCooldown}
+          isBusy={isBusy}
+          extensionSourceVideo={extensionSourceVideo}
+          triggerGenerateOmni={state.triggerGenerateOmni}
+          triggerGenerateRemix={state.triggerGenerateRemix}
+          triggerGenerateSeedance={state.triggerGenerateSeedance}
+          triggerGenerateMotion={state.triggerGenerateMotion}
+          triggerGenerateVeo={state.triggerGenerateVeo}
+          motionRefVideoPreview={state.motionRefVideoPreview}
+          motionRefVideo={state.motionRefVideo}
+          videoPreview={state.videoPreview}
+          promptText={promptText}
+          omniPromptText={omniPromptText}
+          localPrompt={state.localPrompt}
+          motionSubjectPreview={state.motionSubjectPreview}
+          motionSubjectImage={state.motionSubjectImage}
+          omniMultiImages={state.omniMultiImages}
+          omniMultiVideos={state.omniMultiVideos}
+          omniRefVideoPreview={state.omniRefVideoPreview}
+          canGenerate={canGenerate}
+          activeJobsCount={activeJobsCount}
+          maxConcurrent={maxConcurrent}
+          extensionDuration={extensionDuration}
+        />
+      </div>
 
       {/* 4. Gallery Picker Modal */}
       <GalleryPickerModal

@@ -214,15 +214,13 @@ export default function StoryboardTranscriptTab({
   };
 
   return (
-    <div className="p-3 sm:p-3.5 space-y-2.5 bg-[#0A0B0E] font-['Poppins',sans-serif]">
-      {/* Compact Header Bar with Chunk Grouping & Quick Scratch Toggle */}
-      <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="font-semibold text-white">Script Writer</span>
-
-          {/* Interval Grouping Switch: 10s default, 5s, or Full Script */}
+    <div className="p-2.5 sm:p-3 space-y-2.5 bg-[#0A0B0E]">
+      {/* Compact Single-Row Toolbar */}
+      <div className="rounded-xl border border-[#242938] bg-[#12141C] px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          {/* Interval Grouping Switch */}
           <div
-            className="inline-flex items-center rounded-lg bg-[#0A0B0E] border border-[#2A2E3D] p-0.5 text-[10px]"
+            className="inline-flex items-center rounded-lg bg-[#0A0B0E] border border-[#242938] p-0.5 text-[10.5px]"
             title="Group script into readable intervals"
           >
             {([
@@ -236,7 +234,7 @@ export default function StoryboardTranscriptTab({
                 onClick={() => setGroupSec(opt.id)}
                 className={`px-2 py-0.5 rounded-md font-semibold transition cursor-pointer ${
                   groupSec === opt.id
-                    ? "bg-sky-500/25 text-sky-200 border border-sky-400/40"
+                    ? "bg-[#1E2332] text-[#D5FF40]"
                     : "text-[#9CA3AF] hover:text-white"
                 }`}
               >
@@ -248,82 +246,42 @@ export default function StoryboardTranscriptTab({
           <button
             type="button"
             onClick={() => setQuickScratch((v) => !v)}
-            title="Toggle direct click to scratch or restore words"
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+            title="Tap any word to cut or restore it"
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border transition cursor-pointer ${
               quickScratch
-                ? "bg-rose-500/20 text-rose-200 border-rose-400/50"
-                : "bg-[#0A0B0E] text-[#9CA3AF] hover:text-white border-[#2A2E3D]"
+                ? "bg-[#FF3B5C]/15 text-rose-200 border-[#FF3B5C]/50"
+                : "bg-[#0A0B0E] text-[#9CA3AF] hover:text-white border-[#242938]"
             }`}
           >
-            <Scissors size={10} />
-            <span>{quickScratch ? "Scratching on click" : "Quick scratch"}</span>
+            <Scissors size={11} />
+            <span>{quickScratch ? "Tap-to-Cut On" : "Tap to Cut"}</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {selectedWord && (
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#0A0B0E] border border-[#2A2E3D] px-2.5 py-0.5 text-[10px]">
-              <span className="text-white font-semibold truncate max-w-[110px]">
-                &ldquo;{selectedWord.word}&rdquo;
-              </span>
-              <span className="mono text-[#9CA3AF]">
-                {selectedWord.start.toFixed(1)}s
-              </span>
-              {userCuts.some((c: any) => {
-                const mid = wordMidpoint(selectedWord);
-                return mid >= c.start && mid <= c.end;
-              }) ? (
-                <button
-                  type="button"
-                  onClick={() => toggleWordCut(selectedWord)}
-                  className="text-[#D5FF40] font-bold hover:underline cursor-pointer"
-                >
-                  Restore
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => toggleWordCut(selectedWord)}
-                  className="text-rose-300 font-bold hover:underline cursor-pointer"
-                >
-                  Scratch
-                </button>
-              )}
-            </div>
-          )}
-
+        <div className="flex items-center gap-2">
           {userCuts.length > 0 && (
             <button
               type="button"
               onClick={() => setUserCuts([])}
-              title="Restore all scratched words"
-              className="inline-flex items-center gap-1 text-[10px] text-emerald-300/85 hover:text-emerald-200 transition cursor-pointer"
+              title="Restore all cut words"
+              className="inline-flex items-center gap-1 text-[10.5px] text-[#9CA3AF] hover:text-[#D5FF40] transition cursor-pointer"
             >
-              <Undo2 size={10} />
-              <span>Restore all</span>
+              <Undo2 size={11} />
+              <span>Restore</span>
             </button>
           )}
-
-          <div className="hidden lg:flex items-center gap-2 text-[10px] text-[#9CA3AF] mr-1">
-            <span className="inline-flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400" /> Cut
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Kept
-            </span>
-          </div>
 
           {pipelineBRunId && (
             <button
               type="button"
               disabled={isRebuilding || disabled}
               onClick={handleApplyChanges}
-              className="text-[10.5px] font-bold px-3 py-1 rounded-full bg-sky-400 text-[#0A0B0E] hover:bg-sky-300 transition inline-flex items-center gap-1.5 active:scale-95 cursor-pointer disabled:opacity-50"
+              className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#D5FF40] text-[#0A0B0E] hover:bg-[#C0EC2B] transition inline-flex items-center gap-1.5 active:scale-95 cursor-pointer disabled:opacity-50"
             >
               {isRebuilding ? (
                 <>
                   <Loader2 size={11} className="animate-spin" />
-                  <span>Updating...</span>
+                  <span>Updating</span>
                 </>
               ) : rebuildSuccess ? (
                 <>
@@ -333,13 +291,47 @@ export default function StoryboardTranscriptTab({
               ) : (
                 <>
                   <RefreshCw size={11} />
-                  <span>Apply Changes</span>
+                  <span>Apply</span>
                 </>
               )}
             </button>
           )}
         </div>
       </div>
+
+      {/* Selected Word Action Pill (only shown when a word is tapped) */}
+      {selectedWord && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[#242938] bg-[#12141C] px-3 py-1.5 text-[11px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-white font-semibold truncate">
+              &ldquo;{selectedWord.word}&rdquo;
+            </span>
+            <span className="mono text-[10px] text-[#7E828E] tabular-nums">
+              {selectedWord.start.toFixed(1)}s
+            </span>
+          </div>
+          {userCuts.some((c: any) => {
+            const mid = wordMidpoint(selectedWord);
+            return mid >= c.start && mid <= c.end;
+          }) ? (
+            <button
+              type="button"
+              onClick={() => toggleWordCut(selectedWord)}
+              className="text-[#D5FF40] font-bold hover:underline cursor-pointer shrink-0"
+            >
+              Restore Word
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => toggleWordCut(selectedWord)}
+              className="text-[#FF3B5C] font-bold hover:underline cursor-pointer shrink-0"
+            >
+              Cut Word
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Wide Readable Script Flow Grouped by 10s / 5s / Full */}
       {blocks.length === 0 ? (

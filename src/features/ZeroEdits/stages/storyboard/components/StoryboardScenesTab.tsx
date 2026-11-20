@@ -1,11 +1,7 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
-import { RefreshCw, LayoutList, LayoutGrid, Clock, Play } from "lucide-react";
-import Pip, { PIP_MOOD_META, inferPipScenePersona } from "@zeroedits/components/Pip";
-import { StoryboardBeat, sceneTiming } from "../storyboardTypes";
-import StoryboardScenesPills from "./StoryboardScenesPills";
+import { RefreshCw, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { StoryboardBeat, sceneTiming, suppliedText } from "../storyboardTypes";
 import StoryboardSceneRecreateComposer from "./StoryboardSceneRecreateComposer";
-import StoryboardSceneInspectCard from "./StoryboardSceneInspectCard";
 
 interface StoryboardScenesTabProps {
   beats: StoryboardBeat[];
@@ -51,7 +47,6 @@ export default function StoryboardScenesTab({
   beats,
   activeIndex,
   setSelectedScene,
-  cycling,
   setCycling,
   disabled,
   isRecreatingScene,
@@ -75,272 +70,222 @@ export default function StoryboardScenesTab({
   regenerateSelectedScene,
   onRecreateScene,
   onEdit,
-  activeScene,
-  script,
-  visual,
-  voiceover,
-  sceneDetails,
   editPlan,
   pipeline,
   pipelineBRunId,
   storyboard,
   onSeekTime,
 }: StoryboardScenesTabProps) {
-  const [viewMode, setViewMode] = useState<"card" | "overview">("card");
+  // Start collapsed when multiple scenes exist so mobile shows the whole story at a glance
+  const [expandedScene, setExpandedScene] = useState<number | null>(
+    beats.length === 1 ? 0 : null
+  );
+  const [detailsOpenFor, setDetailsOpenFor] = useState<number | null>(null);
 
-  const toggleRecreate = () => {
+  const openRecreateFor = (beat: StoryboardBeat, idx: number) => {
     setCycling(false);
-    if (recreateOpenForScene === activeIndex) {
+    setSelectedScene(idx);
+    setExpandedScene(idx);
+    if (recreateOpenForScene === idx) {
       setRecreateOpenForScene(null);
     } else {
-      setRecreateOpenForScene(activeIndex);
+      setRecreateOpenForScene(idx);
       setRecreatePrompt("");
       setFastPacedEdit(false);
-      setRecreateStartSec(
-        typeof activeScene.start === "number" ? String(activeScene.start) : ""
-      );
-      setRecreateEndSec(
-        typeof activeScene.end === "number" ? String(activeScene.end) : ""
-      );
+      setRecreateStartSec(typeof beat.start === "number" ? String(beat.start) : "");
+      setRecreateEndSec(typeof beat.end === "number" ? String(beat.end) : "");
     }
   };
 
-  const scenePersona = inferPipScenePersona(activeScene, activeIndex, beats.length);
-  const sceneMood = scenePersona.mood;
-
   return (
-    <div className="font-['Geist',sans-serif] bg-[#0A0B0E]">
-      {/* Pill-Style Scene Selector */}
-      <StoryboardScenesPills
-        beats={beats}
-        activeIndex={activeIndex}
-        setSelectedScene={setSelectedScene}
-        setCycling={setCycling}
-      />
+    <div className="bg-[#0A0B0E] font-['Geist',sans-serif]">
+      <div className="divide-y divide-[#222736]/80">
+        {beats.map((beat, bIdx) => {
+          const isExpanded = expandedScene === bIdx || recreateOpenForScene === bIdx;
+          const isSelected = activeIndex === bIdx;
+          const beatScript = suppliedText(beat.spokenReference || beat.script);
+          const beatVoiceover = suppliedText(beat.voiceover);
+          const beatVisual = suppliedText(beat.visualDesc || beat.description);
+          const previewText = beatScript || beatVoiceover || beatVisual || "Visual scene";
 
-      <div className="px-3 pt-2 pb-3 sm:px-3.5 sm:pb-3.5">
-        {/* Play/Pause, View Mode, and Recreate Header Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-[10.5px] font-semibold">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCycling(!cycling)}
-              className="text-sky-300 hover:text-sky-200 hover:underline cursor-pointer"
+          const extraDetails: [string, string][] = ([
+            beatVoiceover && beatVoiceover !== beatScript ? ["Voiceover", beatVoiceover] : null,
+            suppliedText(beat.motion) ? ["Movement", suppliedText(beat.motion)] : null,
+            suppliedText(beat.camera) ? ["Camera", suppliedText(beat.camera)] : null,
+            suppliedText(beat.transition) ? ["Transition", suppliedText(beat.transition)] : null,
+            suppliedText(beat.sound) ? ["Sound", suppliedText(beat.sound)] : null,
+          ].filter(Boolean) as [string, string][]);
+
+          const timingLabel = sceneTiming(beat);
+          const showDetails = detailsOpenFor === bIdx;
+
+          return (
+            <div
+              key={`${beat.id ?? bIdx}-${bIdx}`}
+              className={
+                isExpanded
+                  ? "bg-[#11141E] border-l-2 border-l-[#D5FF40]"
+                  : "bg-[#0A0B0E] hover:bg-[#12151E]/80 transition-colors"
+              }
             >
-              {cycling ? "Pause scenes" : "Play scenes"}
-            </button>
-            <span className="text-[#2A2E3D]">·</span>
-            {/* View Mode Toggle */}
-            <div className="inline-flex items-center gap-1 rounded bg-[#14161D] p-0.5 border border-[#2A2E3D]">
+              {/* Compact 1-Tap Scene Header Row */}
               <button
                 type="button"
-                onClick={() => setViewMode("card")}
-                title="Single Scene Card View"
-                className={`px-1.5 py-0.5 rounded text-[9.5px] flex items-center gap-1 cursor-pointer transition ${
-                  viewMode === "card"
-                    ? "bg-sky-500/20 text-sky-200 border border-sky-400/40 font-bold"
-                    : "text-[#C0C2B8] hover:text-white"
-                }`}
+                aria-expanded={isExpanded}
+                onClick={() => {
+                  setCycling(false);
+                  setSelectedScene(bIdx);
+                  if (typeof beat.start === "number" && onSeekTime) {
+                    onSeekTime(beat.start);
+                  }
+                  if (isExpanded && recreateOpenForScene === bIdx) {
+                    setRecreateOpenForScene(null);
+                  }
+                  setExpandedScene(isExpanded ? null : bIdx);
+                }}
+                className="w-full px-3 sm:px-3.5 py-2.5 flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D5FF40]"
               >
-                <LayoutGrid size={10} />
-                <span>Focus</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("overview")}
-                title="All Scenes Overview View"
-                className={`px-1.5 py-0.5 rounded text-[9.5px] flex items-center gap-1 cursor-pointer transition ${
-                  viewMode === "overview"
-                    ? "bg-sky-500/20 text-sky-200 border border-sky-400/40 font-bold"
-                    : "text-[#C0C2B8] hover:text-white"
-                }`}
-              >
-                <LayoutList size={10} />
-                <span>Overview</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={disabled || isRecreatingScene}
-              onClick={toggleRecreate}
-              className="inline-flex items-center gap-1 rounded-full border border-violet-400/45 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30 px-2.5 py-0.5 text-[10px] font-bold transition cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw size={10} className={isRecreatingScene ? "animate-spin" : ""} />
-              <span>
-                {recreateOpenForScene === activeIndex
-                  ? "Close Recreate"
-                  : `Recreate Scene ${activeIndex + 1}`}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* View Mode 1: All Scenes Overview (Smart & Short List) */}
-        {viewMode === "overview" ? (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between px-1 text-[9px] mono font-bold uppercase tracking-widest text-[#9CA3AF]">
-              <span>Storyline Breakdown ({beats.length} beats)</span>
-              <span>Click beat to preview</span>
-            </div>
-
-            {beats.map((beat, bIdx) => {
-              const isSelected = activeIndex === bIdx;
-              const beatText = beat.spokenReference || beat.script || beat.voiceover || beat.description || "";
-              return (
-                <div
-                  key={`${beat.id || bIdx}`}
-                  onClick={() => {
-                    setSelectedScene(bIdx);
-                    setCycling(false);
-                    if (typeof beat.start === "number" && onSeekTime) {
-                      onSeekTime(beat.start);
-                    }
-                  }}
-                  className={`rounded-lg border p-2 transition cursor-pointer flex items-center justify-between gap-2 ${
-                    isSelected
-                      ? "border-sky-400/60 bg-sky-500/10 shadow-2xs"
-                      : "border-[#2A2E3D]/50 bg-[#12141A] hover:border-sky-400/35"
+                <span
+                  className={`mono text-[10px] font-bold size-6 rounded-md grid place-items-center shrink-0 tabular-nums transition-colors ${
+                    isExpanded
+                      ? "bg-[#D5FF40] text-[#0A0B0E]"
+                      : isSelected
+                      ? "bg-[#1E2332] text-[#D5FF40] border border-[#D5FF40]/35"
+                      : "bg-[#14161D] text-[#949EBA] border border-[#242938]"
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <span
-                      className={`mono text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                        isSelected
-                          ? "bg-sky-400 text-[#0A0B0E]"
-                          : "bg-[#0A0B0E] text-[#9CA3AF] border border-[#2A2E3D]"
+                  {String(bIdx + 1).padStart(2, "0")}
+                </span>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12.5px] font-semibold text-white truncate">
+                      {beat.label || `Scene ${bIdx + 1}`}
+                    </span>
+                    {timingLabel && (
+                      <span className="mono text-[10px] text-[#7E828E] tabular-nums shrink-0">
+                        {timingLabel}
+                      </span>
+                    )}
+                  </div>
+                  {!isExpanded && (
+                    <p className="mt-0.5 text-[11.5px] text-[#9CA3AF] truncate">
+                      {previewText}
+                    </p>
+                  )}
+                </div>
+
+                <ChevronDown
+                  size={15}
+                  className={`shrink-0 text-[#7E828E] transition-transform duration-150 ${
+                    isExpanded ? "rotate-180 text-[#D5FF40]" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {/* Expanded Flat Scene Content */}
+              {isExpanded && (
+                <div className="px-3 sm:px-3.5 pb-3 pt-0.5 pl-[46px] sm:pl-[48px] space-y-2.5">
+                  {/* Dialogue / Script */}
+                  <p className="text-[13px] leading-relaxed text-white whitespace-pre-wrap break-words text-pretty">
+                    {beatScript || beatVoiceover || "Visual-only scene with no spoken text."}
+                  </p>
+
+                  {/* Concise Visual Direction */}
+                  {beatVisual && (
+                    <p className="text-[11.5px] leading-snug text-[#9CA3AF] whitespace-pre-wrap break-words text-pretty">
+                      <span className="font-semibold text-[#C0C2B8]">Visual: </span>
+                      {beatVisual}
+                    </p>
+                  )}
+
+                  {/* Scene Actions */}
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={disabled || isRecreatingScene}
+                      onClick={() => openRecreateFor(beat, bIdx)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] ${
+                        recreateOpenForScene === bIdx
+                          ? "bg-[#D5FF40] text-[#0A0B0E]"
+                          : "border border-[#2A2E3D] bg-[#181C26] text-white hover:border-[#D5FF40]/60"
                       }`}
                     >
-                      0{bIdx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-white truncate">
-                          {beat.label}
-                        </span>
-                        <span className="mono text-[8.5px] text-sky-300/90 font-medium shrink-0">
-                          {sceneTiming(beat)}
-                        </span>
-                      </div>
-                      {beatText && (
-                        <p className="text-[10px] text-[#A1A1AA] truncate mt-0.5">
-                          &ldquo;{beatText}&rdquo;
-                        </p>
-                      )}
-                    </div>
+                      <RefreshCw
+                        size={11}
+                        className={isRecreatingScene && recreateOpenForScene === bIdx ? "animate-spin" : ""}
+                      />
+                      <span>
+                        {recreateOpenForScene === bIdx ? "Close Editor" : "Edit Scene"}
+                      </span>
+                    </button>
+
+                    {extraDetails.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={showDetails}
+                        onClick={() => setDetailsOpenFor(showDetails ? null : bIdx)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#242938] bg-[#14161D] hover:text-white px-2.5 py-1.5 text-[11px] font-medium text-[#9CA3AF] transition cursor-pointer"
+                      >
+                        <SlidersHorizontal size={11} />
+                        <span>{showDetails ? "Hide Details" : "Details"}</span>
+                      </button>
+                    )}
                   </div>
 
-                  <span className={`mono text-[9px] font-bold shrink-0 ${isSelected ? "text-emerald-300" : "text-sky-300/80"}`}>
-                    {isSelected ? "Active" : "Jump"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          /* View Mode 2: Focused Scene Card */
-          <motion.article
-            key={activeIndex}
-            initial={{ opacity: 0, y: 8, scale: 0.99 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.35 }}
-            aria-label={`Scene ${activeIndex + 1}: ${activeScene.label}`}
-            className="overflow-hidden rounded-xl border border-[#2A2E3D] bg-[#14161D] shadow-[0_4px_18px_rgba(0,0,0,0.5)]"
-          >
-            <div className="px-3.5 py-3 sm:px-4">
-              {/* Meta status bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 mono text-[8.5px] uppercase tracking-[0.12em] text-[#C0C2B8]">
-                <span className="text-sky-300 font-semibold">
-                  Scene {String(activeIndex + 1).padStart(2, "0")} /{" "}
-                  {String(beats.length).padStart(2, "0")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0C0C0E] border border-[#2A2E3D] px-2 py-0.5 text-[8.5px] font-bold text-white">
-                    <Pip mood={sceneMood} size={15} interactive={false} />
-                    <span>Zee: {PIP_MOOD_META[sceneMood]?.label}</span>
-                  </span>
-                  <span className="text-[#9CA3AF]">{sceneTiming(activeScene)}</span>
-                </div>
-              </div>
+                  {/* Single Collapsible Technical Details */}
+                  {showDetails && extraDetails.length > 0 && (
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-[#242938] bg-[#0A0B0E] p-2.5">
+                      {extraDetails.map(([label, value]) => (
+                        <div key={label} className="min-w-0">
+                          <dt className="mono text-[9px] uppercase tracking-wider text-[#7E828E]">
+                            {label}
+                          </dt>
+                          <dd className="mt-0.5 text-[11.5px] leading-snug text-[#D6D9E2] break-words">
+                            {value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
 
-              {/* Inline Single-Scene Recreate Composer */}
-              {recreateOpenForScene === activeIndex && (
-                <StoryboardSceneRecreateComposer
-                  activeIndex={activeIndex}
-                  activeScene={activeScene}
-                  recreateStartSec={recreateStartSec}
-                  setRecreateStartSec={setRecreateStartSec}
-                  recreateEndSec={recreateEndSec}
-                  setRecreateEndSec={setRecreateEndSec}
-                  isPipelineB={isPipelineB}
-                  fastPacedEdit={fastPacedEdit}
-                  setFastPacedEdit={setFastPacedEdit}
-                  disabled={disabled}
-                  isRecreatingScene={isRecreatingScene}
-                  isLoadingSuggestions={isLoadingSuggestions}
-                  setIsLoadingSuggestions={setIsLoadingSuggestions}
-                  setRecreateError={setRecreateError}
-                  setSceneSuggestions={setSceneSuggestions}
-                  sceneSuggestions={sceneSuggestions}
-                  recreatePrompt={recreatePrompt}
-                  setRecreatePrompt={setRecreatePrompt}
-                  regenerateSelectedScene={regenerateSelectedScene}
-                  onRecreateScene={onRecreateScene}
-                  onEdit={onEdit}
-                  recreateError={recreateError}
-                  pipeline={pipeline}
-                  pipelineBRunId={pipelineBRunId}
-                  storyboard={storyboard}
-                  editPlan={editPlan}
-                />
-              )}
-
-              {/* Scene Header & Spoken Dialogue */}
-              <h4 className="mt-2 text-[10px] font-black uppercase tracking-widest text-sky-300">
-                {activeScene.label}
-              </h4>
-              <div className="mt-1.5 border-l-2 border-amber-400/80 pl-2.5">
-                <p className="mb-0.5 mono text-[8px] uppercase tracking-widest text-amber-300/90">
-                  {script ? "Spoken Dialogue (Synced)" : "Visual storytelling"}
-                </p>
-                <p
-                  className={`whitespace-pre-wrap break-words ${
-                    script
-                      ? "font-['Geist',sans-serif] text-[15px] sm:text-[16px] leading-[1.5] text-white font-medium"
-                      : "text-[12px] leading-relaxed text-[#949EBA]"
-                  }`}
-                >
-                  {script || "This scene is led by visuals, with no on-screen text specified."}
-                </p>
-              </div>
-
-              {/* Interactive Scene-Aware Zee Director Reaction (hidden while generating so StoryboardBottomActions shows a single status box) */}
-              {!disabled && (
-                <div className="mt-3 rounded-xl border border-[#2A2E3D]/80 bg-[#0D0F16] px-3 py-2">
-                  <Pip
-                    mood={scenePersona.mood}
-                    action={scenePersona.action}
-                    size={44}
-                    orientation="horizontal"
-                    interactive={true}
-                    showDialogue={true}
-                    question={scenePersona.commentary}
-                  />
+                  {/* Inline Edit / Recreate Composer */}
+                  {recreateOpenForScene === bIdx && (
+                    <StoryboardSceneRecreateComposer
+                      activeIndex={bIdx}
+                      activeScene={beat}
+                      recreateStartSec={recreateStartSec}
+                      setRecreateStartSec={setRecreateStartSec}
+                      recreateEndSec={recreateEndSec}
+                      setRecreateEndSec={setRecreateEndSec}
+                      isPipelineB={isPipelineB}
+                      fastPacedEdit={fastPacedEdit}
+                      setFastPacedEdit={setFastPacedEdit}
+                      disabled={disabled}
+                      isRecreatingScene={isRecreatingScene}
+                      isLoadingSuggestions={isLoadingSuggestions}
+                      setIsLoadingSuggestions={setIsLoadingSuggestions}
+                      setRecreateError={setRecreateError}
+                      setSceneSuggestions={setSceneSuggestions}
+                      sceneSuggestions={sceneSuggestions}
+                      recreatePrompt={recreatePrompt}
+                      setRecreatePrompt={setRecreatePrompt}
+                      regenerateSelectedScene={regenerateSelectedScene}
+                      onRecreateScene={onRecreateScene}
+                      onEdit={onEdit}
+                      recreateError={recreateError}
+                      pipeline={pipeline}
+                      pipelineBRunId={pipelineBRunId}
+                      storyboard={storyboard}
+                      editPlan={editPlan}
+                    />
+                  )}
                 </div>
               )}
             </div>
-
-            {/* Voiceover, Visual, and Motion Details */}
-            <StoryboardSceneInspectCard
-              activeIndex={activeIndex}
-              voiceover={voiceover}
-              visual={visual}
-              sceneDetails={sceneDetails}
-            />
-          </motion.article>
-        )}
+          );
+        })}
       </div>
     </div>
   );

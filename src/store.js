@@ -65,6 +65,8 @@ export const useAppStore = create((set, get) => ({
     userProfile: null,
     showClaimCreditsModal: false,
     setShowClaimCreditsModal: (show) => set({ showClaimCreditsModal: !!show }),
+    isMobileKeyboardOpen: false,
+    setIsMobileKeyboardOpen: (open) => set({ isMobileKeyboardOpen: !!open }),
 
     // Remix Template Pre-population Data
     remixInitialData: null,

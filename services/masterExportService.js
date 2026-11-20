@@ -64,7 +64,13 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         if (!nativeAudio) console.log(`[EXPORT] Voiceover ready: ${voiceoverPath}`);
         let voiceoverPublicUrl = '';
         if (!nativeAudio && voiceoverAudio && String(voiceoverAudio).startsWith('data:audio/')) {
-            voiceoverPublicUrl = await storageService.uploadToGCS(fs.readFileSync(voiceoverPath), `z3d-audio/voiceover-${taskId}-${Date.now()}.mp3`, 'audio/mpeg');
+            const cleanOwnerId = ownerUserId ? String(ownerUserId).trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+            const voiceStoragePath = cleanOwnerId
+                ? `users/${cleanOwnerId}/audio/voiceover-${taskId}-${Date.now()}.mp3`
+                : `z3d-audio/voiceover-${taskId}-${Date.now()}.mp3`;
+            voiceoverPublicUrl = storageOptions.pipelineC
+                ? await storageService.uploadToR2(fs.readFileSync(voiceoverPath), voiceStoragePath, 'audio/mpeg')
+                : await storageService.uploadToGCS(fs.readFileSync(voiceoverPath), voiceStoragePath, 'audio/mpeg');
         }
 
         let soundEffectsPath = '';

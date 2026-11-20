@@ -12,18 +12,24 @@ function DropUpSelect({
   className = "",
   triggerClassName = "",
   minMenuWidth = 220,
+  compact = false,
+  triggerIcon = null,
+  menuTitle = "",
+  ariaLabel = "",
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [pos, setPos] = useState({ bottom: '0px', left: '0px', width: 'auto', maxHeight: '280px' });
+  const [pos, setPos] = useState({ top: null, bottom: '0px', left: '0px', width: 'auto', maxHeight: '280px' });
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
+  const openedAtRef = useRef(0);
 
-  // Normalize options to a standard shape
   const normalizedOptions = options.map(opt => {
     if (typeof opt === 'object' && opt !== null) {
+      const resolvedLabel = opt.label !== undefined ? opt.label : (opt.name !== undefined ? opt.name : String(opt.id || opt.value));
       return {
         value: opt.id !== undefined ? opt.id : opt.value,
-        label: opt.label !== undefined ? opt.label : (opt.name !== undefined ? opt.name : String(opt.id || opt.value)),
+        label: resolvedLabel,
+        shortLabel: opt.shortLabel || resolvedLabel,
         icon: opt.icon || null,
         badge: opt.badge || null,
         cost: opt.cost !== undefined ? opt.cost : null,
@@ -33,6 +39,7 @@ function DropUpSelect({
     return {
       value: opt,
       label: String(opt),
+      shortLabel: String(opt),
       icon: null,
       badge: null,
       cost: null,
@@ -54,19 +61,35 @@ function DropUpSelect({
     }
     if (left < 10) left = 10;
 
-    const availableHeight = rect.top - 16;
-    const maxHeight = Math.max(140, Math.min(300, availableHeight));
+    const headerAllowance = menuTitle ? 36 : 14;
+    const availableAbove = rect.top - 14;
+    const availableBelow = window.innerHeight - rect.bottom - 14;
+    const openDownward = availableAbove < 210 && availableBelow > availableAbove;
 
-    setPos({
-      bottom: `${Math.max(10, window.innerHeight - rect.top + 6)}px`,
-      left: `${left}px`,
-      width: `${finalWidth}px`,
-      maxHeight: `${maxHeight}px`,
-    });
+    if (openDownward) {
+      const maxHeight = Math.max(140, Math.min(320, availableBelow - headerAllowance));
+      setPos({
+        top: `${Math.max(10, rect.bottom + 6)}px`,
+        bottom: null,
+        left: `${left}px`,
+        width: `${finalWidth}px`,
+        maxHeight: `${maxHeight}px`,
+      });
+    } else {
+      const maxHeight = Math.max(140, Math.min(320, availableAbove - headerAllowance));
+      setPos({
+        top: null,
+        bottom: `${Math.max(10, window.innerHeight - rect.top + 6)}px`,
+        left: `${left}px`,
+        width: `${finalWidth}px`,
+        maxHeight: `${maxHeight}px`,
+      });
+    }
   };
 
   const toggleDropdown = () => {
     if (!isOpen) {
+      openedAtRef.current = Date.now();
       updatePosition();
     }
     setIsOpen(prev => !prev);
@@ -75,7 +98,7 @@ function DropUpSelect({
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleOutsideClick = (e) => {
+    const handleOutsidePointer = (e) => {
       if (
         triggerRef.current && !triggerRef.current.contains(e.target) &&
         menuRef.current && !menuRef.current.contains(e.target)
@@ -84,18 +107,27 @@ function DropUpSelect({
       }
     };
 
-    const handleScrollOrResize = () => {
+    const handleExternalScroll = (e) => {
+      // Never close when scrolling inside the menu itself or during residual momentum right after opening
+      if (Date.now() - openedAtRef.current < 200) return;
+      if (menuRef.current && (menuRef.current === e.target || menuRef.current.contains(e.target))) {
+        return;
+      }
       setIsOpen(false);
     };
 
-    document.addEventListener('mousedown', handleOutsideClick);
-    window.addEventListener('scroll', handleScrollOrResize, { capture: true, passive: true });
-    window.addEventListener('resize', handleScrollOrResize, { passive: true });
+    const handleResize = () => {
+      setIsOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handleOutsidePointer);
+    window.addEventListener('scroll', handleExternalScroll, { capture: true, passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
 
     return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      window.removeEventListener('scroll', handleScrollOrResize, { capture: true });
-      window.removeEventListener('resize', handleScrollOrResize);
+      document.removeEventListener('pointerdown', handleOutsidePointer);
+      window.removeEventListener('scroll', handleExternalScroll, { capture: true });
+      window.removeEventListener('resize', handleResize);
     };
   }, [isOpen]);
 
@@ -144,35 +176,42 @@ function DropUpSelect({
   const theme = colorStyles[accentColor] || colorStyles.lime;
 
   return (
-    <div className={cn("relative w-full", className)}>
+    <div className={cn("relative", compact ? "w-auto shrink-0" : "w-full", className)}>
       <button
         ref={triggerRef}
         type="button"
         onClick={toggleDropdown}
+        aria-label={ariaLabel || menuTitle || placeholder}
         className={cn(
-          "w-full bg-neutral-900 border rounded-xl px-2.5 py-2 text-xs font-bold transition-colors flex items-center justify-between gap-1.5 cursor-pointer text-left select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
-          isOpen ? `${theme.activeBorder} ${theme.activeBg} text-neutral-100 shadow-lg` : "border-white/[0.08] hover:border-white/20 text-neutral-100",
+          compact
+            ? "h-8 px-2 rounded-full bg-neutral-900/95 border text-[11px] font-semibold transition-colors flex items-center justify-between gap-1 cursor-pointer text-left select-none whitespace-nowrap focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
+            : "w-full bg-neutral-900/90 border rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer text-left select-none focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
+          isOpen ? `${theme.activeBorder} ${theme.activeBg} text-neutral-100 shadow-lg` : "border-white/[0.09] hover:border-white/25 text-neutral-100",
           triggerClassName
         )}
       >
-        <div className="flex items-center gap-1.5 min-w-0 flex-1 truncate">
-          {selected?.icon && <span className="text-xs shrink-0">{selected.icon}</span>}
-          <span className="truncate text-xs font-bold">{selected?.label || placeholder}</span>
-          {selected?.badge && (
-            <span className={cn("text-[7.5px] font-black px-1.5 py-0.5 rounded border uppercase shrink-0", theme.badge)}>
+        <div className={cn("flex items-center min-w-0 flex-1 truncate", compact ? "gap-1" : "gap-1.5")}>
+          {(triggerIcon || selected?.icon) && (
+            <span className="shrink-0 flex items-center">{triggerIcon || selected.icon}</span>
+          )}
+          <span className={cn("truncate", compact ? "text-[11px] font-semibold" : "text-xs font-semibold")}>
+            {compact ? (selected?.shortLabel || placeholder) : (selected?.label || placeholder)}
+          </span>
+          {!compact && selected?.badge && (
+            <span className={cn("text-[9px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0", theme.badge)}>
               {selected.badge}
             </span>
           )}
-          {selected?.cost !== undefined && selected?.cost !== null && (
-            <span className="text-[8.5px] font-mono tabular-nums px-1 py-0.2 rounded bg-white/[0.05] border border-white/[0.08] text-neutral-300 shrink-0">
-              {selected.cost} Cr
+          {!compact && selected?.cost !== undefined && selected?.cost !== null && (
+            <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-neutral-300 shrink-0">
+              {selected.cost}⚡
             </span>
           )}
         </div>
         <ChevronDown
-          size={14}
+          size={compact ? 12 : 14}
           className={cn(
-            "text-neutral-400 transition-transform duration-200 shrink-0",
+            "text-neutral-400 transition-transform duration-150 shrink-0",
             isOpen ? "rotate-180 text-neutral-100" : ""
           )}
         />
@@ -188,18 +227,23 @@ function DropUpSelect({
             ref={menuRef}
             style={{
               position: 'fixed',
-              bottom: pos.bottom,
+              ...(pos.top ? { top: pos.top } : { bottom: pos.bottom }),
               left: pos.left,
               width: pos.width,
             }}
             className={cn(
-              "z-[9999] bg-neutral-900/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-2xl overflow-hidden ring-1 ring-white/[0.06] p-1.5 animate-in fade-in zoom-in-95 duration-150",
+              "z-[9999] bg-neutral-900/95 backdrop-blur-2xl border border-white/[0.1] rounded-2xl shadow-2xl overflow-hidden ring-1 ring-white/[0.06] p-1.5",
               theme.ring
             )}
           >
+            {menuTitle && (
+              <div className="px-2.5 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                {menuTitle}
+              </div>
+            )}
             <div
               style={{ maxHeight: pos.maxHeight }}
-              className="overflow-y-auto custom-scrollbar space-y-1"
+              className="overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar space-y-1"
             >
               {normalizedOptions.map((opt) => {
                 const isSelected = opt.value === value;
@@ -214,27 +258,27 @@ function DropUpSelect({
                     className={cn(
                       "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer group focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
                       isSelected
-                        ? `${theme.activeBg} ${theme.activeText} font-bold border border-white/10`
-                        : "hover:bg-white/[0.06] text-neutral-300 hover:text-neutral-100"
+                        ? `${theme.activeBg} ${theme.activeText} font-semibold border border-white/10`
+                        : "hover:bg-white/[0.06] text-neutral-200 hover:text-white border border-transparent"
                     )}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        {opt.icon && <span className="text-sm shrink-0">{opt.icon}</span>}
-                        <span className="text-xs truncate">{opt.label}</span>
+                        {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
+                        <span className="text-xs font-semibold truncate">{opt.label}</span>
                         {opt.badge && (
-                          <span className={cn("text-[7.5px] font-black px-1.5 py-0.5 rounded border uppercase shrink-0", theme.badge)}>
+                          <span className={cn("text-[9px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0", theme.badge)}>
                             {opt.badge}
                           </span>
                         )}
                         {opt.cost !== undefined && opt.cost !== null && (
-                          <span className="text-[8px] font-mono tabular-nums px-1 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-neutral-300 shrink-0">
-                            {opt.cost} Cr
+                          <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[#c8f135] shrink-0">
+                            {opt.cost}⚡
                           </span>
                         )}
                       </div>
                       {opt.desc && (
-                        <p className="text-[8px] text-neutral-400 font-mono truncate mt-0.5 pl-0.5">
+                        <p className="text-[10px] text-neutral-400 truncate mt-0.5">
                           {opt.desc}
                         </p>
                       )}

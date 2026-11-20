@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { useShorts } from '../../../hooks/useShorts';
 import { useAppStore, inferStudioFolder } from '../../../store';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
 import {
@@ -225,8 +226,8 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [showSidePanel, setShowSidePanel] = useState(false);
     const [panelTab, setPanelTab] = useState('veo');
     const [generateMode, setGenerateMode] = useState('image');
-    const [imageEngine, setImageEngine] = useState('gpt-image-2');
-    const [videoEngine, setVideoEngine] = useState('veo-3.1-fast-generate-preview');
+    const [imageEngine, setImageEngine] = useState('gpt-image-2.6-sunburst');
+    const [videoEngine, setVideoEngine] = useState('omni-flash');
     const [videoDuration, setVideoDuration] = useState(8);
     const [generateAudio, setGenerateAudio] = useState(false);
     const [omniTask, setOmniTask] = useState('auto');
@@ -266,7 +267,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         steps: [],
         meta: { calories: '', time: '', servings: 4 }
     });
-    const [quality, setQuality] = useState('medium');
+    const [quality, setQuality] = useState('auto');
     const [imageSize, setImageSize] = useState('1024x1024');
     const [specialIngredients, setSpecialIngredients] = useState([]);
     const [ingredientInput, setIngredientInput] = useState('');
@@ -396,11 +397,6 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const getRequiredCredits = (engineId, customDuration) => {
         const duration = customDuration ?? videoDuration;
         if (generateMode === 'image') {
-            if (engineId === 'gpt-image-2') {
-                if (quality === 'low') return 1;
-                if (quality === 'high') return 5;
-                return 3; // default medium (HD)
-            }
             return IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
         }
         if (engineId === 'omni-flash') {
@@ -459,25 +455,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         }
     }, [videoEngine, videoDuration]);
 
-    useEffect(() => {
-        if (generateMode === 'image' && imageEngine === 'gpt-image-2') {
-            const validValues = ['1024x1024', '2048x1152', '2160x3840'];
-            if (!validValues.includes(imageSize)) {
-                setImageSize('1024x1024');
-            }
-        }
-    }, [imageEngine, generateMode, imageSize]);
-
-    const getAvailableSizes = () => {
-        if (generateMode === 'image' && imageEngine === 'gpt-image-2') {
-            return [
-                { value: '1024x1024', label: '1:1 Square (Feed)',    desc: '1:1 social post & carousel', ratio: '1:1' },
-                { value: '2048x1152', label: '16:9 Landscape', desc: '16:9 widescreen & web', ratio: '16:9' },
-                { value: '2160x3840', label: '9:16 Story / Reel',     desc: '9:16 vertical video & story', ratio: '9:16' }
-            ];
-        }
-        return SIZE_OPTIONS;
-    };
+    const getAvailableSizes = () => SIZE_OPTIONS;
 
     const activeDurationOptions = (() => {
         const isOmni = videoEngine === 'omni' || videoEngine === 'omni-flash' || videoEngine === 'omni-flash-1.1' || videoEngine === 'gemini-omni-1.1-flash' || videoEngine === 'gemini-omni-1.1-flash-preview';
@@ -707,13 +685,36 @@ Any written text, characters, letters, numbers, and labels inside the image must
         }
     };
 
-    // ── Download helper (blob fetch to force save-as on cross-origin URLs) ─
+    // ── Download / Mobile Gallery Save helper ───────────────────────────────
     const downloadAsset = async (url, type = 'image') => {
-        const ext = type === 'video' ? 'mp4' : 'png';
+        if (!url) return;
+        const showToast = useAppStore.getState().showToast;
+        const isVideo = type === 'video' || String(url).includes('.mp4');
+        const ext = isVideo ? 'mp4' : 'png';
         const filename = `marketing-asset-${Date.now()}.${ext}`;
 
-        // Step 1: Try proxying through our backend (same-origin) so the
-        // browser's `download` attribute works on cross-origin CDN URLs.
+        try {
+            if (showToast) showToast(isVideo ? 'Preparing video to save...' : 'Preparing image to save...', 'info');
+            const result = await saveMediaToGallery({
+                url: resolveUrl(url),
+                filename,
+                kind: isVideo ? 'video' : 'image',
+                title: isVideo ? 'ZeroLens Marketing Video' : 'ZeroLens Marketing Image',
+            });
+            if (result.status === 'cancelled') return;
+            if (result.status === 'shared' || result.status === 'downloaded') {
+                if (showToast) showToast(result.message || 'Saved to your device!', 'success');
+                return;
+            }
+            if (result.status === 'needs_tap') {
+                if (showToast) showToast(result.message || 'Ready! Tap Save again to open Gallery sheet.', 'info');
+                return;
+            }
+        } catch (galleryErr) {
+            console.warn('[downloadAsset] Gallery save fallback:', galleryErr?.message);
+        }
+
+        // Fallback: proxy blob download
         try {
             const proxyUrl = getApiUrl(`/api/proxy-image?url=${encodeURIComponent(url)}`);
             const resp = await fetch(proxyUrl);
@@ -727,30 +728,12 @@ Any written text, characters, letters, numbers, and labels inside the image must
             a.click();
             document.body.removeChild(a);
             setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+            if (showToast) showToast('Saved to your device!', 'success');
             return;
         } catch (proxyErr) {
-            console.warn('[downloadAsset] Proxy failed, trying direct fetch:', proxyErr.message);
+            console.warn('[downloadAsset] Proxy failed, opening new tab:', proxyErr.message);
         }
 
-        // Step 2: Direct fetch (works if CDN has permissive CORS headers).
-        try {
-            const resp = await fetch(url);
-            if (!resp.ok) throw new Error('Direct fetch failed');
-            const blob = await resp.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
-            return;
-        } catch (directErr) {
-            console.warn('[downloadAsset] Direct fetch failed, opening new tab:', directErr.message);
-        }
-
-        // Step 3: Open in new tab — NEVER replace the current app page.
         window.open(url, '_blank', 'noopener,noreferrer');
     };
 
@@ -1032,8 +1015,8 @@ Any written text, characters, letters, numbers, and labels inside the image must
         setIsPostProcessing(true);
         try {
             const payload = {
-                model: 'gpt-image-2',
-                prompt: 'Add the logo from the second image to the top-right corner of the first image. Keep it clean, proportional, and subtle. Preserve all food content and colors exactly.',
+                model: 'gpt-image-2.6-sunburst',
+                prompt: 'Add the logo from the second image to the top-right corner of the first image. Keep it clean, proportional, and subtle. Preserve all subject content and colors exactly.',
                 quality,
                 size: imageSize,
                 userId: currentUserId,
@@ -1064,7 +1047,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
         setIsPostProcessing(true);
         try {
             const payload = {
-                model: 'gpt-image-2',
+                model: 'gpt-image-2.6-sunburst',
                 prompt: editInstruction.trim(),
                 quality,
                 size: imageSize,
@@ -1549,14 +1532,24 @@ Any written text, characters, letters, numbers, and labels inside the image must
             const secondImageToSend = (imageToSend && logoImage && referenceImages.length > 0)
                 ? logoImage
                 : undefined;
-            // Combine base art-director system prompt + selected marketing format
             const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
             const marketingSystemPrompt = [
                 MARKETING_BASE_SYSTEM_PROMPT,
                 `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}`,
             ].filter(Boolean).join('\n\n').trim();
-            const isGptImage = imageEngine.includes('gpt');
-            const finalPrompt = isGptImage
+            const isOpenAIModel = imageEngine.includes('gpt') || imageEngine.includes('sunburst') || imageEngine.includes('flare');
+            const isNanoBanana2 = imageEngine === 'nano-banana-2';
+            const resolvedAspectRatio = getGeminiAspectRatio(imageSize);
+            const openAISizeMap = {
+                '1024x1024': '1024x1024',
+                '1080x1350': '1024x1536',
+                '1024x1365': '1024x1536',
+                '1024x1536': '1024x1536',
+                '1024x1792': '1024x1536',
+                '1536x1024': '1536x1024',
+                '1792x1024': '1536x1024',
+            };
+            const finalPrompt = isOpenAIModel
                 ? [marketingSystemPrompt, textPrompt].filter(Boolean).join('\n\n').trim()
                 : textPrompt;
 
@@ -1564,19 +1557,23 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 model: imageEngine,
                 prompt: finalPrompt,
                 systemInstruction: marketingSystemPrompt,
-                quality,
-                size: imageSize,
+                quality: isNanoBanana2 ? 'medium' : quality,
+                aspectRatio: resolvedAspectRatio,
+                aspect_ratio: resolvedAspectRatio,
+                size: isOpenAIModel ? (openAISizeMap[imageSize] || '1024x1024') : imageSize,
                 userId: currentUserId,
                 image: imageToSend,
                 secondImage: secondImageToSend,
                 referenceImages: payloadReferenceImages,
                 folder: 'marketing',
                 campaignType: marketingCampaignType,
-                ...(imageEngine === 'gpt-image-2' ? {
-                    format: imageFormat,
-                    output_compression: imageCompression,
-                    background: imageBackground
-                } : {})
+                ...(isNanoBanana2 ? {
+                    imageSize: '2K',
+                    resolution: '2K',
+                } : {
+                    output_format: imageFormat,
+                    background: imageBackground,
+                })
             };
 
             const resp = await fetch(getApiUrl('/api/generate-image'), {

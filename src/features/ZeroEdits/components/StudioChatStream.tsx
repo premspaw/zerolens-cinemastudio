@@ -1,26 +1,38 @@
 import React from "react";
 import {
   Lock,
-  Scissors,
   Play,
-  Download,
-  Sparkles,
   RefreshCw,
-  ChevronDown,
+  Loader2,
+  Scissors,
 } from "lucide-react";
 import Pip, {
-  type PipMood,
-  type PipAction,
   inferPipMoodFromContext,
   cleanZeeDialogue,
 } from "./Pip";
 import WonderStoryboard from "../stages/WonderStoryboard";
 import { ENGINE_OPTIONS } from "../types";
-import { estimateReelCost, USD_TO_INR, SHORTS_PER_REEL } from "../lib/pricing";
+import { estimateReelCost, SHORTS_PER_REEL } from "../lib/pricing";
 import type { StudioProject } from "../lib/studio-projects";
 import type { ChatMessageItem, Beat } from "../types";
 
 const EMPTY_BEATS: any[] = [];
+
+function getReadableStoryboardTitle(message: ChatMessageItem): string {
+  const raw = String(
+    message.storyboard?.title ||
+      message.audioStory?.title ||
+      message.proceduralStory?.title ||
+      message.topic ||
+      message.text ||
+      "Untitled Video"
+  )
+    .replace(/\*\*/g, "")
+    .replace(/^✨\s*/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return raw || "Untitled Video";
+}
 
 export interface StudioChatStreamProps {
   chatContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -205,6 +217,23 @@ export default function StudioChatStream({
 
       {visibleMessages.map((message, messageIndex) => {
         const isSelectedReel = activeMessage?.id === message.id;
+        const isPipelineB = message.pipeline === "pipeline-b" || Boolean(message.editPlan);
+        const title = getReadableStoryboardTitle(message);
+        const beatCount = message.beats?.length || 0;
+        const cleanDuration = Number(message.editPlan?.cleanDuration || 0);
+        const cutDuration = Number(message.editPlan?.cutDuration || 0);
+        const cost =
+          message.tokenUsage?.totalTokens || message.shortsCharged !== undefined
+            ? estimateReelCost(message)
+            : null;
+        const hasTokens = Boolean(message.tokenUsage?.totalTokens);
+        const isBusy =
+          Boolean(message.typing) ||
+          message.generationStatus === "rendering" ||
+          (message.generationStatus === "storyboarding" && !isPipelineB);
+        const isAwaitingCutApproval =
+          isPipelineB && message.generationStatus === "storyboarding";
+
         return (
           <div
             key={message.id}
@@ -214,306 +243,284 @@ export default function StudioChatStream({
                 ? (latestMessageRef as React.RefObject<HTMLDivElement>)
                 : undefined
             }
-            className="flex w-full max-w-[780px] mx-auto scroll-mt-24 transition-all duration-300 justify-start"
+            className="flex w-full max-w-[780px] mx-auto scroll-mt-24 transition-all duration-200 justify-start"
           >
             <div className="w-full flex flex-col gap-2">
-                <div
-                  className={`rounded-[20px] bg-[#14161D] border transition-all duration-300 shadow-[0_10px_30px_-14px_rgba(0,0,0,0.5)] overflow-hidden ${
-                    isSelectedReel
-                      ? "border-[#D5FF40] ring-4 ring-[#D5FF40]/10 shadow-[0_16px_40px_-16px_rgba(213,255,64,0.2)]"
-                      : "border-[#2A2E3D]"
-                  }`}
-                >
-                  {/* Single Unified Header (Desktop & Mobile) showing tokens, ₹ amount, and Shorts credits */}
-                  <div className="flex flex-wrap lg:flex-nowrap px-3 lg:px-4 py-2 lg:py-2.5 items-center justify-between gap-2 border-b border-[#2A2E3D]/60 bg-[#0A0B0E]/50">
-                    <div className="flex items-center gap-2 lg:gap-2.5 min-w-0">
-                      <div className="shrink-0 flex items-center justify-center">
-                        <Pip
-                          mood={
+              <div
+                className={`rounded-2xl bg-[#14161D] border transition-colors duration-200 overflow-hidden ${
+                  isSelectedReel
+                    ? "border-[#D5FF40]/55 shadow-[0_12px_32px_-16px_rgba(213,255,64,0.22)]"
+                    : "border-[#2A2E3D]"
+                }`}
+              >
+                {/* Compact Single-Row Storyboard Header */}
+                <div className="flex items-center justify-between gap-2.5 px-3 sm:px-4 py-2.5 border-b border-[#2A2E3D]/70 bg-[#12141C]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMessageId(message.id);
+                      setIsMobilePreviewOpen(true);
+                    }}
+                    className="min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] rounded-lg"
+                    title={title}
+                  >
+                    <h3 className="text-[13px] sm:text-[14px] font-semibold text-white truncate leading-snug text-balance">
+                      {title}
+                    </h3>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mono text-[10px] text-[#9CA3AF] tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className={`size-1.5 rounded-full shrink-0 ${
                             message.generationStatus === "error"
-                              ? "concerned"
-                              : message.typing ||
-                                (isGenerating && messageIndex === messages.length - 1)
-                              ? "thinking"
-                              : message.generationStatus === "storyboarding"
-                              ? message.pipeline === "pipeline-b"
-                                ? "idea"
-                                : "thinking"
-                              : message.generationStatus === "rendering"
-                              ? "writing"
-                              : message.pipeline === "pipeline-b" && message.videoUrl
-                              ? "excited"
-                              : isSelectedReel && currentBeats[activeBeat]
-                              ? "happy"
-                              : "idle"
-                          }
-                          size={26}
-                          interactive={false}
+                              ? "bg-[#FF3B5C]"
+                              : isBusy
+                              ? "bg-[#D5FF40] animate-pulse"
+                              : isAwaitingCutApproval
+                              ? "bg-amber-400"
+                              : "bg-[#00FF87]"
+                          }`}
                         />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="mono text-[10.5px] lg:text-[11px] font-bold tracking-[0.08em] text-white flex items-center gap-1.5 flex-wrap">
-                          <span>ZEE • ZEROEDITS</span>
-                          {isSelectedReel && (
-                            <span className="px-1.5 py-0.2 rounded-full bg-[rgba(213,255,64,0.15)] text-[#D5FF40] text-[8px] lg:text-[8.5px] uppercase font-semibold">
-                              Active In Preview
-                            </span>
-                          )}
-                        </div>
-                        <div className="mono text-[9px] lg:text-[9.5px] text-[#C0C2B8] flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-0.5">
-                          <span className="capitalize">{message.format || "paperCard"}</span>
-                          <span>•</span>
-                          <span>{message.timing || "15s"}</span>
-                          <span>•</span>
-                          <span>{message.voice || "EN-IN"}</span>
-                          {message.beats && (
+                        <span
+                          className={
+                            message.generationStatus === "error"
+                              ? "text-[#FF3B5C] font-semibold"
+                              : isBusy
+                              ? "text-[#D5FF40] font-semibold"
+                              : isAwaitingCutApproval
+                              ? "text-amber-300 font-semibold"
+                              : "text-[#00FF87] font-semibold"
+                          }
+                        >
+                          {message.generationStatus === "error"
+                            ? "Failed"
+                            : message.generationStatus === "rendering"
+                            ? "Creating"
+                            : message.generationStatus === "storyboarding"
+                            ? isPipelineB
+                              ? "Review Cuts"
+                              : "Planning"
+                            : "Ready"}
+                        </span>
+                      </span>
+
+                      {isPipelineB && cleanDuration > 0 ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{cleanDuration.toFixed(1)}s</span>
+                          {cutDuration > 0 && (
                             <>
-                              <span>•</span>
-                              <span className="font-semibold text-[#D5FF40]">
-                                {message.beats.length} scenes
+                              <span aria-hidden="true">·</span>
+                              <span className="text-rose-300">
+                                -{cutDuration.toFixed(1)}s trimmed
                               </span>
                             </>
                           )}
-                          {(message.tokenUsage?.totalTokens || message.shortsCharged !== undefined) ? (
-                            (() => {
-                              const cost = estimateReelCost(message);
-                              const hasTokens = Boolean(message.tokenUsage?.totalTokens);
-                              return (
-                                <>
-                                  {hasTokens && (
-                                    <>
-                                      <span>•</span>
-                                      <span
-                                        className="font-semibold text-white"
-                                        title={`Zee • ${
-                                          ENGINE_OPTIONS.find((e) => e.id === message.engine)?.label ||
-                                          "Smart"
-                                        } — ${message.tokenUsage!.promptTokens.toLocaleString()} in + ${message.tokenUsage!.completionTokens.toLocaleString()} out${
-                                          message.tokenUsage!.estimated ? " (estimated)" : ""
-                                        }\nAI cost ₹${(cost.llmUsd * USD_TO_INR).toFixed(2)}${
-                                          message.voiceEnabled
-                                            ? ` + voice ₹${cost.voiceInr.toFixed(2)}`
-                                            : ""
-                                        } @ ₹${USD_TO_INR}/USD`}
-                                      >
-                                        {(message.tokenUsage!.totalTokens || 0).toLocaleString()} tokens
-                                        {message.tokenUsage!.estimated ? " ~" : ""}
-                                      </span>
-                                      <span>•</span>
-                                      <span
-                                        className="font-semibold text-emerald-300"
-                                        title={`Estimated AI${message.voiceEnabled && cost.voiceInr > 0 ? " + voiceover" : ""} cost: $${cost.totalUsd.toFixed(4)} USD (₹${cost.totalInr.toFixed(2)})`}
-                                      >
-                                        ₹{cost.totalInr.toFixed(2)}
-                                      </span>
-                                    </>
-                                  )}
-                                  <span>•</span>
-                                  <span
-                                    className="font-semibold text-[#D5FF40]"
-                                    title={`Shorts deducted: ${cost.shorts} Shorts${
-                                      cost.shorts > SHORTS_PER_REEL
-                                        ? ` (includes scene recreations)`
-                                        : ""
-                                    }`}
-                                  >
-                                    {cost.shorts} Shorts
-                                  </span>
-                                </>
-                              );
-                            })()
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
+                        </>
+                      ) : (
+                        <>
+                          {message.timing && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{message.timing}</span>
+                            </>
+                          )}
+                          {beatCount > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {beatCount} {beatCount === 1 ? "scene" : "scenes"}
+                              </span>
+                            </>
+                          )}
+                        </>
+                      )}
 
-                    <div
-                      className={`shrink-0 flex items-center gap-1.5 px-2 lg:px-2.5 py-0.5 rounded-full border mono text-[8.5px] lg:text-[9.5px] font-semibold ${
-                        message.generationStatus === "ready"
-                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                          : message.generationStatus === "storyboarding"
-                          ? "bg-amber-500/10 border-amber-500/30 text-amber-400"
-                          : message.generationStatus === "rendering"
-                          ? "bg-sky-500/10 border-sky-500/30 text-sky-400"
-                          : message.generationStatus === "error"
-                          ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
-                          : "bg-[#0A0B0E] border-[#2A2E3D] text-[#C0C2B8]"
-                      }`}
-                    >
-                      <div
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          message.generationStatus === "ready"
-                            ? "bg-emerald-500 animate-pulse shadow-sm shadow-emerald-500/50"
-                            : message.generationStatus === "storyboarding"
-                            ? "bg-amber-500 animate-ping"
-                            : message.generationStatus === "rendering"
-                            ? "bg-sky-500 animate-pulse"
-                            : message.generationStatus === "error"
-                            ? "bg-rose-500"
-                            : "bg-emerald-500"
-                        }`}
-                      />
-                      <span>
-                        {message.generationStatus === "storyboarding"
-                          ? "ZEE IS PLANNING"
-                          : message.generationStatus === "rendering"
-                          ? `ZEE IS CREATING • ${(
-                              ENGINE_OPTIONS.find((e) => e.id === message.engine)?.label ||
-                              "Smart"
-                            ).toUpperCase()}`
-                          : message.generationStatus === "error"
-                          ? "NEEDS A RETRY"
-                          : message.generationStatus === "ready"
-                          ? "VIDEO READY"
-                          : "STORYBOARD READY"}
+                      {cost && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className="inline-flex items-center rounded-full border border-[#D5FF40]/45 bg-[#D5FF40]/15 px-2 py-[1px] text-[11px] font-extrabold tracking-tight text-[#D5FF40] shadow-[0_0_10px_rgba(213,255,64,0.16)]"
+                            title={`Shorts used: ${cost.shorts}${
+                              cost.shorts > SHORTS_PER_REEL ? " (includes edits)" : ""
+                            }`}
+                          >
+                            {cost.shorts} Shorts
+                          </span>
+                        </>
+                      )}
+
+                      {hasTokens && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className="text-[8.5px] text-[#7E828E] opacity-85"
+                            title={`${
+                              ENGINE_OPTIONS.find((e) => e.id === message.engine)?.label || "Smart"
+                            } (${message.tokenUsage!.promptTokens.toLocaleString()} in + ${message.tokenUsage!.completionTokens.toLocaleString()} out)`}
+                          >
+                            {(message.tokenUsage!.totalTokens || 0).toLocaleString()} tok
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </button>
+
+                  {/* Single Clear Primary Action */}
+                  <div className="shrink-0">
+                    {isBusy ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 py-1 text-[11px] font-semibold text-[#D5FF40]">
+                        <Loader2 size={12} className="animate-spin shrink-0" />
+                        <span>
+                          {message.generationStatus === "rendering" ? "Creating" : "Planning"}
+                        </span>
                       </span>
-                    </div>
-                  </div>
-
-                  {message.typing ? (
-                    <div className="px-4.5 pb-4 pt-3">
-                      <Pip
-                        mood={inferPipMoodFromContext(generatingStep, "thinking")}
-                        size={42}
-                        orientation="horizontal"
-                        userInstruction={message.topic || message.text}
-                        isAutoEdit={message.pipeline === "pipeline-b"}
-                        question={cleanZeeDialogue(
-                          generatingStep || "Thinking a story for you...",
-                          "thinking",
-                          message.pipeline === "pipeline-b"
-                        )}
-                        interactive={true}
-                      />
-                    </div>
-                  ) : (
-                    <>
-                      {/* Compact 1-Line Prompt Reflection & Direct Preview Trigger */}
-                      <div
+                    ) : isAwaitingCutApproval ? (
+                      <button
+                        type="button"
+                        disabled={isGenerating || isGeneratingCode}
+                        onClick={() => handleApproveCuts(message)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] px-3 py-1.5 text-[11.5px] font-bold text-[#0A0B0E] transition cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                      >
+                        <Scissors size={12} />
+                        <span>Apply Cuts</span>
+                      </button>
+                    ) : message.generationStatus === "error" ? (
+                      <button
+                        type="button"
+                        disabled={isGenerating || isGeneratingCode}
+                        onClick={() =>
+                          handleOpenFullReel(
+                            message.sparkCode ? message : { ...message, sparkCode: "" }
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 px-3 py-1.5 text-[11.5px] font-bold text-rose-200 transition cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw size={11} />
+                        <span>Retry</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
                         onClick={() => {
                           setSelectedMessageId(message.id);
                           setIsMobilePreviewOpen(true);
-                        }}
-                        className="px-4 py-2 border-b border-[#2A2E3D]/40 bg-[#0A0B0E]/20 cursor-pointer hover:bg-[#0A0B0E]/40 transition"
-                      >
-                        <div className="w-full flex items-center justify-between gap-3 text-left">
-                          <div className="min-w-0 flex-1 flex items-baseline gap-2 overflow-hidden">
-                            <span className="mono text-[9px] uppercase tracking-wider font-bold text-[#D5FF40] shrink-0">
-                              PROMPT
-                            </span>
-                            <span
-                              title={message.topic || message.text}
-                              className="text-[#C0C2B8] text-[12.5px] truncate block font-sans"
-                            >
-                              {String(message.topic || message.text || "")
-                                .replace(/\s+/g, " ")
-                                .trim()}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedMessageId(message.id);
-                              setIsMobilePreviewOpen(true);
-                            }}
-                            className={`shrink-0 flex items-center gap-1.5 mono text-[9.5px] uppercase font-bold transition rounded-full px-2.5 py-1 cursor-pointer ${
-                              isSelectedReel
-                                ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs"
-                                : "bg-[#0A0B0E] border border-[#2A2E3D] text-[#C0C2B8] hover:border-[#D5FF40] hover:text-[#D5FF40]"
-                            }`}
-                          >
-                            <Play size={10} className="fill-current" />
-                            <span>{isSelectedReel ? "Playing Preview" : "Play Preview"}</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {(message.beats || message.editPlan) && (
-                        <WonderStoryboard
-                          key={message.id}
-                          beats={message.beats ?? EMPTY_BEATS}
-                          storyboard={message.storyboard}
-                          editPlan={message.editPlan}
-                          pipeline={message.pipeline}
-                          pipelineBRunId={message.pipelineBRunId}
-                          status={message.generationStatus}
-                          error={message.generationError}
-                          timing={message.timing}
-                          tokenUsage={message.tokenUsage}
-                          modelUsed={message.modelUsed}
-                          engine={message.engine}
-                          shortsCharged={message.shortsCharged}
-                          voiceEnabled={message.voiceEnabled}
-                          voiceTracks={message.voiceTracks}
-                          format={message.format}
-                          activeBeat={activeBeat}
-                          isGenerating={isGenerating || isGeneratingCode}
-                          generatingStep={generatingStep}
-                          soundEffectsTrack={message.soundEffectsTrack}
-                          onSoundTrackGenerated={(track) =>
-                            updateMessage(message.id, { soundEffectsTrack: track })
-                          }
-                          onEdit={(scene) => {
-                            setSelectedMessageId(message.id);
-                            setInput(`Recreate scene ${scene}: `);
-                            textareaRef.current?.focus();
-                          }}
-                          onRecreateScene={(
-                            sceneIdx,
-                            instruction,
-                            customStart,
-                            customEnd,
-                            visualStyle
-                          ) =>
-                            handleRecreateSingleScene(
-                              message,
-                              sceneIdx,
-                              instruction,
-                              customStart,
-                              customEnd,
-                              visualStyle || "auto"
-                            )
-                          }
-                          disabled={isGenerating || isGeneratingCode}
-                          onPlay={() => {
-                            setSelectedMessageId(message.id);
-                            setIsMobilePreviewOpen(true);
+                          if (!message.sparkCode && !message.videoUrl && !message.audioStory) {
                             handleOpenFullReel(message);
-                          }}
-                          onRetry={() =>
-                            handleOpenFullReel(
-                              message.sparkCode ? message : { ...message, sparkCode: "" }
-                            )
                           }
-                          onApproveCuts={() => handleApproveCuts(message)}
-                          onRebuildCuts={(_customCuts, updatedState) => {
-                            const bust = Date.now();
-                            const rid = message.pipelineBRunId;
-                            const rebuiltClean =
-                              updatedState?.cleanVideoUrl ||
-                              updatedState?.editPlan?.cleanVideoUrl ||
-                              (rid ? `/api/pipeline-b/media/${rid}/clean?t=${bust}` : message.videoUrl);
-                            updateMessage(message.id, {
-                              generationStatus: "ready",
-                              videoUrl: rebuiltClean,
-                              finalDownloadUrl: rid
-                                ? `/api/pipeline-b/media/${rid}/final?t=${bust}`
-                                : message.finalDownloadUrl,
-                              editPlan: updatedState?.editPlan || message.editPlan,
-                              storyboard: updatedState?.manifest
-                                ? { ...(message.storyboard || {}), ...updatedState.manifest }
-                                : message.storyboard,
-                              sparkCode: updatedState?.motionCode || updatedState?.sparkCode || message.sparkCode,
-                            });
-                          }}
-                          unifiedMode={true}
-                        />
-                      )}
-                    </>
-                  )}
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] px-3.5 py-1.5 text-[11.5px] font-bold text-[#0A0B0E] shadow-xs transition active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                      >
+                        <Play size={11} className="fill-current" />
+                        <span>Watch</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {message.typing ? (
+                  <div className="px-3.5 py-3">
+                    <Pip
+                      mood={inferPipMoodFromContext(generatingStep, "thinking")}
+                      size={38}
+                      orientation="horizontal"
+                      userInstruction={message.topic || message.text}
+                      isAutoEdit={message.pipeline === "pipeline-b"}
+                      question={cleanZeeDialogue(
+                        generatingStep || "Planning your storyboard",
+                        "thinking",
+                        message.pipeline === "pipeline-b"
+                      )}
+                      interactive={true}
+                    />
+                  </div>
+                ) : (
+                  (message.beats || message.editPlan) && (
+                    <WonderStoryboard
+                      key={message.id}
+                      beats={message.beats ?? EMPTY_BEATS}
+                      storyboard={message.storyboard}
+                      editPlan={message.editPlan}
+                      pipeline={message.pipeline}
+                      pipelineBRunId={message.pipelineBRunId}
+                      status={message.generationStatus}
+                      error={message.generationError}
+                      timing={message.timing}
+                      tokenUsage={message.tokenUsage}
+                      modelUsed={message.modelUsed}
+                      engine={message.engine}
+                      shortsCharged={message.shortsCharged}
+                      voiceEnabled={message.voiceEnabled}
+                      voiceTracks={message.voiceTracks}
+                      format={message.format}
+                      activeBeat={activeBeat}
+                      isGenerating={isGenerating || isGeneratingCode}
+                      generatingStep={generatingStep}
+                      soundEffectsTrack={message.soundEffectsTrack}
+                      onSoundTrackGenerated={(track) =>
+                        updateMessage(message.id, { soundEffectsTrack: track })
+                      }
+                      onEdit={(scene) => {
+                        setSelectedMessageId(message.id);
+                        setInput(`Recreate scene ${scene}: `);
+                        textareaRef.current?.focus();
+                      }}
+                      onRecreateScene={(
+                        sceneIdx,
+                        instruction,
+                        customStart,
+                        customEnd,
+                        visualStyle
+                      ) =>
+                        handleRecreateSingleScene(
+                          message,
+                          sceneIdx,
+                          instruction,
+                          customStart,
+                          customEnd,
+                          visualStyle || "auto"
+                        )
+                      }
+                      disabled={isGenerating || isGeneratingCode}
+                      onPlay={() => {
+                        setSelectedMessageId(message.id);
+                        setIsMobilePreviewOpen(true);
+                        handleOpenFullReel(message);
+                      }}
+                      onRetry={() =>
+                        handleOpenFullReel(
+                          message.sparkCode ? message : { ...message, sparkCode: "" }
+                        )
+                      }
+                      onApproveCuts={() => handleApproveCuts(message)}
+                      onRebuildCuts={(_customCuts, updatedState) => {
+                        const bust = Date.now();
+                        const rid = message.pipelineBRunId;
+                        const rebuiltClean =
+                          updatedState?.cleanVideoUrl ||
+                          updatedState?.editPlan?.cleanVideoUrl ||
+                          (rid ? `/api/pipeline-b/media/${rid}/clean?t=${bust}` : message.videoUrl);
+                        updateMessage(message.id, {
+                          generationStatus: "ready",
+                          videoUrl: rebuiltClean,
+                          finalDownloadUrl: rid
+                            ? `/api/pipeline-b/media/${rid}/final?t=${bust}`
+                            : message.finalDownloadUrl,
+                          editPlan: updatedState?.editPlan || message.editPlan,
+                          storyboard: updatedState?.manifest
+                            ? { ...(message.storyboard || {}), ...updatedState.manifest }
+                            : message.storyboard,
+                          sparkCode:
+                            updatedState?.motionCode ||
+                            updatedState?.sparkCode ||
+                            message.sparkCode,
+                        });
+                      }}
+                      unifiedMode={true}
+                    />
+                  )
+                )}
               </div>
+            </div>
           </div>
         );
       })}

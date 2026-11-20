@@ -3,6 +3,7 @@ import { useAppStore, inferStudioFolder } from '../../../store';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { SHORTS_COST, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { extractVideoFrame, downloadDirect, getVideoDuration } from '../../../lib/videoUtils';
+import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import {
   getNormalizedPath,
@@ -2251,21 +2252,42 @@ export function useStudioPageState() {
   const handleDownload = async (url, nameOrType, maybeId) => {
     if (!url) return;
     const showToast = useAppStore.getState().showToast;
-    if (showToast) showToast("Downloading asset to your device...", "info");
 
     let filename = 'zerolens-video.mp4';
+    let isImg = false;
     if (typeof nameOrType === 'string' && nameOrType.includes('.')) {
       filename = nameOrType;
+      isImg = /\.(png|jpe?g|webp|gif)$/i.test(nameOrType);
     } else {
-      const isImg = (nameOrType === 'image' || url.match(/\.(png|jpg|jpeg|webp)($|\?)/i));
+      isImg = Boolean(nameOrType === 'image' || url.match(/\.(png|jpg|jpeg|webp|gif)($|\?)/i));
       filename = `zerolens-${maybeId || Date.now()}.${isImg ? 'png' : 'mp4'}`;
     }
 
+    if (showToast) showToast(isImg ? "Preparing image for gallery..." : "Preparing video for gallery...", "info");
+
+    const result = await saveMediaToGallery({
+      url: resolveUrl(url),
+      filename,
+      kind: isImg ? 'image' : 'video',
+      title: isImg ? 'ZeroLens Studio Image' : 'ZeroLens Studio Video',
+    });
+
+    if (result.status === 'cancelled') return;
+    if (result.status === 'shared' || result.status === 'downloaded') {
+      if (showToast) showToast(result.message || "Saved to your device!", "success");
+      return;
+    }
+    if (result.status === 'needs_tap') {
+      if (showToast) showToast(result.message || "Ready! Tap Save again to open your Gallery sheet.", "info");
+      return;
+    }
+
+    // Fallback to direct download helper if saveMediaToGallery reported an error
     const success = await downloadDirect(url, filename);
     if (success) {
       if (showToast) showToast("Download saved to your device!", "success");
     } else {
-      if (showToast) showToast("Could not download asset.", "error");
+      if (showToast) showToast(result.message || "Could not save asset.", "error");
     }
   };
 

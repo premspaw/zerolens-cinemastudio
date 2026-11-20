@@ -57,6 +57,11 @@ export default function ZeroEditsPage() {
   const [isDesktopViewport, setIsDesktopViewport] = React.useState<boolean>(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 1024px)").matches : true
   );
+  const [mobileKeyboardViewport, setMobileKeyboardViewport] = React.useState<{
+    open: boolean;
+    top: number;
+    height: number;
+  }>({ open: false, top: 0, height: 0 });
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -66,6 +71,70 @@ export default function ZeroEditsPage() {
     mq.addEventListener("change", syncViewport);
     return () => mq.removeEventListener("change", syncViewport);
   }, []);
+
+  // Keep mobile prompt & script boxes cleanly above the on-screen virtual keyboard (iOS Safari + Android Chrome)
+  React.useEffect(() => {
+    if (typeof window === "undefined" || isDesktopViewport) {
+      setMobileKeyboardViewport({ open: false, top: 0, height: 0 });
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    let baselineHeight = Math.max(window.innerHeight, vv.height);
+    let wasOpen = false;
+
+    const update = () => {
+      const visibleHeight = Math.round(vv.height);
+      const offsetTop = Math.max(0, Math.round(vv.offsetTop));
+      const heightLoss = Math.max(0, baselineHeight - visibleHeight);
+      const activeEl = document.activeElement;
+      const isTextInputFocused =
+        activeEl instanceof HTMLElement &&
+        activeEl.matches(
+          'textarea, input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]), [contenteditable="true"]'
+        );
+
+      const isOpen = heightLoss > 110 && (isTextInputFocused || wasOpen);
+      wasOpen = isOpen;
+
+      if (!isOpen) {
+        baselineHeight = Math.max(window.innerHeight, visibleHeight);
+      }
+
+      setMobileKeyboardViewport((prev) => {
+        if (!isOpen && !prev.open) return prev;
+        if (prev.open === isOpen && prev.top === offsetTop && prev.height === visibleHeight) {
+          return prev;
+        }
+        return { open: isOpen, top: offsetTop, height: visibleHeight };
+      });
+    };
+
+    const handleFocusIn = () => {
+      update();
+      window.setTimeout(update, 180);
+      window.setTimeout(update, 360);
+    };
+    const handleFocusOut = () => {
+      window.setTimeout(update, 120);
+    };
+
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    document.addEventListener("focusin", handleFocusIn);
+    document.addEventListener("focusout", handleFocusOut);
+    update();
+
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      document.removeEventListener("focusin", handleFocusIn);
+      document.removeEventListener("focusout", handleFocusOut);
+    };
+  }, [isDesktopViewport]);
 
   React.useEffect(() => {
     if (mobileEditTab === "preview") {
@@ -285,16 +354,31 @@ export default function ZeroEditsPage() {
 
   const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
+  const isFixedMobileStudio =
+    studio.activeHeaderTab === "edit" || studio.activeHeaderTab === "director";
+
   return (
     <div
       suppressHydrationWarning
       className={`edits-studio-root w-full bg-[#0A0B0E] studio-ambient text-white antialiased overflow-x-clip selection:bg-[rgba(213,255,64,0.15)] selection:text-[#D5FF40] ${
-        studio.activeHeaderTab === "edit" ||
-        studio.activeHeaderTab === "director"
-          ? "fixed inset-x-0 top-0 bottom-[calc(72px+env(safe-area-inset-bottom,0px))] md:static md:h-[100dvh] overflow-hidden flex flex-col"
+        isFixedMobileStudio
+          ? `fixed inset-x-0 top-0 ${
+              mobileKeyboardViewport.open
+                ? "bottom-auto"
+                : "bottom-[calc(72px+env(safe-area-inset-bottom,0px))]"
+            } md:static md:h-[100dvh] overflow-hidden flex flex-col`
           : "min-h-dvh pb-[env(safe-area-inset-bottom)]"
       }`}
-      style={{ paddingTop: 0 }}
+      style={
+        isFixedMobileStudio && !isDesktopViewport && mobileKeyboardViewport.open
+          ? {
+              paddingTop: 0,
+              top: `${mobileKeyboardViewport.top}px`,
+              height: `${mobileKeyboardViewport.height}px`,
+              bottom: "auto",
+            }
+          : { paddingTop: 0 }
+      }
     >
       {phoneError && (
         <div
@@ -380,7 +464,7 @@ export default function ZeroEditsPage() {
         isAdmin={isAdmin}
       />
 
-      <div className="fixed left-2.5 top-[calc(env(safe-area-inset-top,0px)+8px)] lg:inset-x-0 lg:top-[env(safe-area-inset-top,0px)] z-[9999] flex justify-start lg:justify-center pointer-events-none">
+      <div className="lg:fixed lg:inset-x-0 lg:top-[env(safe-area-inset-top,0px)] z-[9999] lg:flex lg:justify-center pointer-events-none">
         <AppleDockNav activeTab={studio.activeHeaderTab} onTabChange={studio.setActiveHeaderTab} isAdmin={isAdmin} />
       </div>
 
@@ -576,8 +660,8 @@ export default function ZeroEditsPage() {
             }}
           />
 
-          {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) aligned next to top-left AppleDockNav */}
-          <div className="lg:hidden shrink-0 pt-2 pb-1.5 pl-[64px] pr-2.5 bg-[#0A0B0E] border-b border-[#222736] z-30 flex items-center">
+          {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) */}
+          <div className="lg:hidden shrink-0 pt-2 pb-1.5 px-2.5 bg-[#0A0B0E] border-b border-[#222736] z-30 flex items-center">
             <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#242938] bg-[#12141C] p-1">
               <button
                 type="button"

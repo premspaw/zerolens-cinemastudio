@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertCircle, CheckCircle2, Download, Loader2, Share2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, Loader2, ImageDown } from "lucide-react";
 import { StoryboardBeat } from "../videoExportTypes";
 import { useGalleryShareFile } from "../../../utils/mobileGallerySave";
 
@@ -18,6 +18,8 @@ interface ExportStatusProgressProps {
   renderedFps: number;
   exportFormat: "mp4" | "webm";
   downloadUrl: string | null;
+  exportedBlob?: Blob | null;
+  exportedFilename?: string;
   totalDuration: number;
   outputResolution: string;
   aspectRatio: "9:16" | "16:9";
@@ -42,6 +44,8 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
   renderedFps,
   exportFormat,
   downloadUrl,
+  exportedBlob,
+  exportedFilename,
   totalDuration,
   outputResolution,
   aspectRatio,
@@ -50,12 +54,13 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
   onClose,
   onStartExport,
 }) => {
-  const fileName = `Zeroedits_${totalDuration}s_Reel.${exportFormat}`;
+  const fileName = exportedFilename || `Zeroedits_${totalDuration}s_Reel.${exportFormat}`;
   const galleryShare = useGalleryShareFile(
     downloadUrl,
     fileName,
-    Boolean(exportComplete && downloadUrl),
-    "ZeroEdits Reel"
+    Boolean(exportComplete && (exportedBlob || downloadUrl)),
+    "ZeroEdits Reel",
+    exportedBlob
   );
   const showGalleryBtn = galleryShare.canShareFiles || galleryShare.isMobile;
 
@@ -100,14 +105,14 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
                   {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (
                     <Loader2 size={14} className="animate-spin" />
                   ) : (
-                    <Share2 size={14} />
+                    <ImageDown size={14} />
                   )}
                   <span>
                     {galleryShare.isSharing
-                      ? "Opening Share Sheet..."
+                      ? "Opening Gallery Menu..."
                       : galleryShare.isPreparing && !galleryShare.isPrepared
                       ? "Preparing for Gallery..."
-                      : "Save to Photos / Gallery"}
+                      : "Save to Gallery"}
                   </span>
                 </button>
               )}
@@ -191,8 +196,8 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
               </>
             ) : (
               <>
-                <Download size={14} />
-                <span>Download MP4 Reel</span>
+                {showGalleryBtn ? <ImageDown size={14} /> : <Download size={14} />}
+                <span>{showGalleryBtn ? "Save to Gallery" : "Download MP4 Reel"}</span>
               </>
             )}
           </button>

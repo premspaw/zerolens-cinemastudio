@@ -1,11 +1,9 @@
 import React from 'react';
 import {
-  Layers, HardDrive, Expand, Trash2, Pencil, ExternalLink, Play, Video,
-  Image as ImageIcon, Loader2, Sparkles, LayoutGrid, Wand2
+  Layers, Image as ImageIcon, Wand2
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '../../../lib/utils';
-import { resolveUrl } from '../../../config/apiConfig';
 import {
   LOADING_MESSAGES_DEFAULT,
   LOADING_MESSAGES_REALESTATE
@@ -14,8 +12,8 @@ import { CyclingLoadingText } from './CyclingLoadingText';
 
 export function MarketingVaultGallery({ studio }) {
   const {
-    showTemplatePanel, setShowTemplatePanel,
-    showGeneratorPanel, setShowGeneratorPanel,
+    showTemplatePanel,
+    showGeneratorPanel,
     workspaceMode,
     adsAspectRatio,
     upscalingItems = {},
@@ -23,10 +21,7 @@ export function MarketingVaultGallery({ studio }) {
     openZoom,
     selectedTemplate,
     isGenerating,
-    pollMsg,
-    generationHistory, setGenerationHistory,
-    setZoomedImage, setZoomedIndex,
-    setInpaintOpen,
+    generationHistory,
     imageSize,
     activeCategory
   } = studio;
@@ -37,30 +32,19 @@ export function MarketingVaultGallery({ studio }) {
                     (showTemplatePanel || showGeneratorPanel) ? "hidden md:flex" : "flex"
                 )}>
                     {/* Vault Header Bar */}
-                    <div className="h-12 border-b border-white/[0.07] px-3 sm:px-4 flex items-center justify-between shrink-0 bg-neutral-950/90 backdrop-blur-md">
+                    <div className="h-12 border-b border-white/[0.08] px-3 sm:px-4 flex items-center justify-between shrink-0 bg-neutral-950/90 backdrop-blur-md">
                         <div className="flex items-center gap-2.5">
                             <Layers className="size-4 text-neutral-400" />
                             <h2 className="text-xs font-semibold tracking-tight text-neutral-100 text-balance">Asset Vault</h2>
-                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.06] text-neutral-400 tabular-nums">
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.07] text-neutral-400 tabular-nums">
                                 {generationHistory.length} Assets
                             </span>
                         </div>
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setShowTemplatePanel(prev => !prev)}
-                                className={cn(
-                                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                                    showTemplatePanel
-                                        ? "bg-[#c8f135]/15 text-[#c8f135] border-[#c8f135]/35"
-                                        : "bg-white/[0.05] hover:bg-white/[0.09] text-neutral-200 border-white/[0.08]"
-                                )}
-                                aria-label={showTemplatePanel ? "Hide Templates Drawer" : "Browse Templates Drawer"}
-                            >
-                                <LayoutGrid className="size-3.5" />
-                                <span>{showTemplatePanel ? "Hide Templates" : "Templates"}</span>
-                            </button>
-                        </div>
+                        {selectedTemplate && (
+                            <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#c8f135]/10 border border-[#c8f135]/25 text-[#c8f135] truncate max-w-[180px]">
+                                {selectedTemplate.name}
+                            </span>
+                        )}
                     </div>
 
                     {/* Vault Grid */}

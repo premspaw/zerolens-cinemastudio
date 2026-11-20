@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronUp } from "lucide-react";
 import {
   Icon3DClapper,
@@ -26,17 +27,53 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   selectedTemplateLabel,
 }) => {
   const [isPaceOpen, setIsPaceOpen] = useState(false);
+  const [pacePos, setPacePos] = useState<{ left: number; bottom: number; ready: boolean }>({
+    left: 12,
+    bottom: 120,
+    ready: false,
+  });
   const paceMenuRef = useRef<HTMLDivElement | null>(null);
+  const paceDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!isPaceOpen) {
+      setPacePos((p) => (p.ready ? { ...p, ready: false } : p));
+      return;
+    }
+    const update = () => {
+      const rect = paceMenuRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = 208;
+      setPacePos({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        bottom: Math.max(12, window.innerHeight - rect.top + 6),
+        ready: true,
+      });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [isPaceOpen]);
 
   useEffect(() => {
     if (!isPaceOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (paceMenuRef.current && !paceMenuRef.current.contains(e.target as Node)) {
-        setIsPaceOpen(false);
-      }
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (paceMenuRef.current?.contains(target)) return;
+      if (paceDropdownRef.current?.contains(target)) return;
+      setIsPaceOpen(false);
     };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+    };
   }, [isPaceOpen]);
 
   return (
@@ -129,11 +166,17 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
                 />
               </button>
 
-              {isPaceOpen && (
+              {isPaceOpen && typeof document !== "undefined" && createPortal(
                 <div
+                  ref={paceDropdownRef}
                   role="listbox"
                   aria-label="Choose editing pace"
-                  className="absolute bottom-full left-0 mb-1.5 w-52 rounded-2xl border border-[#2A2E3D] bg-[#14161D]/98 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.65)] p-1.5 z-50 flex flex-col gap-1"
+                  style={{
+                    left: `${pacePos.left}px`,
+                    bottom: `${pacePos.bottom}px`,
+                    opacity: pacePos.ready ? 1 : 0,
+                  }}
+                  className="fixed w-52 rounded-2xl border border-[#2A2E3D] bg-[#14161D]/98 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.65)] p-1.5 z-[10010] flex flex-col gap-1"
                 >
                   {paceOptions.map((opt) => {
                     const isActive = cuttingPace === opt.id;
@@ -162,7 +205,8 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
                       </button>
                     );
                   })}
-                </div>
+                </div>,
+                document.body
               )}
             </div>
           );
@@ -172,17 +216,11 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
           <button
             type="button"
             onClick={onOpenTemplateHouse}
-            title="Open Template House (Visual 6s Previews)"
-            className="h-8 px-3 rounded-full border border-[#D5FF40]/40 bg-[#14161D] hover:bg-[#D5FF40]/12 hover:border-[#D5FF40]/70 text-white font-mono text-[10.5px] font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 shadow-[0_0_18px_rgba(213,255,64,0.08)]"
+            title={selectedTemplateLabel ? `Template: ${selectedTemplateLabel}` : "Choose Template"}
+            className="h-7 sm:h-8 px-2.5 rounded-full border border-[#D5FF40]/40 bg-[#14161D] hover:bg-[#D5FF40]/12 hover:border-[#D5FF40]/70 text-[#D5FF40] font-mono text-[10px] sm:text-[10.5px] font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
           >
             <TemplateHouseIcon className="w-3.5 h-3.5 text-[#D5FF40] shrink-0" />
-            <span className="text-[#D5FF40]">Template House</span>
-            {selectedTemplateLabel && (
-              <>
-                <span className="text-white/30">·</span>
-                <span className="text-white font-bold">{selectedTemplateLabel}</span>
-              </>
-            )}
+            <span>Template</span>
           </button>
         )}
       </div>

@@ -20,6 +20,10 @@ export interface StudioInputConsoleProps {
   hideTimingPill?: boolean;
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
+  hideSfxPill?: boolean;
+  noToolbarScroll?: boolean;
+  hideSelectedTemplateBadge?: boolean;
+  seamlessToolbar?: boolean;
   hideStorytellerBanner?: boolean;
   hidePip?: boolean;
   compactContainer?: boolean;
@@ -95,6 +99,10 @@ export default function StudioInputConsole({
   hideTimingPill = false,
   hideFormatPill = false,
   hideEnginePill = false,
+  hideSfxPill = false,
+  noToolbarScroll = false,
+  hideSelectedTemplateBadge = false,
+  seamlessToolbar = false,
   hideStorytellerBanner = false,
   hidePip = false,
   compactContainer = false,
@@ -164,12 +172,23 @@ export default function StudioInputConsole({
   const fallbackTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const resolvedTextareaRef = (textareaRef as React.RefObject<HTMLTextAreaElement | null>) || fallbackTextareaRef;
 
+  const ensureVisibleAboveKeyboard = React.useCallback((el: HTMLElement | null) => {
+    if (!el || typeof window === "undefined" || window.innerWidth >= 1024) return;
+    const nudge = () => {
+      try {
+        el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      } catch {}
+    };
+    window.requestAnimationFrame(nudge);
+    window.setTimeout(nudge, 220);
+  }, []);
+
   return (
     <div
       className={
         compactContainer
           ? "shrink-0 mt-auto relative z-20 px-0 pt-0.5 pb-1 bg-transparent"
-          : "shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-[5px] lg:pb-[calc(5px+var(--safe-area-inset-bottom,0px))] pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35"
+          : "shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-[5px] lg:pb-[calc(5px+var(--safe-area-inset-bottom,0px))] pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35 overflow-visible"
       }
     >
       <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} ${compactContainer ? "w-full max-w-[840px]" : "max-w-[780px]"}`}>
@@ -209,7 +228,7 @@ export default function StudioInputConsole({
           )}
 
           {/* Structured, Aligned Studio Input Console (Highlighted Dock) */}
-          <div className="oks-chat-dock-highlight rounded-[20px] transition-all overflow-hidden">
+          <div className="oks-chat-dock-highlight rounded-[20px] border-[1.5px] border-[#D5FF40]/75 bg-gradient-to-br from-[#1F2538] via-[#141827] to-[#101420] shadow-[0_0_24px_rgba(213,255,64,0.18),0_16px_42px_rgba(0,0,0,0.85)] transition-all overflow-hidden">
             {/* Top Luminous Phosphor Highlight Ribbon */}
             <div
               className="h-[2.5px] w-full"
@@ -218,13 +237,13 @@ export default function StudioInputConsole({
               }}
             />
             {/* Selected Template Status Bar inside Chat Bar (Z Animator mode) */}
-            {studioMode === "create" && currentFormat && (
+            {!hideSelectedTemplateBadge && studioMode === "create" && currentFormat && (
               <div className="px-3.5 pt-2 flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={onOpenTemplateHouse}
                   className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161924] border border-[#D5FF40]/35 hover:border-[#D5FF40]/70 font-mono text-[10px] text-white transition cursor-pointer"
-                  title="Click to switch template in Template House"
+                  title="Click to switch template"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0 border border-white/25"
@@ -265,9 +284,13 @@ export default function StudioInputConsole({
                   <textarea
                     value={editScript}
                     onChange={(e) => setEditScript(e.target.value)}
+                    onFocus={(e) => {
+                  setActivePopover(null);
+                  ensureVisibleAboveKeyboard(consoleContainerRef.current || e.currentTarget);
+                }}
                     placeholder="Paste the script you spoke (optional). Pipeline B cuts pauses & filler words, keeping matching speech."
                     rows={3}
-                    className="w-full resize-y bg-transparent outline-none border-none text-[13px] leading-[1.5] text-white placeholder:text-[#C0C2B8]/60 min-h-[64px] max-h-[160px]"
+                    className="w-full resize-y bg-transparent outline-none border-none text-[16px] sm:text-[13px] leading-[1.45] text-white placeholder:text-[#C0C2B8]/60 min-h-[60px] max-h-[140px]"
                   />
                   {editScript.trim() && (
                     <div className="flex justify-end pt-1">
@@ -305,7 +328,7 @@ export default function StudioInputConsole({
             )}
 
             {/* Top: Text Input + Optional Pip + Clear button */}
-            <div className="px-3 sm:px-3.5 pt-2.5 pb-2 relative flex items-center gap-2.5">
+            <div className={seamlessToolbar ? "px-3 pt-2.5 pb-1 relative flex items-center gap-2" : "px-3 sm:px-3.5 pt-2.5 pb-2 relative flex items-center gap-2.5"}>
               {!hidePip && (
                 <div
                   className="shrink-0 self-start pt-0.5"
@@ -337,6 +360,10 @@ export default function StudioInputConsole({
                 ref={resolvedTextareaRef as React.RefObject<HTMLTextAreaElement>}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onFocus={(e) => {
+                  setActivePopover(null);
+                  ensureVisibleAboveKeyboard(consoleContainerRef.current || e.currentTarget);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
@@ -358,9 +385,9 @@ export default function StudioInputConsole({
                     ? "Hey, I’m Zee! Add custom edit instructions (optional) — e.g. 'cut retakes & silences, 50/50 story explainer'"
                     : `Template selected: ${currentFormat?.label || "Paper Card"} — Type your prompt here to create your animation...`
                 )}
-                rows={2}
+                rows={seamlessToolbar ? 1 : 2}
                 enterKeyHint="send"
-                className="w-full resize-none bg-transparent outline-none border-none text-[16px] sm:text-[15px] leading-[1.45] text-white placeholder:text-[#C0C2B8]/70 min-h-[48px] sm:min-h-[42px] max-h-[140px] py-1 font-sans select-text"
+                className={`w-full resize-none bg-transparent outline-none border-none text-[16px] sm:text-[14px] leading-[1.4] text-white placeholder:text-[#C0C2B8]/65 ${seamlessToolbar ? "min-h-[38px] max-h-[112px] py-1" : "min-h-[48px] sm:min-h-[42px] max-h-[140px] py-1"} font-sans select-text`}
               />
               {input.trim().length > 0 && (
                 <button
@@ -380,12 +407,14 @@ export default function StudioInputConsole({
             </div>
 
             {/* Bottom Toolbar */}
-            <div className="px-3 py-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D] flex items-center justify-between gap-2.5 flex-nowrap">
-              <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar">
+            <div className={`${seamlessToolbar ? "px-2.5 sm:px-3 pt-1 pb-2 bg-transparent" : "px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D]"} flex items-center justify-between gap-2 flex-nowrap`}>
+              <div className={noToolbarScroll ? "min-w-0 flex-1" : "min-w-0 flex-1 overflow-x-auto no-scrollbar"}>
                 <ConsoleToolbarPills
                 hideTimingPill={hideTimingPill}
                 hideFormatPill={hideFormatPill}
                 hideEnginePill={hideEnginePill}
+                hideSfxPill={hideSfxPill}
+                noToolbarScroll={noToolbarScroll}
                 composerAccessory={composerAccessory}
                 studioMode={studioMode}
                 activePopover={activePopover}
@@ -407,6 +436,8 @@ export default function StudioInputConsole({
                 setIsInternetEnabled={setIsInternetEnabled}
                 audioFileInputRef={audioFileInputRef}
                 handleAudioVoiceoverFile={handleAudioVoiceoverFile}
+                handleClearAudioVoiceover={handleClearAudioVoiceover}
+                showInlineAudioClear={hideStorytellerBanner}
                 referenceImageName={referenceImageName}
                 referenceImageInputRef={referenceImageInputRef}
                 handleReferenceImageFile={handleReferenceImageFile}
@@ -432,7 +463,7 @@ export default function StudioInputConsole({
                     ? studioMode === "create" && audioVoiceoverOverLimit
                     : studioMode === "autoEdit"
                     ? !editVideoFileRef.current && !editVideoName && !input.trim()
-                    : !input.trim())
+                    : !input.trim() && !referenceImageName)
                 }
                 aria-label="Generate Reel"
                 className="h-8 sm:h-8.5 px-3.5 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[13px] flex items-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.35)] disabled:opacity-40 disabled:shadow-none hover:scale-[1.02] active:scale-[0.98] transition shrink-0 ml-auto cursor-pointer"
@@ -481,13 +512,6 @@ export default function StudioInputConsole({
           </div>
         </div>
       </div>
-
-      {activePopover && (
-        <div
-          className="fixed inset-0 z-10"
-          onClick={() => setActivePopover(null)}
-        />
-      )}
     </div>
   );
 }

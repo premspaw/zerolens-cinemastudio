@@ -1,10 +1,11 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, ChevronLeft, ChevronRight, Check, HardDrive, ExternalLink, Trash2,
-  Building, Utensils, Stethoscope, Briefcase, Sparkles, Video, Pencil, Loader2, Zap
+  X, ChevronLeft, ChevronRight, Check, ExternalLink, Trash2,
+  Pencil, Loader2, Zap, Share2, Download
 } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
+import { useGalleryShareFile } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { InpaintEditor } from '../../common/InpaintEditor';
 import { AddTemplateModal } from '../../pages/AddTemplateModal';
 import { CATEGORIES } from '../marketingConstants';
@@ -27,6 +28,8 @@ export function MarketingModals({ studio }) {
     showAddModal, setShowAddModal,
     activeCategory,
     handleAddTemplate,
+    handleDeleteCustom,
+    isAdmin,
     closeZoom,
     openZoom,
     allTemplates = [],
@@ -34,6 +37,22 @@ export function MarketingModals({ studio }) {
     setGeneratedImage,
     userProfile
   } = studio;
+
+  const zoomedIsVideo = Boolean(
+    zoomedImage && (
+      zoomedImage.startsWith('blob:') ||
+      generationHistory.find(i => i.url === zoomedImage)?.type === 'video' ||
+      zoomedImage.includes('.mp4')
+    )
+  );
+  const resolvedZoomedUrl = zoomedImage ? resolveUrl(zoomedImage) : '';
+  const marketingGalleryShare = useGalleryShareFile(
+    resolvedZoomedUrl,
+    `marketing-asset.${zoomedIsVideo ? 'mp4' : 'png'}`,
+    Boolean(resolvedZoomedUrl),
+    zoomedIsVideo ? 'ZeroLens Marketing Video' : 'ZeroLens Marketing Image',
+    zoomedIsVideo ? 'video' : 'image'
+  );
 
   return (
     <>
@@ -175,13 +194,30 @@ export function MarketingModals({ studio }) {
                                 </button>
                             </>
                             )}
-                            <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); const isVid = zoomedImage?.startsWith('blob:') || generationHistory.find(i => i.url === zoomedImage)?.type === 'video'; downloadAsset(zoomedImage, isVid ? 'video' : 'image'); }}
-                                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#c8f135] hover:bg-[#d6f556] rounded-xl text-xs font-semibold text-black transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                            >
-                                Save
-                            </button>
+                            {marketingGalleryShare.isMobile && marketingGalleryShare.canShareFiles ? (
+                                <button
+                                    type="button"
+                                    disabled={marketingGalleryShare.isSharing}
+                                    onClick={(e) => { e.stopPropagation(); marketingGalleryShare.saveToGallery(); }}
+                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-[#c8f135] hover:bg-[#d6f556] disabled:opacity-70 rounded-xl text-xs font-semibold text-black transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                                >
+                                    {marketingGalleryShare.isSharing || marketingGalleryShare.isPreparing ? (
+                                        <Loader2 className="size-3.5 animate-spin" />
+                                    ) : (
+                                        <Share2 className="size-3.5" />
+                                    )}
+                                    <span>{marketingGalleryShare.isSharing ? 'Opening...' : 'Save to Gallery'}</span>
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); downloadAsset(zoomedImage, zoomedIsVideo ? 'video' : 'image'); }}
+                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-[#c8f135] hover:bg-[#d6f556] rounded-xl text-xs font-semibold text-black transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                                >
+                                    <Download className="size-3.5" />
+                                    <span>Save</span>
+                                </button>
+                            )}
                             <a
                                 href={zoomedImage}
                                 target="_blank"
@@ -227,13 +263,27 @@ export function MarketingModals({ studio }) {
                             onClick={e => e.stopPropagation()}>
                             <img src={tpl.imageUrl} alt={tpl.name}
                                 className="max-h-[75vh] max-w-[75vw] rounded-2xl object-contain shadow-2xl border border-white/10" />
-                            <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-3 flex-wrap justify-center">
                                 <span className="text-neutral-200 text-xs font-medium">{tpl.name}</span>
                                 <span className="text-neutral-500 text-xs tabular-nums">{previewTemplateIdx + 1} / {total}</span>
                                 <button type="button" onClick={() => { handleTemplateSelect(tpl); setPreviewTemplateIdx(null); }}
                                     className="flex items-center gap-1.5 px-4 py-1.5 bg-[#c8f135] hover:bg-[#d6f556] text-black font-semibold text-xs rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
                                     <Check className="size-3.5" /> Use Template
                                 </button>
+                                {tpl.isCustom && isAdmin && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (window.confirm(`Delete "${tpl.name}"? This cannot be undone.`)) {
+                                                handleDeleteCustom(tpl.id);
+                                                setPreviewTemplateIdx(null);
+                                            }
+                                        }}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/15 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/35 font-semibold text-xs rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                                    >
+                                        <Trash2 className="size-3.5" /> Delete
+                                    </button>
+                                )}
                             </div>
                         </motion.div>
                     </motion.div>

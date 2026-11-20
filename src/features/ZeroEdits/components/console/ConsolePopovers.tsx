@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { Check, Clock, Cpu, Mic, Languages, UserCheck, ChevronDown, Search, X, Film } from "lucide-react";
 import { useAppStore } from "../../../../store";
 import {
@@ -408,38 +409,65 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
   onOpenTemplateHouse,
 }) => {
   const popoverRef = React.useRef<HTMLDivElement>(null);
-  const [pos, setPos] = React.useState<{ left: number; arrowLeft: number; ready: boolean }>({
-    left: 0,
+  const [pos, setPos] = React.useState<{
+    left: number;
+    bottom: number;
+    arrowLeft: number;
+    maxHeight: number;
+    ready: boolean;
+  }>({
+    left: 8,
+    bottom: 84,
     arrowLeft: 24,
+    maxHeight: 480,
     ready: false,
   });
   const isAdmin = useAppStore(
     (state: any) => Boolean(state?.isAdmin) || state?.userProfile?.role === "admin"
   );
 
-  React.useLayoutEffect(() => {
-    if (!activePopover) {
-      setPos((p) => (p.ready ? { left: 0, arrowLeft: 24, ready: false } : p));
-      return;
-    }
+  const updatePosition = React.useCallback(() => {
+    if (!activePopover) return;
     const container = anchorContainerRef?.current;
     const pill =
       (container?.querySelector(`[data-console-pill="${activePopover}"]`) as HTMLElement | null) ||
       (document.querySelector(`[data-console-pill="${activePopover}"]`) as HTMLElement | null);
-    if (!container || !pill) {
-      setPos({ left: 0, arrowLeft: 24, ready: true });
+    if (!pill) {
+      setPos({
+        left: 12,
+        bottom: 84,
+        arrowLeft: 24,
+        maxHeight: Math.max(180, Math.min(540, window.innerHeight - 120)),
+        ready: true,
+      });
       return;
     }
-    const containerRect = container.getBoundingClientRect();
     const pillRect = pill.getBoundingClientRect();
-    const popWidth = popoverRef.current?.offsetWidth || Math.min(335, containerRect.width);
-    const pillLeft = pillRect.left - containerRect.left;
-    const pillCenter = pillLeft + pillRect.width / 2;
-    const maxLeft = Math.max(0, containerRect.width - popWidth);
-    const clampedLeft = Math.max(0, Math.min(pillLeft, maxLeft));
+    const popWidth = popoverRef.current?.offsetWidth || Math.min(335, window.innerWidth - 16);
+    const pillCenter = pillRect.left + pillRect.width / 2;
+    const maxLeft = Math.max(8, window.innerWidth - popWidth - 8);
+    const clampedLeft = Math.max(8, Math.min(pillRect.left, maxLeft));
     const arrowLeft = Math.max(16, Math.min(popWidth - 16, pillCenter - clampedLeft));
-    setPos({ left: clampedLeft, arrowLeft, ready: true });
+    const bottom = Math.max(12, window.innerHeight - pillRect.top + 10);
+    const maxHeight = Math.max(180, Math.min(540, pillRect.top - 24));
+    setPos({ left: clampedLeft, bottom, arrowLeft, maxHeight, ready: true });
   }, [activePopover, anchorContainerRef]);
+
+  React.useLayoutEffect(() => {
+    if (!activePopover) {
+      setPos((p) => (p.ready ? { ...p, ready: false } : p));
+      return;
+    }
+    updatePosition();
+    const raf = window.requestAnimationFrame(updatePosition);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [activePopover, updatePosition]);
 
   React.useEffect(() => {
     if (!activePopover) return;
@@ -464,13 +492,14 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
     };
   }, [activePopover, setActivePopover]);
 
-  if (!activePopover) return null;
+  if (!activePopover || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
-      className="absolute bottom-full mb-2.5 z-30"
+      className="fixed z-[10010]"
       style={{
         left: `${pos.left}px`,
+        bottom: `${pos.bottom}px`,
         opacity: pos.ready ? 1 : 0,
       }}
     >
@@ -485,7 +514,10 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
               background: "linear-gradient(90deg, #D5FF40 0%, #00FF87 55%, #ffdada 100%)",
             }}
           />
-          <div className="p-2 max-h-[min(72dvh,540px)] overflow-y-auto overscroll-contain">
+          <div
+            className="p-2 overflow-y-auto overscroll-contain"
+            style={{ maxHeight: `${pos.maxHeight}px` }}
+          >
         {activePopover === "format" && (
           <div className="space-y-1">
             <div className="px-3 py-2 mono text-[11px] uppercase tracking-widest text-[#C0C2B8] font-semibold flex items-center justify-between gap-2">
@@ -595,7 +627,7 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
                                 setActivePopover(null);
                                 if (onOpenTemplateHouse) onOpenTemplateHouse();
                               }}
-                              title={`Preview ${sub.label} in Template House`}
+                              title={`Preview ${sub.label} template`}
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#10131C] border border-[#2E364D] hover:border-[#D5FF40]/60 text-[9px] mono text-[#D7DBE8] hover:text-[#D5FF40] transition cursor-pointer"
                             >
                               <span className="w-1.5 h-1.5 rounded-full" style={{ background: sub.dot }} />
@@ -813,6 +845,7 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
           style={{ left: `${pos.arrowLeft - 6}px` }}
         />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

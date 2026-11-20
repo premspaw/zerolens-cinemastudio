@@ -45,44 +45,108 @@ const FULL_BLEED_TABS = new Set([
 export function Layout({ children, activeTab, setActiveTab }) {
     const [isCollapsed, setIsCollapsed] = useState(false)
     const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false)
-    const [mobileViewportHeight, setMobileViewportHeight] = useState(null)
+    const [isMobileInputFocused, setIsMobileInputFocused] = useState(false)
+    const [mobileViewportRect, setMobileViewportRect] = useState(null)
     const isAdmin = useAppStore(state => state.isAdmin);
     const setIsAdmin = useAppStore(state => state.setIsAdmin);
     const setShowAdminLogin = useAppStore(state => state.setShowAdminLogin);
+    const setGlobalMobileKeyboardOpen = useAppStore(state => state.setIsMobileKeyboardOpen);
 
     useEffect(() => {
         if (typeof window === 'undefined') return undefined;
-        let baselineHeight = window.innerHeight;
+        let baselineHeight = window.visualViewport?.height || window.innerHeight;
+        let focusOutTimer = null;
+        let focusInTimers = [];
+
+        const isEditableElement = (el) => Boolean(
+            el &&
+            (el.tagName === 'TEXTAREA' ||
+                (el.tagName === 'INPUT' &&
+                    !['checkbox', 'radio', 'file', 'range', 'button', 'submit', 'color'].includes(
+                        (el.getAttribute('type') || '').toLowerCase()
+                    )) ||
+                el.getAttribute('contenteditable') === 'true')
+        );
+
+        const scrollActiveInputIntoView = () => {
+            if (window.innerWidth >= 768) return;
+            const activeEl = document.activeElement;
+            if (!isEditableElement(activeEl)) return;
+            try {
+                activeEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+            } catch {
+                activeEl.scrollIntoView(false);
+            }
+        };
 
         const syncMobileViewport = () => {
             if (window.innerWidth >= 768) {
-                baselineHeight = window.innerHeight;
+                baselineHeight = window.visualViewport?.height || window.innerHeight;
                 setIsMobileKeyboardOpen(false);
-                setMobileViewportHeight(null);
+                setIsMobileInputFocused(false);
+                setGlobalMobileKeyboardOpen(false);
+                setMobileViewportRect(null);
+                document.documentElement.removeAttribute('data-mobile-keyboard');
                 return;
             }
             const vv = window.visualViewport;
             const currentHeight = vv ? vv.height : window.innerHeight;
-            const activeEl = document.activeElement;
-            const isTextInputFocused = Boolean(
-                activeEl &&
-                (activeEl.tagName === 'TEXTAREA' ||
-                    (activeEl.tagName === 'INPUT' &&
-                        !['checkbox', 'radio', 'file', 'range', 'button', 'submit'].includes(
-                            (activeEl.getAttribute('type') || '').toLowerCase()
-                        )) ||
-                    activeEl.getAttribute('contenteditable') === 'true')
-            );
-            if (!isTextInputFocused || currentHeight > baselineHeight) {
-                baselineHeight = currentHeight;
-            }
-            const keyboardVisible =
-                isTextInputFocused &&
-                (baselineHeight - currentHeight > 100 ||
-                    (Boolean(vv) && vv.height < window.innerHeight - 80));
+            const currentTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+            const textFocused = isEditableElement(document.activeElement);
 
+            if (!textFocused || currentHeight > baselineHeight) {
+                baselineHeight = Math.max(currentHeight, window.innerHeight);
+            }
+
+            const keyboardVisible =
+                textFocused &&
+                (baselineHeight - currentHeight > 90 ||
+                    (Boolean(vv) && vv.height < window.innerHeight - 70));
+
+            setIsMobileInputFocused(textFocused);
             setIsMobileKeyboardOpen(keyboardVisible);
-            setMobileViewportHeight(keyboardVisible ? Math.round(currentHeight) : null);
+            setGlobalMobileKeyboardOpen(keyboardVisible || textFocused);
+
+            if (keyboardVisible || (textFocused && currentTop > 0)) {
+                setMobileViewportRect({
+                    top: currentTop,
+                    height: Math.max(240, Math.round(currentHeight)),
+                });
+                document.documentElement.setAttribute('data-mobile-keyboard', 'open');
+            } else {
+                setMobileViewportRect(null);
+                document.documentElement.removeAttribute('data-mobile-keyboard');
+            }
+        };
+
+        const handleFocusIn = () => {
+            if (focusOutTimer) {
+                window.clearTimeout(focusOutTimer);
+                focusOutTimer = null;
+            }
+            syncMobileViewport();
+            focusInTimers.forEach((id) => window.clearTimeout(id));
+            focusInTimers = [
+                window.setTimeout(() => {
+                    syncMobileViewport();
+                    scrollActiveInputIntoView();
+                }, 120),
+                window.setTimeout(() => {
+                    syncMobileViewport();
+                    scrollActiveInputIntoView();
+                }, 320),
+            ];
+        };
+
+        const handleFocusOut = () => {
+            if (focusOutTimer) window.clearTimeout(focusOutTimer);
+            // Brief delay prevents MobileNav from flashing under the user's finger when tapping Send/Generate
+            focusOutTimer = window.setTimeout(syncMobileViewport, 140);
+        };
+
+        const handleOrientationChange = () => {
+            baselineHeight = window.visualViewport?.height || window.innerHeight;
+            window.setTimeout(syncMobileViewport, 200);
         };
 
         syncMobileViewport();
@@ -90,17 +154,23 @@ export function Layout({ children, activeTab, setActiveTab }) {
         vv?.addEventListener('resize', syncMobileViewport);
         vv?.addEventListener('scroll', syncMobileViewport);
         window.addEventListener('resize', syncMobileViewport);
-        document.addEventListener('focusin', syncMobileViewport);
-        document.addEventListener('focusout', syncMobileViewport);
+        window.addEventListener('orientationchange', handleOrientationChange);
+        document.addEventListener('focusin', handleFocusIn);
+        document.addEventListener('focusout', handleFocusOut);
 
         return () => {
+            if (focusOutTimer) window.clearTimeout(focusOutTimer);
+            focusInTimers.forEach((id) => window.clearTimeout(id));
+            setGlobalMobileKeyboardOpen(false);
+            document.documentElement.removeAttribute('data-mobile-keyboard');
             vv?.removeEventListener('resize', syncMobileViewport);
             vv?.removeEventListener('scroll', syncMobileViewport);
             window.removeEventListener('resize', syncMobileViewport);
-            document.removeEventListener('focusin', syncMobileViewport);
-            document.removeEventListener('focusout', syncMobileViewport);
+            window.removeEventListener('orientationchange', handleOrientationChange);
+            document.removeEventListener('focusin', handleFocusIn);
+            document.removeEventListener('focusout', handleFocusOut);
         };
-    }, []);
+    }, [setGlobalMobileKeyboardOpen]);
 
     useEffect(() => {
         const handler = (e) => {
@@ -122,9 +192,21 @@ export function Layout({ children, activeTab, setActiveTab }) {
         return () => window.removeEventListener('keydown', handler);
     }, [isAdmin, setIsAdmin, setShowAdminLogin]);
 
+    const hideMobileNav = isMobileKeyboardOpen || isMobileInputFocused;
+
     return (
         <div
-            style={mobileViewportHeight ? { height: `${mobileViewportHeight}px` } : undefined}
+            style={
+                mobileViewportRect
+                    ? {
+                          position: 'fixed',
+                          top: `${mobileViewportRect.top}px`,
+                          left: 0,
+                          right: 0,
+                          height: `${mobileViewportRect.height}px`,
+                      }
+                    : undefined
+            }
             className="flex flex-col md:flex-row h-[100dvh] bg-black text-white overflow-hidden relative"
         >
             {/* Desktop Sidebar */}
@@ -138,7 +220,7 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 />
             </div>
 
-            <main className={`flex-1 min-h-0 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${isMobileKeyboardOpen ? 'pb-0' : 'pb-[58px] md:pb-0'}`}>
+            <main className={`flex-1 min-h-0 relative transition-all duration-300 ${FULL_BLEED_TABS.has(activeTab) ? (activeTab === 'edits' ? 'p-0 overflow-y-auto overflow-x-hidden' : 'p-0 overflow-hidden') : 'p-4 md:p-8 overflow-auto'} ${hideMobileNav ? 'pb-0' : 'pb-[58px] md:pb-0'}`}>
                 <div className="absolute inset-0 bg-black -z-10 pointer-events-none" />
                 <motion.div
                     key={activeTab}
@@ -155,8 +237,8 @@ export function Layout({ children, activeTab, setActiveTab }) {
                 </motion.div>
             </main>
 
-            {/* Mobile Navigation (hidden while soft keyboard is open so it never covers the chat bar) */}
-            {!isMobileKeyboardOpen && (
+            {/* Mobile Navigation (hidden while typing/keyboard open so it never covers the chat bar) */}
+            {!hideMobileNav && (
                 <div className="md:hidden">
                     <MobileNav activeTab={activeTab} setActiveTab={setActiveTab} />
                 </div>

@@ -438,6 +438,13 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "DEMIC 2D stick-figure contrast storytelling on warm parchment (#E4DFD3)",
     font: "Montserrat, Inter",
   },
+  fable_cutout_story: {
+    bg: "#172030",
+    paper: "#ECE8DC",
+    accent: "#E76F51",
+    effect: "5-layer cutout diorama storytelling with dynamic per-beat palette shifts",
+    font: "Instrument Serif, Inter",
+  },
 };
 
 export const FORMAT_OPTIONS: {
@@ -495,6 +502,13 @@ export const FORMAT_OPTIONS: {
     shortLabel: "PaperCut",
     swatch: "linear-gradient(135deg, #F8FAFC 0%, #D5FF40 55%, #2D4A43 100%)",
     desc: "Layered paper diorama shaped around your story",
+  },
+  {
+    id: "fable_cutout_story",
+    label: "Fable Cutout Story",
+    shortLabel: "Fable",
+    swatch: "linear-gradient(135deg, #172030 0%, #E76F51 55%, #ECE8DC 100%)",
+    desc: "5-layer cutout diorama with per-beat sky shifts & locked cast",
   },
   {
     id: "imageStory",

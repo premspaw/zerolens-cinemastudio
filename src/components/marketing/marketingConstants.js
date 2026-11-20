@@ -2,17 +2,60 @@ import React from 'react';
 import { Utensils, Building, Stethoscope, Briefcase, Video, Sparkles } from 'lucide-react';
 
 const ENGINES = [
-  { id: 'omni-flash',    label: 'Omni Flash 1.2', desc: 'Best for camera motion & synced voiceovers',    cost: 9 },
-  { id: 'seedance-2.5',  label: 'Seedance 2.5',   desc: 'Best for smooth 720p product & lifestyle video', cost: 10 },
-  { id: 'seedance-fast', label: 'Seedance Fast',  desc: 'Best for fast video drafts & social clips',      cost: 5 },
+  { id: 'omni-flash',    label: 'Omni Flash 1.2', shortLabel: 'Omni 1.2',     desc: 'Best for camera motion & synced voiceovers',    cost: 9 },
+  { id: 'seedance-2.5',  label: 'Seedance 2.5',   shortLabel: 'Seedance 2.5', desc: 'Best for smooth 720p product & lifestyle video', cost: 10 },
+  { id: 'seedance-fast', label: 'Seedance Fast',  shortLabel: 'Seedance',     desc: 'Best for fast video drafts & social clips',      cost: 5 },
 ];
 
 const IMAGE_ENGINES = [
-  { id: 'gpt-image-2.5-sunburst', label: 'GPT 2.5 Sunburst', desc: 'Best for precision edits & studio lighting',  cost: 2.5 },
-  { id: 'gpt-image-2.5-flare',    label: 'GPT 2.5 Flare',    desc: 'Best for fast everyday marketing visuals',    cost: 1.5 },
-  { id: 'nano-banana-2.1',        label: 'Nano Banana 2.1',  desc: 'Best for photorealistic product shots',       cost: 1 },
-  { id: 'nano-banana-pro',        label: 'Nano Banana Pro',  desc: 'Best for ultra-sharp luxury detail',          cost: 3 },
-  { id: 'gpt-image-2',            label: 'GPT Image Pro',    desc: 'Best for posters, layouts & clean text',      cost: 2 },
+  { id: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', shortLabel: 'Sunburst 2.6', badge: '2.6',  desc: 'Best for precision edits & studio lighting', cost: 2.5 },
+  { id: 'gpt-image-2.6-flare',    label: 'Flare 2.6',    shortLabel: 'Flare 2.6',    badge: 'Fast', desc: 'Best for fast everyday marketing visuals',   cost: 1.5 },
+  { id: 'nano-banana-2',          label: 'NB2 2.1',      shortLabel: 'NB2 2.1',      badge: '2K',   desc: 'Photorealistic multi-reference · Standard 2K', cost: 1 },
+];
+
+const MARKETING_PROMPT_CHIPS = [
+  {
+    id: 'viral-hook',
+    label: 'Viral Hook',
+    value: 'Viral Hook Slide',
+    colorClass: 'bg-[#c8f135]/12 hover:bg-[#c8f135]/20 border-[#c8f135]/35 text-[#d9ff52]',
+    dotClass: 'bg-[#c8f135]',
+  },
+  {
+    id: 'flash-sale',
+    label: '50% Flash Sale',
+    value: '50% Off Flash Promo',
+    colorClass: 'bg-rose-500/12 hover:bg-rose-500/20 border-rose-500/35 text-rose-300',
+    dotClass: 'bg-rose-400',
+  },
+  {
+    id: 'luxury-minimal',
+    label: 'Luxury Minimal',
+    value: 'Luxury Minimalist Studio',
+    colorClass: 'bg-amber-500/12 hover:bg-amber-500/20 border-amber-500/35 text-amber-300',
+    dotClass: 'bg-amber-400',
+  },
+  {
+    id: 'new-drop',
+    label: 'New Drop',
+    value: 'Limited Edition Product Drop',
+    colorClass: 'bg-cyan-500/12 hover:bg-cyan-500/20 border-cyan-500/35 text-cyan-300',
+    dotClass: 'bg-cyan-400',
+  },
+  {
+    id: 'before-after',
+    label: 'Before & After',
+    value: 'Clean Before & After Comparison',
+    colorClass: 'bg-violet-500/12 hover:bg-violet-500/20 border-violet-500/35 text-violet-300',
+    dotClass: 'bg-violet-400',
+  },
+  {
+    id: 'bestseller',
+    label: 'Bestseller',
+    value: 'Bestseller Spotlight Ad',
+    colorClass: 'bg-orange-500/12 hover:bg-orange-500/20 border-orange-500/35 text-orange-300',
+    dotClass: 'bg-orange-400',
+  },
 ];
 
 const MARKETING_BASE_SYSTEM_PROMPT =
@@ -21,35 +64,56 @@ const MARKETING_BASE_SYSTEM_PROMPT =
 const MARKETING_CAMPAIGN_TYPES = [
   {
     id: 'carousel',
-    label: 'Instagram Carousel (Viral)',
+    label: 'Instagram Carousel',
+    shortLabel: 'Carousel',
     badge: 'Viral Hook',
     desc: 'Best for multi-slide hooks, saves & engagement',
     systemPrompt: 'Format Goal — Scroll-Stopping Instagram Carousel Slide: Design an editorial, high-save social slide with bold simplicity, clean negative space reserved for a headline/hook, modern spatial balance, crisp subject separation from the backdrop, and cohesive aspirational styling.',
   },
   {
     id: 'offer',
-    label: 'Special Offer / Flash Promo',
-    badge: 'High Conversion',
+    label: 'Flash Sale & Promo',
+    shortLabel: 'Flash Promo',
+    badge: 'Conversion',
     desc: 'Best for discounts, flash sales & seasonal promos',
     systemPrompt: 'Format Goal — Clean High-Conversion Promotional Ad: Spotlight the hero offer or product cleanly with punchy studio contrast, clear unobstructed badge/headline breathing room, refined promotional energy, and zero tacky starbursts or chaotic badge clutter.',
   },
   {
     id: 'product',
-    label: 'Hero Product Showcase',
-    badge: 'Studio Commercial',
+    label: 'Hero Product Shot',
+    shortLabel: 'Product',
+    badge: 'Studio',
     desc: 'Best for clean studio product photography',
     systemPrompt: 'Format Goal — Billboard-Grade Hero Product Showcase: Frame the hero subject prominently on an atmospheric studio surface or plinth with sculpted rim lighting, crisp surface reflections, shallow depth of field, and zero background distractions.',
   },
   {
     id: 'brand_story',
-    label: 'Brand Story / Social Ad',
-    badge: 'Lifestyle Branding',
+    label: 'Brand Story Ad',
+    shortLabel: 'Brand Story',
+    badge: 'Lifestyle',
     desc: 'Best for lifestyle storytelling & feed ads',
     systemPrompt: 'Format Goal — Aspirational Lifestyle Brand Ad: Craft a warm, authentic editorial lifestyle scene that communicates emotion and brand prestige in one clean, natural frame with cinematic lighting and effortless composition.',
   },
   {
+    id: 'before_after',
+    label: 'Before & After Reveal',
+    shortLabel: 'Compare',
+    badge: 'Proof',
+    desc: 'Best for clean transformation & results proof',
+    systemPrompt: 'Format Goal — Clean Split Before & After Visual: Build a crisp, balanced side-by-side transformation visual with unified lighting temperature, honest clarity, clean divider restraint, and unmistakable visual contrast.',
+  },
+  {
+    id: 'launch_poster',
+    label: 'Product Launch Poster',
+    shortLabel: 'Launch',
+    badge: 'Drop',
+    desc: 'Best for announcements, drops & launch teasers',
+    systemPrompt: 'Format Goal — Editorial Product Launch Poster: Compose an iconic campaign reveal poster with dramatic sculptural lighting, bold negative space for a clean headline, and museum-grade visual restraint.',
+  },
+  {
     id: 'custom',
     label: 'General Marketing Visual',
+    shortLabel: 'Custom',
     badge: 'Universal',
     desc: 'Best for custom prompt-driven commercial visuals',
     systemPrompt: 'Format Goal — Tailored Commercial Visual: Execute the user brief faithfully with agency-level restraint, crisp lighting, clean foreground-to-background separation, and polished commercial finish.',
@@ -57,10 +121,10 @@ const MARKETING_CAMPAIGN_TYPES = [
 ];
 
 const ADS_STUDIO_ENGINES = [
-  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0',      badge: '1.0 Workflow',  cost: 3,   desc: 'Best for brief-to-ad product campaigns' },
-  { id: 'openai-2.5-sunburst',        label: 'Studio Sunburst 2.5', badge: 'Billboard Pro', cost: 2.5, desc: 'Best for billboard typography & studio light' },
-  { id: 'openai-2.5-flare',           label: 'Studio Flare 2.5',    badge: 'Ultra-Fast',    cost: 1.5, desc: 'Best for fast high-contrast feed ads' },
-  { id: 'nano-banana-pro',            label: 'Nano Banana Pro',     badge: '4K Studio',     cost: 1,   desc: 'Best for 4K photorealistic product ads' },
+  { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0', shortLabel: 'Ads 1.0',      badge: 'Workflow', cost: 3,   desc: 'Best for brief-to-ad product campaigns' },
+  { id: 'gpt-image-2.6-sunburst',     label: 'Sunburst 2.6',   shortLabel: 'Sunburst 2.6', badge: '2.6',      cost: 2.5, desc: 'Best for billboard typography & studio light' },
+  { id: 'gpt-image-2.6-flare',        label: 'Flare 2.6',      shortLabel: 'Flare 2.6',    badge: 'Fast',     cost: 1.5, desc: 'Best for fast high-contrast feed ads' },
+  { id: 'nano-banana-2',              label: 'NB2 2.1',        shortLabel: 'NB2 2.1',      badge: '2K',       cost: 1,   desc: 'Best for 2K photorealistic product ads' },
 ];
 
 const ADS_NICHES = [
@@ -84,12 +148,12 @@ const ADS_TARGET_AUDIENCES = [
 ];
 
 const ADS_ASPECT_RATIOS = [
-  { value: '1:1', label: '1:1 Square', desc: 'Instagram Feed / Post', ratio: '1:1' },
-  { value: '4:5', label: '4:5 Portrait', desc: 'High-Converting Feed', ratio: '4:5' },
-  { value: '9:16', label: '9:16 Vertical', desc: 'Stories, Reels & TikTok', ratio: '9:16' },
-  { value: '16:9', label: '16:9 Banner', desc: 'Website & YouTube Ads', ratio: '16:9' },
-  { value: '3:4', label: '3:4 Editorial', desc: 'Magazine Commercial', ratio: '3:4' },
-  { value: '21:9', label: '21:9 Cinema', desc: 'Panoramic Billboard', ratio: '21:9' },
+  { value: '1:1',  label: '1:1 Square',   shortLabel: '1:1',  desc: 'Instagram Feed / Post',  ratio: '1:1' },
+  { value: '4:5',  label: '4:5 Portrait', shortLabel: '4:5',  desc: 'High-Converting Feed',   ratio: '4:5' },
+  { value: '9:16', label: '9:16 Vertical', shortLabel: '9:16', desc: 'Stories, Reels & TikTok', ratio: '9:16' },
+  { value: '16:9', label: '16:9 Banner',  shortLabel: '16:9', desc: 'Website & YouTube Ads',  ratio: '16:9' },
+  { value: '3:4',  label: '3:4 Editorial', shortLabel: '3:4',  desc: 'Magazine Commercial',    ratio: '3:4' },
+  { value: '21:9', label: '21:9 Cinema',  shortLabel: '21:9', desc: 'Panoramic Billboard',    ratio: '21:9' },
 ];
 
 const ADS_PROMPT_PRESETS = [
@@ -138,11 +202,11 @@ const OMNI_DURATION_OPTIONS = [
 ];
 
 const SIZE_OPTIONS = [
-  { value: '1024x1024', label: '1:1 Square (Feed)',       desc: '1:1 social post & carousel', ratio: '1:1' },
-  { value: '1024x1365', label: '3:4 Editorial Portrait',  desc: '3:4 magazine & commercial',  ratio: '3:4' },
-  { value: '1080x1350', label: '4:5 Social Portrait',      desc: '4:5 high-converting feed',   ratio: '4:5' },
-  { value: '1024x1792', label: '9:16 Story / Reel',        desc: '9:16 vertical video & story', ratio: '9:16' },
-  { value: '1792x1024', label: '16:9 Landscape',           desc: '16:9 widescreen & website', ratio: '16:9' },
+  { value: '1024x1024', label: '1:1 Square',        shortLabel: '1:1',  desc: 'Social post & carousel',    ratio: '1:1' },
+  { value: '1080x1350', label: '4:5 Social Feed',   shortLabel: '4:5',  desc: 'High-converting feed post', ratio: '4:5' },
+  { value: '1024x1536', label: '9:16 Story / Reel', shortLabel: '9:16', desc: 'Vertical reel & story',     ratio: '9:16' },
+  { value: '1024x1365', label: '3:4 Portrait',      shortLabel: '3:4',  desc: 'Editorial & poster',        ratio: '3:4' },
+  { value: '1536x1024', label: '16:9 Landscape',    shortLabel: '16:9', desc: 'Widescreen & banner',       ratio: '16:9' },
 ];
 
 
@@ -154,18 +218,13 @@ const QUALITY_OPTIONS = [
 
 
 const LOADING_MESSAGES_DEFAULT = [
-    "✨ Crafting your culinary masterpiece…",
-    "🍽️ Plating the perfect shot…",
-    "🎨 Mixing colors and flavors…",
-    "📸 Setting up the studio lighting…",
-    "🌿 Adding the final garnish…",
-    "🔥 Turning up the heat on your brand…",
-    "💫 Sprinkling some magic…",
-    "🍜 Your dish is almost camera-ready…",
-    "🖌️ Painting with pixels…",
-    "⚡ GPT Image 2 is cooking something special…",
-    "🌟 Composing the perfect frame…",
-    "🍣 Slicing, plating, perfecting…",
+    "Crafting your visual centerpiece",
+    "Balancing studio lighting and contrast",
+    "Refining textures and focal depth",
+    "Polishing colors and composition",
+    "Sunburst 2.6 is rendering your frame",
+    "Dialing in commercial clarity",
+    "Adding final editorial polish",
 ];
 
 const LOADING_MESSAGES_REALESTATE = [
@@ -243,6 +302,7 @@ const LS_KEY = 'marketing_custom_templates';
 export {
   ENGINES,
   IMAGE_ENGINES,
+  MARKETING_PROMPT_CHIPS,
   MARKETING_BASE_SYSTEM_PROMPT,
   MARKETING_CAMPAIGN_TYPES,
   ADS_STUDIO_ENGINES,

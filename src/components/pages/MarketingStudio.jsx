@@ -1,6 +1,7 @@
 import React from 'react';
-import { Layers, LayoutGrid, Wand2 } from 'lucide-react';
+import { Layers, Wand2, Zap } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { useAppStore } from '../../store';
 import { useMarketingStudio } from '../marketing/hooks/useMarketingStudio';
 import { MarketingGeneratorSidebar } from '../marketing/components/MarketingGeneratorSidebar';
 import { MarketingVaultGallery } from '../marketing/components/MarketingVaultGallery';
@@ -9,6 +10,7 @@ import { MarketingModals } from '../marketing/components/MarketingModals';
 
 export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
   const studio = useMarketingStudio({ initialWorkspace });
+  const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
   const {
     fileInputRef,
     adsFileInputRef,
@@ -24,7 +26,9 @@ export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
     showGeneratorPanel,
     setShowGeneratorPanel,
     showTemplatePanel,
-    setShowTemplatePanel
+    setShowTemplatePanel,
+    userCredits,
+    generationHistory,
   } = studio;
 
   return (
@@ -82,9 +86,10 @@ export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
       />
 
       <div className="h-full flex flex-col bg-neutral-950 text-neutral-100 overflow-hidden relative">
-        {/* Mobile Segmented View Switcher */}
-        <div className="md:hidden flex items-center bg-neutral-950/95 border-b border-white/[0.07] px-2.5 py-2 shrink-0 z-30">
-          <div className="flex items-center gap-1 bg-neutral-900/90 p-1 rounded-xl w-full border border-white/[0.07]">
+        {/* Mobile Top Switcher: Studio & Vault only — hidden when Templates drawer or mobile keyboard is open */}
+        {!showTemplatePanel && !isMobileKeyboardOpen && (
+        <div className="md:hidden flex items-center gap-2 bg-neutral-950/95 border-b border-white/[0.08] px-3 py-2 shrink-0 z-30">
+          <div className="flex items-center gap-1 bg-neutral-900/90 p-1 rounded-xl flex-1 border border-white/[0.08]">
             <button
               type="button"
               onClick={() => { setShowGeneratorPanel(true); setShowTemplatePanel(false); }}
@@ -107,21 +112,23 @@ export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
             >
               <Layers className="size-3.5" />
               <span>Vault</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(true); }}
-              className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                showTemplatePanel ? "bg-[#c8f135] text-black shadow-sm" : "text-neutral-400 hover:text-neutral-100"
+              {generationHistory.length > 0 && (
+                <span className={cn(
+                  "text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-full",
+                  !showGeneratorPanel && !showTemplatePanel ? "bg-black/15 text-black" : "bg-white/[0.08] text-neutral-300"
+                )}>
+                  {generationHistory.length}
+                </span>
               )}
-            >
-              <LayoutGrid className="size-3.5" />
-              <span>Templates</span>
             </button>
           </div>
+
+          <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-white/[0.08] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums shrink-0">
+            <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
+            <span>{userCredits}</span>
+          </div>
         </div>
+        )}
 
         {/* Desktop Split & Workspaces */}
         <div className="flex-1 flex overflow-hidden relative">

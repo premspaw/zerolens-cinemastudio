@@ -1,5 +1,5 @@
 import React from "react";
-import { Loader2, CheckCircle2, X, Download, AlertCircle, Share2 } from "lucide-react";
+import { Loader2, CheckCircle2, X, Download, AlertCircle, ImageDown } from "lucide-react";
 import { getApiUrl } from "../../../config/apiConfig";
 import { useGalleryShareFile } from "../utils/mobileGallerySave";
 
@@ -9,6 +9,7 @@ export interface DownloadNotificationState {
   message?: string;
   status: "downloading" | "ready" | "error";
   downloadUrl: string;
+  blob?: Blob | null;
 }
 
 export interface StudioDownloadNotificationProps {
@@ -29,8 +30,9 @@ export default function StudioDownloadNotification({
   const galleryShare = useGalleryShareFile(
     resolvedDownloadUrl,
     notification?.filename,
-    Boolean(notification?.isOpen && notification?.status === "ready" && resolvedDownloadUrl),
-    notification?.filename
+    Boolean(notification?.isOpen && notification?.status === "ready" && (notification?.blob || resolvedDownloadUrl)),
+    notification?.filename,
+    notification?.blob
   );
 
   if (!notification?.isOpen) return null;
@@ -92,14 +94,14 @@ export default function StudioDownloadNotification({
           {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (
             <Loader2 size={13} className="animate-spin" />
           ) : (
-            <Share2 size={13} />
+            <ImageDown size={14} />
           )}
           <span>
             {galleryShare.isSharing
-              ? "Opening Share Sheet..."
+              ? "Opening Gallery Menu..."
               : galleryShare.isPreparing && !galleryShare.isPrepared
               ? "Preparing for Gallery..."
-              : "Save to Photos / Gallery"}
+              : "Save to Gallery"}
           </span>
         </button>
       )}

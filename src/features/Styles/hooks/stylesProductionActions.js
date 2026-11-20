@@ -75,13 +75,13 @@ export function createStylesProductionActions(ctxRef) {
         throw new DOMException('Generation stopped by user.', 'AbortError');
       }
     };
-    let total = Math.max(3, Math.min(55, Number(options.totalDuration) || parseInt(duration, 10) || 10));
+    let total = Math.max(3, Math.min(60, Number(options.totalDuration) || parseInt(duration, 10) || 10));
     let durations = Array.isArray(options.durations) ? options.durations : [];
     const planDurations = timedDurationsFromPlan(options.plan);
     const planTotal = planDurations.reduce((sum, value) => sum + Number(value || 0), 0);
     if (options.plan && isValidBeatSchedule(planDurations, planTotal)) {
       // The saved plan is the recovery source of truth; don't pair it with stale UI timing state.
-      total = Math.max(3, Math.min(55, planTotal));
+      total = Math.max(3, Math.min(60, planTotal));
       durations = planDurations;
     } else if (!isValidBeatSchedule(durations, total)) {
       durations = beatDurationsFor(total);
@@ -244,6 +244,7 @@ export function createStylesProductionActions(ctxRef) {
             const response = await fetch(getApiUrl('/api/generate-image'), { method: 'POST', headers, body, signal: productionController.signal });
             const data = await response.json().catch(() => ({}));
             if (response.ok && (data.url || data.imageUrl)) {
+              refreshShorts?.();
               return data.url || data.imageUrl;
             }
             const retryable = [429, 502, 503, 504].includes(response.status);
@@ -467,6 +468,7 @@ export function createStylesProductionActions(ctxRef) {
         const videoUrl = data.videoUrl || data.url || data.urls?.[0];
         if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);
         clips[index] = videoUrl;
+        refreshShorts?.();
         addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: motionPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segments.length === 1 ? 'FINAL CUT · OMNI AUDIO' : 'OMNI FLASH 1.2 · AUDIO', assetRole: 'omni-segment', clipIndex: index + 1, finalCut: segments.length === 1, duration: segmentPlan.duration, nativeAudio: true });
         updateWorkspace({ stageMessage: `Created video section ${index + 1} of ${segments.length}.` });
       }
@@ -542,7 +544,7 @@ export function createStylesProductionActions(ctxRef) {
     const declaredTitle = script.match(/^\s*(?:title|story title)\s*:\s*(.+)$/im)?.[1]?.trim();
     const fileTitle = manualScriptFileName.replace(/\.(txt|md|fountain)$/i, '').replace(/[_-]+/g, ' ').trim();
     const topic = declaredTitle || fileTitle || 'User supplied script';
-    const totalDuration = Math.max(3, Math.min(55, parseInt(duration, 10) || 10));
+    const totalDuration = Math.max(3, Math.min(60, parseInt(duration, 10) || 10));
     setError('');
     changeAutoMode(false);
     runProduction(topic, {
@@ -572,9 +574,9 @@ export function createStylesProductionActions(ctxRef) {
     const plan = savedPending.plan || current.plan || current.manualDraft?.plan;
     const planDurations = timedDurationsFromPlan(plan);
     const planTotal = planDurations.reduce((sum, value) => sum + Number(value || 0), 0);
-    const requestedTotal = Math.max(3, Math.min(55, Number(savedPending.totalDuration || current.totalDuration) || parseInt(duration, 10) || 10));
+    const requestedTotal = Math.max(3, Math.min(60, Number(savedPending.totalDuration || current.totalDuration) || parseInt(duration, 10) || 10));
     const savedDurations = savedPending.durations || current.durations || (current.beats || []).map((beat) => Number(beat.sourceDuration || beat.duration));
-    const clampedPlanTotal = Math.max(3, Math.min(55, planTotal || requestedTotal));
+    const clampedPlanTotal = Math.max(3, Math.min(60, planTotal || requestedTotal));
     const resumeTotal = plan && isValidBeatSchedule(planDurations, clampedPlanTotal) ? clampedPlanTotal : requestedTotal;
     const resumeDurations = plan && isValidBeatSchedule(planDurations, resumeTotal)
       ? planDurations
@@ -734,7 +736,7 @@ export function createStylesProductionActions(ctxRef) {
         const finalDuration = sceneClips.reduce((sum, clip) => sum + clip.duration, 0);
         let finalVideoUrl = sceneClips.length === 1 && sceneClips[0].trim.start === 0 && sceneClips[0].trim.end >= Number(sceneClips[0].asset.duration || 0) ? sceneClips[0].asset.url : null;
         if (!finalVideoUrl) {
-          const exportResponse = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: { fullScript: refreshed.script || refreshed.storyArc || beat.text }, sceneVideos: sceneClips.map((clip) => clip.asset.url), sceneTrims: sceneClips.map((clip) => clip.trim), nodeId: `pipeline_c_scene_export_${beat.id}_${Date.now()}`, storyId: refreshed.activeStoryId, duration: finalDuration, nativeAudio: true, aspectRatio: refreshed.aspectRatio || videoAspectRatio || '9:16', resolution: refreshed.resolution || videoResolution || '720p' }) });
+          const exportResponse = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ script: { fullScript: refreshed.script || refreshed.storyArc || beat.text }, sceneVideos: sceneClips.map((clip) => clip.asset.url), sceneTrims: sceneClips.map((clip) => clip.trim), nodeId: `pipeline_c_scene_export_${beat.id}_${Date.now()}`, storyId: refreshed.activeStoryId, duration: finalDuration, nativeAudio: true, aspectRatio: refreshed.aspectRatio || videoAspectRatio || '9:16', resolution: refreshed.resolution || videoResolution || '720p' }) });
         const exportData = await exportResponse.json().catch(() => ({}));
           if (!exportResponse.ok || !exportData.taskId) throw new Error(exportData.error || 'Could not assemble the updated audiovisual segments.');
           const finalVideo = await waitForExport(exportData.taskId, (message) => updateWorkspace({ stageMessage: message }));
@@ -815,6 +817,7 @@ export function createStylesProductionActions(ctxRef) {
     } finally {
       busyRef.current = false;
       setRecreatingCharacterId(null);
+      refreshShorts?.();
     }
   };
 
@@ -958,6 +961,7 @@ export function createStylesProductionActions(ctxRef) {
     } finally {
       busyRef.current = false;
       setRecreatingLocationId(null);
+      refreshShorts?.();
     }
   };
 

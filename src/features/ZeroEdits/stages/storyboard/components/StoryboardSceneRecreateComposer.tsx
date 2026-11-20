@@ -1,6 +1,5 @@
-import React from "react";
-import { Loader2 } from "lucide-react";
-import { Icon3DFlame, Icon3DSparkles, Icon3DSwap } from "../../../components/SketchDirectorIcons";
+import React, { useState } from "react";
+import { Loader2, Sparkles, Flame, Clock, ArrowRight } from "lucide-react";
 import { StoryboardBeat, sceneTiming } from "../storyboardTypes";
 import { getApiUrl } from "../../../../../config/apiConfig";
 
@@ -61,6 +60,8 @@ export default function StoryboardSceneRecreateComposer({
   storyboard,
   editPlan,
 }: StoryboardSceneRecreateComposerProps) {
+  const [showTiming, setShowTiming] = useState(false);
+
   const handleFetchSuggestions = async () => {
     setIsLoadingSuggestions(true);
     setRecreateError("");
@@ -82,111 +83,20 @@ export default function StoryboardSceneRecreateComposer({
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
-        throw new Error(data.error || "Wonder could not suggest ideas for this scene.");
+        throw new Error(data.error || "Could not load ideas for this scene.");
       }
       setSceneSuggestions(data.suggestions || []);
     } catch (err: any) {
-      setRecreateError(err?.message || "Wonder could not suggest ideas for this scene.");
+      setRecreateError(err?.message || "Could not load ideas for this scene.");
     } finally {
       setIsLoadingSuggestions(false);
     }
   };
 
   return (
-    <div className="mt-2.5 mb-2 rounded-xl border-2 border-violet-400/50 bg-[#0C0C0E] p-3 space-y-2.5 shadow-lg font-['Poppins',sans-serif]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <Icon3DSparkles className="w-3.5 h-3.5 shrink-0" />
-          <span className="mono text-[10px] font-bold uppercase tracking-wider text-violet-200">
-            Recreate Scene {activeIndex + 1} ({sceneTiming(activeScene)})
-          </span>
-        </div>
-        <div className="flex items-center gap-2 mono text-[9.5px] text-[#C0C2B8]">
-          <label className="flex items-center gap-1">
-            <span>From (s):</span>
-            <input
-              type="number"
-              step="0.1"
-              value={recreateStartSec}
-              onChange={(e) => setRecreateStartSec(e.target.value)}
-              placeholder="0.0"
-              className="w-14 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-1.5 py-0.5 text-[10.5px] font-bold text-white focus:border-[#D5FF40] focus:outline-none"
-            />
-          </label>
-          <label className="flex items-center gap-1">
-            <span>To (s):</span>
-            <input
-              type="number"
-              step="0.1"
-              value={recreateEndSec}
-              onChange={(e) => setRecreateEndSec(e.target.value)}
-              placeholder="4.0"
-              className="w-14 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-1.5 py-0.5 text-[10.5px] font-bold text-white focus:border-[#D5FF40] focus:outline-none"
-            />
-          </label>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <p className="text-[10px] text-[#C0C2B8]">
-            Wonder suggests ideas for this scene. Select one to generate it in the preview.
-          </p>
-          {isPipelineB && (
-            <button
-              type="button"
-              aria-pressed={fastPacedEdit}
-              disabled={disabled || isRecreatingScene}
-              onClick={() => setFastPacedEdit((value) => !value)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 mono text-[9px] font-bold transition disabled:opacity-50 cursor-pointer ${
-                fastPacedEdit
-                  ? "border-amber-400/70 bg-amber-500/20 text-amber-200"
-                  : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-amber-400/50 hover:text-white"
-              }`}
-              title="Add rapid punch-in and pull-out cuts for this scene"
-            >
-              <Icon3DFlame className="w-3.5 h-3.5 shrink-0" />
-              {fastPacedEdit ? "Fast-paced edit ON" : "Fast-paced edit"}
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          disabled={disabled || isLoadingSuggestions || isRecreatingScene}
-          onClick={handleFetchSuggestions}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-2.5 py-1 mono text-[9px] font-bold text-violet-200 hover:border-violet-400/60 hover:bg-violet-500/20 hover:text-white disabled:opacity-50 cursor-pointer transition"
-        >
-          {isLoadingSuggestions ? <Loader2 size={11} className="animate-spin" /> : <Icon3DSparkles className="w-3.5 h-3.5 shrink-0" />}
-          {isLoadingSuggestions ? "Thinking…" : "Get AI suggestions"}
-        </button>
-      </div>
-
-      {sceneSuggestions.length > 0 && (
-        <div className="grid gap-1.5 sm:grid-cols-2">
-          {sceneSuggestions.map((suggestion, suggestionIndex) => (
-            <button
-              key={`${suggestionIndex}-${suggestion}`}
-              type="button"
-              disabled={disabled || isRecreatingScene}
-              onClick={() => {
-                setRecreatePrompt(suggestion);
-                void regenerateSelectedScene(suggestion);
-              }}
-              title="Generate this animation and update the scene preview"
-              className={`rounded-lg border px-2.5 py-2 text-left text-[10px] leading-snug transition cursor-pointer ${
-                recreatePrompt === suggestion
-                  ? "border-violet-400/60 bg-violet-500/15 text-violet-200"
-                  : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:border-violet-400/40 hover:text-white"
-              }`}
-            >
-              <span className="mr-1 font-black text-violet-300">{suggestionIndex + 1}.</span>
-              {suggestion}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="flex items-center gap-2">
+    <div className="rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-2.5 sm:p-3 space-y-2.5">
+      {/* Compact Prompt Input + Apply Button (stacks cleanly on narrow mobile) */}
+      <div className="flex flex-col sm:flex-row gap-2">
         <input
           type="text"
           value={recreatePrompt}
@@ -197,8 +107,8 @@ export default function StoryboardSceneRecreateComposer({
               void regenerateSelectedScene(recreatePrompt.trim());
             }
           }}
-          placeholder={`What should Zee change or recreate in Scene ${activeIndex + 1} (${sceneTiming(activeScene)})?`}
-          className="flex-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2.5 py-1.5 text-[12px] text-white placeholder:text-[#C0C2B8]/60 focus:border-violet-400/60 focus:outline-none transition"
+          placeholder={`Describe how to change Scene ${activeIndex + 1}`}
+          className="w-full flex-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2.5 py-2 text-[16px] sm:text-[12px] text-white placeholder:text-[#7E828E] focus:border-[#D5FF40] focus:outline-none transition"
         />
         <button
           type="button"
@@ -210,28 +120,130 @@ export default function StoryboardSceneRecreateComposer({
               onEdit(activeIndex + 1);
             }
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:from-violet-400 hover:to-fuchsia-400 text-white px-3 py-1.5 text-[11px] font-bold shadow-[0_4px_16px_rgba(139,92,246,0.3)] transition active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] px-3.5 py-2 text-[11.5px] font-bold transition active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
         >
           {isRecreatingScene ? (
             <>
               <Loader2 size={12} className="animate-spin" />
-              <span>Recreating...</span>
+              <span>Updating</span>
             </>
           ) : (
             <>
-              <Icon3DSwap className="w-3.5 h-3.5 shrink-0" />
-              <span>Recreate Scene {activeIndex + 1}</span>
+              <span>Apply</span>
+              <ArrowRight size={12} />
             </>
           )}
         </button>
       </div>
 
+      {/* Lightweight Secondary Controls */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          disabled={disabled || isLoadingSuggestions || isRecreatingScene}
+          onClick={handleFetchSuggestions}
+          className="inline-flex items-center gap-1 rounded-full border border-[#2A2E3D] bg-[#14161D] hover:border-[#D5FF40]/50 hover:text-white px-2.5 py-1 text-[10.5px] font-medium text-[#C0C2B8] disabled:opacity-50 cursor-pointer transition"
+        >
+          {isLoadingSuggestions ? (
+            <Loader2 size={11} className="animate-spin text-[#D5FF40]" />
+          ) : (
+            <Sparkles size={11} className="text-[#D5FF40]" />
+          )}
+          <span>{isLoadingSuggestions ? "Loading Ideas" : "AI Ideas"}</span>
+        </button>
+
+        {isPipelineB && (
+          <button
+            type="button"
+            aria-pressed={fastPacedEdit}
+            disabled={disabled || isRecreatingScene}
+            onClick={() => setFastPacedEdit((value) => !value)}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition disabled:opacity-50 cursor-pointer ${
+              fastPacedEdit
+                ? "border-[#D5FF40]/60 bg-[#D5FF40]/15 text-[#D5FF40]"
+                : "border-[#2A2E3D] bg-[#14161D] text-[#C0C2B8] hover:text-white"
+            }`}
+          >
+            <Flame size={11} />
+            <span>Fast Cuts</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          aria-expanded={showTiming}
+          onClick={() => setShowTiming((v) => !v)}
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition cursor-pointer ${
+            showTiming
+              ? "border-[#D5FF40]/50 bg-[#181C26] text-white"
+              : "border-[#2A2E3D] bg-[#14161D] text-[#9CA3AF] hover:text-white"
+          }`}
+        >
+          <Clock size={11} />
+          <span className="tabular-nums">{sceneTiming(activeScene) || "Timing"}</span>
+        </button>
+      </div>
+
+      {/* Optional Timing Override */}
+      {showTiming && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#242938] bg-[#12141C] px-2.5 py-2 mono text-[10.5px] text-[#C0C2B8]">
+          <label className="flex items-center gap-1.5">
+            <span>From (s)</span>
+            <input
+              type="number"
+              step="0.1"
+              value={recreateStartSec}
+              onChange={(e) => setRecreateStartSec(e.target.value)}
+              placeholder="0.0"
+              className="w-16 rounded-md border border-[#2A2E3D] bg-[#0A0B0E] px-2 py-1 text-[11px] font-semibold text-white tabular-nums focus:border-[#D5FF40] focus:outline-none"
+            />
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span>To (s)</span>
+            <input
+              type="number"
+              step="0.1"
+              value={recreateEndSec}
+              onChange={(e) => setRecreateEndSec(e.target.value)}
+              placeholder="4.0"
+              className="w-16 rounded-md border border-[#2A2E3D] bg-[#0A0B0E] px-2 py-1 text-[11px] font-semibold text-white tabular-nums focus:border-[#D5FF40] focus:outline-none"
+            />
+          </label>
+        </div>
+      )}
+
+      {/* AI Idea Suggestions */}
+      {sceneSuggestions.length > 0 && (
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {sceneSuggestions.map((suggestion, suggestionIndex) => (
+            <button
+              key={`${suggestionIndex}-${suggestion}`}
+              type="button"
+              disabled={disabled || isRecreatingScene}
+              onClick={() => {
+                setRecreatePrompt(suggestion);
+                void regenerateSelectedScene(suggestion);
+              }}
+              className={`rounded-lg border px-2.5 py-2 text-left text-[11px] leading-snug transition cursor-pointer ${
+                recreatePrompt === suggestion
+                  ? "border-[#D5FF40]/60 bg-[#D5FF40]/10 text-white"
+                  : "border-[#242938] bg-[#14161D] text-[#C0C2B8] hover:border-[#D5FF40]/40 hover:text-white"
+              }`}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      )}
+
       {recreateError && (
-        <p role="alert" className="mt-2 rounded-lg border border-red-500/40 bg-red-950/40 px-2.5 py-2 text-[10px] font-medium text-red-300">
+        <p
+          role="alert"
+          className="rounded-lg border border-[#FF3B5C]/40 bg-[#FF3B5C]/10 px-2.5 py-1.5 text-[11px] text-rose-200"
+        >
           {recreateError}
         </p>
       )}
     </div>
   );
 }
-

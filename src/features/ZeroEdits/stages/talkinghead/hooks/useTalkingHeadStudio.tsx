@@ -970,8 +970,7 @@ export function useTalkingHeadStudio({
           throw new Error("Exported MP4 is not ready on server.");
         }
         setDownloadProgress(100);
-        const preferGalleryShare = isMobileBrowser && canShareVideoFiles();
-        if (!preferGalleryShare) {
+        if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
           try {
             const a = document.createElement("a");
             a.href = readyUrl;
@@ -985,9 +984,10 @@ export function useTalkingHeadStudio({
           isOpen: true,
           status: "ready",
           progress: 100,
-          stepMessage: preferGalleryShare
-            ? "Ready! Tap 'Save to Photos / Gallery' below."
-            : "Your 1080×1920 reel is ready!",
+          stepMessage:
+            isMobileBrowser || getMobilePlatformInfo().isMobile
+              ? 'Ready! Tap "Save to Gallery" below.'
+              : "Your 1080×1920 reel is ready!",
           directUrl: readyUrl,
           filename,
         });
@@ -1048,9 +1048,9 @@ export function useTalkingHeadStudio({
       }
 
       const blobUrl = URL.createObjectURL(mp4Blob);
-      const preferGalleryShare = getMobilePlatformInfo().isMobile && canShareVideoFiles();
+      const isMobileDevice = getMobilePlatformInfo().isMobile;
 
-      if (!preferGalleryShare) {
+      if (!isMobileDevice) {
         try {
           const a = document.createElement("a");
           a.href = blobUrl;
@@ -1066,8 +1066,8 @@ export function useTalkingHeadStudio({
         isOpen: true,
         status: "ready",
         progress: 100,
-        stepMessage: preferGalleryShare
-          ? "Ready! Tap 'Save to Photos / Gallery' below."
+        stepMessage: isMobileDevice
+          ? 'Ready! Tap "Save to Gallery" below.'
           : "Your 1080×1920 reel is ready!",
         blobUrl,
         directUrl: serverDirectUrl || blobUrl,

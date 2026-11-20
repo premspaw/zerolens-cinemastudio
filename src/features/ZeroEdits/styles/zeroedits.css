@@ -236,7 +236,8 @@
   }
 }
 
-.edits-studio-root .animate-popover {
+.edits-studio-root .animate-popover,
+.animate-popover {
   animation: editsModalIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 

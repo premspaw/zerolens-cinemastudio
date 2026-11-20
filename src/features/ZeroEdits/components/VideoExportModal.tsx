@@ -43,6 +43,8 @@ export default function VideoExportModal({
     totalFrames,
     exportComplete,
     downloadUrl,
+    exportedBlob,
+    exportedFilename,
     exportError,
     exportFormat,
     isMinimized,
@@ -144,6 +146,8 @@ export default function VideoExportModal({
             renderedFps={renderedFps}
             exportFormat={exportFormat}
             downloadUrl={downloadUrl}
+            exportedBlob={exportedBlob}
+            exportedFilename={exportedFilename}
             totalDuration={totalDuration}
             outputResolution={outputResolution}
             aspectRatio={aspectRatio}

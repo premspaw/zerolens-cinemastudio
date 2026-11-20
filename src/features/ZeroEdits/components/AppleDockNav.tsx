@@ -11,9 +11,8 @@ import {
 import {
   Icon3DBook,
   Icon3DClapper,
-  Icon3DScissors,
+  Icon3DEditStudio,
   Icon3DShare,
-  Icon3DSparkles,
   Icon3DUser,
   Icon3DZee,
 } from "./SketchDirectorIcons";
@@ -34,6 +33,25 @@ interface AppleDockNavProps {
   onTabChange: (tab: HeaderTab) => void;
   isAdmin?: boolean;
   className?: string;
+}
+
+const MOBILE_DOCK_POS_KEY = "zeroedits_mobile_dock_pos_v2";
+const MOBILE_COLLAPSED_W = 54;
+const MOBILE_COLLAPSED_H = 54;
+const MOBILE_ITEM_STEP = 48;
+const MOBILE_EDGE_PAD = 14;
+
+function getSafeViewport() {
+  if (typeof window === "undefined") return { w: 390, h: 844, offsetTop: 0 };
+  const vv = window.visualViewport;
+  const w = Math.round(vv?.width || document.documentElement?.clientWidth || window.innerWidth);
+  const h = Math.round(vv?.height || document.documentElement?.clientHeight || window.innerHeight);
+  const offsetTop = Math.max(0, Math.round(vv?.offsetTop || 0));
+  return { w, h, offsetTop };
+}
+
+function clamp(val: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, val));
 }
 
 export const DOCK_TABS: DockTabItem[] = [
@@ -102,11 +120,11 @@ export const DOCK_TABS: DockTabItem[] = [
     label: "Edit",
     sublabel: "Video Studio & Stage",
     icon: (isActive) => (
-      <Icon3DScissors
+      <Icon3DEditStudio
         className={`shrink-0 transition-transform duration-200 ${
           isActive
-            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(244,63,94,0.45)]"
-            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+            ? "size-[19px] scale-110 drop-shadow-[0_2px_8px_rgba(213,255,64,0.45)]"
+            : "size-[16px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
         }`}
       />
     ),
@@ -137,7 +155,7 @@ interface DockItemProps {
   isOpen: boolean;
   isActive: boolean;
   isComingSoon?: boolean;
-  isMobileLeft?: boolean;
+  isMobileFloating?: boolean;
   onClick: () => void;
   mouseX: any;
   reducedMotion: boolean | null;
@@ -151,35 +169,33 @@ function DockItem({
   isOpen,
   isActive,
   isComingSoon = false,
-  isMobileLeft = false,
+  isMobileFloating = false,
   onClick,
   mouseX,
   reducedMotion,
 }: DockItemProps) {
   const itemRef = useRef<HTMLButtonElement | null>(null);
 
-  // Smooth Apple macOS parabolic wave distance transform
   const distance = useTransform(mouseX, (val: number) => {
     const bounds = itemRef.current?.getBoundingClientRect() ?? { x: 0, width: 0 };
     return val - bounds.x - bounds.width / 2;
   });
 
-  // Smooth fluid magnification when hovered open
   const iconScaleSync = useTransform(distance, [-110, -55, 0, 55, 110], [1.0, 1.1, 1.24, 1.1, 1.0]);
   const iconScale = useSpring(iconScaleSync, { mass: 0.08, stiffness: 280, damping: 18 });
 
   const offset = index - activeIndex;
   const dist = Math.abs(offset);
-  const spreadX = isMobileLeft
-    ? index * 46
+  const spreadX = isMobileFloating
+    ? index * MOBILE_ITEM_STEP
     : (index - (totalCount - 1) / 2) * 54;
-  const restX = isMobileLeft
-    ? isActive
-      ? 0
-      : Math.min(dist, 3) * 2
+  const restX = isMobileFloating
+    ? 0
     : (index - (totalCount - 1) / 2) * 38;
 
-  const isInteractive = isMobileLeft ? isOpen || isActive : true;
+  const isInteractive = isMobileFloating ? isOpen || isActive : true;
+  // On mobile when collapsed, completely hide all non-active tabs so zero text bleeds behind the selected icon
+  const isHiddenMobileItem = isMobileFloating && !isOpen && !isActive;
 
   return (
     <motion.button
@@ -193,23 +209,21 @@ function DockItem({
       initial={false}
       animate={{
         x: isOpen ? spreadX : restX,
-        y: isOpen ? 0 : isMobileLeft ? (isActive ? 0 : Math.min(dist, 3) * 0.3) : 0,
+        y: 0,
         scale: isOpen
           ? 1
-          : isMobileLeft
+          : isMobileFloating
           ? isActive
             ? 1
-            : Math.max(0.76, 1 - dist * 0.06)
+            : 0.6
           : isActive
           ? 0.94
           : 0.84,
         opacity: isOpen
           ? 1
-          : isMobileLeft
+          : isMobileFloating
           ? isActive
             ? 1
-            : dist <= 2
-            ? Math.max(0, 0.35 - dist * 0.12)
             : 0
           : isActive
           ? 1
@@ -220,32 +234,36 @@ function DockItem({
           ? { duration: 0 }
           : {
               type: "spring",
-              stiffness: 340,
-              damping: 25,
-              mass: 0.75,
-              delay: isMobileLeft
+              stiffness: 360,
+              damping: 26,
+              mass: 0.72,
+              delay: isMobileFloating
                 ? isOpen
-                  ? dist * 0.018
-                  : Math.max(0, 4 - dist) * 0.015
+                  ? dist * 0.015
+                  : 0
                 : isOpen
                 ? dist * 0.012
                 : 0,
             }
       }
       style={{
-        width: 44,
-        height: isMobileLeft ? 34 : 46,
+        width: isMobileFloating ? (isOpen ? 46 : 46) : 44,
+        height: isMobileFloating ? 46 : 46,
         zIndex: isActive ? 30 : 20 - dist,
         pointerEvents: isInteractive ? "auto" : "none",
+        visibility: isHiddenMobileItem ? "hidden" : "visible",
       }}
       whileTap={{ scale: 0.92 }}
       aria-current={isActive ? "page" : undefined}
+      aria-hidden={isHiddenMobileItem || undefined}
       aria-label={`Open ${item.label} page`}
       title={`Open ${item.label}`}
       tabIndex={isInteractive ? 0 : -1}
       className={`touch-manipulation absolute ${
-        isMobileLeft
-          ? "left-[4px] top-[2px] rounded-[10px] gap-0.5"
+        isMobileFloating
+          ? isOpen
+            ? "left-[6px] top-[3px] rounded-full gap-0.5"
+            : "left-[3px] top-[3px] rounded-full gap-0.5"
           : "left-1/2 inset-y-0 my-auto -ml-[22px] rounded-[12px] gap-1"
       } flex flex-col items-center justify-center cursor-pointer select-none transition-colors duration-200 ${
         isActive
@@ -253,7 +271,7 @@ function DockItem({
           : "text-[#C0C2B8] hover:text-white hover:bg-white/10"
       }`}
     >
-      {/* Soft circular radial glow light on the selected tab (no square box) */}
+      {/* Active radial glow & underline */}
       {isActive && (
         <>
           <motion.div
@@ -268,37 +286,47 @@ function DockItem({
             }
             transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
             className={`pointer-events-none absolute inset-x-0 ${
-              isMobileLeft ? "top-[1px] h-6 w-6" : "top-[4px] h-8 w-8"
+              isMobileFloating ? "top-[2px] size-6" : "top-[4px] size-8"
             } mx-auto rounded-full blur-[7px]`}
             style={{
               background:
                 "radial-gradient(circle, rgba(213,255,64,0.42) 0%, rgba(213,255,64,0.14) 55%, transparent 80%)",
             }}
           />
-          <motion.div
-            layoutId="activeDockGlassCapsule"
-            className="pointer-events-none absolute inset-x-0 bottom-[1px] mx-auto h-[2px] w-3.5 rounded-full bg-[#D5FF40]"
-            style={{ boxShadow: "0 0 8px rgba(213,255,64,0.85)" }}
-            transition={{ type: "spring", stiffness: 380, damping: 28 }}
-          />
+          {(!isMobileFloating || isOpen) && (
+            <motion.div
+              layoutId="activeDockGlassCapsule"
+              className="pointer-events-none absolute inset-x-0 bottom-[1px] mx-auto h-[2px] w-3.5 rounded-full bg-[#D5FF40]"
+              style={{ boxShadow: "0 0 8px rgba(213,255,64,0.85)" }}
+              transition={{ type: "spring", stiffness: 380, damping: 28 }}
+            />
+          )}
         </>
       )}
 
       {/* Scaled Icon */}
       <motion.div
-        style={{ scale: isOpen && !isMobileLeft ? iconScale : 1 }}
+        style={{ scale: isOpen && !isMobileFloating ? iconScale : 1 }}
         className="relative z-10 flex items-center justify-center shrink-0"
       >
         <span
           className="inline-flex items-center justify-center transition-transform duration-200 motion-reduce:transition-none"
-          style={{ transform: isActive ? (isMobileLeft ? "scale(0.95)" : "scale(1.1)") : isMobileLeft ? "scale(0.9)" : "scale(1)" }}
+          style={{
+            transform: isActive
+              ? isMobileFloating
+                ? "scale(1)"
+                : "scale(1.1)"
+              : isMobileFloating
+              ? "scale(0.92)"
+              : "scale(1)",
+          }}
         >
           {item.icon(isActive)}
         </span>
       </motion.div>
       <span
         className={`relative z-10 ${
-          isMobileLeft ? "text-[8px]" : "text-[9px]"
+          isMobileFloating ? "text-[8.5px]" : "text-[9px]"
         } font-bold leading-none ${
           isActive ? "text-[#D5FF40]" : "text-[#C0C2B8]"
         }`}
@@ -322,23 +350,104 @@ export default function AppleDockNav({
 }: AppleDockNavProps) {
   const mouseX = useMotionValue(Infinity);
   const [open, setOpen] = React.useState(false);
-  const [isMobileLeft, setIsMobileLeft] = React.useState(false);
+  const [isMobileFloating, setIsMobileFloating] = React.useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth < 1024 : false
+  );
+  const [viewport, setViewport] = React.useState(() => getSafeViewport());
+  const [floatingPos, setFloatingPos] = React.useState<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = React.useState(false);
+  const [isTypingMobile, setIsTypingMobile] = React.useState(false);
+
   const dockRef = React.useRef<HTMLDivElement | null>(null);
   const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const justDraggedRef = React.useRef(false);
+  const dragStateRef = React.useRef<{
+    active: boolean;
+    captured: boolean;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  }>({
+    active: false,
+    captured: false,
+    pointerId: -1,
+    startClientX: 0,
+    startClientY: 0,
+    originX: 0,
+    originY: 0,
+    moved: false,
+  });
+
   const reducedMotion = useReducedMotion();
 
   React.useEffect(() => {
-    const checkViewport = () => {
-      setIsMobileLeft(window.innerWidth < 1024);
+    const syncViewport = () => {
+      const { w, h, offsetTop } = getSafeViewport();
+      setViewport({ w, h, offsetTop });
+      const mobile = window.innerWidth < 1024;
+      setIsMobileFloating(mobile);
+
+      if (mobile) {
+        setFloatingPos((prev) => {
+          if (prev) return prev;
+          try {
+            const raw = sessionStorage.getItem(MOBILE_DOCK_POS_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (typeof parsed?.x === "number" && typeof parsed?.y === "number") {
+                return {
+                  x: clamp(parsed.x, MOBILE_EDGE_PAD, w - MOBILE_COLLAPSED_W - MOBILE_EDGE_PAD),
+                  y: clamp(parsed.y, MOBILE_EDGE_PAD, h - MOBILE_COLLAPSED_H - MOBILE_EDGE_PAD),
+                };
+              }
+            }
+          } catch {}
+          // Default unobtrusive right-middle floating spot (well clear of right edge, top tabs & bottom chat bar)
+          return {
+            x: w - MOBILE_COLLAPSED_W - 18,
+            y: clamp(Math.round(h * 0.42), 72, h - 230),
+          };
+        });
+      }
     };
-    checkViewport();
-    window.addEventListener("resize", checkViewport);
-    return () => window.removeEventListener("resize", checkViewport);
+    const syncTyping = () => {
+      if (window.innerWidth >= 1024) {
+        setIsTypingMobile(false);
+        return;
+      }
+      const el = document.activeElement;
+      const typing =
+        el instanceof HTMLElement &&
+        el.matches(
+          'textarea, input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]), [contenteditable="true"]'
+        );
+      setIsTypingMobile(typing);
+      if (typing) setOpen(false);
+    };
+    const handleFocusOut = () => window.setTimeout(syncTyping, 80);
+    const vv = window.visualViewport;
+    syncViewport();
+    syncTyping();
+    window.addEventListener("resize", syncViewport);
+    vv?.addEventListener("resize", syncViewport);
+    vv?.addEventListener("scroll", syncViewport);
+    document.addEventListener("focusin", syncTyping);
+    document.addEventListener("focusout", handleFocusOut);
+    return () => {
+      window.removeEventListener("resize", syncViewport);
+      vv?.removeEventListener("resize", syncViewport);
+      vv?.removeEventListener("scroll", syncViewport);
+      document.removeEventListener("focusin", syncTyping);
+      document.removeEventListener("focusout", handleFocusOut);
+    };
   }, []);
 
   // Close mobile dock when tapping outside
   React.useEffect(() => {
-    if (!open || !isMobileLeft) return;
+    if (!open || !isMobileFloating) return;
     const handleOutside = (e: PointerEvent) => {
       if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -346,7 +455,7 @@ export default function AppleDockNav({
     };
     document.addEventListener("pointerdown", handleOutside);
     return () => document.removeEventListener("pointerdown", handleOutside);
-  }, [open, isMobileLeft]);
+  }, [open, isMobileFloating]);
 
   const visibleTabs = React.useMemo(
     () => (isAdmin ? DOCK_TABS : DOCK_TABS.filter((tab) => tab.id !== "u" && tab.id !== "script")),
@@ -371,17 +480,120 @@ export default function AppleDockNav({
     if (closeTimer.current) clearTimeout(closeTimer.current);
   }, []);
 
+  // Compute safe mobile floating coordinates (expanded pill stays 100% inside viewport)
+  const mobileExpandedW = visibleTabs.length * MOBILE_ITEM_STEP + 12;
+  const resolvedPos = floatingPos ?? {
+    x: viewport.w - MOBILE_COLLAPSED_W - 18,
+    y: clamp(Math.round(viewport.h * 0.42), 72, viewport.h - 230),
+  };
+  const mobileLeft = open
+    ? clamp(
+        resolvedPos.x + MOBILE_COLLAPSED_W / 2 - mobileExpandedW / 2,
+        MOBILE_EDGE_PAD,
+        Math.max(MOBILE_EDGE_PAD, viewport.w - mobileExpandedW - MOBILE_EDGE_PAD)
+      )
+    : clamp(resolvedPos.x, MOBILE_EDGE_PAD, viewport.w - MOBILE_COLLAPSED_W - MOBILE_EDGE_PAD);
+  const mobileTop = clamp(
+    resolvedPos.y,
+    viewport.offsetTop + MOBILE_EDGE_PAD,
+    Math.max(
+      viewport.offsetTop + MOBILE_EDGE_PAD,
+      viewport.offsetTop + viewport.h - MOBILE_COLLAPSED_H - MOBILE_EDGE_PAD
+    )
+  );
+
+  const handleMobilePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isMobileFloating || e.button !== 0) return;
+    dragStateRef.current = {
+      active: true,
+      captured: false,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: resolvedPos.x,
+      originY: resolvedPos.y,
+      moved: false,
+    };
+  };
+
+  const handleMobilePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!isMobileFloating || !st.active || st.pointerId !== e.pointerId) return;
+    const dx = e.clientX - st.startClientX;
+    const dy = e.clientY - st.startClientY;
+
+    if (!st.moved && Math.hypot(dx, dy) > 6) {
+      st.moved = true;
+      setIsDragging(true);
+      if (open) setOpen(false);
+      if (!st.captured) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          st.captured = true;
+        } catch {}
+      }
+    }
+
+    if (st.moved) {
+      const nextX = clamp(
+        st.originX + dx,
+        MOBILE_EDGE_PAD,
+        viewport.w - MOBILE_COLLAPSED_W - MOBILE_EDGE_PAD
+      );
+      const nextY = clamp(
+        st.originY + dy,
+        MOBILE_EDGE_PAD,
+        viewport.h - MOBILE_COLLAPSED_H - MOBILE_EDGE_PAD
+      );
+      setFloatingPos({ x: nextX, y: nextY });
+    }
+  };
+
+  const finishMobilePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!isMobileFloating || !st.active || st.pointerId !== e.pointerId) return;
+    st.active = false;
+    if (st.captured) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {}
+      st.captured = false;
+    }
+    if (st.moved) {
+      setIsDragging(false);
+      justDraggedRef.current = true;
+      window.setTimeout(() => {
+        justDraggedRef.current = false;
+      }, 160);
+      setFloatingPos((latest) => {
+        if (latest) {
+          try {
+            sessionStorage.setItem(MOBILE_DOCK_POS_KEY, JSON.stringify(latest));
+          } catch {}
+        }
+        return latest;
+      });
+    }
+  };
+
   return (
     <motion.div
+      key={isMobileFloating ? "mobile-floating-orb" : "desktop-top-dock"}
       ref={dockRef}
+      onPointerDown={handleMobilePointerDown}
+      onPointerMove={handleMobilePointerMove}
+      onPointerUp={finishMobilePointer}
+      onPointerCancel={finishMobilePointer}
       onMouseEnter={() => {
-        if (!isMobileLeft) reveal();
+        if (!isMobileFloating) reveal();
       }}
       onMouseLeave={() => {
         mouseX.set(Infinity);
-        if (!isMobileLeft) dismiss();
+        if (!isMobileFloating) dismiss();
       }}
-      onFocusCapture={reveal}
+      onFocusCapture={() => {
+        if (!isMobileFloating) reveal();
+      }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node)) dismiss();
       }}
@@ -393,11 +605,14 @@ export default function AppleDockNav({
       }}
       initial={false}
       animate={
-        isMobileLeft
+        isMobileFloating
           ? {
-              width: open ? visibleTabs.length * 46 + 8 : 52,
-              height: 38,
-              borderRadius: 12,
+              left: mobileLeft,
+              top: mobileTop,
+              width: open ? mobileExpandedW : MOBILE_COLLAPSED_W,
+              height: MOBILE_COLLAPSED_H,
+              opacity: isTypingMobile ? 0 : 1,
+              scale: isTypingMobile ? 0.85 : 1,
             }
           : {
               width: open ? visibleTabs.length * 54 + 20 : visibleTabs.length * 38 + 16,
@@ -407,21 +622,40 @@ export default function AppleDockNav({
             }
       }
       transition={
-        reducedMotion
+        reducedMotion || isDragging
           ? { duration: 0 }
-          : { type: "spring", stiffness: 320, damping: 28, mass: 0.85 }
+          : { type: "spring", stiffness: 340, damping: 28, mass: 0.8 }
       }
-      className={`pointer-events-auto relative max-w-[calc(100vw-16px)] overflow-visible ${
-        isMobileLeft ? "border rounded-xl" : "border-x border-b"
+      className={`${isMobileFloating && isTypingMobile ? "pointer-events-none" : "pointer-events-auto"} max-w-[calc(100vw-24px)] overflow-visible ${
+        isMobileFloating
+          ? "fixed z-[9999] rounded-full border-[1.5px] touch-none select-none cursor-grab active:cursor-grabbing"
+          : "relative border-x border-b"
       } ${
-        open ? "border-white/20" : "border-[#D5FF40]/35"
-      } bg-[#11140F]/95 backdrop-blur-2xl ${className}`}
+        open || isDragging ? "border-[#D5FF40]/80" : "border-[#D5FF40]/65"
+      } bg-[#10130E]/95 backdrop-blur-2xl ${className}`}
       style={{
-        boxShadow: open
-          ? "0 8px 24px rgba(0,0,0,0.52)"
-          : "0 6px 22px rgba(0,0,0,0.45), 0 0 16px rgba(213,255,64,0.16)",
+        boxShadow: isMobileFloating
+          ? open
+            ? "0 12px 32px rgba(0,0,0,0.68), 0 0 24px rgba(213,255,64,0.32), inset 0 0 10px rgba(213,255,64,0.1)"
+            : "0 8px 24px rgba(0,0,0,0.62), 0 0 22px rgba(213,255,64,0.42), 0 0 8px rgba(213,255,64,0.28), inset 0 0 12px rgba(213,255,64,0.16)"
+          : open
+          ? "0 12px 32px rgba(0,0,0,0.65), 0 0 18px rgba(213,255,64,0.16)"
+          : "0 8px 24px rgba(0,0,0,0.55), 0 0 16px rgba(213,255,64,0.18)",
       }}
     >
+      {/* Subtle breathing ambient circular glow around the mobile orb */}
+      {isMobileFloating && !open && !reducedMotion && (
+        <motion.div
+          aria-hidden="true"
+          animate={{ opacity: [0.4, 0.78, 0.4], scale: [1, 1.12, 1] }}
+          transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+          className="pointer-events-none absolute -inset-[5px] rounded-full blur-[8px]"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(213,255,64,0.38) 0%, rgba(213,255,64,0.12) 58%, transparent 78%)",
+          }}
+        />
+      )}
       <nav
         id="studio-hover-dock"
         aria-label="Studio navigation"
@@ -439,14 +673,15 @@ export default function AppleDockNav({
             isOpen={open}
             isActive={activeTab === tab.id}
             isComingSoon={!isAdmin && tab.id === "post"}
-            isMobileLeft={isMobileLeft}
+            isMobileFloating={isMobileFloating}
             onClick={() => {
-              if (isMobileLeft && !open) {
+              if (justDraggedRef.current) return;
+              if (isMobileFloating && !open) {
                 setOpen(true);
                 return;
               }
               onTabChange(tab.id);
-              if (isMobileLeft) {
+              if (isMobileFloating) {
                 setOpen(false);
               }
             }}

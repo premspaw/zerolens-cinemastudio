@@ -1,6 +1,7 @@
 import React from "react";
-import { Play, Pause, Download, Trash2, Film, Clock, ChevronUp } from "lucide-react";
+import { Play, Pause, ImageDown, Trash2, Film, Clock, ChevronUp, Loader2 } from "lucide-react";
 import PreviewCard from "../stages/PreviewCard";
+import { useGalleryShareFile } from "../utils/mobileGallerySave";
 import {
   TEMPLATES,
   type ChatMessageItem,
@@ -169,21 +170,37 @@ export default function StudioMobilePreviewGalleryTab({
 
   const activeTitle = effectiveMessage ? formatShortReelTitle(effectiveMessage) : "Active Reel";
 
-  const handleDownloadClick = () => {
+  const directReadyMediaUrl = React.useMemo(() => {
+    const raw =
+      effectiveMessage?.audioStory?.finalVideoUrl ||
+      effectiveMessage?.finalDownloadUrl ||
+      effectiveMessage?.videoUrl ||
+      "";
+    if (!raw) return "";
+    return raw.startsWith("/api/") ? getApiUrl(raw) : raw;
+  }, [effectiveMessage]);
+
+  const directMediaFilename = `${activeTitle.replace(/[^a-zA-Z0-9_-]/g, "_") || "ZeroEdits_Reel"}.mp4`;
+  const directGalleryShare = useGalleryShareFile(
+    directReadyMediaUrl || null,
+    directMediaFilename,
+    Boolean(directReadyMediaUrl && !isGenerating && !isGeneratingCode),
+    activeTitle
+  );
+
+  const handleSaveToGalleryClick = () => {
     if (effectiveMessage?.id) {
       onSelectHistoryItem(effectiveMessage.id);
     }
-    if (effectiveMessage?.audioStory?.finalVideoUrl) {
-      const rawUrl = effectiveMessage.audioStory.finalVideoUrl;
-      const resolvedUrl = rawUrl.startsWith("/api/") ? getApiUrl(rawUrl) : rawUrl;
-      const downloadUrl = resolvedUrl.includes("?") ? `${resolvedUrl}&download=1` : `${resolvedUrl}?download=1`;
+    if (directReadyMediaUrl) {
+      if (directGalleryShare.canShareFiles && directGalleryShare.isPrepared) {
+        void directGalleryShare.saveToGallery();
+        return;
+      }
       triggerUserDownload(
-        downloadUrl,
-        `${(effectiveMessage.audioStory.title || "Story_Reel").replace(
-          /[^a-zA-Z0-9_-]/g,
-          "_"
-        )}.mp4`,
-        effectiveMessage.audioStory.title
+        directReadyMediaUrl,
+        directMediaFilename,
+        activeTitle
       );
       return;
     }
@@ -206,17 +223,6 @@ export default function StudioMobilePreviewGalleryTab({
         return;
       }
       setIsExportModalOpen(true);
-      return;
-    }
-    if (effectiveMessage?.finalDownloadUrl || effectiveMessage?.videoUrl) {
-      const url = effectiveMessage.finalDownloadUrl || effectiveMessage.videoUrl!;
-      const resolvedUrl = url.startsWith("/api/") ? getApiUrl(url) : url;
-      const downloadUrl = resolvedUrl.includes("?") ? `${resolvedUrl}&download=1` : `${resolvedUrl}?download=1`;
-      triggerUserDownload(
-        downloadUrl,
-        `${activeTitle.replace(/[^a-zA-Z0-9_-]/g, "_")}.mp4`,
-        activeTitle
-      );
       return;
     }
     setIsExportModalOpen(true);
@@ -341,14 +347,25 @@ export default function StudioMobilePreviewGalleryTab({
 
             <button
               type="button"
-              onClick={handleDownloadClick}
-              disabled={isGenerating || isGeneratingCode}
+              onClick={handleSaveToGalleryClick}
+              disabled={isGenerating || isGeneratingCode || directGalleryShare.isSharing}
               className="h-10 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer disabled:opacity-40"
             >
-              <Download size={14} />
-              <span>Download MP4</span>
+              {directGalleryShare.isSharing ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <ImageDown size={14} />
+              )}
+              <span>
+                {directGalleryShare.isSharing ? "Opening Gallery..." : "Save to Gallery"}
+              </span>
             </button>
           </div>
+        )}
+        {directGalleryShare.feedback && (
+          <p className="mt-1.5 text-center text-[10.5px] text-[#D5FF40]">
+            {directGalleryShare.feedback}
+          </p>
         )}
       </div>
 

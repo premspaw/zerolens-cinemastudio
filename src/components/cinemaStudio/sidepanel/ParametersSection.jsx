@@ -1,564 +1,496 @@
 import React from 'react';
-import { Sparkles, Volume2, VolumeX, Cpu } from 'lucide-react';
+import { Sparkles, Volume2, VolumeX, Cpu, Clock, Monitor, Compass, Image as ImageIcon } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { GlassSelect } from './SidePanelControls';
+import { DropUpSelect } from '../../marketing/components/DropUpSelect';
+
+const RATIO_BOX_MAP = {
+  'adaptive': 'w-3 h-3 border-dashed',
+  '16:9': 'w-3.5 h-2',
+  '9:16': 'w-2 h-3.5',
+  '1:1': 'w-3 h-3',
+  '4:3': 'w-3 h-2.5',
+  '3:4': 'w-2.5 h-3',
+  '21:9': 'w-4 h-2',
+};
+
+const shortAspect = (opt) => ({
+  ...opt,
+  shortLabel: opt.value === 'adaptive' ? 'Auto' : String(opt.value),
+});
+
+const shortDuration = (opt) => ({
+  ...opt,
+  shortLabel: `${opt.value}s`,
+});
+
+const shortResolution = (opt) => ({
+  ...opt,
+  shortLabel: String(opt.value).toUpperCase() === '4K' ? '4K' : String(opt.value),
+});
+
+const shortEngineLabel = (opt) => {
+  const val = String(opt.value || '');
+  const map = {
+    'vortex-3.0': 'Flash Pro',
+    'gemini-omni-1.2-flash': 'Omni 1.2',
+    'seedance-2.5': 'Seedance 2.5',
+    'seedance-fast': 'Seedance Fast',
+    'seedace': 'Seedance Pro',
+    'seedance-mini': 'Seedance Mini',
+  };
+  return {
+    ...opt,
+    shortLabel: map[val] || opt.label,
+  };
+};
+
+const shortProvider = (opt) => {
+  const map = {
+    auto: 'Auto',
+    higgsfield: 'Pro',
+    kie: 'Fast',
+  };
+  return {
+    ...opt,
+    shortLabel: map[opt.value] || opt.label,
+  };
+};
 
 export function ParametersSection({
   panelTab,
   transitionSubTab,
   aspectRatio,
   setAspectRatio,
-  aspectOptions,
+  aspectOptions = [],
   duration,
   setDuration,
   resolution,
   setResolution,
-  resolutionOptions,
+  resolutionOptions = [],
   generateAudio,
   setGenerateAudio,
   activeEngine,
   setActiveEngine,
-  transitionModelOptions,
-  transitionMiniDurationOptions,
-  transition25DurationOptions,
+  transitionModelOptions = [],
+  transitionMiniDurationOptions = [],
+  transition25DurationOptions = [],
   isAdmin,
   seedanceProvider,
   setSeedanceProvider,
-  seedanceProviderOptions,
-  seedance25ModelOptions,
-  seedance25DurationOptions,
+  seedanceProviderOptions = [],
+  seedance25ModelOptions = [],
+  seedance25DurationOptions = [],
   seedanceSubModel,
   setSeedanceSubModel,
-  seedanceModelOptions,
-  seedanceDurationOptions,
+  seedanceModelOptions = [],
+  seedanceDurationOptions = [],
   motionRefVideoDuration,
   motionMode,
   setMotionMode,
+  motionEngine = 'easy',
+  characterOrientation = 'video',
+  setCharacterOrientation,
+  backgroundSource = 'input_video',
+  setBackgroundSource,
   multiRefEngine,
   setMultiRefEngine,
-  multiRefEngineOptions,
-  vortexDurationOptions,
-  durationOptions
+  multiRefEngineOptions = [],
+  vortexDurationOptions = [],
+  durationOptions = []
 }) {
+  const ratioIcon = (ratioVal) => (
+    <span
+      className={cn(
+        "inline-block rounded-[2px] border-[1.5px] border-[#c8f135]",
+        RATIO_BOX_MAP[ratioVal] || 'w-3 h-3'
+      )}
+    />
+  );
+
+  const sfxPill = (
+    <button
+      type="button"
+      onClick={() => setGenerateAudio(!generateAudio)}
+      aria-label="Toggle Sound Effects"
+      title={generateAudio ? "Sound Effects ON" : "Audio Muted"}
+      className={cn(
+        "h-8 px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+        generateAudio
+          ? "bg-[#c8f135]/15 border-[#c8f135]/45 text-[#d9ff52]"
+          : "bg-neutral-900/95 border-white/[0.09] text-neutral-400 hover:text-neutral-200 hover:border-white/20"
+      )}
+    >
+      {generateAudio ? <Volume2 className="size-3 shrink-0" /> : <VolumeX className="size-3 shrink-0" />}
+      <span>{generateAudio ? 'SFX' : 'Muted'}</span>
+    </button>
+  );
+
+  const compactAspectOptions = aspectOptions.map(shortAspect);
+  const compactResolutionOptions = resolutionOptions.map(shortResolution);
+
   return (
-    <div className="space-y-3 pt-2.5 border-t border-white/[0.08]">
+    <div className="flex items-center flex-nowrap gap-1.5 overflow-x-auto no-scrollbar">
       {panelTab === 'transition' && transitionSubTab === 'omni-keyframe' ? (
-        /* Omni Flash 1.2 Keyframe Parameters (Aspect Ratio, Duration up to 15s, Resolution, Audio) */
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-400/25">
-            <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-              <Sparkles className="size-3 text-cyan-300" />
-              Engine: Omni Flash 1.2
-            </span>
-            <span className="text-[9px] font-mono text-cyan-200/80">9⚡/s HD · Up to 15s</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Aspect Ratio"
-              value={aspectRatio || '16:9'}
-              onChange={setAspectRatio}
-              options={aspectOptions}
-              align="up"
-            />
-            <GlassSelect
-              label="Clip Duration"
-              value={duration}
-              onChange={(val) => setDuration(Number(val))}
-              options={durationOptions}
-              align="up"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Resolution"
-              value={resolution || '720p'}
-              onChange={setResolution}
-              options={resolutionOptions}
-              align="up"
-            />
-            <div className="space-y-1.5 w-full">
-              <div className="flex items-center justify-between">
-                <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                  <Volume2 className="size-3 text-neutral-400" />
-                  <span>Sound Effects (SFX)</span>
-                </label>
-                <span className="text-[8.5px] font-mono text-zinc-500">Native Audio</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGenerateAudio(!generateAudio)}
-                className={cn(
-                  "w-full h-[38px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-all cursor-pointer select-none",
-                  generateAudio
-                    ? "bg-[#c8f135]/15 border-[#c8f135]/50 text-[#c8f135] shadow-[0_0_15px_rgba(200,241,53,0.15)] font-extrabold"
-                    : "bg-black/40 border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/20"
-                )}
-              >
-                <div className="flex items-center gap-1.5 truncate">
-                  {generateAudio ? <Volume2 size={13} className="text-[#c8f135] shrink-0" /> : <VolumeX size={13} className="text-zinc-500 shrink-0" />}
-                  <span className="text-[10.5px] font-bold truncate">{generateAudio ? 'SFX ON' : 'Muted'}</span>
-                </div>
-                <span className={cn("text-[8.5px] font-mono font-bold px-1 py-0.2 rounded border shrink-0", generateAudio ? "bg-[#c8f135]/20 text-[#c8f135] border-[#c8f135]/30" : "bg-white/[0.04] text-zinc-500 border-white/[0.06]")}>
-                  {generateAudio ? 'SFX ON' : 'OFF'}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : panelTab === 'transition' ? (
-        /* Dedicated Parameters for Transition (Seedance 2.5 & Seedance Mini) */
-        <div className="space-y-3">
-          {/* Model + Resolution Side by Side */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Engine"
-              icon={Sparkles}
-              value={activeEngine === 'seedance-mini' ? 'seedance-mini' : 'seedance-2.5'}
-              onChange={(val) => {
-                setActiveEngine(val);
-                if (val === 'seedance-mini') {
-                  if (duration > 15) setDuration(15);
-                  if (resolution === '1080p' || resolution === '4k') setResolution('720p');
-                } else {
-                  if (resolution === '4k') setResolution('1080p');
-                }
-              }}
-              options={transitionModelOptions}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Resolution"
-              value={resolution === '4k' ? '1080p' : (activeEngine === 'seedance-mini' && resolution === '1080p') ? '720p' : (resolution || '720p')}
-              onChange={setResolution}
-              options={resolutionOptions}
-              align="up"
-            />
-          </div>
-
-          {/* Aspect Ratio + Clip Duration Side by Side */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Aspect Ratio"
-              value={aspectRatio}
-              onChange={setAspectRatio}
-              options={aspectOptions}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Clip Duration"
-              value={activeEngine === 'seedance-mini' && duration > 15 ? 15 : duration}
-              onChange={(val) => setDuration(Number(val))}
-              options={activeEngine === 'seedance-mini' ? transitionMiniDurationOptions : transition25DurationOptions}
-              align="up"
-            />
-          </div>
-
-          {/* Audio Toggle */}
-          <div className="space-y-1.5 w-full">
-            <div className="flex items-center justify-between">
-              <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                <Volume2 className="size-3 text-neutral-400" />
-                <span>Sound Effects (SFX)</span>
-              </label>
-              <span className="text-[8.5px] font-mono text-zinc-500">Native Audio</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setGenerateAudio(!generateAudio)}
-              className={cn(
-                "w-full h-[38px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-all cursor-pointer select-none",
-                generateAudio
-                  ? "bg-[#c8f135]/15 border-[#c8f135]/50 text-[#c8f135] shadow-[0_0_15px_rgba(200,241,53,0.15)] font-extrabold"
-                  : "bg-black/40 border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/20"
-              )}
-            >
-              <div className="flex items-center gap-1.5 truncate">
-                {generateAudio ? (
-                  <Volume2 size={13} className="text-[#c8f135] shrink-0" />
-                ) : (
-                  <VolumeX size={13} className="text-zinc-500 shrink-0" />
-                )}
-                <span className="text-[10.5px] font-bold truncate">{generateAudio ? 'SFX ON' : 'Muted'}</span>
-              </div>
-              <span className={cn(
-                "text-[8.5px] font-mono font-bold px-1 py-0.2 rounded border shrink-0",
-                generateAudio
-                  ? "bg-[#c8f135]/20 text-[#c8f135] border-[#c8f135]/30"
-                  : "bg-white/[0.04] text-zinc-500 border-white/[0.06]"
-              )}>
-                {generateAudio ? 'SFX ON' : 'OFF'}
-              </span>
-            </button>
-          </div>
-
-          {/* Admin Only: Seedance 2.5 Provider Switcher */}
-          {isAdmin && activeEngine === 'seedance-2.5' && (
-            <div className="p-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 space-y-1.5 mt-1">
-              <div className="flex items-center justify-between">
-                <label className="text-[9px] font-black uppercase tracking-[0.16em] text-cyan-400 flex items-center gap-1.5">
-                  <Sparkles className="size-3 text-cyan-400" />
-                  <span>Seedance 2.5 Provider</span>
-                </label>
-                <span className="text-[8px] font-mono font-bold text-cyan-300 bg-cyan-400/10 px-1.5 py-0.5 rounded border border-cyan-400/20">
-                  Admin Only
-                </span>
-              </div>
-              <GlassSelect
-                value={seedanceProvider}
-                onChange={setSeedanceProvider}
-                options={seedanceProviderOptions}
-                align="up"
-              />
-            </div>
-          )}
-        </div>
-      ) : panelTab === 'seedance-2.5' ? (
-        /* Dedicated Bottom Controls for Seedance 2.5 */
-        <div className="space-y-3">
-          {/* Model + Resolution Side by Side */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Model"
-              icon={Sparkles}
-              value="seedance-2.5"
-              onChange={() => {}}
-              options={seedance25ModelOptions}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Resolution"
-              value={resolution === '4k' ? '1080p' : resolution}
-              onChange={setResolution}
-              options={resolutionOptions}
-              align="up"
-            />
-          </div>
-
-          {/* Aspect Ratio + Clip Duration Side by Side */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Aspect Ratio"
-              value={aspectRatio}
-              onChange={setAspectRatio}
-              options={aspectOptions}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Clip Duration"
-              value={duration < 10 ? 10 : duration}
-              onChange={(val) => setDuration(Number(val))}
-              options={seedance25DurationOptions}
-              align="up"
-            />
-          </div>
-
-          {/* Admin Only: Seedance 2.5 Provider Switcher */}
-          {isAdmin && (
-            <div className="p-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/5 space-y-1.5 mt-1">
-              <div className="flex items-center justify-between">
-                <label className="text-[9px] font-black uppercase tracking-[0.16em] text-cyan-400 flex items-center gap-1.5">
-                  <Sparkles className="size-3 text-cyan-400" />
-                  <span>Seedance 2.5 Provider</span>
-                </label>
-                <span className="text-[8px] font-mono font-bold text-cyan-300 bg-cyan-400/10 px-1.5 py-0.5 rounded border border-cyan-400/20">
-                  Admin Only
-                </span>
-              </div>
-              <GlassSelect
-                value={seedanceProvider}
-                onChange={setSeedanceProvider}
-                options={seedanceProviderOptions}
-                align="up"
-              />
-            </div>
-          )}
-        </div>
-      ) : panelTab === 'seedance' ? (
-        /* Dedicated Bottom Controls for Seedance (Model Selector + Ratio / Duration / Resolution) */
-        <div className="space-y-3">
-          {/* Model + Resolution Side by Side */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Model"
-              icon={Sparkles}
-              value={(activeEngine === 'seedace' || activeEngine === 'seedance-mini') ? activeEngine : (seedanceSubModel || 'seedance-fast')}
-              onChange={(val) => {
-                setSeedanceSubModel(val);
-                setActiveEngine(val);
-                if (val !== 'seedace' && (resolution === '1080p' || resolution === '4k')) {
-                  setResolution('720p');
-                }
-              }}
-              options={seedanceModelOptions}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Resolution"
-              value={resolution}
-              onChange={setResolution}
-              options={resolutionOptions}
-              align="up"
-            />
-          </div>
-
-          {/* Aspect Ratio + Clip Duration Side by Side */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Aspect Ratio"
-              value={aspectRatio}
-              onChange={setAspectRatio}
-              options={aspectOptions}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Clip Duration"
-              value={duration}
-              onChange={(val) => setDuration(Number(val))}
-              options={seedanceDurationOptions}
-              align="up"
-            />
-          </div>
-        </div>
-      ) : panelTab === 'remix' ? (
-        /* Dedicated Parameters for Omni 1.1 Video Edit (Resolution + Aspect Ratio + Duration + SFX) */
-        <div className="space-y-3">
-          {/* Resolution + Aspect Ratio */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Resolution"
-              value={resolution === '4k' ? '1080p' : (resolution || '720p')}
-              onChange={setResolution}
-              options={resolutionOptions}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Aspect Ratio"
-              value={aspectRatio}
-              onChange={setAspectRatio}
-              options={aspectOptions}
-              align="up"
-            />
-          </div>
-
-          {/* Duration Synced from Video */}
-          <div className="flex flex-col justify-center px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
-            <span className="text-[8.5px] font-black uppercase tracking-wider text-zinc-400">Duration</span>
-            <span className="text-[9.5px] font-mono tabular-nums text-[#c8f135] font-semibold mt-0.5 truncate">
-              {motionRefVideoDuration ? `${motionRefVideoDuration}s (from video)` : '4s to 10s (Auto-synced)'}
-            </span>
-          </div>
-
-          {/* Sound Effects Toggle (Omni 1.1) */}
-          <div className="space-y-1.5 w-full">
-            <div className="flex items-center justify-between">
-              <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                <Volume2 className="size-3 text-neutral-400" />
-                <span>Sound Effects (SFX)</span>
-              </label>
-              <span className="text-[8.5px] font-mono text-zinc-500">Native Audio</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setGenerateAudio(!generateAudio)}
-              className={cn(
-                "w-full h-[38px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-all cursor-pointer select-none",
-                generateAudio
-                  ? "bg-[#c8f135]/15 border-[#c8f135]/50 text-[#c8f135] shadow-[0_0_15px_rgba(200,241,53,0.15)] font-extrabold"
-                  : "bg-black/40 border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/20"
-              )}
-              title={generateAudio ? "Sound Effects ON (Realistic audio generated with video edit)" : "Audio Muted"}
-            >
-              <div className="flex items-center gap-1.5 truncate">
-                {generateAudio ? (
-                  <Volume2 size={13} className="text-[#c8f135] shrink-0" />
-                ) : (
-                  <VolumeX size={13} className="text-zinc-500 shrink-0" />
-                )}
-                <span className="text-[10.5px] font-bold truncate">{generateAudio ? 'SFX ON' : 'Muted'}</span>
-              </div>
-              <span className={cn(
-                "text-[8.5px] font-mono font-bold px-1 py-0.2 rounded border shrink-0",
-                generateAudio
-                  ? "bg-[#c8f135]/20 text-[#c8f135] border-[#c8f135]/30"
-                  : "bg-white/[0.04] text-zinc-500 border-white/[0.06]"
-              )}>
-                {generateAudio ? 'SFX ON' : 'OFF'}
-              </span>
-            </button>
-          </div>
-        </div>
-      ) : panelTab === 'motion' ? (
-        /* Motion Control Easy Parameters: Quality Mode, Aspect Ratio, Fixed 10s Duration, SFX */
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Quality Mode"
-              value={resolution === '1080p' || motionMode === '1080p' || motionMode === 'pro' ? '1080p' : '720p'}
-              onChange={(val) => {
-                setResolution(val);
-                setMotionMode(val);
-              }}
-              options={[
-                { value: '720p', label: '720p Standard HD', desc: 'Crisp High-Definition (720p)' },
-                { value: '1080p', label: '1080p Pro Full HD', desc: 'High-def cinematic master (1080p)' }
-              ]}
-              align="up"
-            />
-
-            <GlassSelect
-              label="Aspect Ratio"
-              value={aspectRatio || '16:9'}
-              onChange={setAspectRatio}
-              options={[
-                { value: '16:9', label: '16:9 Landscape', desc: '1920×1080 Widescreen' },
-                { value: '9:16', label: '9:16 Vertical', desc: '1080×1920 Reels/Shorts' },
-                { value: '1:1', label: '1:1 Square', desc: '1080×1080 Feed Post' }
-              ]}
-              align="up"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex flex-col justify-center px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.08]">
-              <span className="text-[8.5px] font-black uppercase tracking-wider text-zinc-400">Duration</span>
-              <span className="text-[9.5px] font-mono text-[#c8f135] font-bold mt-0.5">
-                10 Seconds (Fixed)
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setGenerateAudio(!generateAudio)}
-              className={cn(
-                "h-[38px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-all cursor-pointer select-none",
-                generateAudio
-                  ? "bg-[#c8f135]/15 border-[#c8f135]/50 text-[#c8f135] shadow-[0_0_15px_rgba(200,241,53,0.15)] font-extrabold"
-                  : "bg-black/40 border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/20"
-              )}
-              title={generateAudio ? "Sound Effects ON (Realistic audio generated with motion transfer)" : "Audio Muted"}
-            >
-              <div className="flex items-center gap-1.5 truncate">
-                {generateAudio ? (
-                  <Volume2 size={13} className="text-[#c8f135] shrink-0" />
-                ) : (
-                  <VolumeX size={13} className="text-zinc-500 shrink-0" />
-                )}
-                <span className="text-[10px] font-bold truncate">{generateAudio ? 'SFX ON' : 'Muted'}</span>
-              </div>
-              <span className={cn(
-                "text-[8px] font-mono font-bold px-1 py-0.2 rounded border shrink-0",
-                generateAudio
-                  ? "bg-[#c8f135]/20 text-[#c8f135] border-[#c8f135]/30"
-                  : "bg-white/[0.04] text-zinc-500 border-white/[0.06]"
-              )}>
-                {generateAudio ? 'SFX' : 'OFF'}
-              </span>
-            </button>
-          </div>
-        </div>
-      ) : (
-        /* Standard 4 Controls for Veo / Omni */
         <>
-          {/* Engine Dropdown for Flash Pro (Wan 3.0) and Omni Flash 1.2 (Vertex) */}
-          {(panelTab === 'omni' || panelTab === 'omni-multi') && (
-            <div className="w-full">
-              <GlassSelect
-                label="Engine Model"
-                icon={Cpu}
-                value={multiRefEngine}
-                onChange={(val) => {
-                  setMultiRefEngine(val);
-                  setActiveEngine(val);
-                  if (val === 'vortex-3.0') {
-                    if (duration > 30) setDuration(30);
-                    if (resolution === '4k' || resolution === '360p') setResolution('720p');
-                  } else {
-                    if (duration > 15) setDuration(15);
-                  }
-                }}
-                options={multiRefEngineOptions}
-                align="up"
-              />
-            </div>
+          <span className="h-8 px-2.5 rounded-full bg-cyan-500/12 border border-cyan-400/35 text-cyan-300 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+            <Sparkles className="size-3 shrink-0" />
+            <span>Omni 1.2</span>
+          </span>
+          <DropUpSelect
+            compact
+            value={aspectRatio || '16:9'}
+            onChange={setAspectRatio}
+            options={compactAspectOptions}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio || '16:9')}
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={duration}
+            onChange={(val) => setDuration(Number(val))}
+            options={durationOptions.map(shortDuration)}
+            accentColor="cyan"
+            menuTitle="Clip Duration"
+            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            minMenuWidth={190}
+          />
+          <DropUpSelect
+            compact
+            value={resolution || '720p'}
+            onChange={setResolution}
+            options={compactResolutionOptions}
+            accentColor="fuchsia"
+            menuTitle="Resolution"
+            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            minMenuWidth={210}
+          />
+          {sfxPill}
+        </>
+      ) : panelTab === 'transition' ? (
+        <>
+          <DropUpSelect
+            compact
+            value={activeEngine === 'seedance-mini' ? 'seedance-mini' : 'seedance-2.5'}
+            onChange={(val) => {
+              setActiveEngine(val);
+              if (val === 'seedance-mini') {
+                if (duration > 15) setDuration(15);
+                if (resolution === '1080p' || resolution === '4k') setResolution('720p');
+              } else if (resolution === '4k') {
+                setResolution('1080p');
+              }
+            }}
+            options={transitionModelOptions.map(shortEngineLabel)}
+            accentColor="lime"
+            menuTitle="Engine"
+            triggerIcon={<Sparkles className="size-3 text-[#c8f135]" />}
+            minMenuWidth={230}
+          />
+          <DropUpSelect
+            compact
+            value={aspectRatio}
+            onChange={setAspectRatio}
+            options={compactAspectOptions}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio)}
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={activeEngine === 'seedance-mini' && duration > 15 ? 15 : duration}
+            onChange={(val) => setDuration(Number(val))}
+            options={(activeEngine === 'seedance-mini' ? transitionMiniDurationOptions : transition25DurationOptions).map(shortDuration)}
+            accentColor="cyan"
+            menuTitle="Clip Duration"
+            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            minMenuWidth={190}
+          />
+          <DropUpSelect
+            compact
+            value={resolution === '4k' ? '1080p' : (activeEngine === 'seedance-mini' && resolution === '1080p') ? '720p' : (resolution || '720p')}
+            onChange={setResolution}
+            options={compactResolutionOptions}
+            accentColor="fuchsia"
+            menuTitle="Resolution"
+            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            minMenuWidth={210}
+          />
+          {sfxPill}
+          {isAdmin && activeEngine === 'seedance-2.5' && (
+            <DropUpSelect
+              compact
+              value={seedanceProvider}
+              onChange={setSeedanceProvider}
+              options={seedanceProviderOptions.map(shortProvider)}
+              accentColor="cyan"
+              menuTitle="Provider (Admin)"
+              triggerIcon={<Cpu className="size-3 text-cyan-400" />}
+              minMenuWidth={240}
+            />
           )}
-
-          {/* Aspect Ratio + Clip Duration */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Aspect Ratio"
-              value={aspectRatio}
-              onChange={setAspectRatio}
-              options={aspectOptions}
-              align="up"
+        </>
+      ) : panelTab === 'seedance-2.5' ? (
+        <>
+          <DropUpSelect
+            compact
+            value="seedance-2.5"
+            onChange={() => {}}
+            options={seedance25ModelOptions.map(shortEngineLabel)}
+            accentColor="lime"
+            menuTitle="Model"
+            triggerIcon={<Sparkles className="size-3 text-amber-400" />}
+            minMenuWidth={240}
+          />
+          <DropUpSelect
+            compact
+            value={aspectRatio}
+            onChange={setAspectRatio}
+            options={compactAspectOptions}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio)}
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={duration < 10 ? 10 : duration}
+            onChange={(val) => setDuration(Number(val))}
+            options={seedance25DurationOptions.map(shortDuration)}
+            accentColor="cyan"
+            menuTitle="Clip Duration"
+            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            minMenuWidth={190}
+          />
+          <DropUpSelect
+            compact
+            value={resolution === '4k' ? '1080p' : resolution}
+            onChange={setResolution}
+            options={compactResolutionOptions}
+            accentColor="fuchsia"
+            menuTitle="Resolution"
+            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            minMenuWidth={210}
+          />
+          {sfxPill}
+          {isAdmin && (
+            <DropUpSelect
+              compact
+              value={seedanceProvider}
+              onChange={setSeedanceProvider}
+              options={seedanceProviderOptions.map(shortProvider)}
+              accentColor="cyan"
+              menuTitle="Provider (Admin)"
+              triggerIcon={<Cpu className="size-3 text-cyan-400" />}
+              minMenuWidth={240}
             />
-
-            <GlassSelect
-              label="Clip Duration"
-              value={duration}
-              onChange={(val) => setDuration(Number(val))}
-              options={multiRefEngine === 'vortex-3.0' ? vortexDurationOptions : durationOptions}
-              align="up"
+          )}
+        </>
+      ) : panelTab === 'seedance' ? (
+        <>
+          <DropUpSelect
+            compact
+            value={(activeEngine === 'seedace' || activeEngine === 'seedance-mini') ? activeEngine : (seedanceSubModel || 'seedance-fast')}
+            onChange={(val) => {
+              setSeedanceSubModel(val);
+              setActiveEngine(val);
+              if (val !== 'seedace' && (resolution === '1080p' || resolution === '4k')) {
+                setResolution('720p');
+              }
+            }}
+            options={seedanceModelOptions.map(shortEngineLabel)}
+            accentColor="lime"
+            menuTitle="Seedance Model"
+            triggerIcon={<Sparkles className="size-3 text-amber-400" />}
+            minMenuWidth={240}
+          />
+          <DropUpSelect
+            compact
+            value={aspectRatio}
+            onChange={setAspectRatio}
+            options={compactAspectOptions}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio)}
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={duration}
+            onChange={(val) => setDuration(Number(val))}
+            options={seedanceDurationOptions.map(shortDuration)}
+            accentColor="cyan"
+            menuTitle="Clip Duration"
+            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            minMenuWidth={190}
+          />
+          <DropUpSelect
+            compact
+            value={resolution}
+            onChange={setResolution}
+            options={compactResolutionOptions}
+            accentColor="fuchsia"
+            menuTitle="Resolution"
+            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            minMenuWidth={210}
+          />
+          {sfxPill}
+        </>
+      ) : panelTab === 'remix' ? (
+        <>
+          <DropUpSelect
+            compact
+            value={aspectRatio}
+            onChange={setAspectRatio}
+            options={compactAspectOptions}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio)}
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={resolution === '4k' ? '1080p' : (resolution || '720p')}
+            onChange={setResolution}
+            options={compactResolutionOptions}
+            accentColor="fuchsia"
+            menuTitle="Resolution"
+            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            minMenuWidth={210}
+          />
+          <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.09] text-neutral-300 text-[11px] font-mono font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
+            <Clock className="size-3 text-cyan-400 shrink-0" />
+            <span>{motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto'}</span>
+          </span>
+          {sfxPill}
+        </>
+      ) : panelTab === 'motion' ? (
+        <>
+          <DropUpSelect
+            compact
+            value={aspectRatio || '16:9'}
+            onChange={setAspectRatio}
+            options={[
+              { value: '16:9', label: '16:9 Landscape', shortLabel: '16:9', desc: '1920×1080 Widescreen' },
+              { value: '9:16', label: '9:16 Vertical', shortLabel: '9:16', desc: '1080×1920 Reels/Shorts' },
+              { value: '1:1', label: '1:1 Square', shortLabel: '1:1', desc: '1080×1080 Feed Post' }
+            ]}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio || '16:9')}
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={resolution === '1080p' || motionMode === '1080p' || motionMode === 'pro' ? '1080p' : '720p'}
+            onChange={(val) => {
+              setResolution(val);
+              setMotionMode(val);
+            }}
+            options={[
+              { value: '720p', label: '720p Standard HD', shortLabel: '720p', desc: 'Crisp High-Definition (720p)' },
+              { value: '1080p', label: '1080p Pro Full HD', shortLabel: '1080p', desc: 'High-def cinematic master' }
+            ]}
+            accentColor="fuchsia"
+            menuTitle="Quality Mode"
+            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            minMenuWidth={220}
+          />
+          <span className="h-8 px-2.5 rounded-full bg-neutral-900/95 border border-white/[0.09] text-neutral-300 text-[11px] font-mono font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
+            <Clock className="size-3 text-cyan-400 shrink-0" />
+            <span>{motionEngine === 'easy' ? '10s' : (motionRefVideoDuration ? `${motionRefVideoDuration}s` : 'Auto')}</span>
+          </span>
+          {sfxPill}
+          {motionEngine === 'kling' && setCharacterOrientation && (
+            <DropUpSelect
+              compact
+              value={characterOrientation}
+              onChange={setCharacterOrientation}
+              options={[
+                { value: 'video', label: 'Match Video', shortLabel: 'Vid Orient', desc: 'Orientation follows driving video' },
+                { value: 'image', label: 'Match Image', shortLabel: 'Img Orient', desc: 'Orientation follows subject image' }
+              ]}
+              accentColor="cyan"
+              menuTitle="Orientation"
+              triggerIcon={<Compass className="size-3 text-cyan-400" />}
+              minMenuWidth={220}
             />
-          </div>
-
-          {/* Resolution & Audio Track Controls */}
-          <div className="grid grid-cols-2 gap-2">
-            <GlassSelect
-              label="Resolution"
-              value={resolution}
-              onChange={setResolution}
-              options={resolutionOptions}
-              align="up"
+          )}
+          {motionEngine === 'kling' && setBackgroundSource && (
+            <DropUpSelect
+              compact
+              value={backgroundSource}
+              onChange={setBackgroundSource}
+              options={[
+                { value: 'input_video', label: 'Keep Video BG', shortLabel: 'Video BG', desc: 'Keep background from video' },
+                { value: 'generate', label: 'Generate New BG', shortLabel: 'New BG', desc: 'Synthesize background from prompt' }
+              ]}
+              accentColor="cyan"
+              menuTitle="Background"
+              triggerIcon={<ImageIcon className="size-3 text-cyan-400" />}
+              minMenuWidth={220}
             />
-
-            <div className="space-y-1.5 w-full">
-              <div className="flex items-center justify-between">
-                <label className="text-[9.5px] font-black uppercase tracking-[0.16em] text-zinc-400 flex items-center gap-1">
-                  <Volume2 className="size-3 text-neutral-400" />
-                  <span>Sound Effects (SFX)</span>
-                </label>
-                <span className="text-[8.5px] font-mono text-zinc-500">SFX Only</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGenerateAudio(!generateAudio)}
-                className={cn(
-                  "w-full h-[38px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-all cursor-pointer select-none",
-                  generateAudio
-                    ? "bg-[#c8f135]/15 border-[#c8f135]/50 text-[#c8f135] shadow-[0_0_15px_rgba(200,241,53,0.15)] font-extrabold"
-                    : "bg-black/40 border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/20"
-                )}
-                title={generateAudio ? "Sound Effects ON (Realistic ambient foley & SFX. Music is strictly excluded.)" : "Audio Muted (No audio or music track)"}
-              >
-                <div className="flex items-center gap-1.5 truncate">
-                  {generateAudio ? (
-                    <Volume2 size={13} className="text-[#c8f135] shrink-0" />
-                  ) : (
-                    <VolumeX size={13} className="text-zinc-500 shrink-0" />
-                  )}
-                  <span className="text-[10.5px] font-bold truncate">{generateAudio ? 'SFX ON' : 'Muted'}</span>
-                </div>
-                <span className={cn(
-                  "text-[8.5px] font-mono font-bold px-1 py-0.2 rounded border shrink-0",
-                  generateAudio
-                    ? "bg-[#c8f135]/20 text-[#c8f135] border-[#c8f135]/30"
-                    : "bg-white/[0.04] text-zinc-500 border-white/[0.06]"
-                )}>
-                  {generateAudio ? 'SFX ONLY' : 'OFF'}
-                </span>
-              </button>
-            </div>
-          </div>
+          )}
+        </>
+      ) : (
+        /* Multi-Ref / Omni / Veo — All Controls in One Single Row */
+        <>
+          {(panelTab === 'omni' || panelTab === 'omni-multi') && (
+            <DropUpSelect
+              compact
+              value={multiRefEngine}
+              onChange={(val) => {
+                setMultiRefEngine(val);
+                setActiveEngine(val);
+                if (val === 'vortex-3.0') {
+                  if (duration > 30) setDuration(30);
+                  if (resolution === '4k' || resolution === '360p') setResolution('720p');
+                } else if (duration > 15) {
+                  setDuration(15);
+                }
+              }}
+              options={multiRefEngineOptions.map(shortEngineLabel)}
+              accentColor="lime"
+              menuTitle="Engine Model"
+              triggerIcon={<Cpu className="size-3 text-[#c8f135]" />}
+              minMenuWidth={240}
+            />
+          )}
+          <DropUpSelect
+            compact
+            value={aspectRatio}
+            onChange={setAspectRatio}
+            options={compactAspectOptions}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio)}
+            minMenuWidth={210}
+          />
+          <DropUpSelect
+            compact
+            value={duration}
+            onChange={(val) => setDuration(Number(val))}
+            options={(multiRefEngine === 'vortex-3.0' ? vortexDurationOptions : durationOptions).map(shortDuration)}
+            accentColor="cyan"
+            menuTitle="Clip Duration"
+            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            minMenuWidth={190}
+          />
+          <DropUpSelect
+            compact
+            value={resolution}
+            onChange={setResolution}
+            options={compactResolutionOptions}
+            accentColor="fuchsia"
+            menuTitle="Resolution"
+            triggerIcon={<Monitor className="size-3 text-fuchsia-400" />}
+            minMenuWidth={220}
+          />
+          {sfxPill}
         </>
       )}
     </div>
   );
 }
-

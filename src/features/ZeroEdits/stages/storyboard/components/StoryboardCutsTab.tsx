@@ -1,17 +1,7 @@
 import React, { useState, useMemo } from "react";
-import { 
-  CheckCircle2, 
-  Scissors, 
-  Info,
-  Layers,
-  Pause,
-  FastForward,
-  Repeat,
-  Undo2
-} from "lucide-react";
+import { Info, CheckCircle2 } from "lucide-react";
 import CutsSummaryStats from "./CutsSummaryStats";
 import CutItemCard from "./CutItemCard";
-import { Icon3DShield } from "../../../components/SketchDirectorIcons";
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 
 interface StoryboardCutsTabProps {
@@ -55,16 +45,14 @@ export default function StoryboardCutsTab({
   isRebuilding,
   setIsRebuilding,
   onRebuildCuts,
-  onApproveCuts,
-  disabled,
-  isBuilding,
 }: StoryboardCutsTabProps) {
   const [filterType, setFilterType] = useState<"all" | "silence" | "filler" | "stutter">("all");
   const activeCuts = userCuts || cuts || [];
 
-  // Grouping metrics for quick filter tabs
   const { silencesCount, fillersCount, stuttersCount } = useMemo(() => {
-    let s = 0, f = 0, st = 0;
+    let s = 0,
+      f = 0,
+      st = 0;
     activeCuts.forEach((c: any) => {
       const t = String(c.type || "").toLowerCase();
       if (t === "silence") s++;
@@ -74,7 +62,6 @@ export default function StoryboardCutsTab({
     return { silencesCount: s, fillersCount: f, stuttersCount: st };
   }, [activeCuts]);
 
-  // Filtered cuts list
   const filteredCutsWithIdx = useMemo(() => {
     return activeCuts
       .map((cut: any, idx: number) => ({ cut, idx }))
@@ -114,43 +101,46 @@ export default function StoryboardCutsTab({
     }
   };
 
+  const filters = [
+    { id: "all" as const, label: "All", count: activeCuts.length },
+    { id: "silence" as const, label: "Pauses", count: silencesCount },
+    { id: "filler" as const, label: "Fillers", count: fillersCount },
+    { id: "stutter" as const, label: "Retakes", count: stuttersCount },
+  ];
+
   return (
-    <div className="p-3 sm:p-3.5 space-y-2.5 bg-[#0A0B0E] font-['Poppins',sans-serif]">
-      {/* Executive Stats Card */}
+    <div className="p-2.5 sm:p-3 space-y-2.5 bg-[#0A0B0E]">
+      {/* Slim 1-Line Summary Bar */}
       <CutsSummaryStats
         editPlan={editPlan}
         timing={timing}
         totalCutDuration={totalCutDuration}
         cutsCount={activeCuts.length}
         protectedRangesCount={protectedRanges.length}
+        onRestoreAll={handleRestoreAllSpeech}
+        isRebuilding={isRebuilding}
       />
 
-      {/* Smart Filter & Batch Bar — semantic color-coded pills */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none py-0.5">
-          {[
-            { id: "all" as const, label: "All", count: activeCuts.length, Icon: Layers, activeCls: "bg-rose-500/20 text-rose-200 border-rose-400/50", badgeCls: "bg-rose-500/30 text-rose-100" },
-            { id: "silence" as const, label: "Pauses", count: silencesCount, Icon: Pause, activeCls: "bg-sky-500/20 text-sky-200 border-sky-400/50", badgeCls: "bg-sky-500/30 text-sky-100" },
-            { id: "filler" as const, label: "Fillers", count: fillersCount, Icon: FastForward, activeCls: "bg-amber-500/20 text-amber-200 border-amber-400/50", badgeCls: "bg-amber-500/30 text-amber-100" },
-            { id: "stutter" as const, label: "Retakes", count: stuttersCount, Icon: Repeat, activeCls: "bg-violet-500/20 text-violet-200 border-violet-400/50", badgeCls: "bg-violet-500/30 text-violet-100" },
-          ].map(({ id, label, count, Icon, activeCls, badgeCls }) => {
+      {/* Restrained Filter Strip */}
+      {activeCuts.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          {filters.map(({ id, label, count }) => {
             const active = filterType === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setFilterType(id)}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition cursor-pointer shrink-0 border ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition cursor-pointer shrink-0 border ${
                   active
-                    ? activeCls
-                    : "bg-[#14161D] text-[#C0C2B8] hover:text-white border-[#2A2E3D]"
+                    ? "border-[#D5FF40]/50 bg-[#1E2332] text-white font-semibold"
+                    : "border-[#242938] bg-[#12141C] text-[#9CA3AF] hover:text-white"
                 }`}
               >
-                <Icon size={10} />
                 <span>{label}</span>
                 <span
-                  className={`mono text-[8.5px] px-1 rounded-full ${
-                    active ? `${badgeCls} font-bold` : "bg-[#0A0B0E] text-[#9CA3AF]"
+                  className={`mono text-[9.5px] tabular-nums ${
+                    active ? "text-[#D5FF40] font-bold" : "text-[#7E828E]"
                   }`}
                 >
                   {count}
@@ -159,37 +149,23 @@ export default function StoryboardCutsTab({
             );
           })}
         </div>
+      )}
 
-        {/* Quick Batch Restore Speech Option */}
-        {activeCuts.length > 0 && (
-          <button
-            type="button"
-            onClick={handleRestoreAllSpeech}
-            disabled={isRebuilding}
-            title="Restore all cuts and keep original footage"
-            className="inline-flex items-center gap-1 text-[10px] text-emerald-300/80 hover:text-emerald-200 transition cursor-pointer"
-          >
-            <Undo2 size={10} />
-            <span>Restore all</span>
-          </button>
-        )}
-      </div>
-
-      {/* Compact Reductions List */}
+      {/* Cuts List */}
       {activeCuts.length === 0 ? (
-        <div className="rounded-xl border border-emerald-500/25 bg-[#14161D] p-4 text-center">
-          <Icon3DShield className="size-6 mx-auto mb-1.5" />
-          <h5 className="font-semibold text-[12.5px] text-white">No cuts applied</h5>
-          <p className="text-[11px] text-[#9CA3AF] mt-1 max-w-md mx-auto">
+        <div className="rounded-xl border border-[#242938] bg-[#12141C] px-3 py-4 text-center">
+          <CheckCircle2 size={18} className="mx-auto mb-1.5 text-[#00FF87]" />
+          <p className="text-[12.5px] font-semibold text-white">No cuts applied</p>
+          <p className="text-[11px] text-[#9CA3AF] mt-0.5">
             All spoken lines and pauses are kept intact.
           </p>
         </div>
       ) : filteredCutsWithIdx.length === 0 ? (
-        <div className="rounded-xl border border-[#2A2E3D] bg-[#14161D] p-3 text-center text-[11px] text-[#9CA3AF]">
+        <div className="rounded-xl border border-[#242938] bg-[#12141C] p-3 text-center text-[11.5px] text-[#9CA3AF]">
           No cuts in this filter.
         </div>
       ) : (
-        <div className="space-y-1.5">
+        <div className="divide-y divide-[#222736]/80 rounded-xl border border-[#242938] bg-[#12141C] overflow-hidden">
           {filteredCutsWithIdx.map(({ cut, idx }: any) => (
             <CutItemCard
               key={cut.id || idx}
@@ -213,15 +189,15 @@ export default function StoryboardCutsTab({
         </div>
       )}
 
-      {/* Optional Editor Notes — collapsed by default so it doesn't clutter */}
+      {/* Optional Editor Notes — collapsed by default */}
       {editPlan?.notes && (
-        <details className="rounded-lg border border-[#2A2E3D] bg-[#14161D] text-[11px] text-[#C0C2B8]">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 font-semibold text-white hover:bg-[#1A1D27] rounded-lg transition">
+        <details className="rounded-xl border border-[#242938] bg-[#12141C] text-[11px] text-[#C0C2B8]">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 font-medium text-[#C0C2B8] hover:text-white transition">
             <span className="inline-flex items-center gap-1.5">
               <Info size={12} className="text-[#D5FF40]" />
-              <span>Editor notes</span>
+              <span>Editor Notes</span>
             </span>
-            <span className="mono text-[9px] text-[#9CA3AF]">View</span>
+            <span className="mono text-[9.5px] text-[#7E828E]">View</span>
           </summary>
           <p className="px-3 pb-2.5 leading-relaxed whitespace-pre-wrap text-[#9CA3AF]">
             {editPlan.notes}

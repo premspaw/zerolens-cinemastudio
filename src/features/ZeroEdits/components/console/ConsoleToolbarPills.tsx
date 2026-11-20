@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Check, ChevronUp, Film, Globe, Upload } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, ChevronUp, Film, Globe, Upload, X } from "lucide-react";
 import {
   Icon3DClock,
   Icon3DSoundWave,
@@ -25,6 +26,8 @@ interface ConsoleToolbarPillsProps {
   hideTimingPill?: boolean;
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
+  hideSfxPill?: boolean;
+  noToolbarScroll?: boolean;
   composerAccessory?: React.ReactNode;
   studioMode: "create" | "autoEdit";
   activePopover: "format" | "engine" | "timing" | "voice" | null;
@@ -48,6 +51,8 @@ interface ConsoleToolbarPillsProps {
   setIsInternetEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
   audioFileInputRef: React.RefObject<HTMLInputElement | null>;
   handleAudioVoiceoverFile: (file?: File) => void;
+  handleClearAudioVoiceover?: () => void;
+  showInlineAudioClear?: boolean;
   referenceImageName: string | null;
   referenceImageInputRef: React.RefObject<HTMLInputElement | null>;
   handleReferenceImageFile: (file?: File) => void;
@@ -65,6 +70,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   hideTimingPill = false,
   hideFormatPill = false,
   hideEnginePill = false,
+  hideSfxPill = false,
+  noToolbarScroll = false,
   composerAccessory,
   studioMode,
   activePopover,
@@ -86,6 +93,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   setIsInternetEnabled,
   audioFileInputRef,
   handleAudioVoiceoverFile,
+  handleClearAudioVoiceover,
+  showInlineAudioClear = false,
   referenceImageName,
   referenceImageInputRef,
   handleReferenceImageFile,
@@ -101,25 +110,27 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   const [isRatioOpen, setIsRatioOpen] = useState(false);
   const [ratioPos, setRatioPos] = useState<{ left: number; bottom: number }>({ left: 0, bottom: 0 });
   const ratioDropdownRef = useRef<HTMLDivElement>(null);
+  const ratioMenuRef = useRef<HTMLDivElement>(null);
   const audioUploadInputId = React.useId();
   const isAdmin = useAppStore(
     (state: any) => Boolean(state?.isAdmin) || state?.userProfile?.role === "admin"
   );
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        ratioDropdownRef.current &&
-        !ratioDropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsRatioOpen(false);
-      }
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (ratioDropdownRef.current?.contains(target)) return;
+      if (ratioMenuRef.current?.contains(target)) return;
+      setIsRatioOpen(false);
     };
     if (isRatioOpen) {
       document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("touchstart", handleClickOutside);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
     };
   }, [isRatioOpen]);
 
@@ -172,10 +183,11 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         />
       </button>
 
-      {isRatioOpen && (
+      {isRatioOpen && typeof document !== "undefined" && createPortal(
         <div
+          ref={ratioMenuRef}
           style={{ left: `${ratioPos.left}px`, bottom: `${ratioPos.bottom}px` }}
-          className="fixed z-[90] min-w-[140px] rounded-[14px] border border-[#3D4663] bg-[#191E2C] p-1 shadow-[0_24px_60px_rgba(0,0,0,0.92),0_0_0_1px_rgba(213,255,64,0.14)] flex flex-col gap-0.5"
+          className="fixed z-[10010] min-w-[140px] rounded-[14px] border border-[#3D4663] bg-[#191E2C] p-1 shadow-[0_24px_60px_rgba(0,0,0,0.92),0_0_0_1px_rgba(213,255,64,0.14)] flex flex-col gap-0.5"
         >
           <button
             type="button"
@@ -213,13 +225,14 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             </span>
             {aspectRatio === "16:9" && <Check size={11} className="text-violet-300" />}
           </button>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
 
   return (
-    <div className="flex items-center gap-2 flex-nowrap overflow-x-auto scrollbar-none min-w-0 py-0.5">
+    <div className={noToolbarScroll ? "flex items-center gap-1.5 flex-nowrap min-w-0 py-0.5" : "flex items-center gap-2 flex-nowrap overflow-x-auto scrollbar-none min-w-0 py-0.5"}>
       {/* 1. Format / Template Selector Pill */}
       {!hideFormatPill && <button
         type="button"
@@ -282,7 +295,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
                 ? `Uploaded: ${editVideoName}`
                 : "Upload your talking video"
             }
-            className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+            className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
               editVideoName
                 ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/50"
                 : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-emerald-400/40"
@@ -320,7 +333,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               setShowEditScript((prev) => !prev);
             }}
             title="Paste the running script for speech alignment"
-            className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+            className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
               showEditScript || editScript.trim()
                 ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
                 : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
@@ -386,7 +399,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             setIsRatioOpen(false);
             setActivePopover((prev) => (prev === "timing" ? null : "timing"));
           }}
-          className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+          className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             activePopover === "timing"
               ? "bg-amber-500/20 text-amber-200 border-amber-400/50"
               : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-amber-400/40"
@@ -417,7 +430,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               ? `Voiceover ON: ${currentVoiceObj.characterName} (${currentLangObj.label})`
               : "Voiceover OFF (Click to configure)"
           }
-          className={`h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+          className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             voiceEnabled
               ? activePopover === "voice"
                 ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/60"
@@ -446,8 +459,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         </button>
       )}
 
-      {/* Sound Effects (SFX) Toggle Pill (shown in both Create & Z Editor modes) */}
-      {setSoundEffectsEnabled && (
+      {/* Sound Effects (SFX) Toggle Pill (shown in both Create & Z Editor modes unless hidden) */}
+      {!hideSfxPill && setSoundEffectsEnabled && (
         <button
           type="button"
           onClick={() => setSoundEffectsEnabled((prev) => !prev)}
@@ -497,36 +510,51 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             </button>
           )}
 
-          <label
-            htmlFor={audioUploadInputId}
-            data-console-pill="audio-upload"
-            onClick={() => setIsRatioOpen(false)}
-            aria-label={
-              audioVoiceoverName
-                ? `Audio/Video: ${audioVoiceoverName}`
-                : "Upload audio or video (extracts audio only, max 100 MB / 195s)"
-            }
-            title={
-              audioVoiceoverName
-                ? `Voiceover: ${audioVoiceoverName}${
-                    audioVoiceoverDuration
-                      ? ` (${Math.round(audioVoiceoverDuration)}s)`
-                      : ""
-                  } — Max 100 MB · 195s`
-                : "Upload Audio or Video (MP3, WAV, M4A, MP4, MOV — Max 100 MB · 195s; video extracts audio only & understands any language)"
-            }
-            className={`relative h-6.5 sm:h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
-              audioVoiceoverName
-                ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
-            }`}
-          >
-            <Upload size={12} className="shrink-0" />
-            <span>{audioVoiceoverName ? "Audio ✓" : "Audio"}</span>
-            {audioVoiceoverName && (
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+          <div className="inline-flex items-center shrink-0">
+            <label
+              htmlFor={audioUploadInputId}
+              data-console-pill="audio-upload"
+              onClick={() => setIsRatioOpen(false)}
+              aria-label={
+                audioVoiceoverName
+                  ? `Audio/Video: ${audioVoiceoverName}`
+                  : "Upload audio or video (extracts audio only, max 100 MB / 195s)"
+              }
+              title={
+                audioVoiceoverName
+                  ? `Voiceover: ${audioVoiceoverName}${
+                      audioVoiceoverDuration
+                        ? ` (${Math.round(audioVoiceoverDuration)}s)`
+                        : ""
+                    } — Max 100 MB · 195s`
+                  : "Upload Audio or Video (MP3, WAV, M4A, MP4, MOV — Max 100 MB · 195s; video extracts audio only & understands any language)"
+              }
+              className={`relative h-7 px-2 sm:px-2.5 border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+                audioVoiceoverName && showInlineAudioClear && handleClearAudioVoiceover
+                  ? "rounded-l-full border-r-0 bg-sky-500/20 text-sky-200 border-sky-400/50"
+                  : audioVoiceoverName
+                  ? "rounded-full bg-sky-500/20 text-sky-200 border-sky-400/50"
+                  : "rounded-full bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
+              }`}
+            >
+              <Upload size={12} className="shrink-0" />
+              <span>{audioVoiceoverName ? "Audio ✓" : "Audio"}</span>
+              {audioVoiceoverName && !(showInlineAudioClear && handleClearAudioVoiceover) && (
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+              )}
+            </label>
+            {audioVoiceoverName && showInlineAudioClear && handleClearAudioVoiceover && (
+              <button
+                type="button"
+                onClick={handleClearAudioVoiceover}
+                title="Remove uploaded audio"
+                aria-label="Remove uploaded audio"
+                className="h-7 px-1.5 rounded-r-full border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-rose-500/30 hover:text-rose-100 hover:border-rose-400/50 flex items-center justify-center transition cursor-pointer shrink-0"
+              >
+                <X size={11} />
+              </button>
             )}
-          </label>
+          </div>
           <input
             id={audioUploadInputId}
             ref={audioFileInputRef as React.RefObject<HTMLInputElement>}

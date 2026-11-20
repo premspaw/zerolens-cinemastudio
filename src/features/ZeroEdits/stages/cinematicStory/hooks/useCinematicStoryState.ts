@@ -719,18 +719,31 @@ export function useCinematicStoryState({
           const mp4Buf = await remuxResp.arrayBuffer();
           const mp4Blob = new Blob([mp4Buf], { type: "video/mp4" });
           const downloadUrl = URL.createObjectURL(mp4Blob);
-          const a = document.createElement("a");
-          a.href = downloadUrl;
           const safeTitle = (topic || "cinematic_anime_story")
             .replace(/[^a-zA-Z0-9_-]/g, "_")
             .slice(0, 36);
-          a.download = `${safeTitle}_${Math.round(totalDuration)}s.mp4`;
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => {
-            try { document.body.removeChild(a); } catch {}
-            setTimeout(() => { try { URL.revokeObjectURL(downloadUrl); } catch {} }, 60000);
-          }, 1000);
+          const filename = `${safeTitle}_${Math.round(totalDuration)}s.mp4`;
+          const isMobile =
+            typeof navigator !== "undefined" &&
+            (/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) ||
+              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+          if (isMobile) {
+            window.dispatchEvent(
+              new CustomEvent("zeroedits-media-ready-for-gallery", {
+                detail: { url: downloadUrl, blob: mp4Blob, filename, title: topic || "Cinematic Story" },
+              })
+            );
+          } else {
+            const a = document.createElement("a");
+            a.href = downloadUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              try { document.body.removeChild(a); } catch {}
+              setTimeout(() => { try { URL.revokeObjectURL(downloadUrl); } catch {} }, 60000);
+            }, 1000);
+          }
           setExportProgress(100);
           setIsExporting(false);
           return;
@@ -740,12 +753,26 @@ export function useCinematicStoryState({
           method: "HEAD",
         });
         if (checkServerMp4.ok || finalVideoUrl) {
-          const a = document.createElement("a");
-          a.href = `/api/audio-story/media/${runId}?type=final&download=1`;
-          a.download = `cinematic_story_${runId}.mp4`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
+          const mediaHref = `/api/audio-story/media/${runId}?type=final&download=1`;
+          const filename = `cinematic_story_${runId}.mp4`;
+          const isMobile =
+            typeof navigator !== "undefined" &&
+            (/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) ||
+              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+          if (isMobile) {
+            window.dispatchEvent(
+              new CustomEvent("zeroedits-media-ready-for-gallery", {
+                detail: { url: mediaHref, filename, title: topic || "Cinematic Story" },
+              })
+            );
+          } else {
+            const a = document.createElement("a");
+            a.href = mediaHref;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          }
           setExportProgress(100);
           setIsExporting(false);
           return;

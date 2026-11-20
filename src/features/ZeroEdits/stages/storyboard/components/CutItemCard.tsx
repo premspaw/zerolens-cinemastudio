@@ -1,5 +1,5 @@
 import React from "react";
-import { Scissors, Loader2, Undo2, SlidersHorizontal, Pause, FastForward, Repeat } from "lucide-react";
+import { Scissors, Loader2, Undo2, SlidersHorizontal } from "lucide-react";
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 
 interface CutItemCardProps {
@@ -35,10 +35,9 @@ export default function CutItemCard({
   isRebuilding,
   setIsRebuilding,
   onRebuildCuts,
-  compactMode = true,
 }: CutItemCardProps) {
   const cutDur = Math.max(0.01, (cut.end || 0) - (cut.start || 0));
-  const cutWord = cut.affectedText || cut.cutWord || "Detected Pause / Stutter";
+  const cutWord = cut.affectedText || cut.cutWord || "";
   const cutType = String(cut.type || "filler").toLowerCase();
 
   const handleUndoCut = async () => {
@@ -101,50 +100,41 @@ export default function CutItemCard({
   };
 
   const badgeConfig = {
-    silence: { dot: "bg-sky-400", borderL: "border-l-sky-400/75", text: "text-sky-300", label: "Pause" },
-    stutter: { dot: "bg-violet-400", borderL: "border-l-violet-400/75", text: "text-violet-300", label: "Stutter" },
-    repetition: { dot: "bg-pink-400", borderL: "border-l-pink-400/75", text: "text-pink-300", label: "Retake" },
-    filler: { dot: "bg-amber-400", borderL: "border-l-amber-400/75", text: "text-amber-300", label: "Filler" },
-  }[cutType] || { dot: "bg-rose-400", borderL: "border-l-rose-400/75", text: "text-rose-300", label: "Cut" };
+    silence: { dot: "bg-[#949EBA]", label: "Pause" },
+    stutter: { dot: "bg-amber-400", label: "Stutter" },
+    repetition: { dot: "bg-[#FF3B5C]", label: "Retake" },
+    filler: { dot: "bg-amber-300", label: "Filler" },
+  }[cutType] || { dot: "bg-[#FF3B5C]", label: "Cut" };
 
   return (
-    <div className={`rounded-lg border border-[#2A2E3D]/60 border-l-2 ${badgeConfig.borderL} bg-[#12141A] hover:border-[#2A2E3D] transition px-2.5 py-2 font-['Poppins',sans-serif]`}>
-      {/* Sleek Row Header */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        {/* Left: Subtle Type Pill + Time Range + Cut Text */}
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#0A0B0E] border border-[#2A2E3D] text-[10px] font-medium ${badgeConfig.text} shrink-0`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${badgeConfig.dot}`} />
-            <span>{badgeConfig.label}</span>
+    <div className="px-3 py-2.5 bg-[#12141C] hover:bg-[#161924] transition-colors">
+      {/* Row 1: Type, Time Range, Duration Saved + Clear Mobile-Visible Actions */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`size-2 rounded-full shrink-0 ${badgeConfig.dot}`} />
+          <span className="text-[12px] font-semibold text-white shrink-0">
+            {badgeConfig.label}
           </span>
-
-          <span className="mono text-[10px] text-[#9CA3AF] shrink-0">
+          <span className="mono text-[10.5px] text-[#9CA3AF] tabular-nums shrink-0">
             {Number(cut.start).toFixed(1)}s–{Number(cut.end).toFixed(1)}s
           </span>
-
-          <span className="text-[11.5px] font-medium text-white/90 truncate max-w-[160px] sm:max-w-[240px]">
-            &ldquo;{cutWord}&rdquo;
+          <span className="mono text-[10px] font-semibold text-[#FF3B5C] tabular-nums shrink-0">
+            -{cutDur.toFixed(1)}s
           </span>
         </div>
 
-        {/* Right: Reduction Savings + Action Buttons */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="mono text-[9.5px] font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 px-1.5 py-0.5 rounded-full">
-            -{cutDur.toFixed(1)}s
-          </span>
-
-          {/* Quick Undo / Keep Speech Button */}
           <button
             type="button"
             onClick={handleUndoCut}
-            title="Restore this clip (undo cut)"
-            className="inline-flex items-center gap-1 rounded-md border border-[#2A2E3D] bg-[#0C0C0E] hover:bg-emerald-500/15 hover:border-emerald-400/40 hover:text-emerald-200 px-2 py-0.5 text-[10px] font-medium text-emerald-300/90 transition cursor-pointer"
+            disabled={isRebuilding}
+            title="Restore this segment"
+            className="inline-flex items-center gap-1 rounded-md border border-[#2A2E3D] bg-[#0A0B0E] hover:border-[#00FF87]/50 hover:text-[#00FF87] px-2 py-1 text-[10.5px] font-medium text-[#C0C2B8] transition cursor-pointer disabled:opacity-50"
           >
             <Undo2 size={10} />
-            <span className="hidden sm:inline">Keep</span>
+            <span>Keep</span>
           </button>
 
-          {/* Inline Adjust Scissor Points Button */}
           <button
             type="button"
             onClick={() => {
@@ -156,61 +146,57 @@ export default function CutItemCard({
                 setCutEndInput(String(Number(cut.end).toFixed(2)));
               }
             }}
-            title="Adjust cut start/end points"
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition cursor-pointer ${
+            title="Adjust cut timestamps"
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-medium transition cursor-pointer ${
               isEditingThisCut
-                ? "bg-sky-500/20 text-sky-200 border-sky-400/50 font-semibold"
-                : "border-[#2A2E3D] bg-[#0C0C0E] hover:bg-[#1C1F2B] text-[#C0C2B8] hover:text-white"
+                ? "border-[#D5FF40]/60 bg-[#D5FF40]/15 text-[#D5FF40] font-semibold"
+                : "border-[#2A2E3D] bg-[#0A0B0E] hover:text-white text-[#C0C2B8]"
             }`}
           >
             <SlidersHorizontal size={10} />
-            <span>{isEditingThisCut ? "Done" : "Adjust"}</span>
+            <span>{isEditingThisCut ? "Done" : "Trim"}</span>
           </button>
         </div>
       </div>
 
-      {/* Inline Time Adjuster Form (Shown only when user clicks Adjust) */}
-      {isEditingThisCut && (
-        <div className="mt-2 rounded border border-sky-400/35 bg-[#090A0E] p-2 space-y-1.5 animate-fadeIn">
-          <div className="flex items-center justify-between text-[9px] mono font-bold text-sky-300">
-            <span>Fine-Tune Cut #{idx + 1}</span>
-            <button
-              type="button"
-              onClick={handleUndoCut}
-              className="text-emerald-400 hover:underline cursor-pointer"
-            >
-              Restore Entire Interval
-            </button>
-          </div>
+      {/* Row 2: Optional Snippet Preview */}
+      {cutWord && (
+        <p className="mt-1 pl-4 text-[11.5px] text-[#9CA3AF] truncate">
+          &ldquo;{cutWord}&rdquo;
+        </p>
+      )}
 
+      {/* Inline Time Adjuster */}
+      {isEditingThisCut && (
+        <div className="mt-2.5 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] p-2.5 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="mono text-[9.5px] text-[#C0C2B8] flex items-center gap-1">
-              <span>Start:</span>
+            <label className="mono text-[10px] text-[#C0C2B8] flex items-center gap-1.5">
+              <span>Start</span>
               <input
                 type="number"
                 step="0.05"
                 value={cutStartInput}
                 onChange={(e) => setCutStartInput(e.target.value)}
-                className="w-16 rounded border border-[#2A2E3D] bg-[#14161D] px-1.5 py-0.5 text-[10px] font-bold text-white focus:border-[#D5FF40] focus:outline-none"
+                className="w-16 rounded-md border border-[#2A2E3D] bg-[#14161D] px-2 py-1 text-[11px] font-semibold text-white tabular-nums focus:border-[#D5FF40] focus:outline-none"
               />
             </label>
-            <label className="mono text-[9.5px] text-[#C0C2B8] flex items-center gap-1">
-              <span>End:</span>
+            <label className="mono text-[10px] text-[#C0C2B8] flex items-center gap-1.5">
+              <span>End</span>
               <input
                 type="number"
                 step="0.05"
                 value={cutEndInput}
                 onChange={(e) => setCutEndInput(e.target.value)}
-                className="w-16 rounded border border-[#2A2E3D] bg-[#14161D] px-1.5 py-0.5 text-[10px] font-bold text-white focus:border-[#D5FF40] focus:outline-none"
+                className="w-16 rounded-md border border-[#2A2E3D] bg-[#14161D] px-2 py-1 text-[11px] font-semibold text-white tabular-nums focus:border-[#D5FF40] focus:outline-none"
               />
             </label>
             <button
               type="button"
               disabled={isRebuilding}
               onClick={handleApplyCut}
-              className="inline-flex items-center gap-1 rounded border border-[#2A2E3D] bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] px-2.5 py-0.5 mono text-[9.5px] font-bold shadow-2xs cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] px-2.5 py-1 text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
             >
-              {isRebuilding ? <Loader2 size={9} className="animate-spin" /> : <Scissors size={9} />}
+              {isRebuilding ? <Loader2 size={10} className="animate-spin" /> : <Scissors size={10} />}
               <span>Apply</span>
             </button>
           </div>

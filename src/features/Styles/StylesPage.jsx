@@ -1,11 +1,13 @@
 import React from 'react';
-import { Check, ChevronDown, ChevronUp, ClipboardPaste, Clock, Download, FilePlus2, Film, FolderOpen, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, ChevronUp, ClipboardPaste, Clock, Download, FilePlus2, Film, FolderOpen, ImageDown, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
 import {
   Icon3DClapper,
   Icon3DMute,
   Icon3DPlay,
   Icon3DScript,
   Icon3DSoundWave,
+  Icon3DUpload,
 } from '../ZeroEdits/components/SketchDirectorIcons';
 import StudioInputConsole from '../ZeroEdits/components/StudioInputConsole';
 import CaptionLayerOverlay from '../ZeroEdits/components/CaptionLayerOverlay';
@@ -20,6 +22,7 @@ import {
   savedStoryStatusLabel,
 } from './stylesHelpers';
 import { useStylesPageState } from './hooks/useStylesPageState';
+import { useGalleryShareFile } from '../ZeroEdits/utils/mobileGallerySave';
 
 export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const {
@@ -53,9 +56,100 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     mobileAiTab, setMobileAiTab, handleMobileDownload,
   } = useStylesPageState({ layoutMode });
 
+  const DURATION_OPTIONS = ['10 sec', '15 sec', '20 sec', '30 sec', '35 sec', '40 sec', '45 sec', '55 sec', '60 sec'];
+  const [durationMenuOpen, setDurationMenuOpen] = React.useState(false);
+  const [durationMenuPos, setDurationMenuPos] = React.useState({ left: 12, bottom: 80 });
+  const [mobileKeyboardOpen, setMobileKeyboardOpen] = React.useState(false);
+  const durationBtnRef = React.useRef(null);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncKeyboardState = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileKeyboardOpen(false);
+        return;
+      }
+      setMobileKeyboardOpen(document.documentElement.getAttribute('data-mobile-keyboard') === 'open');
+    };
+    syncKeyboardState();
+    const observer = new MutationObserver(syncKeyboardState);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mobile-keyboard'] });
+    window.addEventListener('resize', syncKeyboardState, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', syncKeyboardState);
+    };
+  }, []);
+
+  const mobilePreviewMediaKind = activePreviewItem?.kind === 'Images' ? 'image' : 'video';
+  const mobilePreviewFilename = activePreviewItem?.url
+    ? `${String(activePreviewItem.title || workspace.topic || 'ZeroLens_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${mobilePreviewMediaKind === 'image' ? 'png' : 'mp4'}`
+    : undefined;
+  const mobileGalleryShare = useGalleryShareFile(
+    activePreviewItem?.url,
+    mobilePreviewFilename,
+    Boolean(activePreviewItem?.url && mobileAiTab === 'preview'),
+    activePreviewItem?.title || workspace.topic || 'ZeroLens Reel',
+    mobilePreviewMediaKind
+  );
+
+  const dismissMobileKeyboard = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024 && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
+  React.useEffect(() => {
+    if (activePopover) {
+      setTemplateMenuOpen(false);
+      setRatioMenuOpen(false);
+      setResMenuOpen(false);
+      setDurationMenuOpen(false);
+      setSavedStoriesMenuOpen(false);
+    }
+  }, [activePopover]);
+
+  React.useEffect(() => {
+    if (templateMenuOpen || ratioMenuOpen || resMenuOpen || savedStoriesMenuOpen) {
+      setDurationMenuOpen(false);
+      setActivePopover(null);
+    }
+  }, [templateMenuOpen, ratioMenuOpen, resMenuOpen, savedStoriesMenuOpen, setActivePopover]);
+
+  React.useEffect(() => {
+    if (!durationMenuOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setDurationMenuOpen(false); };
+    const onResize = () => setDurationMenuOpen(false);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [durationMenuOpen]);
+
+  const toggleDurationMenu = () => {
+    if (!durationMenuOpen && durationBtnRef.current) {
+      dismissMobileKeyboard();
+      const rect = durationBtnRef.current.getBoundingClientRect();
+      const menuW = 148;
+      const vpWidth = window.visualViewport?.width || window.innerWidth;
+      const vpHeight = window.visualViewport?.height || window.innerHeight;
+      const left = Math.max(8, Math.min(rect.left, vpWidth - menuW - 8));
+      const bottom = Math.max(12, vpHeight - rect.top + 8);
+      setDurationMenuPos({ left, bottom });
+      setActivePopover(null);
+      setTemplateMenuOpen(false);
+      setRatioMenuOpen(false);
+      setResMenuOpen(false);
+    }
+    setDurationMenuOpen((prev) => !prev);
+  };
+
   const workspaceView = (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#0a0b0e] text-white lg:flex-row">
-      {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) */}
+      {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (hidden while soft keyboard is open so prompt & chat dock have full space) */}
+      {!mobileKeyboardOpen && (
       <div className="lg:hidden shrink-0 pt-2 pb-1.5 px-2.5 bg-[#0A0B0E] border-b border-[#222736] z-30 flex items-center gap-2">
         <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#242938] bg-[#12141C] p-1">
           <button
@@ -111,7 +205,14 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             )}
           </button>
         </div>
+        <span
+          className="shrink-0 h-[38px] inline-flex items-center rounded-xl border border-white/10 bg-[#12141C] px-2.5 font-mono text-[11px] font-bold text-[#d2ff58]"
+          title="Available Shorts Credits"
+        >
+          {shorts}⚡
+        </span>
       </div>
+      )}
 
       {/* DESKTOP ONLY (lg+): Left Assets & Templates Sidebar */}
       <aside className="hidden lg:flex w-full shrink-0 flex-col border-b border-white/[.08] bg-[#0e0f11] lg:max-h-none lg:w-[250px] lg:border-b-0 lg:border-r xl:w-[285px]">
@@ -177,52 +278,86 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               )}
             </div>
 
-            {/* 2. DOWNLOAD BAR */}
+            {/* 2. SAVE TO GALLERY + FILES BAR */}
             {activePreviewItem && (
-              <div className="mt-2.5 flex items-center justify-between gap-2">
-                {activePreviewItem.kind === 'Videos' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const video = previewVideoRef.current;
-                        if (!video) return;
-                        if (video.paused) video.play().catch(() => {});
-                        else video.pause();
-                      }}
-                      className="h-10 px-4 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-2 active:scale-95 transition cursor-pointer shrink-0"
-                    >
-                      {isPreviewPlaying ? (
-                        <Pause size={13} />
-                      ) : (
-                        <Play size={13} className="fill-current" />
-                      )}
-                      <span>{isPreviewPlaying ? 'Pause' : 'Play'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowCCStudio((prev) => !prev)}
-                      className={`h-10 px-3.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer shrink-0 ${
-                        showCCStudio
-                          ? 'bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]'
-                          : 'bg-[#141722] border-[#262B3D] text-[#D5FF40]'
-                      }`}
-                      title="Open CC Subtitle Studio"
-                    >
-                      <MessageSquare size={13} />
-                      <span>CC</span>
-                    </button>
-                  </>
-                )}
+              <div className="mt-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  {activePreviewItem.kind === 'Videos' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const video = previewVideoRef.current;
+                          if (!video) return;
+                          if (video.paused) video.play().catch(() => {});
+                          else video.pause();
+                        }}
+                        className="h-10 px-3.5 rounded-xl bg-[#141722] border border-[#262B3D] text-white text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer shrink-0"
+                      >
+                        {isPreviewPlaying ? (
+                          <Pause size={13} />
+                        ) : (
+                          <Play size={13} className="fill-current" />
+                        )}
+                        <span>{isPreviewPlaying ? 'Pause' : 'Play'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowCCStudio((prev) => !prev)}
+                        className={`h-10 px-3 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer shrink-0 ${
+                          showCCStudio
+                            ? 'bg-[#D5FF40] text-[#0A0B0E] border-[#D5FF40]'
+                            : 'bg-[#141722] border-[#262B3D] text-[#D5FF40]'
+                        }`}
+                        title="Open CC Subtitle Studio"
+                      >
+                        <MessageSquare size={13} />
+                        <span>CC</span>
+                      </button>
+                    </>
+                  )}
 
-                <button
-                  type="button"
-                  onClick={handleMobileDownload}
-                  className="h-10 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer"
-                >
-                  <Download size={14} />
-                  <span>{activePreviewItem.kind === 'Images' ? 'Download Image' : 'Download MP4'}</span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={mobileGalleryShare.isSharing}
+                    onClick={() => {
+                      if (mobileGalleryShare.canShareFiles || mobileGalleryShare.isMobile) {
+                        void mobileGalleryShare.saveToGallery();
+                      } else {
+                        void handleMobileDownload(activePreviewItem);
+                      }
+                    }}
+                    className="h-10 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer disabled:opacity-60"
+                  >
+                    {mobileGalleryShare.isSharing || (mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared) ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <ImageDown size={14} />
+                    )}
+                    <span>
+                      {mobileGalleryShare.isSharing
+                        ? 'Opening Gallery…'
+                        : mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared
+                        ? 'Preparing…'
+                        : 'Save to Gallery'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleMobileDownload(activePreviewItem, { forceFiles: true })}
+                    title="Save to Files"
+                    aria-label="Save to Files"
+                    className="h-10 w-10 rounded-xl bg-[#141722] border border-[#262B3D] text-white/80 hover:text-white inline-flex items-center justify-center active:scale-95 transition cursor-pointer shrink-0"
+                  >
+                    <Download size={14} />
+                  </button>
+                </div>
+                {mobileGalleryShare.feedback && (
+                  <p className="text-[10.5px] text-center text-[#D5FF40]/90 leading-snug px-1">
+                    {mobileGalleryShare.feedback}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -382,7 +517,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       )}
 
       <main className={`${mobileAiTab === 'preview' ? 'hidden lg:flex' : 'flex'} relative min-h-0 min-w-0 flex-1 flex-col`} style={{backgroundImage:'radial-gradient(ellipse 62% 280px at 50% 100%, rgba(213,255,64,0.10), transparent 72%), linear-gradient(rgba(148,158,186,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.035) 1px, transparent 1px)',backgroundSize:'100% 280px, 20px 20px, 20px 20px'}}>
-        <div className="min-h-0 flex-1 overflow-hidden p-2 sm:p-3">
+        <div className="min-h-0 flex-1 overflow-hidden p-1.5 sm:p-3">
           {manualScriptOpen && !busy ? (
             <section
               style={
@@ -477,20 +612,20 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               </div>
             </section>
           ) : manualDraft && !busy && workspace.status !== 'error' && workspace.status !== 'interrupted' ? <section className="mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.09] bg-[#101114]/95 shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between border-b border-white/[.08] px-3.5 py-2.5 sm:px-5 sm:py-4"><div><div className="text-[8px] font-semibold uppercase tracking-[.18em] text-[#d2ff58]">Manual workflow · script review</div><h2 className="mt-1 text-sm sm:text-base font-semibold">{manualDraft.stage === 'references_ready' ? 'Review your cast and script' : 'Edit the script before visuals'}</h2><p className="mt-1 text-[9px] text-white/45">{manualDraft.topic} · {manualDraft.totalDuration}s · {TEMPLATES.find((item) => item.id === manualDraft.templateId)?.name}</p></div><span className="rounded-full border border-white/10 px-3 py-1.5 text-[8px] text-white/55">Manual review</span></div>
-            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5 sm:p-5">
-              {manualDraft.storyArc && <div className="rounded-xl border border-sky-300/10 bg-sky-300/[.04] p-3"><div className="text-[8px] font-semibold uppercase tracking-wider text-sky-200/70">Story direction</div><p className="mt-1 text-[10px] leading-relaxed text-white/70">{manualDraft.storyArc}</p></div>}
-              {manualDraft.inputType === 'verbatim_script' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3"><div className="text-[9px] font-semibold text-white/75">Cast and world extracted from your script</div><div className="mt-2 grid gap-3 sm:grid-cols-3"><div><div className="text-[7px] uppercase tracking-wider text-white/35">Characters</div><div className="mt-1 space-y-1 text-[9px] text-white/70">{(manualDraft.plan?.characters || []).length ? manualDraft.plan.characters.map((character) => <div key={character.characterId || character.name}>{character.name}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[7px] uppercase tracking-wider text-white/35">Locations</div><div className="mt-1 space-y-1 text-[9px] text-white/70">{(manualDraft.plan?.locations || []).length ? manualDraft.plan.locations.map((location) => <div key={location.locationId}>{location.name || location.locationId}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[7px] uppercase tracking-wider text-white/35">Story props</div><div className="mt-1 space-y-1 text-[9px] text-white/70">{(manualDraft.plan?.props || []).length ? manualDraft.plan.props.map((prop) => <div key={prop.propId}>{prop.name || prop.propId}</div>) : <div className="text-white/35">None identified</div>}</div></div></div></div>}
-              {manualHookSuggestions.length > 0 && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3"><div className="mb-2 text-[9px] font-semibold text-white/75">Hook suggestions <span className="font-normal text-white/40">· select one to replace the opening line</span></div><div className="grid gap-2">{manualHookSuggestions.slice(0, 3).map((hook, index) => <button key={`${index}-${hook}`} type="button" onClick={() => applyManualHookSuggestion(hook)} className="flex items-start justify-between gap-3 rounded-lg border border-white/[.08] bg-black/20 px-3 py-2 text-left transition hover:border-[#d2ff58]/35"><span className="text-[9px] leading-relaxed text-white/75">{hook}</span><span className="shrink-0 pt-0.5 text-[7px] font-semibold uppercase tracking-wide text-[#d2ff58]">Use</span></button>)}</div></section>}
-              <label className="block"><span className="mb-2 block text-[9px] font-semibold text-white/65">{manualDraft.inputType === 'verbatim_script' ? 'Original script and dialogue' : 'Voiceover and dialogue script'} <span className="font-normal text-white/35">· edit freely</span></span><textarea value={manualDraft.script} onChange={(event) => updateManualDraftScript(event.target.value)} rows={Math.max(8, Math.min(16, manualDraft.script.split('\n').length + 3))} className="custom-scrollbar min-h-[140px] sm:min-h-[220px] w-full resize-y rounded-xl border border-white/[.1] bg-[#090a0c] p-3 sm:p-4 text-[16px] sm:text-[12px] leading-6 text-white/85 outline-none transition focus:border-[#d2ff58]/45 select-text" placeholder="Your script appears here for review." /></label>
-              <label className="block"><span className="mb-2 block text-[9px] font-semibold text-white/65">Character and location notes <span className="font-normal text-white/35">· optional, refine between rounds</span></span><textarea value={manualDraft.visualNotes || ''} onChange={(event) => updateManualVisualNotes(event.target.value)} rows={3} className="w-full resize-y rounded-xl border border-white/[.1] bg-[#090a0c] p-3 text-[16px] sm:text-[10px] leading-relaxed text-white/80 outline-none transition focus:border-[#d2ff58]/45 select-text" placeholder="Example: Use my uploaded portrait for Kera; keep the short curly hair and denim jacket." /></label>
-              <div className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-[9px] font-semibold text-white/75">Cast, location{isManualProductAd ? ', and product' : ''} references</div><div className="mt-1 text-[8px] text-white/40">Choose what each upload represents so the planner keeps the right visual details.</div></div><label className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#d2ff58]/25 bg-[#d2ff58]/[.07] px-3 text-[8px] font-semibold text-[#d2ff58] hover:bg-[#d2ff58]/[.12] ${isUploadingReference ? 'cursor-wait opacity-50' : 'cursor-pointer'}`}><ImagePlus size={12}/> {isUploadingReference ? 'Saving reference...' : `Add ${manualReferenceKind} image`}<input type="file" accept="image/*" multiple className="hidden" disabled={isUploadingReference} onChange={(event) => addReference(event, { referenceType: manualReferenceKind, referenceTarget: manualReferenceTarget })}/></label></div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2"><label className="text-[8px] text-white/45">Reference type<select value={manualReferenceKind} onChange={(event) => { setManualReferenceKind(event.target.value); setManualReferenceTarget('auto'); }} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[9px] text-white/80 outline-none focus:border-[#d2ff58]/40"><option value="character">Character</option><option value="location">Location</option>{isManualProductAd && <option value="product">Product</option>}</select></label><label className="text-[8px] text-white/45">Apply to<select value={manualReferenceTarget} onChange={(event) => setManualReferenceTarget(event.target.value)} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[9px] text-white/80 outline-none focus:border-[#d2ff58]/40"><option value="auto">{manualReferenceKind === 'character' ? 'Lead character' : manualReferenceKind === 'product' ? 'All product shots' : 'All locations'}</option>{manualReferenceKind === 'character' ? (manualDraft.plan?.characters || []).map((character) => <option key={character.characterId} value={character.characterId}>{character.name}</option>) : manualReferenceKind === 'product' ? null : (manualDraft.plan?.locations || []).map((location) => <option key={location.locationId} value={location.locationId}>{location.name || location.locationId}</option>)}</select></label></div>
-                {manualUploadedReferences.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{manualUploadedReferences.map((asset) => <div key={asset.id} className="flex items-center gap-2 rounded-lg border border-white/[.08] bg-black/20 p-1.5"><img src={asset.url} alt={asset.title} className="h-10 w-8 rounded object-cover"/><span className="max-w-40 truncate text-[8px] text-white/65">{asset.title}</span></div>)}</div>}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[.08] px-3 py-2 sm:px-5 sm:py-3.5"><div className="min-w-0"><div className="text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.16em] text-[#d2ff58]">Script review</div><h2 className="mt-0.5 truncate text-sm sm:text-base font-semibold">{manualDraft.stage === 'references_ready' ? 'Review your cast and script' : 'Edit script before visuals'}</h2><p className="mt-0.5 truncate text-[10px] sm:text-[9px] text-white/45">{manualDraft.topic} · {manualDraft.totalDuration}s · {TEMPLATES.find((item) => item.id === manualDraft.templateId)?.name}</p></div><div className="flex shrink-0 items-center gap-1.5"><span className="hidden sm:inline-flex rounded-full border border-white/10 px-3 py-1 text-[8px] text-white/55">Manual review</span><button type="button" disabled={busy || startingNewStory} onClick={startNewStory} title="Start a new story" className="inline-flex lg:hidden h-7 items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2 text-[10px] font-semibold text-white/75 hover:text-white cursor-pointer disabled:opacity-40"><FilePlus2 size={11} /><span>New</span></button></div></div>
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-5">
+              {manualDraft.storyArc && <div className="rounded-xl border border-sky-300/10 bg-sky-300/[.04] p-2.5 sm:p-3"><div className="text-[10px] sm:text-[8px] font-semibold uppercase tracking-wider text-sky-200/75">Story direction</div><p className="mt-1 text-xs sm:text-[10px] leading-relaxed text-white/75">{manualDraft.storyArc}</p></div>}
+              {manualDraft.inputType === 'verbatim_script' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-2.5 sm:p-3"><div className="text-[11px] sm:text-[9px] font-semibold text-white/80">Cast and world extracted from your script</div><div className="mt-2 grid gap-2.5 sm:grid-cols-3"><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Characters</div><div className="mt-1 space-y-1 text-[11px] sm:text-[9px] text-white/75">{(manualDraft.plan?.characters || []).length ? manualDraft.plan.characters.map((character) => <div key={character.characterId || character.name}>{character.name}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Locations</div><div className="mt-1 space-y-1 text-[11px] sm:text-[9px] text-white/75">{(manualDraft.plan?.locations || []).length ? manualDraft.plan.locations.map((location) => <div key={location.locationId}>{location.name || location.locationId}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Story props</div><div className="mt-1 space-y-1 text-[11px] sm:text-[9px] text-white/75">{(manualDraft.plan?.props || []).length ? manualDraft.plan.props.map((prop) => <div key={prop.propId}>{prop.name || prop.propId}</div>) : <div className="text-white/35">None identified</div>}</div></div></div></div>}
+              {manualHookSuggestions.length > 0 && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-2.5 sm:p-3"><div className="mb-2 text-[11px] sm:text-[9px] font-semibold text-white/80">Hook suggestions <span className="font-normal text-white/45">· tap to replace opening line</span></div><div className="grid gap-1.5">{manualHookSuggestions.slice(0, 3).map((hook, index) => <button key={`${index}-${hook}`} type="button" onClick={() => applyManualHookSuggestion(hook)} className="flex items-start justify-between gap-2.5 rounded-lg border border-white/[.08] bg-black/25 px-2.5 py-2 text-left transition hover:border-[#d2ff58]/35 cursor-pointer"><span className="text-[11px] sm:text-[9px] leading-relaxed text-white/80">{hook}</span><span className="shrink-0 pt-0.5 text-[10px] sm:text-[7px] font-semibold uppercase tracking-wide text-[#d2ff58]">Use</span></button>)}</div></section>}
+              <label className="block"><span className="mb-1.5 block text-[11px] sm:text-[9px] font-semibold text-white/75">{manualDraft.inputType === 'verbatim_script' ? 'Original script and dialogue' : 'Voiceover and dialogue script'} <span className="font-normal text-white/40">· edit freely</span></span><textarea value={manualDraft.script} onChange={(event) => updateManualDraftScript(event.target.value)} rows={Math.max(6, Math.min(14, manualDraft.script.split('\n').length + 2))} className="custom-scrollbar min-h-[120px] sm:min-h-[200px] w-full resize-y rounded-xl border border-white/[.12] bg-[#090a0c] p-3 sm:p-4 text-[16px] sm:text-[12px] leading-6 text-white/90 outline-none transition focus:border-[#d2ff58]/45 select-text touch-manipulation" placeholder="Your script appears here for review." /></label>
+              <label className="block"><span className="mb-1.5 block text-[11px] sm:text-[9px] font-semibold text-white/75">Character and location notes <span className="font-normal text-white/40">· optional</span></span><textarea value={manualDraft.visualNotes || ''} onChange={(event) => updateManualVisualNotes(event.target.value)} rows={2} className="w-full resize-y rounded-xl border border-white/[.12] bg-[#090a0c] p-2.5 sm:p-3 text-[16px] sm:text-[10px] leading-relaxed text-white/85 outline-none transition focus:border-[#d2ff58]/45 select-text touch-manipulation" placeholder="Example: Use my uploaded portrait for Kera; keep the short curly hair and denim jacket." /></label>
+              <div className="rounded-xl border border-white/[.08] bg-white/[.025] p-2.5 sm:p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="text-[11px] sm:text-[9px] font-semibold text-white/80">Cast, location{isManualProductAd ? ', and product' : ''} references</div><div className="mt-0.5 text-[10px] sm:text-[8px] text-white/45">Upload reference images to lock visual continuity.</div></div><label className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#d2ff58]/25 bg-[#d2ff58]/[.07] px-3 text-[10px] sm:text-[8px] font-semibold text-[#d2ff58] hover:bg-[#d2ff58]/[.12] ${isUploadingReference ? 'cursor-wait opacity-50' : 'cursor-pointer'}`}><ImagePlus size={12}/> {isUploadingReference ? 'Saving...' : `Add ${manualReferenceKind}`}<input type="file" accept="image/*" multiple className="hidden" disabled={isUploadingReference} onChange={(event) => addReference(event, { referenceType: manualReferenceKind, referenceTarget: manualReferenceTarget })}/></label></div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2"><label className="text-[10px] sm:text-[8px] text-white/50">Reference type<select value={manualReferenceKind} onChange={(event) => { setManualReferenceKind(event.target.value); setManualReferenceTarget('auto'); }} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[11px] sm:text-[9px] text-white/85 outline-none focus:border-[#d2ff58]/40"><option value="character">Character</option><option value="location">Location</option>{isManualProductAd && <option value="product">Product</option>}</select></label><label className="text-[10px] sm:text-[8px] text-white/50">Apply to<select value={manualReferenceTarget} onChange={(event) => setManualReferenceTarget(event.target.value)} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[11px] sm:text-[9px] text-white/85 outline-none focus:border-[#d2ff58]/40"><option value="auto">{manualReferenceKind === 'character' ? 'Lead character' : manualReferenceKind === 'product' ? 'All product shots' : 'All locations'}</option>{manualReferenceKind === 'character' ? (manualDraft.plan?.characters || []).map((character) => <option key={character.characterId} value={character.characterId}>{character.name}</option>) : manualReferenceKind === 'product' ? null : (manualDraft.plan?.locations || []).map((location) => <option key={location.locationId} value={location.locationId}>{location.name || location.locationId}</option>)}</select></label></div>
+                {manualUploadedReferences.length > 0 && <div className="mt-2.5 flex flex-wrap gap-2">{manualUploadedReferences.map((asset) => <div key={asset.id} className="flex items-center gap-2 rounded-lg border border-white/[.08] bg-black/20 p-1.5"><img src={asset.url} alt={asset.title} className="h-9 w-8 rounded object-cover"/><span className="max-w-36 truncate text-[10px] sm:text-[8px] text-white/70">{asset.title}</span></div>)}</div>}
               </div>
-              {manualDraft.stage === 'references_ready' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.04] p-3 text-[9px] leading-relaxed text-white/60">Character and location sheets are in the left Assets library. {manualScriptChanged ? 'Your script has changed, so rebuild the sheets to match it.' : 'Review them, then continue when you are ready.'}</div>}
+              {manualDraft.stage === 'references_ready' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.04] p-2.5 sm:p-3 text-[11px] sm:text-[9px] leading-relaxed text-white/70">Character and location sheets are ready. {manualScriptChanged ? 'Your script has changed, so rebuild the sheets to match it.' : 'Review them, then continue when you are ready.'}</div>}
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/[.08] px-3.5 py-2.5 sm:px-5 sm:py-3"><span className="text-[8px] text-white/40">Chat messages revise the script; use the notes field for character or location changes.</span><button type="button" disabled={busy || !manualDraft.script.trim()} onClick={manualAction} className="flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"><Icon3DPlay className="w-3.5 h-3.5"/>{manualActionLabel}</button></div>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/[.08] px-3 py-2 sm:px-5 sm:py-3"><span className="hidden sm:inline text-[8px] text-white/40">Chat messages revise the script; use notes for character or location changes.</span><button type="button" disabled={busy || !manualDraft.script.trim()} onClick={manualAction} className="w-full sm:w-auto sm:ml-auto flex h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-xs sm:text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"><Icon3DPlay className="w-3.5 h-3.5"/>{manualActionLabel}</button></div>
           </section> : <PipelineCStoryboard
             workspace={workspace}
             storageSyncStatus={r2SyncStatus}
@@ -535,24 +670,32 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
           />}
         </div>
         <div className="shrink-0 border-t border-white/[.08] bg-[#0b0c0e]/95 px-2 sm:px-3 pt-1.5 pb-1.5">
-          {/* MOBILE ONLY (< lg): Template Drop-Up + Ratio/Res + Auto + New + Delete above chat bar */}
-          <div className="flex lg:hidden items-center justify-between gap-1.5 px-0.5 pb-2">
-            <div className="relative shrink-0" ref={templateMenuRef}>
+          {/* MOBILE ONLY (< lg): Clean pixel-aligned Template + Script + Ratio + Res + Auto row */}
+          {!manualDraft && (
+          <div className="flex lg:hidden items-center justify-between gap-1.5 px-0.5 pb-1.5">
+            <div className="relative shrink-0 flex items-center" ref={templateMenuRef}>
               <button
                 type="button"
                 aria-haspopup="listbox"
                 aria-expanded={templateMenuOpen}
-                onClick={() => setTemplateMenuOpen((prev) => !prev)}
-                className="h-8 px-2 rounded-lg border border-white/[0.1] bg-[#14161D] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#d2ff58]/40 transition-colors"
+                onClick={() => {
+                  dismissMobileKeyboard();
+                  setRatioMenuOpen(false);
+                  setResMenuOpen(false);
+                  setDurationMenuOpen(false);
+                  setActivePopover(null);
+                  setTemplateMenuOpen((prev) => !prev);
+                }}
+                className="h-8 px-2 rounded-lg border border-white/[0.1] bg-[#14161D] text-white text-[11px] font-semibold leading-none inline-flex items-center gap-1 cursor-pointer hover:border-[#d2ff58]/40 transition-colors"
               >
                 <span className="text-[#d2ff58] shrink-0">
                   {TEMPLATES.find((item) => item.id === selectedTemplate)?.icon}
                 </span>
-                <span className="truncate max-w-[92px] sm:max-w-[130px]">
+                <span className="truncate max-w-[84px] sm:max-w-[125px]">
                   {TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D'}
                 </span>
                 <ChevronDown
-                  size={12}
+                  size={11}
                   className={`text-white/55 transition-transform ${templateMenuOpen ? 'rotate-0' : 'rotate-180'}`}
                 />
               </button>
@@ -561,49 +704,65 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 <div
                   role="listbox"
                   aria-label="Choose video template"
-                  className="absolute bottom-full left-0 mb-1.5 z-50 w-56 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                  className="absolute bottom-full left-0 mb-2 z-[90] w-60 rounded-2xl border border-white/[0.14] bg-[#10121A]/[.98] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)] backdrop-blur-2xl ring-1 ring-white/[0.04]"
                 >
-                  {TEMPLATES.map((template) => {
-                    const active = selectedTemplate === template.id;
-                    return (
-                      <button
-                        key={template.id}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onClick={() => {
-                          chooseTemplate(template.id);
-                          setTemplateMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left transition cursor-pointer ${
-                          active
-                            ? 'bg-[#d2ff58]/15 text-[#d2ff58]'
-                            : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
-                        }`}
-                      >
-                        <span className="shrink-0">{template.icon}</span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[11px] font-semibold truncate">{template.name}</span>
-                          <span className="block text-[9px] text-white/45 truncate">{template.subtitle}</span>
-                        </span>
-                        {active && <Check size={12} className="shrink-0 text-[#d2ff58]" />}
-                      </button>
-                    );
-                  })}
+                  <div className="px-2 pt-1 pb-1.5 font-mono text-[9px] font-bold uppercase tracking-wider text-white/40">
+                    Video Style
+                  </div>
+                  <div className="space-y-0.5">
+                    {TEMPLATES.map((template) => {
+                      const active = selectedTemplate === template.id;
+                      return (
+                        <button
+                          key={template.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            chooseTemplate(template.id);
+                            setTemplateMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition cursor-pointer ${
+                            active
+                              ? 'bg-[#D5FF40] text-[#0A0B0E] font-bold'
+                              : 'text-white/80 hover:bg-white/[0.06] hover:text-white'
+                          }`}
+                        >
+                          <span className="shrink-0">{template.icon}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[11px] font-bold truncate">{template.name}</span>
+                            <span className={`block text-[9.5px] truncate ${active ? 'text-[#0A0B0E]/70' : 'text-white/45'}`}>{template.subtitle}</span>
+                          </span>
+                          {active && <Check size={13} className="shrink-0 text-[#0A0B0E]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="flex min-w-0 items-center gap-1 overflow-x-auto no-scrollbar">
-              <div className="relative shrink-0" data-dropup-menu="ratio">
+            <div className="flex items-center justify-end gap-1">
+              <button
+                type="button"
+                disabled={busy}
+                title="Paste or upload your own script"
+                onClick={() => { setError(''); setManualScriptOpen(true); }}
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/12 px-2 text-[10px] font-bold leading-none text-amber-200 transition hover:border-amber-400/55 hover:bg-amber-500/20 cursor-pointer disabled:opacity-40"
+              >
+                <Icon3DScript className="w-3 h-3 shrink-0" />
+                <span>Script</span>
+              </button>
+
+              <div className="relative shrink-0 flex items-center" data-dropup-menu="ratio">
                 <button
                   type="button"
                   disabled={busy}
                   aria-haspopup="listbox"
                   aria-expanded={ratioMenuOpen}
                   aria-label="Video aspect ratio"
-                  onClick={() => { setResMenuOpen(false); setRatioMenuOpen((prev) => !prev); }}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-400/25 bg-[#14161D] px-1.5 text-[10px] font-bold text-sky-200 transition hover:border-sky-400/50 cursor-pointer disabled:opacity-40"
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setResMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setRatioMenuOpen((prev) => !prev); }}
+                  className="inline-flex h-8 items-center justify-center gap-0.5 rounded-lg border border-sky-400/25 bg-[#14161D] px-1.5 text-[10px] font-bold leading-none text-sky-200 transition hover:border-sky-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoAspectRatio}</span>
                   <ChevronUp size={10} className={`text-white/55 transition-transform ${ratioMenuOpen ? 'rotate-180' : ''}`} />
@@ -612,43 +771,48 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   <div
                     role="listbox"
                     aria-label="Video aspect ratio"
-                    className="absolute bottom-full right-0 mb-1.5 z-50 w-28 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                    className="absolute bottom-full right-0 mb-2 z-[90] w-36 rounded-2xl border border-white/[0.14] bg-[#10121A]/[.98] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)] backdrop-blur-2xl ring-1 ring-white/[0.04]"
                   >
-                    {['9:16', '16:9'].map((ratio) => {
-                      const active = videoAspectRatio === ratio;
-                      return (
-                        <button
-                          key={ratio}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            setVideoAspectRatio(ratio);
-                            updateWorkspace({ aspectRatio: ratio });
-                            setRatioMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition cursor-pointer ${
-                            active ? 'bg-sky-400/20 text-sky-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
-                          }`}
-                        >
-                          <span>{ratio}</span>
-                          {active && <Check size={11} className="text-sky-300" />}
-                        </button>
-                      );
-                    })}
+                    <div className="px-2 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/40">
+                      Aspect Ratio
+                    </div>
+                    <div className="space-y-0.5">
+                      {[{ id: '9:16', label: '9:16 Vertical' }, { id: '16:9', label: '16:9 Wide' }].map((ratio) => {
+                        const active = videoAspectRatio === ratio.id;
+                        return (
+                          <button
+                            key={ratio.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              setVideoAspectRatio(ratio.id);
+                              updateWorkspace({ aspectRatio: ratio.id });
+                              setRatioMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-[11px] font-bold transition cursor-pointer ${
+                              active ? 'bg-[#D5FF40] text-[#0A0B0E]' : 'text-white/80 hover:bg-white/[0.06] hover:text-white'
+                            }`}
+                          >
+                            <span>{ratio.label}</span>
+                            {active && <Check size={12} className="text-[#0A0B0E]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
 
-              <div className="relative shrink-0" data-dropup-menu="res">
+              <div className="relative shrink-0 flex items-center" data-dropup-menu="res">
                 <button
                   type="button"
                   disabled={busy}
                   aria-haspopup="listbox"
                   aria-expanded={resMenuOpen}
                   aria-label="Video output resolution"
-                  onClick={() => { setRatioMenuOpen(false); setResMenuOpen((prev) => !prev); }}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-violet-400/25 bg-[#14161D] px-1.5 text-[10px] font-bold text-violet-200 transition hover:border-violet-400/50 cursor-pointer disabled:opacity-40"
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setRatioMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setResMenuOpen((prev) => !prev); }}
+                  className="inline-flex h-8 items-center justify-center gap-0.5 rounded-lg border border-violet-400/25 bg-[#14161D] px-1.5 text-[10px] font-bold leading-none text-violet-200 transition hover:border-violet-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoResolution}</span>
                   <ChevronUp size={10} className={`text-white/55 transition-transform ${resMenuOpen ? 'rotate-180' : ''}`} />
@@ -657,45 +821,38 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   <div
                     role="listbox"
                     aria-label="Video output resolution"
-                    className="absolute bottom-full right-0 mb-1.5 z-50 w-28 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                    className="absolute bottom-full right-0 mb-2 z-[90] w-36 rounded-2xl border border-white/[0.14] bg-[#10121A]/[.98] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)] backdrop-blur-2xl ring-1 ring-white/[0.04]"
                   >
-                    {['720p', '1080p'].map((res) => {
-                      const active = videoResolution === res;
-                      return (
-                        <button
-                          key={res}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            setVideoResolution(res);
-                            updateWorkspace({ resolution: res });
-                            setResMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition cursor-pointer ${
-                            active ? 'bg-violet-400/20 text-violet-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
-                          }`}
-                        >
-                          <span>{res}</span>
-                          {active && <Check size={11} className="text-violet-300" />}
-                        </button>
-                      );
-                    })}
+                    <div className="px-2 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/40">
+                      Resolution
+                    </div>
+                    <div className="space-y-0.5">
+                      {[{ id: '720p', label: '720p HD' }, { id: '1080p', label: '1080p FHD' }].map((res) => {
+                        const active = videoResolution === res.id;
+                        return (
+                          <button
+                            key={res.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              setVideoResolution(res.id);
+                              updateWorkspace({ resolution: res.id });
+                              setResMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-[11px] font-bold transition cursor-pointer ${
+                              active ? 'bg-[#D5FF40] text-[#0A0B0E]' : 'text-white/80 hover:bg-white/[0.06] hover:text-white'
+                            }`}
+                          >
+                            <span>{res.label}</span>
+                            {active && <Check size={12} className="text-[#0A0B0E]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
-
-              {busy && (
-                <button
-                  type="button"
-                  onClick={stopProduction}
-                  title="Stop current generation"
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 text-[9px] font-bold text-rose-200 transition hover:bg-rose-500/30 cursor-pointer"
-                >
-                  <Square size={9} className="fill-current" />
-                  <span>Stop</span>
-                </button>
-              )}
 
               <button
                 type="button"
@@ -703,7 +860,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 aria-pressed={autoMode}
                 title={autoMode ? 'Auto mode (tap to switch to Manual)' : 'Manual mode (tap to switch to Auto)'}
                 onClick={() => changeAutoMode(!autoMode)}
-                className={`inline-flex h-8 shrink-0 items-center rounded-lg border px-2 text-[10px] font-bold transition cursor-pointer disabled:opacity-40 ${
+                className={`inline-flex h-8 shrink-0 items-center justify-center rounded-lg border px-2 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
                   autoMode
                     ? 'border-[#d2ff58] bg-[#d2ff58] text-[#171a0b]'
                     : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
@@ -711,33 +868,22 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               >
                 {autoMode ? 'Auto' : 'Manual'}
               </button>
-
-              <button
-                type="button"
-                disabled={busy || startingNewStory}
-                onClick={startNewStory}
-                title="Create new storyboard"
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#d2ff58]/35 bg-[#d2ff58]/10 px-2 text-[10px] font-bold text-[#d2ff58] transition hover:bg-[#d2ff58]/20 active:scale-95 cursor-pointer disabled:opacity-40"
-              >
-                {startingNewStory ? <Loader2 size={11} className="animate-spin" /> : <FilePlus2 size={11} />}
-                <span>New</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || Boolean(deletingStoryId) || (!workspace.activeStoryId && !workspace.topic && beats.length === 0 && !workspace.script)}
-                onClick={() => void deleteStory(workspace.activeStoryId)}
-                title="Delete storyboard"
-                aria-label="Delete storyboard"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-[#14161D] text-white/65 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-              >
-                {deletingStoryId && deletingStoryId === workspace.activeStoryId ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={12} />}
-              </button>
             </div>
           </div>
+          )}
 
           <div className="hidden lg:flex flex-wrap items-center justify-end gap-2 px-3 pb-2 pt-1">
             <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                title="Paste or upload your own script"
+                onClick={() => { setError(''); setManualScriptOpen(true); }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 text-[9px] font-bold text-amber-200 transition hover:border-amber-400/55 hover:bg-amber-500/20 cursor-pointer disabled:opacity-40"
+              >
+                <Icon3DScript className="w-3 h-3" />
+                <span>Script</span>
+              </button>
               <div className="relative" data-dropup-menu="ratio">
                 <button
                   type="button"
@@ -745,7 +891,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   aria-haspopup="listbox"
                   aria-expanded={ratioMenuOpen}
                   aria-label="Video aspect ratio"
-                  onClick={() => { setResMenuOpen(false); setRatioMenuOpen((prev) => !prev); }}
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setResMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setRatioMenuOpen((prev) => !prev); }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#14161D] px-2.5 text-[9px] font-bold text-sky-200 transition hover:border-sky-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoAspectRatio}</span>
@@ -755,30 +901,35 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   <div
                     role="listbox"
                     aria-label="Video aspect ratio"
-                    className="absolute bottom-full left-0 mb-1.5 z-50 w-32 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                    className="absolute bottom-full left-0 mb-2 z-[90] w-36 rounded-2xl border border-white/[0.14] bg-[#10121A]/[.98] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)] backdrop-blur-2xl ring-1 ring-white/[0.04]"
                   >
-                    {['9:16', '16:9'].map((ratio) => {
-                      const active = videoAspectRatio === ratio;
-                      return (
-                        <button
-                          key={ratio}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            setVideoAspectRatio(ratio);
-                            updateWorkspace({ aspectRatio: ratio });
-                            setRatioMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[9px] font-bold transition cursor-pointer ${
-                            active ? 'bg-sky-400/20 text-sky-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
-                          }`}
-                        >
-                          <span>{ratio}</span>
-                          {active && <Check size={11} className="text-sky-300" />}
-                        </button>
-                      );
-                    })}
+                    <div className="px-2 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/40">
+                      Aspect Ratio
+                    </div>
+                    <div className="space-y-0.5">
+                      {[{ id: '9:16', label: '9:16 Vertical' }, { id: '16:9', label: '16:9 Wide' }].map((ratio) => {
+                        const active = videoAspectRatio === ratio.id;
+                        return (
+                          <button
+                            key={ratio.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              setVideoAspectRatio(ratio.id);
+                              updateWorkspace({ aspectRatio: ratio.id });
+                              setRatioMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-[10px] font-bold transition cursor-pointer ${
+                              active ? 'bg-[#D5FF40] text-[#0A0B0E]' : 'text-white/80 hover:bg-white/[0.06] hover:text-white'
+                            }`}
+                          >
+                            <span>{ratio.label}</span>
+                            {active && <Check size={11} className="text-[#0A0B0E]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -790,7 +941,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   aria-haspopup="listbox"
                   aria-expanded={resMenuOpen}
                   aria-label="Video output resolution"
-                  onClick={() => { setRatioMenuOpen(false); setResMenuOpen((prev) => !prev); }}
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setRatioMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setResMenuOpen((prev) => !prev); }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-400/25 bg-[#14161D] px-2.5 text-[9px] font-bold text-violet-200 transition hover:border-violet-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoResolution}</span>
@@ -800,30 +951,35 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   <div
                     role="listbox"
                     aria-label="Video output resolution"
-                    className="absolute bottom-full left-0 mb-1.5 z-50 w-32 rounded-xl border border-white/[0.12] bg-[#14161D] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                    className="absolute bottom-full left-0 mb-2 z-[90] w-36 rounded-2xl border border-white/[0.14] bg-[#10121A]/[.98] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)] backdrop-blur-2xl ring-1 ring-white/[0.04]"
                   >
-                    {['720p', '1080p'].map((res) => {
-                      const active = videoResolution === res;
-                      return (
-                        <button
-                          key={res}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            setVideoResolution(res);
-                            updateWorkspace({ resolution: res });
-                            setResMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[9px] font-bold transition cursor-pointer ${
-                            active ? 'bg-violet-400/20 text-violet-200' : 'text-white/75 hover:bg-white/[0.05] hover:text-white'
-                          }`}
-                        >
-                          <span>{res}</span>
-                          {active && <Check size={11} className="text-violet-300" />}
-                        </button>
-                      );
-                    })}
+                    <div className="px-2 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/40">
+                      Resolution
+                    </div>
+                    <div className="space-y-0.5">
+                      {[{ id: '720p', label: '720p HD' }, { id: '1080p', label: '1080p FHD' }].map((res) => {
+                        const active = videoResolution === res.id;
+                        return (
+                          <button
+                            key={res.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              setVideoResolution(res.id);
+                              updateWorkspace({ resolution: res.id });
+                              setResMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 text-[10px] font-bold transition cursor-pointer ${
+                              active ? 'bg-[#D5FF40] text-[#0A0B0E]' : 'text-white/80 hover:bg-white/[0.06] hover:text-white'
+                            }`}
+                          >
+                            <span>{res.label}</span>
+                            {active && <Check size={11} className="text-[#0A0B0E]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -875,34 +1031,39 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             hidePip
             hideStorytellerBanner
             inputAccessory={
-              productPhotoUrl ? (
-                <div className="relative flex shrink-0 items-center gap-1.5 rounded-xl border border-[#d2ff58]/40 bg-[#d2ff58]/10 p-1 pr-2">
-                  <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-8 w-8 rounded-lg object-cover border border-white/15" />
-                  <div className="min-w-0 max-w-[78px]">
-                    <div className="truncate text-[9px] font-bold text-[#d2ff58]">Product</div>
-                    <div className="truncate text-[8px] text-white/60">{productPhotoName}</div>
+              selectedTemplate === 'productAd' || productPhotoUrl ? (
+                productPhotoUrl ? (
+                  <div className="relative flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[#D5FF40]/45 bg-[#D5FF40]/12 pl-1 pr-1.5">
+                    <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-5 w-5 rounded-full object-cover border border-white/20" />
+                    <span className="max-w-[68px] truncate text-[10px] font-bold text-[#D5FF40]">
+                      {productPhotoName || 'Product'}
+                    </span>
+                    <button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-black/60 text-white/75 hover:bg-rose-500/80 hover:text-white transition cursor-pointer">
+                      <X size={9} />
+                    </button>
                   </div>
-                  <button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-black/60 text-white/75 hover:bg-rose-500/80 hover:text-white transition cursor-pointer">
-                    <X size={10} />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => productPhotoInputRef.current?.click()}
+                    title="Upload product photo for AI analysis"
+                    className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border border-dashed border-emerald-400/45 bg-emerald-500/10 px-2.5 text-[10px] font-bold leading-none text-emerald-200 transition hover:border-[#D5FF40]/70 hover:bg-emerald-500/20 cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3 text-[#D5FF40] shrink-0" />
+                    <span>Product</span>
                   </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => productPhotoInputRef.current?.click()}
-                  title="Upload product photo (optional)"
-                  className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border border-dashed border-emerald-400/40 bg-emerald-500/[.09] px-2.5 text-emerald-200 transition hover:border-[#d2ff58]/60 hover:bg-emerald-500/[.16] cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5 text-[#d2ff58] shrink-0" />
-                  <span className="text-[10px] font-bold leading-none">Product</span>
-                </button>
-              )
+                )
+              ) : null
             }
-            inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Add a product photo or type any product to make it...' : selectedTemplate === 'microDrama' ? 'Describe the dramatic story or type any product to make it...' : 'Describe your Zack D 3D explainer or type any product to make it...'}
+            inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
             hideModeSwitch
             hideTimingPill
             hideFormatPill
             hideEnginePill
+            hideSfxPill
+            noToolbarScroll
+            hideSelectedTemplateBadge
+            seamlessToolbar
             activePopover={activePopover}
             setActivePopover={setActivePopover}
             studioMode="create"
@@ -950,42 +1111,80 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             editVideoFileRef={null}
             handleEditVideoFile={() => {}}
             composerAccessory={
-              <div className="flex items-center gap-2">
+              <>
                 <button
+                  ref={durationBtnRef}
                   type="button"
-                  title="Paste or upload your own script"
-                  onClick={() => { setError(''); setManualScriptOpen(true); }}
-                  className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2.5 text-[10px] font-bold text-amber-200 transition hover:border-amber-400/50 hover:bg-amber-500/15 cursor-pointer"
-                >
-                  <Icon3DScript className="w-3 h-3" />
-                  Script
-                </button>
-                <label
+                  disabled={busy}
+                  aria-haspopup="listbox"
+                  aria-expanded={durationMenuOpen}
+                  aria-label="Output video length"
                   title="Output video length"
-                  className="relative flex h-6.5 sm:h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10 px-2.5 text-[10px] font-bold text-white transition hover:border-sky-400/50"
+                  onClick={toggleDurationMenu}
+                  className={`flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 sm:px-2.5 font-mono text-[10px] font-bold leading-none transition active:scale-95 whitespace-nowrap cursor-pointer disabled:opacity-40 ${
+                    durationMenuOpen
+                      ? 'border-[#D5FF40] bg-[#D5FF40]/15 text-[#D5FF40]'
+                      : 'border-[#2A2E3D] bg-[#14161D] text-white hover:border-[#D5FF40]/45'
+                  }`}
                 >
-                  <Icon3DClapper className="w-3 h-3" />
-                  <select
-                    aria-label="Output video length"
-                    value={duration}
-                    onChange={(event) => setDuration(event.target.value)}
-                    className="h-full cursor-pointer appearance-none bg-transparent pr-3.5 text-[10px] font-bold text-white outline-none"
-                  >
-                    {["10 sec","15 sec","20 sec","30 sec","45 sec","55 sec"].map((item) => <option key={item} className="bg-[#17181a]">{item}</option>)}
-                  </select>
-                  <ChevronDown size={10} className="pointer-events-none absolute right-2 text-white/50" />
-                </label>
-                <button
-                  type="button"
-                  disabled={busy || startingNewStory}
-                  onClick={startNewStory}
-                  title="Create a new storyboard"
-                  className="flex h-6.5 sm:h-7 shrink-0 items-center gap-1 rounded-full border border-[#d2ff58]/35 bg-[#d2ff58]/10 px-2.5 text-[10px] font-bold text-[#d2ff58] transition hover:border-[#d2ff58]/60 hover:bg-[#d2ff58]/20 cursor-pointer disabled:opacity-40"
-                >
-                  {startingNewStory ? <Loader2 size={11} className="animate-spin" /> : <FilePlus2 size={11} />}
-                  <span>New</span>
+                  <Clock size={11} className={durationMenuOpen ? 'text-[#D5FF40]' : 'text-sky-300'} />
+                  <span>{String(duration || '10 sec').replace(' sec', 's')}</span>
+                  <ChevronUp
+                    size={10}
+                    className={`opacity-65 transition-transform duration-150 ${durationMenuOpen ? 'rotate-180 text-[#D5FF40]' : ''}`}
+                  />
                 </button>
-              </div>
+                {durationMenuOpen &&
+                  createPortal(
+                    <>
+                      <div
+                        className="fixed inset-0 z-[9998]"
+                        onClick={() => setDurationMenuOpen(false)}
+                      />
+                      <div
+                        role="listbox"
+                        aria-label="Select video duration"
+                        style={{
+                          position: 'fixed',
+                          left: `${durationMenuPos.left}px`,
+                          bottom: `${durationMenuPos.bottom}px`,
+                          width: '148px',
+                        }}
+                        className="z-[9999] rounded-2xl border border-white/[0.14] bg-[#10121A]/[.98] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)] backdrop-blur-2xl ring-1 ring-white/[0.04]"
+                      >
+                        <div className="px-2 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/40">
+                          Duration
+                        </div>
+                        <div className="max-h-56 overflow-y-auto overscroll-contain custom-scrollbar space-y-0.5">
+                          {DURATION_OPTIONS.map((item) => {
+                            const active = duration === item;
+                            return (
+                              <button
+                                key={item}
+                                type="button"
+                                role="option"
+                                aria-selected={active}
+                                onClick={() => {
+                                  setDuration(item);
+                                  setDurationMenuOpen(false);
+                                }}
+                                className={`w-full flex items-center justify-between rounded-xl px-2.5 py-2 font-mono text-[11px] font-bold transition cursor-pointer touch-manipulation ${
+                                  active
+                                    ? 'bg-[#D5FF40] text-[#0A0B0E]'
+                                    : 'text-white/80 hover:bg-white/[0.06] hover:text-white'
+                                }`}
+                              >
+                                <span>{item}</span>
+                                {active && <Check size={12} className="text-[#0A0B0E]" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>,
+                    document.body
+                  )}
+              </>
             }
             input={embedded ? z3dInput : prompt}
             setInput={embedded ? setZ3dInput : setPrompt}

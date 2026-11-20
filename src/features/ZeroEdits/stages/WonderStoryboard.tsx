@@ -6,7 +6,6 @@ import { WonderStoryboardProps } from "./storyboard/storyboardTypes";
 import { useWonderStoryboardStudio } from "./storyboard/hooks/useWonderStoryboardStudio";
 import StoryboardHeaderNav from "./storyboard/components/StoryboardHeaderNav";
 import StoryboardCutsTab from "./storyboard/components/StoryboardCutsTab";
-import StoryboardProtectedTab from "./storyboard/components/StoryboardProtectedTab";
 import StoryboardTranscriptTab from "./storyboard/components/StoryboardTranscriptTab";
 import StoryboardScenesTab from "./storyboard/components/StoryboardScenesTab";
 import StoryboardBottomActions from "./storyboard/components/StoryboardBottomActions";
@@ -112,13 +111,8 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
         />
       )}
 
-      {/* TAB 2: PROTECTED SPEECH RANGES BOARD */}
-      {studio.isPipelineB && studio.activeBoardTab === "protected" && (
-        <StoryboardProtectedTab protectedRanges={studio.protectedRanges} />
-      )}
-
-      {/* TAB 4: INTERACTIVE TRANSCRIPT-BASED EDITOR */}
-      {studio.isPipelineB && studio.activeBoardTab === "transcript" && (
+      {/* TAB 2: INTERACTIVE TRANSCRIPT-BASED EDITOR */}
+      {studio.isPipelineB && (studio.activeBoardTab === "transcript" || studio.activeBoardTab === "protected") && (
         <StoryboardTranscriptTab
           pipelineBRunId={props.pipelineBRunId}
           isRebuilding={studio.isRebuilding}
@@ -139,7 +133,7 @@ export default function WonderStoryboard(props: WonderStoryboardProps) {
       )}
 
       {/* TAB 3: VISUAL SCENES BOARD */}
-      {studio.activeBoardTab === "scenes" && studio.activeScene && (
+      {studio.activeBoardTab === "scenes" && props.beats.length > 0 && studio.activeScene && (
         <StoryboardScenesTab
           beats={props.beats}
           activeIndex={studio.activeIndex}

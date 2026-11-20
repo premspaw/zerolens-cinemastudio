@@ -58,7 +58,7 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   }, [isPipelineB, pipelineBRunId, cuts.length]);
 
   const [selectedScene, setSelectedScene] = useState(0);
-  const [cycling, setCycling] = useState(true);
+  const [cycling, setCycling] = useState(false);
 
   useEffect(() => {
     if (!cycling || beats.length < 2 || activeBoardTab !== "scenes") return;

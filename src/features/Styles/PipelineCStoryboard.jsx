@@ -106,7 +106,9 @@ export default function PipelineCStoryboard({
   return () => window.clearTimeout(timeout);
   }, [storageSyncStatus, workspace.activeStoryId]);
 
-  const activeStoryAssets = (assets || []).filter((a) => !workspace.activeStoryId || a.storyId === workspace.activeStoryId);
+  const activeStoryAssets = workspace.activeStoryId
+    ? (assets || []).filter((a) => a.storyId === workspace.activeStoryId)
+    : [];
   const generatedImagesCount = activeStoryAssets.filter((a) => a.kind === 'Images' && a.badge !== 'UPLOADED').length;
   const generatedVideoSeconds = activeStoryAssets
     .filter((a) => a.kind === 'Videos' && !String(a.badge || '').startsWith('FINAL CUT'))
@@ -114,14 +116,15 @@ export default function PipelineCStoryboard({
   const planTokens = workspace.planTokenUsage || null;
   const planShorts = Number(workspace.planCostBreakdown?.shortsDeducted || 0);
   const imageShorts = generatedImagesCount * 1;
-  const videoShorts = generatedVideoSeconds > 0 ? Math.ceil(6 * 1.3 * generatedVideoSeconds) : 0;
+  const videoRatePerSec = String(workspace.resolution || '720p').toLowerCase() === '1080p' ? 14 : 9;
+  const videoShorts = generatedVideoSeconds > 0 ? Math.ceil(videoRatePerSec * generatedVideoSeconds) : 0;
   const totalPipelineCShorts = planShorts + imageShorts + videoShorts;
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.08] bg-[#101113]/95 shadow-[0_18px_60px_rgba(0,0,0,.25)]">
-      <header className="shrink-0 border-b border-white/[.08] px-3 py-2.5 sm:px-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15"><Icon3DClapper className="w-4 h-4"/></span><div className="min-w-0"><div className="flex items-center gap-2"><h1 className="truncate text-[11px] font-semibold">AI Storyboard</h1><span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[7px] font-medium text-sky-200">{activeTemplate}</span></div><p className="mt-0.5 truncate text-[7px] text-white/40">{workspace.topic || 'Your story workspace is ready for a topic or script'}</p></div></div>
+      <header className="shrink-0 border-b border-white/[.08] px-2.5 py-2 sm:px-4 sm:py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2"><span className="grid h-7 w-7 sm:h-8 sm:w-8 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15"><Icon3DClapper className="w-3.5 h-3.5 sm:w-4 sm:h-4"/></span><div className="min-w-0"><div className="flex items-center gap-1.5 sm:gap-2"><h1 className="truncate text-xs sm:text-[11px] font-semibold">AI Storyboard</h1><span className="shrink-0 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[9px] sm:text-[7px] font-medium text-sky-200">{activeTemplate}</span></div><p className="mt-0.5 truncate text-[10px] sm:text-[7px] text-white/45">{workspace.topic || 'Ready for a topic or script'}</p></div></div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className={"hidden sm:flex min-w-0 items-center gap-1.5 text-right text-[8px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>{busy && <Loader2 size={10} className="shrink-0 animate-spin"/>}<span className="line-clamp-2">{workspace.status === "error" ? "Paused - see details below" : workspace.stageMessage || (workspace.topic ? "Story ready" : "Ready when you are")}</span></div>
             {busy && onStop && (
@@ -129,7 +132,7 @@ export default function PipelineCStoryboard({
                 type="button"
                 onClick={onStop}
                 title="Stop current generation"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 text-[9px] sm:text-[8px] font-bold text-rose-200 transition hover:bg-rose-500/30 hover:text-white active:scale-95 cursor-pointer"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 text-[10px] sm:text-[8px] font-bold text-rose-200 transition hover:bg-rose-500/30 hover:text-white active:scale-95 cursor-pointer"
               >
                 <Square size={9} className="fill-current" />
                 <span>Stop</span>
@@ -141,7 +144,7 @@ export default function PipelineCStoryboard({
                 disabled={busy || startingNewStory}
                 onClick={onNewStory}
                 title="Create a new storyboard"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#d2ff58]/35 bg-[#d2ff58]/10 px-2.5 text-[9px] sm:text-[8px] font-bold text-[#d2ff58] transition hover:border-[#d2ff58]/60 hover:bg-[#d2ff58]/20 active:scale-95 cursor-pointer disabled:opacity-40"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#d2ff58]/35 bg-[#d2ff58]/10 px-2 sm:px-2.5 text-[10px] sm:text-[8px] font-bold text-[#d2ff58] transition hover:border-[#d2ff58]/60 hover:bg-[#d2ff58]/20 active:scale-95 cursor-pointer disabled:opacity-40"
               >
                 {startingNewStory ? <Loader2 size={10} className="animate-spin" /> : <FilePlus2 size={11} />}
                 <span>New</span>
@@ -153,18 +156,25 @@ export default function PipelineCStoryboard({
                 disabled={Boolean(deletingStoryId) || (!workspace.activeStoryId && !workspace.topic && beats.length === 0 && !workspace.script)}
                 onClick={() => onDeleteStory(workspace.activeStoryId)}
                 title="Delete this storyboard"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[.04] px-2 text-[9px] sm:text-[8px] font-semibold text-white/65 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                aria-label="Delete this storyboard"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[.04] px-2 text-[10px] sm:text-[8px] font-semibold text-white/65 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
               >
-                {deletingStoryId && deletingStoryId === workspace.activeStoryId ? <Loader2 size={10} className="animate-spin" /> : <Trash2 size={10} />}
-                <span>Delete</span>
+                {deletingStoryId && deletingStoryId === workspace.activeStoryId ? <Loader2 size={10} className="animate-spin" /> : <Trash2 size={11} />}
+                <span className="hidden sm:inline">Delete</span>
               </button>
             )}
           </div>
         </div>
-        {workspace.activeStoryId && showStorageNotice && <div role={storageSyncStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={"mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[7px] " + (storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/75' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/70' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/65')}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account...' : 'This story is saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
+        {busy && workspace.stageMessage && (
+          <div className="mt-1.5 flex sm:hidden items-center gap-1.5 text-[10px] font-medium text-[#d2ff58]">
+            <Loader2 size={11} className="shrink-0 animate-spin" />
+            <span className="truncate">{workspace.stageMessage}</span>
+          </div>
+        )}
+        {workspace.activeStoryId && showStorageNotice && <div role={storageSyncStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={"mt-1.5 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[10px] sm:text-[7px] " + (storageSyncStatus === 'error' ? 'border-rose-300/20 bg-rose-400/[.06] text-rose-100/75' : storageSyncStatus === 'saving' ? 'border-sky-300/15 bg-sky-300/[.04] text-sky-100/70' : 'border-emerald-300/15 bg-emerald-300/[.035] text-emerald-100/65')}><span>{storageSyncStatus === 'error' ? readableStorageError : storageSyncStatus === 'saving' ? 'Saving this story to your account...' : 'Saved to your account.'}</span>{storageSyncStatus === 'error' && <button type="button" onClick={onRetryStorageSync} className="shrink-0 rounded-md border border-rose-200/20 px-2 py-1 text-rose-100 hover:bg-rose-200/10">Retry save</button>}</div>}
 
         {(workspace.status === 'error' || workspace.status === 'interrupted') && canResume && !busy && (
-          <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-500/[.08] px-3 py-2 text-[8px]">
+          <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-500/[.08] px-3 py-2 text-[11px] sm:text-[8px]">
             <div className="min-w-0 flex-1 text-rose-100/90">
               <span className="font-semibold text-rose-200">Stopped at {activeStages[Math.max(0, stageIndex)]?.[1] || 'current step'}:</span>{' '}
               <span>{errorMessage || 'Completed scenes and references are saved.'}</span>
@@ -172,7 +182,7 @@ export default function PipelineCStoryboard({
             <button
               type="button"
               onClick={onResume}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#d2ff58] px-3 py-1.5 text-[8px] font-bold text-[#101113] shadow-[0_0_16px_rgba(210,255,88,.25)] transition hover:brightness-110 active:scale-95 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#d2ff58] px-3 py-1.5 text-[11px] sm:text-[8px] font-bold text-[#101113] shadow-[0_0_16px_rgba(210,255,88,.25)] transition hover:brightness-110 active:scale-95 cursor-pointer"
             >
               <Icon3DPlay className="w-3 h-3" />
               <span>Continue from here</span>
@@ -180,7 +190,7 @@ export default function PipelineCStoryboard({
           </div>
         )}
 
-        <div className="relative isolate mt-3 px-1 pb-1">
+        <div className="relative isolate mt-2.5 sm:mt-3 px-0.5 sm:px-1 pb-0.5">
           <div className={"relative z-10 grid gap-1 " + (activeStages.length === 4 ? "grid-cols-4" : "grid-cols-5")}>
             {activeStages.map(([key, label, Icon], index) => {
               const active = busy && stageIndex === index;
@@ -207,7 +217,7 @@ export default function PipelineCStoryboard({
                   {index < activeStages.length - 1 && (
                     <div
                       aria-hidden="true"
-                      className={`pipeline-c-stage-segment pointer-events-none absolute top-[14.5px] left-[calc(50%+22px)] right-[calc(-50%+22px)] z-0 h-[3px] rounded-full bg-white/[.09] ${
+                      className={`pipeline-c-stage-segment pointer-events-none absolute top-[12.5px] sm:top-[14.5px] left-[calc(50%+15px)] right-[calc(-50%+15px)] sm:left-[calc(50%+22px)] sm:right-[calc(-50%+22px)] z-0 h-[3px] rounded-full bg-white/[.09] ${
                         segmentActive ? "is-active" : nextReached ? "is-filled" : ""
                       }`}
                     >
@@ -222,11 +232,11 @@ export default function PipelineCStoryboard({
                       />
                     </div>
                   )}
-                  <span className={"relative z-20 grid h-8 w-8 place-items-center rounded-full border ring-4 ring-[#101113] transition-all duration-500 " + nodeStyle}>
-                    {active && <span aria-hidden="true" className="pointer-events-none absolute -inset-[5px] z-30 animate-spin rounded-full border-2 border-transparent border-t-[#d5ff40] border-r-[#38bdf8]" style={{ animationDuration: "2.2s" }} />}
-                    {failed ? <AlertCircle size={14} /> : reached ? <Check size={14} strokeWidth={3} /> : <Icon className={`w-3.5 h-3.5 ${active ? "animate-pulse" : ""}`} />}
+                  <span className={"relative z-20 grid h-7 w-7 sm:h-8 sm:w-8 place-items-center rounded-full border ring-4 ring-[#101113] transition-all duration-500 " + nodeStyle}>
+                    {active && <span aria-hidden="true" className="pointer-events-none absolute -inset-[4px] sm:-inset-[5px] z-30 animate-spin rounded-full border-2 border-transparent border-t-[#d5ff40] border-r-[#38bdf8]" style={{ animationDuration: "2.2s" }} />}
+                    {failed ? <AlertCircle size={13} /> : reached ? <Check size={13} strokeWidth={3} /> : <Icon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${active ? "animate-pulse" : ""}`} />}
                   </span>
-                  <span className={"mt-1.5 max-w-full text-[7px] leading-tight sm:text-[8px] transition-colors duration-300 " + labelStyle}>{label}</span>
+                  <span className={"mt-1 max-w-full truncate text-[9px] leading-tight sm:text-[8px] transition-colors duration-300 " + labelStyle}>{label}</span>
                 </div>
               );
             })}
@@ -234,42 +244,44 @@ export default function PipelineCStoryboard({
         </div>
       </header>
 
-      <nav aria-label="AI storyboard tabs" className="no-scrollbar flex shrink-0 flex-wrap items-center justify-between gap-2 overflow-x-auto border-b border-white/[.08] px-2 py-1.5 sm:px-3">
-        <div className="flex shrink-0 items-center gap-1">
-          {TABS.map(([tab, Icon, activeCls]) => <button key={tab} type="button" onClick={() => setBoardTab(tab)} aria-pressed={boardTab === tab} className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] sm:text-[9px] font-medium transition ${boardTab === tab ? activeCls : 'border-transparent text-white/45 hover:bg-white/[.05] hover:text-white/80'}`}><Icon className="w-3 h-3 shrink-0"/>{tab}{tab === 'Scenes' || tab === 'Cuts' ? <span className="text-[9px] sm:text-[8px] opacity-60">{beats.length}</span> : null}</button>)}
+      <nav aria-label="AI storyboard tabs" className="shrink-0 border-b border-white/[.08] px-2 py-1.5 sm:px-3 flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between">
+        <div className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
+          {TABS.map(([tab, Icon, activeCls]) => <button key={tab} type="button" onClick={() => setBoardTab(tab)} aria-pressed={boardTab === tab} className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] sm:text-[9px] font-medium transition cursor-pointer ${boardTab === tab ? activeCls : 'border-transparent text-white/45 hover:bg-white/[.05] hover:text-white/80'}`}><Icon className="w-3 h-3 shrink-0"/>{tab}{tab === 'Scenes' || tab === 'Cuts' ? <span className="text-[10px] sm:text-[8px] opacity-60">{beats.length}</span> : null}</button>)}
         </div>
         {(planTokens || generatedImagesCount > 0 || generatedVideoSeconds > 0) && (
-          <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-black/35 px-2.5 py-1 text-[8px] text-white/75">
-            {planTokens && (
-              <span>
-                Tokens: <strong className="text-white">{Number(planTokens.inputTokens || 0).toLocaleString()}</strong> in +{' '}
-                <strong className="text-white">{Number(planTokens.outputTokens || 0).toLocaleString()}</strong> out ={' '}
-                <strong className="text-[#d2ff58]">{Number(planTokens.totalTokens || 0).toLocaleString()}</strong>
-              </span>
-            )}
-            <span>· Images: <strong className="text-white">{generatedImagesCount}</strong></span>
-            <span>· Video: <strong className="text-white">{generatedVideoSeconds}s</strong></span>
-            <span className="rounded-full bg-[#d2ff58]/15 px-1.5 py-0.5 font-bold text-[#d2ff58]">
+          <div className="flex shrink-0 items-center justify-between md:justify-end gap-2 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-[10px] sm:text-[8px] text-white/75">
+            <div className="flex items-center gap-2 min-w-0 truncate">
+              {planTokens && (
+                <span className="hidden sm:inline">
+                  Tokens: <strong className="text-white">{Number(planTokens.inputTokens || 0).toLocaleString()}</strong> in +{' '}
+                  <strong className="text-white">{Number(planTokens.outputTokens || 0).toLocaleString()}</strong> out ={' '}
+                  <strong className="text-[#d2ff58]">{Number(planTokens.totalTokens || 0).toLocaleString()}</strong>
+                </span>
+              )}
+              <span>Images: <strong className="text-white">{generatedImagesCount}</strong></span>
+              <span>· Video: <strong className="text-white">{generatedVideoSeconds}s</strong></span>
+            </div>
+            <span className="shrink-0 rounded-full bg-[#d2ff58]/15 px-2 py-0.5 font-mono font-bold text-[#d2ff58]">
               {totalPipelineCShorts}⚡
             </span>
           </div>
         )}
       </nav>
 
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-2.5 sm:p-3">
         {boardTab === 'Workflow' && <div className="grid gap-2 md:grid-cols-[1fr_1.2fr]">
           <section className="hidden lg:block rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center justify-between gap-2"><div className="flex items-center gap-2 text-[9px] font-semibold"><FolderOpen size={12} className="text-sky-300"/>Your stories</div>{currentStoryIsSaved && <span className="rounded-full border border-emerald-300/20 bg-emerald-500/10 px-2 py-1 text-[7px] text-emerald-200/80">Current story saved</span>}</div><p className="mt-2 text-[8px] leading-relaxed text-white/50">Each story keeps its own conversation, script, cast, scenes, and video in your account. Open one any time to continue where you left off.</p><div className="custom-scrollbar mt-3 max-h-44 space-y-1.5 overflow-y-auto">{savedStoriesLoading && !savedStories.length ? <div className="flex items-center gap-2 px-2 py-3 text-[8px] text-white/40"><Loader2 size={10} className="animate-spin"/>Loading your stories…</div> : savedStories.length ? savedStories.map((story) => <div key={story.storyId} className={`flex w-full items-center gap-1.5 rounded-lg border p-1.5 transition ${story.storyId === workspace.activeStoryId ? 'border-sky-400/35 bg-sky-500/10' : 'border-white/[.06] bg-black/15 hover:border-white/15 hover:bg-white/[.035]'}`}><button type="button" disabled={busy || Boolean(openingStoryId) || Boolean(deletingStoryId)} onClick={() => onOpenStory(story.storyId)} className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-50 cursor-pointer">{story.previewUrl ? <img src={story.previewUrl} alt="" className="h-9 w-7 shrink-0 rounded object-cover"/> : <span className="grid h-9 w-7 shrink-0 place-items-center rounded bg-white/[.05]"><Icon3DScript className="w-3.5 h-3.5"/></span>}<span className="min-w-0 flex-1"><span className="block truncate text-[8px] font-medium text-white/75">{story.topic || 'Untitled story'}</span><span className="mt-0.5 block truncate text-[7px] text-white/35">{story.templateName} · {story.totalDuration ? `${story.totalDuration}s` : 'Draft'}{story.storyId === workspace.activeStoryId ? ' · Current' : ''}</span></span>{openingStoryId === story.storyId ? <Loader2 size={11} className="animate-spin text-sky-300"/> : <span className="shrink-0 text-[7px] text-white/30">{story.status === 'complete' ? 'Ready' : 'Saved'}</span>}</button>{onDeleteStory && <button type="button" disabled={Boolean(deletingStoryId)} onClick={() => onDeleteStory(story.storyId)} title="Delete saved story" aria-label={`Delete ${story.topic || 'saved story'}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/35 transition hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer disabled:opacity-40">{deletingStoryId === story.storyId ? <Loader2 size={10} className="animate-spin" /> : <Trash2 size={10} />}</button>}</div>) : <div className="rounded-lg border border-dashed border-white/[.08] px-3 py-4 text-center text-[8px] text-white/35">Your saved stories will appear here. Start a story and it will be kept for this account.</div>}</div>{readableSavedStoriesError && <div role="alert" className="mt-2 rounded-lg border border-rose-300/15 bg-rose-300/[.05] px-2.5 py-2 text-[7px] text-rose-100/75">{readableSavedStoriesError}</div>}{workspace.activeStoryId && <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-2"><div className="text-[7px] uppercase tracking-[.12em] text-white/35">Selected style</div><div className="mt-1 truncate text-[8px] font-medium text-sky-200">{activeTemplate}</div></div><div className="rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-2"><div className="text-[7px] uppercase tracking-[.12em] text-white/35">Video length</div><div className="mt-1 truncate text-[8px] font-medium text-amber-200">{workspace.totalDuration || 0} seconds</div></div></div>}</section>
-          <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center gap-1.5 text-[8px] font-semibold text-white/75"><Icon3DSparkles className="w-3 h-3"/><span>Production conversation</span></div><div className="mt-2 max-h-36 space-y-2 overflow-y-auto">{(workspace.history || []).length ? workspace.history.map((item, index) => <div key={index} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[92%] rounded-xl px-2.5 py-2 text-[8px] ${item.role === 'user' ? 'bg-violet-500/15 border border-violet-400/20 text-white/85' : 'bg-white/[.045] text-white/55'}`}>{item.text}</div></div>) : <p className="text-[8px] text-white/35">Your prompt and production updates will appear here.</p>}</div></section>
-          {workspace.storyArc && <section className="rounded-xl border border-violet-400/20 bg-violet-500/[.05] p-3 md:col-span-2"><div className="text-[7px] font-semibold uppercase tracking-[.14em] text-violet-300">Story arc</div><p className="mt-1 text-[8px] leading-relaxed text-white/65">{workspace.storyArc}</p></section>}
-          {!workspace.topic && <div className="rounded-xl border border-dashed border-white/10 p-3 text-center text-[8px] text-white/40 md:col-span-2">Choose Zack D 3D, Micro Drama, or Product Ad in the left panel. The storyboard and live production stages will appear here when you send your prompt.</div>}
+          <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center gap-1.5 text-[11px] sm:text-[8px] font-semibold text-white/80"><Icon3DSparkles className="w-3.5 h-3.5 sm:w-3 sm:h-3"/><span>Production conversation</span></div><div className="mt-2 max-h-44 sm:max-h-36 space-y-2 overflow-y-auto">{(workspace.history || []).length ? workspace.history.map((item, index) => <div key={index} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[92%] rounded-xl px-3 py-2 text-[11px] sm:text-[8px] leading-relaxed ${item.role === 'user' ? 'bg-violet-500/15 border border-violet-400/20 text-white/90' : 'bg-white/[.045] text-white/70'}`}>{item.text}</div></div>) : <p className="text-[11px] sm:text-[8px] text-white/40">Your prompt and production updates will appear here.</p>}</div></section>
+          {workspace.storyArc && <section className="rounded-xl border border-violet-400/20 bg-violet-500/[.05] p-3 md:col-span-2"><div className="text-[10px] sm:text-[7px] font-semibold uppercase tracking-[.14em] text-violet-300">Story arc</div><p className="mt-1 text-xs sm:text-[8px] leading-relaxed text-white/75">{workspace.storyArc}</p></section>}
+          {!workspace.topic && <div className="rounded-xl border border-dashed border-white/10 p-3 text-center text-[11px] sm:text-[8px] text-white/45 md:col-span-2">Pick a style below and describe your video or tap Script to paste your own.</div>}
         </div>}
 
         {boardTab === 'Script' && <div className="space-y-2">
-          {adStrategy && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div className="text-[8px] font-semibold uppercase tracking-[.12em] text-[#d2ff58]">Product ad strategy</div>{adEvaluation && <div className="rounded-full border border-[#d2ff58]/20 px-2 py-1 text-[7px] text-[#d2ff58]">{Math.round(adEvaluation.overallScore)}/100 · {String(adEvaluation.verdict || '').replaceAll('_', ' ')}</div>}</div><div className="mt-2 grid gap-2 sm:grid-cols-2"><div><div className="text-[7px] uppercase tracking-wider text-white/35">Audience insight</div><p className="mt-1 text-[8px] leading-relaxed text-white/65">{adStrategy.audienceInsight}</p></div><div><div className="text-[7px] uppercase tracking-wider text-white/35">Advertising angle</div><p className="mt-1 text-[8px] leading-relaxed text-white/65">{adStrategy.advertisingAngle}</p></div><div><div className="text-[7px] uppercase tracking-wider text-white/35">Core message</div><p className="mt-1 text-[8px] leading-relaxed text-white/65">{adStrategy.centralMessage}</p></div><div><div className="text-[7px] uppercase tracking-wider text-white/35">CTA</div><p className="mt-1 text-[8px] leading-relaxed text-white/65">{adStrategy.ctaStrategy?.message} · {adStrategy.ctaStrategy?.action}</p></div></div></section>}
-          {adConcepts.length > 0 && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="mb-2 text-[8px] font-semibold text-white/75">Concept routes</div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{adConcepts.map((concept) => { const selected = concept.conceptId === adStrategy?.selectedConceptId; return <article key={concept.conceptId} className={`rounded-lg border p-2.5 ${selected ? 'border-[#d2ff58]/25 bg-[#d2ff58]/[.045]' : 'border-white/[.07] bg-black/10'}`}><div className="flex items-center justify-between gap-2"><div className="truncate text-[8px] font-semibold text-white/80">{concept.title}</div>{selected && <span className="shrink-0 text-[6px] font-semibold uppercase tracking-wider text-[#d2ff58]">Selected</span>}</div><p className="mt-1 text-[7px] leading-relaxed text-white/50">{concept.description}</p><p className="mt-1.5 text-[7px] leading-relaxed text-white/65">Hook: {concept.hook}</p></article>; })}</div></section>}
-          {adEvaluation && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-[8px] font-semibold text-white/75">Ad quality review</div><div className="mt-2 grid gap-x-3 gap-y-1 sm:grid-cols-2">{adEvaluation.categories?.map((category) => <div key={category.id} className="flex items-start justify-between gap-2 border-b border-white/[.04] py-1"><span className="text-[7px] text-white/50">{String(category.id).replaceAll('_', ' ')}</span><span className="shrink-0 text-[7px] text-[#d2ff58]">{category.rawScore}/10</span></div>)}</div>{adEvaluation.weaknesses?.filter((item) => item.priority === 'high').map((item, index) => <p key={`${item.category}-${index}`} className="mt-2 text-[7px] leading-relaxed text-amber-100/70">Revision note · {item.recommendation}</p>)}</section>}
-          <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center justify-between text-[8px] font-semibold text-white/75"><span>{currentTemplateId === 'productAd' ? 'Advertisement script and dialogue' : currentTemplateId === 'microDrama' ? 'Drama script and dialogue' : 'Voiceover narration'}</span><span className="text-[#d2ff58]">Story plan</span></div>{workspace.storyArc && <p className="mt-2 text-[8px] leading-relaxed text-white/45">{workspace.storyArc}</p>}{workspace.script && <p className="mt-2 whitespace-pre-wrap text-[9px] leading-relaxed text-white/70">{workspace.script}</p>}{!beats.length && <p className="mt-2 text-[8px] text-white/35">Your script appears after the story is planned.</p>}</section>
-          {beats.map((beat) => <article key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-2.5"><div className="flex justify-between text-[7px] text-[#d2ff58]"><span>{['microDrama', 'productAd'].includes(currentTemplateId) ? `Scene ${beat.sceneNumber} · ` : ''}{beat.label}</span><span>{beat.duration}s</span></div>{beat.text && <p className="mt-1 text-[8px] leading-relaxed text-white/55">{beat.text}</p>}{beat.narration && <p className="mt-1 text-[8px] leading-relaxed text-white/70">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-[8px] italic leading-relaxed text-white/60">{beat.dialogue}</p>}</article>)}
+          {adStrategy && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div className="text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.12em] text-[#d2ff58]">Product ad strategy</div>{adEvaluation && <div className="rounded-full border border-[#d2ff58]/20 px-2 py-0.5 text-[10px] sm:text-[7px] text-[#d2ff58]">{Math.round(adEvaluation.overallScore)}/100 · {String(adEvaluation.verdict || '').replaceAll('_', ' ')}</div>}</div><div className="mt-2 grid gap-2 sm:grid-cols-2"><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Audience insight</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.audienceInsight}</p></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Advertising angle</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.advertisingAngle}</p></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Core message</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.centralMessage}</p></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">CTA</div><p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/75">{adStrategy.ctaStrategy?.message} · {adStrategy.ctaStrategy?.action}</p></div></div></section>}
+          {adConcepts.length > 0 && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="mb-2 text-[11px] sm:text-[8px] font-semibold text-white/80">Concept routes</div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{adConcepts.map((concept) => { const selected = concept.conceptId === adStrategy?.selectedConceptId; return <article key={concept.conceptId} className={`rounded-lg border p-2.5 ${selected ? 'border-[#d2ff58]/25 bg-[#d2ff58]/[.045]' : 'border-white/[.07] bg-black/10'}`}><div className="flex items-center justify-between gap-2"><div className="truncate text-[11px] sm:text-[8px] font-semibold text-white/85">{concept.title}</div>{selected && <span className="shrink-0 text-[9px] sm:text-[6px] font-semibold uppercase tracking-wider text-[#d2ff58]">Selected</span>}</div><p className="mt-1 text-[10px] sm:text-[7px] leading-relaxed text-white/60">{concept.description}</p><p className="mt-1.5 text-[10px] sm:text-[7px] leading-relaxed text-white/75">Hook: {concept.hook}</p></article>; })}</div></section>}
+          {adEvaluation && <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="text-[11px] sm:text-[8px] font-semibold text-white/80">Ad quality review</div><div className="mt-2 grid gap-x-3 gap-y-1 sm:grid-cols-2">{adEvaluation.categories?.map((category) => <div key={category.id} className="flex items-start justify-between gap-2 border-b border-white/[.04] py-1"><span className="text-[10px] sm:text-[7px] text-white/55">{String(category.id).replaceAll('_', ' ')}</span><span className="shrink-0 text-[10px] sm:text-[7px] text-[#d2ff58]">{category.rawScore}/10</span></div>)}</div>{adEvaluation.weaknesses?.filter((item) => item.priority === 'high').map((item, index) => <p key={`${item.category}-${index}`} className="mt-2 text-[10px] sm:text-[7px] leading-relaxed text-amber-100/75">Revision note · {item.recommendation}</p>)}</section>}
+          <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center justify-between text-[11px] sm:text-[8px] font-semibold text-white/80"><span>{currentTemplateId === 'productAd' ? 'Advertisement script and dialogue' : currentTemplateId === 'microDrama' ? 'Drama script and dialogue' : 'Voiceover narration'}</span><span className="text-[#d2ff58]">Story plan</span></div>{workspace.storyArc && <p className="mt-2 text-[11px] sm:text-[8px] leading-relaxed text-white/55">{workspace.storyArc}</p>}{workspace.script && <p className="mt-2 whitespace-pre-wrap text-xs sm:text-[9px] leading-relaxed text-white/85">{workspace.script}</p>}{!beats.length && <p className="mt-2 text-[11px] sm:text-[8px] text-white/40">Your script appears after the story is planned.</p>}</section>
+          {beats.map((beat) => <article key={beat.id} className="rounded-xl border border-white/[.08] bg-white/[.025] p-2.5"><div className="flex justify-between text-[10px] sm:text-[7px] font-semibold text-[#d2ff58]"><span>{['microDrama', 'productAd'].includes(currentTemplateId) ? `Scene ${beat.sceneNumber} · ` : ''}{beat.label}</span><span>{beat.duration}s</span></div>{beat.text && <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/65">{beat.text}</p>}{beat.narration && <p className="mt-1 text-xs sm:text-[8px] leading-relaxed text-white/85">{beat.narration}</p>}{beat.dialogue && <p className="mt-1 text-xs sm:text-[8px] italic leading-relaxed text-white/75">{beat.dialogue}</p>}</article>)}
         </div>}
 
         {boardTab === 'Cast' && <div className="space-y-2">

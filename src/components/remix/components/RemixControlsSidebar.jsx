@@ -26,6 +26,158 @@ import {
 } from '@phosphor-icons/react';
 import { cn } from '../../../lib/utils';
 
+const RESOLUTION_OPTIONS = [
+  { value: '480p', badge: '480p', title: 'SD · Fast Preview', rate: '36 Shorts/s' },
+  { value: '720p', badge: '720p', title: 'HD · Standard', rate: '63 Shorts/s' },
+  { value: '1080p', badge: '1080p', title: 'Full HD · Pro Master', rate: '90 Shorts/s' },
+];
+
+function ResolutionPicker({ resolution, setResolution }) {
+  const [open, setOpen] = React.useState(false);
+  const [openUpward, setOpenUpward] = React.useState(true);
+  const containerRef = React.useRef(null);
+  const triggerRef = React.useRef(null);
+
+  const selected =
+    RESOLUTION_OPTIONS.find((opt) => opt.value === resolution) || RESOLUTION_OPTIONS[1];
+
+  React.useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  const handleToggle = () => {
+    if (!open && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      const scrollParent = triggerRef.current.closest('.overflow-y-auto');
+      const bounds = scrollParent ? scrollParent.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const spaceBelow = Math.min(window.innerHeight, bounds.bottom) - rect.bottom;
+      const spaceAbove = rect.top - Math.max(0, bounds.top);
+      setOpenUpward(spaceBelow < 180 && spaceAbove >= spaceBelow);
+    }
+    setOpen((prev) => !prev);
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={handleToggle}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={cn(
+          'w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs transition-all cursor-pointer border bg-[#0d0f15]/95 backdrop-blur-xl',
+          open
+            ? 'border-[#D4FF00]/75 ring-1 ring-[#D4FF00]/30 shadow-[0_0_20px_rgba(212,255,0,0.14)]'
+            : 'border-white/10 hover:border-white/25'
+        )}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="px-1.5 py-0.5 rounded-md bg-[#D4FF00]/15 border border-[#D4FF00]/40 text-[#D4FF00] font-mono text-[10px] font-black shrink-0">
+            {selected.badge}
+          </span>
+          <span className="text-white font-semibold truncate">{selected.title}</span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10.5px] font-mono text-zinc-400">{selected.rate}</span>
+          <CaretDown
+            size={14}
+            weight="bold"
+            className={cn(
+              'text-zinc-400 transition-transform duration-150',
+              open && 'rotate-180 text-[#D4FF00]'
+            )}
+          />
+        </div>
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="listbox"
+            aria-label="Quality and resolution"
+            initial={{ opacity: 0, y: openUpward ? 6 : -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: openUpward ? 6 : -6, scale: 0.98 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+            className={cn(
+              'absolute inset-x-0 w-full z-50 rounded-2xl border border-[#D4FF00]/55 bg-[#0d0f15]/98 backdrop-blur-2xl p-1.5 space-y-1 shadow-[0_14px_40px_rgba(0,0,0,0.8),0_0_24px_rgba(212,255,0,0.16)]',
+              openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+            )}
+          >
+            {RESOLUTION_OPTIONS.map((opt) => {
+              const isSelected = opt.value === resolution;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    setResolution(opt.value);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-all cursor-pointer text-left',
+                    isSelected
+                      ? 'bg-[#D4FF00] text-black font-bold shadow-sm'
+                      : 'hover:bg-white/[0.06] text-white'
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={cn(
+                        'px-1.5 py-0.5 rounded-md font-mono text-[10px] font-black shrink-0 border',
+                        isSelected
+                          ? 'bg-black/15 border-black/20 text-black'
+                          : 'bg-white/[0.05] border-white/10 text-[#D4FF00]'
+                      )}
+                    >
+                      {opt.badge}
+                    </span>
+                    <span className="truncate">{opt.title}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={cn(
+                        'text-[10.5px] font-mono',
+                        isSelected ? 'text-black/80 font-bold' : 'text-zinc-400'
+                      )}
+                    >
+                      {opt.rate}
+                    </span>
+                    {isSelected && <Check size={13} weight="bold" className="text-black shrink-0" />}
+                  </div>
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export function RemixControlsSidebar({ studio }) {
   const {
     activeMode,
@@ -427,20 +579,7 @@ export function RemixControlsSidebar({ studio }) {
                     <span className="text-[11px] font-bold text-[#D4FF00]">{costAmount} Shorts ({effectiveDuration}s)</span>
                   </div>
 
-                  <div className="relative">
-                    <select
-                      value={resolution}
-                      onChange={(e) => setResolution(e.target.value)}
-                      className="w-full appearance-none bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-medium focus:outline-none focus:border-[#D4FF00]/80 cursor-pointer transition-colors"
-                    >
-                      <option value="480p" className="bg-zinc-900 text-white">480p SD · Fast Preview (36 Shorts/s)</option>
-                      <option value="720p" className="bg-zinc-900 text-white">720p HD · Standard (63 Shorts/s)</option>
-                      <option value="1080p" className="bg-zinc-900 text-white">1080p Full HD · Pro Master (90 Shorts/s)</option>
-                    </select>
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
-                      <CaretDown size={14} weight="bold" />
-                    </div>
-                  </div>
+                  <ResolutionPicker resolution={resolution} setResolution={setResolution} />
                 </div>
               </>
             )}
@@ -783,7 +922,7 @@ export function RemixControlsSidebar({ studio }) {
                 <>
                   <Lightning size={16} weight="fill" />
                   <span>
-                    Generate • {isInfluencerMode ? '6 Shorts (₹6 · 2K Sheet)' : `${costAmount} Shorts (${resolution})`}
+                    Generate • {isInfluencerMode ? '6 Shorts (2K Sheet)' : `${costAmount} Shorts (${resolution})`}
                   </span>
                 </>
               )}

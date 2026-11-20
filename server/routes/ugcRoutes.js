@@ -1745,8 +1745,8 @@ Return ONLY valid JSON.`
         if (typeof input !== 'string' || !input.trim() || input.length > 100_000) {
             return { errorStatus: 400, error: 'Enter a topic, brief, or script up to 100,000 characters.' };
         }
-        if (!Number.isFinite(totalDuration) || totalDuration < 3 || totalDuration > 55) {
-            return { errorStatus: 400, error: 'Pipeline C story duration must be between 3 and 55 seconds.' };
+        if (!Number.isFinite(totalDuration) || totalDuration < 3 || totalDuration > 60) {
+            return { errorStatus: 400, error: 'Pipeline C story duration must be between 3 and 60 seconds.' };
         }
         if (!Array.isArray(beatDurations) || beatDurations.length < 1 || beatDurations.length > 20 || beatDurations.some((item) => !Number.isFinite(Number(item)) || Number(item) < 3 || Number(item) > 15) || Math.abs(beatDurations.reduce((sum, item) => sum + Number(item), 0) - totalDuration) > 0.01) {
             return { errorStatus: 400, error: 'Provide valid timed beats that add up to the selected video duration.' };

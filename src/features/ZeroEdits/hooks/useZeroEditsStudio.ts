@@ -839,7 +839,7 @@ export function useZeroEditsStudio() {
     };
   }, []);
 
-  const triggerUserDownload = useCallback((url: string, filename: string, title?: string) => {
+  const triggerUserDownload = useCallback((url: string, filename: string, title?: string, blob?: Blob | null) => {
     const resolvedBaseUrl = url.startsWith("/api/") ? getApiUrl(url) : url;
     const isMediaStream = !resolvedBaseUrl.startsWith("blob:") && !resolvedBaseUrl.startsWith("data:");
     const initialDownloadUrl = isMediaStream
@@ -850,18 +850,27 @@ export function useZeroEditsStudio() {
 
     setActiveDownloadNotification({
       isOpen: true,
-      status: "downloading",
+      status: blob ? "ready" : "downloading",
       filename,
       downloadUrl: initialDownloadUrl,
-      message: title ? `Preparing ${title}...` : "Starting MP4 download...",
+      blob: blob || null,
+      message: blob
+        ? 'Ready! Tap "Save to Gallery" to save directly to your Photos / Gallery.'
+        : title
+        ? `Preparing ${title}...`
+        : "Preparing media for gallery...",
     });
 
     (async () => {
       try {
-        // 1. If it's already a blob: or data: URL, trigger direct anchor download immediately (or let mobile share to Gallery)
-        const preferGalleryShare = getMobilePlatformInfo().isMobile && canShareVideoFiles();
-        if (!isMediaStream) {
-          if (!preferGalleryShare) {
+        const isMobileBrowser =
+          getMobilePlatformInfo().isMobile ||
+          (typeof navigator !== "undefined" &&
+            /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
+
+        // 1. If it's already a blob: or data: URL, auto-download on desktop only; on mobile keep ready for Save to Gallery
+        if (!isMediaStream || blob) {
+          if (!isMobileBrowser) {
             const a = document.createElement("a");
             a.href = initialDownloadUrl;
             a.download = filename;
@@ -877,8 +886,9 @@ export function useZeroEditsStudio() {
               ? {
                   ...prev,
                   status: "ready",
-                  message: preferGalleryShare
-                    ? "Ready! Tap 'Save to Photos / Gallery' below or save to Files."
+                  blob: blob || prev.blob || null,
+                  message: isMobileBrowser
+                    ? 'Ready! Tap "Save to Gallery" to save directly to your Photos / Gallery.'
                     : "Download started! If not saved automatically, click below to save:",
                 }
               : null
@@ -886,12 +896,8 @@ export function useZeroEditsStudio() {
           return;
         }
 
-        // 2. Validate media endpoint and choose mobile share/attachment vs desktop blob download
+        // 2. Validate media endpoint and choose mobile Gallery Save vs desktop blob download
         const downloadUrl = initialDownloadUrl;
-        const isMobileBrowser =
-          getMobilePlatformInfo().isMobile ||
-          (typeof navigator !== "undefined" &&
-            /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
         const isSameOriginApi =
           url.startsWith("/api/") ||
           downloadUrl.startsWith("/") ||
@@ -905,26 +911,14 @@ export function useZeroEditsStudio() {
           if (!probe.ok || ctype.includes("text/html") || ctype.includes("application/json") || (clen > 0 && clen < 4096)) {
             throw new Error(`Video unavailable (${probe.status}, ${ctype || "unknown"}, ${clen} bytes)`);
           }
-          if (!preferGalleryShare) {
-            const a = document.createElement("a");
-            a.href = downloadUrl;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => {
-              try { document.body.removeChild(a); } catch {}
-            }, 1000);
-          }
-
+          // Never auto-dump into Files on mobile — show the Save to Gallery card instead
           setActiveDownloadNotification((prev) =>
             prev
               ? {
                   ...prev,
                   status: "ready",
                   downloadUrl,
-                  message: preferGalleryShare
-                    ? "Ready! Tap 'Save to Photos / Gallery' below or save to Files."
-                    : "Download started! Tap Save Video below if your browser prompts or did not save it:",
+                  message: 'Ready! Tap "Save to Gallery" to save directly to your Photos / Gallery.',
                 }
               : null
           );
@@ -981,6 +975,19 @@ export function useZeroEditsStudio() {
       }
     })();
   }, []);
+
+  // Catch rendered media from Procedural / Cinematic / Image stages on mobile so they open "Save to Gallery" instead of dumping to Files
+  useEffect(() => {
+    const onMediaReady = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ url?: string; blob?: Blob | null; filename?: string; title?: string }>).detail;
+      if (!detail?.url && !detail?.blob) return;
+      const url = detail.url || (detail.blob ? URL.createObjectURL(detail.blob) : "");
+      if (!url) return;
+      triggerUserDownload(url, detail.filename || "ZeroEdits_Reel.mp4", detail.title, detail.blob || null);
+    };
+    window.addEventListener("zeroedits-media-ready-for-gallery", onMediaReady);
+    return () => window.removeEventListener("zeroedits-media-ready-for-gallery", onMediaReady);
+  }, [triggerUserDownload]);
 
   const [expandedPromptIds, setExpandedPromptIds] = useState<Record<string, boolean>>({});
   const togglePrompt = (id: string) => {
@@ -3319,7 +3326,7 @@ export function useZeroEditsStudio() {
     studioMode === "autoEdit"
       ? AUTO_EDIT_TEMPLATE_OPTIONS.find((t) => t.id === autoEditTemplate) ||
         AUTO_EDIT_TEMPLATE_OPTIONS[0]
-      : FORMAT_OPTIONS.find((f) => f.id === format);
+      : FORMAT_OPTIONS.find((f) => f.id === format) || FORMAT_OPTIONS[0];
 
   return {
     activeProject,

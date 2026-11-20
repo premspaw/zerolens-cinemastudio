@@ -1,11 +1,12 @@
 import React from 'react';
 import {
   Loader2, Zap, Grid, Video, Image as ImageIcon, Pencil, Download, Trash2,
-  Palette, Sparkles, Film, Camera, Copy, Layers, FolderOpen
+  Palette, Sparkles, Film, Camera, Copy, Layers, FolderOpen, Share2
 } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { useAppStore } from '../../../../store';
 import { resolveUrl } from '../../../../config/apiConfig';
+import { useGalleryShareFile } from '../../../../features/ZeroEdits/utils/mobileGallerySave';
 
 export function LightboxControlsPanel({
   lightboxItem,
@@ -35,6 +36,16 @@ export function LightboxControlsPanel({
   setStoryEditInstruction,
   setShowEditStoryModal
 }) {
+  const resolvedLightboxUrl = lightboxItem?.url ? resolveUrl(lightboxItem.url) : '';
+  const isImageItem = lightboxItem?.type === 'image' || Boolean(resolvedLightboxUrl.match(/\.(png|jpe?g|webp|gif)($|\?)/i));
+  const galleryShare = useGalleryShareFile(
+    resolvedLightboxUrl,
+    `zerolens-${lightboxItem?.id || 'media'}.${isImageItem ? 'png' : 'mp4'}`,
+    Boolean(resolvedLightboxUrl),
+    isImageItem ? 'ZeroLens Studio Image' : 'ZeroLens Studio Video',
+    isImageItem ? 'image' : 'video'
+  );
+
   const isAlreadyUpscaled = Boolean(
     lightboxItem.resolution === '1080p' ||
     lightboxItem.resolution === '2K' ||
@@ -541,27 +552,53 @@ export function LightboxControlsPanel({
             </div>
           </div>
 
-          {/* 9. BOTTOM UTILITIES (DOWNLOAD & DELETE) */}
-          <div className="col-span-2 grid grid-cols-2 gap-2 mt-1 pt-2 border-t border-white/10 font-sans">
-            <button
-              type="button"
-              onClick={() => handleDownload(resolveUrl(lightboxItem.url), lightboxItem.type, lightboxItem.id)}
-              className="flex items-center justify-center gap-2 p-2.5 rounded-xl text-[8px] font-black uppercase tracking-widest bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 backdrop-blur-md text-white/90 hover:text-white transition-all cursor-pointer active:scale-95 shadow-sm"
-              title="Direct download to your computer or phone"
-            >
-              <Download size={12} /> Download
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                handleDeleteItem(lightboxItem.id, e);
-                setLightboxItem(null);
-              }}
-              className="flex items-center justify-center gap-2 p-2.5 rounded-xl text-[8px] font-black uppercase tracking-widest bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 backdrop-blur-md text-red-400 hover:text-red-300 transition-all cursor-pointer active:scale-95 shadow-sm"
-              title="Delete asset from gallery"
-            >
-              <Trash2 size={12} /> Delete
-            </button>
+          {/* 9. BOTTOM UTILITIES (MOBILE GALLERY SAVE / DOWNLOAD & DELETE) */}
+          <div className="col-span-2 space-y-1.5 mt-1 pt-2 border-t border-white/10 font-sans">
+            <div className="grid grid-cols-2 gap-2">
+              {galleryShare.isMobile && galleryShare.canShareFiles ? (
+                <button
+                  type="button"
+                  onClick={() => galleryShare.saveToGallery()}
+                  disabled={galleryShare.isSharing}
+                  className="flex items-center justify-center gap-1.5 p-2.5 rounded-xl text-[9px] font-black uppercase tracking-wider bg-[#c8f135] hover:bg-[#d6f556] text-black transition-all cursor-pointer active:scale-95 shadow-sm disabled:opacity-70"
+                  title={galleryShare.hint}
+                >
+                  {galleryShare.isSharing || galleryShare.isPreparing ? (
+                    <Loader2 size={12} className="animate-spin shrink-0" />
+                  ) : (
+                    <Share2 size={12} className="shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {galleryShare.isSharing ? 'Opening...' : 'Save to Gallery'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleDownload(resolveUrl(lightboxItem.url), lightboxItem.type, lightboxItem.id)}
+                  className="flex items-center justify-center gap-2 p-2.5 rounded-xl text-[8px] font-black uppercase tracking-widest bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 backdrop-blur-md text-white/90 hover:text-white transition-all cursor-pointer active:scale-95 shadow-sm"
+                  title="Direct download to your computer or phone"
+                >
+                  <Download size={12} /> Download
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  handleDeleteItem(lightboxItem.id, e);
+                  setLightboxItem(null);
+                }}
+                className="flex items-center justify-center gap-2 p-2.5 rounded-xl text-[8px] font-black uppercase tracking-widest bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 backdrop-blur-md text-red-400 hover:text-red-300 transition-all cursor-pointer active:scale-95 shadow-sm"
+                title="Delete asset from gallery"
+              >
+                <Trash2 size={12} /> Delete
+              </button>
+            </div>
+            {galleryShare.feedback && (
+              <p className="text-[10px] text-[#c8f135] text-center font-medium leading-snug px-1">
+                {galleryShare.feedback}
+              </p>
+            )}
           </div>
         </div>
       </div>

@@ -29,7 +29,7 @@ export const normalizedAdBriefSchema = z.object({
   platform: z.enum(AD_PLATFORMS),
   format: z.enum(AD_FORMATS),
   objective: z.enum(AD_OBJECTIVES),
-  durationSeconds: z.number().min(3).max(55),
+  durationSeconds: z.number().min(3).max(60),
   aspectRatio: z.enum(ASPECT_RATIOS),
   product: z.object({
     name: shortText,

@@ -339,7 +339,7 @@ export default function TemplateHouseModal({
             </span>
             <div className="min-w-0">
               <h2 className="font-['Space_Grotesk',sans-serif] text-sm sm:text-lg font-bold text-white truncate">
-                Template House · Visual 6s Demos
+                Templates
               </h2>
               <p className="text-[10.5px] sm:text-xs text-[#C0C2B8] truncate">
                 Pick a template look first, then type your prompt in the chat bar to generate.
@@ -350,7 +350,7 @@ export default function TemplateHouseModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Template House"
+            aria-label="Close Templates"
             className="w-8 h-8 rounded-full border border-[#2A2E3D] bg-[#181B25] hover:bg-[#232838] grid place-items-center text-[#C0C2B8] hover:text-white transition shrink-0 cursor-pointer"
           >
             <X size={16} />
@@ -396,7 +396,7 @@ export default function TemplateHouseModal({
           {loading && items.length === 0 ? (
             <div className="py-20 flex flex-col items-center justify-center gap-2 text-[#C0C2B8]">
               <Loader2 size={24} className="animate-spin text-[#D5FF40]" />
-              <span className="font-mono text-xs">Loading Template House…</span>
+              <span className="font-mono text-xs">Loading Templates…</span>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-3.5">

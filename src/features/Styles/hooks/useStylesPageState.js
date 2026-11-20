@@ -16,6 +16,7 @@ import {
   buildPipelineCProjectCheckpoint,
 } from '../stylesHelpers';
 import { createStylesProductionActions } from './stylesProductionActions';
+import { getMobilePlatformInfo, saveMediaToGallery } from '../../ZeroEdits/utils/mobileGallerySave';
 
 export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const { shorts, refresh: refreshShorts } = useShorts();
@@ -1049,10 +1050,24 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   };
 
   const [mobileAiTab, setMobileAiTab] = useState('chat');
-  const handleMobileDownload = async (targetItem = activePreviewItem) => {
+  const handleMobileDownload = async (targetItem = activePreviewItem, options = {}) => {
     const itemToDownload = targetItem?.url ? targetItem : activePreviewItem;
     if (!itemToDownload?.url) return;
-    const filename = `${String(itemToDownload.title || workspace.topic || 'AI_Studio_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${itemToDownload.kind === 'Images' ? 'png' : 'mp4'}`;
+    const isImage = itemToDownload.kind === 'Images';
+    const filename = `${String(itemToDownload.title || workspace.topic || 'AI_Studio_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${isImage ? 'png' : 'mp4'}`;
+
+    if (!options?.forceFiles && getMobilePlatformInfo().isMobile) {
+      const result = await saveMediaToGallery({
+        url: itemToDownload.url,
+        filename,
+        kind: isImage ? 'image' : 'video',
+        title: itemToDownload.title || workspace.topic || 'ZeroLens Media',
+      });
+      if (result.status === 'shared' || result.status === 'cancelled' || result.status === 'needs_tap') {
+        return;
+      }
+    }
+
     try {
       const response = await fetch(itemToDownload.url);
       if (!response.ok) throw new Error('Direct fetch failed');

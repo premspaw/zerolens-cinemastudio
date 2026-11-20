@@ -1,5 +1,5 @@
-import React from 'react';
-import { ImageIcon, Trash2, Upload, Video } from 'lucide-react';
+import React, { useState } from 'react';
+import { ImageIcon, Trash2, Upload, Video, ChevronDown, RefreshCw } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 
@@ -28,14 +28,23 @@ export function KeyframeTab({
   omniRefVideoPreview,
   omniRefVideoDuration,
   handleClearRefVideo,
-  videoInputRef,
-  isVideoUploading
+  videoInputRef
 }) {
+  const [drivingVideoOpen, setDrivingVideoOpen] = useState(false);
+
+  const startImg = omniFirstFramePreview || firstFramePreview || seedanceFirstFrame;
+  const endImg = omniLastFramePreview || lastFramePreview || seedanceLastFrame;
+  const hasAnyFrame = Boolean(startImg || endImg);
+  const hasGalleryImages = gallery.some(i => i.type === 'image' || (!i.type && !i.url?.includes('.mp4')));
+  const hasGalleryVideos = gallery.some(i => i.type === 'video' || i.url?.includes('.mp4'));
+  const showDrivingSection = panelTab === 'omni' || (panelTab === 'transition' && transitionSubTab === 'omni-keyframe');
+  const isDrivingExpanded = drivingVideoOpen || Boolean(omniRefVideoPreview);
+
   return (
-    <div className="space-y-3">
+    <div className="flex-1 flex flex-col gap-2.5 min-h-0">
       {/* Sub-tab switcher for Transition */}
       {panelTab === 'transition' && (
-        <div className="p-1 bg-black/60 rounded-2xl border border-white/[0.08] flex items-center gap-1 shadow-inner">
+        <div className="p-1 bg-neutral-900/90 rounded-xl border border-white/[0.08] grid grid-cols-2 gap-1">
           <button
             type="button"
             onClick={() => {
@@ -44,10 +53,10 @@ export function KeyframeTab({
               if (resolution === '4k') setResolution?.('1080p');
             }}
             className={cn(
-              "flex-1 py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all text-center cursor-pointer",
+              "py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors text-center cursor-pointer",
               transitionSubTab === 'sequence'
-                ? "bg-gradient-to-r from-amber-400/25 via-[#c8f135]/20 to-transparent text-[#c8f135] border border-[#c8f135]/40 shadow-[0_0_12px_rgba(200,241,53,0.2)] font-black"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-[#c8f135]/15 text-[#c8f135] border border-[#c8f135]/40"
+                : "text-neutral-400 hover:text-neutral-100 border border-transparent"
             )}
           >
             Sequence Transition
@@ -59,10 +68,10 @@ export function KeyframeTab({
               setActiveEngine?.('gemini-omni-1.2-flash');
             }}
             className={cn(
-              "flex-1 py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all text-center cursor-pointer",
+              "py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors text-center cursor-pointer",
               transitionSubTab === 'omni-keyframe'
-                ? "bg-gradient-to-r from-cyan-400/25 via-blue-500/20 to-transparent text-cyan-300 border border-cyan-400/40 shadow-[0_0_12px_rgba(34,211,238,0.2)] font-black"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-cyan-500/15 text-cyan-300 border border-cyan-400/40"
+                : "text-neutral-400 hover:text-neutral-100 border border-transparent"
             )}
           >
             Omni 1.2 Keyframe
@@ -70,78 +79,66 @@ export function KeyframeTab({
         </div>
       )}
 
-      {/* Start / End Keyframe Conditioning */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label className="text-[9.5px] font-black uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
-            <ImageIcon className="size-3 text-[#c8f135]" />
-            <span>
-              {panelTab === 'transition' && transitionSubTab === 'omni-keyframe'
-                ? 'Omni Flash 1.2 Keyframe Conditioning'
-                : panelTab === 'transition'
-                ? 'Seedance 2.5 Transition Keyframes'
-                : 'Keyframe Conditioning'}
-            </span>
+      {/* Start / End Keyframes Card */}
+      <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+            <ImageIcon className="size-3.5 text-[#c8f135]" />
+            <span>Keyframes</span>
           </label>
-          <span className="text-[8.5px] font-mono tabular-nums text-[#c8f135]/90 bg-[#c8f135]/10 px-1.5 py-0.2 rounded border border-[#c8f135]/20 font-bold">
-            Start (0s) → End ({duration}s)
+          <span className="text-[10px] font-mono tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-full border border-[#c8f135]/25">
+            0s → {duration}s
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          {/* First Frame (Start Frame) */}
-          <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.08] hover:border-violet-500/40 transition-all flex flex-col gap-1.5 relative shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-[9px] font-bold text-violet-300 flex items-center gap-1 truncate">
-                <ImageIcon size={10} className="text-violet-400 shrink-0" /> Start (0s)
-              </span>
-              <div className="flex items-center gap-1">
-                {gallery.some(i => i.type === 'image' || (!i.type && !i.url?.includes('.mp4'))) && (
+          {/* Start Frame */}
+          <div className="rounded-xl bg-neutral-950/70 border border-white/[0.08] p-2 space-y-1.5 flex flex-col">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[11px] font-semibold text-violet-300 truncate">Start (0s)</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {hasGalleryImages && (
                   <button
                     type="button"
                     onClick={() => setGalleryPickerSlot({ type: 'first' })}
-                    className="text-[7.5px] font-bold text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/25 px-1 py-0.2 rounded transition-all cursor-pointer"
-                    title="Select Start Frame from Studio Gallery"
+                    className="text-[9px] font-semibold text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/25 px-1.5 py-0.5 rounded-full cursor-pointer"
                   >
                     + Gal
                   </button>
                 )}
-                {(omniFirstFramePreview || firstFramePreview || seedanceFirstFrame) && (
+                {startImg && (
                   <button
                     type="button"
                     onClick={handleClearStartFrame}
                     aria-label="Remove Start Frame"
-                    className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded transition-colors cursor-pointer"
-                    title="Remove Start Frame"
+                    className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded cursor-pointer"
                   >
-                    <Trash2 size={10} />
+                    <Trash2 size={11} />
                   </button>
                 )}
               </div>
             </div>
 
-            {(omniFirstFramePreview || firstFramePreview || seedanceFirstFrame) ? (
-              <div className="aspect-video w-full rounded-lg overflow-hidden bg-black/60 border border-violet-500/30 relative group shadow-inner">
-                <img
-                  src={omniFirstFramePreview || firstFramePreview || seedanceFirstFrame}
-                  alt="Start Frame"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-black/60 opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center transition-opacity gap-1 backdrop-blur-[1px]">
+            {startImg ? (
+              <div className="space-y-1.5">
+                <div className="aspect-video w-full rounded-lg overflow-hidden bg-black border border-violet-500/35">
+                  <img src={startImg} alt="Start Frame" className="w-full h-full object-cover" />
+                </div>
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => startFrameInputRef.current?.click()}
-                    className="px-1.5 py-0.5 bg-white/20 hover:bg-white/30 text-white rounded text-[8.5px] font-bold uppercase tracking-wider cursor-pointer"
+                    className="flex-1 py-1 px-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 text-[9px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    Replace
+                    <RefreshCw size={9} />
+                    <span>Replace</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => insertTagAtCursor((panelTab === 'transition' && transitionSubTab === 'sequence') ? '@Image1' : '<START_FRAME>')}
-                    className="px-1.5 py-0.5 bg-[#c8f135]/20 hover:bg-[#c8f135]/30 text-[#c8f135] rounded text-[8.5px] font-mono font-bold cursor-pointer"
-                    title={(panelTab === 'transition' && transitionSubTab === 'sequence') ? "Insert @Image1 into prompt" : "Insert <START_FRAME> into prompt"}
+                    className="py-1 px-1.5 rounded-lg bg-[#c8f135]/12 hover:bg-[#c8f135]/25 text-[#c8f135] text-[9px] font-mono font-bold cursor-pointer truncate"
                   >
-                    {(panelTab === 'transition' && transitionSubTab === 'sequence') ? '@Image1' : '<START_FRAME>'}
+                    {(panelTab === 'transition' && transitionSubTab === 'sequence') ? '@Image1' : '@Start'}
                   </button>
                 </div>
               </div>
@@ -149,67 +146,64 @@ export function KeyframeTab({
               <button
                 type="button"
                 onClick={() => startFrameInputRef.current?.click()}
-                className="aspect-video w-full rounded-lg border border-dashed border-white/15 hover:border-violet-400/50 bg-white/[0.01] hover:bg-violet-500/[0.04] transition-all flex flex-col items-center justify-center gap-0.5 text-zinc-500 hover:text-violet-300 cursor-pointer select-none p-1"
+                className={cn(
+                  "w-full rounded-lg border border-dashed border-white/15 hover:border-violet-400/55 bg-white/[0.01] hover:bg-violet-500/[0.05] transition-colors flex flex-col items-center justify-center gap-1.5 text-neutral-400 hover:text-violet-300 cursor-pointer",
+                  hasAnyFrame ? "aspect-video" : "h-24"
+                )}
               >
-                <Upload size={12} className="text-violet-400/70" />
-                <span className="text-[8px] font-bold uppercase tracking-wider">Start Frame</span>
+                <Upload size={13} className="text-violet-400/80" />
+                <span className="text-[10px] font-semibold">Start Frame</span>
               </button>
             )}
           </div>
 
-          {/* Last Frame (End Frame) */}
-          <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.08] hover:border-cyan-500/40 transition-all flex flex-col gap-1.5 relative shadow-md">
-            <div className="flex items-center justify-between">
-              <span className="text-[9px] font-bold text-cyan-300 flex items-center gap-1 truncate">
-                <ImageIcon size={10} className="text-cyan-400 shrink-0" /> End ({duration}s)
-              </span>
-              <div className="flex items-center gap-1">
-                {gallery.some(i => i.type === 'image' || (!i.type && !i.url?.includes('.mp4'))) && (
+          {/* End Frame */}
+          <div className="rounded-xl bg-neutral-950/70 border border-white/[0.08] p-2 space-y-1.5 flex flex-col">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[11px] font-semibold text-cyan-300 truncate">End ({duration}s)</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {hasGalleryImages && (
                   <button
                     type="button"
                     onClick={() => setGalleryPickerSlot({ type: 'last' })}
-                    className="text-[7.5px] font-bold text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/25 px-1 py-0.2 rounded transition-all cursor-pointer"
-                    title="Select End Frame from Studio Gallery"
+                    className="text-[9px] font-semibold text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/25 px-1.5 py-0.5 rounded-full cursor-pointer"
                   >
                     + Gal
                   </button>
                 )}
-                {(omniLastFramePreview || lastFramePreview || seedanceLastFrame) && (
+                {endImg && (
                   <button
                     type="button"
                     onClick={handleClearEndFrame}
                     aria-label="Remove End Frame"
-                    className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded transition-colors cursor-pointer"
-                    title="Remove End Frame"
+                    className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded cursor-pointer"
                   >
-                    <Trash2 size={10} />
+                    <Trash2 size={11} />
                   </button>
                 )}
               </div>
             </div>
 
-            {(omniLastFramePreview || lastFramePreview || seedanceLastFrame) ? (
-              <div className="aspect-video w-full rounded-lg overflow-hidden bg-black/60 border border-cyan-500/30 relative group shadow-inner">
-                <img
-                  src={omniLastFramePreview || lastFramePreview || seedanceLastFrame}
-                  alt="End Frame"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-black/60 opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center transition-opacity gap-1 backdrop-blur-[1px]">
+            {endImg ? (
+              <div className="space-y-1.5">
+                <div className="aspect-video w-full rounded-lg overflow-hidden bg-black border border-cyan-500/35">
+                  <img src={endImg} alt="End Frame" className="w-full h-full object-cover" />
+                </div>
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => endFrameInputRef.current?.click()}
-                    className="px-1.5 py-0.5 bg-white/20 hover:bg-white/30 text-white rounded text-[8.5px] font-bold uppercase tracking-wider cursor-pointer"
+                    className="flex-1 py-1 px-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-neutral-200 text-[9px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    Replace
+                    <RefreshCw size={9} />
+                    <span>Replace</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => insertTagAtCursor((panelTab === 'transition' && transitionSubTab === 'sequence') ? '@Image2' : '<END_FRAME>')}
-                    className="px-1.5 py-0.5 bg-[#c8f135]/20 hover:bg-[#c8f135]/30 text-[#c8f135] rounded text-[8.5px] font-mono font-bold cursor-pointer"
-                    title={(panelTab === 'transition' && transitionSubTab === 'sequence') ? "Insert @Image2 into prompt" : "Insert <END_FRAME> into prompt"}
+                    className="py-1 px-1.5 rounded-lg bg-[#c8f135]/12 hover:bg-[#c8f135]/25 text-[#c8f135] text-[9px] font-mono font-bold cursor-pointer truncate"
                   >
-                    {(panelTab === 'transition' && transitionSubTab === 'sequence') ? '@Image2' : '<END_FRAME>'}
+                    {(panelTab === 'transition' && transitionSubTab === 'sequence') ? '@Image2' : '@End'}
                   </button>
                 </div>
               </div>
@@ -217,64 +211,78 @@ export function KeyframeTab({
               <button
                 type="button"
                 onClick={() => endFrameInputRef.current?.click()}
-                className="aspect-video w-full rounded-lg border border-dashed border-white/15 hover:border-cyan-400/50 bg-white/[0.01] hover:bg-cyan-500/[0.04] transition-all flex flex-col items-center justify-center gap-0.5 text-zinc-500 hover:text-cyan-300 cursor-pointer select-none p-1"
+                className={cn(
+                  "w-full rounded-lg border border-dashed border-white/15 hover:border-cyan-400/55 bg-white/[0.01] hover:bg-cyan-500/[0.05] transition-colors flex flex-col items-center justify-center gap-1.5 text-neutral-400 hover:text-cyan-300 cursor-pointer",
+                  hasAnyFrame ? "aspect-video" : "h-24"
+                )}
               >
-                <Upload size={12} className="text-cyan-400/70" />
-                <span className="text-[8px] font-bold uppercase tracking-wider">End Frame</span>
+                <Upload size={13} className="text-cyan-400/80" />
+                <span className="text-[10px] font-semibold">End Frame</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
-      {/* Driving Reference Video (Omni 1.2 + Omni Keyframe sub-tab) */}
-      {(panelTab === 'omni' || (panelTab === 'transition' && transitionSubTab === 'omni-keyframe')) && (
-        <div className="p-2 rounded-xl bg-white/[0.02] border border-white/[0.08] hover:border-cyan-500/40 transition-all flex flex-col gap-1.5 relative shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-[9px] font-bold text-cyan-300 flex items-center gap-1 truncate">
-              <Video size={10} className="text-cyan-400 shrink-0" /> Driving Video
-            </span>
-            <div className="flex items-center gap-1">
-              {gallery.some(i => i.type === 'video' || i.url?.includes('.mp4')) && (
-                <button
-                  type="button"
-                  onClick={() => setGalleryPickerSlot({ type: 'video', slotIdx: 0 })}
-                  className="text-[7.5px] font-bold text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/25 px-1 py-0.2 rounded transition-all cursor-pointer"
-                  title="Pick video from Studio Gallery"
-                >
-                  + Gal
-                </button>
-              )}
-              {omniRefVideoPreview && (
-                <button
-                  type="button"
-                  onClick={handleClearRefVideo}
-                  aria-label="Remove Driving Video"
-                  className="p-0.5 hover:bg-rose-500/20 text-rose-400 rounded transition-colors cursor-pointer"
-                  title="Remove Driving Video"
-                >
-                  <Trash2 size={10} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {omniRefVideoPreview ? (
-            <div className="aspect-video w-full rounded-lg overflow-hidden bg-black/60 border border-cyan-500/30 relative group shadow-inner">
-              <video src={resolveUrl(omniRefVideoPreview)} className="w-full h-full object-cover" muted autoPlay loop playsInline />
-              <div className="absolute top-1 right-1 bg-black/80 px-1 py-0.2 rounded text-[7.5px] font-mono text-[#c8f135] font-bold">
-                {omniRefVideoDuration ? `${omniRefVideoDuration}s` : 'Loaded'}
-              </div>
-            </div>
-          ) : (
+      {/* Expandable Optional Driving Video (Omni Keyframe) */}
+      {showDrivingSection && (
+        <div className="rounded-2xl bg-neutral-900/75 border border-white/[0.08] overflow-hidden">
+          <div className="flex items-center justify-between px-3 py-2.5 gap-2">
             <button
               type="button"
-              onClick={() => videoInputRef.current?.click()}
-              className="aspect-video w-full rounded-lg border border-dashed border-white/15 hover:border-cyan-400/50 bg-white/[0.01] hover:bg-cyan-500/[0.04] transition-all flex flex-col items-center justify-center gap-0.5 text-zinc-500 hover:text-cyan-300 cursor-pointer select-none p-1"
+              onClick={() => setDrivingVideoOpen(prev => !prev)}
+              className="flex-1 flex items-center gap-2 text-left cursor-pointer"
             >
-              <Upload size={12} className="text-cyan-400/70" />
-              <span className="text-[8px] font-bold uppercase tracking-wider">Driving Video (Max 15s)</span>
+              <Video className="size-3.5 text-cyan-400 shrink-0" />
+              <span className="text-xs font-semibold text-neutral-200 truncate">Driving Video</span>
+              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-white/[0.05] text-neutral-400 shrink-0">
+                {omniRefVideoPreview ? (omniRefVideoDuration ? `${omniRefVideoDuration}s` : 'Loaded') : 'Optional'}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "size-3.5 text-neutral-400 ml-auto transition-transform duration-150 shrink-0",
+                  isDrivingExpanded && "rotate-180 text-neutral-200"
+                )}
+              />
             </button>
+            {isDrivingExpanded && hasGalleryVideos && (
+              <button
+                type="button"
+                onClick={() => setGalleryPickerSlot({ type: 'video', slotIdx: 0 })}
+                className="text-[10px] font-semibold text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/30 px-2 py-0.5 rounded-full cursor-pointer shrink-0"
+              >
+                + Gallery
+              </button>
+            )}
+            {omniRefVideoPreview && (
+              <button
+                type="button"
+                onClick={handleClearRefVideo}
+                aria-label="Remove Driving Video"
+                className="p-1 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer shrink-0"
+              >
+                <Trash2 size={11} />
+              </button>
+            )}
+          </div>
+
+          {isDrivingExpanded && (
+            <div className="px-3 pb-3 pt-1 border-t border-white/[0.06]">
+              {omniRefVideoPreview ? (
+                <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-cyan-500/35 relative">
+                  <video src={resolveUrl(omniRefVideoPreview)} className="w-full h-full object-cover" muted autoPlay loop playsInline />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  className="h-14 w-full rounded-xl border border-dashed border-white/15 hover:border-cyan-400/55 bg-neutral-950/60 hover:bg-neutral-900 transition-colors flex items-center justify-center gap-2 text-neutral-400 hover:text-cyan-300 cursor-pointer"
+                >
+                  <Upload size={13} className="text-cyan-400/80" />
+                  <span className="text-xs font-semibold">Upload Driving Video (Max 15s)</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -284,10 +292,9 @@ export function KeyframeTab({
         panelTab === 'transition' && transitionSubTab === 'sequence'
           ? "Describe how the scene transforms from @Image1 to @Image2 smoothly"
           : (panelTab === 'transition' && transitionSubTab === 'omni-keyframe')
-          ? "Describe keyframe transition with Omni 1.2 Flash using <START_FRAME> and <END_FRAME>"
+          ? "Describe keyframe transition using <START_FRAME> and <END_FRAME>"
           : "Describe keyframe transition"
       )}
     </div>
   );
 }
-

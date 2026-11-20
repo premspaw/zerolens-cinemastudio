@@ -534,7 +534,65 @@ export function Icon3DClapper({ className = "size-4" }: IconProps) {
 }
 
 /**
- * Colored 3D Scissors / Cut Icon for Edit Tab.
+ * Colored 3D Video Edit Timeline & Spark Icon for Edit Tab.
+ */
+export function Icon3DEditStudio({ className = "size-4" }: IconProps) {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <defs>
+        <linearGradient id={`${uid}-body`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#3B435B" />
+          <stop offset="55%" stopColor="#1B2030" />
+          <stop offset="100%" stopColor="#0E111A" />
+        </linearGradient>
+        <linearGradient id={`${uid}-clipA`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#0284C7" />
+        </linearGradient>
+        <linearGradient id={`${uid}-clipB`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#6EE7B7" />
+          <stop offset="100%" stopColor="#059669" />
+        </linearGradient>
+        <linearGradient id={`${uid}-lime`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#F5FF9E" />
+          <stop offset="55%" stopColor="#D5FF40" />
+          <stop offset="100%" stopColor="#84CC16" />
+        </linearGradient>
+      </defs>
+      {/* 3D Dark Glass Video Frame */}
+      <rect
+        x="2.2"
+        y="4.2"
+        width="19.6"
+        height="15.6"
+        rx="4"
+        fill={`url(#${uid}-body)`}
+        stroke="#64748B"
+        strokeOpacity="0.65"
+        strokeWidth="1.1"
+      />
+      {/* Top specular highlight */}
+      <path d="M5.5 5.4 H16.5" stroke="#FFFFFF" strokeOpacity="0.28" strokeWidth="1" strokeLinecap="round" />
+      {/* Timeline Clip Blocks */}
+      <rect x="4.5" y="8.2" width="6.2" height="3.2" rx="1.2" fill={`url(#${uid}-clipA)`} />
+      <rect x="12.8" y="8.2" width="6.7" height="3.2" rx="1.2" fill={`url(#${uid}-clipB)`} />
+      <rect x="4.5" y="13" width="10.2" height="3.2" rx="1.2" fill={`url(#${uid}-clipB)`} opacity="0.9" />
+      <rect x="16" y="13" width="3.5" height="3.2" rx="1.2" fill={`url(#${uid}-clipA)`} opacity="0.85" />
+      {/* Glowing Neon Lime Precision Playhead */}
+      <rect x="11.1" y="6.6" width="1.8" height="11.2" rx="0.9" fill={`url(#${uid}-lime)`} />
+      <polygon points="9.6,5.3 14.4,5.3 12,7.9" fill="#D5FF40" />
+      {/* 3D Corner AI Spark */}
+      <path
+        d="M19.8 1.6 L20.5 3.6 L22.5 4.3 L20.5 5 L19.8 7 L19.1 5 L17.1 4.3 L19.1 3.6 Z"
+        fill="#D5FF40"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Colored 3D Scissors / Cut Icon.
  */
 export function Icon3DScissors({ className = "size-4" }: IconProps) {
   const uid = useId();

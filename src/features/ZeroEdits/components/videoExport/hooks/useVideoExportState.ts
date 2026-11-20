@@ -93,6 +93,8 @@ export const useVideoExportState = ({
   const [exportComplete, setExportComplete] = useState(false);
   const previousExport = useRef<{ body: string; blob: Blob } | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
+  const [exportedFilename, setExportedFilename] = useState<string>("");
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportFormat, setExportFormat] = useState<"mp4" | "webm">("mp4");
   const [isMinimized, setIsMinimized] = useState(false);
@@ -170,6 +172,8 @@ export const useVideoExportState = ({
       setTotalFrames(totalFramesCount);
       setExportComplete(false);
       setExportError(null);
+      setExportedBlob(null);
+      setExportedFilename("");
       setIsExporting(false);
       setLocalSparkCode("");
       setUsedFallback(false);
@@ -297,11 +301,13 @@ export const useVideoExportState = ({
             });
             const blobUrl = URL.createObjectURL(mp4Blob);
             setDownloadUrl(blobUrl);
+            setExportedBlob(mp4Blob);
+            setExportedFilename(fileName);
             setExportFormat("mp4");
             setRenderedFps(30);
             setProgress(100);
             setExportComplete(true);
-            if (!(getMobilePlatformInfo().isMobile && canShareVideoFiles())) {
+            if (!getMobilePlatformInfo().isMobile) {
               const a = document.createElement("a");
               a.href = blobUrl;
               a.download = fileName;
@@ -389,18 +395,12 @@ export const useVideoExportState = ({
             throw new Error("Exported MP4 is unavailable on server.");
           }
           setDownloadUrl(validMobileUrl);
+          setExportedFilename(fileName);
           setExportFormat("mp4");
           setRenderedFps(30);
           setProgress(100);
           setExportComplete(true);
-          if (!canShareVideoFiles()) {
-            const a = document.createElement("a");
-            a.href = validMobileUrl;
-            a.download = fileName;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
-          }
+          // Never auto-download into Files on mobile — let the user tap "Save to Gallery"
           return;
         }
 
@@ -542,20 +542,25 @@ export const useVideoExportState = ({
             : null;
           const url = isMobileBrowser && directServerUrl ? directServerUrl : URL.createObjectURL(blob);
           setDownloadUrl(url);
+          setExportedBlob(blob);
+          setExportedFilename(fileName);
           setExportFormat("mp4");
           setRenderedFps(30);
           setExportComplete(true);
           setProgress(100);
           renderedOk = true;
 
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => {
-            try { document.body.removeChild(a); } catch {}
-          }, 1000);
+          // Desktop auto-downloads; mobile keeps the rendered Blob ready for 1-tap Save to Gallery
+          if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              try { document.body.removeChild(a); } catch {}
+            }, 1000);
+          }
         } else {
           // Streaming progress + --VIDEO--\n binary marker protocol
           const reader = resp.body?.getReader();
@@ -651,20 +656,25 @@ export const useVideoExportState = ({
             : null;
           const url = isMobileBrowser && directServerUrl ? directServerUrl : URL.createObjectURL(blob);
           setDownloadUrl(url);
+          setExportedBlob(blob);
+          setExportedFilename(fileName);
           setExportFormat("mp4");
           setRenderedFps(30);
           setExportComplete(true);
           setProgress(100);
           renderedOk = true;
 
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(() => {
-            try { document.body.removeChild(a); } catch {}
-          }, 1000);
+          // Desktop auto-downloads; mobile keeps the rendered Blob ready for 1-tap Save to Gallery
+          if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              try { document.body.removeChild(a); } catch {}
+            }, 1000);
+          }
         }
       } catch (err: any) {
         if (!String(err?.message || "").includes("501")) {
@@ -829,20 +839,25 @@ export const useVideoExportState = ({
         throw new Error("Captured video was empty or corrupted. Please try again.");
       }
 
+      const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
+      const fallbackFileName = `${cleanName || "Zeroedits"}_${totalDuration}s_Reel.${finalExt}`;
       setExportFormat(finalExt);
       const url = URL.createObjectURL(finalMp4Blob);
       setDownloadUrl(url);
+      setExportedBlob(finalMp4Blob);
+      setExportedFilename(fallbackFileName);
       setRenderedFps(30);
       setProgress(100);
       setExportComplete(true);
 
-      const cleanName = topic.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30).replace(/_+/g, "_").replace(/^_|_$/g, "");
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${cleanName || "Zeroedits"}_${totalDuration}s_Reel.${finalExt}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      if (!getMobilePlatformInfo().isMobile) {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fallbackFileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
     } catch (err: any) {
       console.error("Export failed:", err);
       setExportError(abortController.signal.aborted ? "Export cancelled." : err.message || "Failed to render video reel.");
@@ -870,6 +885,8 @@ export const useVideoExportState = ({
     totalFrames,
     exportComplete,
     downloadUrl,
+    exportedBlob,
+    exportedFilename,
     exportError,
     exportFormat,
     isMinimized,

@@ -679,3 +679,32 @@ img {
   from { opacity: 0; transform: translateY(18px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+@keyframes oksChatBorderPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(0, 255, 135, 0.24),
+      0 0 28px rgba(213, 255, 64, 0.2),
+      0 18px 48px rgba(0, 0, 0, 0.9);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(213, 255, 64, 0.42),
+      0 0 36px rgba(0, 255, 135, 0.24),
+      0 18px 48px rgba(0, 0, 0, 0.9);
+  }
+}
+
+.oks-chat-dock-highlight {
+  background: linear-gradient(155deg, #1F2538 0%, #141827 55%, #101420 100%) !important;
+  border: 1.5px solid rgba(213, 255, 64, 0.72) !important;
+  animation: oksChatBorderPulse 4.5s ease-in-out infinite;
+}
+
+.oks-chat-dock-highlight:focus-within {
+  border-color: #D5FF40 !important;
+  box-shadow:
+    0 0 0 1.5px rgba(0, 255, 135, 0.45),
+    0 0 38px rgba(213, 255, 64, 0.32),
+    0 20px 52px rgba(0, 0, 0, 0.92) !important;
+}

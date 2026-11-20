@@ -92,7 +92,7 @@ export const TEMPLATES = [
 ];
 
 export const beatDurationsFor = (seconds) => {
-  const total = Math.max(3, Math.min(55, Number(seconds) || 10));
+  const total = Math.max(3, Math.min(60, Number(seconds) || 10));
   const count = Math.min(20, Math.max(1, Math.floor(total / 3)));
   const base = Math.floor(total / count);
   const remainder = total % count;

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
+import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import {
@@ -699,21 +700,22 @@ export function useImageTemplateRemix({ template, onClose }) {
 
     const filename = `${(template?.title || 'zerolens-image').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}.${ext}`;
     try {
-      const fetchUrl = rawUrl.startsWith('data:')
-        ? rawUrl
-        : resolveUrl(rawUrl, { proxy: true });
-      const res = await fetch(fetchUrl);
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
-      showToast?.('Image downloaded!', 'success');
+      const result = await saveMediaToGallery({
+        url: rawUrl.startsWith('data:') ? rawUrl : resolveUrl(rawUrl),
+        filename,
+        kind: 'image',
+        title: template?.title || 'ZeroLens Image',
+      });
+      if (result.status === 'cancelled') return;
+      if (result.status === 'shared' || result.status === 'downloaded') {
+        showToast?.(result.message || 'Image saved!', 'success');
+        return;
+      }
+      if (result.status === 'needs_tap') {
+        showToast?.(result.message || 'Ready! Tap Download once more to save to Gallery.', 'info');
+        return;
+      }
+      throw new Error(result.message || 'Download failed');
     } catch {
       window.open(resolveUrl(rawUrl), '_blank', 'noopener,noreferrer');
     } finally {
