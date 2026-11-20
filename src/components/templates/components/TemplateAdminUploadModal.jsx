@@ -152,7 +152,7 @@ export function TemplateAdminUploadModal({
                               : resolveUrl(uploadPreview)
                           }
                           alt="Template preview"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       ) : (
                         <video

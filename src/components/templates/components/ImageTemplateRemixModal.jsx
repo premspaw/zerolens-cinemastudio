@@ -184,7 +184,7 @@ export function ImageTemplateRemixModal({ template, onClose }) {
                   onLoad={() => setTemplateImgLoaded(true)}
                   onError={() => setTemplateImgLoaded(true)}
                   className={cn(
-                    'w-full h-full object-cover transition-opacity duration-200',
+                    'w-full h-full object-contain transition-opacity duration-200',
                     templateImgLoaded ? 'opacity-100' : 'opacity-0'
                   )}
                 />

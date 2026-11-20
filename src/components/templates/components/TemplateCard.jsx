@@ -150,7 +150,7 @@ export function TemplateCard({
                 setHasMediaError(true);
               }}
               className={cn(
-                'absolute inset-0 w-full h-full object-cover transition-all duration-500 group-hover:scale-105',
+                'absolute inset-0 w-full h-full object-contain transition-all duration-300 group-hover:scale-[1.02]',
                 isLoaded ? 'opacity-100' : 'opacity-0'
               )}
             />

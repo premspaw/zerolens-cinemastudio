@@ -212,7 +212,7 @@ export function MarketingTemplatesDrawer({ studio }) {
                     <img
                       src={template.imageUrl}
                       alt={template.name}
-                      className="w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-105"
+                      className="w-full h-full object-contain transition-transform duration-200 ease-out group-hover:scale-[1.02]"
                     />
                     {isSelected && (
                       <div className="absolute top-1.5 right-1.5 size-4 rounded-full bg-[#c8f135] text-black flex items-center justify-center shadow">
@@ -293,7 +293,7 @@ export function MarketingTemplatesDrawer({ studio }) {
                         src={template.imageUrl}
                         alt={template.name}
                         loading="lazy"
-                        className="w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-105"
+                        className="w-full h-full object-contain transition-transform duration-200 ease-out group-hover:scale-[1.02]"
                         onError={(e) => { e.target.style.opacity = '0.3'; }}
                       />
                       {isSelected && (
