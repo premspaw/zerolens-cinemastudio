@@ -736,6 +736,52 @@ export function useImageTemplateRemix({ template, onClose }) {
     }, 60);
   };
 
+  const handleLightboxResult = (res) => {
+    if (!res?.url) return;
+    const isUpscale = res.kind === 'upscale';
+    const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newTurn = {
+      id: turnId,
+      userPhotos: res.sourceUrl ? [{ id: 'src', dataUrl: res.sourceUrl }] : [],
+      prompt: isUpscale
+        ? `Upscale to ${res.resolution || '2K'}`
+        : res.prompt || 'Re-edit image',
+      modelLabel: res.modelLabel || 'NB2 2.1',
+      modelCost: res.cost ?? 1,
+      qualityLabel: res.resolution || 'Auto',
+      outputFormat: 'png',
+      background: 'auto',
+      isReEdit: true,
+      isLoading: false,
+      cancelled: false,
+      resultUrl: res.url,
+      error: null,
+      createdAt: new Date().toISOString(),
+    };
+    const nextTurns = [...turnsRef.current, newTurn];
+    turnsRef.current = nextTurns;
+    setTurns(nextTurns);
+    void persistImageChatHistory(nextTurns);
+    setZoomImageUrl((curr) => (curr ? res.url : curr));
+  };
+
+  const handleLightboxDelete = (item) => {
+    if (!item?.url) return;
+    const targetTurn = turnsRef.current.find((t) => t.resultUrl === item.url);
+    const completed = turnsRef.current.filter((t) => !t.isLoading && !t.error && t.resultUrl);
+    const idx = completed.findIndex((t) => t.resultUrl === item.url);
+    if (targetTurn) {
+      handleDeleteTurn(targetTurn.id);
+    }
+    const remaining = completed.filter((t) => t.resultUrl !== item.url);
+    if (remaining.length === 0) {
+      setZoomImageUrl(null);
+    } else {
+      const nextTurn = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
+      setZoomImageUrl(nextTurn.resultUrl);
+    }
+  };
+
   const handleClose = () => {
     abortAllRequests();
     onClose?.();
@@ -764,6 +810,7 @@ export function useImageTemplateRemix({ template, onClose }) {
   };
 
   return {
+    currentUserId,
     shorts,
     templateImageUrl,
     adminExtraRefs,
@@ -816,6 +863,8 @@ export function useImageTemplateRemix({ template, onClose }) {
     handleGenerate,
     handleDownload,
     handleStartReEdit,
+    handleLightboxResult,
+    handleLightboxDelete,
     handleClose,
     handleTopUpShorts,
     handleClearChat,

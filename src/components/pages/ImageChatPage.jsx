@@ -1,9 +1,11 @@
-import React from 'react';
-import { Image as ImageIcon, Loader2, RotateCcw, X } from 'lucide-react';
-import { resolveUrl } from '../../config/apiConfig';
+import React, { useMemo, useState } from 'react';
+import { Image as ImageIcon, Loader2, RotateCcw } from 'lucide-react';
 import { useImageTemplateRemix } from '../templates/hooks/useImageTemplateRemix';
 import { ImageTemplateTurnCard } from '../templates/components/ImageTemplateTurnCard';
 import { ImageTemplateComposer } from '../templates/components/ImageTemplateComposer';
+import { ImageResultLightbox } from '../common/imageLightbox/ImageResultLightbox';
+import { useImageLightboxActions } from '../common/imageLightbox/useImageLightboxActions';
+import { InpaintEditor } from '../common/InpaintEditor';
 
 /**
  * Standalone Image Chat page — uses the same chat composer and turn cards as
@@ -11,6 +13,7 @@ import { ImageTemplateComposer } from '../templates/components/ImageTemplateComp
  */
 export default function ImageChatPage() {
   const {
+    currentUserId,
     shorts,
     activeModelMeta,
     activeQualityMeta,
@@ -52,9 +55,34 @@ export default function ImageChatPage() {
     handleGenerate,
     handleDownload,
     handleStartReEdit,
+    handleLightboxResult,
+    handleLightboxDelete,
     handleTopUpShorts,
     handleClearChat,
   } = useImageTemplateRemix({ template: null });
+
+  const [brushEditUrl, setBrushEditUrl] = useState(null);
+  const lightbox = useImageLightboxActions({
+    folder: 'image-chat',
+    creditReasonPrefix: 'image_chat',
+    onResult: handleLightboxResult,
+  });
+
+  const lightboxItems = useMemo(
+    () =>
+      turns
+        .filter((t) => !t.isLoading && !t.error && t.resultUrl)
+        .map((t) => ({
+          id: t.id,
+          url: t.resultUrl,
+          aspect: t.snapshot?.ratioObj?.value,
+          size: t.snapshot?.ratioObj?.size,
+          prompt: t.prompt,
+          modelLabel: t.modelLabel,
+          background: t.background,
+        })),
+    [turns]
+  );
 
   return (
     <div className="h-full w-full bg-[#07080B] text-white flex flex-col relative overflow-hidden">
@@ -191,26 +219,45 @@ export default function ImageChatPage() {
         />
       </div>
 
-      {/* Fullscreen Image Zoom Lightbox */}
-      {zoomImageUrl && (
-        <div
-          onClick={() => setZoomImageUrl(null)}
-          className="fixed inset-0 z-[140] bg-black/95 flex items-center justify-center p-4 cursor-zoom-out"
-        >
-          <button
-            type="button"
-            onClick={() => setZoomImageUrl(null)}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer touch-manipulation"
-            aria-label="Close zoom"
-          >
-            <X size={18} />
-          </button>
-          <img
-            src={resolveUrl(zoomImageUrl)}
-            alt="Preview zoom"
-            className="max-w-full max-h-[90vh] rounded-2xl object-contain"
-          />
-        </div>
+      {/* Unified Image Result Lightbox */}
+      <ImageResultLightbox
+        open={Boolean(zoomImageUrl)}
+        items={lightboxItems}
+        currentUrl={zoomImageUrl}
+        onNavigate={setZoomImageUrl}
+        onClose={() => setZoomImageUrl(null)}
+        busy={lightbox.busy}
+        onUpscale={lightbox.upscale}
+        onReEdit={lightbox.reEdit}
+        onBrushEdit={(item) => {
+          setBrushEditUrl(item.url);
+          setZoomImageUrl(null);
+        }}
+        onDownload={(item) => handleDownload(item.url, item.id, 'png')}
+        onDelete={handleLightboxDelete}
+        onCancelBusy={lightbox.cancel}
+        isDownloading={Boolean(downloadingId)}
+        accent="#D5FF40"
+        title="Image Chat"
+      />
+
+      {/* Brush Inpaint Editor */}
+      {brushEditUrl && (
+        <InpaintEditor
+          imageUrl={brushEditUrl}
+          userId={currentUserId}
+          onClose={() => setBrushEditUrl(null)}
+          onDone={(newUrl) => {
+            handleLightboxResult({
+              url: newUrl,
+              kind: 'reedit',
+              sourceUrl: brushEditUrl,
+              prompt: 'Brush edit',
+              modelLabel: 'Brush Edit',
+            });
+            setBrushEditUrl(null);
+          }}
+        />
       )}
     </div>
   );

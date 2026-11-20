@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Upload, X, Loader2, Pencil } from 'lucide-react';
 import { getApiUrl, resolveUrl } from '../../config/apiConfig';
+import { BRUSH_EDIT_MODELS } from './imageLightbox/lightboxConfig';
 
 interface InpaintEditorProps {
   imageUrl: string;
@@ -17,7 +18,8 @@ export function InpaintEditor({ imageUrl, userId, onClose, onDone }: InpaintEdit
   const [tool, setTool] = React.useState<'brush' | 'eraser'>('brush');
   const [brushSize, setBrushSize] = React.useState(32);
   const [instruction, setInstruction] = React.useState('');
-  const [model, setModel] = React.useState<'gemini' | 'gpt'>('gemini');
+  const [model, setModel] = React.useState<string>(BRUSH_EDIT_MODELS[0].id);
+  const modelMeta = BRUSH_EDIT_MODELS.find((m: { id: string }) => m.id === model) || BRUSH_EDIT_MODELS[0];
   const [isEditing, setIsEditing] = React.useState(false);
   const [history, setHistory] = React.useState<string[]>([]);
   const lastPos = React.useRef<{ x: number; y: number } | null>(null);
@@ -144,41 +146,22 @@ export function InpaintEditor({ imageUrl, userId, onClose, onDone }: InpaintEdit
     if (!maskBase64) return;
     setIsEditing(true);
     try {
-      let resultUrl: string | null = null;
-      if (model === 'gemini') {
-        const resp = await fetch(getApiUrl('/api/edit-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: imageUrl,
-            maskBase64,
-            prompt: instruction + (refImage ? ' Reference image provided for style guidance.' : ''),
-            referenceImage: refImage || undefined,
-            model: 'nano-banana-2',
-            userId
-          })
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || 'Edit failed');
-        resultUrl = data.url || data.imageUrl || data.dataUrl;
-      } else {
-        const editPrompt = instruction;
-        const resp = await fetch(getApiUrl('/api/edit-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: imageUrl,
-            maskBase64,
-            prompt: editPrompt,
-            referenceImage: refImage || undefined,
-            model: 'gpt-image-2',
-            userId
-          })
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || 'GPT edit failed');
-        resultUrl = data.url || data.imageUrl;
-      }
+      const isGoogle = model === 'nano-banana-2';
+      const resp = await fetch(getApiUrl('/api/edit-image'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: imageUrl,
+          maskBase64,
+          prompt: instruction + (isGoogle && refImage ? ' Reference image provided for style guidance.' : ''),
+          referenceImage: refImage || undefined,
+          model,
+          userId
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'Edit failed');
+      const resultUrl: string | null = data.url || data.imageUrl || data.dataUrl || null;
       if (resultUrl) {
         onDone(resultUrl);
         onClose();
@@ -344,17 +327,16 @@ export function InpaintEditor({ imageUrl, userId, onClose, onDone }: InpaintEdit
                 <div className="relative">
                   <select
                     value={model}
-                    onChange={e => setModel(e.target.value as 'gemini' | 'gpt')}
+                    onChange={e => setModel(e.target.value)}
                     className="w-full bg-[#16161a] border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white/80 outline-none focus:border-purple-400/50 cursor-pointer font-bold appearance-none bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23a855f7%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E')] bg-[length:10px] bg-[position:right_12px_center] bg-no-repeat pr-8"
                   >
-                    <option value="gemini" className="bg-[#111114] text-white">✦ Nano Banana 2 (2⚡)</option>
-                    <option value="gpt" className="bg-[#111114] text-white">◈ GPT Image Pro (3⚡)</option>
+                    {BRUSH_EDIT_MODELS.map((m: { id: string; label: string; cost: number }) => (
+                      <option key={m.id} value={m.id} className="bg-[#111114] text-white">{m.label} ({m.cost}⚡)</option>
+                    ))}
                   </select>
                 </div>
                 <p className="text-[8.5px] text-white/40 italic leading-relaxed">
-                  {model === 'gemini' 
-                    ? '✦ Nano Banana 2: Precise mask-based inpainting' 
-                    : '◈ GPT Image Pro: Instruction-based regeneration'}
+                  {modelMeta.label}: {modelMeta.desc}
                 </p>
               </div>
 
@@ -385,7 +367,7 @@ export function InpaintEditor({ imageUrl, userId, onClose, onDone }: InpaintEdit
                     <Loader2 className="w-4 h-4 animate-spin" /> Editing…
                   </span>
                 ) : (
-                  `✦ Apply Edit (${model === 'gemini' ? 2 : 3}⚡)`
+                  `✦ Apply Edit (${modelMeta.cost}⚡)`
                 )}
               </button>
             </div>

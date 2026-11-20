@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Loader2, Maximize2 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
@@ -7,12 +7,16 @@ import { MAX_USER_REFERENCE_IMAGES } from '../templatesConstants';
 import { useImageTemplateRemix } from '../hooks/useImageTemplateRemix';
 import { ImageTemplateTurnCard } from './ImageTemplateTurnCard';
 import { ImageTemplateComposer } from './ImageTemplateComposer';
+import { ImageResultLightbox } from '../../common/imageLightbox/ImageResultLightbox';
+import { useImageLightboxActions } from '../../common/imageLightbox/useImageLightboxActions';
+import { InpaintEditor } from '../../common/InpaintEditor';
 
 /**
  * Mobile-responsive Image Template Chat Remix modal shell.
  */
 export function ImageTemplateRemixModal({ template, onClose }) {
   const {
+    currentUserId,
     shorts,
     templateImageUrl,
     adminExtraRefs,
@@ -63,9 +67,34 @@ export function ImageTemplateRemixModal({ template, onClose }) {
     handleGenerate,
     handleDownload,
     handleStartReEdit,
+    handleLightboxResult,
+    handleLightboxDelete,
     handleClose,
     handleTopUpShorts,
   } = useImageTemplateRemix({ template, onClose });
+
+  const [brushEditUrl, setBrushEditUrl] = useState(null);
+  const lightbox = useImageLightboxActions({
+    folder: 'remix',
+    creditReasonPrefix: 'image_template',
+    onResult: handleLightboxResult,
+  });
+
+  const lightboxItems = useMemo(
+    () =>
+      turns
+        .filter((t) => !t.isLoading && !t.error && t.resultUrl)
+        .map((t) => ({
+          id: t.id,
+          url: t.resultUrl,
+          aspect: t.snapshot?.ratioObj?.value,
+          size: t.snapshot?.ratioObj?.size,
+          prompt: t.prompt,
+          modelLabel: t.modelLabel,
+          background: t.background,
+        })),
+    [turns]
+  );
 
   if (!template) return null;
 
@@ -280,25 +309,45 @@ export function ImageTemplateRemixModal({ template, onClose }) {
           handleGenerate={handleGenerate}
         />
 
-        {/* Optional Fullscreen Image Zoom Lightbox */}
-        {zoomImageUrl && (
-          <div
-            onClick={() => setZoomImageUrl(null)}
-            className="fixed inset-0 z-[140] bg-black/95 flex items-center justify-center p-4 cursor-zoom-out"
-          >
-            <button
-              type="button"
-              onClick={() => setZoomImageUrl(null)}
-              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer touch-manipulation"
-            >
-              <X size={18} />
-            </button>
-            <img
-              src={resolveUrl(zoomImageUrl)}
-              alt="Preview zoom"
-              className="max-w-full max-h-[90vh] rounded-2xl object-contain"
-            />
-          </div>
+        {/* Unified Image Result Lightbox */}
+        <ImageResultLightbox
+          open={Boolean(zoomImageUrl)}
+          items={lightboxItems}
+          currentUrl={zoomImageUrl}
+          onNavigate={setZoomImageUrl}
+          onClose={() => setZoomImageUrl(null)}
+          busy={lightbox.busy}
+          onUpscale={lightbox.upscale}
+          onReEdit={lightbox.reEdit}
+          onBrushEdit={(item) => {
+            setBrushEditUrl(item.url);
+            setZoomImageUrl(null);
+          }}
+          onDownload={(item) => handleDownload(item.url, item.id, 'png')}
+          onDelete={handleLightboxDelete}
+          onCancelBusy={lightbox.cancel}
+          isDownloading={Boolean(downloadingId)}
+          accent="#D5FF40"
+          title={template?.title || 'Template Remix'}
+        />
+
+        {/* Brush Inpaint Editor */}
+        {brushEditUrl && (
+          <InpaintEditor
+            imageUrl={brushEditUrl}
+            userId={currentUserId}
+            onClose={() => setBrushEditUrl(null)}
+            onDone={(newUrl) => {
+              handleLightboxResult({
+                url: newUrl,
+                kind: 'reedit',
+                sourceUrl: brushEditUrl,
+                prompt: 'Brush edit',
+                modelLabel: 'Brush Edit',
+              });
+              setBrushEditUrl(null);
+            }}
+          />
         )}
       </div>
     </div>

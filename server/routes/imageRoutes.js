@@ -139,6 +139,12 @@ export default function createRouter(deps) {
                 requiredCredits = 1;
             }
 
+            // Lightbox Upscale (NB2 2.1 at native 2K / 4K): flat 2⚡ / 5⚡, never below the base model price
+            if (req.body.upscale === true) {
+                const upscaleSize = String(req.body.imageSize || req.body.resolution || req.body.quality || '').toUpperCase();
+                requiredCredits = Math.max(requiredCredits, upscaleSize.includes('4K') ? 5 : 2);
+            }
+
             const client = deps.supabaseAdmin || deps.supabase;
             let profile = null;
             if (client && targetUserId) {
@@ -542,20 +548,24 @@ export default function createRouter(deps) {
                     mask: maskFile,
                     prompt: prompt,
                     n: 1,
-                    size: '1024x1024',
+                    // gpt-image models keep the source aspect with 'auto'; legacy models need a fixed square
+                    size: isGPTImage ? 'auto' : '1024x1024',
                 });
 
+                const resultB64 = response.data?.[0]?.b64_json;
                 const resultUrl = response.data?.[0]?.url;
-                if (!resultUrl) {
+                if (resultB64) {
+                    buffer = Buffer.from(resultB64, 'base64');
+                } else if (resultUrl) {
+                    // Download image buffer from OpenAI CDN
+                    const dallEResp = await fetch(resultUrl);
+                    if (!dallEResp.ok) {
+                        throw new Error(`Failed to download image from OpenAI CDN: ${dallEResp.statusText}`);
+                    }
+                    buffer = await dallEResp.buffer();
+                } else {
                     throw new Error(`${targetModel} edit API failed to return an image.`);
                 }
-
-                // Download image buffer from OpenAI CDN
-                const dallEResp = await fetch(resultUrl);
-                if (!dallEResp.ok) {
-                    throw new Error(`Failed to download image from OpenAI CDN: ${dallEResp.statusText}`);
-                }
-                buffer = await dallEResp.buffer();
             }
 
             // Save per-user to Cloudflare R2 under users/<userId>/edits/
