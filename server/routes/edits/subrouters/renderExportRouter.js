@@ -690,6 +690,10 @@ export function createRenderExportRouter(ctx) {
         return stream.pipe(res);
       }
 
+      // Keep long-running 30s-60s render streams alive on Node HTTP + reverse proxies
+      req.setTimeout?.(600000);
+      res.setTimeout?.(600000);
+
       // Stream live progress events followed by --VIDEO--\n + binary MP4
       // (consumed natively by useVideoExportState.ts)
       res.setHeader('Content-Type', 'application/octet-stream');
