@@ -133,6 +133,7 @@ export function useImageTemplateRemix({ template, onClose }) {
   useEffect(() => {
     if (!template) return;
     abortAllRequests();
+    hasInitialScrolledRef.current = false;
     setSelectedModel(getImageModelMeta(template.default_model).id);
     setAspectRatio(getValidAspectRatio(template.aspect_ratio));
     setQuality(DEFAULT_IMAGE_QUALITY);

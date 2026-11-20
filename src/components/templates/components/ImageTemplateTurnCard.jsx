@@ -203,8 +203,9 @@ export function ImageTemplateTurnCard({
               <button
                 type="button"
                 onClick={() => onZoomImage(turn.resultUrl)}
-                style={
-                  turn.background === 'transparent'
+                style={{
+                  aspectRatio: (turn.snapshot?.ratioObj?.value || '9:16').replace(':', '/'),
+                  ...(turn.background === 'transparent'
                     ? {
                         backgroundImage:
                           'linear-gradient(45deg, #1b1e28 25%, transparent 25%), linear-gradient(-45deg, #1b1e28 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1e28 75%), linear-gradient(-45deg, transparent 75%, #1b1e28 75%)',
@@ -212,14 +213,14 @@ export function ImageTemplateTurnCard({
                         backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0px',
                         backgroundColor: '#12141c',
                       }
-                    : undefined
-                }
-                className="relative w-full rounded-xl overflow-hidden bg-black block group cursor-pointer touch-manipulation"
+                    : {}),
+                }}
+                className="relative w-full max-h-[32vh] sm:max-h-[40vh] rounded-xl overflow-hidden bg-black flex items-center justify-center group cursor-pointer touch-manipulation"
               >
                 <img
                   src={resolveUrl(turn.resultUrl)}
                   alt="Generated result"
-                  className="w-full max-h-[32vh] sm:max-h-[40vh] object-contain mx-auto"
+                  className="w-full h-full object-contain"
                 />
                 {turn.outputFormat === 'gif' && (
                   <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-[#D5FF40]/40 text-[9px] font-mono font-black text-[#D5FF40]">
