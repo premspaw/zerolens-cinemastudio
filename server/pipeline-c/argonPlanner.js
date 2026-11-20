@@ -231,11 +231,17 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     const routedAgentsLabel = Array.isArray(agentBrief?.routedAgents) && agentBrief.routedAgents.length
       ? agentBrief.routedAgents.join(' → ')
       : 'ZeroLens_AI_Showrunner';
+    const step2AgentLabel = isLiveCloudAgent
+      ? (templateId === 'microDrama' ? 'Micro Drama Beat & Omni Flash Formatter' : 'Omni Flash 1.2 Beat Formatter')
+      : 'zerolens_creative_director';
     agentTrace.push({
       step: 1,
-      agent: isLiveCloudAgent ? `${routedAgentsLabel} (Cloud Agent Engine)` : 'ZeroLens_AI_Showrunner',
+      agent: isLiveCloudAgent
+        ? `${routedAgentsLabel} (Cloud Agent Engine)`
+        : 'ZeroLens_AI_Showrunner (Local Fallback)',
       model: agentBrief?.modelUsed || 'gemini-4-argon',
-      source: agentBrief?.source || 'local-vertex',
+      source: isLiveCloudAgent ? 'vertex-agent-engine' : 'local-fallback',
+      cloudAgentError: agentBrief?.cloudAgentError || null,
       deployedAgentEngine: agentBrief?.deployedAgentEngine || null,
       routedAgents: agentBrief?.routedAgents || [],
       status: 'completed',
@@ -244,10 +250,10 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       imageCount: resolvedRefParts.length,
     });
     onAgentProgress?.({
-      activeAgent: 'zerolens_creative_director (gemini-3.8-flash)',
+      activeAgent: step2AgentLabel,
       phaseMessage: isLiveCloudAgent
         ? `Phase 2/2 · Structuring live Cloud Agent (${routedAgentsLabel}) direction into Omni Flash 1.2 beats...`
-        : 'Phase 2/2 · zerolens_creative_director (gemini-3.8-flash): Applying Storytelling Framework & engineering 6-section Omni Flash 1.2 prompts...',
+        : 'Phase 2/2 · Local Fallback (zerolens_creative_director): Applying Storytelling Framework & engineering Omni Flash 1.2 prompts...',
       agentTrace: [...agentTrace],
     });
   }
@@ -510,12 +516,15 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         totalInr: phase1Cost.totalInr,
       };
     }
+    const isCloudStep2 = agentBrief?.source === 'vertex-agent-engine';
     agentTrace.push({
       step: 2,
-      agent: 'zerolens_creative_director',
+      agent: isCloudStep2
+        ? (templateId === 'microDrama' ? 'Micro Drama Beat & Omni Flash Formatter' : 'Omni Flash 1.2 Beat Formatter')
+        : 'zerolens_creative_director',
       model: modelUsed,
       status: 'completed',
-      summary: `${plan.beats.length} commercial beats across ${plan.clips.length} Omni Flash 1.2 segment(s) (${agentBrief?.storyFramework || ''})`,
+      summary: `${plan.beats.length} ${templateId === 'microDrama' ? 'micro-drama' : 'commercial'} beats across ${plan.clips.length} Omni Flash 1.2 segment(s) (${agentBrief?.storyFramework || ''})`,
       inputTokens: phase2Cost.inputTokens,
       outputTokens: phase2Cost.outputTokens,
       totalTokens: phase2Cost.totalTokens,

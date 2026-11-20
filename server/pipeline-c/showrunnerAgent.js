@@ -108,7 +108,7 @@ export async function queryDeployedAgentEngine({
   message,
   userId = 'zerolens-ai-studio',
   resourceName = VERTEX_AGENT_ENGINE_RESOURCE,
-  timeoutMs = Number(process.env.VERTEX_AGENT_ENGINE_TIMEOUT_MS) || 90000,
+  timeoutMs = Number(process.env.VERTEX_AGENT_ENGINE_TIMEOUT_MS) || 180000,
   fetchImpl = fetch,
   getAccessTokenImpl = getAgentEngineAccessToken,
 }) {
@@ -595,9 +595,11 @@ export async function gatherAgentProductKnowledge({
         knowledgeUsage: combinedUsage?.totalTokens ? combinedUsage : null,
       };
     } catch (cloudErr) {
+      const errMsg = cloudErr?.message || String(cloudErr || 'Unknown error');
+      fallbackBrief.cloudAgentError = errMsg;
       console.warn(
         `[SHOWRUNNER-AGENT] ⚠️ Live Cloud Agent Engine (${VERTEX_AGENT_ENGINE_RESOURCE}) failed, falling back to local Vertex Showrunner:`,
-        cloudErr?.message || cloudErr
+        errMsg
       );
     }
   }

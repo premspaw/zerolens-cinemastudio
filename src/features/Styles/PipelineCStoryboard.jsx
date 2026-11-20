@@ -304,10 +304,18 @@ export default function PipelineCStoryboard({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.12em] text-[#d2ff58]">
                   <Bot size={12} />
-                  <span>ZeroLens AI Showrunner &amp; Creative Director — Brain Activity</span>
+                  <span>
+                    {Array.isArray(agentTrace[0]?.routedAgents) && agentTrace[0].routedAgents.length > 0
+                      ? `${agentTrace[0].routedAgents.join(' → ')} — Cloud Agent Brain`
+                      : `ZeroLens AI Showrunner · ${activeTemplate} — Brain Activity`}
+                  </span>
                 </div>
                 <span className="rounded-full border border-[#d2ff58]/30 bg-black/30 px-2 py-0.5 font-mono text-[9px] sm:text-[7px] text-[#d2ff58]">
-                  {agentTrace.length >= 2 ? '2/2 Agents Completed' : agentTrace.length === 1 ? '1/2 Showrunner Done · Creative Director Active' : busy ? 'Waking Showrunner Agent...' : 'Agent Ready'}
+                  {agentTrace.length >= 2
+                    ? (agentTrace[0]?.source === 'local-fallback' ? 'Local Fallback (Cloud Timed Out)' : 'Cloud Agent Active · 2/2 Done')
+                    : agentTrace.length === 1
+                    ? (agentTrace[0]?.source === 'local-fallback' ? '1/2 Fallback · Structuring Beats' : '1/2 Cloud Agent Done · Structuring Beats')
+                    : busy ? 'Waking Cloud Agent Engine...' : 'Agent Ready'}
                 </span>
               </div>
               {agentTrace.length > 0 && (
