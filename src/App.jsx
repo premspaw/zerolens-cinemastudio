@@ -221,7 +221,51 @@ const FULL_HEIGHT_TABS = new Set([
   'ai-influencer',
   'creator-influencer',
   'remixnfluencer',
+  'script-writer',
+  'scriptwriter',
+  'prism-lab',
 ])
+
+const PATH_TO_TAB_ALIASES = {
+  '/': 'home',
+  '/home': 'home',
+  '/edits': 'edits',
+  '/reels': 'edits',
+  '/ai-reel-editor': 'edits',
+  '/ai': 'ai',
+  '/ai-studio': 'ai',
+  '/aistudio': 'ai',
+  '/image': 'image',
+  '/images': 'image',
+  '/ai/image': 'image',
+  '/ai/images': 'image',
+  '/image-studio': 'image',
+  '/ugc': 'ugc',
+  '/ugc-engine': 'ugc',
+  '/ugc-studio': 'ugc',
+  '/avatar': 'avatar',
+  '/avatar-studio': 'avatar',
+  '/avatarstudio': 'avatar',
+  '/cinematic-studio': 'cinematic-studio',
+  '/cinema-studio': 'cinematic-studio',
+  '/studio': 'studio',
+  '/studio-generator': 'studio',
+  '/remix': 'remix',
+  '/remix-studio': 'remix',
+  '/assets': 'assets',
+  '/assets-library': 'assets',
+  '/script-writer': 'script-writer',
+  '/scriptwriter': 'script-writer',
+};
+
+function resolveTabFromPathname(rawPathname) {
+  const cleanPath = (rawPathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  if (Object.hasOwn(PATH_TO_TAB_ALIASES, cleanPath)) {
+    return PATH_TO_TAB_ALIASES[cleanPath];
+  }
+  const candidate = cleanPath.slice(1);
+  return FULL_HEIGHT_TABS.has(candidate) ? candidate : 'home';
+}
 
 const IS_LOCALHOST = typeof window !== 'undefined' && (
   window.location.hostname === 'localhost' || 
@@ -250,6 +294,7 @@ function App() {
         'edits',
         'mobile-record',
         'avatar',
+        'living-avatar',
         'cinematic-studio',
         'studio',
         'marketing',
@@ -261,6 +306,14 @@ function App() {
         'ai-create',
         'pipeline-c',
         'remix',
+        'object-swap',
+        'ai-influencer',
+        'creator-influencer',
+        'remixnfluencer',
+        'mcp-connection',
+        'assets',
+        'script-writer',
+        'scriptwriter',
         'brand-voice',
         'yourvoice',
         'pricing',
@@ -280,18 +333,7 @@ function App() {
   const initialTargetTabRef = React.useRef(null);
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const path = window.location.pathname.toLowerCase();
-    
-    let tab = 'home';
-    if (path === '/avatar-studio' || path === '/avatarstudio' || path === '/avatar') {
-      tab = 'avatar';
-    } else if (path === '/reels') {
-      tab = 'edits';
-    } else if (path !== '/') {
-      tab = path.slice(1);
-    }
-
-    const resolved = FULL_HEIGHT_TABS.has(tab) ? tab : 'home';
+    const resolved = resolveTabFromPathname(window.location.pathname);
     hasSyncedInitialUrlRef.current = true;
     initialTargetTabRef.current = resolved;
     setActiveTab(resolved);
@@ -303,7 +345,8 @@ function App() {
     if (initialTargetTabRef.current && activeTab !== initialTargetTabRef.current) return;
     initialTargetTabRef.current = null;
     const currentPath = window.location.pathname.toLowerCase();
-    
+    if (resolveTabFromPathname(currentPath) === activeTab) return;
+
     let expectedPath = '/';
     if (activeTab === 'avatar') {
       expectedPath = '/avatar-studio';
@@ -340,21 +383,7 @@ function App() {
     if (typeof window === 'undefined') return;
 
     const handlePopState = () => {
-      const path = window.location.pathname.toLowerCase();
-      let tab = 'home';
-      if (path === '/avatar-studio' || path === '/avatarstudio' || path === '/avatar') {
-        tab = 'avatar';
-      } else if (path === '/reels') {
-        tab = 'edits';
-      } else if (path !== '/') {
-        tab = path.slice(1);
-      }
-
-      if (FULL_HEIGHT_TABS.has(tab)) {
-        setActiveTab(tab);
-      } else {
-        setActiveTab('home');
-      }
+      setActiveTab(resolveTabFromPathname(window.location.pathname));
     };
 
     window.addEventListener('popstate', handlePopState);

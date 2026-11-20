@@ -3,6 +3,7 @@ import path from 'node:path';
 /** Cache only content-addressed build assets indefinitely. */
 export function staticAssetOptions(distDirectory) {
     return {
+        redirect: false,
         maxAge: '1h',
         setHeaders(res, filePath) {
             const relativePath = path.relative(distDirectory, filePath).split(path.sep).join('/');

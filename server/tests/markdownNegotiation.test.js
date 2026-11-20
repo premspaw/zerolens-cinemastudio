@@ -93,7 +93,10 @@ test('resolveMarkdownForPath renders public pages, home, and skips non-HTML asse
     assert.match(homeMd, /ZeroLens/);
     assert.equal(homeMd.includes('<script'), false);
 
-    for (const route of ['/food', '/fashion', '/real-estate', '/cinema', '/privacy.html', '/terms.html', '/support.html', '/ugc']) {
+    for (const route of [
+        '/food', '/fashion', '/real-estate', '/cinema', '/privacy.html', '/terms.html', '/support.html', '/ugc',
+        '/ai', '/ai/', '/image', '/images', '/ai/images', '/edits', '/avatar-studio', '/assets', '/pricing'
+    ]) {
         const md = resolveMarkdownForPath(route, ROOT_DIR);
         assert.ok(md && md.length > 50, `Expected markdown for ${route}`);
         assert.equal(md.includes('<style'), false);

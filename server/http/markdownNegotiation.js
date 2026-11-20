@@ -2,13 +2,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const APP_ROUTES = new Set([
-    '/', '/edits', '/reels', '/mobile-record', '/playground', '/avatar',
-    '/avatar-studio', '/avatarstudio', '/living-avatar', '/directors-cut',
-    '/marketing', '/ads-studio', '/carousel', '/ugc', '/motion-control', '/assets',
-    '/admin', '/auth', '/settings', '/pricing', '/brand-voice', '/agent',
-    '/cinematic-studio', '/studio', '/yourvoice', '/mcp-connection', '/storyboard',
-    '/templates', '/styles', '/ai-create', '/pipeline-c', '/design', '/remix',
-    '/object-swap', '/ai-influencer', '/creator-influencer', '/remixnfluencer'
+    '/', '/home',
+    '/edits', '/reels', '/ai-reel-editor', '/mobile-record',
+    '/ai', '/ai-studio', '/aistudio', '/ai-create', '/pipeline-c', '/styles',
+    '/image', '/images', '/ai/image', '/ai/images', '/image-studio',
+    '/ugc', '/ugc-engine', '/ugc-studio',
+    '/avatar', '/avatar-studio', '/avatarstudio', '/living-avatar',
+    '/cinematic-studio', '/cinema-studio',
+    '/studio', '/studio-generator',
+    '/marketing', '/ads-studio', '/carousel',
+    '/templates', '/design',
+    '/remix', '/remix-studio', '/object-swap', '/ai-influencer', '/creator-influencer', '/remixnfluencer',
+    '/mcp-connection', '/brand-voice', '/yourvoice',
+    '/assets', '/assets-library',
+    '/script-writer', '/scriptwriter',
+    '/playground', '/directors-cut', '/motion-control', '/storyboard', '/agent', '/prism-lab',
+    '/admin', '/auth', '/settings', '/pricing'
 ]);
 
 const STATIC_HTML_PAGES = new Map([
@@ -299,7 +308,8 @@ function buildHomeMarkdown(rootDir) {
 function buildAppRouteMarkdown(routePath) {
     const label = routePath
         .slice(1)
-        .split('-')
+        .split(/[-/]+/)
+        .filter(Boolean)
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(' ');
 

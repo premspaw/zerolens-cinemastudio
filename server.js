@@ -713,6 +713,7 @@ app.use((req, res, next) => {
 
 // Serve static assets for local GCS fallback
 app.use('/assets', express.static(path.join(__dirname, 'public', 'assets'), {
+    redirect: false,
     setHeaders: (res) => {
         res.set('Access-Control-Allow-Origin', '*');
         res.set('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -736,6 +737,7 @@ app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, m
 
 // Serve public static assets (logos, favicons, challenge verification files) directly
 app.use(express.static(path.join(__dirname, 'public'), {
+    redirect: false,
     maxAge: '1h',
     setHeaders: (res) => {
         res.set('Access-Control-Allow-Origin', '*');
@@ -1961,14 +1963,15 @@ app.use('/api', (req, res) => {
 
 // Catch-all route to serve the SPA index.html for client-side routes
 app.get(/^\/(?!api).*/, (req, res) => {
+    const routePath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
+
     // If request is for a missing static asset in /assets/, return 404 instead of index.html to prevent MIME type HTML errors
-    if (req.path.startsWith('/assets/')) {
+    if (req.path.startsWith('/assets/') && routePath !== '/assets') {
         return res.status(404).send('Asset not found');
     }
 
     // Only known client-side app routes should receive the SPA shell. Returning the
     // shell for every unknown URL makes nonexistent pages look like successful 200s.
-    const routePath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
     if (!APP_ROUTES.has(routePath)) {
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         res.vary('Accept');
