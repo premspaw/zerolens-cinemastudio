@@ -127,9 +127,38 @@ interface DirectorViewProps {
     videoFile: File,
     fullScriptText: string,
     title: string,
-    takeSeconds?: number
+    takeSeconds?: number,
+    preferences?: { cuttingPace?: "fast" | "normal" | "slow"; templateId?: string; autoStart?: boolean }
   ) => void;
   onSwitchToTab?: (tab: HeaderTab) => void;
+}
+
+function countSentenceWords(s: string): number {
+  return s.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function mergeShortSentences(parts: string[], minWords = 4): string[] {
+  if (parts.length <= 1) return parts;
+  const result = [...parts];
+  let i = 0;
+  while (i < result.length && result.length > 1) {
+    if (countSentenceWords(result[i]) < minWords) {
+      if (i > 0) {
+        result[i - 1] = `${result[i - 1]} ${result[i]}`;
+        result.splice(i, 1);
+      } else {
+        result[1] = `${result[0]} ${result[1]}`;
+        result.shift();
+      }
+      continue;
+    }
+    i++;
+  }
+  while (result.length > 1 && countSentenceWords(result[result.length - 1]) <= 4) {
+    const tail = result.pop()!;
+    result[result.length - 1] = `${result[result.length - 1]} ${tail}`;
+  }
+  return result;
 }
 
 function getBeatLines(rawScript: string): string[] {
@@ -165,9 +194,9 @@ function getBeatLines(rawScript: string): string[] {
       .split(/(?<=[.!?…])\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    sentences.push(...parts);
+    sentences.push(...mergeShortSentences(parts, 4));
   }
-  return sentences;
+  return mergeShortSentences(sentences, 4);
 }
 
 function splitScriptToBeats(
@@ -442,8 +471,18 @@ export default function DirectorView({
         if (sess?.status === "completed" && sess?.hasVideo) {
           handledTakeRef.current = true;
           clearInterval(timer);
+          const pace = (sess.cuttingPace || sessionStorage.getItem("zeroLens.phoneTakePace") || "fast") as "fast" | "normal" | "slow";
+          const tmpl = sess.templateId || sessionStorage.getItem("zeroLens.phoneTakeTemplate") || "storyExplainer";
+          try {
+            sessionStorage.setItem("zeroLens.phoneTakePace", pace);
+            sessionStorage.setItem("zeroLens.phoneTakeTemplate", tmpl);
+            sessionStorage.setItem("zeroLens.phoneTakeAutoStart", "1");
+            sessionStorage.setItem("zeroLens.startPhoneEdit", sessionId);
+          } catch {}
           if (sess.takeStorage === "r2") {
-            window.location.assign("/edits?stored=1&phoneTake=" + encodeURIComponent(sessionId));
+            window.location.assign(
+              `/edits?stored=1&phoneTake=${encodeURIComponent(sessionId)}&pace=${encodeURIComponent(pace)}&template=${encodeURIComponent(tmpl)}&autoStart=1`
+            );
             return;
           }
           const mediaRes = await fetch(
@@ -463,7 +502,8 @@ export default function DirectorView({
             file,
             scriptText,
             title || activeTemplate.demoTitle,
-            sess.takeSeconds || 28
+            sess.takeSeconds || 28,
+            { cuttingPace: pace, templateId: tmpl, autoStart: true }
           );
         }
       } catch {

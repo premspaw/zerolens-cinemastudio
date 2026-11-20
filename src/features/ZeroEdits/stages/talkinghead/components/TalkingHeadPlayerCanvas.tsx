@@ -75,12 +75,14 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
     setIsPlaying,
     setShowCCStudio,
     showCCStudio,
+    soundEffectsAudioRef,
+    soundEffectsEnabled,
     toggleMute,
     togglePlay,
     topic,
     userScenes = [],
     videoRef,
-  } = studio;
+  } = studio as any;
 
   return (
     <>
@@ -177,8 +179,23 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
           onClick={() => {
             if (!isEditMode && !showCCStudio) togglePlay();
           }}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
+          onPlay={(e) => {
+            setIsPlaying(true);
+            const sfx = soundEffectsAudioRef?.current;
+            if (sfx && soundEffectsEnabled) {
+              sfx.muted = e.currentTarget.muted;
+              if (sfx.src && Math.abs(sfx.currentTime - e.currentTarget.currentTime) > 0.35) {
+                try { sfx.currentTime = e.currentTarget.currentTime; } catch {}
+              }
+              if (sfx.src) void sfx.play().catch(() => {});
+            }
+          }}
+          onPause={() => {
+            setIsPlaying(false);
+            if (soundEffectsAudioRef?.current) {
+              soundEffectsAudioRef.current.pause();
+            }
+          }}
           onTimeUpdate={(e) => {
             currentTimeRef.current = e.currentTarget.currentTime;
           }}
@@ -201,9 +218,21 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
           onSeeked={(e) => {
             drawSingleFrame(e.currentTarget.currentTime);
           }}
-          onEnded={() => setIsPlaying(false)}
+          onEnded={() => {
+            setIsPlaying(false);
+            if (soundEffectsAudioRef?.current) {
+              soundEffectsAudioRef.current.pause();
+            }
+          }}
           onError={(e) => {
-            const err = e.currentTarget.error;
+            const v = e.currentTarget;
+            if (v.hasAttribute("crossorigin") && !v.dataset.corsFallbackAttempted) {
+              v.dataset.corsFallbackAttempted = "1";
+              v.removeAttribute("crossorigin");
+              v.load();
+              return;
+            }
+            const err = v.error;
             setExportError(
               `Video failed to load (code ${err?.code ?? "?"}): ${err?.message || "unsupported or blocked source"} — ${activeVideoSrc}`
             );

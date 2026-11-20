@@ -828,7 +828,7 @@ export function useZeroEditsStudio() {
       });
       creditNotifyTimerRef.current = setTimeout(() => {
         setCreditNotification((prev) => (prev ? { ...prev, isOpen: false } : null));
-      }, 5000);
+      }, params.type === "error" ? 3200 : 2200);
     },
     [shortsData?.shorts]
   );
@@ -1899,7 +1899,14 @@ export function useZeroEditsStudio() {
     }
   };
 
-  const handleSend = async (overridePrompt?: string | any, overrideFormat?: FormatType) => {
+  const handleSend = async (
+    overridePrompt?: string | any,
+    overrideFormat?: FormatType,
+    autoEditOverrides?: {
+      cuttingPace?: "fast" | "normal" | "slow";
+      autoEditTemplate?: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
+    }
+  ) => {
     // Shorts depend on engine + video length + voice (see PRICING.md)
     const reelSeconds = Number(String(timing).replace("s", "")) || 15;
     const reelShorts = calcReelShorts(engine, reelSeconds, Boolean(voiceEnabled));
@@ -2704,6 +2711,8 @@ export function useZeroEditsStudio() {
       setIsGenerating(true);
       setGeneratingStep("Analyzing your video...");
 
+      const effectiveTemplate = autoEditOverrides?.autoEditTemplate || autoEditTemplate;
+      const effectivePace = autoEditOverrides?.cuttingPace || cuttingPace;
       const sourceName = videoFile?.name || phoneSource!.fileName;
       const userNote = input.trim();
       const userScriptContent = editScript.trim();
@@ -2793,14 +2802,11 @@ export function useZeroEditsStudio() {
         if (reviewCutsFirst) {
           formData.append("stopAtStage", "EDIT_PLANNED");
         }
-        formData.append(
-          "templateId",
-          autoEditTemplate === "auto" ? "storyExplainer" : autoEditTemplate
-        );
-        formData.append("cuttingPace", cuttingPace);
+        formData.append("templateId", effectiveTemplate);
+        formData.append("cuttingPace", effectivePace);
         formData.append("engine", engine);
         formData.append("soundEffectsEnabled", String(Boolean(soundEffectsEnabled)));
-        if (autoEditTemplate === "gallery") {
+        if (effectiveTemplate === "gallery") {
           for (const clip of galleryClips) {
             const file = galleryFilesByIdRef.current.get(clip.id);
             if (file) formData.append("galleryAsset", file, file.name);
@@ -2949,7 +2955,7 @@ export function useZeroEditsStudio() {
         }
         if (!editPlan.templateId) {
           editPlan.templateId =
-            autoEditTemplate === "auto" ? "storyExplainer" : autoEditTemplate;
+            effectiveTemplate === "auto" ? "storyExplainer" : effectiveTemplate;
         }
 
         if (Array.isArray(st?.galleryAssets) && st.galleryAssets.length) {

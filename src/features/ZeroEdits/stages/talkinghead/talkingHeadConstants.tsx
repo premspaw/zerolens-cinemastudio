@@ -329,6 +329,8 @@ interface TalkingHeadExplainerStageProps {
   galleryClips?: GalleryClipItem[];
   soundEffectsUrl?: string;
   soundEffectsEnabled?: boolean;
+  externalIsPlaying?: boolean;
+  onExternalTogglePlay?: () => void;
   onExportMP4?: () => void;
   onRecreateScene?: (sceneIndex: number, instruction: string, visualStyle?: string, customStart?: number, customEnd?: number) => Promise<any> | any;
 }

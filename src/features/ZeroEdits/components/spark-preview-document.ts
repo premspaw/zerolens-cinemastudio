@@ -984,22 +984,46 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
       const scaleX = rootRect.width > 0 ? COMP_WIDTH / rootRect.width : 1;
       const scaleY = rootRect.height > 0 ? COMP_HEIGHT / rootRect.height : 1;
 
-      // Fast, 100% browser-compatible path: when the beat renders SVG graphics (Hydrogen MasterReel / Clay / Vector),
-      // serialize native <svg> nodes directly at their stage coordinates without <foreignObject>
+      // Determine whether the scene is a pure full-stage SVG (no HTML card chrome/text outside <svg>).
+      // Mixed HTML+SVG cards (editorial cards, UI glass, kinetic badges, pills) MUST serialize via
+      // <foreignObject> so div backgrounds, borders, transforms, and typography are never dropped.
+      let hasNonSvgText = false;
       if (liveSvgs.length > 0) {
+        const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+        let n = walker.nextNode();
+        while (n) {
+          if ((n.nodeValue || '').trim().length > 0 && !(n.parentElement && n.parentElement.closest('svg'))) {
+            hasNonSvgText = true;
+            break;
+          }
+          n = walker.nextNode();
+        }
+      }
+      const hasFullStageSvg = liveSvgs.some(function(svgNode) {
+        const r = svgNode.getBoundingClientRect();
+        return r.width * scaleX >= COMP_WIDTH * 0.7 || r.height * scaleY >= COMP_HEIGHT * 0.7;
+      });
+
+      if (liveSvgs.length > 0 && !hasNonSvgText && hasFullStageSvg) {
         const masterStage = rootEl.querySelector('[data-master-stage]');
         const stageOpacity = masterStage && masterStage instanceof HTMLElement && masterStage.style.opacity
           ? masterStage.style.opacity
           : '1';
+        const serializer = new XMLSerializer();
         const nestedFragments = liveSvgs.map(function(svgNode) {
           const r = svgNode.getBoundingClientRect();
           const x = Math.round((r.left - rootRect.left) * scaleX);
           const y = Math.round((r.top - rootRect.top) * scaleY);
           const w = Math.max(1, Math.round(r.width * scaleX)) || COMP_WIDTH;
           const h = Math.max(1, Math.round(r.height * scaleY)) || COMP_HEIGHT;
-          const vb = svgNode.getAttribute('viewBox') || ('0 0 ' + w + ' ' + h);
-          const inner = svgNode.innerHTML || '';
-          return '<svg x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" viewBox="' + vb + '" overflow="visible">' + inner + '</svg>';
+          const svgClone = svgNode.cloneNode(true);
+          svgClone.setAttribute('x', String(x));
+          svgClone.setAttribute('y', String(y));
+          svgClone.setAttribute('width', String(w));
+          svgClone.setAttribute('height', String(h));
+          if (!svgClone.getAttribute('viewBox')) svgClone.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+          svgClone.setAttribute('overflow', 'visible');
+          return serializer.serializeToString(svgClone);
         }).join('');
         const pureSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + COMP_WIDTH + '" height="' + COMP_HEIGHT + '" viewBox="0 0 ' + COMP_WIDTH + ' ' + COMP_HEIGHT + '"><g opacity="' + stageOpacity + '" style="font-family:Poppins,Montserrat,Inter,sans-serif;">' + nestedFragments + '</g></svg>';
         return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pureSvg);
@@ -1065,12 +1089,29 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
         ? Math.max(0, Math.min(TOTAL_DURATION, requestedTime))
         : (Number.isFinite(targetFrame) ? Math.max(0, Math.min(TOTAL_DURATION, targetFrame / FPS)) : currentTime);
       lastTime = performance.now();
-      renderFrame();
-      sendPreviewMessage('SPARK_FRAME_CAPTURED', {
-        frame: targetFrame,
-        currentTime: currentTime,
-        svgDataUrl: buildSerializedRootSvgDataUrl()
-      });
+      // React 18 createRoot().render() is async unless wrapped in ReactDOM.flushSync.
+      // Flush synchronously so rootEl reflects the exact target frame before serialization.
+      if (window.ReactDOM && typeof window.ReactDOM.flushSync === 'function') {
+        try {
+          window.ReactDOM.flushSync(function() { renderFrame(); });
+        } catch (_) {
+          renderFrame();
+        }
+        sendPreviewMessage('SPARK_FRAME_CAPTURED', {
+          frame: targetFrame,
+          currentTime: currentTime,
+          svgDataUrl: buildSerializedRootSvgDataUrl()
+        });
+      } else {
+        renderFrame();
+        requestAnimationFrame(function() {
+          sendPreviewMessage('SPARK_FRAME_CAPTURED', {
+            frame: targetFrame,
+            currentTime: currentTime,
+            svgDataUrl: buildSerializedRootSvgDataUrl()
+          });
+        });
+      }
     }
   });
 

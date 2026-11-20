@@ -472,17 +472,30 @@ export function createReelsLibraryRouter(ctx) {
     res.set('Cache-Control', 'no-store');
     if (req.query.media === '1') return sendTake(session, res);
     const { mediaKey, creatorId, phoneUpload, takeNonce, ...visible } = session;
-    return res.json({ success: true, session: visible });
+    return res.json({
+      success: true,
+      session: {
+        ...visible,
+        cuttingPace: visible.cuttingPace || 'fast',
+        templateId: visible.templateId || 'storyExplainer',
+      },
+    });
   });
 
   router.post('/script-session', async (req, res) => {
     try {
-      const { sessionId, title, beats, activeBeatIndex, status } = req.body || {};
+      const { sessionId, title, beats, activeBeatIndex, status, cuttingPace, templateId } = req.body || {};
       const sid = sessionId || 'prem-live-session';
       if (typeof sid !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(sid) || Object.hasOwn(Object.prototype, sid)) return res.sendStatus(400);
       const creator = req.headers.authorization && typeof deps.requireAuth === 'function' ? await deps.requireAuth(req) : null;
       const previous = getSession(sid);
       if (previous?.creatorId && previous.creatorId !== creator?.id) return res.sendStatus(403);
+      const safePace = ['fast', 'normal', 'slow'].includes(cuttingPace)
+        ? cuttingPace
+        : previous?.cuttingPace;
+      const safeTemplate = typeof templateId === 'string' && /^[a-zA-Z0-9_-]{2,40}$/.test(templateId.trim())
+        ? templateId.trim()
+        : previous?.templateId;
       const sessionData = {
         ...previous,
         creatorId: previous?.creatorId || creator?.id || null,
@@ -492,6 +505,8 @@ export function createReelsLibraryRouter(ctx) {
         title: title || 'Live Reel Session',
         beats: beats || [],
         activeBeatIndex: activeBeatIndex || 0,
+        ...(safePace ? { cuttingPace: safePace } : {}),
+        ...(safeTemplate ? { templateId: safeTemplate } : {}),
         status: previous?.hasVideo ? 'completed' : status || previous?.status || 'ready',
         updatedAt: new Date().toISOString(),
       };

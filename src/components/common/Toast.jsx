@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertCircle, AlertTriangle, CheckCircle, Info, X } from 'lucide-react'
 import { useAppStore } from '../../store'
@@ -9,79 +10,64 @@ export function Toast() {
     const isPolicyOrWarning = toast?.type === 'warning' || toast?.type === 'policy';
     const isError = toast?.type === 'error';
     const isSuccess = toast?.type === 'success';
+    const hasAction = Boolean(toast?.action);
+    const isLongMessage = String(toast?.message || '').length > 56;
+    const isCompactPill = !hasAction && !isLongMessage;
 
-    return (
-        <AnimatePresence>
-            {toast && (
-                <motion.div
-                    initial={{ opacity: 0, y: -50, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -20, scale: 0.9, transition: { duration: 0.2 } }}
-                    className="fixed top-6 left-1/2 -translate-x-1/2 z-[99999] flex flex-col gap-2.5 p-4 rounded-2xl bg-[#09090d]/95 border shadow-[0_20px_50px_rgba(0,0,0,0.8)] min-w-[320px] max-w-md backdrop-blur-xl pointer-events-auto"
-                    style={{
-                        borderColor: isError ? 'rgba(239, 68, 68, 0.4)' :
-                            isPolicyOrWarning ? 'rgba(245, 158, 11, 0.6)' :
-                            isSuccess ? 'rgba(34, 197, 94, 0.4)' : 'rgba(190, 242, 100, 0.4)'
-                    }}
-                >
-                    {/* Glowing effect underneath based on type */}
-                    <div className="absolute inset-0 rounded-2xl opacity-[0.05] blur-2xl pointer-events-none"
-                        style={{
-                            backgroundColor: isError ? '#ef4444' :
-                                isPolicyOrWarning ? '#f59e0b' :
-                                isSuccess ? '#22c55e' : '#bef264'
-                        }}
-                    />
+    const badgeText = isError
+        ? 'ALERT'
+        : toast?.type === 'policy'
+        ? 'POLICY'
+        : isPolicyOrWarning
+        ? 'WARN'
+        : isSuccess
+        ? 'DONE'
+        : 'INFO';
 
-                    {/* Header Row */}
-                    <div className="flex items-center justify-between w-full relative z-10">
-                        <div className="flex items-center gap-2">
-                            {isError && <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />}
-                            {isPolicyOrWarning && <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />}
-                            {isSuccess && <CheckCircle className="w-4 h-4 text-green-500 shrink-0" />}
-                            {!isError && !isPolicyOrWarning && !isSuccess && <Info className="w-4 h-4 text-[#bef264] shrink-0" />}
-                            
-                            <span className="text-[10px] font-black uppercase tracking-[0.2em]"
-                                style={{
-                                    color: isError ? '#ef4444' :
-                                        isPolicyOrWarning ? '#f59e0b' :
-                                        isSuccess ? '#22c55e' : '#bef264'
-                                }}
-                            >
-                                {isError ? 'System Alert' :
-                                 isPolicyOrWarning ? 'Google Policy Restriction' :
-                                 isSuccess ? 'Task Completed' : 'Notice'}
-                            </span>
-                        </div>
-                        <button
-                            onClick={hideToast}
-                            className="p-1 rounded-lg hover:bg-white/10 transition-colors bg-white/5 active:scale-95 shrink-0"
-                        >
-                            <X className="w-3.5 h-3.5 text-white/40 hover:text-white" />
-                        </button>
-                    </div>
+    const toneAccent = isError
+        ? 'border-rose-500/45 bg-rose-500/12 text-rose-300'
+        : isPolicyOrWarning
+        ? 'border-amber-400/45 bg-amber-400/12 text-amber-300'
+        : isSuccess
+        ? 'border-[#00FF87]/45 bg-[#00FF87]/12 text-[#00FF87]'
+        : 'border-[#D5FF40]/45 bg-[#D5FF40]/12 text-[#D5FF40]';
 
-                    {/* Message Body */}
-                    <div className="text-[12px] font-semibold text-white/90 leading-relaxed relative z-10 px-0.5">
-                        {toast.message}
-                    </div>
+    const borderStyle = isError
+        ? 'rgba(244, 63, 94, 0.48)'
+        : isPolicyOrWarning
+        ? 'rgba(251, 191, 36, 0.5)'
+        : isSuccess
+        ? 'rgba(0, 255, 135, 0.45)'
+        : 'rgba(213, 255, 64, 0.45)';
 
-                    {/* Action & Dismiss Button Row */}
-                    <div className="flex items-center justify-end gap-2 pt-1 relative z-10">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                hideToast();
-                                try {
-                                    window.dispatchEvent(new CustomEvent('zerolens_reset_cooldown'));
-                                } catch (err) {
-                                    console.debug(err);
-                                }
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-[9px] font-black uppercase tracking-wider transition-all active:scale-95 cursor-pointer font-sans border border-white/10"
-                        >
-                            Dismiss
-                        </button>
+    const content = (
+        <div className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] inset-x-0 z-[100020] flex justify-center px-3 pointer-events-none">
+            <AnimatePresence>
+                {toast && (
+                    <motion.div
+                        role={isError ? 'alert' : 'status'}
+                        aria-live="polite"
+                        initial={{ opacity: 0, y: -18, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -12, scale: 0.96, transition: { duration: 0.16 } }}
+                        className={`pointer-events-auto relative flex w-auto max-w-[min(92vw,360px)] items-center gap-2 border bg-[#0D1018]/95 px-2.5 py-1.5 text-white shadow-[0_10px_30px_rgba(0,0,0,0.75)] backdrop-blur-xl ${
+                            isCompactPill ? 'rounded-full' : 'rounded-2xl flex-wrap sm:flex-nowrap py-2 px-3'
+                        }`}
+                        style={{ borderColor: borderStyle }}
+                    >
+                        {isError && <AlertCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />}
+                        {isPolicyOrWarning && <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />}
+                        {isSuccess && <CheckCircle className="h-3.5 w-3.5 text-[#00FF87] shrink-0" />}
+                        {!isError && !isPolicyOrWarning && !isSuccess && <Info className="h-3.5 w-3.5 text-[#D5FF40] shrink-0" />}
+
+                        <span className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[8.5px] font-extrabold uppercase tracking-wider leading-none ${toneAccent}`}>
+                            {badgeText}
+                        </span>
+
+                        <span className="min-w-0 flex-1 text-[11px] font-medium leading-snug text-white/95 line-clamp-2 break-words">
+                            {toast.message}
+                        </span>
+
                         {toast.action && (
                             <button
                                 type="button"
@@ -96,14 +82,35 @@ export function Toast() {
                                         toast.action.onClick();
                                     }
                                 }}
-                                className="px-3.5 py-1.5 rounded-xl bg-[#c8f135] text-black text-[9px] font-black uppercase tracking-wider hover:bg-white transition-all shadow-lg shadow-[#c8f135]/20 active:scale-95 cursor-pointer font-sans"
+                                className="shrink-0 rounded-full bg-[#D5FF40] px-2.5 py-1 text-[9.5px] font-extrabold uppercase tracking-wide text-[#0A0B0E] transition hover:bg-[#E5FF7A] active:scale-95 cursor-pointer"
                             >
-                                {toast.action.label || 'Action'}
+                                {toast.action.label || 'Open'}
                             </button>
                         )}
-                    </div>
-                </motion.div>
-            )}
-        </AnimatePresence>
-    )
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                hideToast();
+                                try {
+                                    window.dispatchEvent(new CustomEvent('zerolens_reset_cooldown'));
+                                } catch (err) {
+                                    console.debug(err);
+                                }
+                            }}
+                            aria-label="Dismiss notification"
+                            className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-white/50 transition hover:bg-white/10 hover:text-white active:scale-95 cursor-pointer"
+                        >
+                            <X className="h-3 w-3" />
+                        </button>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+        </div>
+    );
+
+    if (typeof document !== 'undefined' && document.body) {
+        return createPortal(content, document.body);
+    }
+    return content;
 }

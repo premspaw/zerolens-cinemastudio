@@ -2,6 +2,7 @@
 
 import { qrImage } from "../../../mobile-director/phoneLink";
 import React from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -48,21 +49,36 @@ export function StoryBankModals({ studio }: { studio: StoryBankStudio }) {
 
   return (
     <>
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] px-4 py-2.5 rounded-full bg-[#111] text-white text-[13px] shadow-[0_12px_32px_rgba(0,0,0,0.22)] flex items-center gap-2 max-w-[90vw]"
-          >
-            <span className="w-5 h-5 rounded-full bg-[#14161D]/15 grid place-items-center">
-              <Check size={12} />
-            </span>
-            <span>{toastMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {(() => {
+        const toastOverlay = (
+          <div className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] inset-x-0 z-[100016] flex justify-center px-3 pointer-events-none">
+            <AnimatePresence>
+              {toastMessage && (
+                <motion.div
+                  role="status"
+                  aria-live="polite"
+                  initial={{ opacity: 0, y: -12, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.96, transition: { duration: 0.16 } }}
+                  className="pointer-events-auto inline-flex items-center gap-2 max-w-[min(92vw,340px)] px-3 py-1.5 rounded-full border border-[#00FF87]/45 bg-[#0E1119]/95 text-white text-[11px] font-medium shadow-[0_8px_24px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                >
+                  <span className="w-4 h-4 rounded-full bg-[#00FF87]/15 text-[#00FF87] grid place-items-center shrink-0">
+                    <Check size={10} />
+                  </span>
+                  <span className="font-mono text-[8.5px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-[#00FF87]/40 bg-[#00FF87]/15 text-[#00FF87] shrink-0 leading-none">
+                    DONE
+                  </span>
+                  <span className="truncate">{toastMessage}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        );
+        if (typeof document !== "undefined" && document.body) {
+          return createPortal(toastOverlay, document.body);
+        }
+        return toastOverlay;
+      })()}
 
       {/* =====================================================================
           FULL-LOOP TELEPROMPTER & MOBILE QR CAMERA RECORDING MODAL

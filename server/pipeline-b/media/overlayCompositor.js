@@ -128,9 +128,24 @@ export async function compositeHydrogenFinalMp4({
   const absCleanPath = path.resolve(cleanPath);
   const absSfxPath = sfxPath ? path.resolve(sfxPath) : '';
   const absOutputPath = path.resolve(outputPath);
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zl-pb-comp-'));
+  const assPath = path.join(workDir, 'captions.ass');
+  const hasAss = Boolean(assContent);
+  if (hasAss) {
+    fs.writeFileSync(assPath, assContent, 'utf8');
+  }
 
   if (!sparkCode || sparkCode.trim().length <= 30) {
-    await mixVideoWithSfx({ cleanPath: absCleanPath, sfxPath: absSfxPath, outputPath: absOutputPath });
+    try {
+      await mixVideoWithSfx({
+        cleanPath: absCleanPath,
+        sfxPath: absSfxPath,
+        outputPath: absOutputPath,
+        assPath: hasAss ? assPath : null,
+      });
+    } finally {
+      try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+    }
     return outputPath;
   }
 
@@ -142,13 +157,7 @@ export async function compositeHydrogenFinalMp4({
   const duration = Math.max(0.5, Number(probe.duration) || 15);
   const fps = Math.max(24, Math.min(30, Math.round(Number(probe.fps) || 30)));
   const totalFrames = Math.max(1, Math.round(duration * fps));
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zl-pb-comp-'));
   const overlayHtmlPath = path.join(workDir, 'overlay.html');
-  const assPath = path.join(workDir, 'captions.ass');
-  const hasAss = Boolean(assContent);
-  if (hasAss) {
-    fs.writeFileSync(assPath, assContent, 'utf8');
-  }
 
   let browser = null;
   try {
@@ -188,7 +197,7 @@ export async function compositeHydrogenFinalMp4({
     }
 
     const filterGraphs = [
-      '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[basev]',
+      '[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920[basev]',
       hasAss
         ? '[basev][1:v]overlay=0:0:shortest=1,ass=captions.ass,format=yuv420p[outv]'
         : '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
@@ -204,8 +213,9 @@ export async function compositeHydrogenFinalMp4({
       '-map', '[outv]',
       ...(hasSfx && probe.hasAudio ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k'] : (probe.hasAudio ? ['-map', '0:a', '-c:a', 'aac', '-b:a', '192k'] : [])),
       '-c:v', 'libx264',
-      '-preset', 'veryfast',
-      '-crf', '21',
+      '-profile:v', 'high',
+      '-preset', 'fast',
+      '-crf', '18',
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',
       absOutputPath
@@ -249,8 +259,13 @@ export async function compositeHydrogenFinalMp4({
     await ffDone;
     return outputPath;
   } catch (err) {
-    console.warn('[OVERLAY-COMPOSITOR] Falling back to 9:16 SFX mix:', err.message);
-    await mixVideoWithSfx({ cleanPath, sfxPath, outputPath });
+    console.warn('[OVERLAY-COMPOSITOR] Falling back to 9:16 SFX + Captions mix:', err.message);
+    await mixVideoWithSfx({
+      cleanPath: absCleanPath,
+      sfxPath: absSfxPath,
+      outputPath: absOutputPath,
+      assPath: hasAss ? assPath : null,
+    });
     return outputPath;
   } finally {
     if (browser) await browser.close().catch(() => {});

@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { X } from "lucide-react";
 import { STUDIO_COLOR_PALETTES, type ScriptRoomProps } from "./script-room/types";
 import { useScriptRoom } from "./script-room/useScriptRoom";
 import { MemoryGalleryRail } from "./script-room/components/MemoryGalleryRail";
@@ -15,6 +17,14 @@ import TrainMyAgentPanel from "./script-room/components/TrainMyAgentPanel";
 export default function ScriptRoom(props: ScriptRoomProps) {
   const room = useScriptRoom(props);
   const activePalette = STUDIO_COLOR_PALETTES[0]!;
+
+  React.useEffect(() => {
+    if (!room.toast) return;
+    const timer = setTimeout(() => {
+      room.setToast("");
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [room.toast, room.setToast]);
 
   return (
     <div className="script-room-theme oks-dotted-stage relative h-dvh min-h-[620px] overflow-hidden bg-[#0A0B0E] text-white">
@@ -221,18 +231,41 @@ export default function ScriptRoom(props: ScriptRoomProps) {
       />
 
       {/* Toast Notification */}
-      <AnimatePresence>
-        {room.toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 6 }}
-            className="fixed bottom-6 left-1/2 z-[110] -translate-x-1/2 rounded-full border border-[#2A2E3D] bg-[#14161D] px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md"
-          >
-            {room.toast}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {(() => {
+        const toastOverlay = (
+          <div className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] inset-x-0 z-[100016] flex justify-center px-3 pointer-events-none">
+            <AnimatePresence>
+              {room.toast && (
+                <motion.div
+                  role="status"
+                  aria-live="polite"
+                  initial={{ opacity: 0, y: -12, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.96, transition: { duration: 0.16 } }}
+                  className="pointer-events-auto inline-flex items-center gap-2 max-w-[min(92vw,340px)] rounded-full border border-[#D5FF40]/45 bg-[#0E1119]/95 px-3 py-1.5 text-[11px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+                >
+                  <span className="font-mono text-[8.5px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full border border-[#D5FF40]/40 bg-[#D5FF40]/15 text-[#D5FF40] shrink-0 leading-none">
+                    SCRIPT
+                  </span>
+                  <span className="truncate">{room.toast}</span>
+                  <button
+                    type="button"
+                    onClick={() => room.setToast("")}
+                    aria-label="Dismiss notification"
+                    className="w-4 h-4 rounded-full hover:bg-white/10 grid place-items-center text-white/50 hover:text-white shrink-0 cursor-pointer"
+                  >
+                    <X size={10} />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        );
+        if (typeof document !== "undefined" && document.body) {
+          return createPortal(toastOverlay, document.body);
+        }
+        return toastOverlay;
+      })()}
     </div>
   );
 }

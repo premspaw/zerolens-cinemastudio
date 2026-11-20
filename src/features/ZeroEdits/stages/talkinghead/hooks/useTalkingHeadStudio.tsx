@@ -27,6 +27,8 @@ import { CaptionStyleId, CAPTION_STYLES, CAPTION_STYLE_LIST } from "@zeroedits/l
 import { fetchGenerationWithPolling } from "@zeroedits/lib/studio-generators";
 import { getApiUrl } from "../../../../../config/apiConfig";
 import { canShareVideoFiles, getMobilePlatformInfo } from "../../../utils/mobileGallerySave";
+import { planStudioSoundDesign } from "../../../lib/studioSoundDesign";
+import { playSceneSound } from "../../../views/script-room/lib/sceneSoundDesign";
 import { type TalkingHeadExplainerStageProps } from "../talkingHeadConstants";
 
 export function useTalkingHeadStudio({
@@ -42,6 +44,8 @@ export function useTalkingHeadStudio({
   galleryClips = [],
   soundEffectsUrl,
   soundEffectsEnabled = true,
+  externalIsPlaying,
+  onExternalTogglePlay,
   onExportMP4,
   onRecreateScene,
 }: TalkingHeadExplainerStageProps = {}) {
@@ -156,15 +160,30 @@ export function useTalkingHeadStudio({
 
   const serverFinalUrl = runId ? getApiUrl(`/api/pipeline-b/media/${runId}/final`) : (finalVideoUrl?.startsWith("/api/") ? getApiUrl(finalVideoUrl) : finalVideoUrl);
   const rawCleanSource = cleanVideoUrl || (editPlan as any)?.cleanVideoUrl;
+  const isLocalBlobSource = Boolean(
+    rawCleanSource && (rawCleanSource.startsWith("blob:") || rawCleanSource.startsWith("data:"))
+  );
   const normalizedCleanUrl = rawCleanSource
     ? rawCleanSource.replace(/\/final(\?.*)?$/, "/clean$1")
     : undefined;
   const resolvedCleanUrl = normalizedCleanUrl?.startsWith("/api/") ? getApiUrl(normalizedCleanUrl) : normalizedCleanUrl;
-  const serverCleanUrl =
-    resolvedCleanUrl || (runId ? getApiUrl(`/api/pipeline-b/media/${runId}/clean`) : undefined);
+  // Always route server runs through our same-origin media proxy first so <video crossOrigin="anonymous"> + <canvas> never hit third-party CORS blocks
+  const serverCleanUrl = runId
+    ? getApiUrl(`/api/pipeline-b/media/${runId}/clean`)
+    : resolvedCleanUrl;
 
   // Always use the clean cut video as the source for the unified template + live CC canvas stage
-  const activeVideoSrc = serverCleanUrl || serverFinalUrl || finalVideoUrl;
+  const activeVideoSrc = isLocalBlobSource ? rawCleanSource : (serverCleanUrl || resolvedCleanUrl || serverFinalUrl || finalVideoUrl);
+
+  const effectiveSfxUrl = soundEffectsEnabled
+    ? (soundEffectsUrl ||
+        (editPlan as any)?.soundEffectsTrack?.url ||
+        (editPlan as any)?.soundEffectsUrl ||
+        (runId ? `/api/pipeline-b/media/${runId}/sfx` : undefined))
+    : undefined;
+  const sfxReadyRef = useRef(false);
+  const firedWebSfxRef = useRef<Set<number>>(new Set());
+  const lastWebSfxTimeRef = useRef(0);
 
   // 1. Extract word-by-word timestamps
   useEffect(() => {
@@ -567,9 +586,18 @@ export function useTalkingHeadStudio({
     }
   }, [isPlaying, currentTime, drawSingleFrame]);
 
+  // Preload SFX track & planned cue timeline for live Web Audio fallback
+  const plannedSfxCues = useMemo(
+    () => planStudioSoundDesign(activeScenes.length ? activeScenes : beats),
+    [activeScenes, beats]
+  );
+
   // Continuous 60fps RAF loop ONLY while video is playing or user is actively dragging
   useEffect(() => {
     if (!isPlaying && !isDraggingCaptions && !isDraggingCutout) {
+      if (soundEffectsAudioRef.current && !soundEffectsAudioRef.current.paused) {
+        soundEffectsAudioRef.current.pause();
+      }
       drawSingleFrame();
       return;
     }
@@ -578,6 +606,36 @@ export function useTalkingHeadStudio({
     let vfcHandle: number | null = null;
     const vForVfc = videoRef.current as any;
     let cancelled = false;
+
+    const syncAudioDuringPlayback = (t: number) => {
+      const v = videoRef.current;
+      if (!v || v.paused || !soundEffectsEnabled || v.muted || compact) return;
+      if (t + 0.15 < lastWebSfxTimeRef.current) {
+        firedWebSfxRef.current.clear();
+      }
+      lastWebSfxTimeRef.current = t;
+
+      const sfx = soundEffectsAudioRef.current;
+      if (sfx && sfxReadyRef.current) {
+        const sfxMax = Number.isFinite(sfx.duration) ? Math.max(0, sfx.duration - 0.05) : Infinity;
+        if (t < sfxMax && Math.abs(sfx.currentTime - t) > 0.35) {
+          try {
+            sfx.currentTime = Math.max(0, t);
+          } catch {}
+        }
+        if (sfx.paused && t < sfxMax) {
+          void sfx.play().catch(() => {});
+        }
+      } else if (plannedSfxCues.length > 0) {
+        for (const cue of plannedSfxCues) {
+          const cueT = cue.startSec + cue.offsetSec;
+          if (!firedWebSfxRef.current.has(cue.beatIndex) && t >= cueT && t <= cueT + 0.38) {
+            firedWebSfxRef.current.add(cue.beatIndex);
+            playSceneSound(cue.kind, cue.intensity);
+          }
+        }
+      }
+    };
 
     const syncFrame = (t: number) => {
       currentTimeRef.current = t;
@@ -606,6 +664,7 @@ export function useTalkingHeadStudio({
         if (now - lastUiScrubUpdateRef.current > 33) {
           lastUiScrubUpdateRef.current = now;
           setCurrentTime(t);
+          syncAudioDuringPlayback(t);
         }
       }
 
@@ -626,21 +685,26 @@ export function useTalkingHeadStudio({
     isDraggingCaptions,
     isDraggingCutout,
     drawSingleFrame,
+    soundEffectsEnabled,
+    compact,
+    plannedSfxCues,
   ]);
 
   // Keep sound effects audio element synced with video playback
   useEffect(() => {
-    if (!soundEffectsUrl || !soundEffectsEnabled) {
+    sfxReadyRef.current = false;
+    firedWebSfxRef.current.clear();
+    if (!effectiveSfxUrl || !soundEffectsEnabled) {
       if (soundEffectsAudioRef.current) {
         soundEffectsAudioRef.current.pause();
         soundEffectsAudioRef.current = null;
       }
       return;
     }
-    const cdnMatch = soundEffectsUrl.match(/\/pipeline-b\/([^/?#]+)\/sfx\.wav/i);
+    const cdnMatch = effectiveSfxUrl.match(/\/pipeline-b\/([^/?#]+)\/sfx\.wav/i);
     const normalizedSfxPath = cdnMatch
       ? `/api/pipeline-b/media/${cdnMatch[1]}/sfx?download=1`
-      : soundEffectsUrl;
+      : effectiveSfxUrl;
     const resolvedSfxUrl = normalizedSfxPath.startsWith("/api/")
       ? getApiUrl(normalizedSfxPath)
       : normalizedSfxPath;
@@ -662,19 +726,24 @@ export function useTalkingHeadStudio({
         const blob = await res.blob();
         if (cancelled || !blob.size) return;
         objectUrl = URL.createObjectURL(blob);
+        audio.oncanplaythrough = () => {
+          if (!cancelled) sfxReadyRef.current = true;
+        };
         audio.src = objectUrl;
+        sfxReadyRef.current = true;
         const v = videoRef.current;
         if (v && !v.paused && !compact) {
           audio.currentTime = v.currentTime;
           void audio.play().catch(() => {});
         }
       } catch {
-        // Silently ignore if SFX track is unavailable
+        sfxReadyRef.current = false;
       }
     })();
 
     return () => {
       cancelled = true;
+      sfxReadyRef.current = false;
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
@@ -683,7 +752,7 @@ export function useTalkingHeadStudio({
       }
       if (soundEffectsAudioRef.current === audio) soundEffectsAudioRef.current = null;
     };
-  }, [soundEffectsUrl, soundEffectsEnabled, compact]);
+  }, [effectiveSfxUrl, soundEffectsEnabled, compact]);
 
   const togglePlay = useCallback(() => {
     if (hasDraggedRef.current) {
@@ -698,7 +767,7 @@ export function useTalkingHeadStudio({
         playPromise
           .then(() => {
             setIsPlaying(true);
-            if (soundEffectsAudioRef.current && soundEffectsEnabled) {
+            if (soundEffectsAudioRef.current && soundEffectsEnabled && sfxReadyRef.current) {
               soundEffectsAudioRef.current.muted = v.muted;
               soundEffectsAudioRef.current.currentTime = v.currentTime;
               void soundEffectsAudioRef.current.play().catch(() => {});
@@ -727,17 +796,37 @@ export function useTalkingHeadStudio({
     }
   }, [soundEffectsEnabled]);
 
+  // Sync external Play/Pause button (e.g. mobile Preview tab bar) with the video player
+  const prevExternalPlayRef = useRef<boolean | undefined>(externalIsPlaying);
+  useEffect(() => {
+    if (externalIsPlaying === undefined || prevExternalPlayRef.current === externalIsPlaying) return;
+    prevExternalPlayRef.current = externalIsPlaying;
+    const v = videoRef.current;
+    if (!v) return;
+    if (externalIsPlaying && v.paused) {
+      togglePlay();
+    } else if (!externalIsPlaying && !v.paused) {
+      v.pause();
+      setIsPlaying(false);
+      if (soundEffectsAudioRef.current) {
+        soundEffectsAudioRef.current.pause();
+      }
+    }
+  }, [externalIsPlaying, togglePlay]);
+
   const handleRestart = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     v.currentTime = 0;
     currentTimeRef.current = 0;
+    lastWebSfxTimeRef.current = 0;
+    firedWebSfxRef.current.clear();
     setCurrentTime(0);
     v.muted = false;
     setIsMuted(false);
     v.play().catch(() => {});
     setIsPlaying(true);
-    if (soundEffectsAudioRef.current && soundEffectsEnabled) {
+    if (soundEffectsAudioRef.current && soundEffectsEnabled && sfxReadyRef.current) {
       soundEffectsAudioRef.current.currentTime = 0;
       soundEffectsAudioRef.current.muted = false;
       void soundEffectsAudioRef.current.play().catch(() => {});
@@ -880,7 +969,6 @@ export function useTalkingHeadStudio({
       status: "rendering",
       progress: 4,
       stepMessage: "Rendering your exact template & CC subtitles (1080×1920)...",
-      directUrl: serverDirectUrl || undefined,
       filename,
     });
 
@@ -995,16 +1083,29 @@ export function useTalkingHeadStudio({
 
       // Always run the deterministic 1080x1920 (9:16) canvas + animation + caption exporter first
       // on both desktop and mobile so the downloaded MP4 preserves 9:16 framing and all animations
+      const exportWords: WordItem[] = effectiveWords.length > 0
+        ? effectiveWords
+        : activeScenes.flatMap((sc) => {
+            const tokens = String(sc.spokenReference || "").trim().split(/\s+/).filter(Boolean);
+            const dur = Math.max(0.2, (sc.end || 1) - (sc.start || 0));
+            const step = tokens.length ? dur / tokens.length : dur;
+            return tokens.map((w, idx) => ({
+              word: w,
+              start: +(sc.start + idx * step).toFixed(2),
+              end: +(sc.start + (idx + 1) * step).toFixed(2),
+            }));
+          });
+
       let mp4Blob: Blob | null = null;
       try {
         mp4Blob = await exportExactExplainerMp4({
           cleanVideoUrl: activeVideoSrc,
-          sfxUrl: soundEffectsUrl,
+          sfxUrl: effectiveSfxUrl,
           runId: effectiveRunId,
           sparkCode: hasMasterSpark ? sparkCode : activeSparkCode,
           sparkStart: hasMasterSpark ? 0 : activeSparkStart,
           scenes: activeScenes,
-          words: effectiveWords,
+          words: exportWords,
           captionStyleId,
           captionSizeScale,
           duration: Math.max(duration, 0.5),
@@ -1070,7 +1171,7 @@ export function useTalkingHeadStudio({
           ? 'Ready! Tap "Save to Gallery" below.'
           : "Your 1080×1920 reel is ready!",
         blobUrl,
-        directUrl: serverDirectUrl || blobUrl,
+        directUrl: blobUrl,
         filename,
       });
     } catch (err: any) {
@@ -1090,6 +1191,7 @@ export function useTalkingHeadStudio({
     }
   }, [
     activeVideoSrc,
+    effectiveSfxUrl,
     runId,
     activeScenes,
     effectiveWords,
@@ -1387,8 +1489,11 @@ export function useTalkingHeadStudio({
     showTranscriptPasteBox,
     showZaiInstructions,
     sparkCode,
+    effectiveSfxUrl,
     soundEffectsUrl,
-    soundEffectsTrack: soundEffectsUrl ? { url: soundEffectsUrl } : undefined,
+    soundEffectsAudioRef,
+    soundEffectsEnabled,
+    soundEffectsTrack: effectiveSfxUrl ? { url: effectiveSfxUrl } : undefined,
     toggleMute,
     togglePlay,
     topic,

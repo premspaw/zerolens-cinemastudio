@@ -511,6 +511,8 @@ export default function PreviewCard({
         galleryClips={galleryClips}
         soundEffectsUrl={soundEffectsUrl}
         soundEffectsEnabled={soundEffectsEnabled}
+        externalIsPlaying={isPlaying}
+        onExternalTogglePlay={onTogglePlay}
         onExportMP4={onExportMP4}
         onRecreateScene={onRecreateScene}
       />

@@ -1,23 +1,50 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export const PodcastToast = ({ toast, onClose }) => {
   if (!toast) return null;
-  const cls = {
-    success: 'bg-[#D5FF40]/10 border-[#D5FF40]/30 text-[#D5FF40]',
-    error: 'bg-red-500/10 border-red-500/30 text-red-400',
-    info: 'bg-[#C0C2B8]/10 border-[#C0C2B8]/30 text-[#C0C2B8]',
-  }[toast.type] || '';
+  const isError = toast.type === 'error';
+  const isSuccess = toast.type === 'success';
+  const borderCls = isError
+    ? 'border-rose-500/45'
+    : isSuccess
+    ? 'border-[#00FF87]/45'
+    : 'border-[#D5FF40]/40';
+  const badgeCls = isError
+    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+    : isSuccess
+    ? 'border-[#00FF87]/40 bg-[#00FF87]/15 text-[#00FF87]'
+    : 'border-[#D5FF40]/40 bg-[#D5FF40]/15 text-[#D5FF40]';
+  const badgeLabel = isError ? 'ERR' : isSuccess ? 'DONE' : 'INFO';
 
-  return (
-    <div
-      className={`fixed top-14 right-4 z-[9999] flex items-center gap-3 px-4 py-3 rounded-xl border backdrop-blur-xl shadow-2xl animate-in slide-in-from-top-3 ${cls}`}
-    >
-      <span className="text-[11px] font-bold tracking-wide max-w-xs">{toast.msg}</span>
-      <button onClick={onClose} aria-label="Close notification">
-        <X size={13} />
-      </button>
+  const node = (
+    <div className="fixed top-[calc(env(safe-area-inset-top,0px)+12px)] inset-x-0 z-[100015] flex justify-center sm:justify-end px-3 sm:px-4 pointer-events-none">
+      <div
+        role={isError ? 'alert' : 'status'}
+        className={`pointer-events-auto inline-flex items-center gap-2 max-w-[min(92vw,340px)] px-3 py-1.5 rounded-full border bg-[#0E1119]/95 text-white backdrop-blur-xl shadow-[0_8px_24px_rgba(0,0,0,0.72)] ${borderCls}`}
+      >
+        <span className={`font-mono text-[8.5px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full border shrink-0 leading-none ${badgeCls}`}>
+          {badgeLabel}
+        </span>
+        <span className="text-[11px] font-medium tracking-wide text-white/95 truncate">
+          {toast.msg}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close notification"
+          className="w-4 h-4 rounded-full hover:bg-white/10 grid place-items-center text-white/50 hover:text-white shrink-0 cursor-pointer"
+        >
+          <X size={10} />
+        </button>
+      </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(node, document.body);
+  }
+  return node;
 };
 

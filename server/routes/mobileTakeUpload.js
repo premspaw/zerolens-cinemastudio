@@ -6,6 +6,11 @@ const formats = new Map([['video/mp4', 'mp4'], ['video/webm', 'webm'], ['video/q
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const sizeOf = (total, number) => Math.min(PART_BYTES, total - (number - 1) * PART_BYTES);
 
+const VALID_PACES = new Set(['fast', 'normal', 'slow']);
+const normalizePace = (val) => (VALID_PACES.has(val) ? val : undefined);
+const normalizeTemplate = (val) =>
+  typeof val === 'string' && /^[a-zA-Z0-9_-]{2,40}$/.test(val.trim()) ? val.trim() : undefined;
+
 export function mountMobileTakeUpload(router, { known, getSession, updateSession, storage }) {
   const active = new Set();
   function route(action, handler) {
@@ -34,9 +39,17 @@ export function mountMobileTakeUpload(router, { known, getSession, updateSession
   }
 
   route('prepare', async (body, session, sid, res) => {
-    const { size, type, nonce, duration } = body;
+    const { size, type, nonce, duration, cuttingPace, templateId } = body;
     if (!Number.isSafeInteger(size) || size < 1 || size > MAX_BYTES) throw fail(413, 'Recording must be between 1 byte and 512 MiB.');
     if (!formats.has(type) || typeof nonce !== 'string' || !/^[a-f0-9-]{36}$/i.test(nonce)) throw fail(400, 'Invalid phone recording.');
+    const safePace = normalizePace(cuttingPace);
+    const safeTemplate = normalizeTemplate(templateId);
+    if (safePace || safeTemplate) {
+      updateSession(sid, {
+        ...(safePace ? { cuttingPace: safePace } : {}),
+        ...(safeTemplate ? { templateId: safeTemplate } : {}),
+      });
+    }
     let upload = session.phoneUpload;
     if (upload && upload.nonce === nonce && (upload.size !== size || upload.type !== type)) throw fail(409, 'Recording changed. Start a new take.');
     if (!upload || upload.nonce !== nonce) {
@@ -84,6 +97,14 @@ export function mountMobileTakeUpload(router, { known, getSession, updateSession
   route('finish', async (body, session, sid, res) => {
     const upload = session.phoneUpload;
     if (!upload || upload.nonce !== body.nonce) throw fail(409, 'This upload is no longer active.');
+    const safePace = normalizePace(body?.cuttingPace);
+    const safeTemplate = normalizeTemplate(body?.templateId);
+    if (safePace || safeTemplate) {
+      updateSession(sid, {
+        ...(safePace ? { cuttingPace: safePace } : {}),
+        ...(safeTemplate ? { templateId: safeTemplate } : {}),
+      });
+    }
     let rawParts;
     try {
       rawParts = await storage.listPhoneParts(upload);

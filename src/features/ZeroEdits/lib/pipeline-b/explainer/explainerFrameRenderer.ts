@@ -57,6 +57,8 @@ export function renderExplainerFrameToCanvas(
   const { scenes, words, duration, palette, layoutMode, brollImages } = options;
 
   ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.clearRect(0, 0, W, H);
 
   const isHidden = (id?: string) => {

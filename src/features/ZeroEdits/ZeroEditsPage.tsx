@@ -151,21 +151,75 @@ export default function ZeroEditsPage() {
     }
   }, [studio.isMobilePreviewOpen, studio.activeHeaderTab, studio.setIsMobilePreviewOpen]);
 
-  const applySessionMetadata = (fullScriptText: string, title: string, duration = 28) => {
+  const normalizeEditPace = (val?: string | null): "fast" | "normal" | "slow" | undefined => {
+    if (val === "fast" || val === "normal" || val === "slow") return val;
+    return undefined;
+  };
+  const normalizeEditTemplate = (
+    val?: string | null
+  ): "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery" | undefined => {
+    if (
+      val === "cutout" ||
+      val === "storyExplainer" ||
+      val === "auto" ||
+      val === "clay3d" ||
+      val === "motion3d" ||
+      val === "gallery"
+    ) {
+      return val;
+    }
+    return undefined;
+  };
+
+  const applySessionMetadata = (
+    fullScriptText: string,
+    title: string,
+    duration = 28,
+    preferences?: { cuttingPace?: "fast" | "normal" | "slow"; templateId?: string }
+  ) => {
+    let storedPace: string | null = null;
+    let storedTemplate: string | null = null;
+    try {
+      storedPace = sessionStorage.getItem("zeroLens.phoneTakePace");
+      storedTemplate = sessionStorage.getItem("zeroLens.phoneTakeTemplate");
+    } catch {}
+    const resolvedPace = normalizeEditPace(preferences?.cuttingPace) || normalizeEditPace(storedPace) || "fast";
+    const resolvedTemplate =
+      normalizeEditTemplate(preferences?.templateId) ||
+      normalizeEditTemplate(storedTemplate) ||
+      "storyExplainer";
+
     studio.setEditVideoDuration(duration);
     studio.setEditScript(fullScriptText);
     studio.setShowEditScript(false);
     studio.setStudioMode("autoEdit");
-    studio.setAutoEditTemplate("storyExplainer");
+    studio.setCuttingPace(resolvedPace);
+    studio.setAutoEditTemplate(resolvedTemplate);
     studio.setInput(title);
     studio.setActiveHeaderTab("edit");
   };
 
-  const openRecordedTake = (videoFile: File, fullScriptText: string, title: string, duration = 28) => {
+  const openRecordedTake = (
+    videoFile: File,
+    fullScriptText: string,
+    title: string,
+    duration = 28,
+    preferences?: { cuttingPace?: "fast" | "normal" | "slow"; templateId?: string; autoStart?: boolean }
+  ) => {
     studio.phoneSourceRef.current = null;
     studio.editVideoFileRef.current = videoFile;
     studio.setEditVideoName(videoFile.name);
-    applySessionMetadata(fullScriptText, title, duration);
+    applySessionMetadata(fullScriptText, title, duration, preferences);
+    if (preferences?.autoStart) {
+      const desktopKey = `desktop-phone-${Date.now()}`;
+      try {
+        sessionStorage.setItem("zeroLens.startPhoneEdit", desktopKey);
+        sessionStorage.setItem("zeroLens.phoneTakeAutoStart", "1");
+        if (preferences.cuttingPace) sessionStorage.setItem("zeroLens.phoneTakePace", preferences.cuttingPace);
+        if (preferences.templateId) sessionStorage.setItem("zeroLens.phoneTakeTemplate", preferences.templateId);
+      } catch {}
+      setReadyForAutoEdit(desktopKey);
+    }
     recordPageActivity(
       "edit",
       "Edit • Video Studio",
@@ -183,6 +237,21 @@ export default function ZeroEditsPage() {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("phoneTake") || sessionStorage.getItem("zeroLens.phoneTake");
     if (!id) return;
+    const urlPace = params.get("pace");
+    const urlTemplate = params.get("template");
+    const urlAutoStart = params.get("autoStart");
+    if (urlPace === "fast" || urlPace === "normal" || urlPace === "slow") {
+      try { sessionStorage.setItem("zeroLens.phoneTakePace", urlPace); } catch {}
+    }
+    if (urlTemplate) {
+      try { sessionStorage.setItem("zeroLens.phoneTakeTemplate", urlTemplate); } catch {}
+    }
+    if (urlAutoStart === "1") {
+      try {
+        sessionStorage.setItem("zeroLens.phoneTakeAutoStart", "1");
+        sessionStorage.setItem("zeroLens.startPhoneEdit", id);
+      } catch {}
+    }
     if (params.has("phoneTake") && params.get("stored") !== "1") {
       window.history.replaceState({}, "", "/edits");
     }
@@ -243,7 +312,13 @@ export default function ZeroEditsPage() {
           type: cached.mimeType || cached.blob.type || "video/webm",
         });
         setReadyForAutoEdit(id!);
-        receive.current(cachedFile, cached.script, cached.title || "Live Reel Take", cached.duration || 28);
+        receive.current(
+          cachedFile,
+          cached.script,
+          cached.title || "Live Reel Take",
+          cached.duration || 28,
+          { cuttingPace: cached.cuttingPace, templateId: cached.templateId }
+        );
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
         if (window.location.search.includes("phoneTake=")) {
@@ -270,9 +345,19 @@ export default function ZeroEditsPage() {
         .join("\n");
       const takeTitle = session?.title || "Live Reel Take";
       const takeDuration = session?.takeSeconds || 28;
+      const sessionPrefs = {
+        cuttingPace: session?.cuttingPace,
+        templateId: session?.templateId,
+      };
+      if (sessionPrefs.cuttingPace) {
+        try { sessionStorage.setItem("zeroLens.phoneTakePace", sessionPrefs.cuttingPace); } catch {}
+      }
+      if (sessionPrefs.templateId) {
+        try { sessionStorage.setItem("zeroLens.phoneTakeTemplate", sessionPrefs.templateId); } catch {}
+      }
 
       // Sync script & studio state immediately while video streams in.
-      applyMetaRef.current(scriptText, takeTitle, takeDuration);
+      applyMetaRef.current(scriptText, takeTitle, takeDuration, sessionPrefs);
 
       if (!session?.hasVideo) {
         sessionStorage.removeItem("zeroLens.phoneTake");
@@ -294,7 +379,7 @@ export default function ZeroEditsPage() {
       if (cached) {
         const file = new File([cached.blob], cached.fileName, { type: cached.mimeType });
         setReadyForAutoEdit(id!);
-        receive.current(file, scriptText, takeTitle, takeDuration);
+        receive.current(file, scriptText, takeTitle, takeDuration, sessionPrefs);
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
         return;
@@ -312,7 +397,7 @@ export default function ZeroEditsPage() {
         type: blob.type || session.videoType || "video/webm",
       });
       setReadyForAutoEdit(id!);
-      receive.current(file, scriptText, takeTitle, takeDuration);
+      receive.current(file, scriptText, takeTitle, takeDuration, sessionPrefs);
       sessionStorage.removeItem("zeroLens.phoneTake");
     }
 
@@ -339,13 +424,40 @@ export default function ZeroEditsPage() {
 
   React.useEffect(() => {
     if (!readyForAutoEdit || studio.studioMode !== "autoEdit" || !studio.editVideoName) return;
-    if (sessionStorage.getItem("zeroLens.startPhoneEdit") !== readyForAutoEdit) return;
+    if (studio.isGenerating || studio.isGeneratingCode) return;
+    if (!studio.editVideoFileRef.current && !studio.phoneSourceRef.current) return;
+    const startFlag = sessionStorage.getItem("zeroLens.startPhoneEdit");
+    const autoFlag = sessionStorage.getItem("zeroLens.phoneTakeAutoStart");
+    if (startFlag !== readyForAutoEdit && autoFlag !== "1") return;
+
+    const chosenPace = normalizeEditPace(sessionStorage.getItem("zeroLens.phoneTakePace"));
+    const chosenTemplate = normalizeEditTemplate(sessionStorage.getItem("zeroLens.phoneTakeTemplate"));
+
     sessionStorage.removeItem("zeroLens.startPhoneEdit");
+    sessionStorage.removeItem("zeroLens.phoneTakeAutoStart");
+    sessionStorage.removeItem("zeroLens.phoneTakePace");
+    sessionStorage.removeItem("zeroLens.phoneTakeTemplate");
+    setReadyForAutoEdit("");
     setPhoneError("");
-    // Do NOT auto-submit immediately: let the creator choose Fast / Normal / Slow pace
-    // and template in the Edit console before clicking "Auto-Edit Video".
-    studio.textareaRef.current?.focus();
-  }, [readyForAutoEdit, studio.studioMode, studio.editVideoName, studio.textareaRef]);
+
+    if (chosenPace) studio.setCuttingPace(chosenPace);
+    if (chosenTemplate) studio.setAutoEditTemplate(chosenTemplate);
+    void studio.handleSend(undefined, undefined, {
+      cuttingPace: chosenPace,
+      autoEditTemplate: chosenTemplate,
+    });
+  }, [
+    readyForAutoEdit,
+    studio.studioMode,
+    studio.editVideoName,
+    studio.isGenerating,
+    studio.isGeneratingCode,
+    studio.handleSend,
+    studio.setCuttingPace,
+    studio.setAutoEditTemplate,
+    studio.editVideoFileRef,
+    studio.phoneSourceRef,
+  ]);
 
   const importPercent =
     phoneImportProgress?.total && phoneImportProgress.total > 0
@@ -381,18 +493,23 @@ export default function ZeroEditsPage() {
       }
     >
       {phoneError && (
-        <div
-          role="alert"
-          className="fixed bottom-20 right-4 z-[9998] flex items-center gap-3 rounded-2xl border border-red-500/40 bg-[#181216] px-4 py-3 text-xs text-red-200 shadow-xl"
-        >
-          <span>{phoneError}</span>
-          <button
-            type="button"
-            onClick={() => setPhoneError("")}
-            className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/20"
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] inset-x-0 sm:left-auto sm:right-4 z-[100012] flex justify-center sm:justify-end px-3 sm:px-0 pointer-events-none">
+          <div
+            role="alert"
+            className="pointer-events-auto inline-flex items-center gap-2 max-w-[min(92vw,330px)] rounded-full border border-rose-500/45 bg-[#120E14]/95 px-3 py-1.5 text-[11px] text-rose-100 shadow-[0_8px_24px_rgba(0,0,0,0.75)] backdrop-blur-xl"
           >
-            Dismiss
-          </button>
+            <span className="mono rounded-full border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase text-rose-300 shrink-0">
+              SYNC
+            </span>
+            <span className="truncate">{phoneError}</span>
+            <button
+              type="button"
+              onClick={() => setPhoneError("")}
+              className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-white/20 shrink-0 cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
         </div>
       )}
       {isImportingPhoneTake && !phoneImportBackground && (
@@ -436,19 +553,21 @@ export default function ZeroEditsPage() {
         </div>
       )}
       {isImportingPhoneTake && phoneImportBackground && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-20 right-4 z-[9998] flex items-center gap-3 rounded-2xl border border-[#D5FF40]/35 bg-[#12141C]/95 px-4 py-2.5 text-xs text-white shadow-xl backdrop-blur-md"
-        >
-          <Film className="h-4 w-4 animate-pulse text-[#D5FF40]" />
-          <span>
-            {importPercent !== null
-              ? `Syncing take... ${importPercent}%`
-              : phoneImportProgress
-                ? `Syncing take (${formatMb(phoneImportProgress.loaded)})...`
-                : "Syncing take..."}
-          </span>
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] inset-x-0 sm:left-auto sm:right-4 z-[100012] flex justify-center sm:justify-end px-3 sm:px-0 pointer-events-none">
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto inline-flex items-center gap-2 max-w-[min(92vw,300px)] rounded-full border border-[#D5FF40]/40 bg-[#0E1119]/95 px-3 py-1.5 text-[11px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+          >
+            <Film className="h-3.5 w-3.5 animate-pulse text-[#D5FF40] shrink-0" />
+            <span className="truncate">
+              {importPercent !== null
+                ? `Syncing take · ${importPercent}%`
+                : phoneImportProgress
+                  ? `Syncing · ${formatMb(phoneImportProgress.loaded)}`
+                  : "Syncing take…"}
+            </span>
+          </div>
         </div>
       )}
       {/* Mobile Drawer */}

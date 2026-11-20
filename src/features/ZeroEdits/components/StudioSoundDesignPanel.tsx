@@ -69,14 +69,26 @@ export default function StudioSoundDesignPanel({
   const activeCues = cues.filter((c) => !muted.has(c.beatIndex));
   const totalSec = beats.reduce((m, b) => Math.max(m, typeof b.end === "number" ? b.end : 0), 0);
 
-  const renderFullTrack = async () => {
+  const renderFullTrack = async (
+    overrideMap: Record<number, SceneSoundKind> = overrides,
+    mutedSet: Set<number> = muted
+  ) => {
     setRendering(true);
     setError("");
     try {
-      const hasManualAdjustments = Object.keys(overrides).length > 0 || muted.size > 0;
+      const rebuiltCues = planStudioSoundDesign(beats)
+        .map((cue) => {
+          const ov = overrideMap[cue.beatIndex];
+          return ov && ov !== cue.kind
+            ? { ...cue, kind: ov, label: SOUND_LABELS[ov], description: `${SOUND_LABELS[ov]} — scene ${cue.beatIndex + 1} (creator swapped)` }
+            : cue;
+        })
+        .filter((c) => !mutedSet.has(c.beatIndex));
+
+      const hasManualAdjustments = Object.keys(overrideMap).length > 0 || mutedSet.size > 0;
       const payloadBeats = beats.map((beat, i) => {
-        const cue = activeCues.find((c) => c.beatIndex === i);
-        const existingSoundId = !overrides[i] ? cue?.soundId || (beat.sfxCues?.[0] as any)?.soundId : undefined;
+        const cue = rebuiltCues.find((c) => c.beatIndex === i);
+        const existingSoundId = !overrideMap[i] ? cue?.soundId || (beat.sfxCues?.[0] as any)?.soundId : undefined;
         if (!hasManualAdjustments && !cue) {
           const { sfxCues: _ignored, ...rest } = beat || {};
           return { ...rest, sound: beat.sound || "" };
@@ -116,12 +128,14 @@ export default function StudioSoundDesignPanel({
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || "Sound track render failed.");
       if (!json.data?.url) throw new Error("No sounds were needed for this story.");
-      const resolvedUrl = String(json.data.url).startsWith("/api/")
-        ? getApiUrl(json.data.url)
-        : json.data.url;
+      const rawUrl = String(json.data.url);
+      const bustUrl = rawUrl.includes("?") ? `${rawUrl}&t=${Date.now()}` : `${rawUrl}?t=${Date.now()}`;
+      const resolvedUrl = bustUrl.startsWith("/api/")
+        ? getApiUrl(bustUrl)
+        : bustUrl;
       onSoundTrackGenerated?.({
         url: resolvedUrl,
-        count: json.data.count ?? json.data.cues?.length ?? activeCues.length,
+        count: json.data.count ?? json.data.cues?.length ?? rebuiltCues.length,
         cues: json.data.cues || [],
       });
     } catch (err: any) {
@@ -216,8 +230,10 @@ export default function StudioSoundDesignPanel({
                     aria-label="Swap sound"
                     onClick={() => {
                       const next = nextSoundKind(cue.kind, cue.beatIndex);
-                      setOverrides((p) => ({ ...p, [cue.beatIndex]: next }));
+                      const nextOverrides = { ...overrides, [cue.beatIndex]: next };
+                      setOverrides(nextOverrides);
                       playSceneSound(next, cue.intensity);
+                      void renderFullTrack(nextOverrides, muted);
                     }}
                     className="grid size-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] transition hover:border-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
                   >
@@ -227,14 +243,13 @@ export default function StudioSoundDesignPanel({
                     type="button"
                     title={isMuted ? "Unmute" : "Mute"}
                     aria-label={isMuted ? "Unmute" : "Mute"}
-                    onClick={() =>
-                      setMuted((p) => {
-                        const n = new Set(p);
-                        if (n.has(cue.beatIndex)) n.delete(cue.beatIndex);
-                        else n.add(cue.beatIndex);
-                        return n;
-                      })
-                    }
+                    onClick={() => {
+                      const nextMuted = new Set(muted);
+                      if (nextMuted.has(cue.beatIndex)) nextMuted.delete(cue.beatIndex);
+                      else nextMuted.add(cue.beatIndex);
+                      setMuted(nextMuted);
+                      void renderFullTrack(overrides, nextMuted);
+                    }}
                     className="grid size-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] transition hover:border-[#FF3B5C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
                   >
                     <Icon3DMute className="size-3.5" />
@@ -251,7 +266,7 @@ export default function StudioSoundDesignPanel({
         <div className="mt-2.5">
           <button
             type="button"
-            onClick={renderFullTrack}
+            onClick={() => void renderFullTrack()}
             disabled={rendering || !beats.length}
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] px-3 py-2 text-[11.5px] font-bold text-[#0A0B0E] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40 cursor-pointer"
           >

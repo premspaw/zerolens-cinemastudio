@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, CheckCircle2, X, Download, AlertCircle, ImageDown } from "lucide-react";
 import { getApiUrl } from "../../../config/apiConfig";
 import { useGalleryShareFile } from "../utils/mobileGallerySave";
@@ -35,136 +36,182 @@ export default function StudioDownloadNotification({
     notification?.blob
   );
 
-  if (!notification?.isOpen) return null;
-
   const isMobileBrowser =
     galleryShare.isMobile ||
     (typeof navigator !== "undefined" &&
       /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
-  const showGalleryBtn = galleryShare.canShareFiles || isMobileBrowser;
 
-  return (
-    <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-w-sm md:top-auto md:left-auto md:translate-x-0 md:translate-y-0 md:bottom-6 md:right-6 md:w-full z-[99999] bg-[#14161D] text-white border-2 border-[#D5FF40] rounded-2xl p-4 shadow-[0_15px_50px_rgba(0,0,0,0.85)] animate-fade-in flex flex-col gap-2.5">
-      <div className="flex items-center justify-between border-b border-[#2A2E3D] pb-2">
-        <div className="flex items-center gap-2">
+  useEffect(() => {
+    if (!notification?.isOpen) return;
+    if (notification.status === "downloading") return;
+    if (notification.status === "ready" && galleryShare.isSharing) return;
+
+    const timeoutMs =
+      notification.status === "error"
+        ? 3600
+        : isMobileBrowser
+          ? 4500
+          : 2600;
+
+    const timer = setTimeout(() => {
+      onClose();
+    }, timeoutMs);
+    return () => clearTimeout(timer);
+  }, [
+    notification?.isOpen,
+    notification?.status,
+    notification?.downloadUrl,
+    galleryShare.isSharing,
+    isMobileBrowser,
+    onClose,
+  ]);
+
+  if (!notification?.isOpen) return null;
+
+  const showGalleryBtn = galleryShare.canShareFiles || isMobileBrowser;
+  const isError = notification.status === "error";
+  const isReady = notification.status === "ready";
+
+  const borderClass = isError
+    ? "border-rose-500/55"
+    : isReady
+      ? "border-[#00FF87]/50"
+      : "border-[#D5FF40]/50";
+
+  const badgeClass = isError
+    ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+    : isReady
+      ? "border-[#00FF87]/40 bg-[#00FF87]/15 text-[#00FF87]"
+      : "border-[#D5FF40]/40 bg-[#D5FF40]/15 text-[#D5FF40]";
+
+  const badgeLabel = isError ? "ERR" : isReady ? "SAVED" : "EXPORT";
+  const statusText = isError
+    ? notification.message || "Download failed"
+    : isReady
+      ? (showGalleryBtn ? "Reel ready to save" : notification.filename || "Downloaded MP4")
+      : "Preparing MP4…";
+
+  const capsuleNode = (
+    <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] md:bottom-5 inset-x-0 md:left-auto md:right-5 z-[100018] flex justify-center md:justify-end px-3 md:px-0 pointer-events-none">
+      <div
+        role={isError ? "alert" : "status"}
+        aria-live="polite"
+        className={`pointer-events-auto inline-flex items-center gap-2 max-w-[min(92vw,340px)] bg-[#0E1119]/95 backdrop-blur-xl text-white border ${borderClass} rounded-full px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.78)] transition-all`}
+      >
+        <div
+          className={`w-5 h-5 rounded-full shrink-0 grid place-items-center ${
+            isError
+              ? "bg-rose-500/15 text-rose-400"
+              : isReady
+                ? "bg-[#00FF87]/15 text-[#00FF87]"
+                : "bg-[#D5FF40]/15 text-[#D5FF40]"
+          }`}
+        >
           {notification.status === "downloading" ? (
-            <div className="w-5 h-5 rounded-full bg-[#D5FF40]/20 grid place-items-center">
-              <Loader2 size={13} className="animate-spin text-[#D5FF40]" />
-            </div>
-          ) : notification.status === "error" ? (
-            <div className="w-5 h-5 rounded-full bg-rose-500/20 grid place-items-center">
-              <AlertCircle size={13} className="text-rose-400" />
-            </div>
+            <Loader2 size={12} className="animate-spin" />
+          ) : isError ? (
+            <AlertCircle size={12} />
           ) : (
-            <div className="w-5 h-5 rounded-full bg-emerald-500/20 grid place-items-center">
-              <CheckCircle2 size={13} className="text-emerald-400" />
-            </div>
+            <CheckCircle2 size={12} />
           )}
-          <span className="mono text-[11px] font-bold tracking-wider uppercase text-white">
-            {notification.status === "downloading"
-              ? "DOWNLOADING REEL"
-              : notification.status === "error"
-              ? "DOWNLOAD ERROR"
-              : "DOWNLOAD READY"}
-          </span>
         </div>
+
+        <span
+          className={`mono text-[8.5px] font-extrabold tracking-wider uppercase px-1.5 py-0.5 rounded-full border shrink-0 leading-none ${badgeClass}`}
+        >
+          {badgeLabel}
+        </span>
+
+        <span
+          className="text-[11px] font-semibold text-white/95 truncate max-w-[140px]"
+          title={notification.message || notification.filename}
+        >
+          {statusText}
+        </span>
+
+        {isReady && showGalleryBtn && (
+          <button
+            type="button"
+            onClick={async () => {
+              await galleryShare.saveToGallery();
+            }}
+            disabled={galleryShare.isSharing}
+            className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#D5FF40] hover:bg-[#E5FF7A] text-[#0A0B0E] px-2 py-0.5 mono text-[9.5px] font-extrabold transition active:scale-95 cursor-pointer disabled:opacity-60"
+          >
+            {galleryShare.isSharing ? (
+              <Loader2 size={10} className="animate-spin" />
+            ) : (
+              <ImageDown size={10} />
+            )}
+            <span>Save</span>
+          </button>
+        )}
+
+        {isReady && resolvedDownloadUrl && (
+          <a
+            href={resolvedDownloadUrl}
+            download={notification.filename}
+            onClick={async (e) => {
+              if (
+                !resolvedDownloadUrl.startsWith("blob:") &&
+                !resolvedDownloadUrl.startsWith("data:")
+              ) {
+                if (isMobileBrowser) {
+                  setTimeout(onClose, 700);
+                  return;
+                }
+                e.preventDefault();
+                try {
+                  const res = await fetch(resolvedDownloadUrl, { cache: "no-store" });
+                  const ctype = (res.headers.get("content-type") || "").toLowerCase();
+                  if (res.ok && !ctype.includes("text/html") && !ctype.includes("application/json")) {
+                    const blob = await res.blob();
+                    if (blob.size >= 4096) {
+                      const blobUrl = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = blobUrl;
+                      a.download = notification.filename;
+                      document.body.appendChild(a);
+                      a.click();
+                      setTimeout(() => {
+                        try { document.body.removeChild(a); } catch {}
+                        setTimeout(() => {
+                          try { URL.revokeObjectURL(blobUrl); } catch {}
+                        }, 60000);
+                      }, 1000);
+                      setTimeout(onClose, 600);
+                      return;
+                    }
+                  }
+                } catch (_) {}
+                window.location.href = resolvedDownloadUrl;
+                setTimeout(onClose, 600);
+                return;
+              }
+              setTimeout(onClose, 600);
+            }}
+            className="shrink-0 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 hover:bg-white/20 text-white px-2 py-0.5 mono text-[9.5px] font-bold transition cursor-pointer"
+          >
+            <Download size={10} />
+            <span>MP4</span>
+          </a>
+        )}
+
         <button
           type="button"
           onClick={onClose}
-          className="w-6 h-6 rounded-full hover:bg-[#1C1F2B] grid place-items-center text-white/60 hover:text-white transition cursor-pointer"
+          aria-label="Dismiss download notification"
+          className="w-4 h-4 rounded-full hover:bg-white/10 grid place-items-center text-white/50 hover:text-white transition cursor-pointer shrink-0"
         >
-          <X size={13} />
+          <X size={10} />
         </button>
-      </div>
-      <div className="text-[12px] space-y-0.5">
-        <p className="font-bold text-white truncate">{notification.filename}</p>
-        <p className="text-[11px] text-[#C0C2B8]">
-          {showGalleryBtn && notification.status === "ready"
-            ? galleryShare.feedback || galleryShare.hint
-            : notification.message}
-        </p>
-      </div>
-      {showGalleryBtn && notification.status === "ready" && (
-        <button
-          type="button"
-          onClick={galleryShare.saveToGallery}
-          disabled={galleryShare.isSharing}
-          className="w-full py-2.5 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] mono text-[11px] font-extrabold text-center transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
-        >
-          {galleryShare.isSharing || (galleryShare.isPreparing && !galleryShare.isPrepared) ? (
-            <Loader2 size={13} className="animate-spin" />
-          ) : (
-            <ImageDown size={14} />
-          )}
-          <span>
-            {galleryShare.isSharing
-              ? "Opening Gallery Menu..."
-              : galleryShare.isPreparing && !galleryShare.isPrepared
-              ? "Preparing for Gallery..."
-              : "Save to Gallery"}
-          </span>
-        </button>
-      )}
-      <div className="flex items-center gap-2 pt-0.5">
-        <a
-          href={resolvedDownloadUrl}
-          download={notification.filename}
-          onClick={async (e) => {
-            if (
-              !resolvedDownloadUrl.startsWith("blob:") &&
-              !resolvedDownloadUrl.startsWith("data:")
-            ) {
-              if (isMobileBrowser) {
-                // Allow native mobile browser attachment download directly from the server URL
-                return;
-              }
-              e.preventDefault();
-              try {
-                const res = await fetch(resolvedDownloadUrl, { cache: "no-store" });
-                const ctype = (res.headers.get("content-type") || "").toLowerCase();
-                if (res.ok && !ctype.includes("text/html") && !ctype.includes("application/json")) {
-                  const blob = await res.blob();
-                  if (blob.size >= 4096) {
-                    const blobUrl = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = blobUrl;
-                    a.download = notification.filename;
-                    document.body.appendChild(a);
-                    a.click();
-                    setTimeout(() => {
-                      try {
-                        document.body.removeChild(a);
-                      } catch {}
-                      setTimeout(() => {
-                        try { URL.revokeObjectURL(blobUrl); } catch {}
-                      }, 60000);
-                    }, 1000);
-                    return;
-                  }
-                }
-              } catch (_) {}
-              window.location.href = resolvedDownloadUrl;
-            }
-          }}
-          className={`flex-1 py-2 px-3 rounded-xl mono text-[11px] font-bold text-center transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer ${
-            showGalleryBtn && notification.status === "ready"
-              ? "bg-[#1C202E] hover:bg-[#272D40] border border-[#2A2E3D] text-white"
-              : "bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E]"
-          }`}
-        >
-          <Download size={13} />
-          <span>{showGalleryBtn && notification.status === "ready" ? "Save to Files (.MP4)" : "Save Video (.MP4)"}</span>
-        </a>
-        <a
-          href={resolvedDownloadUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="py-2 px-3 rounded-xl bg-[#0A0B0E] border border-[#2A2E3D] hover:bg-[#1C1F2B] text-white mono text-[11px] text-center transition cursor-pointer"
-        >
-          Open ↗
-        </a>
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined" && document.body) {
+    return createPortal(capsuleNode, document.body);
+  }
+  return capsuleNode;
 }
 

@@ -395,12 +395,18 @@ export default function createPipelineBRouter(deps = {}) {
         : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl || st?.cloudVideoUrl);
       const wantDownload = req.query.download === '1' || req.query.download === 'true';
       const proxyUpstreamDownload = async (upstreamUrl) => {
-        const upstream = await fetch(upstreamUrl, { method: req.method === 'HEAD' ? 'HEAD' : 'GET' });
-        if (!upstream.ok) return false;
+        const reqHeaders = req.headers.range ? { Range: req.headers.range } : undefined;
+        const upstream = await fetch(upstreamUrl, {
+          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+          ...(reqHeaders ? { headers: reqHeaders } : {}),
+        });
+        if (!upstream.ok && upstream.status !== 206) return false;
         const upstreamLen = upstream.headers.get('content-length');
+        const upstreamRange = upstream.headers.get('content-range');
         const ext = isSfx ? 'wav' : 'mp4';
         res.setHeader('Content-Type', upstream.headers.get('content-type') || contentType);
         if (upstreamLen) res.setHeader('Content-Length', upstreamLen);
+        if (upstreamRange) res.setHeader('Content-Range', upstreamRange);
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader(
@@ -408,11 +414,11 @@ export default function createPipelineBRouter(deps = {}) {
           `${wantDownload ? 'attachment' : 'inline'}; filename="ZeroLens_${runId}_${type}.${ext}"`
         );
         if (req.method === 'HEAD') {
-          res.status(200).end();
+          res.status(upstream.status === 206 ? 206 : 200).end();
           return true;
         }
         if (!upstream.body) return false;
-        res.status(200);
+        res.status(upstream.status === 206 ? 206 : 200);
         const nodeStream = typeof upstream.body.pipe === 'function' ? upstream.body : Readable.fromWeb(upstream.body);
         nodeStream.on('error', () => {
           if (!res.headersSent) res.status(502).end();
@@ -426,12 +432,8 @@ export default function createPipelineBRouter(deps = {}) {
       };
 
       if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) {
-        if (wantDownload || isSfx) {
-          const proxied = await proxyUpstreamDownload(cloudUrl).catch(() => false);
-          if (proxied) return;
-        } else {
-          return res.redirect(302, cloudUrl);
-        }
+        const proxied = await proxyUpstreamDownload(cloudUrl).catch(() => false);
+        if (proxied) return;
       }
 
       // Probe R2 CDN keys directly in case container restarted and ephemeral state.json was cleared
@@ -448,13 +450,8 @@ export default function createPipelineBRouter(deps = {}) {
           for (const r2Key of candidateKeys) {
             const candidateUrl = storage.getPublicUrl(r2Key);
             if (!candidateUrl) continue;
-            if (wantDownload || isSfx) {
-              const proxied = await proxyUpstreamDownload(candidateUrl).catch(() => false);
-              if (proxied) return;
-            } else {
-              const head = await fetch(candidateUrl, { method: 'HEAD' }).catch(() => null);
-              if (head?.ok) return res.redirect(302, candidateUrl);
-            }
+            const proxied = await proxyUpstreamDownload(candidateUrl).catch(() => false);
+            if (proxied) return;
           }
         }
       } catch (_) {}

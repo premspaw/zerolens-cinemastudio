@@ -130,21 +130,21 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
               label: "⚡ Fast",
               desc: "Tight jump cuts & snappy energy",
               title: "Fast editing: tight jump cuts (>= 0.22s) and snappy, energetic visual pacing",
-              activeClass: "bg-amber-500/20 text-amber-200 border-amber-400/40",
+              activeClass: "bg-[#261E10] text-amber-200 border-amber-400/55 shadow-[0_0_12px_rgba(245,158,11,0.18)]",
             },
             {
               id: "normal" as const,
               label: "Normal",
               desc: "Balanced natural editorial rhythm",
               title: "Normal editing: balanced natural cuts (>= 0.38s) and editorial animation rhythm",
-              activeClass: "bg-emerald-500/20 text-emerald-200 border-emerald-400/40",
+              activeClass: "bg-[#0F241D] text-emerald-200 border-emerald-400/55 shadow-[0_0_12px_rgba(16,185,129,0.18)]",
             },
             {
               id: "slow" as const,
               label: "🐢 Slow",
               desc: "Full thoughts & unhurried visuals",
               title: "Slow editing: waits for full word/thought completion (>= 0.70s) with unhurried visuals",
-              activeClass: "bg-indigo-500/20 text-indigo-200 border-indigo-400/40",
+              activeClass: "bg-[#191C36] text-indigo-200 border-indigo-400/55 shadow-[0_0_12px_rgba(99,102,241,0.18)]",
             },
           ];
           const activePace = paceOptions.find((o) => o.id === cuttingPace) || paceOptions[0];
@@ -175,8 +175,9 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
                     left: `${pacePos.left}px`,
                     bottom: `${pacePos.bottom}px`,
                     opacity: pacePos.ready ? 1 : 0,
+                    backgroundColor: "#161A26",
                   }}
-                  className="fixed w-52 rounded-2xl border border-[#2A2E3D] bg-[#14161D]/98 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.65)] p-1.5 z-[10010] flex flex-col gap-1"
+                  className="fixed w-56 rounded-2xl border border-[#3D4663] bg-[#161A26] shadow-[0_18px_48px_rgba(0,0,0,0.88),0_0_0_1px_rgba(213,255,64,0.12)] p-1.5 z-[10010] flex flex-col gap-1"
                 >
                   {paceOptions.map((opt) => {
                     const isActive = cuttingPace === opt.id;
@@ -191,15 +192,15 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
                           setIsPaceOpen(false);
                         }}
                         title={opt.title}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 transition cursor-pointer ${
+                        className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition cursor-pointer ${
                           isActive
                             ? `${opt.activeClass} border`
-                            : "text-[#C0C2B8] hover:text-white hover:bg-[#1C1F2B] border border-transparent"
+                            : "bg-[#10131C] text-[#E2E8F0] hover:text-white hover:bg-[#22283A] border border-white/10"
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="mono text-[11px] font-bold leading-tight">{opt.label}</div>
-                          <div className="text-[9.5px] opacity-75 truncate">{opt.desc}</div>
+                          <div className="text-[9.5px] opacity-80 truncate">{opt.desc}</div>
                         </div>
                         {isActive && <Check size={12} className="shrink-0" />}
                       </button>

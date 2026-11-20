@@ -597,7 +597,7 @@ export async function exportExactExplainerMp4(params: {
       }
 
       if (frameFormData) {
-        const frameBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+        const frameBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.96));
         if (!frameBlob) throw new Error(`Could not encode fallback frame ${f}.`);
         frameFormData.append(`frame_${f}`, frameBlob, `frame_${f}.jpg`);
       }

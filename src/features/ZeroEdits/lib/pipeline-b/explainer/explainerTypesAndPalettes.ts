@@ -632,12 +632,30 @@ export function inferYappingPropFromPhrase(
     };
   }
 
-  // 12. Brain / Mindset / Think / Learn / Focus
-  if (/\b(brain|mind|mindset|think|thinking|focus|habit|dopamine|neuro|learn)\b/.test(combined)) {
+  // 12. Decision / Skill / Action / Education
+  if (/\b(decision|decisions|choice|choices|skill|skills|learn\w*|study|educat\w*|lesson|lessons|step|steps|habit|habits|practice|master\w*|knowledge)\b/.test(combined)) {
+    return {
+      propKind: "build_blocks",
+      chipLabel: shortKeywords.slice(0, 16),
+      subBadge: "SKILL & ACTION",
+    };
+  }
+
+  // 13. Opportunity / Transformation / Future Breakthrough
+  if (/\b(opportunity|opportunities|change|changes|transform\w*|year|years|future|potential|unlock|possible|completely|journey|compound)\b/.test(combined)) {
+    return {
+      propKind: "future_rocket",
+      chipLabel: shortKeywords.slice(0, 16),
+      subBadge: "BREAKTHROUGH",
+    };
+  }
+
+  // 14. Brain / Mindset / Think / Wonder / Insight
+  if (/\b(brain|mind|mindset|think|thinking|focus|dopamine|neuro|wonder\w*|imagine|clarity|idea)\b/.test(combined)) {
     return {
       propKind: "brain_synapse",
       chipLabel: shortKeywords.slice(0, 16),
-      subBadge: "MINDSET",
+      subBadge: "INSIGHT",
     };
   }
 

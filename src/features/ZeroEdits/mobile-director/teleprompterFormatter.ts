@@ -30,9 +30,9 @@ export interface FormatTeleprompterInput {
   teleprompterPhrases?: TeleprompterPhraseInput[];
 }
 
-const TERMINAL_PUNCT = /[.!?…]$/;
-const CLAUSE_BREAK_PUNCT = /[;—–:]$/;
-const COMMA_PUNCT = /,$/;
+const TERMINAL_PUNCT = /[.!?…]["')\]}]*$/;
+const CLAUSE_BREAK_PUNCT = /[;—–:]["')\]}]*$/;
+const COMMA_PUNCT = /,["')\]}]*$/;
 const TRAILING_DANGLING = new Set(["the", "a", "an", "to", "on", "in", "at", "of", "and", "for", "with", "or"]);
 const CLAUSE_PIVOTS = new Set([
   "but",
@@ -80,6 +80,34 @@ function summarizeDirective(raw?: string, maxWords = 6): string {
   return allWords.join(" ");
 }
 
+function mergeShortTokenChunks(chunks: string[][], minWords = 4): string[][] {
+  if (chunks.length <= 1) return chunks;
+  const out = chunks.map((c) => [...c]);
+
+  while (out.length > 1) {
+    // Always absorb short trailing fragments into the preceding line first
+    if (out[out.length - 1].length < minWords) {
+      const tail = out.pop()!;
+      out[out.length - 1].push(...tail);
+      continue;
+    }
+    const shortIdx = out.findIndex((c) => c.length < minWords);
+    if (shortIdx === -1) break;
+    if (shortIdx === 0) {
+      const head = out.shift()!;
+      out[0] = [...head, ...out[0]];
+    } else if (shortIdx === out.length - 1 || out[shortIdx - 1].length <= out[shortIdx + 1].length) {
+      const [removed] = out.splice(shortIdx, 1);
+      out[shortIdx - 1].push(...removed);
+    } else {
+      const [removed] = out.splice(shortIdx, 1);
+      out[shortIdx] = [...removed, ...out[shortIdx]];
+    }
+  }
+
+  return out;
+}
+
 function splitDeterministicChunks(rawWords: string[]): string[][] {
   if (!rawWords.length) return [];
 
@@ -89,14 +117,28 @@ function splitDeterministicChunks(rawWords: string[]): string[][] {
   for (let i = 0; i < rawWords.length; i++) {
     const word = rawWords[i];
     const remaining = rawWords.length - i - 1;
+    const isLast = i === rawWords.length - 1;
     current.push(word);
 
-    const endsSentence = TERMINAL_PUNCT.test(word);
-    const endsClauseMark = CLAUSE_BREAK_PUNCT.test(word) && current.length >= 4 && remaining >= 3;
-    const isVeryLongCommaBreak = COMMA_PUNCT.test(word) && current.length >= 20 && remaining >= 5;
-    const isLast = i === rawWords.length - 1;
+    if (isLast) continue;
 
-    if (!isLast && (endsSentence || endsClauseMark || isVeryLongCommaBreak)) {
+    const nextClean = normalizeToken(rawWords[i + 1] || "");
+    const endsSentence = TERMINAL_PUNCT.test(word) && current.length >= 4 && remaining >= 4;
+    const endsClauseMark =
+      (CLAUSE_BREAK_PUNCT.test(word) || COMMA_PUNCT.test(word)) &&
+      current.length >= 7 &&
+      remaining >= 5;
+    const hitsPivotBoundary =
+      current.length >= 9 &&
+      remaining >= 5 &&
+      !TRAILING_DANGLING.has(normalizeToken(word)) &&
+      (CLAUSE_PIVOTS.has(nextClean) || CONJUNCTION_PIVOTS.has(nextClean));
+    const hitsMaxCap =
+      current.length >= 13 &&
+      remaining >= 5 &&
+      !TRAILING_DANGLING.has(normalizeToken(word));
+
+    if (endsSentence || endsClauseMark || hitsPivotBoundary || hitsMaxCap) {
       chunks.push(current);
       current = [];
     }
@@ -106,13 +148,7 @@ function splitDeterministicChunks(rawWords: string[]): string[][] {
     chunks.push(current);
   }
 
-  // Never leave a tiny 1-2 word trailing fragment
-  if (chunks.length >= 2 && chunks[chunks.length - 1].length <= 2) {
-    const lastChunk = chunks.pop()!;
-    chunks[chunks.length - 1].push(...lastChunk);
-  }
-
-  return chunks;
+  return mergeShortTokenChunks(chunks, 4);
 }
 
 function pickEmphasisIndices(chunk: string[], customEmphasis?: string[]): Set<number> {
@@ -246,7 +282,57 @@ function tryAlignAiPhrases(
     });
   }
 
-  return cursor === expectedCount ? built : null;
+  if (cursor !== expectedCount) return null;
+
+  // Never allow 1-3 word trailing/orphan phrases in AI-supplied chunks
+  while (built.length > 1) {
+    if (built[built.length - 1].words.length < 4) {
+      const tail = built.pop()!;
+      const prev = built[built.length - 1];
+      built[built.length - 1] = {
+        words: [...prev.words, ...tail.words],
+        bracketCue: prev.bracketCue || tail.bracketCue,
+        pitchNote: prev.pitchNote || tail.pitchNote || null,
+        pauseMs: tail.pauseMs ?? prev.pauseMs,
+      };
+      continue;
+    }
+    const shortIdx = built.findIndex((p) => p.words.length < 4);
+    if (shortIdx === -1) break;
+    if (shortIdx === 0) {
+      const head = built.shift()!;
+      const next = built[0];
+      built[0] = {
+        words: [...head.words, ...next.words],
+        bracketCue: head.bracketCue || next.bracketCue,
+        pitchNote: head.pitchNote || next.pitchNote || null,
+        pauseMs: next.pauseMs ?? head.pauseMs,
+      };
+    } else if (
+      shortIdx === built.length - 1 ||
+      built[shortIdx - 1].words.length <= built[shortIdx + 1].words.length
+    ) {
+      const [removed] = built.splice(shortIdx, 1);
+      const prev = built[shortIdx - 1];
+      built[shortIdx - 1] = {
+        words: [...prev.words, ...removed.words],
+        bracketCue: prev.bracketCue || removed.bracketCue,
+        pitchNote: prev.pitchNote || removed.pitchNote || null,
+        pauseMs: removed.pauseMs ?? prev.pauseMs,
+      };
+    } else {
+      const [removed] = built.splice(shortIdx, 1);
+      const next = built[shortIdx];
+      built[shortIdx] = {
+        words: [...removed.words, ...next.words],
+        bracketCue: removed.bracketCue || next.bracketCue,
+        pitchNote: removed.pitchNote || next.pitchNote || null,
+        pauseMs: next.pauseMs ?? removed.pauseMs,
+      };
+    }
+  }
+
+  return built;
 }
 
 /**

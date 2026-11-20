@@ -117,10 +117,10 @@ export function createRenderExportRouter(ctx) {
           try {
             const st = JSON.parse(fs.readFileSync(statePath, 'utf8'));
             if (!cleanAudioPath) {
-              cleanFallbackUrl = st.cleanVideoUrl || st.editPlan?.cleanVideoUrl || st.rawVideoUrl || '';
+              cleanFallbackUrl = st.cloudCleanVideoUrl || st.cleanVideoUrl || st.editPlan?.cleanVideoUrl || st.rawVideoUrl || '';
             }
             if (!sfxAudioPath) {
-              sfxFallbackUrl = st.soundEffectsUrl || st.soundEffectsTrack?.url || '';
+              sfxFallbackUrl = st.cloudSfxUrl || st.soundEffectsUrl || st.soundEffectsTrack?.url || '';
             }
           } catch {}
         }
@@ -231,7 +231,24 @@ export function createRenderExportRouter(ctx) {
         }
       }
 
-      let hasSfx = await probeHasAudioStream(sfxAudioPath);
+      let hasSfx = false;
+      const isCustomSwappedSfx = Boolean(
+        sfxUrl &&
+        (!resolvedRunId || !String(sfxUrl).includes(`/api/pipeline-b/media/${resolvedRunId}/sfx`))
+      );
+      if (isCustomSwappedSfx) {
+        const fetchedCustomSfx = await downloadAudioSourceToTemp(
+          sfxUrl,
+          path.join(tempDir, 'sfx_custom_source.wav')
+        ).catch(() => null);
+        if (fetchedCustomSfx && await probeHasAudioStream(fetchedCustomSfx)) {
+          sfxAudioPath = fetchedCustomSfx;
+          hasSfx = true;
+        }
+      }
+      if (!hasSfx) {
+        hasSfx = await probeHasAudioStream(sfxAudioPath);
+      }
       if (!hasSfx && (sfxUrl || sfxFallbackUrl)) {
         const fetchedSfx = await downloadAudioSourceToTemp(
           sfxUrl || sfxFallbackUrl,
@@ -256,7 +273,7 @@ export function createRenderExportRouter(ctx) {
         if (hasVoiceAudio && useSfx) {
           ffArgs.push(
             '-filter_complex',
-            '[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=1.0[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=5:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]',
+            '[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.06:ratio=2.2:attack=20:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]',
             '-map', '0:v:0',
             '-map', '[outa]',
             '-c:a', 'aac', '-b:a', '192k',
@@ -284,8 +301,9 @@ export function createRenderExportRouter(ctx) {
 
         ffArgs.push(
           '-c:v', 'libx264',
-          '-preset', 'veryfast',
-          '-crf', '21',
+          '-profile:v', 'high',
+          '-preset', 'fast',
+          '-crf', '17',
           '-pix_fmt', 'yuv420p',
           '-movflags', '+faststart',
           outputPath
@@ -506,7 +524,7 @@ export function createRenderExportRouter(ctx) {
       args.push(
         '-filter_complex', filters.join(';'),
         '-map', '0:v', '-map', audioMap,
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
         outputPath
       );

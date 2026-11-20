@@ -285,10 +285,14 @@ export function generateModularReelBundle({
     ].join('\n');
   });
 
-  const body = safeScenes.map((sc, i) => generatedCodes[i] || generateTier2ComponentCode(sc, i)).join('\n\n');
-  const table = safeScenes.map((sc) => {
+  const resolvedCodes = safeScenes.map((sc, i) => generatedCodes[i] || generateTier2ComponentCode(sc, i));
+  const body = resolvedCodes.join('\n\n');
+  const table = safeScenes.map((sc, i) => {
     const b = sc.safeBox || computePostZoomSafeBox((sc.scene || 1) - 1, sc.zoom || 1.12);
-    return `  { start: ${sc.start}, end: ${sc.end}, tier: '${sc.tier || 'tier1_rhythm'}', local: ${sc.local ? 'true' : 'false'}, box: { x: ${b.x}, y: ${b.y}, w: ${b.width}, h: ${b.height} }, C: Scene${sc.scene} }`;
+    const code = resolvedCodes[i] || '';
+    const isNoop = /\breturn\s+null\s*;/.test(code) && !/<svg|<div/.test(code);
+    const effectiveTier = isNoop ? 'tier1_rhythm' : (sc.tier || 'tier1_rhythm');
+    return `  { start: ${sc.start}, end: ${sc.end}, tier: '${effectiveTier}', local: ${sc.local ? 'true' : 'false'}, box: { x: ${b.x}, y: ${b.y}, w: ${b.width}, h: ${b.height} }, C: Scene${sc.scene} }`;
   }).join(',\n');
 
   const masterReelTsx = [

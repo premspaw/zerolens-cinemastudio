@@ -170,15 +170,21 @@ export default function StudioMobilePreviewGalleryTab({
 
   const activeTitle = effectiveMessage ? formatShortReelTitle(effectiveMessage) : "Active Reel";
 
+  const isPipelineBReel = Boolean(
+    effectiveMessage?.pipeline === "pipeline-b" ||
+    effectiveMessage?.pipelineBRunId ||
+    effectiveMessage?.editPlan?.runId ||
+    effectiveMessage?.editPlan?.planId
+  );
+
   const directReadyMediaUrl = React.useMemo(() => {
-    const raw =
-      effectiveMessage?.audioStory?.finalVideoUrl ||
-      effectiveMessage?.finalDownloadUrl ||
-      effectiveMessage?.videoUrl ||
-      "";
+    if (isPipelineBReel && !effectiveMessage?.audioStory?.finalVideoUrl) {
+      return "";
+    }
+    const raw = effectiveMessage?.audioStory?.finalVideoUrl || "";
     if (!raw) return "";
     return raw.startsWith("/api/") ? getApiUrl(raw) : raw;
-  }, [effectiveMessage]);
+  }, [effectiveMessage, isPipelineBReel]);
 
   const directMediaFilename = `${activeTitle.replace(/[^a-zA-Z0-9_-]/g, "_") || "ZeroEdits_Reel"}.mp4`;
   const directGalleryShare = useGalleryShareFile(

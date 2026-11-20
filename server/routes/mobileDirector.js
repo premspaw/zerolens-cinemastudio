@@ -117,8 +117,20 @@ export function mountMobileDirector(router, { root, getSession, updateSession, a
         fs.unlinkSync(req.file.path);
         return res.status(415).json({ error: `Unsupported recording format (${type || 'unknown'}). Use MP4 or WebM.` });
       }
-      updateSession(id, { hasVideo: true, status: 'completed', mediaKey: req.file.filename, takeSeconds: Math.min(3600, Math.max(1,Number(req.body?.duration) || 1)),
-        videoFileName: `phone-take.${ext}`, videoType: type });
+      const validPace = ['fast', 'normal', 'slow'].includes(req.body?.cuttingPace) ? req.body.cuttingPace : undefined;
+      const validTemplate = typeof req.body?.templateId === 'string' && /^[a-zA-Z0-9_-]{2,40}$/.test(req.body.templateId.trim())
+        ? req.body.templateId.trim()
+        : undefined;
+      updateSession(id, {
+        hasVideo: true,
+        status: 'completed',
+        mediaKey: req.file.filename,
+        takeSeconds: Math.min(3600, Math.max(1, Number(req.body?.duration) || 1)),
+        videoFileName: `phone-take.${ext}`,
+        videoType: type,
+        ...(validPace ? { cuttingPace: validPace } : {}),
+        ...(validTemplate ? { templateId: validTemplate } : {}),
+      });
       res.json({ success: true });
     } catch (err) { fs.rmSync(req.file.path, { force: true }); throw err; }
   });

@@ -54,6 +54,9 @@ export function detectVisualMetaphor(text = '') {
   if (/\b(check|proven|correct|true|win|success|done|hack|secret|verified|solution|rule)\b/i.test(t)) {
     return 'verified_shield';
   }
+  if (/\b(year|years|change|changes|decision|decisions|choice|choices|skill|skills|opportunity|opportunities|learn|learning|lesson|lessons|step|steps|habit|habits|mindset|future|life|goal|goals|path|transform|unlock|wonder|wondered|knowledge|study|improve|progress|journey|compound)\b/i.test(t)) {
+    return 'educational_pathway';
+  }
   return 'dynamic_concept';
 }
 
@@ -424,71 +427,82 @@ export function generateCraftSvgSceneCode(sc, idx = 0, safeBox = null) {
 }`;
   }
 
-  if (sc.allowTextOnlyFallback === false) {
-    return `function Scene${sc.scene}({ t, p }) { return null; }`;
+  if (metaphor === 'educational_pathway') {
+    return `function Scene${sc.scene}({ t, p }) {
+  const pop = Math.min(1, Math.max(0, t / 0.28));
+  const scale = 0.9 + 0.1 * Math.sin(pop * Math.PI * 0.5);
+  const s1 = Math.min(1, Math.max(0, t / 0.25));
+  const s2 = Math.min(1, Math.max(0, (t - 0.22) / 0.28));
+  const s3 = Math.min(1, Math.max(0, (t - 0.48) / 0.30));
+  const lineDraw = Math.round((1 - Math.min(1, Math.max(0, (t - 0.1) / 0.75))) * 340);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", transform: "scale(" + scale + ")", opacity: ${fadeExpr}, pointerEvents: "none", zIndex: 30 }}>
+      <div style={{ width: 410, padding: "18px 22px", borderRadius: ${theme.radius}, background: "${theme.cardBg}", border: "${theme.cardBorder}", boxShadow: "${theme.shadow}", backdropFilter: "blur(14px)", display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{ fontSize: 10, fontWeight: 900, background: "${theme.pillBg}", color: "${theme.pillText}", padding: "3px 9px", borderRadius: 999, letterSpacing: 0.9, textTransform: "uppercase" }}>${subTag || '1-YEAR COMPOUND PATH'}</span>
+          <span style={{ fontSize: 10, fontWeight: 800, color: "${accent}" }}>+365D</span>
+        </div>
+        <span style={{ fontSize: 19, fontWeight: 900, color: "${theme.textPrimary}", fontFamily: "${theme.fontFamily}", lineHeight: 1.15 }}>${headline}</span>
+        <svg width="366" height="96" viewBox="0 0 366 96" style={{ overflow: "visible" }}>
+          <path d="M 38 70 Q 112 68 183 46 T 328 20" fill="none" stroke="${theme.trackStroke}" strokeWidth="4" strokeLinecap="round" />
+          <path d="M 38 70 Q 112 68 183 46 T 328 20" fill="none" stroke="${accent}" strokeWidth="4" strokeLinecap="round" strokeDasharray="340" strokeDashoffset={lineDraw} />
+          <g transform={"translate(38,70) scale(" + (0.6 + 0.4 * s1) + ")"} opacity={s1}>
+            <circle r="13" fill="${accent}28" stroke="${accent}" strokeWidth="2.5" />
+            <circle r="4.5" fill="${accent}" />
+            <text y="24" textAnchor="middle" fill="${theme.textPrimary}" fontSize="9.5" fontWeight="900">DECISION</text>
+          </g>
+          <g transform={"translate(183,46) scale(" + (0.6 + 0.4 * s2) + ")"} opacity={s2}>
+            <circle r="14" fill="${accent}30" stroke="${accent}" strokeWidth="2.5" />
+            <path d="M-5,0 L-1,4 L6,-4" fill="none" stroke="${accent}" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            <text y="25" textAnchor="middle" fill="${theme.textPrimary}" fontSize="9.5" fontWeight="900">NEW SKILL</text>
+          </g>
+          <g transform={"translate(328,20) scale(" + (0.6 + 0.4 * s3) + ")"} opacity={s3}>
+            <circle r={16 + pulse * 4} fill="${accent}22" />
+            <circle r="14" fill="${accent}" />
+            <path d="M-4,4 L4,-4 M0,-4 L4,-4 L4,0" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            <text y="27" textAnchor="middle" fill="${accent}" fontSize="9.5" fontWeight="900">BREAKTHROUGH</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  );
+}`;
   }
 
-  // Default / Context-Styled Concept Callout (Paper / Minimal / Tactile / Glass)
+  const badgeSpec = metaphor === 'money_finance'
+    ? { tag: subTag || 'VALUE & ROI', icon: '<text x="16" y="21" textAnchor="middle" fill="' + accent + '" fontSize="16" fontWeight="900">$</text>', bars: [0.35, 0.58, 0.92] }
+    : metaphor === 'hazard_alert'
+      ? { tag: subTag || 'AVOID THIS TRAP', icon: '<path d="M16,6 L27,25 L5,25 Z" fill="none" stroke="' + accent + '" strokeWidth="2.4" strokeLinejoin="round" /><line x1="16" y1="13" x2="16" y2="19" stroke="' + accent + '" strokeWidth="2.4" strokeLinecap="round" /><circle cx="16" cy="22" r="1.4" fill="' + accent + '" />', bars: [0.85, 0.5, 0.25] }
+      : metaphor === 'verified_shield'
+        ? { tag: subTag || 'PROVEN RULE', icon: '<path d="M16,5 L25,9 V16 C25,21.5 21,25.5 16,27.5 C11,25.5 7,21.5 7,16 V9 Z" fill="' + accent + '22" stroke="' + accent + '" strokeWidth="2.2" /><path d="M11.5,16 L14.5,19 L20.5,13" fill="none" stroke="' + accent + '" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />', bars: [0.65, 0.85, 1] }
+        : { tag: subTag || 'KEY INSIGHT', icon: '<circle cx="8" cy="22" r="3" fill="' + accent + '" /><circle cx="17" cy="11" r="3.5" fill="' + accent + '" /><circle cx="26" cy="18" r="3" fill="' + accent + '" /><path d="M8,22 L17,11 L26,18" fill="none" stroke="' + accent + '" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />', bars: [0.42, 0.72, 0.96] };
+
+  // Context-Styled Animated Concept Callout (Paper / Minimal / Tactile / Glass)
   return `function Scene${sc.scene}({ t, p }) {
   const pop = Math.min(1, Math.max(0, t / 0.25));
   const scale = 0.88 + 0.12 * Math.sin(pop * Math.PI * 0.5);
   const floatY = Math.sin(t * 2.6) * 3.5;
-  const sweep = Math.min(1, Math.max(0, (t - 0.15) / 0.45));
+  const sweep = Math.min(1, Math.max(0, (t - 0.12) / 0.45));
+  const b0 = Math.round(${badgeSpec.bars[0]} * 44 * sweep);
+  const b1 = Math.round(${badgeSpec.bars[1]} * 44 * sweep);
+  const b2 = Math.round(${badgeSpec.bars[2]} * 44 * sweep);
   return (
-    <div style={{
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      transform: "scale(" + scale + ") translateY(" + floatY + "px)",
-      opacity: ${fadeExpr},
-      pointerEvents: "none",
-      zIndex: 30
-    }}>
-      <div style={{
-        padding: "18px 24px",
-        borderRadius: ${theme.radius},
-        background: "${theme.cardBg}",
-        border: "${theme.cardBorder}",
-        boxShadow: "${theme.shadow}",
-        backdropFilter: "blur(14px)",
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
-        maxWidth: 410
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{
-            fontSize: 10,
-            fontWeight: 900,
-            background: "${theme.pillBg}",
-            color: "${theme.pillText}",
-            padding: "3px 9px",
-            borderRadius: 999,
-            letterSpacing: 0.9,
-            textTransform: "uppercase"
-          }}>${subTag}</span>
-          <svg width="24" height="24" viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="9" fill="${accent}22" stroke="${accent}" strokeWidth="2.5" />
-            <path d="M8,12 L11,15 L16,9" fill="none" stroke="${accent}" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+    <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", transform: "scale(" + scale + ") translateY(" + floatY + "px)", opacity: ${fadeExpr}, pointerEvents: "none", zIndex: 30 }}>
+      <div style={{ padding: "18px 24px", borderRadius: ${theme.radius}, background: "${theme.cardBg}", border: "${theme.cardBorder}", boxShadow: "${theme.shadow}", backdropFilter: "blur(14px)", display: "flex", flexDirection: "column", gap: 10, maxWidth: 410 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+          <span style={{ fontSize: 10, fontWeight: 900, background: "${theme.pillBg}", color: "${theme.pillText}", padding: "3px 9px", borderRadius: 999, letterSpacing: 0.9, textTransform: "uppercase" }}>${badgeSpec.tag}</span>
+          <svg width="32" height="32" viewBox="0 0 32 32">${badgeSpec.icon}</svg>
         </div>
-        <span style={{
-          fontSize: 20,
-          fontWeight: 900,
-          color: "${theme.textPrimary}",
-          fontFamily: "${theme.fontFamily}",
-          lineHeight: 1.15
-        }}>${headline}</span>
-        <div style={{
-          height: 4,
-          width: Math.round(sweep * 100) + "%",
-          borderRadius: 4,
-          background: "${accent}"
-        }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <svg width="58" height="46" viewBox="0 0 58 46" style={{ flexShrink: 0 }}>
+            <rect x="4" y={44 - b0} width="12" height={Math.max(4, b0)} rx="4" fill="${accent}55" />
+            <rect x="22" y={44 - b1} width="12" height={Math.max(4, b1)} rx="4" fill="${accent}99" />
+            <rect x="40" y={44 - b2} width="12" height={Math.max(4, b2)} rx="4" fill="${accent}" />
+          </svg>
+          <span style={{ fontSize: 20, fontWeight: 900, color: "${theme.textPrimary}", fontFamily: "${theme.fontFamily}", lineHeight: 1.15 }}>${headline}</span>
+        </div>
+        <div style={{ height: 4, width: Math.round(sweep * 100) + "%", borderRadius: 4, background: "${accent}" }} />
       </div>
     </div>
   );

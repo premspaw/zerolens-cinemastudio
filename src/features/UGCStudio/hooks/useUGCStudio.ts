@@ -192,7 +192,7 @@ export function useUGCStudio() {
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 5000);
+    setTimeout(() => setToast(null), 2400);
   };
 
   const handleApiError = (e: any, context: string) => {

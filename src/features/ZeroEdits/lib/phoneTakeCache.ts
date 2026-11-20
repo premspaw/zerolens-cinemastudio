@@ -8,6 +8,8 @@ export interface CachedPhoneTake {
   duration: number;
   savedAt: number;
   nonce?: string;
+  cuttingPace?: "fast" | "normal" | "slow";
+  templateId?: string;
 }
 
 const DB_NAME = "zeroLensPhoneTakeCache";

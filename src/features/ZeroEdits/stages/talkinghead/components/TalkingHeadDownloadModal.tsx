@@ -34,7 +34,7 @@ export default function TalkingHeadDownloadModal({
   const showGalleryBtn = galleryShare.canShareFiles || galleryShare.isMobile;
 
   const modalNode = (
-    <div className="fixed inset-0 z-[10055] max-lg:pb-[84px] bg-[#0C0C0E]/92 backdrop-blur-md flex flex-col items-center justify-center p-5 text-center text-white select-none animate-fade-in font-['Poppins',sans-serif]">
+    <div className="fixed inset-0 z-[10055] max-lg:pb-[84px] bg-[#0C0C0E]/95 backdrop-blur-md flex flex-col items-center justify-center p-5 text-center text-white select-none animate-fade-in font-['Poppins',sans-serif]">
       <div className="w-full max-w-[340px] max-h-full overflow-y-auto rounded-2xl border border-[#2A2E3D] bg-[#11131A] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.85)] flex flex-col items-center">
         {downloadModal.status === "rendering" || downloadModal.status === "downloading" ? (
           <div className="w-full flex flex-col items-center">

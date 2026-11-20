@@ -80,10 +80,24 @@ const CAMERA_QUALITY_PRESETS: Record<
   MobileQualityPreset,
   { label: string; sub: string; width: number; height: number; fps: number; bitrate: number }
 > = {
-  hd24: { label: "HD · 24fps", sub: "Lightest · Best for Mobile", width: 1280, height: 720, fps: 24, bitrate: 2_200_000 },
-  fhd24: { label: "1080p · 24fps", sub: "Sharp · Film Motion", width: 1920, height: 1080, fps: 24, bitrate: 3_800_000 },
-  fhd30: { label: "1080p · 30fps", sub: "Standard High Res", width: 1920, height: 1080, fps: 30, bitrate: 5_500_000 },
+  hd24: { label: "HD · 24fps", sub: "Compact · Balanced 720p", width: 1280, height: 720, fps: 24, bitrate: 4_500_000 },
+  fhd24: { label: "1080p · 24fps", sub: "Sharp · Film Motion", width: 1920, height: 1080, fps: 24, bitrate: 6_500_000 },
+  fhd30: { label: "1080p · 30fps", sub: "Crisp Full HD · Default", width: 1920, height: 1080, fps: 30, bitrate: 8_000_000 },
 };
+
+const TELEPROMPTER_PACE_OPTIONS: { id: "fast" | "normal" | "slow"; label: string }[] = [
+  { id: "fast", label: "Fast" },
+  { id: "normal", label: "Normal" },
+  { id: "slow", label: "Slow" },
+];
+
+const TELEPROMPTER_STYLE_OPTIONS: { id: string; label: string }[] = [
+  { id: "storyExplainer", label: "Yapping" },
+  { id: "motion3d", label: "3D Motion" },
+  { id: "auto", label: "Auto AI" },
+  { id: "clay3d", label: "Clay 3D" },
+  { id: "cutout", label: "Cutout" },
+];
 
 export default function MobileRecordPage() {
   const [beats, setBeats] = useState<Beat[]>([]);
@@ -102,7 +116,21 @@ export default function MobileRecordPage() {
       const saved = localStorage.getItem("zeroLens.mobileQualityPreset");
       if (saved === "hd24" || saved === "fhd24" || saved === "fhd30") return saved;
     } catch {}
-    return "hd24";
+    return "fhd30";
+  });
+  const [editPace, setEditPace] = useState<"fast" | "normal" | "slow">(() => {
+    try {
+      const saved = localStorage.getItem("zeroLens.teleprompter.pace");
+      if (saved === "fast" || saved === "normal" || saved === "slow") return saved;
+    } catch {}
+    return "fast";
+  });
+  const [editStyle, setEditStyle] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem("zeroLens.teleprompter.style");
+      if (saved && TELEPROMPTER_STYLE_OPTIONS.some((o) => o.id === saved)) return saved;
+    } catch {}
+    return "storyExplainer";
   });
   const [language, setLanguage] = useState("en-IN");
 
@@ -1304,7 +1332,7 @@ export default function MobileRecordPage() {
     }
     stream.current?.getTracks().forEach((t) => t.stop());
     setCamera(false);
-    const activePreset = CAMERA_QUALITY_PRESETS[presetOverride || qualityPreset] || CAMERA_QUALITY_PRESETS.hd24;
+    const activePreset = CAMERA_QUALITY_PRESETS[presetOverride || qualityPreset] || CAMERA_QUALITY_PRESETS.fhd30;
 
     // Increment camera session ID & reset framing check on every camera open or switch
     cameraSessionIdRef.current += 1;
@@ -1417,7 +1445,11 @@ export default function MobileRecordPage() {
       throw Error("Recording is unavailable in this browser.");
     }
     const type = [
+      "video/mp4;codecs=avc1.640028,mp4a.40.2",
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
       "video/mp4",
+      "video/webm;codecs=h264,opus",
+      "video/webm;codecs=vp9,opus",
       "video/webm;codecs=vp8,opus",
       "video/webm",
     ].find((t) => MediaRecorder.isTypeSupported(t));
@@ -1427,10 +1459,14 @@ export default function MobileRecordPage() {
     await voiceDirector.waitUntilIdle(3500);
     voiceDirector.stop();
 
-    const activePreset = CAMERA_QUALITY_PRESETS[qualityPreset] || CAMERA_QUALITY_PRESETS.hd24;
+    const activePreset = CAMERA_QUALITY_PRESETS[qualityPreset] || CAMERA_QUALITY_PRESETS.fhd30;
     let r: MediaRecorder;
     try {
-      r = new MediaRecorder(stream.current, { mimeType: type, videoBitsPerSecond: activePreset.bitrate });
+      r = new MediaRecorder(stream.current, {
+        mimeType: type,
+        videoBitsPerSecond: activePreset.bitrate,
+        audioBitsPerSecond: 128_000,
+      });
     } catch {
       r = new MediaRecorder(stream.current, { mimeType: type });
     }
@@ -1560,22 +1596,29 @@ export default function MobileRecordPage() {
       const form = new FormData();
       form.append("video", legacyFile(), fileName);
       form.append("duration", String(duration));
+      form.append("cuttingPace", editPace);
+      form.append("templateId", editStyle);
       setUploadPercent(45);
       await request("/api/mobile-director/take", { method: "POST", body: form });
       setUploadPercent(100);
     };
     try {
+      try {
+        localStorage.setItem("zeroLens.teleprompter.pace", editPace);
+        localStorage.setItem("zeroLens.teleprompter.style", editStyle);
+      } catch {}
       void savePhoneTakeToCache({ sessionId: session, blob: take, fileName, mimeType: normalizedMime,
-        script: beats.map((beat) => beat.spokenLine).join("\n"), title, duration, nonce });
+        script: beats.map((beat) => beat.spokenLine).join("\n"), title, duration, nonce,
+        cuttingPace: editPace, templateId: editStyle });
       let privateTake = false;
       try {
-        const plan = await post("prepare", { size: take.size, type: normalizedMime, nonce, duration });
+        const plan = await post("prepare", { size: take.size, type: normalizedMime, nonce, duration, cuttingPace: editPace, templateId: editStyle });
         privateTake = Boolean(plan.privateTake);
         if (plan.legacy) {
           await sendLegacyDirectUpload(plan.maxBytes || 100 * 1024 * 1024);
         } else if (!plan.complete) {
           await uploadMissingPhoneParts(take, plan, setUploadPercent);
-          const receipt = await post("finish", { nonce });
+          const receipt = await post("finish", { nonce, cuttingPace: editPace, templateId: editStyle });
           if (!receipt.complete) throw Error("Recording was not confirmed. Tap Send to retry.");
           privateTake = Boolean(receipt.privateTake);
         }
@@ -1591,10 +1634,15 @@ export default function MobileRecordPage() {
       try {
         sessionStorage.setItem("zeroLens.phoneTake", session);
         sessionStorage.setItem("zeroLens.startPhoneEdit", session);
+        sessionStorage.setItem("zeroLens.phoneTakePace", editPace);
+        sessionStorage.setItem("zeroLens.phoneTakeTemplate", editStyle);
+        sessionStorage.setItem("zeroLens.phoneTakeAutoStart", "1");
       } catch {}
       setSent(true);
       setTake(null);
-      location.assign(`/edits?phoneTake=${encodeURIComponent(session)}${privateTake ? "&stored=1" : ""}`);
+      location.assign(
+        `/edits?phoneTake=${encodeURIComponent(session)}${privateTake ? "&stored=1" : ""}&pace=${encodeURIComponent(editPace)}&template=${encodeURIComponent(editStyle)}&autoStart=1`
+      );
     } finally {
       uploadInFlight.current = false;
     }
@@ -1945,7 +1993,7 @@ export default function MobileRecordPage() {
                               }`}
                             >
                               <p
-                                style={{ fontSize: `${size}px`, lineHeight: 1.28 }}
+                                style={{ fontSize: `${size}px`, lineHeight: 1.32, textWrap: "pretty" as any }}
                                 className="font-['Space_Grotesk',sans-serif] font-bold tracking-[-0.01em] text-white drop-shadow-md"
                               >
                                 {phrase.words.map((wObj, localIdx) => {
@@ -1962,10 +2010,17 @@ export default function MobileRecordPage() {
                                         : recording
                                           ? "text-white/65 transition-colors duration-100"
                                           : "text-white/95";
+                                  // Keep final word glued with non-breaking space so CSS wrapping never leaves a 1-word widow
+                                  const sep =
+                                    localIdx > 0
+                                      ? phrase.words.length >= 3 && localIdx === phrase.words.length - 1
+                                        ? "\u00A0"
+                                        : " "
+                                      : "";
 
                                   return (
                                     <span key={wObj.wordIdx} className={toneClass}>
-                                      {localIdx > 0 ? " " : ""}
+                                      {sep}
                                       {wObj.word}
                                     </span>
                                   );
@@ -2210,8 +2265,8 @@ export default function MobileRecordPage() {
       {/* ── Bottom Floating Tactile Control Dock ─────────────────────────── */}
       <footer className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 flex w-full flex-col items-center gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-4 pt-6">
         {take ? (
-          /* Post Take Controls: Send to Studio / Retake */
-          <div className="flex w-full flex-col gap-2">
+          /* Post Take Controls: Edit Pace + Style + Send Directly to Auto-Edit */
+          <div className="flex w-full flex-col gap-2 rounded-2xl border border-white/15 bg-[#0A0B0E]/90 p-2.5 backdrop-blur-xl shadow-2xl">
             <div className="flex items-center justify-between px-1">
               <span className="font-mono text-[10px] font-bold text-[#D5FF40]">
                 Take Recorded ({seconds}s)
@@ -2220,6 +2275,72 @@ export default function MobileRecordPage() {
                 Say &quot;Send&quot; or &quot;Retake&quot;
               </span>
             </div>
+
+            {/* Edit Preference Picker: Pace & Visual Style */}
+            <div className="flex flex-col gap-1.5 rounded-xl border border-white/10 bg-black/50 p-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-zinc-400 shrink-0">
+                  Pace
+                </span>
+                <div className="flex items-center gap-1">
+                  {TELEPROMPTER_PACE_OPTIONS.map((opt) => {
+                    const active = editPace === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setEditPace(opt.id);
+                          try {
+                            localStorage.setItem("zeroLens.teleprompter.pace", opt.id);
+                          } catch {}
+                        }}
+                        className={`rounded-lg px-2 py-1 font-mono text-[10px] font-bold transition cursor-pointer ${
+                          active
+                            ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs"
+                            : "border border-white/10 bg-[#141720] text-zinc-300 hover:border-white/25"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-zinc-400 shrink-0">
+                  Style
+                </span>
+                <div className="flex flex-1 flex-wrap justify-end gap-1">
+                  {TELEPROMPTER_STYLE_OPTIONS.map((opt) => {
+                    const active = editStyle === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setEditStyle(opt.id);
+                          try {
+                            localStorage.setItem("zeroLens.teleprompter.style", opt.id);
+                          } catch {}
+                        }}
+                        className={`rounded-lg px-2 py-1 font-mono text-[10px] font-bold transition cursor-pointer ${
+                          active
+                            ? "bg-[#00FF87]/20 border border-[#00FF87]/60 text-[#00FF87]"
+                            : "border border-white/10 bg-[#141720] text-zinc-300 hover:border-white/25"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             <div className="flex w-full items-center gap-2.5">
               <button
                 type="button"
@@ -2231,7 +2352,7 @@ export default function MobileRecordPage() {
                     autoRecordArmedRef.current = true;
                   })
                 }
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-[#161922] py-3.5 font-mono text-xs font-bold uppercase text-white shadow-lg transition active:scale-95 cursor-pointer"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-[#161922] py-3 font-mono text-xs font-bold uppercase text-white shadow-lg transition active:scale-95 cursor-pointer"
               >
                 <RotateCcw size={14} />
                 <span>Retake</span>
@@ -2241,7 +2362,7 @@ export default function MobileRecordPage() {
                 type="button"
                 onClick={() => runAction(sendTakeToEdit)}
                 disabled={busy}
-                className="inline-flex flex-[2] items-center justify-center gap-2 rounded-2xl bg-[#D5FF40] py-3.5 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-xl shadow-[#D5FF40]/25 transition hover:bg-[#C0EC2B] active:scale-95 disabled:opacity-60 cursor-pointer"
+                className="inline-flex flex-[2] items-center justify-center gap-2 rounded-2xl bg-[#D5FF40] py-3 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-xl shadow-[#D5FF40]/25 transition hover:bg-[#C0EC2B] active:scale-95 disabled:opacity-60 cursor-pointer"
               >
                 {busy ? (
                   <>
@@ -2251,7 +2372,7 @@ export default function MobileRecordPage() {
                 ) : (
                   <>
                     <Send size={14} />
-                    <span>Send to AI Edit · 5 Shorts</span>
+                    <span>Send &amp; Auto-Edit</span>
                   </>
                 )}
               </button>

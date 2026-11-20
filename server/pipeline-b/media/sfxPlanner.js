@@ -379,34 +379,43 @@ export async function generatePipelineBSoundEffects({
  * Mixes clean video audio track with sfx.wav ducked under voice
  * using FFmpeg amix into the final export MP4.
  */
-export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath }) {
+export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null }) {
   return new Promise((resolve) => {
     if (!fs.existsSync(cleanPath)) {
       return resolve({ success: false, error: 'Clean video does not exist' });
     }
-    const hasSfx = Boolean(sfxPath && fs.existsSync(sfxPath));
+    const absCleanPath = path.resolve(cleanPath);
+    const absSfxPath = sfxPath ? path.resolve(sfxPath) : '';
+    const absOutputPath = path.resolve(outputPath);
+    const hasSfx = Boolean(absSfxPath && fs.existsSync(absSfxPath));
+    const hasAss = Boolean(assPath && fs.existsSync(assPath));
+    const assBase = hasAss ? path.basename(assPath) : '';
+    const videoFilter = hasAss
+      ? `[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,ass=${assBase},format=yuv420p[vout]`
+      : '[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p[vout]';
     const filterComplex = hasSfx
-      ? '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[vout];[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.75[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=5:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]'
-      : '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p[vout]';
+      ? `${videoFilter};[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.75[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=5:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+      : videoFilter;
 
     const args = [
       '-y',
-      '-i', cleanPath,
-      ...(hasSfx ? ['-i', sfxPath] : []),
+      '-i', absCleanPath,
+      ...(hasSfx ? ['-i', absSfxPath] : []),
       '-filter_complex', filterComplex,
       '-map', '[vout]',
       ...(hasSfx ? ['-map', '[aout]'] : ['-map', '0:a?']),
       '-c:v', 'libx264',
-      '-preset', 'veryfast',
-      '-crf', '21',
+      '-profile:v', 'high',
+      '-preset', 'fast',
+      '-crf', '18',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
       '-b:a', '192k',
       '-movflags', '+faststart',
-      outputPath,
+      absOutputPath,
     ];
 
-    const child = spawn('ffmpeg', args);
+    const child = spawn('ffmpeg', args, hasAss ? { cwd: path.dirname(assPath) } : undefined);
     const timeout = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch {}
       try { fs.copyFileSync(cleanPath, outputPath); } catch {}
