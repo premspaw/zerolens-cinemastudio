@@ -990,7 +990,7 @@ ${
         functionDeclarations: null,
         toolHandlers: null,
         maxToolRounds: 0,
-        timeoutMs: 240000,
+        timeoutMs: 280000,
       });
       candidateCode = extractCodeBlock(res1.text);
       modelUsed = res1.modelUsed;
@@ -1007,6 +1007,48 @@ ${
     } catch (err1) {
       primaryErr = err1;
       console.warn(`[/api/code engine=${engine}] Primary attempt failed:`, err1?.message);
+    }
+
+    // If medium-thinking codegen timed out (e.g. dense 30s+ multi-beat reel), retry once with low thinking
+    if (!candidateCode && primaryErr && /timeout|abort/i.test(String(primaryErr.message || '')) && codegenThinkingEffort !== 'low') {
+      console.warn(`[/api/code engine=${engine}] Primary attempt timed out; retrying once with low thinking...`);
+      try {
+        const resFast = await callUnifiedDirectorLLM({
+          deps,
+          role: 'coder',
+          engine: resolvedEngine,
+          modelOverride: model || null,
+          allowEngineOverride: explicitEngineOverride,
+          systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+          userPrompt: userCodePrompt,
+          reasoningEffort: 'low',
+          maxOutputTokens: 32768,
+          temperature: 0.55,
+          preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'neon' || engine === 'hydrogen' || engine === 'argon' || resolvedEngine === 'neon'),
+          enableGoogleSearch: false,
+          enableUrlContext: false,
+          enableContextCache: true,
+          functionDeclarations: null,
+          toolHandlers: null,
+          maxToolRounds: 0,
+          timeoutMs: 180000,
+        });
+        candidateCode = extractCodeBlock(resFast.text);
+        modelUsed = `${resFast.modelUsed} (fast-retry)`;
+        totalTokenUsage = addTokenUsage(
+          totalTokenUsage,
+          resFast.usage ||
+            buildTokenUsage({
+              systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+              userPrompt: userCodePrompt,
+              outputText: resFast.text || '',
+            })
+        );
+        lastSyntaxErr = sparkCodeSyntaxError(candidateCode);
+      } catch (fastErr) {
+        primaryErr = fastErr;
+        console.warn(`[/api/code engine=${engine}] Low-thinking retry failed:`, fastErr?.message);
+      }
     }
 
     // Quick syntax repair if code was returned with minor syntax issues
