@@ -28,8 +28,10 @@ export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4
     const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
     const chunksize = end - start + 1;
     const fileStream = fs.createReadStream(filePath, { start, end });
-    req.on('close', () => {
-      try { fileStream.destroy(); } catch {}
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        try { fileStream.destroy(); } catch {}
+      }
     });
     res.writeHead(206, {
       'Content-Range': `bytes ${start}-${end}/${fileSize}`,
@@ -41,8 +43,10 @@ export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4
     fileStream.pipe(res);
   } else {
     const fileStream = fs.createReadStream(filePath);
-    req.on('close', () => {
-      try { fileStream.destroy(); } catch {}
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        try { fileStream.destroy(); } catch {}
+      }
     });
     res.writeHead(200, {
       'Content-Length': fileSize,
@@ -678,7 +682,11 @@ export function createRenderExportRouter(ctx) {
         res.setHeader('Access-Control-Expose-Headers', 'X-Render-Download-Path, Content-Disposition, Content-Length');
         res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
         const stream = fs.createReadStream(cachedMp4Path);
-        req.on('close', () => stream.destroy());
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            try { stream.destroy(); } catch {}
+          }
+        });
         return stream.pipe(res);
       }
 
