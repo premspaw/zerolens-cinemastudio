@@ -723,7 +723,9 @@ export async function renderClayReelToMp4({
   const outMp4Path = path.join(workDir, 'out.mp4');
   const ffmpegBin = process.env.REELS_FFMPEG_PATH || ffmpegStatic || 'ffmpeg';
   const ffmpegThreads = String(Math.max(1, parseInt(process.env.FFMPEG_THREADS || '2', 10)));
-  const maxTabs = Math.max(1, Math.min(4, parseInt(process.env.RENDER_TABS || '2', 10)));
+  const cpuCount = Math.max(1, os.cpus()?.length || 2);
+  const defaultTabs = Math.max(2, Math.min(4, cpuCount - 1));
+  const maxTabs = Math.max(1, Math.min(6, parseInt(process.env.RENDER_TABS || String(defaultTabs), 10)));
 
   const ffArgs = [
     '-y',
@@ -836,11 +838,33 @@ export async function renderClayReelToMp4({
     const pages = await Promise.all(Array.from({ length: workerCount }, () => setupPage()));
     const chunkSize = Math.ceil(totalFrames / workerCount);
     let completedFrames = 0;
+    let nextWriteIdx = 0;
+    let flushPromise = Promise.resolve();
+
+    const flushReadyFrames = () => {
+      flushPromise = flushPromise.then(async () => {
+        while (nextWriteIdx < totalFrames && frames[nextWriteIdx]) {
+          const buf = frames[nextWriteIdx];
+          frames[nextWriteIdx] = null; // Free memory immediately as it streams to FFmpeg
+          nextWriteIdx++;
+          if (!ffProc.stdin.write(buf)) {
+            await new Promise((res) => ffProc.stdin.once('drain', res));
+          }
+        }
+      });
+      return flushPromise;
+    };
 
     await Promise.all(
       pages.map(async (p, wIdx) => {
         const start = wIdx * chunkSize;
         const end = Math.min(totalFrames, start + chunkSize);
+        let cdp = null;
+        try {
+          cdp = await context.newCDPSession(p);
+        } catch (_) {
+          cdp = null;
+        }
         for (let i = start; i < end; i++) {
           const t = +(i / fps).toFixed(4);
           await p.evaluate(async (timeSec) => {
@@ -850,7 +874,20 @@ export async function renderClayReelToMp4({
             }
             await new Promise((resolve) => requestAnimationFrame(resolve));
           }, t);
-          frames[i] = await p.screenshot({ type: 'jpeg', quality: 82 });
+          let buf;
+          if (cdp) {
+            const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 82 });
+            buf = Buffer.from(shot.data, 'base64');
+          } else {
+            buf = await p.screenshot({ type: 'jpeg', quality: 82 });
+          }
+          if (i === thumbIdx) {
+            try { fs.writeFileSync(thumbnailPath, buf); } catch (_) {}
+          }
+          frames[i] = buf;
+          if (i === nextWriteIdx) {
+            flushReadyFrames();
+          }
           completedFrames++;
           if (typeof onProgress === 'function' && (completedFrames % 8 === 0 || completedFrames === totalFrames)) {
             onProgress(0.05 + (completedFrames / totalFrames) * 0.85);
@@ -860,19 +897,7 @@ export async function renderClayReelToMp4({
     );
 
     if (typeof onProgress === 'function') onProgress(0.92);
-
-    if (frames[thumbIdx]) {
-      try { fs.writeFileSync(thumbnailPath, frames[thumbIdx]); } catch (_) {}
-    }
-
-    for (let i = 0; i < totalFrames; i++) {
-      const buf = frames[i];
-      if (!buf) continue;
-      if (!ffProc.stdin.write(buf)) {
-        await new Promise((res) => ffProc.stdin.once('drain', res));
-      }
-      frames[i] = null; // Free memory immediately as it streams to FFmpeg
-    }
+    await flushReadyFrames();
     ffProc.stdin.end();
   } catch (err) {
     try { ffProc.stdin.end(); } catch (_) {}
