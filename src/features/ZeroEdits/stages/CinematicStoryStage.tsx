@@ -72,7 +72,12 @@ export default function CinematicStoryStage({
     aspectRatio,
   });
 
-  if (style === "storyBeatReel" && finalVideoUrl) {
+  const isStoryBeatVideo = Boolean(
+    finalVideoUrl &&
+      (style === "storyBeatReel" || finalVideoUrl.includes("/api/story-beat-reel/"))
+  );
+
+  if (isStoryBeatVideo && finalVideoUrl) {
     const resolvedVideoUrl = finalVideoUrl.startsWith("/api/")
       ? getApiUrl(finalVideoUrl)
       : finalVideoUrl;

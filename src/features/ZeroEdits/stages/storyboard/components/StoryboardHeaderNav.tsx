@@ -75,7 +75,7 @@ export default function StoryboardHeaderNav({
     id: "cuts" | "scenes" | "transcript" | "sfx";
     label: string;
     count?: number | string;
-    Icon: React.ComponentType<{ size?: number; className?: string }>;
+    Icon: React.ComponentType<{ size?: number | string; className?: string }>;
   }> = isPipelineB
     ? [
         { id: "cuts", label: "Cuts", count: activeCutsCount, Icon: Scissors },

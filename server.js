@@ -315,10 +315,19 @@ const VERTEX_LOCATION = process.env.GOOGLE_LOCATION || 'us-central1';
 let _vertexAuth = null;
 let _vertexTokenCache = { token: null, expiry: 0 };
 
-const getVertexToken = async () => {
+const getVertexToken = async (forceRefresh = false) => {
     const now = Date.now();
-    if (_vertexTokenCache.token && _vertexTokenCache.expiry > now + 60_000) {
+    if (
+        !forceRefresh &&
+        typeof _vertexTokenCache.token === 'string' &&
+        _vertexTokenCache.token.length > 20 &&
+        _vertexTokenCache.expiry > now + 60_000
+    ) {
         return _vertexTokenCache.token;
+    }
+    if (forceRefresh) {
+        _vertexTokenCache = { token: null, expiry: 0 };
+        _vertexAuth = null;
     }
 
     try {
@@ -346,12 +355,16 @@ const getVertexToken = async () => {
 
         const client = await _vertexAuth.getClient();
         const tokenResponse = await client.getAccessToken();
-        const token = tokenResponse.token || tokenResponse;
-        
-        _vertexTokenCache = { token, expiry: now + 55 * 60 * 1000 };
-        console.log(`[VERTEX_AUTH] ✅ Token refreshed for ${VERTEX_PROJECT_ID} (expires in ~55m)`);
-        return token;
+        const token = typeof tokenResponse === 'string' ? tokenResponse : tokenResponse?.token || null;
+        if (!token || typeof token !== 'string' || token.trim().length < 20) {
+            throw new Error('GoogleAuth returned an empty or non-string OAuth2 access token');
+        }
+        const realExpiry = Number(client?.credentials?.expiry_date) || (now + 50 * 60 * 1000);
+        _vertexTokenCache = { token: token.trim(), expiry: Math.min(realExpiry, now + 50 * 60 * 1000) };
+        console.log(`[VERTEX_AUTH] ✅ Token refreshed for ${VERTEX_PROJECT_ID} (expires in ~50m)`);
+        return _vertexTokenCache.token;
     } catch (err) {
+        _vertexTokenCache = { token: null, expiry: 0 };
         console.error(`[VERTEX_AUTH] ❌ Token refresh failed:`, err.message);
         return null;
     }

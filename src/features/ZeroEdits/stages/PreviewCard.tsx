@@ -616,7 +616,7 @@ export default function PreviewCard({
         duration={audioStory.duration}
         aspectRatio={audioStory.aspectRatio || aspectRatio}
         topic={audioStory.title || topic}
-        style={format === "clay3d" ? "clay3d" : audioStory.style}
+        style={format === "storyBeatReel" ? "storyBeatReel" : format === "clay3d" ? "clay3d" : audioStory.style}
         runId={audioStory.runId}
       />
     );
