@@ -2021,10 +2021,12 @@ export function useZeroEditsStudio() {
         return handleRecreateSingleScene(activeMessage, sceneIdx, instruction);
       }
 
+      const explicitScript = editScript.trim();
       const customScript =
-        userNote.length > 220 || userNote.split("\n").filter(Boolean).length >= 3
+        explicitScript ||
+        (userNote.length > 220 || userNote.split("\n").filter(Boolean).length >= 3
           ? userNote
-          : "";
+          : "");
 
       if (!audioFile && !userNote && !customScript && !refImgFile) return;
 

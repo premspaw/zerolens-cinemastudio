@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { getApiUrl } from "../../../config/apiConfig";
 import {
   CinematicStoryScene,
   CinematicWordItem,
@@ -72,7 +73,10 @@ export default function CinematicStoryStage({
   });
 
   if (style === "storyBeatReel" && finalVideoUrl) {
-    const downloadHref = `${finalVideoUrl}${finalVideoUrl.includes("?") ? "&" : "?"}download=1`;
+    const resolvedVideoUrl = finalVideoUrl.startsWith("/api/")
+      ? getApiUrl(finalVideoUrl)
+      : finalVideoUrl;
+    const downloadHref = `${resolvedVideoUrl}${resolvedVideoUrl.includes("?") ? "&" : "?"}download=1`;
     return (
       <div
         ref={containerRef}
@@ -82,12 +86,12 @@ export default function CinematicStoryStage({
       >
         <div className="relative w-full aspect-[9/16] rounded-[22px] overflow-hidden border-2 border-[#2A2E3D] bg-black shadow-2xl">
           <video
-            src={finalVideoUrl}
+            key={resolvedVideoUrl}
+            src={resolvedVideoUrl}
             controls
-            autoPlay
-            loop
             playsInline
-            preload="metadata"
+            preload="auto"
+            loop
             className="w-full h-full object-contain bg-black"
           />
         </div>

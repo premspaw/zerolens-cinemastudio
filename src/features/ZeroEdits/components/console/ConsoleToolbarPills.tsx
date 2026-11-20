@@ -325,31 +325,35 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }}
           />
 
-          {/* 3. Script Pill — immediately next to Upload Video */}
-          <button
-            type="button"
-            onClick={() => {
-              setIsRatioOpen(false);
-              setShowEditScript((prev) => !prev);
-            }}
-            title="Paste the running script for speech alignment"
-            className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
-              showEditScript || editScript.trim()
-                ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
-            }`}
-          >
-            <Icon3DScript className="size-3.5 shrink-0" />
-            <span>Script</span>
-            {editScript.trim() && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            )}
-          </button>
-
           {/* 4. Aspect Ratio Dropdown in Auto-Edit Mode */}
           {renderRatioDropdown()}
         </>
       )}
+
+      {/* Script Pill — available in both Create (fast direct script + voiceover) and Auto-Edit modes */}
+      <button
+        type="button"
+        onClick={() => {
+          setIsRatioOpen(false);
+          setShowEditScript((prev) => !prev);
+        }}
+        title={
+          studioMode === "autoEdit"
+            ? "Paste the running script for speech alignment"
+            : "Paste your exact voiceover script (skips script writing for faster generation)"
+        }
+        className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+          showEditScript || editScript.trim()
+            ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
+            : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
+        }`}
+      >
+        <Icon3DScript className="size-3.5 shrink-0" />
+        <span>Script</span>
+        {editScript.trim() && (
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+        )}
+      </button>
 
       {/* AI Engine Selector Pill — compact in chat bar */}
       {!hideEnginePill && <button

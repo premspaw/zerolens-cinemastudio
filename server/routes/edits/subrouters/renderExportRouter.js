@@ -659,6 +659,7 @@ export function createRenderExportRouter(ctx) {
             audioTracks: normalizedAudioTracks,
             soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
             soundEffectsEnabled: Boolean(soundEffectsEnabled),
+            sfxMixV: 2,
             mobileFriendly: Boolean(mobileFriendly),
           })
         )
@@ -804,7 +805,8 @@ export function createRenderExportRouter(ctx) {
                   resolvedInputs.forEach((item, i) => {
                     const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
                     const isSfx = item.kind === 'sfx';
-                    const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.38 : 1.0) : 1.0;
+                    // Match PreviewCard volume balance (0.22 under voice, 0.75 solo) so downloaded SFX is never harsh/overbearing
+                    const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.22 : 0.75) : 1.0;
                     filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
                     (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
                   });
@@ -817,7 +819,7 @@ export function createRenderExportRouter(ctx) {
                     const sfxMix = sfxLabels.length > 1 ? `${sfxLabels.join('')}amix=inputs=${sfxLabels.length}:duration=longest:normalize=0[sfxraw]` : null;
                     if (sfxMix) filters.push(sfxMix);
                     const sfxLabel = sfxMix ? '[sfxraw]' : sfxLabels[0];
-                    filters.push(`${voiceLabel}asplit=2[voiceMix][voiceKey]`);
+                    filters.push(`${voiceLabel}loudnorm=I=-14:TP=-1.5:LRA=11,asplit=2[voiceMix][voiceKey]`);
                     filters.push(`${sfxLabel}[voiceKey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=250[sfxduck]`);
                     filters.push(`[voiceMix][sfxduck]amix=inputs=2:duration=longest:normalize=0[mixed]`);
                     mixLabel = '[mixed]';
@@ -830,7 +832,12 @@ export function createRenderExportRouter(ctx) {
                       mixLabel = only[0];
                     }
                   }
-                  filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
+                  // Never loudnorm an SFX-only track up to -14 LUFS (that boosts sparse quiet foley by +18-24 dB!).
+                  if (voiceLabels.length > 0 && sfxLabels.length === 0) {
+                    filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
+                  } else {
+                    filters.push(`${mixLabel}alimiter=limit=0.88,apad[aout]`);
+                  }
 
                   const ffMuxArgs = ['-y', '-i', rendered.outMp4Path];
                   resolvedInputs.forEach((item) => ffMuxArgs.push('-i', item.path));

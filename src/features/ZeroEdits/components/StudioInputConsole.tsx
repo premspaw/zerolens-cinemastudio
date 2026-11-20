@@ -254,8 +254,8 @@ export default function StudioInputConsole({
                 </button>
               </div>
             )}
-            {/* Auto-edit running-script box — Pipeline B only */}
-            {studioMode === "autoEdit" && showEditScript && (
+            {/* Script box — works in both Create (direct voiceover script) and Auto-Edit modes */}
+            {showEditScript && (
               <div className="px-3.5 pt-2.5">
                 <div className="rounded-[14px] border-2 border-dashed border-[#2A2E3D] bg-[#1C1F2B] p-2.5">
                   <div className="flex items-center justify-between px-1 pb-1.5">
@@ -463,7 +463,7 @@ export default function StudioInputConsole({
                     ? studioMode === "create" && audioVoiceoverOverLimit
                     : studioMode === "autoEdit"
                     ? !editVideoFileRef.current && !editVideoName && !input.trim()
-                    : !input.trim() && !referenceImageName)
+                    : !input.trim() && !editScript.trim() && !referenceImageName)
                 }
                 aria-label="Generate Reel"
                 className="h-8 sm:h-8.5 px-3.5 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[13px] flex items-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.35)] disabled:opacity-40 disabled:shadow-none hover:scale-[1.02] active:scale-[0.98] transition shrink-0 ml-auto cursor-pointer"

@@ -215,27 +215,71 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
     const directorPrompt = [
       `Create a complete Story-Beat Illustrated Reel storyboard for:`,
       `TOPIC / PROMPT: "${prompt || spokenTranscript || 'Inspiring moral fable'}"`,
-      spokenTranscript ? `\nSPOKEN SCRIPT (USE THIS EXACT NARRATION ACROSS BEATS):\n"""\n${spokenTranscript}\n"""\n` : '',
+      spokenTranscript
+        ? `\nSTRICT SCRIPT LOCK — USE THIS EXACT SPOKEN SCRIPT VERBATIM ACROSS BEATS (do NOT invent a different story; split these exact spoken lines into tight clause-level visual beats and illustrate each clause literally):\n"""\n${spokenTranscript}\n"""\n`
+        : `\nPROMPT-DRIVEN STORY — Write an original, high-retention story strictly about the user's TOPIC / PROMPT above (matching the user's requested language or the prompt's language) and split it into tight clause-level visual beats.\n`,
       `TARGET DURATION: ~${targetSec} seconds (${targetBeatRange} tight visual beats across the 5-Act Scale-Out Arc).`,
       `Return ONLY valid JSON matching the schema.`,
     ]
       .filter(Boolean)
       .join('\n');
 
-    const llmRes = await callUnifiedDirectorLLM({
-      deps,
-      role: 'wonder',
-      engine: 'hydrogen',
-      modelOverride: 'gemini-4-hydrogen',
-      systemInstruction: STORY_BEAT_HYDROGEN_PROMPT,
-      userPrompt: directorPrompt,
-      referenceImageDataUri,
-      jsonMode: true,
-      maxOutputTokens: 16384,
-      temperature: 0.65,
-      preferGemini: true,
-      timeoutMs: 180000,
-    });
+    // Fast path: when user already provided a spoken script (and no uploaded audio),
+    // start TTS + word-timestamp alignment IN PARALLEL with Hydrogen's beat-splitting!
+    const earlyTtsPromise =
+      !voiceoverPath && spokenTranscript
+        ? (async () => {
+            const ttsOut = path.join(audioDir, 'voiceover.mp3');
+            const ttsRes = await synthesizeGeminiTtsAudio({
+              text: spokenTranscript,
+              voice,
+              outputPath: ttsOut,
+            });
+            if (ttsRes?.ok && fs.existsSync(ttsOut)) {
+              const dur = (await probeMediaDurationSec(ttsOut)) || ttsRes.duration || 30;
+              const ttsBuf = fs.readFileSync(ttsOut);
+              const trans = await transcribeAudioBuffer({
+                deps,
+                audioBuffer: ttsBuf,
+                mimeType: 'audio/mpeg',
+                durationSec: dur,
+              });
+              return {
+                voiceoverPath: ttsOut,
+                duration: dur,
+                words: Array.isArray(trans?.words) && trans.words.length > 0 ? trans.words : null,
+              };
+            }
+            return null;
+          })().catch((e) => {
+            console.warn('[StoryBeatReel] Parallel script TTS warning:', e?.message || e);
+            return null;
+          })
+        : Promise.resolve(null);
+
+    const [llmRes, earlyTts] = await Promise.all([
+      callUnifiedDirectorLLM({
+        deps,
+        role: 'wonder',
+        engine: 'hydrogen',
+        modelOverride: 'gemini-4-hydrogen',
+        systemInstruction: STORY_BEAT_HYDROGEN_PROMPT,
+        userPrompt: directorPrompt,
+        referenceImageDataUri,
+        jsonMode: true,
+        maxOutputTokens: 16384,
+        temperature: spokenTranscript ? 0.35 : 0.65,
+        preferGemini: true,
+        timeoutMs: 180000,
+      }),
+      earlyTtsPromise,
+    ]);
+
+    if (earlyTts?.voiceoverPath) {
+      voiceoverPath = earlyTts.voiceoverPath;
+      measuredDuration = earlyTts.duration || measuredDuration;
+      if (earlyTts.words) wordTimestamps = earlyTts.words;
+    }
 
     const sb = extractJsonObject(llmRes?.text);
     if (!sb || !Array.isArray(sb.beats) || sb.beats.length === 0) {
