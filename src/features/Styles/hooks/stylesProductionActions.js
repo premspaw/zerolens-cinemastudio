@@ -3,11 +3,13 @@ import { supabase } from '../../../lib/supabase';
 import { VOICE_OPTIONS } from '../../ZeroEdits/types';
 import {
   AUTO_MODE_KEY,
+  AGENT_MODE_KEY,
   TEMPLATES,
   isLiveActionTemplate,
   computeStoryVoiceSeed,
   resolveGooglePrebuiltVoice,
   beatDurationsFor,
+  agentBeatDurationsFor,
   isValidBeatSchedule,
   timedDurationsFromPlan,
   planStory,
@@ -18,17 +20,18 @@ import {
 export function createStylesProductionActions(ctxRef) {
   const runProduction = async (rawTopic, options = {}) => {
     const {
-      workspace, selectedTemplate, autoMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+      workspace, selectedTemplate, autoMode, agentMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
     } = ctxRef.current;
+    const isAgentMode = options.agentMode !== undefined ? Boolean(options.agentMode) : Boolean(agentMode);
     const existingManualDraft = readWorkspace().manualDraft;
     const refinementNote = String(rawTopic || '').trim();
     const isVisualDirection = /character|cast|face|hair|wardrobe|clothing|clothes|outfit|shirt|jacket|eyes|skin|beard|glasses|appearance|location|visual|image|photo|portrait|reference|look|color|lighting|set design/i.test(refinementNote);
-    if (!autoMode && existingManualDraft?.stage === 'script_ready' && isVisualDirection && !options.plan && !options.planOnly) {
+    if (!autoMode && !isAgentMode && existingManualDraft?.stage === 'script_ready' && isVisualDirection && !options.plan && !options.planOnly) {
       const visualNotes = [existingManualDraft.visualNotes, refinementNote].filter(Boolean).join('\n');
       updateWorkspace({ manualDraft: { ...existingManualDraft, visualNotes }, stageMessage: 'Visual direction saved. Add more notes or create the character sheets when ready.' });
       return;
     }
-    const isVisualRefinement = !autoMode && existingManualDraft?.stage === 'references_ready' && isVisualDirection;
+    const isVisualRefinement = !autoMode && !isAgentMode && existingManualDraft?.stage === 'references_ready' && isVisualDirection;
     if (isVisualRefinement && !options.plan && !options.planOnly) {
       options = {
         ...options,
@@ -45,7 +48,7 @@ export function createStylesProductionActions(ctxRef) {
         soundEffectsEnabled: existingManualDraft.soundEffectsEnabled,
         visualNotes: [existingManualDraft.visualNotes, refinementNote].filter(Boolean).join('\n'),
       };
-    } else if (!autoMode && existingManualDraft && !options.plan && !options.planOnly && !options.stopAfterReferences) {
+    } else if (!autoMode && !isAgentMode && existingManualDraft && !options.plan && !options.planOnly && !options.stopAfterReferences) {
       const revisionNote = refinementNote;
       options = {
         ...options,
@@ -62,7 +65,12 @@ export function createStylesProductionActions(ctxRef) {
         userOverrides: { ...(options.userOverrides || {}), sourceTopic: existingManualDraft.topic, revisionRequest: revisionNote },
       };
     }
-    if (options.planOnly === undefined) options.planOnly = !autoMode && !options.plan && !options.stopAfterReferences;
+    if (isAgentMode) {
+      options.planOnly = false;
+      options.stopAfterReferences = false;
+    } else if (options.planOnly === undefined) {
+      options.planOnly = !autoMode && !options.plan && !options.stopAfterReferences;
+    }
     const topic = String(options.topic || rawTopic || '').trim();
     const plannerInput = String(options.plannerInput || rawTopic || topic).trim();
     if (!topic || busyRef.current) return;
@@ -84,7 +92,7 @@ export function createStylesProductionActions(ctxRef) {
       total = Math.max(3, Math.min(60, planTotal));
       durations = planDurations;
     } else if (!isValidBeatSchedule(durations, total)) {
-      durations = beatDurationsFor(total);
+      durations = isAgentMode ? agentBeatDurationsFor(total) : beatDurationsFor(total);
     }
     const lockContinuity = readWorkspace().continuityLocked !== false;
     const activeTemplate = options.templateId || selectedTemplate;
@@ -117,6 +125,7 @@ export function createStylesProductionActions(ctxRef) {
       planOnly: Boolean(options.planOnly),
       stopAfterReferences: Boolean(options.stopAfterReferences),
       reuseReferences: Boolean(options.reuseReferences),
+      agentMode: isAgentMode,
     };
     updateWorkspace({ pendingProduction: recoveryOptions });
     const addAsset = (asset) => {
@@ -125,10 +134,12 @@ export function createStylesProductionActions(ctxRef) {
       updateWorkspace({ assets: [{ id: `${Date.now()}-${Math.random()}`, createdAt: new Date().toISOString(), storyId, ...asset }, ...(current.assets || [])] });
     };
     const setStage = (status, stageMessage) => {
-      const patch = { status, pipelineStage: ['planning', 'character', 'keyframes', 'motion', 'voice'].includes(status) ? status : undefined, stageMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: TEMPLATES.find((item) => item.id === activeTemplate)?.name || 'Zack D 3D', error: '' };
+      const patch = { status, pipelineStage: ['planning', 'character', 'keyframes', 'motion', 'voice'].includes(status) ? status : undefined, stageMessage, topic, activeStoryId: storyId, templateId: activeTemplate, templateName: TEMPLATES.find((item) => item.id === activeTemplate)?.name || 'Zack D 3D', agentMode: isAgentMode, error: '' };
       if (status === 'planning') {
         const current = readWorkspace();
         patch.plan = null;
+        patch.agentBrief = null;
+        patch.agentTrace = [];
         patch.manualDraft = null;
         patch.totalDuration = total;
         patch.durations = durations;
@@ -168,7 +179,14 @@ export function createStylesProductionActions(ctxRef) {
         const savedStage = readWorkspace().pipelineStage || 'character';
         updateWorkspace({ status: savedStage, pipelineStage: savedStage, stageMessage: 'Restoring the saved plan and completed assets...', error: '' });
       }
-      else setStage('planning', options.productPhotoFile ? 'Analyzing your product photo & planning the ad...' : 'Planning your story and scene timing...');
+      else setStage(
+        'planning',
+        isAgentMode
+          ? (options.productPhotoFile
+            ? 'ZeroLens AI Showrunner: Inspecting your product image, researching brand knowledge & directing storyboard...'
+            : 'ZeroLens AI Showrunner: Researching product/story knowledge & directing Omni 1.2 storyboard...')
+          : (options.productPhotoFile ? 'Analyzing your product photo & planning the ad...' : 'Planning your story and scene timing...')
+      );
       if (options.productPhotoFile) {
         const uploadedProductUrl = await uploadReferenceImage(options.productPhotoFile, {
           storyId,
@@ -194,7 +212,29 @@ export function createStylesProductionActions(ctxRef) {
       ];
       const planned = options.plan
         ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-argon' }
-        : await planStory(plannerInput, total, durations, activeTemplate, { templateSettings: template.settings, userOverrides: options.userOverrides, inputType: options.inputType, language: options.language, aspectRatio: activeAspectRatio, references: planningReferences, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, soundEffectsEnabled: options.soundEffectsEnabled !== false, signal: productionController.signal, onWaiting: () => updateWorkspace({ status: 'planning', stageMessage: 'Still planning your story and scene timing...' }) });
+        : await planStory(plannerInput, total, durations, activeTemplate, {
+          templateSettings: template.settings,
+          userOverrides: options.userOverrides,
+          inputType: options.inputType,
+          language: options.language,
+          aspectRatio: activeAspectRatio,
+          references: planningReferences,
+          voice: options.voice || z3dVoice,
+          voiceEnabled: options.voiceEnabled !== false,
+          soundEffectsEnabled: options.soundEffectsEnabled !== false,
+          agentMode: isAgentMode,
+          signal: productionController.signal,
+          onProgress: (statusData) => {
+            if (statusData?.phaseMessage) {
+              updateWorkspace({
+                status: 'planning',
+                stageMessage: statusData.phaseMessage,
+                ...(Array.isArray(statusData.agentTrace) ? { agentTrace: statusData.agentTrace } : {}),
+              });
+            }
+          },
+          onWaiting: () => updateWorkspace({ status: 'planning', stageMessage: isAgentMode ? 'ZeroLens AI Showrunner & Creative Director are finalizing the storyboard...' : 'Still planning your story and scene timing...' }),
+        });
       throwIfStopped();
       const { plan, modelUsed, tokenUsage: planTokenUsage, costBreakdown: planCostBreakdown } = planned;
       const resolvedTokenUsage = planTokenUsage || readWorkspace().planTokenUsage || null;
@@ -228,10 +268,9 @@ export function createStylesProductionActions(ctxRef) {
         return { ...character, appearance: savedIdentity.appearance || character.appearance, wardrobe: savedIdentity.wardrobe || character.wardrobe, voiceId: savedIdentity.voiceId || character.voiceId, voiceDirection: savedIdentity.voiceDirection || character.voiceDirection, id: stableId, ...(stableReusable ? { characterId: stableId } : {}), description: savedIdentity.description || [character.appearance, character.wardrobe, character.voiceDirection].filter(Boolean).join(' · ') || character.description || 'Consistent character design from the selected template.' };
       }) : [{ id: 'character-1', name: 'Lead character', description: `${activeTemplate === 'microDrama' ? 'Expressive dramatic protagonist' : activeTemplate === 'productAd' ? 'Natural lead character in a product advertisement' : 'Expressive 3D explainer character'} for ${topic}` }];
       const locationBible = plan.locationBible || (Array.isArray(plan.locations) && plan.locations.length ? plan.locations.map((location) => `${location.name || location.locationId}: ${location.description}`).join('\n') : `One coherent ${liveAction ? 'cinematic live-action story world' : 'miniature 3D explainer world'} for ${topic}, with stable layout, palette, and lighting.`);
-      updateWorkspace({ plan, durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), plan, modelUsed }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, manualDraft: null, history: [{ role: 'user', text: topic }, { role: 'assistant', text: `${template.name} beat map ready: ${beats.length} beats over ${total} seconds. ${lockContinuity ? 'Cast and world continuity are locked.' : 'Cast and world continuity are unlocked.'}` }] });
+      updateWorkspace({ plan, agentMode: isAgentMode, agentBrief: plan.agentBrief || null, agentTrace: Array.isArray(plan.agentTrace) ? plan.agentTrace : [], durations, totalDuration: total, pendingProduction: { ...(readWorkspace().pendingProduction || recoveryOptions), plan, modelUsed, agentMode: isAgentMode }, templateId: activeTemplate, templateName: template.name, plannerModel: modelUsed, planTokenUsage: resolvedTokenUsage, planCostBreakdown: resolvedCostBreakdown, beats, script: plan.voiceover || '', storyArc: plan.storyArc || '', characters, locationBible, voice: options.voice || z3dVoice, voiceEnabled: options.voiceEnabled !== false, manualDraft: null, history: [{ role: 'user', text: topic }, { role: 'assistant', text: `${isAgentMode ? 'ZeroLens AI Showrunner · ' : ''}${template.name} beat map ready: ${beats.length} beats over ${total} seconds. ${lockContinuity ? 'Cast and world continuity are locked.' : 'Cast and world continuity are unlocked.'}` }] });
       setBoardTab('Scenes');
 
-      setStage('character', liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...');
       const imageRequest = async (imagePrompt, refs = [], metadata = {}) => {
         throwIfStopped();
         const { data: { session } = {} } = await supabase.auth.getSession();
@@ -258,47 +297,63 @@ export function createStylesProductionActions(ctxRef) {
         }
         throw lastErr || new Error('Could not create the visual reference.');
       };
-      const characterPrompt = liveAction
-        ? `Create a photoreal production character-continuity sheet for the ${template.name} vertical ${activeTemplate === 'productAd' ? 'product advertisement' : 'micro-drama'} about ${topic}. Show each character in full-body front, side and three-quarter views plus a restrained, natural expression row. Exact character descriptions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. Lock face, age, hairline, eye shape, skin tone, body proportions, wardrobe, jewelry and character-owned props exactly. Render believable natural human skin with fine pores and subtle texture, realistic skin variation and subsurface light; preserve each character's described ethnicity and complexion. Use natural photographic light, realistic hair and fabric, and a neutral background separate from story locations. Avoid beauty filters, plastic/waxy/porcelain skin, airbrushing, glossy CGI, over-sharpening, distorted face/eyes/teeth, duplicate body parts, fused limbs or malformed hands/fingers. Each character has exactly two arms and two hands with five plausible fingers each where visible. Character reference sheet only, no location montage, no labels or watermark.`
-        : `Create the Zack D 3D character and anatomy visual bible sheet for an educational short about ${topic}. Show each character in clear front, side and three-quarter views with matching proportions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. Establish this stable world and layout: ${locationBible}. Signature polished expressive stylized 3D, smooth clay/plastic with subtle subsurface scattering, vibrant controlled palette, dramatic studio key and rim light, cinematic macro depth of field. Add a clear anatomical/mechanical reference only when relevant to the topic. Keep designs reproducible. Clean reference-sheet composition, no words, labels or watermark.`;
+      const agentVisualStyle = isAgentMode
+        ? (plan.agentBrief?.visualStyleDirection || 'High-craft cinematic commercial advertisement, natural photoreal lighting and textures, sculpted key and rim light, shallow depth of field, exact product and brand fidelity')
+        : '';
+      const characterPrompt = isAgentMode
+        ? `Create a canonical character-continuity sheet for the ZeroLens commercial production about ${topic}. Visual style direction: ${agentVisualStyle}. Show each character in clean front, side and three-quarter views with restrained natural expressions. Exact character descriptions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. ${plan.agentBrief?.continuityRules ? `Continuity rules: ${plan.agentBrief.continuityRules}. ` : ''}World: ${locationBible}. Preserve natural human skin texture, exact proportions, wardrobe, and hair. Neutral clean background, no words, labels, or watermark.`
+        : liveAction
+          ? `Create a photoreal production character-continuity sheet for the ${template.name} vertical ${activeTemplate === 'productAd' ? 'product advertisement' : 'micro-drama'} about ${topic}. Show each character in full-body front, side and three-quarter views plus a restrained, natural expression row. Exact character descriptions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. Lock face, age, hairline, eye shape, skin tone, body proportions, wardrobe, jewelry and character-owned props exactly. Render believable natural human skin with fine pores and subtle texture, realistic skin variation and subsurface light; preserve each character's described ethnicity and complexion. Use natural photographic light, realistic hair and fabric, and a neutral background separate from story locations. Avoid beauty filters, plastic/waxy/porcelain skin, airbrushing, glossy CGI, over-sharpening, distorted face/eyes/teeth, duplicate body parts, fused limbs or malformed hands/fingers. Each character has exactly two arms and two hands with five plausible fingers each where visible. Character reference sheet only, no location montage, no labels or watermark.`
+          : `Create the Zack D 3D character and anatomy visual bible sheet for an educational short about ${topic}. Show each character in clear front, side and three-quarter views with matching proportions: ${characters.map((character) => `${character.name}: ${character.description}`).join('; ')}. Establish this stable world and layout: ${locationBible}. Signature polished expressive stylized 3D, smooth clay/plastic with subtle subsurface scattering, vibrant controlled palette, dramatic studio key and rim light, cinematic macro depth of field. Add a clear anatomical/mechanical reference only when relevant to the topic. Keep designs reproducible. Clean reference-sheet composition, no words, labels or watermark.`;
       const storyAssetsAtReferenceStage = readWorkspace().assets || [];
       const uploadedReferenceAssets = storyAssetsAtReferenceStage.filter((asset) => asset.storyId === storyId && asset.badge === 'UPLOADED' && asset.kind === 'Images');
       const uploadedImageReferences = uploadedReferenceAssets.map((asset) => asset.url);
       const characterReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'character');
       const productReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'product');
-      const targetForCharacter = (character) => characterReferenceAssets.find((asset) => {
-        const target = String(asset.referenceTarget || 'auto').trim().toLocaleLowerCase();
-        return target !== 'auto' && (target === String(character.id).toLocaleLowerCase() || target === String(character.name || '').trim().toLocaleLowerCase());
-      });
-      const matchedCharacterReferences = characters.map(targetForCharacter).filter(Boolean);
-      const fallbackCharacterReference = characterReferenceAssets.find((asset) => !asset.referenceTarget || asset.referenceTarget === 'auto');
-      const characterSheetReferenceAssets = matchedCharacterReferences.length
-        ? [...new Map(matchedCharacterReferences.map((asset) => [asset.url, asset])).values()]
-        : fallbackCharacterReference ? [fallbackCharacterReference] : [];
-      const characterSheetReferenceUrls = characterSheetReferenceAssets.map((asset) => asset.url);
-      const characterReferenceDirections = characterSheetReferenceAssets.map((asset) => `${asset.title} is a character appearance reference${asset.referenceTarget && asset.referenceTarget !== 'auto' ? ` for ${asset.referenceTarget}` : ' for the lead character'}`).join('; ');
-      const characterPromptWithReferences = characterSheetReferenceUrls.length
-        ? `${characterPrompt}\nUse the selected character identity image according to this role: ${characterReferenceDirections}. Match the newest targeted upload for each character; an uploaded replacement overrides older uploads and generated sheets. Follow the selected template and do not show uploaded photos as panels in the sheet.`
-        : characterPrompt;
-      const directedCharacterPrompt = options.visualNotes ? `${characterPromptWithReferences}\nUser visual direction: ${options.visualNotes}` : characterPromptWithReferences;
-      const previousCharacterSheet = options.reuseReferences ? storyAssetsAtReferenceStage.find((asset) => asset.storyId === storyId && asset.title === 'Character + visual bible') : null;
-      const skipCharacterSheet = activeTemplate === 'productAd' && (!Array.isArray(plan.characters) || plan.characters.length === 0) && characterSheetReferenceUrls.length === 0;
-      const character = skipCharacterSheet ? null : (previousCharacterSheet?.url || await imageRequest(directedCharacterPrompt, characterSheetReferenceUrls, { assetRole: 'character-bible', assetTitle: 'Character + visual bible' }));
-      if (!skipCharacterSheet && !previousCharacterSheet) addAsset({ kind: 'Images', title: 'Character + visual bible', url: character, prompt: directedCharacterPrompt, assetRole: 'character-bible', badge: 'NANO BANANA' });
+      const locationUploadedAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'location');
 
       const locationReferences = new Map();
-      if (liveAction) {
-        const locations = Array.isArray(plan.locations) && plan.locations.length ? plan.locations : [{ locationId: 'location-1', description: locationBible }];
-        for (const location of locations) {
-          const locationReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'location' && (!asset.referenceTarget || asset.referenceTarget === 'auto' || asset.referenceTarget === location.locationId));
-          const locationReferenceUrls = locationReferenceAssets.map((asset) => asset.url);
-          const locationReferenceNote = locationReferenceAssets.length ? `Use attached location reference image${locationReferenceAssets.length > 1 ? 's' : ''} (${locationReferenceAssets.map((asset) => asset.title).join(', ')}) to match this set's architecture, layout and lighting; do not reproduce the uploaded image as a frame.` : '';
-          const locationPrompt = `Create a grounded photoreal cinematic location continuity reference for the ${template.name} story "${plan.title || topic}". Location ID: ${location.locationId}. Depict only this exact set, with no characters and no collage: ${location.description}. ${locationReferenceNote} ${options.visualNotes ? `User visual direction: ${options.visualNotes}.` : ''} Preserve fixed architecture, entrances, windows, furniture, prop positions, screen geography, palette, and motivated light direction so Omni Flash can stage multiple shots in this same location consistently. Natural photographic exposure, believable materials and practical lighting; no glossy CGI or over-processed look. Keep the composition clean and stable, vertical 9:16 establishing view, no text, labels, or watermark.`;
-          const previousLocationSheet = options.reuseReferences ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && String(asset.locationId) === String(location.locationId) && asset.assetRole === 'location-reference') : null;
-          const image = previousLocationSheet?.url || await imageRequest(locationPrompt, locationReferenceUrls, { assetRole: 'location-reference', assetTitle: `Location - ${location.locationId}`, locationId: location.locationId });
-          locationReferences.set(String(location.locationId), image);
-          if (!previousLocationSheet) {
-            addAsset({ kind: 'Images', title: `Location - ${location.locationId}`, url: image, prompt: locationPrompt, locationId: location.locationId, assetRole: 'location-reference', badge: 'LOCATION REFERENCE · NANO BANANA 2' });
+      let character = null;
+
+      if (isAgentMode) {
+        for (const locAsset of locationUploadedAssets) {
+          if (locAsset.locationId) locationReferences.set(String(locAsset.locationId), locAsset.url);
+        }
+      } else {
+        setStage('character', liveAction ? 'Preparing your cast and locations...' : 'Preparing your character reference...');
+        const targetForCharacter = (characterItem) => characterReferenceAssets.find((asset) => {
+          const target = String(asset.referenceTarget || 'auto').trim().toLocaleLowerCase();
+          return target !== 'auto' && (target === String(characterItem.id).toLocaleLowerCase() || target === String(characterItem.name || '').trim().toLocaleLowerCase());
+        });
+        const matchedCharacterReferences = characters.map(targetForCharacter).filter(Boolean);
+        const fallbackCharacterReference = characterReferenceAssets.find((asset) => !asset.referenceTarget || asset.referenceTarget === 'auto');
+        const characterSheetReferenceAssets = matchedCharacterReferences.length
+          ? [...new Map(matchedCharacterReferences.map((asset) => [asset.url, asset])).values()]
+          : fallbackCharacterReference ? [fallbackCharacterReference] : [];
+        const characterSheetReferenceUrls = characterSheetReferenceAssets.map((asset) => asset.url);
+        const characterReferenceDirections = characterSheetReferenceAssets.map((asset) => `${asset.title} is a character appearance reference${asset.referenceTarget && asset.referenceTarget !== 'auto' ? ` for ${asset.referenceTarget}` : ' for the lead character'}`).join('; ');
+        const characterPromptWithReferences = characterSheetReferenceUrls.length
+          ? `${characterPrompt}\nUse the selected character identity image according to this role: ${characterReferenceDirections}. Match the newest targeted upload for each character; an uploaded replacement overrides older uploads and generated sheets. Follow the selected template and do not show uploaded photos as panels in the sheet.`
+          : characterPrompt;
+        const directedCharacterPrompt = options.visualNotes ? `${characterPromptWithReferences}\nUser visual direction: ${options.visualNotes}` : characterPromptWithReferences;
+        const previousCharacterSheet = options.reuseReferences ? storyAssetsAtReferenceStage.find((asset) => asset.storyId === storyId && asset.title === 'Character + visual bible') : null;
+        const skipCharacterSheet = activeTemplate === 'productAd' && (!Array.isArray(plan.characters) || plan.characters.length === 0) && characterSheetReferenceUrls.length === 0;
+        character = skipCharacterSheet ? null : (previousCharacterSheet?.url || await imageRequest(directedCharacterPrompt, characterSheetReferenceUrls, { assetRole: 'character-bible', assetTitle: 'Character + visual bible' }));
+        if (!skipCharacterSheet && !previousCharacterSheet) addAsset({ kind: 'Images', title: 'Character + visual bible', url: character, prompt: directedCharacterPrompt, assetRole: 'character-bible', badge: 'NANO BANANA' });
+
+        if (liveAction) {
+          const locations = Array.isArray(plan.locations) && plan.locations.length ? plan.locations : [{ locationId: 'location-1', description: locationBible }];
+          for (const location of locations) {
+            const locationReferenceAssets = uploadedReferenceAssets.filter((asset) => asset.referenceType === 'location' && (!asset.referenceTarget || asset.referenceTarget === 'auto' || asset.referenceTarget === location.locationId));
+            const locationReferenceUrls = locationReferenceAssets.map((asset) => asset.url);
+            const locationReferenceNote = locationReferenceAssets.length ? `Use attached location reference image${locationReferenceAssets.length > 1 ? 's' : ''} (${locationReferenceAssets.map((asset) => asset.title).join(', ')}) to match this set's architecture, layout and lighting; do not reproduce the uploaded image as a frame.` : '';
+            const locationPrompt = `Create a grounded photoreal cinematic location continuity reference for the ${template.name} story "${plan.title || topic}". Location ID: ${location.locationId}. Depict only this exact set, with no characters and no collage: ${location.description}. ${locationReferenceNote} ${options.visualNotes ? `User visual direction: ${options.visualNotes}.` : ''} Preserve fixed architecture, entrances, windows, furniture, prop positions, screen geography, palette, and motivated light direction so Omni Flash can stage multiple shots in this same location consistently. Natural photographic exposure, believable materials and practical lighting; no glossy CGI or over-processed look. Keep the composition clean and stable, vertical 9:16 establishing view, no text, labels, or watermark.`;
+            const previousLocationSheet = options.reuseReferences ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && String(asset.locationId) === String(location.locationId) && asset.assetRole === 'location-reference') : null;
+            const image = previousLocationSheet?.url || await imageRequest(locationPrompt, locationReferenceUrls, { assetRole: 'location-reference', assetTitle: `Location - ${location.locationId}`, locationId: location.locationId });
+            locationReferences.set(String(location.locationId), image);
+            if (!previousLocationSheet) {
+              addAsset({ kind: 'Images', title: `Location - ${location.locationId}`, url: image, prompt: locationPrompt, locationId: location.locationId, assetRole: 'location-reference', badge: 'LOCATION REFERENCE · NANO BANANA 2' });
+            }
           }
         }
       }
@@ -317,7 +372,7 @@ export function createStylesProductionActions(ctxRef) {
         .map((prop) => `${prop.name || prop.propId}: ${prop.description}`)
         .filter(Boolean)
         .join('; ');
-      const skipKeyframes = activeTemplate === 'microDrama';
+      const skipKeyframes = isAgentMode || activeTemplate === 'microDrama';
       if (skipKeyframes) {
         beats.forEach((beat) => frames.push({ beat, image: null }));
       } else {
@@ -327,15 +382,20 @@ export function createStylesProductionActions(ctxRef) {
           const beatCharacters = (beat.characterIds || []).length
             ? characters.filter((item) => beat.characterIds.includes(item.id))
             : characters;
-          const imagePrompt = isProductAd
-            ? `Create the commercial product keyframe for beat ${beat.id} (${beat.label}) of a vertical 9:16 commercial about ${topic}. Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, logo, and proportions from the attached product and cast references. ${beatCharacters.length ? `Show only the characters needed: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Focus cleanly on the product.'} World: ${locationBible}. High-craft commercial photography, sculpted key and rim lighting, crisp macro surface detail, cinematic depth of field, clean silhouette. This is the opening composition of the shot. No text or watermark.`
-            : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
+          const baseImagePrompt = isAgentMode
+            ? `Create the commercial opening keyframe for beat ${beat.id} (${beat.label}) in ${activeAspectRatio} for "${topic}". Visual style: ${agentVisualStyle}. ${plan.agentBrief?.productSummary ? `Product/Brand Knowledge: ${plan.agentBrief.productSummary}. ` : ''}Action & composition: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}${beatCharacters.length ? `Characters: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}. ` : ''}World: ${locationBible}. ${plan.agentBrief?.continuityRules ? `Continuity: ${plan.agentBrief.continuityRules}. ` : ''}Preserve exact product design, shape, packaging, label/logo, colors, and character identity from the attached references. Clean cinematic frame with zero text or watermark.`
+            : isProductAd
+              ? `Create the commercial product keyframe for beat ${beat.id} (${beat.label}) of a vertical 9:16 commercial about ${topic}. Visual action: ${beat.text}. Camera framing: ${beat.cameraMove}. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, logo, and proportions from the attached product and cast references. ${beatCharacters.length ? `Show only the characters needed: ${beatCharacters.map((c) => `${c.name} (${c.description})`).join('; ')}.` : 'Focus cleanly on the product.'} World: ${locationBible}. High-craft commercial photography, sculpted key and rim lighting, crisp macro surface detail, cinematic depth of field, clean silhouette. This is the opening composition of the shot. No text or watermark.`
+              : `Create the Zack D Films-style 3D keyframe for beat ${beat.id} of a vertical 9:16 educational explainer about ${topic}. Visual action: ${beat.text}. Show only the characters needed: ${characters.map((character) => `${character.name} (${character.description})`).join('; ')}. Preserve exact design and proportions from the attached cast sheet. World: ${locationBible}. Polished stylized 3D, expressive digital character, smooth clay/plastic material with subtle subsurface scattering, vibrant controlled color, dramatic key and rim lighting, cinematic macro depth of field, clean silhouette. Make internal anatomy/mechanical cross-sections accurate and readable when relevant. This is the opening composition of the shot. No text or watermark.`;
+          const imagePrompt = !isProductAd && !isAgentMode && productReferenceAssets.length > 0
+            ? `${baseImagePrompt} ${productBible ? `Product details: ${productBible}. ` : ''}Preserve exact product design, shape, materials, colors, label, and logo from the attached product reference image.`
+            : baseImagePrompt;
           const existingKeyframe = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Images' && Number(asset.beatId) === Number(beat.id) && (asset.assetRole === 'keyframe' || String(asset.badge || '').includes('KEYFRAME'))) : null;
           const currentAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
           const locationImageRefs = [...new Set((beat.locationIds || []).map((locationId) => currentAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.assetRole === 'location-reference')
             || currentAssets.find((asset) => String(asset.locationId) === String(locationId) && asset.referenceType === 'location' && asset.assetRole === 'reference-upload')
             || currentAssets.find((asset) => asset.referenceType === 'location' && asset.referenceTarget === 'auto' && asset.assetRole === 'reference-upload')).filter(Boolean).map((asset) => asset.url))];
-          const productImageRefs = isProductAd ? productReferenceAssets.map((asset) => asset.url) : [];
+          const productImageRefs = (isProductAd || isAgentMode || productReferenceAssets.length > 0) ? productReferenceAssets.map((asset) => asset.url) : [];
           const imageReferences = [...new Set([...(lockContinuity ? [character] : []), ...locationImageRefs, ...productImageRefs].filter(Boolean))];
           const image = existingKeyframe?.url || await imageRequest(imagePrompt, imageReferences, { assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id });
           frames.push({ beat, image });
@@ -393,31 +453,54 @@ export function createStylesProductionActions(ctxRef) {
         const audioDirection = !effectiveVoiceEnabled
           ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
           : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to Google prebuilt voice "${googlePrebuiltVoice}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
-        const visualDirection = activeTemplate === 'microDrama'
-          ? `Grounded photoreal vertical micro-drama, never glossy or airbrushed. Natural skin tones with fine visible skin texture, realistic hair and fabric, and motivated photographic lighting. Follow every beat's explicit dialogue delivery with matching facial expression, eye focus, posture, and gesture; expressions evolve naturally through the line and reaction. Preserve the cast's face, anatomy, exactly two arms/hands and five plausible fingers per visible hand, wardrobe, props, location geography, light direction, and screen direction. Keep hands and prop ownership physically correct. Use stable motion and framing, motivated camera movement, and only motivated cuts. Prevent face/body morphs, extra/duplicated/fused limbs or fingers, distorted eyes/teeth, floating props, flicker, ghosting, texture melting, sudden framing/location jumps, and wardrobe or complexion drift.`
-          : activeTemplate === 'productAd'
-            ? `Vertical 9:16 commercial product film. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve the approved product design, shape, materials, colors, logo, cast, and world continuity. Play the beats as a smooth, continuous camera progression from keyframe to keyframe (smooth zoom-in, zoom-out, push-in, pull-back, dolly pan, or orbital camera movement between compositions—never flash wipes or abrupt transition jumps) with sculpted commercial lighting and macro depth of field.`
-          : `Zack D Films vertical 3D educational explainer. Preserve the approved stylized clay/plastic character and world design. Play the beats as a fast, curiosity-driven visual explanation with expressive animation, accurate internal cutaways where relevant, vibrant rim-lit 3D, macro depth of field and clean transitions.`;
+        const hasAgentOmniSpec = isAgentMode && Boolean(plan.clips?.[index]?.omniFlashPrompt);
+        const visualDirection = hasAgentOmniSpec
+          ? plan.clips[index].omniFlashPrompt
+          : activeTemplate === 'microDrama'
+            ? `Grounded photoreal vertical micro-drama, never glossy or airbrushed. Natural skin tones with fine visible skin texture, realistic hair and fabric, and motivated photographic lighting. Follow every beat's explicit dialogue delivery with matching facial expression, eye focus, posture, and gesture; expressions evolve naturally through the line and reaction. Preserve the cast's face, anatomy, exactly two arms/hands and five plausible fingers per visible hand, wardrobe, props, location geography, light direction, and screen direction. Keep hands and prop ownership physically correct. Use stable motion and framing, motivated camera movement, and only motivated cuts. Prevent face/body morphs, extra/duplicated/fused limbs or fingers, distorted eyes/teeth, floating props, flicker, ghosting, texture melting, sudden framing/location jumps, and wardrobe or complexion drift.`
+            : activeTemplate === 'productAd'
+              ? `Vertical 9:16 commercial product film. ${productBible ? `Product details: ${productBible}. ` : ''}Preserve the approved product design, shape, materials, colors, logo, cast, and world continuity. Play the beats as a smooth, continuous camera progression from keyframe to keyframe (smooth zoom-in, zoom-out, push-in, pull-back, dolly pan, or orbital camera movement between compositions—never flash wipes or abrupt transition jumps) with sculpted commercial lighting and macro depth of field.`
+              : `Zack D Films vertical 3D educational explainer. Preserve the approved stylized clay/plastic character and world design. Play the beats as a fast, curiosity-driven visual explanation with expressive animation, accurate internal cutaways where relevant, vibrant rim-lit 3D, macro depth of field and clean transitions.`;
         const omniReferences = [];
         const currentStoryAssets = (readWorkspace().assets || []).filter((asset) => asset.storyId === storyId);
         const usedCharacterIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.characterIds || []))];
         const individualCharacterSheets = usedCharacterIds.map((characterId) => currentStoryAssets.find((asset) => String(asset.characterId) === String(characterId) && asset.assetRole === 'character-sheet')).filter(Boolean);
         const lockedCharacterSheets = individualCharacterSheets.length ? individualCharacterSheets : (character ? [{ url: character, role: 'cast bible' }] : []);
         const isMicroDrama = activeTemplate === 'microDrama';
-        if (isMicroDrama) {
+        if (isMicroDrama || isAgentMode) {
+          if (productReferenceAssets.length) {
+            omniReferences.push({ url: productReferenceAssets[0].url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'exact product appearance' });
+          }
           if (lockContinuity) for (const sheet of lockedCharacterSheets) {
             const identity = characters.find((item) => String(item.id) === String(sheet.characterId));
-            omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: identity ? `locked cast ${identity.name}` : 'locked cast' });
+            if (!omniReferences.some((r) => r.url === sheet.url)) {
+              omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: identity ? `locked cast ${identity.name}` : 'locked cast' });
+            }
+          }
+          if (isAgentMode) {
+            for (const charAsset of characterReferenceAssets) {
+              if (!omniReferences.some((r) => r.url === charAsset.url)) {
+                omniReferences.push({ url: charAsset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'user character reference' });
+              }
+            }
+            for (const locAsset of locationUploadedAssets) {
+              if (!omniReferences.some((r) => r.url === locAsset.url)) {
+                omniReferences.push({ url: locAsset.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'user location reference' });
+              }
+            }
           }
           const usedLocationIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.locationIds || []))];
           for (const locationId of usedLocationIds) {
             const image = locationReferences.get(String(locationId));
-            if (image) omniReferences.push({ url: image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
+            if (image && !omniReferences.some((r) => r.url === image)) {
+              omniReferences.push({ url: image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: `location ${locationId}` });
+            }
           }
         } else {
-          if (activeTemplate === 'productAd' && productReferenceAssets.length) {
+          if (productReferenceAssets.length) {
             omniReferences.push({ url: productReferenceAssets[0].url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'exact product appearance' });
-          } else if (lockContinuity) {
+          }
+          if ((activeTemplate !== 'productAd' || !productReferenceAssets.length) && lockContinuity) {
             for (const sheet of lockedCharacterSheets) omniReferences.push({ url: sheet.url, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: sheet.role || 'character' });
           }
           const usedLocationIds = [...new Set(segmentFrames.flatMap(({ beat }) => beat.locationIds || []))];
@@ -433,7 +516,7 @@ export function createStylesProductionActions(ctxRef) {
         const referenceDirection = omniReferences.filter((reference) => reference.role).map((reference) => `${reference.tag} is the locked ${reference.role} reference. Match its identity, design, layout, and visual details.`).join(' ');
         const priorHandoff = index > 0 ? plan.clips?.[index - 1]?.handoff : null;
         let continuationFrame = null;
-        if (isMicroDrama && priorHandoff?.type === 'continuation') {
+        if ((isMicroDrama || isAgentMode) && priorHandoff?.type === 'continuation') {
           updateWorkspace({ stageMessage: `Matching scene ${index + 1} to the end of the previous scene...` });
           try {
             const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ videoUrl: clips[index - 1], storyId, clipIndex: index }) });
@@ -446,8 +529,8 @@ export function createStylesProductionActions(ctxRef) {
             updateWorkspace({ stageMessage: `Continuing scene ${index + 1} from the saved story and cast/location references.` });
           }
         }
-        const isLiveActionContinuation = isMicroDrama && Boolean(continuationFrame);
-        const useOpeningKeyframe = !isMicroDrama && Boolean(leadFrame?.image);
+        const isLiveActionContinuation = (isMicroDrama || isAgentMode) && Boolean(continuationFrame);
+        const useOpeningKeyframe = !isMicroDrama && !isLiveActionContinuation && Boolean(leadFrame?.image);
         const firstAction = isLiveActionContinuation
           ? 'Start from the supplied actual ending frame of the preceding clip and continue the same uninterrupted action, preserving who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Do not replay the previous action or dialogue.'
           : useOpeningKeyframe
@@ -460,7 +543,7 @@ export function createStylesProductionActions(ctxRef) {
         const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity and delivery consistent across clips. No captions, on-screen text, logos, or watermark.`;
         const task = isLiveActionContinuation || useOpeningKeyframe
           ? 'image_to_video'
-          : isMicroDrama
+          : (isMicroDrama || isAgentMode)
             ? (omniReferences.length ? 'reference_to_video' : 'text_to_video')
             : 'image_to_video';
         const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: activeAspectRatio, resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
@@ -469,7 +552,8 @@ export function createStylesProductionActions(ctxRef) {
         if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);
         clips[index] = videoUrl;
         refreshShorts?.();
-        addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: motionPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segments.length === 1 ? 'FINAL CUT · OMNI AUDIO' : 'OMNI FLASH 1.2 · AUDIO', assetRole: 'omni-segment', clipIndex: index + 1, finalCut: segments.length === 1, duration: segmentPlan.duration, nativeAudio: true });
+        const segmentCredits = Number(data.creditsCharged) || Math.ceil((String(activeResolution).toLowerCase() === '1080p' ? 14 : 9) * segmentPlan.duration);
+        addAsset({ kind: 'Videos', title: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1} · ${segmentPlan.duration}s`, url: videoUrl, prompt: motionPrompt, beatId: leadFrame.beat.id, beatIds: segmentFrames.map((item) => item.beat.id), badge: segments.length === 1 ? 'FINAL CUT · OMNI AUDIO' : 'OMNI FLASH 1.2 · AUDIO', assetRole: 'omni-segment', clipIndex: index + 1, finalCut: segments.length === 1, duration: segmentPlan.duration, creditsCharged: segmentCredits, nativeAudio: true });
         updateWorkspace({ stageMessage: `Created video section ${index + 1} of ${segments.length}.` });
       }
 
@@ -486,8 +570,14 @@ export function createStylesProductionActions(ctxRef) {
       }
       throwIfStopped();
       const current = readWorkspace();
-      const finalAsset = { id: `${Date.now()}-final`, storyId, kind: 'Videos', title: `${total}s - ${topic}`, url: finalVideoUrl, prompt: plan.voiceover || plan.storyArc, badge: 'FINAL CUT · OMNI AUDIO', assetRole: 'final-cut', finalCut: true, duration: total, nativeAudio: true };
-      updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready with its voice and scene sounds.`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: [finalAsset, ...(current.assets || [])], history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready with its spoken lines and scene sounds${clips.length > 1 ? '. The video sections have been joined into one story.' : '.'}` }] });
+      const existingSingleAsset = (current.assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Videos' && asset.url === finalVideoUrl);
+      const finalAsset = existingSingleAsset
+        ? { ...existingSingleAsset, title: `${total}s - ${topic}`, prompt: plan.voiceover || plan.storyArc, badge: 'FINAL CUT · OMNI AUDIO', finalCut: true, duration: total, nativeAudio: true }
+        : { id: `${Date.now()}-final`, storyId, kind: 'Videos', title: `${total}s - ${topic}`, url: finalVideoUrl, prompt: plan.voiceover || plan.storyArc, badge: 'FINAL CUT · OMNI AUDIO', assetRole: 'final-cut', finalCut: true, duration: total, nativeAudio: true };
+      const nextAssets = existingSingleAsset
+        ? (current.assets || []).map((asset) => (asset.id === existingSingleAsset.id ? finalAsset : asset))
+        : [finalAsset, ...(current.assets || [])];
+      updateWorkspace({ status: 'complete', stageMessage: `Your ${total}s ${template.name} video is ready with its voice and scene sounds.`, pendingProduction: null, voiceoverUrl: null, voice: options.voice || z3dVoice, soundEffectsUrl: null, assets: nextAssets, history: [...(current.history || []), { role: 'assistant', text: `${template.name} video is ready with its spoken lines and scene sounds${clips.length > 1 ? '. The video sections have been joined into one story.' : '.'}` }] });
       setSelected(finalAsset);
       refreshPersistentAssets();
       void persistProjectSnapshot(readWorkspace()).then(() => refreshSavedStories()).catch((saveFailure) => console.warn('[Story workspace] Could not save the finished story:', saveFailure.message));
@@ -991,10 +1081,72 @@ export function createStylesProductionActions(ctxRef) {
 
   const changeAutoMode = (enabled) => {
     const {
-      workspace, selectedTemplate, autoMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+      setAutoMode, setAgentMode,
     } = ctxRef.current;
-    setAutoMode(enabled);
-    localStorage.setItem(AUTO_MODE_KEY, String(enabled));
+    setAgentMode(false);
+    localStorage.setItem(AGENT_MODE_KEY, 'false');
+    setAutoMode(Boolean(enabled));
+    localStorage.setItem(AUTO_MODE_KEY, String(Boolean(enabled)));
+  };
+  const changeAgentMode = (enabled) => {
+    const {
+      setAgentMode, setAutoMode, busyRef,
+    } = ctxRef.current;
+    const nextEnabled = Boolean(enabled);
+    setAgentMode(nextEnabled);
+    localStorage.setItem(AGENT_MODE_KEY, String(nextEnabled));
+    if (nextEnabled) {
+      setAutoMode(false);
+      localStorage.setItem(AUTO_MODE_KEY, 'false');
+      const draft = readWorkspace().manualDraft;
+      if (draft && !busyRef.current) {
+        const scriptChanged = draft.script.trim() !== String(draft.sourceScript ?? draft.plan?.voiceover ?? '').trim();
+        const visualChanged = Boolean(draft.visualNotes?.trim());
+        const canReuseRefs = draft.stage === 'references_ready' && !scriptChanged && !visualChanged;
+        if (canReuseRefs) {
+          runProduction(draft.topic, {
+            topic: draft.topic,
+            plannerInput: draft.topic,
+            plan: draft.plan,
+            modelUsed: draft.modelUsed,
+            reuseReferences: true,
+            agentMode: true,
+            planOnly: false,
+            stopAfterReferences: false,
+            storyId: draft.storyId,
+            totalDuration: draft.totalDuration,
+            durations: draft.durations,
+            templateId: draft.templateId,
+            voice: draft.voice,
+            voiceEnabled: draft.voiceEnabled,
+            soundEffectsEnabled: draft.soundEffectsEnabled,
+          });
+        } else {
+          runProduction(draft.topic, {
+            topic: draft.topic,
+            plannerInput: scriptChanged ? draft.script : (draft.inputType === 'verbatim_script' ? draft.sourceScript : draft.topic),
+            inputType: scriptChanged ? 'verbatim_script' : draft.inputType || 'topic_or_brief',
+            userOverrides: scriptChanged ? { sourceTopic: draft.topic, userApprovedScript: true } : {},
+            plan: scriptChanged ? undefined : draft.plan,
+            modelUsed: draft.modelUsed,
+            agentMode: true,
+            planOnly: false,
+            stopAfterReferences: false,
+            storyId: draft.storyId,
+            totalDuration: draft.totalDuration,
+            durations: draft.durations,
+            templateId: draft.templateId,
+            voice: draft.voice,
+            voiceEnabled: draft.voiceEnabled,
+            soundEffectsEnabled: draft.soundEffectsEnabled,
+            visualNotes: draft.visualNotes || '',
+          });
+        }
+      }
+    } else {
+      setAutoMode(true);
+      localStorage.setItem(AUTO_MODE_KEY, 'true');
+    }
   };
   const updateManualDraftScript = (script) => {
     const {
@@ -1108,6 +1260,7 @@ export function createStylesProductionActions(ctxRef) {
     toggleReusableCharacter,
     setStageForRecreate,
     changeAutoMode,
+    changeAgentMode,
     updateManualDraftScript,
     applyManualHookSuggestion,
     updateManualVisualNotes,

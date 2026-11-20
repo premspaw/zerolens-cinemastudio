@@ -26,6 +26,7 @@ export const getActiveWorkspaceStorageKey = () => activeWorkspaceStorageKey;
 export const setActiveWorkspaceStorageKey = (nextKey) => { activeWorkspaceStorageKey = nextKey; };
 export const TEMPLATE_SELECTION_KEY = 'zerolens.pipeline-c.selected-template.v1';
 export const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
+export const AGENT_MODE_KEY = 'zerolens.pipeline-c.agent-mode.v1';
 export const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
 export const isLiveActionTemplate = (templateId) => templateId === 'microDrama' || templateId === 'productAd';
 export const computeStoryVoiceSeed = (storyId = '', voiceId = 'GEMINI-KORE') => {
@@ -98,6 +99,33 @@ export const beatDurationsFor = (seconds) => {
   const remainder = total % count;
   return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
 };
+const splitSegmentIntoCommercialBeats = (segmentSec) => {
+  const seg = Math.max(3, Math.min(15, Math.round(Number(segmentSec) || 15)));
+  if (seg <= 5) return [seg];
+  if (seg === 6) return [3, 3];
+  if (seg === 7) return [3, 4];
+  if (seg === 8) return [3, 5];
+  if (seg === 10) return [3, 4, 3];
+  if (seg === 15) return [3, 8, 4];
+  const hook = Math.max(3, Math.round(seg * 0.2));
+  const cta = Math.max(3, Math.round(seg * 0.27));
+  const core = seg - hook - cta;
+  if (core < 3) return [Math.floor(seg / 2), seg - Math.floor(seg / 2)];
+  return [hook, core, cta];
+};
+export const agentBeatDurationsFor = (seconds) => {
+  const total = Math.max(3, Math.min(60, Math.round(Number(seconds) || 15)));
+  const segmentDurations = [];
+  let remaining = total;
+  while (remaining > 0) {
+    const seg = Math.min(15, remaining);
+    if (seg < 3) return beatDurationsFor(total);
+    segmentDurations.push(seg);
+    remaining -= seg;
+  }
+  const beats = segmentDurations.flatMap(splitSegmentIntoCommercialBeats);
+  return isValidBeatSchedule(beats, total) ? beats : beatDurationsFor(total);
+};
 export const isValidBeatSchedule = (durations, total) => Array.isArray(durations)
   && durations.length >= 1
   && durations.length <= 20
@@ -141,7 +169,7 @@ export async function planStory(topic, duration, durations, templateId, options 
   const planningTimeoutMs = 14 * 60 * 1000;
   const timeout = window.setTimeout(() => controller.abort(), planningTimeoutMs);
   const waitingNotice = window.setTimeout(() => options.onWaiting?.(), 12_000);
-  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: options.aspectRatio || '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled });
+  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: options.aspectRatio || '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled, agentMode: Boolean(options.agentMode) });
 
   let data = {};
   try {
@@ -215,6 +243,9 @@ export async function planStory(topic, duration, durations, templateId, options 
           throw new Error(statusData.error || statusData.message || `Story planning failed (HTTP ${statusRes.status})`);
         }
         transientErrors = 0;
+        if (statusData.status === 'planning') {
+          options.onProgress?.(statusData);
+        }
         if (statusData.status === 'completed') {
           data = statusData;
           break;
@@ -303,6 +334,9 @@ export function buildPipelineCProjectCheckpoint(source) {
     topic: source.topic,
     templateId: source.templateId,
     templateName: source.templateName,
+    agentMode: Boolean(source.agentMode),
+    agentBrief: source.agentBrief || null,
+    agentTrace: Array.isArray(source.agentTrace) ? source.agentTrace : [],
     plannerModel: source.plannerModel,
     planTokenUsage: source.planTokenUsage,
     planCostBreakdown: source.planCostBreakdown,

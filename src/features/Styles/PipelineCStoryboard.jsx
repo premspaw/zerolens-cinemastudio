@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Check, FilePlus2, FolderOpen, Loader2, MapPin, Plus, Square, Trash2 } from 'lucide-react';
+import { AlertCircle, Bot, Check, FilePlus2, FolderOpen, Loader2, MapPin, Plus, Square, Trash2 } from 'lucide-react';
 import {
   Icon3DCamera,
   Icon3DClapper,
@@ -77,11 +77,18 @@ export default function PipelineCStoryboard({
   const adStrategy = currentTemplateId === 'productAd' ? workspace.plan?.adStrategy : null;
   const adConcepts = currentTemplateId === 'productAd' && Array.isArray(workspace.plan?.adConcepts) ? workspace.plan.adConcepts : [];
   const adEvaluation = currentTemplateId === 'productAd' ? workspace.plan?.adEvaluation : null;
+  const agentTrace = Array.isArray(workspace.agentTrace) ? workspace.agentTrace : [];
+  const agentClips = Array.isArray(workspace.plan?.clips) ? workspace.plan.clips.filter((clip) => Boolean(clip?.omniFlashPrompt)) : [];
+  const showAgentBrain = Boolean(workspace.agentMode || workspace.agentBrief || agentTrace.length > 0 || agentClips.length > 0);
   const activeTemplate = workspace.templateName || (currentTemplateId === 'microDrama' ? 'Micro Drama' : currentTemplateId === 'productAd' ? 'Product Ad' : 'Zack D 3D');
   const locations = Array.isArray(workspace.plan?.locations) && workspace.plan.locations.length
     ? workspace.plan.locations
     : [{ locationId: 'location-1', name: 'Primary location', description: workspace.locationBible || 'Describe this location’s layout, materials, lighting, and defining landmarks.' }];
-  const activeStages = currentTemplateId === 'microDrama' ? STAGES.filter(([key]) => key !== 'keyframes') : STAGES;
+  const activeStages = workspace.agentMode
+    ? STAGES.filter(([key]) => key !== 'character' && key !== 'keyframes')
+    : currentTemplateId === 'microDrama'
+      ? STAGES.filter(([key]) => key !== 'keyframes')
+      : STAGES;
   const stageKey = workspace.pipelineStage || workspace.status;
   const matchingStageIndex = activeStages.findIndex(([key]) => key === stageKey);
   const stageIndex = matchingStageIndex < 0 && busy ? 0 : matchingStageIndex;
@@ -110,21 +117,30 @@ export default function PipelineCStoryboard({
     ? (assets || []).filter((a) => a.storyId === workspace.activeStoryId)
     : [];
   const generatedImagesCount = activeStoryAssets.filter((a) => a.kind === 'Images' && a.badge !== 'UPLOADED').length;
-  const generatedVideoSeconds = activeStoryAssets
-    .filter((a) => a.kind === 'Videos' && !String(a.badge || '').startsWith('FINAL CUT'))
-    .reduce((sum, a) => sum + Math.max(0, Number(a.duration) || 0), 0);
+  const omniSegmentVideos = activeStoryAssets.filter((a) => a.kind === 'Videos' && a.assetRole === 'omni-segment');
+  const fallbackNonFinalVideos = activeStoryAssets.filter((a) => a.kind === 'Videos' && !String(a.badge || '').startsWith('FINAL CUT') && a.assetRole !== 'final-cut');
+  const allStoryVideos = activeStoryAssets.filter((a) => a.kind === 'Videos');
+  const countedVideos = omniSegmentVideos.length > 0
+    ? omniSegmentVideos
+    : fallbackNonFinalVideos.length > 0
+      ? fallbackNonFinalVideos
+      : allStoryVideos.slice(0, 1);
+  const generatedVideoSeconds = countedVideos.reduce((sum, a) => sum + Math.max(0, Number(a.duration) || 0), 0);
   const planTokens = workspace.planTokenUsage || null;
   const planShorts = Number(workspace.planCostBreakdown?.shortsDeducted || 0);
   const imageShorts = generatedImagesCount * 1;
   const videoRatePerSec = String(workspace.resolution || '720p').toLowerCase() === '1080p' ? 14 : 9;
-  const videoShorts = generatedVideoSeconds > 0 ? Math.ceil(videoRatePerSec * generatedVideoSeconds) : 0;
+  const videoShorts = countedVideos.reduce(
+    (sum, a) => sum + (Number(a.creditsCharged) > 0 ? Number(a.creditsCharged) : Math.ceil(videoRatePerSec * Math.max(0, Number(a.duration) || 0))),
+    0
+  );
   const totalPipelineCShorts = planShorts + imageShorts + videoShorts;
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.08] bg-[#101113]/95 shadow-[0_18px_60px_rgba(0,0,0,.25)]">
       <header className="shrink-0 border-b border-white/[.08] px-2.5 py-2 sm:px-4 sm:py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2"><span className="grid h-7 w-7 sm:h-8 sm:w-8 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15"><Icon3DClapper className="w-3.5 h-3.5 sm:w-4 sm:h-4"/></span><div className="min-w-0"><div className="flex items-center gap-1.5 sm:gap-2"><h1 className="truncate text-xs sm:text-[11px] font-semibold">AI Storyboard</h1><span className="shrink-0 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[9px] sm:text-[7px] font-medium text-sky-200">{activeTemplate}</span></div><p className="mt-0.5 truncate text-[10px] sm:text-[7px] text-white/45">{workspace.topic || 'Ready for a topic or script'}</p></div></div>
+          <div className="flex min-w-0 items-center gap-2"><span className="grid h-7 w-7 sm:h-8 sm:w-8 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15"><Icon3DClapper className="w-3.5 h-3.5 sm:w-4 sm:h-4"/></span><div className="min-w-0"><div className="flex items-center gap-1.5 sm:gap-2"><h1 className="truncate text-xs sm:text-[11px] font-semibold">AI Storyboard</h1><span className="shrink-0 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[9px] sm:text-[7px] font-medium text-sky-200">{activeTemplate}</span>{workspace.agentMode && <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#d2ff58]/40 bg-[#d2ff58]/10 px-2 py-0.5 text-[9px] sm:text-[7px] font-semibold text-[#d2ff58]"><Bot size={10} />AI Showrunner Agent</span>}</div><p className="mt-0.5 truncate text-[10px] sm:text-[7px] text-white/45">{workspace.topic || 'Ready for a topic or script'}</p></div></div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className={"hidden sm:flex min-w-0 items-center gap-1.5 text-right text-[8px] leading-snug " + (busy ? "text-[#d2ff58]" : workspace.status === "error" ? "text-rose-200" : "text-white/45")}>{busy && <Loader2 size={10} className="shrink-0 animate-spin"/>}<span className="line-clamp-2">{workspace.status === "error" ? "Paused - see details below" : workspace.stageMessage || (workspace.topic ? "Story ready" : "Ready when you are")}</span></div>
             {busy && onStop && (
@@ -191,7 +207,7 @@ export default function PipelineCStoryboard({
         )}
 
         <div className="relative isolate mt-2.5 sm:mt-3 px-0.5 sm:px-1 pb-0.5">
-          <div className={"relative z-10 grid gap-1 " + (activeStages.length === 4 ? "grid-cols-4" : "grid-cols-5")}>
+          <div className={"relative z-10 grid gap-1 " + (activeStages.length === 3 ? "grid-cols-3" : activeStages.length === 4 ? "grid-cols-4" : "grid-cols-5")}>
             {activeStages.map(([key, label, Icon], index) => {
               const active = busy && stageIndex === index;
               const failed = workspace.status === "error" && stageIndex === index;
@@ -253,13 +269,24 @@ export default function PipelineCStoryboard({
             <div className="flex items-center gap-2 min-w-0 truncate">
               {planTokens && (
                 <span className="hidden sm:inline">
-                  Tokens: <strong className="text-white">{Number(planTokens.inputTokens || 0).toLocaleString()}</strong> in +{' '}
+                  {workspace.agentMode ? 'Agent Tokens:' : 'Tokens:'}{' '}
+                  <strong className="text-white">{Number(planTokens.inputTokens || 0).toLocaleString()}</strong> in +{' '}
                   <strong className="text-white">{Number(planTokens.outputTokens || 0).toLocaleString()}</strong> out ={' '}
                   <strong className="text-[#d2ff58]">{Number(planTokens.totalTokens || 0).toLocaleString()}</strong>
+                  {workspace.planCostBreakdown?.marginPct === 0 && (
+                    <span className="ml-1 text-white/55">({planShorts}⚡ · 0% margin)</span>
+                  )}
                 </span>
               )}
-              <span>Images: <strong className="text-white">{generatedImagesCount}</strong></span>
-              <span>· Video: <strong className="text-white">{generatedVideoSeconds}s</strong></span>
+              {workspace.agentMode && generatedImagesCount === 0 ? (
+                <span>Keyframes: <strong className="text-white/75">Off</strong></span>
+              ) : (
+                <span>Images: <strong className="text-white">{generatedImagesCount}</strong></span>
+              )}
+              <span>
+                · Video: <strong className="text-white">{generatedVideoSeconds}s</strong>
+                {videoShorts > 0 && <span className="ml-1 text-[#d2ff58]">({videoShorts}⚡)</span>}
+              </span>
             </div>
             <span className="shrink-0 rounded-full bg-[#d2ff58]/15 px-2 py-0.5 font-mono font-bold text-[#d2ff58]">
               {totalPipelineCShorts}⚡
@@ -272,6 +299,86 @@ export default function PipelineCStoryboard({
         {boardTab === 'Workflow' && <div className="grid gap-2 md:grid-cols-[1fr_1.2fr]">
           <section className="hidden lg:block rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center justify-between gap-2"><div className="flex items-center gap-2 text-[9px] font-semibold"><FolderOpen size={12} className="text-sky-300"/>Your stories</div>{currentStoryIsSaved && <span className="rounded-full border border-emerald-300/20 bg-emerald-500/10 px-2 py-1 text-[7px] text-emerald-200/80">Current story saved</span>}</div><p className="mt-2 text-[8px] leading-relaxed text-white/50">Each story keeps its own conversation, script, cast, scenes, and video in your account. Open one any time to continue where you left off.</p><div className="custom-scrollbar mt-3 max-h-44 space-y-1.5 overflow-y-auto">{savedStoriesLoading && !savedStories.length ? <div className="flex items-center gap-2 px-2 py-3 text-[8px] text-white/40"><Loader2 size={10} className="animate-spin"/>Loading your stories…</div> : savedStories.length ? savedStories.map((story) => <div key={story.storyId} className={`flex w-full items-center gap-1.5 rounded-lg border p-1.5 transition ${story.storyId === workspace.activeStoryId ? 'border-sky-400/35 bg-sky-500/10' : 'border-white/[.06] bg-black/15 hover:border-white/15 hover:bg-white/[.035]'}`}><button type="button" disabled={busy || Boolean(openingStoryId) || Boolean(deletingStoryId)} onClick={() => onOpenStory(story.storyId)} className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-50 cursor-pointer">{story.previewUrl ? <img src={story.previewUrl} alt="" className="h-9 w-7 shrink-0 rounded object-cover"/> : <span className="grid h-9 w-7 shrink-0 place-items-center rounded bg-white/[.05]"><Icon3DScript className="w-3.5 h-3.5"/></span>}<span className="min-w-0 flex-1"><span className="block truncate text-[8px] font-medium text-white/75">{story.topic || 'Untitled story'}</span><span className="mt-0.5 block truncate text-[7px] text-white/35">{story.templateName} · {story.totalDuration ? `${story.totalDuration}s` : 'Draft'}{story.storyId === workspace.activeStoryId ? ' · Current' : ''}</span></span>{openingStoryId === story.storyId ? <Loader2 size={11} className="animate-spin text-sky-300"/> : <span className="shrink-0 text-[7px] text-white/30">{story.status === 'complete' ? 'Ready' : 'Saved'}</span>}</button>{onDeleteStory && <button type="button" disabled={Boolean(deletingStoryId)} onClick={() => onDeleteStory(story.storyId)} title="Delete saved story" aria-label={`Delete ${story.topic || 'saved story'}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/35 transition hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer disabled:opacity-40">{deletingStoryId === story.storyId ? <Loader2 size={10} className="animate-spin" /> : <Trash2 size={10} />}</button>}</div>) : <div className="rounded-lg border border-dashed border-white/[.08] px-3 py-4 text-center text-[8px] text-white/35">Your saved stories will appear here. Start a story and it will be kept for this account.</div>}</div>{readableSavedStoriesError && <div role="alert" className="mt-2 rounded-lg border border-rose-300/15 bg-rose-300/[.05] px-2.5 py-2 text-[7px] text-rose-100/75">{readableSavedStoriesError}</div>}{workspace.activeStoryId && <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-2"><div className="text-[7px] uppercase tracking-[.12em] text-white/35">Selected style</div><div className="mt-1 truncate text-[8px] font-medium text-sky-200">{activeTemplate}</div></div><div className="rounded-lg border border-white/[.06] bg-black/20 px-2.5 py-2"><div className="text-[7px] uppercase tracking-[.12em] text-white/35">Video length</div><div className="mt-1 truncate text-[8px] font-medium text-amber-200">{workspace.totalDuration || 0} seconds</div></div></div>}</section>
           <section className="rounded-xl border border-white/[.08] bg-white/[.025] p-3"><div className="flex items-center gap-1.5 text-[11px] sm:text-[8px] font-semibold text-white/80"><Icon3DSparkles className="w-3.5 h-3.5 sm:w-3 sm:h-3"/><span>Production conversation</span></div><div className="mt-2 max-h-44 sm:max-h-36 space-y-2 overflow-y-auto">{(workspace.history || []).length ? workspace.history.map((item, index) => <div key={index} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[92%] rounded-xl px-3 py-2 text-[11px] sm:text-[8px] leading-relaxed ${item.role === 'user' ? 'bg-violet-500/15 border border-violet-400/20 text-white/90' : 'bg-white/[.045] text-white/70'}`}>{item.text}</div></div>) : <p className="text-[11px] sm:text-[8px] text-white/40">Your prompt and production updates will appear here.</p>}</div></section>
+          {showAgentBrain && (
+            <section className="rounded-xl border border-[#d2ff58]/25 bg-[#d2ff58]/[.04] p-3 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.12em] text-[#d2ff58]">
+                  <Bot size={12} />
+                  <span>ZeroLens AI Showrunner &amp; Creative Director — Brain Activity</span>
+                </div>
+                <span className="rounded-full border border-[#d2ff58]/30 bg-black/30 px-2 py-0.5 font-mono text-[9px] sm:text-[7px] text-[#d2ff58]">
+                  {agentTrace.length >= 2 ? '2/2 Agents Completed' : agentTrace.length === 1 ? '1/2 Showrunner Done · Creative Director Active' : busy ? 'Waking Showrunner Agent...' : 'Agent Ready'}
+                </span>
+              </div>
+              {agentTrace.length > 0 && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {agentTrace.map((entry) => (
+                    <div key={`${entry.step}-${entry.agent}`} className="rounded-lg border border-white/[.08] bg-black/25 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] sm:text-[8px] font-semibold text-white/90">
+                          {entry.step}. {entry.agent}
+                        </span>
+                        <span className="rounded bg-[#d2ff58]/15 px-1.5 py-0.5 font-mono text-[9px] sm:text-[7px] text-[#d2ff58]">
+                          {entry.model}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10px] sm:text-[7.5px] leading-relaxed text-white/70">{entry.summary}</p>
+                      {Number(entry.totalTokens) > 0 && (
+                        <div className="mt-1 font-mono text-[8.5px] sm:text-[6.5px] text-[#d2ff58]/85">
+                          Tokens: {Number(entry.inputTokens || 0).toLocaleString()} in + {Number(entry.outputTokens || 0).toLocaleString()} out = {Number(entry.totalTokens || 0).toLocaleString()} · 0% margin
+                        </div>
+                      )}
+                      {(entry.searchGrounded || Number(entry.imageCount) > 0) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8px] sm:text-[6.5px] text-sky-200/80">
+                          {entry.searchGrounded && <span className="rounded border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5">Google Search Grounded</span>}
+                          {Number(entry.imageCount) > 0 && <span className="rounded border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200">{entry.imageCount} Image(s) Inspected</span>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {workspace.agentBrief && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Product Knowledge</div>
+                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.productSummary}</p>
+                  </div>
+                  <div>
+                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Brand Identity</div>
+                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.brandIdentity}</p>
+                  </div>
+                  <div>
+                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Story Framework</div>
+                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.storyFramework}</p>
+                  </div>
+                  <div>
+                    <div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Visual &amp; Continuity Spec</div>
+                    <p className="mt-1 text-[11px] sm:text-[8px] leading-relaxed text-white/80">{workspace.agentBrief.visualStyleDirection || workspace.agentBrief.continuityRules}</p>
+                  </div>
+                </div>
+              )}
+              {agentClips.length > 0 && (
+                <details className="mt-2.5 rounded-lg border border-white/[.08] bg-black/30 p-2">
+                  <summary className="cursor-pointer select-none font-mono text-[10px] sm:text-[7.5px] font-semibold text-[#d2ff58]">
+                    View {agentClips.length} Omni Flash 1.2 6-Section Prompt{agentClips.length > 1 ? 's' : ''} (zerolens_creative_director)
+                  </summary>
+                  <div className="mt-2 max-h-60 space-y-2 overflow-y-auto custom-scrollbar">
+                    {agentClips.map((clip) => (
+                      <div key={clip.clipIndex} className="rounded-md border border-white/[.06] bg-black/40 p-2">
+                        <div className="font-mono text-[9px] sm:text-[7px] font-bold text-sky-200">
+                          Segment {clip.clipIndex} ({clip.durationSec}s)
+                        </div>
+                        <pre className="mt-1 whitespace-pre-wrap font-mono text-[9.5px] sm:text-[7.5px] leading-relaxed text-white/75">
+                          {clip.omniFlashPrompt}
+                        </pre>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </section>
+          )}
           {workspace.storyArc && <section className="rounded-xl border border-violet-400/20 bg-violet-500/[.05] p-3 md:col-span-2"><div className="text-[10px] sm:text-[7px] font-semibold uppercase tracking-[.14em] text-violet-300">Story arc</div><p className="mt-1 text-xs sm:text-[8px] leading-relaxed text-white/75">{workspace.storyArc}</p></section>}
           {!workspace.topic && <div className="rounded-xl border border-dashed border-white/10 p-3 text-center text-[11px] sm:text-[8px] text-white/45 md:col-span-2">Pick a style below and describe your video or tap Script to paste your own.</div>}
         </div>}

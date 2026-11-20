@@ -8,6 +8,7 @@ import {
   setActiveWorkspaceStorageKey,
   TEMPLATE_SELECTION_KEY,
   AUTO_MODE_KEY,
+  AGENT_MODE_KEY,
   TEMPLATES,
   userFacingStoryError,
   fileAsDataUrl,
@@ -25,7 +26,8 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   }, [refreshShorts]);
   const [workspace, setWorkspace] = useState({});
   const [selectedTemplate, setSelectedTemplate] = useState(() => localStorage.getItem(TEMPLATE_SELECTION_KEY) || workspace.templateId || 'zack3d');
-  const [autoMode, setAutoMode] = useState(() => localStorage.getItem(AUTO_MODE_KEY) !== 'false');
+  const [agentMode, setAgentMode] = useState(() => localStorage.getItem(AGENT_MODE_KEY) !== 'false');
+  const [autoMode, setAutoMode] = useState(() => localStorage.getItem(AGENT_MODE_KEY) === 'false' && localStorage.getItem(AUTO_MODE_KEY) !== 'false');
   const [filter, setFilter] = useState('All assets');
   const [selected, setSelected] = useState(null);
   const [duration, setDuration] = useState(workspace.duration || '10 sec');
@@ -1116,6 +1118,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     toggleReusableCharacter,
     setStageForRecreate,
     changeAutoMode,
+    changeAgentMode,
     updateManualDraftScript,
     applyManualHookSuggestion,
     updateManualVisualNotes,
@@ -1125,7 +1128,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   } = productionActionsRef.current;
 
   productionCtxRef.current = {
-    workspace, selectedTemplate, autoMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+    workspace, selectedTemplate, autoMode, agentMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
   };
   runProductionRef.current = runProduction;
 
@@ -1142,7 +1145,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const manualUploadedReferences = manualDraft ? (workspace.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === manualDraft.storyId)) : [];
 
   return {
-    shorts, workspace, setWorkspace, selectedTemplate, autoMode, filter, setFilter, selected, setSelected,
+    shorts, workspace, setWorkspace, selectedTemplate, autoMode, agentMode, filter, setFilter, selected, setSelected,
     duration, setDuration, videoResolution, setVideoResolution, videoAspectRatio, setVideoAspectRatio,
     prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualScriptText, setManualScriptText,
     manualScriptFileName, setManualScriptFileName, z3dVoiceoverFile, z3dVoiceoverName, z3dVoiceoverUrl, z3dVoiceoverDuration,
@@ -1166,7 +1169,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     addReference, handleZ3DVoiceoverFile, clearProductPhoto, handleProductPhotoFile, clearZ3DVoiceover,
     toggleVoiceoverPreview, runProduction, handleManualScriptFile, startManualScriptPlan, resumeProduction,
     openRecreateDialog, confirmRecreateBeat, recreateBeat, recreateCharacter, recreateLocation, addStoryLocation,
-    updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, updateManualDraftScript,
+    updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, changeAgentMode, updateManualDraftScript,
     applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft, prepareManualReferences, generateManualVideo,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualVisualChange, manualNeedsReferenceRefresh,
     manualAction, manualActionLabel, manualUploadedReferences, mobileAiTab, setMobileAiTab, handleMobileDownload,

@@ -1740,7 +1740,7 @@ Return ONLY valid JSON.`
     const pipelineCPlanJobs = new Map();
 
     function parsePipelineCPlanInput(body = {}) {
-        const { input, duration, beatDurations, templateId, templateSettings, userOverrides, inputType, language, aspectRatio, references, voice, voiceEnabled = true, soundEffectsEnabled = true } = body;
+        const { input, duration, beatDurations, templateId, templateSettings, userOverrides, inputType, language, aspectRatio, references, voice, voiceEnabled = true, soundEffectsEnabled = true, agentMode = false } = body;
         const totalDuration = Number(duration);
         if (typeof input !== 'string' || !input.trim() || input.length > 100_000) {
             return { errorStatus: 400, error: 'Enter a topic, brief, or script up to 100,000 characters.' };
@@ -1766,9 +1766,21 @@ Return ONLY valid JSON.`
                 voice: typeof voice === 'string' ? voice.slice(0, 80) : '',
                 voiceEnabled: voiceEnabled !== false,
                 soundEffectsEnabled: soundEffectsEnabled !== false,
+                agentMode: Boolean(agentMode),
             },
         };
     }
+
+    router.get('/pipeline-c/agent-health', (_req, res) => {
+        return res.json({
+            ok: true,
+            agentModeReady: true,
+            rootAgent: 'ZeroLens_AI_Showrunner',
+            rootModel: 'gemini-4-argon',
+            subAgent: 'zerolens_creative_director',
+            subAgentModel: 'gemini-3.8-flash',
+        });
+    });
 
     router.post('/pipeline-c/plan-story/start', localUgcAiAuth, async (req, res) => {
         const parsed = parsePipelineCPlanInput(req.body || {});
@@ -1777,11 +1789,17 @@ Return ONLY valid JSON.`
         const planningStartedAt = Date.now();
         pipelineCPlanJobs.set(jobId, { status: 'planning', createdAt: planningStartedAt });
         setTimeout(() => pipelineCPlanJobs.delete(jobId), 30 * 60 * 1000).unref?.();
-        console.info(`[PIPELINE-C] Async planning started (${jobId}): template=${parsed.args.templateId}, duration=${parsed.args.duration}s, beats=${parsed.args.beatDurations.length}`);
+        console.info(`[PIPELINE-C] Async planning started (${jobId}): template=${parsed.args.templateId}, duration=${parsed.args.duration}s, beats=${parsed.args.beatDurations.length}, agentMode=${parsed.args.agentMode}`);
 
         (async () => {
             try {
-                const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory(parsed.args);
+                const { plan, modelUsed, schedule, tokenUsage, costBreakdown } = await planPipelineCStory({
+                    ...parsed.args,
+                    onAgentProgress: (patch) => {
+                        const cur = pipelineCPlanJobs.get(jobId) || {};
+                        pipelineCPlanJobs.set(jobId, { ...cur, ...patch });
+                    },
+                });
                 const billingUserId = req.utilityUser?.id || req.user?.id;
                 if (billingUserId && billingUserId !== 'local_dev' && costBreakdown?.shortsDeducted > 0) {
                     try {

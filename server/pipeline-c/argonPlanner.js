@@ -4,8 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
 import { createRequire } from 'node:module';
 import { normalizeProductAdBrief, validateProductAdPlan } from './productAdContract.js';
-import { extractGeminiUsage, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
+import { extractGeminiUsage, mergeTokenUsages, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
 import { callGeminiModel } from '../routes/edits/shared/llm.js';
+import {
+  AGENT_STUDIO_EXPORT_HEADERS,
+  CREATIVE_DIRECTOR_CANDIDATE_MODELS,
+  gatherAgentProductKnowledge,
+  buildAgentSystemPrompt,
+  formatOmniFlash12Prompt,
+} from './showrunnerAgent.js';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -172,7 +179,7 @@ function spokenTextToTimedLines(text, timedBeats) {
   return result;
 }
 
-export async function planPipelineCStory({ input, duration, beatDurations, templateId, templateSettings, userOverrides = {}, inputType = 'topic_or_brief', language = 'en', aspectRatio = '9:16', references = [], voice, voiceEnabled, soundEffectsEnabled }) {
+export async function planPipelineCStory({ input, duration, beatDurations, templateId, templateSettings, userOverrides = {}, inputType = 'topic_or_brief', language = 'en', aspectRatio = '9:16', references = [], voice, voiceEnabled, soundEffectsEnabled, agentMode = false, onAgentProgress = null }) {
   const template = PIPELINE_C_TEMPLATES[templateId];
   if (!template) throw fail(`Unknown Pipeline C template ID: ${templateId || '(missing)'}`, 400);
   // Product Ad inputs are normalized before any creative model receives them.
@@ -200,7 +207,45 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     const part = await resolveReferenceImagePart(ref.url || ref.imageUrl);
     return part ? { ref, part } : null;
   }))).filter(Boolean);
-  const request = JSON.stringify({ mode: 'PLAN', template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, timedBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
+  let agentBrief = null;
+  let knowledgeUsage = null;
+  const agentTrace = [];
+  if (agentMode) {
+    onAgentProgress?.({
+      activeAgent: 'ZeroLens_AI_Showrunner (gemini-4-argon)',
+      phaseMessage: 'Phase 1/2 · ZeroLens_AI_Showrunner (gemini-4-argon): Analyzing prompt, images & researching product/brand knowledge...',
+      agentTrace: [...agentTrace],
+    });
+    const knowledgeResult = await gatherAgentProductKnowledge({
+      client,
+      input,
+      resolvedRefParts,
+      templateId,
+      duration,
+      aspectRatio,
+      language,
+    });
+    agentBrief = knowledgeResult.agentBrief;
+    knowledgeUsage = knowledgeResult.knowledgeUsage;
+    agentTrace.push({
+      step: 1,
+      agent: 'ZeroLens_AI_Showrunner',
+      model: agentBrief?.modelUsed || 'gemini-4-argon',
+      status: 'completed',
+      summary: agentBrief?.productSummary || '',
+      searchGrounded: Boolean(agentBrief?.searchGrounded),
+      imageCount: resolvedRefParts.length,
+    });
+    onAgentProgress?.({
+      activeAgent: 'zerolens_creative_director (gemini-3.8-flash)',
+      phaseMessage: 'Phase 2/2 · zerolens_creative_director (gemini-3.8-flash): Applying Storytelling Framework & engineering 6-section Omni Flash 1.2 prompts...',
+      agentTrace: [...agentTrace],
+    });
+  }
+  const systemInstruction = agentMode
+    ? buildAgentSystemPrompt(templateId, getPipelineCArgonSystemPrompt(templateId), agentBrief)
+    : getPipelineCArgonSystemPrompt(templateId);
+  const request = JSON.stringify({ mode: 'PLAN', ...(agentMode ? { agentMode: true, agentBrief } : {}), template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, timedBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
   const userParts = [
     ...resolvedRefParts.map(({ part }) => part),
     {
@@ -209,18 +254,21 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         : request,
     },
   ];
-  const candidateModels = [process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+  const candidateModels = agentMode
+    ? [...CREATIVE_DIRECTOR_CANDIDATE_MODELS]
+    : [process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
   let response;
   let modelUsed = candidateModels[0];
   for (const model of candidateModels) {
     try {
-      console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}`);
+      console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}, agentMode=${Boolean(agentMode)}`);
       const isThinking = /argon|thinking/i.test(model);
       const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
         model,
         contents: [{ role: 'user', parts: userParts }],
         config: {
-          systemInstruction: getPipelineCArgonSystemPrompt(templateId),
+          systemInstruction,
+          ...(agentMode ? { httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS } } : {}),
           ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
           ...(useJsonMime ? { responseMimeType: 'application/json' } : {}),
           ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
@@ -264,7 +312,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         try {
           console.warn('[PIPELINE-C] All direct @google/genai calls failed; attempting callGeminiModel REST fallback...');
           const llmFallback = await callGeminiModel({
-            systemInstruction: getPipelineCArgonSystemPrompt(templateId),
+            systemInstruction,
             userPrompt: request,
             jsonMode: true,
             thinkingLevel: 'medium',
@@ -388,14 +436,86 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   if (templateId === 'productAd') validateProductAdPlan(plan, adBrief, { voiceEnabled: voiceEnabled !== false });
   plan.storyArc = String(plan.storyArc || '');
   plan.title = String(plan.title || 'Untitled story');
-  // Existing Pipeline C UI consumes scenes as timed beats; keep this view derived.
-  plan.scenes = plan.beats.map((beat) => ({ ...beat, sceneNumber: Number(String(beat.storySceneId).match(/\d+/)?.[0]) || beat.beatId, label: beat.label || `BEAT ${beat.beatId}`, narration: beat.spokenLines.filter((line) => line.speakerId === 'narrator').map((line) => line.text).join(' '), dialogue: beat.spokenLines.filter((line) => line.speakerId !== 'narrator').map((line) => `${plan.characters.find((character) => character.characterId === line.speakerId)?.name || line.speakerId}: ${line.text}`).join(' '), visual: beat.visual, cameraMove: beat.camera, audio: [beat.ambience, ...beat.sfxCues.map((cue) => cue.description)].filter(Boolean).join('; ') }));
-  const tokenUsage = extractGeminiUsage(response, request.length, String(response?.text || '').length);
-  const costBreakdown = calculateVertexShortsCost({
+  const planningUsage = extractGeminiUsage(response, request.length, String(response?.text || '').length);
+  const phase1Model = agentBrief?.modelUsed || 'gemini-4-argon';
+  const phase1Cost = knowledgeUsage
+    ? calculateVertexShortsCost({
+        model: phase1Model,
+        inputTokens: knowledgeUsage.inputTokens,
+        outputTokens: knowledgeUsage.outputTokens,
+        marginMultiplier: 1.0,
+        minShorts: 0,
+      })
+    : null;
+  const phase2Cost = calculateVertexShortsCost({
     model: modelUsed,
+    inputTokens: planningUsage.inputTokens,
+    outputTokens: planningUsage.outputTokens,
+    marginMultiplier: 1.0,
+    minShorts: 0,
+  });
+  const tokenUsage = knowledgeUsage ? mergeTokenUsages([knowledgeUsage, planningUsage]) : planningUsage;
+  const combinedWholesaleUsd = +((phase1Cost?.wholesaleUsd || 0) + phase2Cost.wholesaleUsd).toFixed(6);
+  const combinedInr = +((phase1Cost?.totalInr || 0) + phase2Cost.totalInr).toFixed(2);
+  const costBreakdown = {
+    model: agentMode ? `${phase1Model} + ${modelUsed}` : modelUsed,
     inputTokens: tokenUsage.inputTokens,
     outputTokens: tokenUsage.outputTokens,
-    minShorts: 1,
-  });
+    totalTokens: tokenUsage.totalTokens,
+    llmUsd: combinedWholesaleUsd,
+    asrUsd: 0,
+    infraUsd: 0,
+    wholesaleUsd: combinedWholesaleUsd,
+    marginPct: 0,
+    totalWithMarginUsd: combinedWholesaleUsd,
+    totalInr: combinedInr,
+    shortsDeducted: tokenUsage.totalTokens > 0 ? Math.max(1, Math.ceil(combinedInr)) : 0,
+    agentBreakdown: agentMode
+      ? [
+          ...(phase1Cost ? [{ agent: 'ZeroLens_AI_Showrunner', model: phase1Model, ...phase1Cost }] : []),
+          { agent: 'zerolens_creative_director', model: modelUsed, ...phase2Cost },
+        ]
+      : [{ agent: 'planner', model: modelUsed, ...phase2Cost }],
+  };
+  if (agentMode) {
+    plan.agentMode = true;
+    plan.agentBrief = agentBrief;
+    plan.clips = plan.clips.map((clip) => ({
+      ...clip,
+      omniFlashPrompt: formatOmniFlash12Prompt({
+        clip,
+        clipBeats: plan.beats.filter((beat) => Number(beat.clipIndex) === Number(clip.clipIndex)),
+        plan,
+        templateId,
+        topic: input,
+        agentBrief,
+      }),
+    }));
+    if (agentTrace[0] && phase1Cost) {
+      agentTrace[0] = {
+        ...agentTrace[0],
+        inputTokens: phase1Cost.inputTokens,
+        outputTokens: phase1Cost.outputTokens,
+        totalTokens: phase1Cost.totalTokens,
+        wholesaleUsd: phase1Cost.wholesaleUsd,
+        totalInr: phase1Cost.totalInr,
+      };
+    }
+    agentTrace.push({
+      step: 2,
+      agent: 'zerolens_creative_director',
+      model: modelUsed,
+      status: 'completed',
+      summary: `${plan.beats.length} commercial beats across ${plan.clips.length} Omni Flash 1.2 segment(s) (${agentBrief?.storyFramework || ''})`,
+      inputTokens: phase2Cost.inputTokens,
+      outputTokens: phase2Cost.outputTokens,
+      totalTokens: phase2Cost.totalTokens,
+      wholesaleUsd: phase2Cost.wholesaleUsd,
+      totalInr: phase2Cost.totalInr,
+    });
+    plan.agentTrace = agentTrace;
+  }
+  // Existing Pipeline C UI consumes scenes as timed beats; keep this view derived.
+  plan.scenes = plan.beats.map((beat) => ({ ...beat, sceneNumber: Number(String(beat.storySceneId).match(/\d+/)?.[0]) || beat.beatId, label: beat.label || `BEAT ${beat.beatId}`, narration: beat.spokenLines.filter((line) => line.speakerId === 'narrator').map((line) => line.text).join(' '), dialogue: beat.spokenLines.filter((line) => line.speakerId !== 'narrator').map((line) => `${plan.characters.find((character) => character.characterId === line.speakerId)?.name || line.speakerId}: ${line.text}`).join(' '), visual: beat.visual, cameraMove: beat.camera, audio: [beat.ambience, ...beat.sfxCues.map((cue) => cue.description)].filter(Boolean).join('; ') }));
   return { plan, modelUsed, schedule, tokenUsage, costBreakdown };
 }

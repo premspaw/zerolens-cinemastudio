@@ -801,6 +801,7 @@ export function useZeroEditsStudio() {
     status: "downloading" | "ready" | "error";
     filename: string;
     downloadUrl: string;
+    blob?: Blob | null;
     message?: string;
   } | null>(null);
   const [creditNotification, setCreditNotification] = useState<CreditNotificationState | null>(null);

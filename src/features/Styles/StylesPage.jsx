@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronUp, ClipboardPaste, Clock, Download, FilePlus2, Film, FolderOpen, ImageDown, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
+import { Bot, Check, ChevronDown, ChevronUp, ClipboardPaste, Clock, Download, FilePlus2, Film, FolderOpen, ImageDown, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
 import {
   Icon3DClapper,
   Icon3DMute,
@@ -26,7 +26,7 @@ import { useGalleryShareFile } from '../ZeroEdits/utils/mobileGallerySave';
 
 export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const {
-    shorts, workspace, selectedTemplate, autoMode, filter, setFilter, selected, setSelected,
+    shorts, workspace, selectedTemplate, autoMode, agentMode, filter, setFilter, selected, setSelected,
     duration, setDuration, videoResolution, setVideoResolution, videoAspectRatio, setVideoAspectRatio,
     prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualScriptText, setManualScriptText,
     manualScriptFileName, setManualScriptFileName, z3dVoiceoverFile, z3dVoiceoverName, z3dVoiceoverUrl, z3dVoiceoverDuration,
@@ -50,7 +50,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     addReference, handleZ3DVoiceoverFile, clearProductPhoto, handleProductPhotoFile, clearZ3DVoiceover,
     toggleVoiceoverPreview, runProduction, handleManualScriptFile, startManualScriptPlan, resumeProduction,
     openRecreateDialog, confirmRecreateBeat, recreateBeat, recreateCharacter, recreateLocation, addStoryLocation,
-    updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, updateManualDraftScript,
+    updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, changeAgentMode, updateManualDraftScript,
     applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualAction, manualActionLabel, manualUploadedReferences,
     mobileAiTab, setMobileAiTab, handleMobileDownload,
@@ -854,20 +854,51 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 )}
               </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={autoMode}
-                title={autoMode ? 'Auto mode (tap to switch to Manual)' : 'Manual mode (tap to switch to Auto)'}
-                onClick={() => changeAutoMode(!autoMode)}
-                className={`inline-flex h-8 shrink-0 items-center justify-center rounded-lg border px-2 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
-                  autoMode
-                    ? 'border-[#d2ff58] bg-[#d2ff58] text-[#171a0b]'
-                    : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
-                }`}
-              >
-                {autoMode ? 'Auto' : 'Manual'}
-              </button>
+              <div className="inline-flex h-8 shrink-0 items-center rounded-lg border border-white/[.12] bg-[#14161D] p-0.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={agentMode}
+                  title="Agent Mode — ZeroLens AI Showrunner autonomous pipeline"
+                  onClick={() => changeAgentMode(true)}
+                  className={`inline-flex h-full items-center gap-1 rounded-md px-2 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
+                    agentMode
+                      ? 'bg-[#d2ff58] text-[#171a0b]'
+                      : 'text-white/55 hover:text-white'
+                  }`}
+                >
+                  <Bot size={10} />
+                  <span>Agent</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={!agentMode && autoMode}
+                  title="Auto Mode — Standard template keyframe pipeline"
+                  onClick={() => changeAutoMode(true)}
+                  className={`inline-flex h-full items-center rounded-md px-1.5 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
+                    !agentMode && autoMode
+                      ? 'bg-[#d2ff58] text-[#171a0b]'
+                      : 'text-white/55 hover:text-white'
+                  }`}
+                >
+                  Auto
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={!agentMode && !autoMode}
+                  title="Manual Mode — Review script and sheets before video generation"
+                  onClick={() => changeAutoMode(false)}
+                  className={`inline-flex h-full items-center rounded-md px-1.5 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
+                    !agentMode && !autoMode
+                      ? 'bg-amber-400 text-[#171a0b]'
+                      : 'text-white/55 hover:text-white'
+                  }`}
+                >
+                  Manual
+                </button>
+              </div>
             </div>
           </div>
           )}
@@ -1021,7 +1052,39 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 </button>
               )}
               <button type="button" disabled={busy || startingNewStory} onClick={startNewStory} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d2ff58]/30 bg-[#d2ff58]/[.06] px-2.5 text-[8px] font-semibold text-[#d2ff58] transition hover:border-sky-300/40 hover:bg-[#d2ff58]/[.1] disabled:opacity-40"><span className="grid h-5 w-5 place-items-center rounded-md bg-gradient-to-br from-[#e2ff79] via-[#b7ee48] to-sky-300 text-[#14170b] shadow-[0_0_9px_rgba(210,255,88,.2)]">{startingNewStory ? <Loader2 size={11} className="animate-spin"/> : <Plus size={12}/>}</span>New story</button>
-              <div className="flex rounded-lg border border-white/[.09] bg-black/30 p-0.5"><button type="button" disabled={busy} aria-pressed={autoMode} onClick={() => changeAutoMode(true)} className={"rounded-md px-3 py-1.5 text-[8px] font-semibold transition " + (autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}>Auto</button><button type="button" disabled={busy} aria-pressed={!autoMode} onClick={() => changeAutoMode(false)} className={"rounded-md px-3 py-1.5 text-[8px] font-semibold transition " + (!autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}>Manual</button></div>
+              <div className="flex rounded-lg border border-white/[.09] bg-black/30 p-0.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={agentMode}
+                  title="Agent Mode — ZeroLens AI Showrunner researches product knowledge & directs end-to-end video without Auto keyframes"
+                  onClick={() => changeAgentMode(true)}
+                  className={"inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[8px] font-bold transition cursor-pointer disabled:opacity-40 " + (agentMode ? "bg-[#d2ff58] text-[#171a0b] shadow-[0_0_12px_rgba(210,255,88,0.28)]" : "text-white/45 hover:text-white/75")}
+                >
+                  <Bot size={11} />
+                  <span>Agent</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={!agentMode && autoMode}
+                  title="Auto Mode — Standard template keyframe pipeline"
+                  onClick={() => changeAutoMode(true)}
+                  className={"rounded-md px-2.5 py-1.5 text-[8px] font-semibold transition cursor-pointer disabled:opacity-40 " + (!agentMode && autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}
+                >
+                  Auto
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={!agentMode && !autoMode}
+                  title="Manual Mode — Review script and sheets before generation"
+                  onClick={() => changeAutoMode(false)}
+                  className={"rounded-md px-2.5 py-1.5 text-[8px] font-semibold transition cursor-pointer disabled:opacity-40 " + (!agentMode && !autoMode ? "bg-amber-400 text-[#171a0b]" : "text-white/45 hover:text-white/75")}
+                >
+                  Manual
+                </button>
+              </div>
             </div>
           </div>
           <audio ref={audioPreviewAudioRef} className="hidden" onEnded={() => setZ3dVoiceoverPlaying(false)} />
@@ -1031,7 +1094,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             hidePip
             hideStorytellerBanner
             inputAccessory={
-              selectedTemplate === 'productAd' || productPhotoUrl ? (
+              agentMode || selectedTemplate === 'productAd' || productPhotoUrl ? (
                 productPhotoUrl ? (
                   <div className="relative flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[#D5FF40]/45 bg-[#D5FF40]/12 pl-1 pr-1.5">
                     <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-5 w-5 rounded-full object-cover border border-white/20" />
@@ -1046,16 +1109,16 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   <button
                     type="button"
                     onClick={() => productPhotoInputRef.current?.click()}
-                    title="Upload product photo for AI analysis"
+                    title="Upload product or reference photo for AI Showrunner Agent analysis"
                     className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border border-dashed border-emerald-400/45 bg-emerald-500/10 px-2.5 text-[10px] font-bold leading-none text-emerald-200 transition hover:border-[#D5FF40]/70 hover:bg-emerald-500/20 cursor-pointer"
                   >
                     <Plus className="h-3 w-3 text-[#D5FF40] shrink-0" />
-                    <span>Product</span>
+                    <span>{selectedTemplate === 'productAd' ? 'Product' : 'Image'}</span>
                   </button>
                 )
               ) : null
             }
-            inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
+            inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : agentMode ? 'Agent Mode ON: Upload a product image, paste a brand URL, or describe your ad/story — Showrunner Agent handles everything...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
             hideModeSwitch
             hideTimingPill
             hideFormatPill
@@ -1189,11 +1252,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             input={embedded ? z3dInput : prompt}
             setInput={embedded ? setZ3dInput : setPrompt}
             textareaRef={chatTextareaRef}
-            handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,resolution:videoResolution,aspectRatio:videoAspectRatio,soundEffectsEnabled}); }}
+            handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,resolution:videoResolution,aspectRatio:videoAspectRatio,soundEffectsEnabled,agentMode}); }}
             isGenerating={busy}
             isGeneratingCode={false}
             generatingStep={workspace.stageMessage||"Ready"}
-            isInternetEnabled={false}
+            isInternetEnabled={agentMode}
             audioStyle=""
           />
         </div>
