@@ -537,7 +537,7 @@ export function ImageTemplateComposer({
           <button
             type="button"
             onClick={() => handleCancelTurn(activeTurnId)}
-            className="h-8 sm:h-8.5 px-3 sm:px-4 rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-200 hover:text-white border border-red-500/45 font-black text-[11px] sm:text-xs uppercase tracking-wide flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
+            className="h-8 sm:h-9 px-3 sm:px-4 rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-200 hover:text-white border border-red-500/45 font-black text-[11px] sm:text-xs uppercase tracking-wide flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
           >
             <Square size={10} className="fill-current" />
             <span>Cancel</span>
@@ -549,7 +549,7 @@ export function ImageTemplateComposer({
           <button
             type="submit"
             disabled={isPreparingPhotos}
-            className="h-8 sm:h-8.5 px-3 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#BEE830] text-[#0A0B0E] font-black text-[11px] sm:text-xs uppercase tracking-wide flex items-center justify-center gap-1 shadow-[0_0_18px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50 shrink-0"
+            className="h-8 sm:h-9 px-3 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#BEE830] text-[#0A0B0E] font-black text-[11px] sm:text-xs uppercase tracking-wide flex items-center justify-center gap-1 shadow-[0_0_18px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50 shrink-0"
           >
             <Send size={11} className="stroke-[2.5] hidden min-[420px]:block" />
             <span>{reEditTarget ? 'Apply' : 'Generate'}</span>

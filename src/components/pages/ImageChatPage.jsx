@@ -107,9 +107,10 @@ export default function ImageChatPage() {
         />
       </div>
 
-      <div className="relative z-10 w-full max-w-3xl mx-auto h-full flex flex-col min-h-0">
+      <div className="relative z-10 w-full h-full flex flex-col min-h-0">
         {/* Top Header Bar */}
-        <div className="shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-white/[0.07] bg-[#07080B]/75 backdrop-blur-xl flex items-center justify-between gap-2">
+        <div className="shrink-0 border-b border-white/[0.07] bg-[#07080B]/75 backdrop-blur-xl">
+          <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-[#D5FF40]/12 border border-[#D5FF40]/30 flex items-center justify-center shrink-0">
               <ImageIcon size={16} className="text-[#D5FF40]" />
@@ -145,12 +146,14 @@ export default function ImageChatPage() {
               {shorts}⚡
             </button>
           </div>
+          </div>
         </div>
 
         {/* Scrollable Chat Thread / Empty State */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-3 sm:px-5 py-2.5 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
+          <div className="w-full max-w-4xl mx-auto min-h-full flex flex-col px-3 sm:px-6 py-2.5 sm:py-4 space-y-3 sm:space-y-4">
           {turns.length === 0 ? (
-            <div className="h-full min-h-[220px] flex items-center justify-center text-center px-5">
+            <div className="flex-1 min-h-[220px] flex items-center justify-center text-center px-5">
               {isLoadingHistory ? (
                 <div className="inline-flex items-center gap-2 text-xs font-medium text-neutral-400 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                   <Loader2 size={14} className="animate-spin text-[#D5FF40]" />
@@ -183,9 +186,12 @@ export default function ImageChatPage() {
             ))
           )}
           <div ref={threadEndRef} />
+          </div>
         </div>
 
         {/* Sticky Chat Bar (same composer as Image Template Remix, no reference attached) */}
+        <div className="shrink-0 border-t border-white/[0.08] bg-[#0B0C0E]/95 backdrop-blur-xl">
+          <div className="w-full max-w-4xl mx-auto">
         <ImageTemplateComposer
           reEditTarget={reEditTarget}
           setReEditTarget={setReEditTarget}
@@ -219,6 +225,8 @@ export default function ImageChatPage() {
           handleGenerate={handleGenerate}
           placeholder="Type prompt..."
         />
+          </div>
+        </div>
       </div>
 
       {/* Unified Image Result Lightbox */}

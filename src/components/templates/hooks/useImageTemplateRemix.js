@@ -88,6 +88,7 @@ export function useImageTemplateRemix({ template, onClose }) {
   const abortReasonsRef = useRef(new Map());
   const turnsRef = useRef(turns);
   const prevUserIdRef = useRef(currentUserId);
+  const hasInitialScrolledRef = useRef(false);
   turnsRef.current = turns;
 
   const templateImageUrl = template?.image_url || template?.thumbnail_url || '';
@@ -232,11 +233,19 @@ export function useImageTemplateRemix({ template, onClose }) {
   }, [userPrompt]);
 
   useEffect(() => {
-    if (turns.length > 0) {
-      setTimeout(() => {
-        threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-      }, 80);
+    if (turns.length === 0) return undefined;
+    const isInitial = !hasInitialScrolledRef.current;
+    hasInitialScrolledRef.current = true;
+    if (isInitial) {
+      const raf = requestAnimationFrame(() => {
+        threadEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+      });
+      return () => cancelAnimationFrame(raf);
     }
+    const timer = setTimeout(() => {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }, 80);
+    return () => clearTimeout(timer);
   }, [turns]);
 
   // Persist completed standalone Image Chat turns per-user in Cloudflare R2
@@ -265,6 +274,7 @@ export function useImageTemplateRemix({ template, onClose }) {
 
     // Clear previous user's turns immediately on logout or account switch
     if (prevUid && prevUid !== currentUserId) {
+      hasInitialScrolledRef.current = false;
       setTurns([]);
       setReEditTarget(null);
     }
