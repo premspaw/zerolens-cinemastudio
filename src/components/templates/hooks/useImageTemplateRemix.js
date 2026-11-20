@@ -223,8 +223,12 @@ export function useImageTemplateRemix({ template, onClose }) {
   useEffect(() => {
     const el = chatInputRef.current;
     if (!el) return;
+    if (!userPrompt) {
+      el.style.height = '';
+      return;
+    }
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 72)}px`;
   }, [userPrompt]);
 
   useEffect(() => {

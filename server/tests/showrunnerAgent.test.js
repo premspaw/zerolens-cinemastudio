@@ -8,6 +8,10 @@ import { calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
 import {
   AGENT_STUDIO_EXPORT_HEADERS,
   CREATIVE_DIRECTOR_CANDIDATE_MODELS,
+  VERTEX_AGENT_ENGINE_RESOURCE,
+  parseAgentEngineLocation,
+  parseAgentEngineStreamEvents,
+  queryDeployedAgentEngine,
   ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION,
   ZEROLENS_CREATIVE_DIRECTOR_INSTRUCTION,
   isSafePublicUrl,
@@ -141,6 +145,7 @@ test('gatherAgentProductKnowledge passes multimodal image parts and export heade
     duration: 15,
     aspectRatio: '9:16',
     language: 'en',
+    useDeployedAgentEngine: false,
   });
 
   assert.equal(calls.length, 1);
@@ -172,6 +177,9 @@ test('UGC router exposes /pipeline-c/agent-health verifying Showrunner & Creativ
     const body = await res.json();
     assert.equal(body.ok, true);
     assert.equal(body.agentModeReady, true);
+    assert.equal(body.liveCloudAgentSync, true);
+    assert.equal(body.deployedAgentEngine, VERTEX_AGENT_ENGINE_RESOURCE);
+    assert.equal(body.deployedAgentLocation, 'us-west1');
     assert.equal(body.rootAgent, 'ZeroLens_AI_Showrunner');
     assert.equal(body.rootModel, 'gemini-4-argon');
     assert.equal(body.subAgent, 'zerolens_creative_director');
@@ -203,4 +211,53 @@ test('Agent token cost applies 0% margin per selected model (argon vs flash)', (
   assert.equal(flashZeroMargin.marginPct, 0);
   assert.equal(flashZeroMargin.totalWithMarginUsd, flashZeroMargin.wholesaleUsd);
   assert.equal(argonZeroMargin.wholesaleUsd > flashZeroMargin.wholesaleUsd, true);
+});
+
+test('Vertex AI Agent Engine stream parser and live cloud query prioritize deployed agent output', async () => {
+  assert.equal(parseAgentEngineLocation(VERTEX_AGENT_ENGINE_RESOURCE), 'us-west1');
+  const ndjson = [
+    JSON.stringify({
+      author: 'ZeroLens_AI_Showrunner',
+      model_version: 'gemini-4-argon',
+      content: { parts: [{ text: 'Routing to Product Ad pipeline.' }] },
+      usage_metadata: { prompt_token_count: 500, candidates_token_count: 20, total_token_count: 520 },
+    }),
+    JSON.stringify({
+      author: 'product_ad_director',
+      model_version: 'gemini-3.8-flash',
+      content: { parts: [{ text: 'Final Omni Flash 1.2 commercial direction for coffee brand.' }] },
+      usage_metadata: { prompt_token_count: 800, candidates_token_count: 180, total_token_count: 980 },
+    }),
+  ].join('\n');
+
+  const parsed = parseAgentEngineStreamEvents(ndjson);
+  assert.deepEqual(parsed.authors, ['ZeroLens_AI_Showrunner', 'product_ad_director']);
+  assert.equal(parsed.modelUsed, 'gemini-3.8-flash');
+  assert.equal(parsed.usage.inputTokens, 1300);
+  assert.equal(parsed.usage.outputTokens, 200);
+  assert.equal(parsed.usage.totalTokens, 1500);
+  assert.match(parsed.text, /Final Omni Flash 1\.2 commercial direction/);
+
+  const queried = await queryDeployedAgentEngine({
+    message: 'Create a 15s ad',
+    userId: 'test-user',
+    getAccessTokenImpl: async () => 'fake-token',
+    fetchImpl: async (url, init) => {
+      assert.match(url, /us-west1-aiplatform\.googleapis\.com\/v1beta1\/projects\/99582442891\/locations\/us-west1\/reasoningEngines\/5044159126003777536:streamQuery\?alt=sse/);
+      assert.equal(init.headers.Authorization, 'Bearer fake-token');
+      return { ok: true, status: 200, text: async () => ndjson };
+    },
+  });
+  assert.equal(queried.ok, true);
+  assert.equal(queried.location, 'us-west1');
+
+  const sysPrompt = buildAgentSystemPrompt('productAd', 'SCHEMA_RULES', {
+    deployedAgentOutput: queried.text,
+    deployedAgentEngine: queried.resourceName,
+    routedAgents: queried.authors,
+  });
+  assert.match(sysPrompt, /LIVE DEPLOYED GOOGLE CLOUD AGENT ENGINE OUTPUT/);
+  assert.match(sysPrompt, /ZeroLens_AI_Showrunner -> product_ad_director/);
+  assert.match(sysPrompt, /Final Omni Flash 1\.2 commercial direction/);
+  assert.match(sysPrompt, /SCHEMA_RULES/);
 });

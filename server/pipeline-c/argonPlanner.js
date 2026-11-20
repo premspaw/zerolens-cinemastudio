@@ -212,8 +212,8 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const agentTrace = [];
   if (agentMode) {
     onAgentProgress?.({
-      activeAgent: 'ZeroLens_AI_Showrunner (gemini-4-argon)',
-      phaseMessage: 'Phase 1/2 · ZeroLens_AI_Showrunner (gemini-4-argon): Analyzing prompt, images & researching product/brand knowledge...',
+      activeAgent: 'ZeroLens AI Showrunner (Cloud Agent Engine)',
+      phaseMessage: 'Phase 1/2 · ZeroLens AI Showrunner (Google Cloud Agent Engine): Routing request & directing creative workflow...',
       agentTrace: [...agentTrace],
     });
     const knowledgeResult = await gatherAgentProductKnowledge({
@@ -227,10 +227,17 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     });
     agentBrief = knowledgeResult.agentBrief;
     knowledgeUsage = knowledgeResult.knowledgeUsage;
+    const isLiveCloudAgent = agentBrief?.source === 'vertex-agent-engine';
+    const routedAgentsLabel = Array.isArray(agentBrief?.routedAgents) && agentBrief.routedAgents.length
+      ? agentBrief.routedAgents.join(' → ')
+      : 'ZeroLens_AI_Showrunner';
     agentTrace.push({
       step: 1,
-      agent: 'ZeroLens_AI_Showrunner',
+      agent: isLiveCloudAgent ? `${routedAgentsLabel} (Cloud Agent Engine)` : 'ZeroLens_AI_Showrunner',
       model: agentBrief?.modelUsed || 'gemini-4-argon',
+      source: agentBrief?.source || 'local-vertex',
+      deployedAgentEngine: agentBrief?.deployedAgentEngine || null,
+      routedAgents: agentBrief?.routedAgents || [],
       status: 'completed',
       summary: agentBrief?.productSummary || '',
       searchGrounded: Boolean(agentBrief?.searchGrounded),
@@ -238,7 +245,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     });
     onAgentProgress?.({
       activeAgent: 'zerolens_creative_director (gemini-3.8-flash)',
-      phaseMessage: 'Phase 2/2 · zerolens_creative_director (gemini-3.8-flash): Applying Storytelling Framework & engineering 6-section Omni Flash 1.2 prompts...',
+      phaseMessage: isLiveCloudAgent
+        ? `Phase 2/2 · Structuring live Cloud Agent (${routedAgentsLabel}) direction into Omni Flash 1.2 beats...`
+        : 'Phase 2/2 · zerolens_creative_director (gemini-3.8-flash): Applying Storytelling Framework & engineering 6-section Omni Flash 1.2 prompts...',
       agentTrace: [...agentTrace],
     });
   }

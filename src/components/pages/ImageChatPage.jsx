@@ -119,7 +119,7 @@ export default function ImageChatPage() {
         </div>
 
         {/* Scrollable Chat Thread / Empty State */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-3 sm:px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-3 sm:px-5 py-2.5 space-y-3">
           {turns.length === 0 ? (
             <div className="h-full min-h-[220px] flex items-center justify-center text-center px-5">
               {isLoadingHistory ? (
@@ -187,7 +187,7 @@ export default function ImageChatPage() {
           elapsedSec={elapsedSec}
           handleCancelTurn={handleCancelTurn}
           handleGenerate={handleGenerate}
-          placeholder="Describe the image you want to create..."
+          placeholder="Type prompt..."
         />
       </div>
 

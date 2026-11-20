@@ -16,10 +16,12 @@ import { analyzeLocationRoute, locationUploadMiddleware } from '../../services/l
 import * as productService from '../../services/productService.js';
 import * as moodBoardService from '../../services/moodBoardService.js';
 import * as masterExportService from '../../services/masterExportService.js';
+import { editsRenderQueue } from '../lib/editsQueue.js';
 import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
 import { isValidUuid } from '../utils/validateUuid.js';
 import { validateExportInput } from '../utils/exportTemp.js';
 import { planPipelineCStory } from '../pipeline-c/argonPlanner.js';
+import { VERTEX_AGENT_ENGINE_RESOURCE, parseAgentEngineLocation } from '../pipeline-c/showrunnerAgent.js';
 import { storageSegment } from '../utils/storageInput.js';
 import { transcribeAudioBuffer } from './edits/shared/media.js';
 
@@ -871,21 +873,30 @@ Return ONLY valid JSON.`
             const taskId = `ugc-export-${nodeId || Date.now()}`;
             await deps.updateJobStatus?.(taskId,'processing',{userId:user.id});
 
-            masterExportService.compileUGCAd(
-                taskId,
-                script,
-                sceneVideos,
-                bgMusicPath,
-                (step, total, message) => {
-                    broadcastProgress(taskId, step, total, message);
-                },
-                duration,
-                voiceoverAudio,
-                soundEffectsAudio,
-                nativeAudio === true,
-                sceneTrims,
-                user.id,
-                { pipelineC: String(nodeId || '').startsWith('pipeline_c_'), aspectRatio: validAspectRatio, resolution: validResolution }
+            editsRenderQueue.run(
+                `ugc-export:${taskId}`,
+                () => masterExportService.compileUGCAd(
+                    taskId,
+                    script,
+                    sceneVideos,
+                    bgMusicPath,
+                    (step, total, message) => {
+                        broadcastProgress(taskId, step, total, message);
+                    },
+                    duration,
+                    voiceoverAudio,
+                    soundEffectsAudio,
+                    nativeAudio === true,
+                    sceneTrims,
+                    user.id,
+                    { pipelineC: String(nodeId || '').startsWith('pipeline_c_'), aspectRatio: validAspectRatio, resolution: validResolution }
+                ),
+                {
+                    waitTimeoutMs: 300000,
+                    onQueuePosition: (pos, totalWaiting) => {
+                        broadcastProgress(taskId, 0, 100, `Render queue busy — waiting in line (#${pos} of ${totalWaiting})...`);
+                    },
+                }
             ).then(async result => {
                 const isPipelineC = String(nodeId || '').startsWith('pipeline_c_');
                 if (isPipelineC && result?.url) {
@@ -1772,9 +1783,13 @@ Return ONLY valid JSON.`
     }
 
     router.get('/pipeline-c/agent-health', (_req, res) => {
+        const liveCloudAgentSync = process.env.VERTEX_AGENT_ENGINE_DISABLED !== 'true' && Boolean(VERTEX_AGENT_ENGINE_RESOURCE);
         return res.json({
             ok: true,
             agentModeReady: true,
+            liveCloudAgentSync,
+            deployedAgentEngine: VERTEX_AGENT_ENGINE_RESOURCE,
+            deployedAgentLocation: parseAgentEngineLocation(VERTEX_AGENT_ENGINE_RESOURCE),
             rootAgent: 'ZeroLens_AI_Showrunner',
             rootModel: 'gemini-4-argon',
             subAgent: 'zerolens_creative_director',

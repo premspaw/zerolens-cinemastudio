@@ -1,6 +1,158 @@
 import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import path from 'node:path';
+import { GoogleAuth } from 'google-auth-library';
 import { isPrivateIp } from '../utils/safeProxy.js';
-import { extractGeminiUsage } from '../lib/vertexTokenPricing.js';
+import { extractGeminiUsage, mergeTokenUsages } from '../lib/vertexTokenPricing.js';
+import { getEmbeddedVertexCredentials } from '../config/vertexAuth.js';
+
+export const VERTEX_AGENT_ENGINE_RESOURCE =
+  (process.env.VERTEX_AGENT_ENGINE_RESOURCE || '').trim() ||
+  'projects/99582442891/locations/us-west1/reasoningEngines/5044159126003777536';
+
+export function parseAgentEngineLocation(resourceName = VERTEX_AGENT_ENGINE_RESOURCE) {
+  const match = String(resourceName || '').match(/\/locations\/([a-z0-9-]+)\/reasoningEngines\//i);
+  return match ? match[1] : 'us-west1';
+}
+
+let cachedAgentEngineAuth = null;
+
+async function getAgentEngineAccessToken() {
+  if (!cachedAgentEngineAuth) {
+    const envCredPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    const localCredPath = path.resolve(process.cwd(), 'new-zerolens-api.json');
+    if (envCredPath && fs.existsSync(envCredPath)) {
+      cachedAgentEngineAuth = new GoogleAuth({
+        keyFile: envCredPath,
+        scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+      });
+    } else if (fs.existsSync(localCredPath)) {
+      cachedAgentEngineAuth = new GoogleAuth({
+        keyFile: localCredPath,
+        scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+      });
+    } else {
+      const embedded = getEmbeddedVertexCredentials();
+      cachedAgentEngineAuth = new GoogleAuth({
+        ...(embedded ? { credentials: embedded } : {}),
+        scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+      });
+    }
+  }
+  const client = await cachedAgentEngineAuth.getClient();
+  const tokenRes = await client.getAccessToken();
+  const token = typeof tokenRes === 'string' ? tokenRes : tokenRes?.token;
+  if (!token) {
+    throw new Error('Could not obtain Google Cloud access token for Vertex AI Agent Engine.');
+  }
+  return token;
+}
+
+export function parseAgentEngineStreamEvents(rawBody) {
+  const lines = String(rawBody || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const textSegments = [];
+  const authors = [];
+  let modelUsed = null;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let totalTokens = 0;
+  let eventCount = 0;
+
+  for (const rawLine of lines) {
+    const jsonStr = rawLine.startsWith('data:') ? rawLine.slice(5).trim() : rawLine;
+    if (!jsonStr || jsonStr === '[DONE]') continue;
+    let evt;
+    try {
+      evt = JSON.parse(jsonStr);
+    } catch {
+      continue;
+    }
+    eventCount += 1;
+    if (evt.model_version) modelUsed = String(evt.model_version);
+    if (evt.author && !authors.includes(evt.author)) authors.push(String(evt.author));
+
+    const parts = Array.isArray(evt?.content?.parts) ? evt.content.parts : [];
+    for (const part of parts) {
+      if (typeof part?.text === 'string' && part.text.trim()) {
+        textSegments.push(part.text.trim());
+      }
+    }
+
+    const um = evt.usage_metadata || evt.usageMetadata;
+    if (um) {
+      const p = Number(um.prompt_token_count ?? um.promptTokenCount ?? 0) || 0;
+      const c = Number(um.candidates_token_count ?? um.candidatesTokenCount ?? 0) || 0;
+      const t = Number(um.total_token_count ?? um.totalTokenCount ?? p + c) || 0;
+      inputTokens += p;
+      outputTokens += c;
+      totalTokens += t;
+    }
+  }
+
+  return {
+    text: textSegments.join('\n\n').trim(),
+    authors,
+    modelUsed: modelUsed || 'gemini-4-argon',
+    usage: totalTokens > 0 || inputTokens > 0 || outputTokens > 0
+      ? { inputTokens, outputTokens, totalTokens: totalTokens || inputTokens + outputTokens }
+      : null,
+    eventCount,
+  };
+}
+
+export async function queryDeployedAgentEngine({
+  message,
+  userId = 'zerolens-ai-studio',
+  resourceName = VERTEX_AGENT_ENGINE_RESOURCE,
+  timeoutMs = Number(process.env.VERTEX_AGENT_ENGINE_TIMEOUT_MS) || 90000,
+  fetchImpl = fetch,
+  getAccessTokenImpl = getAgentEngineAccessToken,
+}) {
+  if (!resourceName) {
+    throw new Error('VERTEX_AGENT_ENGINE_RESOURCE is not configured.');
+  }
+  const location = parseAgentEngineLocation(resourceName);
+  const endpoint = `https://${location}-aiplatform.googleapis.com/v1beta1/${resourceName}:streamQuery?alt=sse`;
+  const token = await getAccessTokenImpl();
+
+  const resp = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...AGENT_STUDIO_EXPORT_HEADERS,
+    },
+    body: JSON.stringify({
+      class_method: 'stream_query',
+      input: {
+        user_id: String(userId || 'zerolens-ai-studio'),
+        message: String(message || ''),
+      },
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  const rawBody = await resp.text();
+  if (!resp.ok) {
+    throw new Error(`Vertex Agent Engine HTTP ${resp.status}: ${rawBody.slice(0, 400)}`);
+  }
+
+  const parsed = parseAgentEngineStreamEvents(rawBody);
+  if (!parsed.text) {
+    throw new Error('Vertex Agent Engine returned an empty response.');
+  }
+
+  return {
+    ok: true,
+    ...parsed,
+    resourceName,
+    location,
+  };
+}
 
 export const AGENT_STUDIO_EXPORT_HEADERS = Object.freeze({
   'x-goog-api-client': 'vertex-agent-studio-export/1',
@@ -339,6 +491,9 @@ export async function gatherAgentProductKnowledge({
   duration = 15,
   aspectRatio = '9:16',
   language = 'en',
+  userId = 'zerolens-ai-studio',
+  useDeployedAgentEngine = process.env.VERTEX_AGENT_ENGINE_DISABLED !== 'true',
+  queryAgentEngineImpl = queryDeployedAgentEngine,
 }) {
   const framework = getStoryFrameworkForDuration(duration);
   const rawInput = String(input || '').trim();
@@ -365,7 +520,87 @@ export async function gatherAgentProductKnowledge({
     attachedImageCount: resolvedRefParts.length,
     urlContexts,
     searchGrounded: false,
+    source: 'fallback',
   };
+
+  // ── LIVE GOOGLE CLOUD VERTEX AI AGENT ENGINE (PRIMARY) ─────────────────────
+  if (useDeployedAgentEngine && VERTEX_AGENT_ENGINE_RESOURCE) {
+    let visualInspectionText = '';
+    let imageInspectionUsage = null;
+    if (resolvedRefParts.length > 0 && client?.models?.generateContent) {
+      try {
+        const visionModel = process.env.PIPELINE_C_SHOWRUNNER_KNOWLEDGE_MODEL || 'gemini-3.8-flash';
+        const visionPrompt = 'Inspect the attached product/reference image(s) objectively. Describe exact shape, packaging materials, colors, visible brand name/logo/label text, textures, and any person appearance in a concise factual paragraph.';
+        const visionResp = await client.models.generateContent({
+          model: visionModel,
+          contents: [{ role: 'user', parts: [...resolvedRefParts.map(({ part }) => part), { text: visionPrompt }] }],
+          config: { httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS }, maxOutputTokens: 600 },
+        });
+        visualInspectionText = String(visionResp?.text || '').trim();
+        imageInspectionUsage = extractGeminiUsage(visionResp, visionPrompt.length, visualInspectionText.length);
+      } catch (visionErr) {
+        console.warn('[SHOWRUNNER-AGENT] Pre-Agent visual inspection skipped:', visionErr?.message || visionErr);
+      }
+    }
+
+    const cloudAgentMessage = [
+      `User Request: ${rawInput}`,
+      `Template Selection: ${templateId}`,
+      `Duration: ${duration} seconds`,
+      `Aspect Ratio: ${aspectRatio}`,
+      `Language: ${language}`,
+      visualInspectionText ? `Uploaded Product / Reference Image Visual Facts:\n${visualInspectionText}` : '',
+      urlContexts.length ? `Fetched URL Context:\n${JSON.stringify(urlContexts, null, 2)}` : '',
+      '',
+      'Execute your full ZeroLens AI Showrunner orchestration workflow and sub-agent routing for this request. Provide your authoritative creative direction, routed pipeline, story arc, segment-by-segment beats, spoken dialogue/narration, visual style direction, continuity anchors, and Omni Flash 1.2 prompt directives.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const cloudResult = await queryAgentEngineImpl({
+        message: cloudAgentMessage,
+        userId,
+        resourceName: VERTEX_AGENT_ENGINE_RESOURCE,
+      });
+      const parsedCloud = parseKnowledgeJson(cloudResult.text);
+      const combinedUsage = mergeTokenUsages([imageInspectionUsage, cloudResult.usage].filter(Boolean));
+      const summaryPreview = String(
+        parsedCloud?.productSummary ||
+        visualInspectionText ||
+        cloudResult.text.replace(/\s+/g, ' ').slice(0, 420)
+      ).trim();
+
+      console.info(
+        `[SHOWRUNNER-AGENT] ✅ Live Cloud Agent Engine (${cloudResult.resourceName}) responded: authors=[${cloudResult.authors.join(', ')}], model=${cloudResult.modelUsed}, tokens=${combinedUsage?.totalTokens || 0}`
+      );
+
+      return {
+        agentBrief: {
+          productSummary: summaryPreview || fallbackBrief.productSummary,
+          brandIdentity: String(parsedCloud?.brandIdentity || fallbackBrief.brandIdentity).trim(),
+          storyFramework: String(parsedCloud?.storyFramework || fallbackBrief.storyFramework).trim(),
+          visualStyleDirection: String(parsedCloud?.visualStyleDirection || defaultVisualStyleDirection).trim(),
+          continuityRules: String(parsedCloud?.continuityRules || fallbackBrief.continuityRules).trim(),
+          deployedAgentOutput: cloudResult.text,
+          deployedAgentEngine: cloudResult.resourceName,
+          deployedAgentLocation: cloudResult.location,
+          routedAgents: cloudResult.authors,
+          modelUsed: cloudResult.modelUsed || 'gemini-4-argon',
+          attachedImageCount: resolvedRefParts.length,
+          urlContexts,
+          searchGrounded: true,
+          source: 'vertex-agent-engine',
+        },
+        knowledgeUsage: combinedUsage?.totalTokens ? combinedUsage : null,
+      };
+    } catch (cloudErr) {
+      console.warn(
+        `[SHOWRUNNER-AGENT] ⚠️ Live Cloud Agent Engine (${VERTEX_AGENT_ENGINE_RESOURCE}) failed, falling back to local Vertex Showrunner:`,
+        cloudErr?.message || cloudErr
+      );
+    }
+  }
 
   if (!client?.models?.generateContent) {
     return { agentBrief: fallbackBrief, knowledgeUsage: null };
@@ -456,6 +691,22 @@ export async function gatherAgentProductKnowledge({
 }
 
 export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agentBrief = null) {
+  if (agentBrief?.deployedAgentOutput) {
+    const routedLabel = Array.isArray(agentBrief.routedAgents) && agentBrief.routedAgents.length
+      ? agentBrief.routedAgents.join(' -> ')
+      : 'ZeroLens_AI_Showrunner';
+    return [
+      `LIVE DEPLOYED GOOGLE CLOUD AGENT ENGINE OUTPUT (AUTHORITATIVE #1 SPECIFICATION — ${routedLabel})`,
+      `Resource: ${agentBrief.deployedAgentEngine || VERTEX_AGENT_ENGINE_RESOURCE}`,
+      '',
+      agentBrief.deployedAgentOutput,
+      '',
+      `PHASE 2 JSON STRUCTURING RULES — You MUST faithfully preserve the live deployed Google Cloud Agent's routed pipeline, creative direction, story beats, spoken lines, visual style, and Omni Flash 1.2 prompt directives above. Do NOT override its creative choices with older template defaults. Format its direction into strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId}):\n${baseTemplatePrompt}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
   const briefSection = agentBrief
     ? [
         'PHASE 1 ZEROLENS AI SHOWRUNNER PRODUCTION BRIEF (AUTHORITATIVE BRIEF)',

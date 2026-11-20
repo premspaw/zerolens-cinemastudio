@@ -19,7 +19,7 @@ export const IMAGE_TEMPLATE_MODELS = [
   {
     id: 'gpt-image-2.6-sunburst',
     label: 'Sunburst 2.6',
-    shortLabel: 'Sunburst 2.6',
+    shortLabel: 'Sunburst',
     badge: '2.6',
     provider: 'OpenAI',
     cost: 2.5,
@@ -29,7 +29,7 @@ export const IMAGE_TEMPLATE_MODELS = [
   {
     id: 'gpt-image-2.6-flare',
     label: 'Flare 2.6',
-    shortLabel: 'Flare 2.6',
+    shortLabel: 'Flare',
     badge: 'Fast',
     provider: 'OpenAI',
     cost: 1.5,
@@ -39,7 +39,7 @@ export const IMAGE_TEMPLATE_MODELS = [
   {
     id: 'nano-banana-2',
     label: 'NB2 2.1',
-    shortLabel: 'NB2 2.1',
+    shortLabel: 'NB2',
     badge: '2K',
     provider: 'Google',
     cost: 1,

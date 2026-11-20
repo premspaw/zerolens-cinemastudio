@@ -38,7 +38,7 @@ export function ImageTemplateTurnCard({
     <div className="space-y-2.5">
       {/* User Turn Bubble */}
       <div className="flex justify-end">
-        <div className="max-w-[88%] rounded-2xl rounded-tr-sm bg-[#1B1E2B] border border-[#2A2E3D] p-2.5 space-y-2">
+        <div className="max-w-[88%] rounded-2xl rounded-tr-sm bg-[#1B1E2B] border border-[#2A2E3D] px-2.5 py-1.5 space-y-1.5">
           {turn.userPhotos?.length > 0 && (
             <div className="flex items-center gap-1.5 flex-wrap">
               {turn.userPhotos.map((p, idx) => (
@@ -82,9 +82,9 @@ export function ImageTemplateTurnCard({
 
       {/* AI Response Card */}
       <div className="flex justify-start">
-        <div className="w-full max-w-[340px] sm:max-w-[360px] rounded-2xl rounded-tl-sm bg-[#14161F] border border-[#2A2E3D] overflow-hidden shadow-xl">
+        <div className="w-full max-w-[230px] sm:max-w-[270px] rounded-2xl rounded-tl-sm bg-[#14161F] border border-[#2A2E3D] overflow-hidden shadow-xl">
           {turn.isLoading ? (
-            <div className="relative aspect-[9/16] max-h-[390px] w-full flex flex-col items-center justify-between p-4 sm:p-5 text-center bg-gradient-to-b from-[#171A26] via-[#11131B] to-black overflow-hidden">
+            <div className="relative aspect-[9/16] max-h-[250px] sm:max-h-[290px] w-full flex flex-col items-center justify-between p-3 sm:p-4 text-center bg-gradient-to-b from-[#171A26] via-[#11131B] to-black overflow-hidden">
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,rgba(213,255,64,0.16),transparent_65%)] animate-pulse" />
 
               {/* Top Status Pill + Delete Button */}
@@ -197,7 +197,7 @@ export function ImageTemplateTurnCard({
               </div>
             </div>
           ) : (
-            <div className="space-y-2.5 p-2.5">
+            <div className="space-y-2 p-2">
               <button
                 type="button"
                 onClick={() => onZoomImage(turn.resultUrl)}
@@ -217,7 +217,7 @@ export function ImageTemplateTurnCard({
                 <img
                   src={resolveUrl(turn.resultUrl)}
                   alt="Generated result"
-                  className="w-full max-h-[55vh] object-contain mx-auto"
+                  className="w-full max-h-[32vh] sm:max-h-[40vh] object-contain mx-auto"
                 />
                 {turn.outputFormat === 'gif' && (
                   <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-[#D5FF40]/40 text-[9px] font-mono font-black text-[#D5FF40]">
@@ -229,17 +229,17 @@ export function ImageTemplateTurnCard({
                 </span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => onDownloadTurn(turn.resultUrl, turn.id, turn.outputFormat)}
                   disabled={downloadingId === turn.id}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-60"
+                  className="flex-1 py-1.5 sm:py-2 px-2.5 rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-60"
                 >
                   {downloadingId === turn.id ? (
-                    <Loader2 size={14} className="animate-spin" />
+                    <Loader2 size={13} className="animate-spin" />
                   ) : (
-                    <Download size={14} />
+                    <Download size={13} />
                   )}
                   <span>Download</span>
                 </button>
@@ -247,9 +247,9 @@ export function ImageTemplateTurnCard({
                 <button
                   type="button"
                   onClick={() => onStartReEdit(turn)}
-                  className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation"
+                  className="flex-1 py-1.5 sm:py-2 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer touch-manipulation"
                 >
-                  <Pencil size={13} className="text-[#D5FF40]" />
+                  <Pencil size={12} className="text-[#D5FF40]" />
                   <span>Re-edit</span>
                 </button>
 
@@ -258,9 +258,9 @@ export function ImageTemplateTurnCard({
                   onClick={() => onDeleteTurn(turn.id)}
                   title="Delete generation"
                   aria-label="Delete generation"
-                  className="p-2.5 rounded-xl bg-white/8 hover:bg-red-500/20 text-[#C0C2B8] hover:text-red-300 border border-white/10 hover:border-red-500/35 flex items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
+                  className="p-1.5 sm:p-2 rounded-xl bg-white/8 hover:bg-red-500/20 text-[#C0C2B8] hover:text-red-300 border border-white/10 hover:border-red-500/35 flex items-center justify-center active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={13} />
                 </button>
               </div>
             </div>
