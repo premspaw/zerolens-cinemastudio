@@ -459,6 +459,21 @@ export async function callGeminiModel({
                 urlContextMetadata: candidate?.urlContextMetadata || null,
               };
             }
+            const fallbackToolCode = functionCallParts
+              .map((p) => p?.functionCall?.args?.code)
+              .find((c) => typeof c === 'string' && c.trim().length > 40);
+            if (fallbackToolCode) {
+              return {
+                text: fallbackToolCode.trim(),
+                modelUsed: modelId,
+                provider: 'vertex-gemini',
+                cachedContentUsed: Boolean(cachedContentName),
+                toolCallsExecuted,
+                usageMetadata: data?.usageMetadata || null,
+                groundingMetadata: candidate?.groundingMetadata || null,
+                urlContextMetadata: candidate?.urlContextMetadata || null,
+              };
+            }
             throw new Error(`Vertex Gemini (${modelId}) returned empty text (finishReason: ${candidate?.finishReason || 'unknown'})`);
           }
         } catch (err) {

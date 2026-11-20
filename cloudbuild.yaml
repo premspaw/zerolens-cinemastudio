@@ -1,0 +1,40 @@
+# Google Cloud Build configuration for ZeroLens AI Studio
+# Builds the multi-stage Dockerfile with Vite build args and pushes to Artifact Registry.
+# Usage:
+#   gcloud builds submit --config=cloudbuild.yaml \
+#     --substitutions=_IMAGE="us-central1-docker.pkg.dev/$PROJECT_ID/zerolens-repo/zerolens-studio:latest",_VITE_API_URL="https://zerolens.in",_VITE_WS_URL="wss://zerolens.in",_VITE_SUPABASE_URL="...",_VITE_SUPABASE_ANON_KEY="..."
+
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '--build-arg'
+      - 'VITE_API_URL=${_VITE_API_URL}'
+      - '--build-arg'
+      - 'VITE_WS_URL=${_VITE_WS_URL}'
+      - '--build-arg'
+      - 'VITE_SUPABASE_URL=${_VITE_SUPABASE_URL}'
+      - '--build-arg'
+      - 'VITE_SUPABASE_ANON_KEY=${_VITE_SUPABASE_ANON_KEY}'
+      - '--build-arg'
+      - 'VITE_MOBILE_RECORD_ORIGIN=${_VITE_MOBILE_RECORD_ORIGIN}'
+      - '-t'
+      - '${_IMAGE}'
+      - '.'
+
+images:
+  - '${_IMAGE}'
+
+options:
+  machineType: 'E2_HIGHCPU_8'
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: '1800s'
+
+substitutions:
+  _IMAGE: 'us-central1-docker.pkg.dev/new-zerolens-api/zerolens-repo/zerolens-studio:latest'
+  _VITE_API_URL: 'https://zerolens.in'
+  _VITE_WS_URL: 'wss://zerolens.in'
+  _VITE_SUPABASE_URL: ''
+  _VITE_SUPABASE_ANON_KEY: ''
+  _VITE_MOBILE_RECORD_ORIGIN: 'https://zerolens.in'

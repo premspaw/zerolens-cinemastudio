@@ -495,19 +495,26 @@ export function useZeroEditsStudio() {
             const stuck =
               (strippedProcedural?.generationStatus === "storyboarding" ||
                 strippedProcedural?.generationStatus === "rendering") &&
-              (!Array.isArray(strippedProcedural?.beats) || strippedProcedural.beats.length === 0) &&
+              !strippedProcedural?.pipelineBRunId &&
               !strippedProcedural?.sparkCode &&
-              !strippedProcedural?.storyboard;
+              !strippedProcedural?.videoUrl &&
+              !strippedProcedural?.audioStory &&
+              !strippedProcedural?.proceduralStory;
+            const hasStoryboard =
+              (Array.isArray(strippedProcedural?.beats) && strippedProcedural.beats.length > 0) ||
+              Boolean(strippedProcedural?.storyboard);
             return stuck
               ? {
                   ...strippedProcedural,
                   typing: false,
                   generationStatus: "error",
-                  text:
-                    cleanedText ||
-                    "This generation was interrupted. Press Generate to try again.",
-                  generationError:
-                    "Interrupted before any scenes were planned. Your other reels are untouched.",
+                  text: hasStoryboard
+                    ? "Your storyboard is saved. Press Retry to generate the animation."
+                    : cleanedText ||
+                      "This generation was interrupted. Press Generate to try again.",
+                  generationError: hasStoryboard
+                    ? "Animation generation was interrupted. Your storyboard is saved — press Retry to finish the video."
+                    : "Interrupted before any scenes were planned. Your other reels are untouched.",
                 }
               : { ...strippedProcedural, text: cleanedText };
           });
@@ -614,6 +621,34 @@ export function useZeroEditsStudio() {
                     : msg
                 )
               );
+            } else if (
+              m.generationStatus === "rendering" ||
+              m.generationStatus === "storyboarding"
+            ) {
+              const isFailed =
+                !data ||
+                data?.status === "FAILED" ||
+                data?.status === "ERROR" ||
+                st?.status === "failed" ||
+                st?.status === "error" ||
+                st?.currentStage === "FAILED";
+              if (isFailed) {
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === m.id
+                      ? {
+                          ...msg,
+                          typing: false,
+                          generationStatus: "error",
+                          generationError:
+                            st?.error ||
+                            data?.error ||
+                            "This video edit was interrupted or failed on the server. Please retry.",
+                        }
+                      : msg
+                  )
+                );
+              }
             }
           })
           .catch(() => {});
@@ -651,8 +686,43 @@ export function useZeroEditsStudio() {
             cleaned.forEach((cm: any) => {
               const existing = mergedMap.get(cm.id);
               if (!existing) {
-                mergedMap.set(cm.id, cm);
+                const cloudStuck =
+                  (cm?.generationStatus === "storyboarding" ||
+                    cm?.generationStatus === "rendering") &&
+                  !cm?.pipelineBRunId &&
+                  !cm?.sparkCode &&
+                  !cm?.videoUrl &&
+                  !cm?.audioStory &&
+                  !cm?.proceduralStory;
+                mergedMap.set(
+                  cm.id,
+                  cloudStuck
+                    ? {
+                        ...cm,
+                        typing: false,
+                        generationStatus: "error",
+                        generationError:
+                          cm.generationError ||
+                          "Animation generation was interrupted. Your storyboard is saved — press Retry to finish the video.",
+                      }
+                    : cm
+                );
               } else {
+                const hasCode = Boolean(cm.sparkCode || existing.sparkCode);
+                const mergedStatus = hasCode
+                  ? "ready"
+                  : cm.generationStatus || existing.generationStatus;
+                const mergedStuck =
+                  (mergedStatus === "storyboarding" || mergedStatus === "rendering") &&
+                  !cm.pipelineBRunId &&
+                  !existing.pipelineBRunId &&
+                  !hasCode &&
+                  !cm.videoUrl &&
+                  !existing.videoUrl &&
+                  !cm.audioStory &&
+                  !existing.audioStory &&
+                  !cm.proceduralStory &&
+                  !existing.proceduralStory;
                 mergedMap.set(cm.id, {
                   ...existing,
                   ...cm,
@@ -663,10 +733,16 @@ export function useZeroEditsStudio() {
                     Array.isArray(cm.beats) && cm.beats.length > 0
                       ? cm.beats
                       : existing.beats,
-                  generationStatus:
-                    cm.sparkCode || existing.sparkCode
-                      ? "ready"
-                      : cm.generationStatus || existing.generationStatus,
+                  generationStatus: mergedStuck ? "error" : mergedStatus,
+                  ...(mergedStuck
+                    ? {
+                        typing: false,
+                        generationError:
+                          cm.generationError ||
+                          existing.generationError ||
+                          "Animation generation was interrupted. Your storyboard is saved — press Retry to finish the video.",
+                      }
+                    : {}),
                 });
               }
             });
@@ -2558,7 +2634,7 @@ export function useZeroEditsStudio() {
               grounding: json.data.grounding || null,
               urlContext: json.data.urlContext || null,
             },
-            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Aragon). Now Hydrogen is synthesizing the 60fps animation...${groundingNote}`,
+            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Hydrogen). Now ${engine === "hydrogen" ? "Hydrogen" : "Neon"} is synthesizing the 60fps animation...${groundingNote}`,
           });
 
           setGeneratingStep(`Coding 60fps ${lockedFormat} animations...`);
@@ -3235,11 +3311,11 @@ export function useZeroEditsStudio() {
     });
 
     setCodeModalContent(
-      "// Connecting to Gemini 4 Argon...\n// Synthesizing & stitching all " +
+      "// Creating your video...\n// Getting all " +
         targetMessage.beats.length +
-        " beats into complete " +
+        " scenes ready for your " +
         (targetMessage.timing || timing) +
-        " video reel component..."
+        " video..."
     );
 
     try {

@@ -89,7 +89,7 @@ export default function TemplatesPage() {
         <div className="absolute top-1/2 right-0 w-[450px] max-w-full h-[450px] bg-[#D5FF40]/5 blur-[150px]" />
       </div>
 
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 pt-3 sm:pt-6 pb-28 relative z-10 space-y-3.5 sm:space-y-6">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 pt-2.5 sm:pt-4 pb-28 relative z-10 space-y-2.5 sm:space-y-4">
         {/* 1. Header with Video/Image tabs, search and admin upload */}
         <TemplatesHeader
           isAdmin={isAdmin}
@@ -187,10 +187,11 @@ export default function TemplatesPage() {
         )}
       </div>
 
-      {/* 4. Full-screen 9:16 Video Preview Modal */}
+      {/* 4. Full-screen 9:16 Video & Image Preview Modal (with swipe left/right) */}
       <TemplatePreviewModal
         activePreview={activePreview}
         setActivePreview={setActivePreview}
+        templates={filteredTemplates}
         previewVideoRef={previewVideoRef}
         previewMuted={previewMuted}
         setPreviewMuted={setPreviewMuted}
@@ -205,6 +206,7 @@ export default function TemplatesPage() {
         copiedPrompt={copiedPrompt}
         copyPromptText={copyPromptText}
         handleRemix={handleRemix}
+        onUseImageTemplate={handleOpenImageTemplate}
       />
 
       {/* 5. Mobile-Responsive Image Template Chat Remix Studio */}

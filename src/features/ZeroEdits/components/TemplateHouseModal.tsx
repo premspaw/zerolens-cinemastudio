@@ -18,6 +18,7 @@ export interface TemplateHouseItem {
   demoDurationSec: number;
   samplePrompt: string;
   demoReady: boolean;
+  r2Url?: string | null;
   demoVideoUrl: string;
   previewEndpoint: string;
   generateEndpoint: string;
@@ -102,10 +103,11 @@ function TemplateDemoCard({
     return () => observer.disconnect();
   }, []);
 
-  const showStoredMp4 = item.demoReady && !videoFailed;
+  const showStoredMp4 = (item.demoReady || Boolean(item.r2Url)) && !videoFailed;
+  const resolvedVideoSrc = item.r2Url || getApiUrl(`${item.demoVideoUrl}?v=2`);
 
   useEffect(() => {
-    if (!isVisible || showStoredMp4 || previewCode || loadingPreview) return;
+    if (!isVisible || showStoredMp4 || previewCode) return;
     let cancelled = false;
     setLoadingPreview(true);
     fetch(getApiUrl(item.previewEndpoint))
@@ -122,7 +124,7 @@ function TemplateDemoCard({
     return () => {
       cancelled = true;
     };
-  }, [isVisible, showStoredMp4, previewCode, loadingPreview, item.previewEndpoint]);
+  }, [isVisible, showStoredMp4, previewCode, item.previewEndpoint]);
 
   const srcDoc = useMemo(() => {
     if (!previewCode) return "";
@@ -177,7 +179,7 @@ function TemplateDemoCard({
       <div className="relative w-full aspect-[9/16] rounded-[11px] sm:rounded-[14px] overflow-hidden border border-[#2A2E3D] bg-[#0A0B0E]">
         {showStoredMp4 ? (
           <video
-            src={getApiUrl(`${item.demoVideoUrl}?v=2`)}
+            src={resolvedVideoSrc}
             autoPlay
             loop
             muted
@@ -272,19 +274,23 @@ export default function TemplateHouseModal({
 }: TemplateHouseModalProps) {
   const [items, setItems] = useState<TemplateHouseItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [category, setCategory] = useState("All");
   const [warmingAll, setWarmingAll] = useState(false);
 
   const loadCatalog = async () => {
     setLoading(true);
+    setCatalogError(null);
     try {
       const res = await fetch(getApiUrl("/api/template-house"));
       const json = await res.json().catch(() => null);
       if (json?.success && Array.isArray(json.data?.templates)) {
         setItems(json.data.templates);
+      } else {
+        setCatalogError("Could not load templates. Please retry.");
       }
     } catch {
-      // keep existing items on transient failure
+      setCatalogError("Could not reach template server. Please retry.");
     } finally {
       setLoading(false);
     }
@@ -397,6 +403,17 @@ export default function TemplateHouseModal({
             <div className="py-20 flex flex-col items-center justify-center gap-2 text-[#C0C2B8]">
               <Loader2 size={24} className="animate-spin text-[#D5FF40]" />
               <span className="font-mono text-xs">Loading Templates…</span>
+            </div>
+          ) : catalogError && items.length === 0 ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-[#C0C2B8]">
+              <span className="font-mono text-xs text-rose-300">{catalogError}</span>
+              <button
+                type="button"
+                onClick={loadCatalog}
+                className="px-3.5 py-1.5 rounded-full bg-[#D5FF40] text-[#0A0B0E] font-mono text-xs font-bold cursor-pointer"
+              >
+                Retry
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-3.5">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, Wand2, Zap, Sparkles, Trash2 } from 'lucide-react';
+import { Play, Pause, Wand2, Zap, Sparkles, Trash2, Maximize2 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 import { getImageModelMeta } from '../templatesConstants';
@@ -110,9 +110,7 @@ export function TemplateCard({
     <div
       ref={containerRef}
       onClick={() =>
-        triggerCardAction(() =>
-          isImageTemplate ? onImageSelect?.(template) : onPreview?.(template)
-        )
+        triggerCardAction(() => onPreview?.(template))
       }
       onMouseEnter={() => {
         if (!isImageTemplate && videoRef.current && videoRef.current.paused) {
@@ -124,8 +122,8 @@ export function TemplateCard({
       }}
       className="group relative rounded-xl sm:rounded-2xl overflow-hidden border border-[#2A2E3D] hover:border-[#D5FF40]/60 bg-[#0C0C0E] cursor-pointer touch-manipulation active:scale-[0.98] transition-transform duration-150 flex flex-col justify-between shadow-md sm:shadow-lg sm:hover:shadow-[0_0_25px_rgba(213,255,64,0.2)]"
     >
-      {/* 9:16 Aspect Ratio Container */}
-      <div className="relative w-full aspect-[9/16] overflow-hidden bg-[#07080A] flex flex-col justify-between">
+      {/* 9:16 Clean Media Preview (no dark overlay or bottom text covering the image) */}
+      <div className="relative w-full aspect-[9/16] overflow-hidden bg-[#0A0B0E]">
         {/* Placeholder / Skeleton before load */}
         {!isLoaded && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#14161F] animate-pulse z-0">
@@ -150,7 +148,7 @@ export function TemplateCard({
                 setHasMediaError(true);
               }}
               className={cn(
-                'absolute inset-0 w-full h-full object-contain transition-all duration-300 group-hover:scale-[1.02]',
+                'w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]',
                 isLoaded ? 'opacity-100' : 'opacity-0'
               )}
             />
@@ -196,16 +194,13 @@ export function TemplateCard({
                   }
                 }}
                 className={cn(
-                  'absolute inset-0 w-full h-full object-cover transition-opacity duration-500 group-hover:scale-105',
+                  'w-full h-full object-cover transition-all duration-300 group-hover:scale-[1.02]',
                   isLoaded ? 'opacity-100' : 'opacity-0'
                 )}
               />
             )}
           </>
         )}
-
-        {/* Ambient Overlay Vignette */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/40 pointer-events-none z-10" />
 
         {/* Instant Mobile Tap Opening Overlay */}
         {isOpening && (
@@ -217,48 +212,36 @@ export function TemplateCard({
           </div>
         )}
 
-        {/* Top Badges Row */}
-        <div className="relative z-10 p-2 sm:p-2.5 flex items-center justify-between gap-1">
-          {template.badge ? (
-            <span className="text-[8px] sm:text-[9px] font-mono font-black uppercase px-1.5 py-0.5 rounded-md bg-[#D5FF40] text-[#0C0C0E] shadow-md truncate max-w-[58%]">
-              {template.badge}
-            </span>
-          ) : (
-            <span className="text-[8px] sm:text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/75 text-[#C0C2B8] border border-[#2A2E3D] truncate max-w-[58%]">
-              {template.category}
-            </span>
-          )}
+        {/* Top-Left Expand Preview Button (view full uncropped image/video & swipe) */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPreview?.(template);
+          }}
+          className="absolute top-1.5 left-1.5 z-10 w-6 h-6 rounded-md bg-black/65 hover:bg-[#D5FF40] text-white/90 hover:text-[#0C0C0E] border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+          title="Expand Preview"
+          aria-label="Expand Preview"
+        >
+          <Maximize2 size={10} />
+        </button>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {isImageTemplate ? (
-              <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/75 text-[#D5FF40] border border-[#D5FF40]/30 flex items-center gap-1">
-                <Sparkles size={9} />
-                <span>{modelMeta?.shortLabel || 'GPT 2.5'}</span>
-              </span>
-            ) : (
-              <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-[#0C0C0E]/75 text-[#C0C2B8] border border-[#2A2E3D] flex items-center gap-1">
-                <Zap size={9} className="text-[#D5FF40]" />
-                <span>{liveDuration || template.duration || '5s'}</span>
-              </span>
-            )}
+        {/* Top-Right Admin Delete Only (keeps image completely unobstructed) */}
+        {isAdmin && onDelete && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(template, e);
+            }}
+            className="absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded-md bg-black/75 hover:bg-red-500 text-white/80 hover:text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+            title="Delete Template"
+          >
+            <Trash2 size={10} />
+          </button>
+        )}
 
-            {isAdmin && onDelete && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(template, e);
-                }}
-                className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-black/75 hover:bg-red-500 text-white/70 hover:text-white border border-white/10 flex items-center justify-center transition-colors cursor-pointer"
-                title="Delete Template"
-              >
-                <Trash2 size={10} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Center Play Button Overlay (Video only) */}
+        {/* Center Play Button Overlay (Video only, when paused) */}
         {!isImageTemplate && !isPlaying && isLoaded && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
             <button
@@ -271,69 +254,72 @@ export function TemplateCard({
             </button>
           </div>
         )}
+      </div>
 
-        {/* Bottom Details & Direct REMIX Action */}
-        <div className="relative z-10 p-2 sm:p-3 space-y-1.5 bg-gradient-to-t from-black via-black/90 to-transparent">
-          <div className="flex items-center justify-between gap-1">
-            <div className="min-w-0 flex-1">
-              <h4 className="text-[11px] sm:text-xs font-black text-white uppercase tracking-tight line-clamp-1 group-hover:text-[#D5FF40] transition-colors">
-                {template.title}
-              </h4>
-              <p className="text-[9px] sm:text-[10px] text-[#C0C2B8] font-mono line-clamp-1">
-                {isImageTemplate
-                  ? 'Tap to upload photo & create'
-                  : template.remix_count
-                  ? `${template.remix_count.toLocaleString()} remixes`
-                  : 'New template'}
-              </p>
-            </div>
+      {/* Clean Footer Below Media (never overlaps the image) */}
+      <div className="p-2 sm:p-2.5 bg-[#11131B] border-t border-white/[0.06] space-y-1.5">
+        <div className="flex items-center justify-between gap-1.5">
+          <h4 className="text-[11px] sm:text-xs font-black text-white uppercase tracking-tight line-clamp-1 group-hover:text-[#D5FF40] transition-colors min-w-0 flex-1">
+            {template.title}
+          </h4>
 
-            {/* Quick Play/Pause button on card corner (Video only) */}
-            {!isImageTemplate && (
-              <button
-                type="button"
-                onClick={togglePlay}
-                className="w-6 h-6 rounded-lg bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
-                title={isPlaying ? 'Pause' : 'Play'}
-              >
-                {isPlaying ? (
-                  <Pause size={10} className="fill-current" />
-                ) : (
-                  <Play size={10} className="fill-current translate-x-0.2" />
-                )}
-              </button>
-            )}
-          </div>
-
-          {/* Action Button: REMIX */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              triggerCardAction(() => {
-                if (isImageTemplate) {
-                  onImageSelect?.(template);
-                } else {
-                  onRemix?.({ ...template, duration: liveDuration || template.duration || '5s' }, e);
-                }
-              });
-            }}
-            className="w-full py-1.5 sm:py-2 px-2 rounded-lg sm:rounded-xl bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_15px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer"
-            title={isImageTemplate ? 'Remix this image template' : 'Use this template in Remix Studio'}
-          >
+          <div className="flex items-center gap-1 shrink-0">
             {isImageTemplate ? (
-              <>
-                <Sparkles size={12} className="text-[#0C0C0E]" />
-                <span>Use Template</span>
-              </>
+              <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/[0.06] text-[#D5FF40] border border-[#D5FF40]/25 flex items-center gap-0.5">
+                <Sparkles size={8} />
+                <span>{modelMeta?.shortLabel || 'Sunburst'}</span>
+              </span>
             ) : (
               <>
-                <Wand2 size={12} className="fill-[#0C0C0E] text-[#0C0C0E]" />
-                <span>Remix</span>
+                <span className="text-[8px] sm:text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/[0.06] text-[#C0C2B8] border border-white/10 flex items-center gap-0.5">
+                  <Zap size={8} className="text-[#D5FF40]" />
+                  <span>{liveDuration || template.duration || '5s'}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className="w-5 h-5 rounded bg-white/10 hover:bg-[#D5FF40] text-[#C0C2B8] hover:text-[#0C0C0E] flex items-center justify-center transition-all shrink-0 cursor-pointer"
+                  title={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isPlaying ? (
+                    <Pause size={9} className="fill-current" />
+                  ) : (
+                    <Play size={9} className="fill-current translate-x-0.2" />
+                  )}
+                </button>
               </>
             )}
-          </button>
+          </div>
         </div>
+
+        {/* Action Button: Use Template / Remix */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            triggerCardAction(() => {
+              if (isImageTemplate) {
+                onImageSelect?.(template);
+              } else {
+                onRemix?.({ ...template, duration: liveDuration || template.duration || '5s' }, e);
+              }
+            });
+          }}
+          className="w-full py-1.5 px-2 rounded-lg bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_12px_rgba(213,255,64,0.25)] active:scale-95 transition-all cursor-pointer"
+          title={isImageTemplate ? 'Remix this image template' : 'Use this template in Remix Studio'}
+        >
+          {isImageTemplate ? (
+            <>
+              <Sparkles size={11} className="text-[#0C0C0E]" />
+              <span>Use Template</span>
+            </>
+          ) : (
+            <>
+              <Wand2 size={11} className="fill-[#0C0C0E] text-[#0C0C0E]" />
+              <span>Remix</span>
+            </>
+          )}
+        </button>
       </div>
     </div>
   );

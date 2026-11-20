@@ -552,8 +552,12 @@ if (REDIS_URL && await isRedisReachable(REDIS_URL, 3000)) {
             return str ? JSON.parse(str) : null;
         };
 
-        imageQueue = new Queue('image-generation', { connection: redisConn });
-        videoQueue = new Queue('video-generation', { connection: redisConn });
+        const queuePruningDefaults = {
+            removeOnComplete: { age: 3600, count: 100 },
+            removeOnFail: { age: 3600, count: 100 },
+        };
+        imageQueue = new Queue('image-generation', { connection: redisConn, defaultJobOptions: queuePruningDefaults });
+        videoQueue = new Queue('video-generation', { connection: redisConn, defaultJobOptions: queuePruningDefaults });
 
         const CONCURRENCY = parseInt(process.env.QUEUE_CONCURRENCY || '5', 10);
 

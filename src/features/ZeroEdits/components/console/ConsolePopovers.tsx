@@ -644,11 +644,8 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
 
         {activePopover === "engine" && (
           <div className="space-y-1">
-            <div className="px-3 py-1.5 mono text-[10.5px] uppercase tracking-widest text-[#C0C2B8] font-semibold flex items-center justify-between">
-              <span>{isAdmin ? "AI Engine • Route & Compare" : "AI Mode"}</span>
-              {isAdmin && (
-                <span className="text-[9.5px] lowercase text-[#D5FF40]">live routing</span>
-              )}
+            <div className="px-3 py-1.5 mono text-[10.5px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
+              <span>AI Model</span>
             </div>
             {ENGINE_OPTIONS.map((eng) => {
               const selectedOptObj = ENGINE_OPTIONS.find((e) => e.id === engine);
@@ -671,7 +668,7 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
                   }}
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-left transition ${
                     isUnavailable
-                      ? "opacity-55 cursor-not-allowed text-[#C0C2B8]"
+                      ? "opacity-50 cursor-not-allowed text-[#C0C2B8]"
                       : isSelected
                       ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs font-bold cursor-pointer"
                       : "hover:bg-[#1C1F2B] text-white cursor-pointer"
@@ -691,84 +688,25 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
                       }}
                     />
                   </span>
-                  <span className="flex-1 min-w-0">
-                    {isAdmin ? (
-                      <>
-                        <span className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[13px] font-bold">{eng.label}</span>
-                          <span
-                            className={`mono text-[10px] lowercase font-medium ${
-                              isSelected ? "text-[#0A0B0E]/80" : "text-[#D5FF40]"
-                            }`}
-                          >
-                            {eng.subLabel}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full mono text-[8.5px] lowercase ${
-                              isSelected
-                                ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
-                                : isUnavailable
-                                ? "bg-[#1C1F2B] text-[#9CA3AF] border border-[#2A2E3D]"
-                                : eng.status === "connected"
-                                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                                : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                isUnavailable
-                                  ? "bg-[#9CA3AF]"
-                                  : eng.status === "connected"
-                                  ? isSelected
-                                    ? "bg-[#0A0B0E]"
-                                    : "bg-emerald-400"
-                                  : "bg-amber-400"
-                              }`}
-                            />
-                            {isUnavailable
-                              ? "coming soon"
-                              : eng.status === "connected"
-                              ? "connected"
-                              : "fallback ready"}
-                          </span>
-                        </span>
-                        <span
-                          className={`block mono text-[9.5px] mt-0.5 leading-snug ${
-                            isSelected ? "text-[#0A0B0E]/75" : "text-[#C0C2B8]"
-                          }`}
-                        >
-                          {eng.desc}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="flex items-center gap-1.5">
-                          <span className="text-[12.5px] font-bold">
-                            {eng.userLabel || eng.label}
-                          </span>
-                          {eng.userBadge && (
-                            <span
-                              className={`px-1.5 py-0.2 rounded-full mono text-[8.5px] font-semibold ${
-                                isSelected
-                                  ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
-                                  : eng.comingSoon
-                                  ? "bg-[#1C1F2B] text-[#9CA3AF] border border-[#2A2E3D]"
-                                  : "bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30"
-                              }`}
-                            >
-                              {eng.userBadge}
-                            </span>
-                          )}
-                        </span>
-                        <span
-                          className={`block text-[10.5px] mt-0.5 leading-snug truncate ${
-                            isSelected ? "text-[#0A0B0E]/80 font-medium" : "text-[#9CA3AF]"
-                          }`}
-                        >
-                          {eng.userDesc || eng.desc}
-                        </span>
-                      </>
-                    )}
+                  <span className="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[13px] font-bold">
+                      {isAdmin ? eng.label : eng.userLabel || eng.label}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full mono text-[9px] font-semibold ${
+                        isSelected
+                          ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
+                          : isUnavailable
+                          ? "bg-[#1C1F2B] text-[#9CA3AF] border border-[#2A2E3D]"
+                          : "bg-[#D5FF40]/15 text-[#D5FF40] border border-[#D5FF40]/30"
+                      }`}
+                    >
+                      {isUnavailable
+                        ? "Coming soon"
+                        : isAdmin
+                        ? eng.subLabel
+                        : eng.userBadge || eng.subLabel}
+                    </span>
                   </span>
                   {isSelected && <Check size={15} className="text-[#0A0B0E] shrink-0" />}
                 </button>

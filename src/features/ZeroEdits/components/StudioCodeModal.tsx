@@ -183,12 +183,11 @@ export default function StudioCodeModal({
                 <Disc3 size={28} className="animate-spin text-[#D5FF40]" />
                 <span className="w-2 h-2 rounded-full bg-[#D5FF40] animate-ping absolute" />
               </div>
-              <div className="serif text-[22px] text-white font-bold tracking-tight">
-                Gemini 4 Argon Synthesizing & Stitching All {currentBeats.length} Beats
+              <div className="font-['Space_Grotesk','Poppins',sans-serif] text-[22px] text-white font-bold tracking-tight">
+                Creating your video...
               </div>
-              <div className="mono text-[11px] text-[#C0C2B8] max-w-md leading-relaxed">
-                Stitching all beats into a continuous video reel.
-                Holding preview until all clips are synthesized and stitched together...
+              <div className="font-['Poppins','Inter',sans-serif] text-[13px] text-[#C0C2B8] max-w-md leading-relaxed">
+                Your video is coming up. Please wait a moment while we get everything ready.
               </div>
               <div className="w-48 bg-[#1C1F2B] h-1.5 rounded-full overflow-hidden mt-2">
                 <motion.div

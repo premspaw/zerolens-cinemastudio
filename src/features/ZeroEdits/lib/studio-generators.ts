@@ -269,7 +269,7 @@ export async function fetchGenerationWithPolling(
     jobId = initialPayload.jobId;
     remember(jobId);
   }
-  const maxWaitMs = resumeKey ? 30 * 60 * 1000 : 6 * 60 * 1000;
+  const maxWaitMs = resumeKey ? 30 * 60 * 1000 : 10 * 60 * 1000;
   const startedAt = Date.now();
   let consecutivePollErrors = 0;
 

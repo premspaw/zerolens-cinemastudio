@@ -23,7 +23,7 @@ export function CategoryChipsBar({
             type="button"
             onClick={() => setSelectedCategory(cat.id)}
             className={cn(
-              'flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-wider transition-all cursor-pointer select-none active:scale-95 shrink-0 whitespace-nowrap',
+              'flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg sm:rounded-xl text-[10.5px] sm:text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer select-none active:scale-95 shrink-0 whitespace-nowrap',
               isSelected
                 ? 'bg-[#D5FF40] text-[#0C0C0E] shadow-[0_0_20px_rgba(213,255,64,0.3)] font-black'
                 : 'text-[#C0C2B8] hover:text-white hover:bg-white/5'

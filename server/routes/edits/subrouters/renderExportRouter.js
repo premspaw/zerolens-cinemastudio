@@ -462,7 +462,7 @@ export function createRenderExportRouter(ctx) {
       const audioFiles = req.files?.audio || [];
       if (!audioFiles.length) {
         console.warn('[EDITS-API] /mux-export-audio called without audio files; remuxing video to H.264 MP4');
-        const remuxed = await remuxToH264Mp4(videoFile.buffer);
+        const remuxed = await editsRenderQueue.run('mux-export-audio-remux', () => remuxToH264Mp4(videoFile.buffer));
         res.setHeader('Content-Type', 'video/mp4');
         res.setHeader('Content-Length', remuxed.length);
         const isDl = req.query.download === '1' || req.query.download === 'true' || req.query.dl === '1';
@@ -528,8 +528,8 @@ export function createRenderExportRouter(ctx) {
         '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
         outputPath
       );
-      await new Promise((resolve, reject) => {
-        const proc = spawn('ffmpeg', args);
+      await editsRenderQueue.run('mux-export-audio', () => new Promise((resolve, reject) => {
+        const proc = spawn(process.env.REELS_FFMPEG_PATH || 'ffmpeg', args);
         let stderr = '';
         proc.stderr.on('data', (d) => { stderr += d.toString(); });
         proc.on('close', (code) => {
@@ -537,7 +537,7 @@ export function createRenderExportRouter(ctx) {
           else reject(new Error(`FFmpeg mux exited with code ${code}: ${stderr.slice(-300)}`));
         });
         proc.on('error', reject);
-      });
+      }));
       const outBuffer = fs.readFileSync(outputPath);
       // Pipeline A A10: credits are charged exactly once — here, on a
       // successful export with sound. Never before render, never on failure.

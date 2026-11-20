@@ -298,7 +298,8 @@ export function createSfxAudioRouter(ctx) {
   const runEarshotPython = (payload, timeoutMs = 45000) =>
     new Promise((resolve) => {
       const scriptPath = path.join(process.cwd(), 'server', 'routes', 'earshotRenderer.py');
-      const proc = spawn('python', [scriptPath], { cwd: process.cwd() });
+      const pythonBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+      const proc = spawn(pythonBin, [scriptPath], { cwd: process.cwd() });
       let stdout = '';
       let stderr = '';
       const timer = setTimeout(() => {

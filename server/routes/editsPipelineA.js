@@ -970,11 +970,14 @@ ${
       ['hydrogen', 'codex', 'claude'].includes(String(resolvedEngine || '').toLowerCase())
     );
     const codegenThinkingEffort = 'medium';
-    const neonToolHandlers = createPipelineAToolHandlers({
-      storyboard: { ...(storyboard || {}), beats, format: resolvedFormat, duration: durationNum },
-      format: resolvedFormat,
-      duration: durationNum,
-    });
+    const useNeonTools = beats.length <= 4 && durationNum <= 20;
+    const neonToolHandlers = useNeonTools
+      ? createPipelineAToolHandlers({
+          storyboard: { ...(storyboard || {}), beats, format: resolvedFormat, duration: durationNum },
+          format: resolvedFormat,
+          duration: durationNum,
+        })
+      : null;
     let primaryErr = null;
     try {
       const res1 = await callUnifiedDirectorLLM({
@@ -992,9 +995,9 @@ ${
         enableGoogleSearch: false,
         enableUrlContext: false,
         enableContextCache: true,
-        functionDeclarations: PIPELINE_A_NEON_FUNCTION_DECLARATIONS,
+        functionDeclarations: useNeonTools ? PIPELINE_A_NEON_FUNCTION_DECLARATIONS : null,
         toolHandlers: neonToolHandlers,
-        maxToolRounds: 3,
+        maxToolRounds: useNeonTools ? 3 : 0,
         timeoutMs: 240000,
       });
       candidateCode = extractCodeBlock(res1.text);

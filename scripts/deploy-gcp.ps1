@@ -1,0 +1,129 @@
+<#
+.SYNOPSIS
+  Build and deploy ZeroLens AI Studio to Google Cloud Run (new-zerolens-api).
+.DESCRIPTION
+  1. Reads local .env to extract VITE_* build args and runtime env vars.
+  2. Overrides production endpoints (VITE_API_URL, VITE_WS_URL, PUBLIC_APP_URL, NODE_ENV).
+  3. Builds the Docker image via Cloud Build and pushes to Artifact Registry.
+  4. Deploys to Cloud Run (gen2, 4 vCPU, 8 GiB RAM, scale-to-zero, session affinity).
+  5. Cleans up temporary env-vars YAML immediately after deploy.
+#>
+param(
+  [string]$ProjectId = "new-zerolens-api",
+  [string]$Region = "us-central1",
+  [string]$ServiceName = "zerolens-studio",
+  [string]$RepoName = "zerolens-repo",
+  [string]$PublicUrl = "https://zerolens.in",
+  [string]$WsUrl = "wss://zerolens.in",
+  [int]$MaxInstances = 5,
+  [int]$MinInstances = 0,
+  [switch]$SkipBuild
+)
+
+$ErrorActionPreference = "Stop"
+
+# Ensure DAK/resource attribution header if running via CLI
+$env:CLOUDSDK_METRICS_ENVIRONMENT = if ($env:CLOUDSDK_METRICS_ENVIRONMENT) {
+  "$($env:CLOUDSDK_METRICS_ENVIRONMENT) datacloud.antigravity"
+} else {
+  "datacloud.antigravity"
+}
+
+$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
+$EnvFile = Join-Path $RepoRoot ".env"
+if (-not (Test-Path $EnvFile)) {
+  throw "Missing .env file at $EnvFile"
+}
+
+# Parse .env safely (supports quoted values and values with '=' or ',')
+$envMap = [ordered]@{}
+foreach ($rawLine in Get-Content $EnvFile) {
+  $line = $rawLine.Trim()
+  if (-not $line -or $line.StartsWith("#")) { continue }
+  $eqIdx = $line.IndexOf("=")
+  if ($eqIdx -lt 1) { continue }
+  $key = $line.Substring(0, $eqIdx).Trim()
+  $val = $line.Substring($eqIdx + 1).Trim()
+  if (($val.StartsWith('"') -and $val.EndsWith('"')) -or ($val.StartsWith("'") -and $val.EndsWith("'"))) {
+    if ($val.Length -ge 2) { $val = $val.Substring(1, $val.Length - 2) }
+  }
+  # Never pass Cloud Run reserved PORT or local Windows credential paths
+  if ($key -in @("PORT", "GOOGLE_APPLICATION_CREDENTIALS")) { continue }
+  $envMap[$key] = $val
+}
+
+# Production overrides
+$envMap["NODE_ENV"] = "production"
+$envMap["PUBLIC_APP_URL"] = $PublicUrl
+$envMap["VITE_API_URL"] = $PublicUrl
+$envMap["VITE_WS_URL"] = $WsUrl
+$envMap["VITE_MOBILE_RECORD_ORIGIN"] = $PublicUrl
+if (-not $envMap.Contains("EDITS_QUEUE_CONCURRENCY")) { $envMap["EDITS_QUEUE_CONCURRENCY"] = "2" }
+if (-not $envMap.Contains("PIPELINE_B_CONCURRENCY")) { $envMap["PIPELINE_B_CONCURRENCY"] = "2" }
+if (-not $envMap.Contains("RENDER_TABS")) { $envMap["RENDER_TABS"] = "2" }
+if (-not $envMap.Contains("FFMPEG_THREADS")) { $envMap["FFMPEG_THREADS"] = "4" }
+
+$ImageTag = "$Region-docker.pkg.dev/$ProjectId/$RepoName/${ServiceName}:latest"
+
+if (-not $SkipBuild) {
+  Write-Host ">>> Submitting Cloud Build for $ImageTag ..." -ForegroundColor Cyan
+  $viteSupaUrl = if ($envMap.Contains("VITE_SUPABASE_URL")) { $envMap["VITE_SUPABASE_URL"] } else { "" }
+  $viteSupaKey = if ($envMap.Contains("VITE_SUPABASE_ANON_KEY")) { $envMap["VITE_SUPABASE_ANON_KEY"] } else { "" }
+
+  $subs = @(
+    "_IMAGE=$ImageTag",
+    "_VITE_API_URL=$PublicUrl",
+    "_VITE_WS_URL=$WsUrl",
+    "_VITE_SUPABASE_URL=$viteSupaUrl",
+    "_VITE_SUPABASE_ANON_KEY=$viteSupaKey",
+    "_VITE_MOBILE_RECORD_ORIGIN=$PublicUrl"
+  ) -join ","
+
+  Push-Location $RepoRoot
+  try {
+    gcloud builds submit --project=$ProjectId --config=cloudbuild.yaml --substitutions=$subs --quiet .
+    if ($LASTEXITCODE -ne 0) { throw "Cloud Build failed with exit code $LASTEXITCODE" }
+  } finally {
+    Pop-Location
+  }
+}
+
+# Write temporary YAML env-vars file (handles commas, spaces, quotes safely)
+$tmpEnvYaml = Join-Path ([System.IO.Path]::GetTempPath()) ("zerolens-cloudrun-env-" + [guid]::NewGuid().ToString("N") + ".yaml")
+try {
+  $yamlLines = New-Object System.Collections.Generic.List[string]
+  foreach ($k in $envMap.Keys) {
+    $v = [string]$envMap[$k]
+    $escaped = $v.Replace('\', '\\').Replace('"', '\"')
+    $yamlLines.Add("${k}: `"${escaped}`"")
+  }
+  [System.IO.File]::WriteAllLines($tmpEnvYaml, $yamlLines, (New-Object System.Text.UTF8Encoding($false)))
+
+  Write-Host ">>> Deploying $ServiceName to Cloud Run ($Region) ..." -ForegroundColor Cyan
+  gcloud run deploy $ServiceName `
+    --project=$ProjectId `
+    --region=$Region `
+    --image=$ImageTag `
+    --platform=managed `
+    --execution-environment=gen2 `
+    --cpu=4 `
+    --memory=8Gi `
+    --cpu-boost `
+    --no-cpu-throttling `
+    --timeout=900 `
+    --concurrency=20 `
+    --min-instances=$MinInstances `
+    --max-instances=$MaxInstances `
+    --session-affinity `
+    --allow-unauthenticated `
+    --env-vars-file=$tmpEnvYaml `
+    --quiet
+
+  if ($LASTEXITCODE -ne 0) { throw "Cloud Run deploy failed with exit code $LASTEXITCODE" }
+} finally {
+  if (Test-Path $tmpEnvYaml) { Remove-Item $tmpEnvYaml -Force -ErrorAction SilentlyContinue }
+}
+
+$serviceUrl = gcloud run services describe $ServiceName --project=$ProjectId --region=$Region --format="value(status.url)" --quiet
+Write-Host ">>> Deployed successfully: $serviceUrl" -ForegroundColor Green
+Write-Host ">>> Health check: $serviceUrl/api/health" -ForegroundColor Green

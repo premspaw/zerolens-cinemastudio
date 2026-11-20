@@ -1,6 +1,7 @@
 import express from 'express';
 import { readFileSync, rmSync } from 'fs';
 import { generateCarousel as generateCarouselHTML } from '../../services/carouselGenerator.js';
+import { editsRenderQueue } from '../lib/editsQueue.js';
 import { isValidUuid } from '../utils/validateUuid.js';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
@@ -34,7 +35,9 @@ export default function createRouter(deps) {
             const user = await requireAuth(req);
             userId = user.id;
             console.log('[Carousel] Starting HTML generation for', carouselData.brand.name, '— artDirection:', artDirection || 'cinematic');
-            const result = await generateCarouselHTML(carouselData, artDirection || 'cinematic');
+            const result = await editsRenderQueue.run(`carousel:${carouselData.brand.name}`, () =>
+                generateCarouselHTML(carouselData, artDirection || 'cinematic')
+            );
             tmpDir = result.tmpDir;
             const uploadedSlides = [];
             for (let i = 0; i < result.outputPaths.length; i++) {

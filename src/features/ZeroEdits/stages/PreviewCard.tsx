@@ -649,11 +649,11 @@ export default function PreviewCard({
               </span>
             </div>
             <div className="my-auto">
-              <div className="serif text-[20px] font-medium leading-none text-white">
+              <div className="font-['Space_Grotesk','Poppins',sans-serif] text-[20px] font-bold leading-none text-white">
                 Studio Reel
               </div>
-              <div className="mono text-[9px] text-white/60 mt-1">
-                Gemini 4 Argon
+              <div className="font-['Poppins','Inter',sans-serif] text-[10px] text-white/65 mt-1">
+                Video Preview
               </div>
             </div>
             <div className="w-full bg-[#14161D]/15 h-1 rounded-full overflow-hidden">
@@ -665,12 +665,12 @@ export default function PreviewCard({
             </div>
           </motion.div>
 
-          <div className="flex items-center gap-2 mono text-[11px] font-bold text-white uppercase tracking-wider mb-1.5 z-10">
+          <div className="flex items-center gap-2 font-['Space_Grotesk','Poppins',sans-serif] text-[13px] font-bold text-white tracking-tight mb-1.5 z-10">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D5FF40]" />
-            <span>Stitching All {beats.length || 6} Beats...</span>
+            <span>Creating your video...</span>
           </div>
-          <div className="mono text-[10px] text-white/70 max-w-[220px] leading-snug z-10">
-            {generatingStep || `Rendering complete ${timing} timeline. Holding preview until all beats are stitched...`}
+          <div className="font-['Poppins','Inter',sans-serif] text-[11px] text-white/75 max-w-[230px] leading-snug z-10">
+            {generatingStep || "Your video is coming up. Please wait a moment while we get everything ready."}
           </div>
         </div>
       ) : !currentBeat ? (
