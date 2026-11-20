@@ -740,12 +740,16 @@ export function useImageTemplateRemix({ template, onClose }) {
     if (!res?.url) return;
     const isUpscale = res.kind === 'upscale';
     const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const ratioValue = res.aspect || aspectRatio || '9:16';
+    const ratioMatch = IMAGE_ASPECT_RATIOS.find((r) => r.value === ratioValue) || activeRatioObj;
+    const promptText = isUpscale
+      ? `Upscale to ${res.resolution || '2K'}`
+      : res.prompt || 'Re-edit image';
+    const refPhotos = res.sourceUrl ? [{ id: 'src', dataUrl: res.sourceUrl }] : [];
     const newTurn = {
       id: turnId,
-      userPhotos: res.sourceUrl ? [{ id: 'src', dataUrl: res.sourceUrl }] : [],
-      prompt: isUpscale
-        ? `Upscale to ${res.resolution || '2K'}`
-        : res.prompt || 'Re-edit image',
+      userPhotos: refPhotos,
+      prompt: promptText,
       modelLabel: res.modelLabel || 'NB2 2.1',
       modelCost: res.cost ?? 1,
       qualityLabel: res.resolution || 'Auto',
@@ -757,6 +761,17 @@ export function useImageTemplateRemix({ template, onClose }) {
       resultUrl: res.url,
       error: null,
       createdAt: new Date().toISOString(),
+      snapshot: {
+        trimmedInput: promptText,
+        userPhotos: [],
+        modelId: res.modelId || selectedModel,
+        ratioObj: { value: ratioMatch.value, size: res.size || ratioMatch.size },
+        quality: res.resolution || 'auto',
+        outputFormat: 'png',
+        background: 'auto',
+        includeTemplateRef: false,
+        reEditTarget: res.sourceUrl ? { url: res.sourceUrl, turnId } : null,
+      },
     };
     const nextTurns = [...turnsRef.current, newTurn];
     turnsRef.current = nextTurns;
