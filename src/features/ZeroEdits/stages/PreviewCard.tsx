@@ -124,6 +124,8 @@ export default function PreviewCard({
   const sfxUnlockPendingRef = useRef(false);
   const voicedBeatRef = useRef(-1);
   const wasPlayingRef = useRef(true);
+  const lastSfxTimeRef = useRef(0);
+  const lastSfxPlayingRef = useRef(false);
   const uploadedNarration = voiceTracks?.length === 1 && String(voiceTracks[0]?.id).startsWith("upload-")
     ? voiceTracks[0]
     : null;
@@ -148,6 +150,29 @@ export default function PreviewCard({
     audio.volume = hasActiveVoice ? 0.22 : 0.90;
     soundEffectsAudioRef.current = audio;
 
+    const tryStartSfx = () => {
+      if (cancelled || compact || !soundEffectsEnabled || !lastSfxPlayingRef.current || !audio.src) return;
+      const t = Math.max(0, lastSfxTimeRef.current || 0);
+      const maxT = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.05) : Infinity;
+      if (t < maxT) {
+        try {
+          audio.currentTime = t;
+        } catch {}
+        const p = audio.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            sfxUnlockPendingRef.current = false;
+          }).catch((err) => {
+            if (err?.name === "NotAllowedError") {
+              sfxUnlockPendingRef.current = true;
+            }
+          });
+        }
+      }
+    };
+
+    audio.addEventListener("canplay", tryStartSfx, { once: true });
+
     void (async () => {
       try {
         const res = await fetch(resolvedSfxUrl, { cache: "no-store" });
@@ -156,20 +181,28 @@ export default function PreviewCard({
         if (cancelled || !blob.size) return;
         objectUrl = URL.createObjectURL(blob);
         audio.src = objectUrl;
+        audio.load();
+        tryStartSfx();
       } catch {
         // Silently ignore if SFX track is unavailable
       }
     })();
 
     const handleUserUnlock = () => {
-      if (!sfxUnlockPendingRef.current) return;
+      if (!sfxUnlockPendingRef.current || !audio.src) return;
       sfxUnlockPendingRef.current = false;
+      try {
+        audio.currentTime = Math.max(0, lastSfxTimeRef.current || 0);
+      } catch {}
       void audio.play().catch(() => {});
     };
     window.addEventListener("pointerdown", handleUserUnlock, { passive: true });
+    window.addEventListener("keydown", handleUserUnlock, { passive: true });
     return () => {
       cancelled = true;
+      audio.removeEventListener("canplay", tryStartSfx);
       window.removeEventListener("pointerdown", handleUserUnlock);
+      window.removeEventListener("keydown", handleUserUnlock);
       sfxUnlockPendingRef.current = false;
       audio.pause();
       audio.removeAttribute("src");
@@ -179,11 +212,13 @@ export default function PreviewCard({
       }
       if (soundEffectsAudioRef.current === audio) soundEffectsAudioRef.current = null;
     };
-  }, [soundEffectsUrl, compact, hasActiveVoice]);
+  }, [soundEffectsUrl, compact, hasActiveVoice, soundEffectsEnabled]);
 
   const syncSoundEffects = useCallback((time: number, playing: boolean) => {
+    lastSfxTimeRef.current = time;
+    lastSfxPlayingRef.current = playing;
     const audio = soundEffectsAudioRef.current;
-    if (!audio) return;
+    if (!audio || !audio.src) return;
     if (compact || !playing || !soundEffectsEnabled) {
       audio.pause();
       return;
@@ -546,7 +581,10 @@ export default function PreviewCard({
           playbackIsPlaying={isPlaying}
           onTogglePlay={() => {
             const sfx = soundEffectsAudioRef.current;
-            if (sfx && soundEffectsEnabled && !isPlaying) {
+            if (sfx && sfx.src && soundEffectsEnabled && !isPlaying) {
+              try {
+                sfx.currentTime = Math.max(0, lastSfxTimeRef.current || 0);
+              } catch {}
               void sfx.play().catch(() => {});
             }
             onTogglePlay?.();

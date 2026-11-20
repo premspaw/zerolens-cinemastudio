@@ -476,7 +476,7 @@ export default function SparkLiveRunner({
             aria-hidden="true"
           />
         )}
-        {visibleError ? (
+        {visibleError && !isGenerating ? (
           transparent ? (
             <div className="absolute top-2 inset-x-2 z-30 pointer-events-none flex items-center justify-center">
               <div className="bg-rose-950/90 border border-rose-500/60 rounded-xl px-3 py-1.5 text-white text-[11px] flex items-center gap-2 shadow-lg backdrop-blur-sm pointer-events-auto">
@@ -500,22 +500,28 @@ export default function SparkLiveRunner({
               <h3 className="serif text-[22px] mb-2 text-white">Preview couldn’t finish</h3>
               <p className="text-[12px] text-white/60 max-w-[300px] leading-relaxed max-h-40 overflow-y-auto break-words">{visibleError}</p>
               <div className="flex flex-wrap justify-center gap-2 mt-4">
-                <button
-                  onClick={() => {
-                    setRenderError(null);
-                    setReloadKey((previous) => previous + 1);
-                  }}
-                  className="px-3.5 py-2 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[11px] flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-                >
-                  <RotateCcw size={12} /> Reload preview
-                </button>
+                {Boolean(code && code.trim().length > 20) && (
+                  <button
+                    onClick={() => {
+                      setRenderError(null);
+                      setReloadKey((previous) => previous + 1);
+                    }}
+                    className="px-3.5 py-2 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[11px] flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                  >
+                    <RotateCcw size={12} /> Reload preview
+                  </button>
+                )}
                 {onRetry && (
                   <button
                     onClick={onRetry}
-                    title="Discard this JSX code and generate fresh code with AI"
-                    className="px-3 py-2 rounded-full bg-[#14161D]/20 hover:bg-[#14161D]/40 border border-white/15 text-white/70 hover:text-white text-[11px] flex items-center gap-1.5 transition cursor-pointer"
+                    title="Generate animation with AI"
+                    className={`px-3.5 py-2 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                      code && code.trim().length > 20
+                        ? "bg-[#14161D]/20 hover:bg-[#14161D]/40 border border-white/15 text-white/70 hover:text-white"
+                        : "bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] shadow-xs"
+                    }`}
                   >
-                    <RefreshCw size={12} /> Rebuild code with AI
+                    <RefreshCw size={12} /> {code && code.trim().length > 20 ? "Rebuild code with AI" : "Retry animation"}
                   </button>
                 )}
               </div>

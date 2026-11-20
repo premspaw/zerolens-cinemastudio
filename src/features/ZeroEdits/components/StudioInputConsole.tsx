@@ -187,8 +187,8 @@ export default function StudioInputConsole({
     <div
       className={
         compactContainer
-          ? "shrink-0 mt-auto relative z-20 px-0 pt-0.5 pb-1 bg-transparent"
-          : "shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-[5px] lg:pb-[calc(5px+var(--safe-area-inset-bottom,0px))] pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35 overflow-visible"
+          ? "shrink-0 mt-auto relative z-20 px-0 pt-0.5 pb-0 bg-transparent"
+          : "shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-0 pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35 overflow-visible"
       }
     >
       <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} ${compactContainer ? "w-full max-w-[840px]" : "max-w-[780px]"}`}>

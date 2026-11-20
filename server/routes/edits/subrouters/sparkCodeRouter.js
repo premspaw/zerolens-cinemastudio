@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import {
   handleAiDecide,
   handleGenerateStoryboard,
@@ -18,6 +20,8 @@ import { callUnifiedDirectorLLM } from '../shared/llm.js';
 import { buildPipelineATemplateCode } from '../spark/templateFallback.js';
 import { EDITS_PIPELINES, getEditsPipeline } from '../pipelineRegistry.js';
 import { scanAllZAnimatorSkills, loadZAnimatorMemory, trainZAnimatorMemory } from '../../zAnimatorBrain.js';
+import { handleStoryBeatReel } from '../storyteller/storyBeatReelHandler.js';
+import { streamFileWithRange } from './renderExportRouter.js';
 
 export function createSparkCodeRouter(ctx) {
   const router = express.Router();
@@ -654,6 +658,31 @@ ${motionVars}${clayVars}  return (
   router.post('/audio-story-2', upload.any(), async (req, res) => {
     req.imageStoryteller2 = true;
     return handleAudioStory(req, res, deps);
+  });
+
+  // Story-Beat Illustrated Reel Template (story-beat-reel-template):
+  // Hydrogen (Brain 1) -> TTS + Word Sync -> Nano Banana Lite (1:1 frames) -> FFmpeg render_story_reel.py
+  router.post('/story-beat-reel', upload.any(), async (req, res) => {
+    if (isAsyncJobRequest(req)) {
+      return runAsyncEditsJob(req, res, 'story-beat-reel', (jobReq, jobRes) =>
+        handleStoryBeatReel(jobReq, jobRes, deps)
+      );
+    }
+    return handleStoryBeatReel(req, res, deps);
+  });
+
+  router.get('/story-beat-reel/media/:runId/:filename', (req, res) => {
+    const safeRunId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeFile = path.basename(String(req.params.filename || ''));
+    if (!safeRunId || !safeFile) {
+      return res.status(400).json({ success: false, error: 'Invalid media path' });
+    }
+    const filePath = path.join(process.cwd(), 'workspace', 'reels', safeRunId, safeFile);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: 'Media file not found' });
+    }
+    const contentType = safeFile.endsWith('.mp4') ? 'video/mp4' : safeFile.endsWith('.png') ? 'image/png' : 'application/octet-stream';
+    return streamFileWithRange(filePath, req, res, contentType);
   });
 
   // ──────────────────────────────────────────────────────────────────────────

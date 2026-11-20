@@ -65,6 +65,23 @@ function loadSavedTemplateDemo(id) {
 
 export const TEMPLATE_HOUSE_CATALOG = [
   {
+    id: 'storyBeatReel',
+    targetFormat: 'storyBeatReel',
+    label: 'Story-Beat Comic Reel',
+    shortLabel: 'Story Beat',
+    category: 'Storytelling',
+    tagline: 'Hydrogen beat-synced comic story + Nano Banana Lite 1:1 frames + 1080x1920 letterbox & karaoke.',
+    swatch: 'linear-gradient(135deg, #090A0F 0%, #FACC15 55%, #EA580C 100%)',
+    accent: '#FACC15',
+    demoDurationSec: 6,
+    samplePrompt: 'Moral story about a tiny sparrow trying to empty the ocean with its beak until all birds unite',
+    sampleBeats: [
+      { id: 1, start: 0, end: 1.5, headline: 'ONE TINY SPARROW', script: 'One tiny sparrow stood before the endless ocean.' },
+      { id: 2, start: 1.5, end: 4.1, headline: 'EVERY DROP COUNTS', script: 'Every single drop carried in its beak mattered.' },
+      { id: 3, start: 4.1, end: 6.0, headline: 'UNITY MOVES MOUNTAINS', script: 'Together, even the impossible bows.' },
+    ],
+  },
+  {
     id: 'motion3d',
     targetFormat: 'motion3d',
     label: '3D Motion (Adaptive)',

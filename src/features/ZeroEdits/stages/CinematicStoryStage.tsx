@@ -71,6 +71,48 @@ export default function CinematicStoryStage({
     aspectRatio,
   });
 
+  if (style === "storyBeatReel" && finalVideoUrl) {
+    const downloadHref = `${finalVideoUrl}${finalVideoUrl.includes("?") ? "&" : "?"}download=1`;
+    return (
+      <div
+        ref={containerRef}
+        className={`relative flex flex-col items-center justify-center w-full max-w-[360px] mx-auto select-none ${
+          isFullscreen ? "fixed inset-0 z-50 max-w-none bg-[#0C0C0E] p-4" : ""
+        }`}
+      >
+        <div className="relative w-full aspect-[9/16] rounded-[22px] overflow-hidden border-2 border-[#2A2E3D] bg-black shadow-2xl">
+          <video
+            src={finalVideoUrl}
+            controls
+            autoPlay
+            loop
+            playsInline
+            preload="metadata"
+            className="w-full h-full object-contain bg-black"
+          />
+        </div>
+        <div className="w-full mt-2.5 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-[#C0C2B8] truncate">
+            {topic || "Story-Beat Comic Reel"}
+          </span>
+          <a
+            href={downloadHref}
+            download={`${(topic || "Story_Beat_Reel").replace(/[^a-zA-Z0-9_-]/g, "_")}.mp4`}
+            onClick={(e) => {
+              if (onDownloadMp4) {
+                e.preventDefault();
+                onDownloadMp4();
+              }
+            }}
+            className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[11px] transition cursor-pointer"
+          >
+            Download MP4
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={containerRef}

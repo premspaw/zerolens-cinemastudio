@@ -137,8 +137,11 @@ export default function StudioCodeModal({
                     const filename = `${(
                       activeMessage.audioStory.title || "Story_Reel"
                     ).replace(/[^a-zA-Z0-9_-]/g, "_")}.mp4`;
+                    const dlUrl = `${activeMessage.audioStory.finalVideoUrl}${
+                      activeMessage.audioStory.finalVideoUrl.includes("?") ? "&" : "?"
+                    }download=1`;
                     triggerUserDownload(
-                      `${activeMessage.audioStory.finalVideoUrl}&download=1`,
+                      dlUrl,
                       filename,
                       activeMessage.audioStory.title
                     );

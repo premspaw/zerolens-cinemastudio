@@ -6,6 +6,7 @@ export type FormatType =
   | "paperCut"
   | "imageStory"
   | "imageStory2"
+  | "storyBeatReel"
   | "storyExplainer"
   | "paperCard"
   | "blackNeon"
@@ -361,6 +362,13 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "Universal cinematic storyteller — exactly 5 Nano Banana 2 Lite frames, story-driven timing, parallax & camera moves",
     font: "Montserrat",
   },
+  storyBeatReel: {
+    bg: "#090A0F",
+    paper: "#14161D",
+    accent: "#FACC15",
+    effect: "Story-Beat Comic Reel — Hydrogen beat-synced script + Nano Banana Lite 1:1 frames + 1080x1920 letterbox & karaoke",
+    font: "Montserrat",
+  },
   storyExplainer: {
     bg: "#0E101A",
     paper: "#FFFFFF",
@@ -523,6 +531,13 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Story 2",
     swatch: "linear-gradient(135deg, #1B1440 0%, #7C3AED 45%, #FFD166 100%)",
     desc: "Universal cinematic — 5 frames, story timing, parallax (Nano Banana 2 Lite)",
+  },
+  {
+    id: "storyBeatReel",
+    label: "Story-Beat Comic",
+    shortLabel: "Story Beat",
+    swatch: "linear-gradient(135deg, #090A0F 0%, #FACC15 55%, #EA580C 100%)",
+    desc: "Beat-synced comic story + Nano Banana Lite 1:1 frames + letterbox & karaoke",
   },
   {
     id: "paperCard",

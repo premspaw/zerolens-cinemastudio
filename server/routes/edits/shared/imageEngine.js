@@ -6,6 +6,7 @@
 import fs from 'fs';
 import path from 'path';
 import { parseDataUri } from './llmParsers.js';
+import { buildTokenUsage, estimateTokensFromText } from './tokenUsage.js';
 
 export { parseDataUri };
 
@@ -29,9 +30,13 @@ export async function generateSceneImageNanoBanana({
     fs.mkdirSync(publicAssetsDir, { recursive: true });
   }
 
+  const resolvedAspectRatio =
+    aspectRatio === '16:9' ? '16:9' : aspectRatio === '1:1' ? '1:1' : '9:16';
   const composition =
-    aspectRatio === '16:9'
+    resolvedAspectRatio === '16:9'
       ? '16:9 widescreen horizontal cinematic composition (1920x1080)'
+      : resolvedAspectRatio === '1:1'
+      ? '1:1 square full-bleed comic storybook composition (1024x1024)'
       : '9:16 vertical portrait full-bleed mobile reel composition (1080x1920)';
 
   const enhancedPrompt = referenceImageDataUri
@@ -75,7 +80,7 @@ export async function generateSceneImageNanoBanana({
       generationConfig: {
         responseModalities: ['IMAGE', 'TEXT'],
         imageConfig: {
-          aspectRatio: aspectRatio === '16:9' ? '16:9' : '9:16',
+          aspectRatio: resolvedAspectRatio,
         },
       },
     };
@@ -99,6 +104,7 @@ export async function generateSceneImageNanoBanana({
 
   let generatedBase64 = null;
   let modelUsed = 'nano-banana-2';
+  let imageUsageMetadata = null;
 
   // 1. Try Vertex AI Nano Banana 2 (gemini-3.1-flash-image) first
   if (typeof deps.getVertexToken === 'function') {
@@ -124,6 +130,7 @@ export async function generateSceneImageNanoBanana({
             const extracted = extractBase64FromGeminiResponse(data);
             if (extracted?.base64) {
               generatedBase64 = extracted.base64;
+              imageUsageMetadata = data?.usageMetadata || null;
               const isLite = modelId.includes('lite');
               modelUsed = `${modelId} (${isLite ? 'nano-banana-2-lite' : 'nano-banana-2'})`;
               break;
@@ -185,6 +192,19 @@ export async function generateSceneImageNanoBanana({
 
   console.log(`[ImageStory] Generated ${fileName} using ${modelUsed} (${imageBuffer.length} bytes)`);
 
+  const imageTokenUsage = imageUsageMetadata
+    ? buildTokenUsage({ userPrompt: enhancedPrompt, outputText: '', usage: imageUsageMetadata })
+    : (() => {
+        const promptTokens = estimateTokensFromText(enhancedPrompt);
+        const completionTokens = 1290; // Standard 1024x1024 Gemini image output token count
+        return {
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+          estimated: true,
+        };
+      })();
+
   return {
     assetId,
     prompt,
@@ -193,5 +213,6 @@ export async function generateSceneImageNanoBanana({
     fileSizeBytes: imageBuffer.length,
     base64DataUri: `data:image/png;base64,${generatedBase64}`,
     modelUsed,
+    usage: imageTokenUsage,
   };
 }

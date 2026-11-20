@@ -28,6 +28,9 @@ export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4
     const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
     const chunksize = end - start + 1;
     const fileStream = fs.createReadStream(filePath, { start, end });
+    req.on('close', () => {
+      try { fileStream.destroy(); } catch {}
+    });
     res.writeHead(206, {
       'Content-Range': `bytes ${start}-${end}/${fileSize}`,
       'Accept-Ranges': 'bytes',
@@ -37,13 +40,17 @@ export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4
     });
     fileStream.pipe(res);
   } else {
+    const fileStream = fs.createReadStream(filePath);
+    req.on('close', () => {
+      try { fileStream.destroy(); } catch {}
+    });
     res.writeHead(200, {
       'Content-Length': fileSize,
       'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
       'Content-Disposition': disposition,
     });
-    fs.createReadStream(filePath).pipe(res);
+    fileStream.pipe(res);
   }
 };
 
@@ -692,7 +699,16 @@ export function createRenderExportRouter(ctx) {
       const resolveAudioToTempFile = async (srcUrl, tempDir, tag) => {
         const raw = String(srcUrl || '').trim();
         if (!raw) return null;
-        const outFile = path.join(tempDir, `rv-audio-${tag}.bin`);
+        // Resolve local /api/sfx/<filename> directly from public/sfx so FFmpeg gets the real .m4a/.wav file without HTTP roundtrips
+        const sfxMatch = raw.match(/\/api\/sfx\/([^/?#]+)/i);
+        if (sfxMatch?.[1]) {
+          const safeName = path.basename(decodeURIComponent(sfxMatch[1]));
+          const localSfx = path.join(process.cwd(), 'public', 'sfx', safeName);
+          if (fs.existsSync(localSfx)) return localSfx;
+        }
+        const urlExtMatch = raw.split('?')[0].match(/\.(m4a|mp3|wav|ogg|aac|webm)$/i);
+        const ext = urlExtMatch ? urlExtMatch[0].toLowerCase() : '.bin';
+        const outFile = path.join(tempDir, `rv-audio-${tag}${ext}`);
         if (raw.startsWith('data:')) {
           const commaIdx = raw.indexOf(',');
           if (commaIdx < 0) return null;

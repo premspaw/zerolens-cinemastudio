@@ -1459,8 +1459,9 @@ export function useZeroEditsStudio() {
       targetMessage.editPlan
     ) return;
 
+    const isExplicitRetake = forceRegenerate === true;
     // If we already have valid sparkCode and this is a reload attempt, do NOT wipe the code!
-    if (!forceRegenerate && targetMessage.sparkCode && targetMessage.sparkCode.length > 50) {
+    if (!isExplicitRetake && targetMessage.sparkCode && targetMessage.sparkCode.length > 50) {
       updateMessage(targetMessage.id, {
         generationStatus: "ready",
         generationError: undefined,
@@ -1473,11 +1474,12 @@ export function useZeroEditsStudio() {
     const durationNum =
       sb.duration || Number((targetMessage.timing || timing).replace("s", "")) || 10;
     const retakeEngine = targetMessage.engine || engine;
-    const retakeShorts = forceRegenerate
+    const shouldChargeRetake = isExplicitRetake && Boolean(targetMessage.sparkCode);
+    const retakeShorts = shouldChargeRetake
       ? calcReelShorts(retakeEngine, durationNum, false)
       : 0;
     let chargedRetake = false;
-    if (forceRegenerate && retakeShorts > 0) {
+    if (shouldChargeRetake && retakeShorts > 0) {
       if (canAfford && !(canAfford as any)("zeroedits_script_gen", retakeShorts)) {
         updateMessage(targetMessage.id, {
           generationError: `Not enough Shorts credits (${retakeShorts}⚡ required to retake).`,
@@ -2186,6 +2188,86 @@ export function useZeroEditsStudio() {
         } catch (decideErr) {
           console.warn("[AI Decides] fallback to client format:", decideErr);
         }
+      }
+
+      // 2a. Route: Story-Beat Comic Reel (story-beat-reel-template: Hydrogen + Nano Banana Lite + render_story_reel.py)
+      if (effectiveFormat === "storyBeatReel") {
+        const clientRunId = `sbr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        updateMessage(userMsgId, {
+          text: audioFile
+            ? `Story-Beat Comic • Voiceover: ${audioFile.name} (${Math.round(audioVoiceoverDuration || 0)}s)${userNote ? ` • ${userNote}` : ""}`
+            : `Story-Beat Comic: ${trimmedPrompt}`,
+        });
+        updateMessage(botMsgId, {
+          text: "Creating your beat-synced illustrated story reel...",
+          typing: true,
+          generationStatus: "storyboarding",
+          topic: trimmedPrompt,
+          format: "storyBeatReel",
+          aspectRatio: "9:16",
+        });
+        setGeneratingStep("Directing story beats & illustrating frames...");
+
+        try {
+          const formData = new FormData();
+          if (audioFile) {
+            formData.append("audio", audioFile);
+            if (audioVoiceoverDuration !== null) {
+              formData.append("audioDuration", String(audioVoiceoverDuration));
+            }
+          }
+          formData.append("prompt", userNote);
+          formData.append("userScript", customScript);
+          formData.append("timing", timing);
+          formData.append("voice", voice);
+          formData.append("engine", engine);
+          formData.append("runId", clientRunId);
+          if (refImgFile) formData.append("referenceImage", refImgFile);
+
+          const res = await fetchGenerationWithPolling(
+            "/api/story-beat-reel",
+            {
+              method: "POST",
+              body: formData,
+            },
+            "Zee"
+          );
+          if (!res?.success || !res?.data) {
+            throw new Error(res?.error || "Failed to generate Story-Beat Comic reel");
+          }
+          const payload = res.data;
+          updateMessage(botMsgId, {
+            typing: false,
+            generationStatus: "ready",
+            generationError: undefined,
+            format: "storyBeatReel",
+            aspectRatio: "9:16",
+            timing: payload.timing || "35s",
+            text: `Your Story-Beat Comic reel is ready (${payload.beats?.length || 0} illustrated beats).`,
+            beats: payload.beats || [],
+            ...(payload.tokenUsage ? { tokenUsage: payload.tokenUsage } : {}),
+            ...(payload.shortsCharged !== undefined ? { shortsCharged: payload.shortsCharged } : {}),
+            audioStory: payload.audioStory,
+          });
+          setIsMobilePreviewOpen(true);
+        } catch (err: any) {
+          await (refund as any)("zeroedits_script_gen", reelShorts);
+          notifyCredits({
+            type: "refunded",
+            amount: reelShorts,
+            reason: "Generation failed — refunded",
+          });
+          updateMessage(botMsgId, {
+            typing: false,
+            generationStatus: "error",
+            generationError: err?.message || "Failed to generate Story-Beat Comic reel",
+            text: `Story-Beat Comic error: ${err?.message || "Generation failed"}`,
+          });
+        } finally {
+          setIsGenerating(false);
+          setGeneratingStep("");
+        }
+        return;
       }
 
       // 2. Route: Image Storyteller / Image Storyteller 2 (explicitly chosen OR selected by AI Decides)
@@ -3344,7 +3426,12 @@ export function useZeroEditsStudio() {
       );
       if (data.success && data.data?.code) {
         setCodeModalContent(data.data.code);
-        updateMessage(targetMessage.id, { sparkCode: data.data.code });
+        updateMessage(targetMessage.id, {
+          sparkCode: data.data.code,
+          generationStatus: "ready",
+          generationError: undefined,
+          tokenUsage: addTokenUsage(targetMessage.tokenUsage, data.data.tokenUsage),
+        });
       } else {
         const errMsg =
           data.error || "Zee couldn’t create the animation. Please try again.";
