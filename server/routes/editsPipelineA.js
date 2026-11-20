@@ -603,7 +603,7 @@ ${structureInstructions}
       preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'hydrogen' || engine === 'argon' || referenceImage),
       enableGoogleSearch: true,
       enableUrlContext: sourceUrls.length > 0,
-      timeoutMs: 240000,
+      timeoutMs: 600000,
     });
 
     let parsedRaw = extractJsonObject(llmResult?.text);
@@ -990,7 +990,7 @@ ${
         functionDeclarations: null,
         toolHandlers: null,
         maxToolRounds: 0,
-        timeoutMs: 280000,
+        timeoutMs: 600000,
       });
       candidateCode = extractCodeBlock(res1.text);
       modelUsed = res1.modelUsed;
@@ -1031,7 +1031,7 @@ ${
           functionDeclarations: null,
           toolHandlers: null,
           maxToolRounds: 0,
-          timeoutMs: 180000,
+          timeoutMs: 600000,
         });
         candidateCode = extractCodeBlock(resFast.text);
         modelUsed = `${resFast.modelUsed} (fast-retry)`;
@@ -1083,7 +1083,7 @@ ${candidateCode.slice(0, 24000)}`,
           temperature: 0.25,
           preferGemini: true,
           enableContextCache: true,
-          timeoutMs: 180000,
+          timeoutMs: 600000,
         });
         const repairedCandidate = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(extractCodeBlock(repairRes.text)));
         totalTokenUsage = addTokenUsage(
@@ -1163,7 +1163,7 @@ MANDATORY FIX: dispatch the hero per beat — e.g. \`switch (activeBeat.heroKey)
             enableGoogleSearch: false,
             enableUrlContext: false,
             enableContextCache: true,
-            timeoutMs: 180000,
+            timeoutMs: 600000,
           });
           const gatedCode = extractCodeBlock(resGate.text);
           totalTokenUsage = addTokenUsage(
@@ -1219,7 +1219,7 @@ Ensure every beat dispatches a distinct visual composition. Return ONLY the comp
             enableGoogleSearch: false,
             enableUrlContext: false,
             enableContextCache: true,
-            timeoutMs: 180000,
+            timeoutMs: 600000,
           });
           const denseCode = extractCodeBlock(resDensity.text);
           totalTokenUsage = addTokenUsage(
@@ -1577,7 +1577,7 @@ Return JSON with:
       temperature: 0.65,
       preferGemini: true,
       enableGoogleSearch: isInternetSearch,
-      timeoutMs: 240000,
+      timeoutMs: 600000,
     });
 
     const directed = extractJsonObject(directorRes.text) || {};
@@ -2170,7 +2170,7 @@ Break every 10 seconds of narration into 2–3 distinct 3–4s visual beats cove
       maxOutputTokens: 6144,
       temperature: 0.6,
       preferGemini: true,
-      timeoutMs: 240000,
+      timeoutMs: 600000,
     });
 
     const rawScript = extractJsonObject(llmRes.text) || {};

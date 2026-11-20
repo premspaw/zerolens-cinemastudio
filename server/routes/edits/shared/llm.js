@@ -105,14 +105,17 @@ async function resolveVertexCachedContent({
  * 1. deps.getVertexToken (if passed by caller)
  * 2. GOOGLE_APPLICATION_CREDENTIALS or local new-zerolens-api.json service account
  */
-export async function getSharedVertexToken(deps = {}) {
+export async function getSharedVertexToken(deps = {}, forceRefresh = false) {
   if (typeof deps.getVertexToken === 'function') {
     try {
-      const tok = await deps.getVertexToken();
-      return tok || null;
+      const tok = await deps.getVertexToken(forceRefresh);
+      return typeof tok === 'string' && tok.trim().length > 20 ? tok.trim() : null;
     } catch (_) {
       return null;
     }
+  }
+  if (forceRefresh) {
+    cachedVertexAuth = null;
   }
   const rawJson = (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON || process.env.GOOGLE_APPLICATION_CREDENTIALS_J || process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON || '').trim();
   const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), 'new-zerolens-api.json');
@@ -136,7 +139,8 @@ export async function getSharedVertexToken(deps = {}) {
     if (cachedVertexAuth) {
       const client = await cachedVertexAuth.getClient();
       const tokenRes = await client.getAccessToken();
-      return tokenRes.token || tokenRes;
+      const tok = typeof tokenRes === 'string' ? tokenRes : tokenRes?.token || null;
+      return typeof tok === 'string' && tok.trim().length > 20 ? tok.trim() : null;
     }
   } catch (e) {
     console.warn('[SharedVertexToken] Auth error:', e?.message || e);
@@ -356,7 +360,7 @@ export async function callGeminiModel({
           const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
           const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon/i.test(modelId) ? 'v1beta1' : 'v1';
           const url = `https://${host}/${apiVersion}/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;
-          const authHeaders = { Authorization: `Bearer ${token}` };
+          let authHeaders = { Authorization: `Bearer ${token}` };
 
           // Lazily resolve Vertex Context Cache for static system prompts (+ tools) on gemini-4-neon
           let cachedContentName = null;
@@ -377,18 +381,35 @@ export async function callGeminiModel({
           const toolCallsExecuted = [];
           const maxRounds = includeFunctionTools && toolHandlers ? Math.max(1, Number(maxToolRounds) || 3) : 0;
 
-          const sendRequest = () => fetch(url, {
-            method: 'POST',
-            headers: {
-              ...authHeaders,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(buildPayload(modelId, includeThinking, cachedContentName, conversationContents, includeFunctionTools)),
-            signal: AbortSignal.timeout(timeoutMs || 180000),
-          });
+          const effectiveTimeout = timeoutMs || 180000;
+          const sendRequest = async () => {
+            const reqInit = {
+              method: 'POST',
+              headers: {
+                ...authHeaders,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(buildPayload(modelId, includeThinking, cachedContentName, conversationContents, includeFunctionTools)),
+              signal: AbortSignal.timeout(effectiveTimeout),
+            };
+            // Node's built-in undici fetch enforces a 300s headersTimeout; use node-fetch (node:https)
+            // when a long-running non-streaming Vertex call requests >300s and fetch is not test-mocked.
+            if (effectiveTimeout > 300000 && typeof fetch === 'function' && fetch.toString().includes('[native code]')) {
+              const { default: nodeFetch } = await import('node-fetch');
+              return nodeFetch(url, reqInit);
+            }
+            return fetch(url, reqInit);
+          };
 
           for (let round = 0; round <= maxRounds; round++) {
             let res = await sendRequest();
+            if (res.status === 401) {
+              const refreshedToken = await getSharedVertexToken(deps, true);
+              if (refreshedToken) {
+                authHeaders = { Authorization: `Bearer ${refreshedToken}` };
+                res = await sendRequest();
+              }
+            }
             if (res.status === 400 || (res.status === 404 && cachedContentName)) {
               const errBody = await res.text().catch(() => '');
               if (cachedContentName && /cached|cache|not found/i.test(errBody)) {
