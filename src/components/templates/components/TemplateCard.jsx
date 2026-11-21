@@ -19,7 +19,7 @@ export function TemplateCard({
   const containerRef = useRef(null);
   const videoRef = useRef(null);
   const [hasEnteredView, setHasEnteredView] = useState(false);
-  const [isNearView, setIsNearView] = useState(false);
+  const [isVisibleInViewport, setIsVisibleInViewport] = useState(false);
   const isInViewRef = useRef(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasMediaError, setHasMediaError] = useState(false);
@@ -36,35 +36,63 @@ export function TemplateCard({
     });
   };
 
+  // Stage 1: Lazy-load lightweight image/poster just before entering viewport
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    const observer = new IntersectionObserver(
+    const nearObserver = new IntersectionObserver(
       ([entry]) => {
-        isInViewRef.current = entry.isIntersecting;
-        setIsNearView(entry.isIntersecting);
         if (entry.isIntersecting) {
           setHasEnteredView(true);
-          if (!isImageTemplate && videoRef.current) {
+          nearObserver.disconnect();
+        }
+      },
+      { rootMargin: '180px', threshold: 0.01 }
+    );
+
+    nearObserver.observe(el);
+    return () => nearObserver.disconnect();
+  }, []);
+
+  // Stage 2: Strict viewport-only lazy mount & playback for video templates
+  // Prevents off-screen MP4 streams from saturating mobile bandwidth & decoders
+  useEffect(() => {
+    if (isImageTemplate) return undefined;
+    const el = containerRef.current;
+    if (!el) return undefined;
+
+    const videoObserver = new IntersectionObserver(
+      ([entry]) => {
+        const visible = entry.isIntersecting;
+        isInViewRef.current = visible;
+        setIsVisibleInViewport(visible);
+        if (visible) {
+          setHasEnteredView(true);
+          if (videoRef.current) {
             videoRef.current
               .play()
               .then(() => setIsPlaying(true))
               .catch(() => {});
           }
-        } else if (!isImageTemplate) {
+        } else {
           if (videoRef.current && !videoRef.current.paused) {
             videoRef.current.pause();
-            setIsPlaying(false);
           }
+          setIsPlaying(false);
         }
       },
-      { rootMargin: '250px', threshold: 0.05 }
+      { rootMargin: '0px', threshold: 0.35 }
     );
 
-    observer.observe(el);
+    videoObserver.observe(el);
     return () => {
-      observer.disconnect();
+      videoObserver.disconnect();
+      if (videoRef.current) {
+        try {
+          videoRef.current.pause();
+        } catch (_) {}
+      }
     };
   }, [isImageTemplate]);
 
@@ -185,7 +213,7 @@ export function TemplateCard({
               />
             )}
 
-            {(isNearView || (hasEnteredView && !cleanImageUrl)) && cleanVideoUrl && !hasMediaError && (
+            {isVisibleInViewport && cleanVideoUrl && !hasMediaError && (
               <video
                 ref={videoRef}
                 src={cleanVideoUrl}

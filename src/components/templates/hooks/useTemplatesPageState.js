@@ -126,9 +126,27 @@ export function useTemplatesPageState() {
   const [activeMediaTab, setActiveMediaTabState] = useState('video'); // 'video' | 'image'
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [templates, setTemplates] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [displayLimit, setDisplayLimit] = useState(18);
+  const [templates, setTemplates] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem('zerolens_templates_cache_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem('zerolens_templates_cache_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return false;
+      }
+    } catch (_) {}
+    return true;
+  });
+  const [displayLimit, setDisplayLimit] = useState(8);
   const scrollContainerRef = useRef(null);
   const loadMoreRef = useRef(null);
   const uploadAbortRef = useRef(null);
@@ -181,7 +199,7 @@ export function useTemplatesPageState() {
   const setActiveMediaTab = (tab) => {
     setActiveMediaTabState(tab === 'image' ? 'image' : 'video');
     setSelectedCategory('all');
-    setDisplayLimit(18);
+    setDisplayLimit(8);
   };
 
   const setUploadMediaType = (type) => {
@@ -216,9 +234,9 @@ export function useTemplatesPageState() {
     setShowAdminUpload(true);
   };
 
-  // Fetch templates from API and merge with seeds + localStorage
+  // Fetch templates from API and merge with seeds + localStorage (stale-while-revalidate for instant loads)
   const fetchTemplates = async () => {
-    setIsLoading(true);
+    setIsLoading((prev) => (templates.length > 0 ? false : prev));
     try {
       let localTemplates = [];
       try {
@@ -247,10 +265,14 @@ export function useTemplatesPageState() {
           map.set(item.id, item);
         }
       });
-      setTemplates(Array.from(map.values()));
+      const merged = Array.from(map.values());
+      setTemplates(merged);
+      try {
+        sessionStorage.setItem('zerolens_templates_cache_v1', JSON.stringify(merged));
+      } catch (_) {}
     } catch (err) {
       console.warn('[TemplatesPage] Fallback to seeds:', err);
-      setTemplates(SEED_TEMPLATES);
+      setTemplates((prev) => (prev.length > 0 ? prev : SEED_TEMPLATES));
     } finally {
       setIsLoading(false);
     }

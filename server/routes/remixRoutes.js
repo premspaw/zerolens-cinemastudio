@@ -1080,33 +1080,40 @@ export default function createRouter(deps) {
             const client = supabaseAdmin || supabase;
 
             if (client) {
-                // 1. Fetch from remix_templates table if it exists
-                try {
-                    const { data, error } = await client
-                        .from('remix_templates')
-                        .select('*')
-                        .order('created_at', { ascending: false });
-                    if (!error && Array.isArray(data)) {
-                        tableTemplates = data.map(row => normalizeTemplateItem(row));
-                    }
-                } catch (_) {
-                    // Table might not exist yet
-                }
+                // Fetch remix_templates and assets in parallel for faster public loads
+                const [tableRes, assetsRes] = await Promise.all([
+                    (async () => {
+                        try {
+                            return await client
+                                .from('remix_templates')
+                                .select('*')
+                                .order('created_at', { ascending: false });
+                        } catch (_) {
+                            return { data: null, error: true };
+                        }
+                    })(),
+                    (async () => {
+                        try {
+                            return await client
+                                .from('assets')
+                                .select('*')
+                                .eq('type', 'remix_template')
+                                .order('created_at', { ascending: false });
+                        } catch (_) {
+                            return { data: null, error: true };
+                        }
+                    })(),
+                ]);
 
-                // 2. Always also check assets table for type = 'remix_template' (holds image & fallback templates)
-                try {
-                    const { data, error } = await client
-                        .from('assets')
-                        .select('*')
-                        .eq('type', 'remix_template')
-                        .order('created_at', { ascending: false });
-                    if (!error && Array.isArray(data)) {
-                        assetTemplates = data.map(row => normalizeTemplateItem({
-                            ...row,
-                            title: row.name || row.metadata?.title || 'Template'
-                        }));
-                    }
-                } catch (_) {}
+                if (!tableRes?.error && Array.isArray(tableRes?.data)) {
+                    tableTemplates = tableRes.data.map(row => normalizeTemplateItem(row));
+                }
+                if (!assetsRes?.error && Array.isArray(assetsRes?.data)) {
+                    assetTemplates = assetsRes.data.map(row => normalizeTemplateItem({
+                        ...row,
+                        title: row.name || row.metadata?.title || 'Template'
+                    }));
+                }
             }
 
             // 3. Fallback: read from local_assets.json
@@ -1129,6 +1136,7 @@ export default function createRouter(deps) {
                 }
             });
 
+            res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
             return res.json({
                 success: true,
                 templates: Array.from(map.values())
