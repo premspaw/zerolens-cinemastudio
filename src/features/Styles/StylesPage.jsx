@@ -54,7 +54,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, changeAgentMode, updateManualDraftScript,
     applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualAction, manualActionLabel, manualUploadedReferences,
-    mobileAiTab, setMobileAiTab, handleMobileDownload,
+    mobileAiTab, setMobileAiTab, handleMobileDownload, isDownloading,
   } = useStylesPageState({ layoutMode });
 
   const DURATION_OPTIONS = ['10 sec', '15 sec', '20 sec', '30 sec', '35 sec', '40 sec', '45 sec', '55 sec', '60 sec'];
@@ -335,9 +335,12 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
                   <button
                     type="button"
-                    disabled={mobileGalleryShare.isSharing}
+                    disabled={isDownloading || mobileGalleryShare.isSharing}
                     onClick={() => {
-                      if (mobileGalleryShare.canShareFiles || mobileGalleryShare.isMobile) {
+                      const hasBurnableCC = activePreviewItem.kind === 'Videos' && !hideCaptions && aiStudioCaptionWords.length > 0;
+                      if (hasBurnableCC) {
+                        void handleMobileDownload(activePreviewItem);
+                      } else if (mobileGalleryShare.canShareFiles || mobileGalleryShare.isMobile) {
                         void mobileGalleryShare.saveToGallery();
                       } else {
                         void handleMobileDownload(activePreviewItem);
@@ -345,13 +348,15 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                     }}
                     className="h-10 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer disabled:opacity-60"
                   >
-                    {mobileGalleryShare.isSharing || (mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared) ? (
+                    {isDownloading || mobileGalleryShare.isSharing || (mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared) ? (
                       <Loader2 size={14} className="animate-spin" />
                     ) : (
                       <ImageDown size={14} />
                     )}
                     <span>
-                      {mobileGalleryShare.isSharing
+                      {isDownloading
+                        ? (!hideCaptions && aiStudioCaptionWords.length > 0 && activePreviewItem.kind === 'Videos' ? 'Burning CC…' : 'Saving…')
+                        : mobileGalleryShare.isSharing
                         ? 'Opening Gallery…'
                         : mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared
                         ? 'Preparing…'
@@ -361,12 +366,13 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
                   <button
                     type="button"
+                    disabled={isDownloading}
                     onClick={() => void handleMobileDownload(activePreviewItem, { forceFiles: true })}
                     title="Save to Files"
                     aria-label="Save to Files"
-                    className="h-10 w-10 rounded-xl bg-[#141722] border border-[#262B3D] text-white/80 hover:text-white inline-flex items-center justify-center active:scale-95 transition cursor-pointer shrink-0"
+                    className="h-10 w-10 rounded-xl bg-[#141722] border border-[#262B3D] text-white/80 hover:text-white inline-flex items-center justify-center active:scale-95 transition cursor-pointer shrink-0 disabled:opacity-50"
                   >
-                    <Download size={14} />
+                    {isDownloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                   </button>
                 </div>
                 {mobileGalleryShare.feedback && (
@@ -1343,7 +1349,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       </main>
       <aside className="hidden lg:flex relative h-full w-[390px] shrink-0 flex-col overflow-hidden border-l border-white/[.08] bg-[#0e0f11] xl:w-[420px]">
         <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-sky-400/[.08] blur-[80px]"/><div className="pointer-events-none absolute -bottom-24 -left-16 h-64 w-64 rounded-full bg-[#d2ff58]/[.07] blur-[80px]"/>
-        <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10"><Icon3DPlay className="w-3.5 h-3.5"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[180px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><div className="flex items-center gap-1.5">{activePreviewItem?.url && <button type="button" onClick={() => void handleMobileDownload(activePreviewItem)} title={activePreviewItem.kind === 'Images' ? 'Download Image' : 'Download Video MP4'} className="inline-flex items-center gap-1 rounded-lg border border-[#d5ff40]/40 bg-[#d5ff40]/15 px-2.5 py-1 text-[9px] font-bold text-[#d5ff40] transition hover:bg-[#d5ff40] hover:text-[#0a0b0e] cursor-pointer"><Download size={11}/><span>Download</span></button>}<button type="button" onClick={() => setShowCCStudio((prev) => !prev)} title="CC Subtitles: Change Style, Size & Position" className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9px] font-bold transition cursor-pointer ${showCCStudio ? 'border-[#d5ff40] bg-[#d5ff40] text-[#0a0b0e] shadow-[0_0_12px_rgba(213,255,64,.35)]' : 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:border-amber-400/60 hover:bg-amber-400/20'}`}><MessageSquare size={11}/><span>CC</span></button><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">{videoAspectRatio} · {videoResolution}</span></div></div>
+        <div className="relative flex h-[58px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-500/15 to-violet-500/10"><Icon3DPlay className="w-3.5 h-3.5"/></span><div><div className="text-[11px] font-semibold">Final video preview</div><div className="mt-0.5 max-w-[180px] truncate text-[8px] text-white/40">{workspace.topic || 'Your finished story will appear here'}</div></div></div><div className="flex items-center gap-1.5">{activePreviewItem?.url && <button type="button" disabled={isDownloading} onClick={() => void handleMobileDownload(activePreviewItem)} title={activePreviewItem.kind === 'Images' ? 'Download Image' : 'Download Video MP4 (with CC subtitles if enabled)'} className="inline-flex items-center gap-1 rounded-lg border border-[#d5ff40]/40 bg-[#d5ff40]/15 px-2.5 py-1 text-[9px] font-bold text-[#d5ff40] transition hover:bg-[#d5ff40] hover:text-[#0a0b0e] cursor-pointer disabled:opacity-60">{isDownloading ? <Loader2 size={11} className="animate-spin"/> : <Download size={11}/>}<span>{isDownloading ? (!hideCaptions && aiStudioCaptionWords.length > 0 && activePreviewItem.kind === 'Videos' ? 'Burning CC…' : 'Downloading…') : 'Download'}</span></button>}<button type="button" onClick={() => setShowCCStudio((prev) => !prev)} title="CC Subtitles: Change Style, Size & Position" className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9px] font-bold transition cursor-pointer ${showCCStudio ? 'border-[#d5ff40] bg-[#d5ff40] text-[#0a0b0e] shadow-[0_0_12px_rgba(213,255,64,.35)]' : 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:border-amber-400/60 hover:bg-amber-400/20'}`}><MessageSquare size={11}/><span>CC</span></button><span className="rounded-lg border border-sky-300/15 bg-sky-300/[.04] px-2 py-1 text-[8px] font-medium text-sky-100/60">{videoAspectRatio} · {videoResolution}</span></div></div>
         <div className="custom-scrollbar relative min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
           {(() => { const item = selected || assets.find((asset) => asset.kind === 'Videos' && String(asset.badge || '').startsWith('FINAL CUT')) || assets.find((asset) => asset.kind === 'Videos') || assets.find((asset) => asset.kind === 'Images'); return <>
             <div className={`relative mx-auto w-full ${videoAspectRatio === '16:9' ? 'max-w-full' : 'max-w-[360px]'} rounded-[26px] bg-gradient-to-br from-[#d2ff58]/50 via-sky-300/25 to-violet-400/35 p-px shadow-[0_0_36px_rgba(210,255,88,.09),0_20px_70px_rgba(0,0,0,.45)]`}>

@@ -1054,45 +1054,102 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   };
 
   const [mobileAiTab, setMobileAiTab] = useState('chat');
+  const [isDownloading, setIsDownloading] = useState(false);
   const handleMobileDownload = async (targetItem = activePreviewItem, options = {}) => {
     const itemToDownload = targetItem?.url ? targetItem : activePreviewItem;
-    if (!itemToDownload?.url) return;
+    if (!itemToDownload?.url || isDownloading) return;
     const isImage = itemToDownload.kind === 'Images';
     const filename = `${String(itemToDownload.title || workspace.topic || 'AI_Studio_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${isImage ? 'png' : 'mp4'}`;
+    const shouldBurnCaptions = !isImage && !hideCaptions && Array.isArray(aiStudioCaptionWords) && aiStudioCaptionWords.length > 0 && /^https:\/\//i.test(itemToDownload.url);
 
-    if (!options?.forceFiles && getMobilePlatformInfo().isMobile) {
-      const result = await saveMediaToGallery({
-        url: itemToDownload.url,
-        filename,
-        kind: isImage ? 'image' : 'video',
-        title: itemToDownload.title || workspace.topic || 'ZeroLens Media',
-      });
-      if (result.status === 'shared' || result.status === 'cancelled' || result.status === 'needs_tap') {
-        return;
-      }
-    }
-
+    setIsDownloading(true);
     try {
-      const response = await fetch(itemToDownload.url);
-      if (!response.ok) throw new Error('Direct fetch failed');
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-    } catch {
-      const link = document.createElement('a');
-      const url = itemToDownload.url;
-      link.href = url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
-      link.download = filename;
-      link.target = '_blank';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      if (shouldBurnCaptions) {
+        try {
+          const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+          const headers = {
+            'Content-Type': 'application/json',
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          };
+          const burnRes = await fetch(getApiUrl('/api/ugc/pipeline-c/burn-captions'), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              videoUrl: itemToDownload.url,
+              words: aiStudioCaptionWords,
+              captionStyleId,
+              captionSizeScale,
+              captionYPercent,
+              aspectRatio: workspace.aspectRatio || videoAspectRatio || '9:16',
+              filename,
+            }),
+          });
+          if (burnRes.ok && String(burnRes.headers.get('content-type') || '').includes('video/')) {
+            const burnedBlob = await burnRes.blob();
+            if (burnedBlob.size > 0) {
+              if (!options?.forceFiles && getMobilePlatformInfo().isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                try {
+                  const file = new File([burnedBlob], filename, { type: 'video/mp4' });
+                  if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+                    await navigator.share({ files: [file], title: itemToDownload.title || workspace.topic || 'ZeroLens Reel' });
+                    return;
+                  }
+                } catch (shareErr) {
+                  if (shareErr?.name === 'AbortError') return;
+                }
+              }
+              const blobUrl = URL.createObjectURL(burnedBlob);
+              const link = document.createElement('a');
+              link.href = blobUrl;
+              link.download = filename;
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+              return;
+            }
+          }
+        } catch (burnErr) {
+          console.warn('[AI Studio] CC burn-in download failed, falling back to raw video:', burnErr?.message || burnErr);
+        }
+      }
+
+      if (!options?.forceFiles && getMobilePlatformInfo().isMobile) {
+        const result = await saveMediaToGallery({
+          url: itemToDownload.url,
+          filename,
+          kind: isImage ? 'image' : 'video',
+          title: itemToDownload.title || workspace.topic || 'ZeroLens Media',
+        });
+        if (result.status === 'shared' || result.status === 'cancelled' || result.status === 'needs_tap') {
+          return;
+        }
+      }
+
+      try {
+        const response = await fetch(itemToDownload.url);
+        if (!response.ok) throw new Error('Direct fetch failed');
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      } catch {
+        const link = document.createElement('a');
+        const url = itemToDownload.url;
+        link.href = url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
+        link.download = filename;
+        link.target = '_blank';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -1175,6 +1232,6 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, changeAgentMode, updateManualDraftScript,
     applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft, prepareManualReferences, generateManualVideo,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualVisualChange, manualNeedsReferenceRefresh,
-    manualAction, manualActionLabel, manualUploadedReferences, mobileAiTab, setMobileAiTab, handleMobileDownload,
+    manualAction, manualActionLabel, manualUploadedReferences, mobileAiTab, setMobileAiTab, handleMobileDownload, isDownloading,
   };
 }

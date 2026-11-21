@@ -50,7 +50,7 @@ function resolveAssStylePreset(styleId = '', accentHex = '') {
   return { font: 'DejaVu Sans', primary: '&H00FFFFFF', highlight: customHighlight || '&H0022E6FF&', outline: 6, shadow: 3, borderStyle: 1, back: '&H80000000', upper: true, bold: -1, italic: 0 };
 }
 
-function buildAssFromStateOrOverrides({ state, captionOverrides }) {
+export function buildAssFromStateOrOverrides({ state, captionOverrides }) {
   if (captionOverrides?.hideCaptions === true) return '';
   const rawWords = Array.isArray(captionOverrides?.words) && captionOverrides.words.length > 0
     ? captionOverrides.words
@@ -61,19 +61,22 @@ function buildAssFromStateOrOverrides({ state, captionOverrides }) {
     ? state.manifest.captions
     : (Array.isArray(state?.editPlan?.captions) ? state.editPlan.captions : []);
 
+  const isWide = String(captionOverrides?.aspectRatio || '').trim() === '16:9';
+  const playResX = isWide ? 1920 : 1080;
+  const playResY = isWide ? 1080 : 1920;
   const scale = Math.max(0.6, Math.min(1.6, Number(captionOverrides?.captionSizeScale) || 1));
   const yPct = Number.isFinite(Number(captionOverrides?.captionYPercent))
     ? Math.max(15, Math.min(92, Number(captionOverrides.captionYPercent)))
     : 84.6;
-  const marginV = Math.max(80, Math.min(1650, Math.round(((100 - yPct) / 100) * 1920)));
-  const fontSize = Math.round(74 * scale);
+  const marginV = Math.max(50, Math.min(playResY - 120, Math.round(((100 - yPct) / 100) * playResY)));
+  const fontSize = Math.round((isWide ? 60 : 74) * scale);
   const preset = resolveAssStylePreset(captionOverrides?.captionStyleId, captionOverrides?.accentColor);
 
   const lines = [
     '[Script Info]',
     'ScriptType: v4.00+',
-    'PlayResX: 1080',
-    'PlayResY: 1920',
+    `PlayResX: ${playResX}`,
+    `PlayResY: ${playResY}`,
     'WrapStyle: 2',
     'ScaledBorderAndShadow: yes',
     '',

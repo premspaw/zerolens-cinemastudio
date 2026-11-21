@@ -24,6 +24,7 @@ import { planPipelineCStory } from '../pipeline-c/argonPlanner.js';
 import { VERTEX_AGENT_ENGINE_RESOURCE, parseAgentEngineLocation } from '../pipeline-c/showrunnerAgent.js';
 import { storageSegment } from '../utils/storageInput.js';
 import { transcribeAudioBuffer } from './edits/shared/media.js';
+import { buildAssFromStateOrOverrides } from '../pipeline-b/media/overlayCompositor.js';
 
 import { createUtilityAuth, validateUtilityInput } from '../utils/utilityAuth.js';
 
@@ -1967,6 +1968,92 @@ Return ONLY valid JSON.`
             return res.status(error.status || 422).json({ error: error.message || 'Could not extract the prior clip ending frame.' });
         } finally {
             if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    // Burn CC Studio subtitles directly into a Pipeline C MP4 for Download / Save to Gallery.
+    router.post('/pipeline-c/burn-captions', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let assPath;
+        let outputPath;
+        try {
+            const {
+                videoUrl,
+                words = [],
+                captionStyleId = 'hormozi',
+                captionSizeScale = 1.0,
+                captionYPercent = 76,
+                accentColor = '',
+                aspectRatio = '9:16',
+                filename = 'AI_Studio_Reel.mp4',
+            } = req.body || {};
+
+            if (!/^https:\/\//i.test(String(videoUrl || '').trim())) {
+                return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            }
+            const assContent = buildAssFromStateOrOverrides({
+                state: null,
+                captionOverrides: {
+                    words: Array.isArray(words) ? words : [],
+                    captionStyleId,
+                    captionSizeScale,
+                    captionYPercent,
+                    accentColor,
+                    aspectRatio,
+                    hideCaptions: false,
+                },
+            });
+            if (!assContent) {
+                return res.status(400).json({ error: 'No caption words available to burn.' });
+            }
+
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, {
+                maxBytes: 120 * 1024 * 1024,
+                timeoutMs: 60000,
+            });
+            if (!String(contentType || '').toLowerCase().startsWith('video/')) {
+                return res.status(415).json({ error: 'The target asset is not a video.' });
+            }
+
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-cc-in-${suffix}.mp4`);
+            assPath = path.join(os.tmpdir(), `pipeline-c-cc-${suffix}.ass`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-cc-out-${suffix}.mp4`);
+            await fs.promises.writeFile(inputPath, buffer);
+            await fs.promises.writeFile(assPath, assContent, 'utf8');
+
+            const escapedAss = assPath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+            await new Promise((resolve, reject) => ffmpeg(inputPath)
+                .videoFilters(`ass='${escapedAss}'`)
+                .outputOptions([
+                    '-c:v', 'libx264',
+                    '-preset', 'veryfast',
+                    '-crf', '19',
+                    '-pix_fmt', 'yuv420p',
+                    '-c:a', 'copy',
+                    '-movflags', '+faststart',
+                ])
+                .output(outputPath)
+                .on('end', resolve)
+                .on('error', reject)
+                .run());
+
+            const burnedBuffer = await fs.promises.readFile(outputPath);
+            if (!burnedBuffer.length) {
+                throw new Error('FFmpeg produced an empty captioned MP4.');
+            }
+            const safeName = String(filename || 'AI_Studio_Reel.mp4').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
+            res.setHeader('Content-Type', 'video/mp4');
+            res.setHeader('Content-Disposition', `attachment; filename="${safeName.endsWith('.mp4') ? safeName : `${safeName}.mp4`}"`);
+            res.setHeader('Cache-Control', 'no-store');
+            return res.send(burnedBuffer);
+        } catch (error) {
+            console.error('[PIPELINE-C] Burn captions failed:', error?.message || error);
+            return res.status(error?.status || 500).json({ error: error?.message || 'Could not burn CC captions into the video.' });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (assPath) await fs.promises.unlink(assPath).catch(() => {});
             if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
         }
     });
