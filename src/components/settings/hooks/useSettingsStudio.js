@@ -4,7 +4,7 @@ import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
 import { getApiUrl } from '../../../config/apiConfig';
 import {
-  Coins, FolderOpen, Clock, Shield, Cpu, User, Sliders, ShieldCheck, Bell
+  Coins, FolderOpen, Clock, Shield, Cpu, User, ShieldCheck, Bell
 } from 'lucide-react';
 
 export function useSettingsStudio() {
@@ -68,13 +68,6 @@ export function useSettingsStudio() {
   const [billingHistory, setBillingHistory] = useState([]);
   const [resetEmailSent, setResetEmailSent] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
-
-  // Studio Preferences
-  const [defaultEngine, setDefaultEngine] = useState(() => localStorage.getItem('pref_default_engine') || 'gemini-omni-1.2-flash');
-  const [defaultAspect, setDefaultAspect] = useState(() => localStorage.getItem('pref_default_aspect') || '16:9');
-  const [defaultRes, setDefaultRes] = useState(() => localStorage.getItem('pref_default_res') || '720p');
-  const [autoAudio, setAutoAudio] = useState(() => localStorage.getItem('pref_auto_audio') !== 'false');
-  const [autoMcpEnhance, setAutoMcpEnhance] = useState(() => localStorage.getItem('pref_auto_mcp') === 'true');
 
   // Admin Trial API settings & permissions
   const isAdmin = Boolean(
@@ -214,8 +207,9 @@ export function useSettingsStudio() {
       const user = authUser;
       if (!user) throw new Error('You are not logged in.');
 
+      const cleanName = String(fullName || '').trim();
       const payload = {
-        full_name: fullName,
+        full_name: cleanName,
         marketing_emails: marketingEmails,
         security_alerts: securityAlerts,
         updated_at: new Date().toISOString()
@@ -229,9 +223,11 @@ export function useSettingsStudio() {
         .single();
 
       if (error) throw error;
+      // Also sync display name to Supabase Auth user metadata so reloads always reflect it.
+      await supabase.auth.updateUser({ data: { full_name: cleanName, name: cleanName } }).catch(() => {});
       if (data) {
         setUserProfile(data);
-        setFullName(data.full_name || '');
+        setFullName(data.full_name || cleanName);
       }
       if (showToast) showToast('Profile details updated successfully!', 'success');
       setMessage({ type: 'success', text: '✓ Profile updated successfully!' });
@@ -245,15 +241,6 @@ export function useSettingsStudio() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleSavePreferences = () => {
-    localStorage.setItem('pref_default_engine', defaultEngine);
-    localStorage.setItem('pref_default_aspect', defaultAspect);
-    localStorage.setItem('pref_default_res', defaultRes);
-    localStorage.setItem('pref_auto_audio', String(autoAudio));
-    localStorage.setItem('pref_auto_mcp', String(autoMcpEnhance));
-    if (showToast) showToast('Studio AI preferences saved!', 'success');
   };
 
   const handleSaveAdminKeys = () => {
@@ -307,7 +294,6 @@ export function useSettingsStudio() {
     { id: 'history', label: 'Usage', icon: Clock },
     { id: 'assets', label: 'Assets', icon: FolderOpen },
     { id: 'profile', label: 'Profile', icon: User },
-    { id: 'preferences', label: 'Preferences', icon: Sliders },
     { id: 'security', label: 'Security', icon: ShieldCheck },
     { id: 'notifications', label: 'Alerts', icon: Bell },
     ...(isAdmin ? [
@@ -353,17 +339,6 @@ export function useSettingsStudio() {
     sendingReset,
     handleSendResetEmail,
     handleSignOut,
-    defaultEngine,
-    setDefaultEngine,
-    defaultAspect,
-    setDefaultAspect,
-    defaultRes,
-    setDefaultRes,
-    autoAudio,
-    setAutoAudio,
-    autoMcpEnhance,
-    setAutoMcpEnhance,
-    handleSavePreferences,
     useAdminTrialKey,
     setUseAdminTrialKey,
     adminTrialKey,

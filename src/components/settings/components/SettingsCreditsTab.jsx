@@ -13,7 +13,7 @@ import {
   Zap
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { CREDIT_PACKS, SHORTS_RATE_GUIDE } from '../settingsConstants';
+import { CREDIT_PACKS } from '../settingsConstants';
 
 export default function SettingsCreditsTab({
   currentTier,
@@ -110,7 +110,7 @@ export default function SettingsCreditsTab({
           )}
         >
           <Zap className="size-3.5 fill-current" />
-          <span>Buy {pack.credits.toLocaleString('en-IN')} Shorts</span>
+          <span>Pay {pack.price} · Get {pack.credits.toLocaleString('en-IN')} Shorts</span>
         </button>
       </div>
     </article>
@@ -143,24 +143,6 @@ export default function SettingsCreditsTab({
             <Clock className="size-3.5 text-[#D5FF40]" />
             <span>Usage History</span>
           </button>
-        </div>
-
-        {/* Always-visible 4-chip Rate Guide */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {SHORTS_RATE_GUIDE.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-xl bg-[#0B0D13] border border-white/[0.08] p-3 flex flex-col justify-between gap-1.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-zinc-200">{item.label}</span>
-                <span className={cn("text-[11px] font-bold px-2 py-0.5 rounded-md border tabular-nums", item.color)}>
-                  {item.cost}
-                </span>
-              </div>
-              <span className="text-[11px] text-zinc-500">{item.detail}</span>
-            </div>
-          ))}
         </div>
 
         {/* Optional Model-by-Model Breakdown */}

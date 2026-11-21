@@ -8,7 +8,6 @@ import SettingsHistoryTab from '../settings/components/SettingsHistoryTab';
 import SettingsAdminAuditTab from '../settings/components/SettingsAdminAuditTab';
 import SettingsMcpTab from '../settings/components/SettingsMcpTab';
 import SettingsProfileTab from '../settings/components/SettingsProfileTab';
-import SettingsPreferencesTab from '../settings/components/SettingsPreferencesTab';
 import SettingsSecurityTab from '../settings/components/SettingsSecurityTab';
 import SettingsNotificationsTab from '../settings/components/SettingsNotificationsTab';
 import { UserCreditAuditModal } from '../admin/UserCreditAuditModal';
@@ -122,22 +121,6 @@ export default function SettingsPage() {
               message={studio.message}
               saving={studio.saving}
               handleUpdateProfile={studio.handleUpdateProfile}
-            />
-          )}
-
-          {studio.activeTab === 'preferences' && (
-            <SettingsPreferencesTab
-              defaultEngine={studio.defaultEngine}
-              setDefaultEngine={studio.setDefaultEngine}
-              defaultAspect={studio.defaultAspect}
-              setDefaultAspect={studio.setDefaultAspect}
-              defaultRes={studio.defaultRes}
-              setDefaultRes={studio.setDefaultRes}
-              autoMcpEnhance={studio.autoMcpEnhance}
-              setAutoMcpEnhance={studio.setAutoMcpEnhance}
-              autoAudio={studio.autoAudio}
-              setAutoAudio={studio.setAutoAudio}
-              handleSavePreferences={studio.handleSavePreferences}
             />
           )}
 
