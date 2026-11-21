@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useAppStore } from '../../../store';
 import { supabase } from '../../../lib/supabase';
 import { getApiUrl } from '../../../config/apiConfig';
@@ -239,8 +239,7 @@ export function useTemplatesPageState() {
   };
 
   // Fetch templates from API and merge with seeds + localStorage (stale-while-revalidate for instant loads)
-  const fetchTemplates = async () => {
-    setIsLoading((prev) => (templates.length > 0 ? false : prev));
+  const fetchTemplates = useCallback(async () => {
     try {
       let localTemplates = [];
       try {
@@ -282,11 +281,11 @@ export function useTemplatesPageState() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchTemplates();
-  }, []);
+  }, [fetchTemplates]);
 
   // Handle direct Video Remix button click
   const handleRemix = (template, e) => {
