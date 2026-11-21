@@ -690,7 +690,7 @@ export function createStylesProductionActions(ctxRef) {
       voiceEnabled: savedPending.voiceEnabled ?? current.voiceEnabled,
       soundEffectsEnabled: savedPending.soundEffectsEnabled ?? current.soundEffectsEnabled,
       plan: plan || undefined,
-      modelUsed: savedPending.modelUsed || current.plannerModel || 'gemini-4-argon',
+      modelUsed: savedPending.modelUsed || current.plannerModel || 'gemini-4-hydrogen',
       resume: Boolean(plan),
       reuseReferences: Boolean(plan),
     };
