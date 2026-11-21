@@ -131,6 +131,59 @@ export default function PreviewCard({
     : null;
   const hasActiveVoice = Boolean((voiceEnabled && voiceTracks?.some((t) => t?.hasAudio)) || uploadedNarration);
 
+  const lastPreparedKeyRef = useRef<string>("");
+
+  // Auto pre-bundle Pipeline A MP4 (video + voice + SFX) in the background as soon as preview loads
+  // so clicking Download serves the bundled H.264/AAC .mp4 immediately.
+  useEffect(() => {
+    if (isGenerating || videoUrl || audioStory || !sparkCode || sparkCode.trim().length <= 30) {
+      return undefined;
+    }
+    const audioTracksPayload = (voiceTracks || [])
+      .filter((t) => t?.hasAudio && t?.url)
+      .map((t) => ({ url: t.url, start: t.start }));
+    const mobileFriendly = typeof window !== "undefined" && window.innerWidth < 1024;
+    const payload = {
+      sparkCode,
+      storyboard,
+      beats,
+      format,
+      duration: durationNum,
+      fps: 24,
+      aspectRatio,
+      audioTracks: audioTracksPayload,
+      soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || "") : "",
+      soundEffectsEnabled: Boolean(soundEffectsEnabled),
+      mobileFriendly,
+    };
+    const key = `${sparkCode.length}:${durationNum}:${aspectRatio}:${audioTracksPayload.length}:${soundEffectsEnabled ? soundEffectsUrl || "" : ""}:${mobileFriendly}`;
+    if (lastPreparedKeyRef.current === key) return undefined;
+
+    const timer = setTimeout(() => {
+      lastPreparedKeyRef.current = key;
+      fetch(getApiUrl("/api/render-video/prepare"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+    }, 1400);
+
+    return () => clearTimeout(timer);
+  }, [
+    isGenerating,
+    videoUrl,
+    audioStory,
+    sparkCode,
+    storyboard,
+    beats,
+    format,
+    durationNum,
+    aspectRatio,
+    voiceTracks,
+    soundEffectsUrl,
+    soundEffectsEnabled,
+  ]);
+
   useEffect(() => {
     if (!soundEffectsUrl) return;
     const cdnMatch = soundEffectsUrl.match(/\/pipeline-b\/([^/?#]+)\/sfx\.wav/i);

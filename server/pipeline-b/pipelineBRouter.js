@@ -404,14 +404,24 @@ export default function createPipelineBRouter(deps = {}) {
         const upstreamLen = upstream.headers.get('content-length');
         const upstreamRange = upstream.headers.get('content-range');
         const ext = isSfx ? 'wav' : 'mp4';
-        res.setHeader('Content-Type', upstream.headers.get('content-type') || contentType);
+        const rawReqName = String(req.query.filename || '').trim();
+        const safeReqName = rawReqName
+          ? (rawReqName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80))
+          : `ZeroLens_${runId}_${type}.${ext}`;
+        const finalFilename = safeReqName.toLowerCase().endsWith(`.${ext}`) ? safeReqName : `${safeReqName}.${ext}`;
+        const upstreamType = (upstream.headers.get('content-type') || '').toLowerCase();
+        const safeContentType =
+          !isSfx && (!upstreamType || upstreamType.includes('octet-stream'))
+            ? 'video/mp4'
+            : (upstreamType || contentType);
+        res.setHeader('Content-Type', safeContentType);
         if (upstreamLen) res.setHeader('Content-Length', upstreamLen);
         if (upstreamRange) res.setHeader('Content-Range', upstreamRange);
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader(
           'Content-Disposition',
-          `${wantDownload ? 'attachment' : 'inline'}; filename="ZeroLens_${runId}_${type}.${ext}"`
+          `${wantDownload ? 'attachment' : 'inline'}; filename="${finalFilename}"`
         );
         if (req.method === 'HEAD') {
           res.status(upstream.status === 206 ? 206 : 200).end();

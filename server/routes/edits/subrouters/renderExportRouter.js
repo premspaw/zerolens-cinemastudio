@@ -610,144 +610,204 @@ export function createRenderExportRouter(ctx) {
     }
   });
 
-  router.post('/render-video', async (req, res) => {
-    try {
-      const {
-        sparkCode,
-        reelHtml,
-        storyboard,
-        beats = [],
-        format = 'clay3d',
-        world = 'studio',
-        duration = 15,
-        fps = 30,
-        aspectRatio = '9:16',
-        audioTracks = [],
-        soundEffectsUrl = '',
-        soundEffectsEnabled = true,
-        mobileFriendly = false,
-      } = req.body || {};
+  // Deduplicated in-flight renders & recent status cache so background /prepare
+  // and foreground /render-video share the exact same Chromium + FFmpeg job.
+  const inflightRenders = new Map();
+  const renderStatusCache = new Map();
 
-      if (!sparkCode && !reelHtml && !storyboard && (!Array.isArray(beats) || beats.length === 0)) {
-        return res.status(400).json({ success: false, error: 'sparkCode, reelHtml, or storyboard is required' });
+  const resolveAudioToTempFile = async (srcUrl, tempDir, tag) => {
+    const raw = String(srcUrl || '').trim();
+    if (!raw) return null;
+    const sfxMatch = raw.match(/\/api\/sfx\/([^/?#]+)/i);
+    if (sfxMatch?.[1]) {
+      const safeName = path.basename(decodeURIComponent(sfxMatch[1]));
+      const localSfx = path.join(process.cwd(), 'public', 'sfx', safeName);
+      if (fs.existsSync(localSfx)) return localSfx;
+    }
+    const urlExtMatch = raw.split('?')[0].match(/\.(m4a|mp3|wav|ogg|aac|webm)$/i);
+    const ext = urlExtMatch ? urlExtMatch[0].toLowerCase() : '.bin';
+    const outFile = path.join(tempDir, `rv-audio-${tag}${ext}`);
+    if (raw.startsWith('data:')) {
+      const commaIdx = raw.indexOf(',');
+      if (commaIdx < 0) return null;
+      fs.writeFileSync(outFile, Buffer.from(raw.slice(commaIdx + 1), 'base64'));
+      return outFile;
+    }
+    if (raw.startsWith('/')) {
+      const localPublic = path.join(process.cwd(), 'public', raw.replace(/^\/+/, ''));
+      if (fs.existsSync(localPublic)) return localPublic;
+      const localUrl = `http://127.0.0.1:${process.env.PORT || 3002}${raw}`;
+      const r = await fetch(localUrl);
+      if (!r.ok) return null;
+      fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
+      return outFile;
+    }
+    if (/^https?:\/\//i.test(raw)) {
+      const r = await fetch(raw);
+      if (!r.ok) return null;
+      fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
+      return outFile;
+    }
+    if (fs.existsSync(raw)) return raw;
+    return null;
+  };
+
+  const parseRenderPayload = (body = {}) => {
+    const {
+      sparkCode,
+      reelHtml,
+      storyboard,
+      beats = [],
+      format = 'clay3d',
+      world = 'studio',
+      duration = 15,
+      fps = 30,
+      aspectRatio = '9:16',
+      audioTracks = [],
+      soundEffectsUrl = '',
+      soundEffectsEnabled = true,
+      mobileFriendly = false,
+    } = body || {};
+
+    if (!sparkCode && !reelHtml && !storyboard && (!Array.isArray(beats) || beats.length === 0)) {
+      return { error: 'sparkCode, reelHtml, or storyboard is required' };
+    }
+
+    const durNum = Math.max(Number(duration) || 0, Number(storyboard?.duration) || 0) || 10;
+    const effectiveStoryboard = storyboard
+      ? { ...storyboard, duration: durNum }
+      : {
+          duration: durNum,
+          beats: Array.isArray(beats) && beats.length > 0 ? beats : [],
+          format: format || 'clay3d',
+          world: world || 'studio',
+        };
+
+    const normalizedAudioTracks = Array.isArray(audioTracks)
+      ? audioTracks
+          .filter((t) => t && t.url)
+          .map((t) => ({ url: String(t.url), start: Number(t.start) || 0 }))
+      : [];
+
+    const renderHash = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          sparkCode: sparkCode || '',
+          reelHtml: reelHtml || '',
+          storyboard: effectiveStoryboard,
+          format,
+          world,
+          duration: durNum,
+          fps: Number(fps) || 30,
+          aspectRatio,
+          audioTracks: normalizedAudioTracks,
+          soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
+          soundEffectsEnabled: Boolean(soundEffectsEnabled),
+          sfxMixV: 2,
+          mobileFriendly: Boolean(mobileFriendly),
+        })
+      )
+      .digest('hex')
+      .slice(0, 24);
+
+    const cacheDir = path.join(STORYBANK_DIR, 'renders');
+    const cachedMp4Path = path.join(cacheDir, `${renderHash}.mp4`);
+    return {
+      sparkCode,
+      reelHtml,
+      effectiveStoryboard,
+      format,
+      world,
+      durNum,
+      fps: Number(fps) || 30,
+      aspectRatio,
+      normalizedAudioTracks,
+      soundEffectsUrl,
+      soundEffectsEnabled: Boolean(soundEffectsEnabled),
+      mobileFriendly: Boolean(mobileFriendly),
+      renderHash,
+      cacheDir,
+      cachedMp4Path,
+    };
+  };
+
+  const ensureBundledMp4 = (parsed, { onProgress, onQueuePosition } = {}) => {
+    const {
+      sparkCode,
+      reelHtml,
+      effectiveStoryboard,
+      durNum,
+      fps,
+      aspectRatio,
+      normalizedAudioTracks,
+      soundEffectsUrl,
+      soundEffectsEnabled,
+      mobileFriendly,
+      renderHash,
+      cacheDir,
+      cachedMp4Path,
+    } = parsed;
+
+    if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+      const existingR2Url =
+        typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function'
+          ? storage.getPublicUrl(`renders/${renderHash}.mp4`)
+          : null;
+      return Promise.resolve({ outFilePath: cachedMp4Path, r2Url: existingR2Url });
+    }
+
+    const existing = inflightRenders.get(renderHash);
+    if (existing) {
+      if (typeof onProgress === 'function') {
+        existing.progressListeners.add(onProgress);
+        onProgress(existing.progress);
       }
-
-      const durNum = Math.max(Number(duration) || 0, Number(storyboard?.duration) || 0) || 10;
-      const effectiveStoryboard = storyboard
-        ? { ...storyboard, duration: durNum }
-        : {
-            duration: durNum,
-            beats: Array.isArray(beats) && beats.length > 0 ? beats : [],
-            format: format || 'clay3d',
-            world: world || 'studio',
-          };
-
-      const normalizedAudioTracks = Array.isArray(audioTracks)
-        ? audioTracks
-            .filter((t) => t && t.url)
-            .map((t) => ({ url: String(t.url), start: Number(t.start) || 0 }))
-        : [];
-
-      const renderHash = crypto
-        .createHash('sha256')
-        .update(
-          JSON.stringify({
-            sparkCode: sparkCode || '',
-            reelHtml: reelHtml || '',
-            storyboard: effectiveStoryboard,
-            format,
-            world,
-            duration: durNum,
-            fps: Number(fps) || 30,
-            aspectRatio,
-            audioTracks: normalizedAudioTracks,
-            soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
-            soundEffectsEnabled: Boolean(soundEffectsEnabled),
-            sfxMixV: 2,
-            mobileFriendly: Boolean(mobileFriendly),
-          })
-        )
-        .digest('hex')
-        .slice(0, 24);
-      const cacheDir = path.join(STORYBANK_DIR, 'renders');
-      const cachedMp4Path = path.join(cacheDir, `${renderHash}.mp4`);
-
-      if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
-        const stat = fs.statSync(cachedMp4Path);
-        const downloadPath = `/api/render-video/file/${renderHash}`;
-        res.setHeader('Content-Type', 'video/mp4');
-        res.setHeader('Content-Length', stat.size);
-        res.setHeader('Accept-Ranges', 'bytes');
-        res.setHeader('X-Render-Download-Path', downloadPath);
-        res.setHeader('Access-Control-Expose-Headers', 'X-Render-Download-Path, Content-Disposition, Content-Length');
-        res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
-        const stream = fs.createReadStream(cachedMp4Path);
-        res.on('close', () => {
-          if (!res.writableEnded) {
-            try { stream.destroy(); } catch {}
-          }
-        });
-        return stream.pipe(res);
+      if (typeof onQueuePosition === 'function') {
+        existing.queueListeners.add(onQueuePosition);
       }
+      return existing.promise.finally(() => {
+        if (typeof onProgress === 'function') existing.progressListeners.delete(onProgress);
+        if (typeof onQueuePosition === 'function') existing.queueListeners.delete(onQueuePosition);
+      });
+    }
 
-      // Keep long-running 30s-60s render streams alive on Node HTTP + reverse proxies
-      req.setTimeout?.(600000);
-      res.setTimeout?.(600000);
+    const entry = {
+      progress: 0.02,
+      progressListeners: new Set(typeof onProgress === 'function' ? [onProgress] : []),
+      queueListeners: new Set(typeof onQueuePosition === 'function' ? [onQueuePosition] : []),
+      promise: null,
+    };
 
-      // Stream live progress events followed by --VIDEO--\n + binary MP4
-      // (consumed natively by useVideoExportState.ts)
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('X-Accel-Buffering', 'no');
-      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+    const notifyProgress = (p) => {
+      const clamped = Math.min(0.99, Math.max(0, Number(p) || 0));
+      entry.progress = clamped;
+      renderStatusCache.set(renderHash, {
+        status: 'rendering',
+        progress: clamped,
+        downloadPath: `/api/render-video/file/${renderHash}`,
+        updatedAt: Date.now(),
+      });
+      entry.progressListeners.forEach((fn) => {
+        try { fn(clamped); } catch (_) {}
+      });
+    };
 
-      const emitProgress = (p) => {
-        if (res.writableEnded || res.destroyed) return;
-        try {
-          res.write(`${JSON.stringify({ type: 'progress', progress: Math.min(0.99, Math.max(0, Number(p) || 0)) })}\n`);
-        } catch (_) {}
-      };
-      emitProgress(0.02);
+    const notifyQueue = (pos, total) => {
+      entry.queueListeners.forEach((fn) => {
+        try { fn(pos, total); } catch (_) {}
+      });
+    };
 
-      const resolveAudioToTempFile = async (srcUrl, tempDir, tag) => {
-        const raw = String(srcUrl || '').trim();
-        if (!raw) return null;
-        // Resolve local /api/sfx/<filename> directly from public/sfx so FFmpeg gets the real .m4a/.wav file without HTTP roundtrips
-        const sfxMatch = raw.match(/\/api\/sfx\/([^/?#]+)/i);
-        if (sfxMatch?.[1]) {
-          const safeName = path.basename(decodeURIComponent(sfxMatch[1]));
-          const localSfx = path.join(process.cwd(), 'public', 'sfx', safeName);
-          if (fs.existsSync(localSfx)) return localSfx;
-        }
-        const urlExtMatch = raw.split('?')[0].match(/\.(m4a|mp3|wav|ogg|aac|webm)$/i);
-        const ext = urlExtMatch ? urlExtMatch[0].toLowerCase() : '.bin';
-        const outFile = path.join(tempDir, `rv-audio-${tag}${ext}`);
-        if (raw.startsWith('data:')) {
-          const commaIdx = raw.indexOf(',');
-          if (commaIdx < 0) return null;
-          fs.writeFileSync(outFile, Buffer.from(raw.slice(commaIdx + 1), 'base64'));
-          return outFile;
-        }
-        if (raw.startsWith('/')) {
-          const localPublic = path.join(process.cwd(), 'public', raw.replace(/^\/+/, ''));
-          if (fs.existsSync(localPublic)) return localPublic;
-          const localUrl = `http://127.0.0.1:${process.env.PORT || 3002}${raw}`;
-          const r = await fetch(localUrl);
-          if (!r.ok) return null;
-          fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
-          return outFile;
-        }
-        if (/^https?:\/\//i.test(raw)) {
-          const r = await fetch(raw);
-          if (!r.ok) return null;
-          fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
-          return outFile;
-        }
-        if (fs.existsSync(raw)) return raw;
-        return null;
-      };
+    renderStatusCache.set(renderHash, {
+      status: 'rendering',
+      progress: 0.02,
+      downloadPath: `/api/render-video/file/${renderHash}`,
+      updatedAt: Date.now(),
+    });
 
-      const { outFilePath, r2Url } = await editsRenderQueue.run(
+    entry.promise = editsRenderQueue
+      .run(
         'render-video',
         async () => {
           if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
@@ -769,10 +829,10 @@ export function createRenderExportRouter(ctx) {
             mixWavPath: hasExternalAudio ? null : mixWavPath,
             width: isLandscape ? 1280 : 720,
             height: isLandscape ? 720 : 1280,
-            fps: Number(fps) || 30,
+            fps,
             duration: durNum,
-            mobileFriendly: Boolean(mobileFriendly),
-            onProgress: (p) => emitProgress(hasExternalAudio ? p * 0.92 : p),
+            mobileFriendly,
+            onProgress: (p) => notifyProgress(hasExternalAudio ? p * 0.92 : p),
           });
 
           if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
@@ -817,7 +877,6 @@ export function createRenderExportRouter(ctx) {
                   resolvedInputs.forEach((item, i) => {
                     const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
                     const isSfx = item.kind === 'sfx';
-                    // Match PreviewCard volume balance (0.22 under voice, 0.75 solo) so downloaded SFX is never harsh/overbearing
                     const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.22 : 0.75) : 1.0;
                     filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
                     (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
@@ -844,7 +903,6 @@ export function createRenderExportRouter(ctx) {
                       mixLabel = only[0];
                     }
                   }
-                  // Never loudnorm an SFX-only track up to -14 LUFS (that boosts sparse quiet foley by +18-24 dB!).
                   if (voiceLabels.length > 0 && sfxLabels.length === 0) {
                     filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
                   } else {
@@ -908,15 +966,137 @@ export function createRenderExportRouter(ctx) {
 
           return { outFilePath: cachedMp4Path, r2Url: uploadedR2Url };
         },
-        {
-          onQueuePosition: (pos, total) => {
-            if (res.writableEnded || res.destroyed) return;
-            try {
-              res.write(`${JSON.stringify({ type: 'queue', queuePosition: pos, totalWaiting: total })}\n`);
-            } catch (_) {}
-          },
-        }
-      );
+        { onQueuePosition: notifyQueue }
+      )
+      .then((resObj) => {
+        renderStatusCache.set(renderHash, {
+          status: 'ready',
+          progress: 1,
+          downloadPath: `/api/render-video/file/${renderHash}`,
+          r2Url: resObj.r2Url || null,
+          updatedAt: Date.now(),
+        });
+        return resObj;
+      })
+      .catch((err) => {
+        renderStatusCache.set(renderHash, {
+          status: 'failed',
+          progress: 0,
+          error: err?.message || 'Render failed',
+          updatedAt: Date.now(),
+        });
+        throw err;
+      })
+      .finally(() => {
+        inflightRenders.delete(renderHash);
+      });
+
+    inflightRenders.set(renderHash, entry);
+    return entry.promise;
+  };
+
+  // Background pre-bundle endpoint: starts Chromium + FFmpeg + Voice/SFX mux right after preview loads
+  // so clicking Download serves the bundled MP4 instantly with zero wait.
+  router.post('/render-video/prepare', (req, res) => {
+    const parsed = parseRenderPayload(req.body || {});
+    if (parsed.error) return res.status(400).json({ success: false, error: parsed.error });
+    const { renderHash, cachedMp4Path } = parsed;
+    const downloadPath = `/api/render-video/file/${renderHash}`;
+    if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+      const existingR2Url =
+        typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function'
+          ? storage.getPublicUrl(`renders/${renderHash}.mp4`)
+          : null;
+      return res.json({ success: true, renderHash, status: 'ready', progress: 1, downloadPath, ...(existingR2Url ? { r2Url: existingR2Url } : {}) });
+    }
+    ensureBundledMp4(parsed).catch((err) => {
+      console.warn(`[/api/render-video/prepare] Background bundle failed (${renderHash}):`, err?.message);
+    });
+    const cur = renderStatusCache.get(renderHash);
+    return res.status(202).json({
+      success: true,
+      renderHash,
+      status: cur?.status || 'rendering',
+      progress: cur?.progress ?? 0.02,
+      downloadPath,
+    });
+  });
+
+  router.get('/render-video/status/:hash', (req, res) => {
+    const safeHash = String(req.params.hash || '').trim();
+    if (!/^[a-f0-9]{16,32}$/i.test(safeHash)) {
+      return res.status(400).json({ success: false, error: 'Invalid render hash' });
+    }
+    const filePath = path.join(STORYBANK_DIR, 'renders', `${safeHash}.mp4`);
+    const downloadPath = `/api/render-video/file/${safeHash}`;
+    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
+      const existingR2Url =
+        typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function'
+          ? storage.getPublicUrl(`renders/${safeHash}.mp4`)
+          : null;
+      return res.json({ success: true, renderHash: safeHash, status: 'ready', progress: 1, downloadPath, ...(existingR2Url ? { r2Url: existingR2Url } : {}) });
+    }
+    const st = renderStatusCache.get(safeHash);
+    if (st) {
+      return res.json({ success: true, renderHash: safeHash, ...st });
+    }
+    return res.json({ success: true, renderHash: safeHash, status: 'missing', progress: 0, downloadPath });
+  });
+
+  router.post('/render-video', async (req, res) => {
+    try {
+      const parsed = parseRenderPayload(req.body || {});
+      if (parsed.error) {
+        return res.status(400).json({ success: false, error: parsed.error });
+      }
+      const { renderHash, cachedMp4Path } = parsed;
+
+      if (fs.existsSync(cachedMp4Path) && fs.statSync(cachedMp4Path).size > 1000) {
+        const stat = fs.statSync(cachedMp4Path);
+        const downloadPath = `/api/render-video/file/${renderHash}`;
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', stat.size);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('X-Render-Download-Path', downloadPath);
+        res.setHeader('Access-Control-Expose-Headers', 'X-Render-Download-Path, Content-Disposition, Content-Length');
+        res.setHeader('Content-Disposition', 'attachment; filename="Zeroedits_Reel.mp4"');
+        const stream = fs.createReadStream(cachedMp4Path);
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            try { stream.destroy(); } catch {}
+          }
+        });
+        return stream.pipe(res);
+      }
+
+      // Keep long-running 30s-60s render streams alive on Node HTTP + reverse proxies
+      req.setTimeout?.(600000);
+      res.setTimeout?.(600000);
+
+      // Stream live progress events followed by --VIDEO--\n + binary MP4
+      // (consumed natively by useVideoExportState.ts)
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('X-Accel-Buffering', 'no');
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+      const emitProgress = (p) => {
+        if (res.writableEnded || res.destroyed) return;
+        try {
+          res.write(`${JSON.stringify({ type: 'progress', progress: Math.min(0.99, Math.max(0, Number(p) || 0)) })}\n`);
+        } catch (_) {}
+      };
+      emitProgress(0.02);
+
+      const { outFilePath, r2Url } = await ensureBundledMp4(parsed, {
+        onProgress: emitProgress,
+        onQueuePosition: (pos, total) => {
+          if (res.writableEnded || res.destroyed) return;
+          try {
+            res.write(`${JSON.stringify({ type: 'queue', queuePosition: pos, totalWaiting: total })}\n`);
+          } catch (_) {}
+        },
+      });
 
       emitProgress(1);
       try {
@@ -961,24 +1141,39 @@ export function createRenderExportRouter(ctx) {
   });
 
   // Direct GET attachment endpoint for rendered Pipeline A MP4s (essential for mobile browsers)
-  router.get('/render-video/file/:hash', (req, res) => {
+  router.get('/render-video/file/:hash', async (req, res) => {
     try {
       const safeHash = String(req.params.hash || '').trim();
       if (!/^[a-f0-9]{16,32}$/i.test(safeHash)) {
         return res.status(400).json({ success: false, error: 'Invalid render hash' });
       }
+      const rawName = String(req.query.filename || 'Zeroedits_Reel.mp4').trim();
+      const safeName = (rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'Zeroedits_Reel.mp4').slice(0, 80);
+      const finalName = safeName.toLowerCase().endsWith('.mp4') ? safeName : `${safeName}.mp4`;
+
       const filePath = path.join(STORYBANK_DIR, 'renders', `${safeHash}.mp4`);
       if (!fs.existsSync(filePath)) {
+        // Fallback to R2 CDN if local render cache was cleared/restarted
+        if (typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function') {
+          const r2Url = storage.getPublicUrl(`renders/${safeHash}.mp4`);
+          if (r2Url) {
+            const r2Resp = await fetch(r2Url);
+            if (r2Resp.ok && r2Resp.body) {
+              res.setHeader('Content-Type', 'video/mp4');
+              res.setHeader('Content-Disposition', `attachment; filename="${finalName}"`);
+              const cl = r2Resp.headers.get('content-length');
+              if (cl) res.setHeader('Content-Length', cl);
+              const { Readable } = await import('stream');
+              return Readable.fromWeb(r2Resp.body).pipe(res);
+            }
+          }
+        }
         return res.status(404).json({ success: false, error: 'Rendered video expired or not found' });
       }
       const stat = fs.statSync(filePath);
       if (!stat.size || stat.size < 1000) {
         return res.status(404).json({ success: false, error: 'Rendered video is incomplete' });
       }
-
-      const rawName = String(req.query.filename || 'Zeroedits_Reel.mp4').trim();
-      const safeName = (rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'Zeroedits_Reel.mp4').slice(0, 80);
-      const finalName = safeName.toLowerCase().endsWith('.mp4') ? safeName : `${safeName}.mp4`;
 
       res.setHeader('Content-Type', 'video/mp4');
       res.setHeader('Accept-Ranges', 'bytes');

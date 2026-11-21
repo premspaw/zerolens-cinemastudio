@@ -693,10 +693,17 @@ export const useVideoExportState = ({
           exportAbortControllerRef.current = null;
           return;
         }
-        // Server exact-preview render failed — log the real reason, then fall back
-        // to the client canvas renderer (may differ from the live preview).
-        console.warn("[export] exact server render failed, using simplified renderer:", renderMessage);
-        setUsedFallback(true);
+        // Do not silently fall back to the simplified client WebM renderer on Pipeline A server failure:
+        // that drops SVG/3D fidelity and SFX and produces generic/WebM files on mobile.
+        console.warn("[export] server MP4 bundle failed:", renderMessage);
+        setExportError(
+          renderMessage
+            ? `MP4 bundle could not finish (${renderMessage}). Tap Retry to download the full-quality MP4.`
+            : "MP4 bundle could not finish. Tap Retry to download the full-quality MP4."
+        );
+        setIsExporting(false);
+        exportAbortControllerRef.current = null;
+        return;
       }
 
       if (renderedOk) {

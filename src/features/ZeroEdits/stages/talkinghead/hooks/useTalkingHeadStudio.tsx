@@ -961,7 +961,7 @@ export function useTalkingHeadStudio({
       activeVideoSrc?.match(/\/api\/pipeline-b\/media\/([^/?#]+)/)?.[1] ||
       undefined;
     const serverDirectUrl = effectiveRunId
-      ? getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1`)
+      ? getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1&filename=${encodeURIComponent(filename)}`)
       : activeVideoSrc || null;
 
     setDownloadModal({
@@ -1023,8 +1023,8 @@ export function useTalkingHeadStudio({
         const candidateUrls = [
           ...(effectiveRunId
             ? [
-                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1&t=${Date.now()}`),
-                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/clean?download=1&t=${Date.now()}`),
+                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1&filename=${encodeURIComponent(filename)}&t=${Date.now()}`),
+                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/clean?download=1&filename=${encodeURIComponent(filename)}&t=${Date.now()}`),
               ]
             : []),
           ...(activeVideoSrc
