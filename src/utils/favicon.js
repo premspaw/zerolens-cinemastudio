@@ -65,4 +65,3 @@ export const initFaviconAnimation = () => {
     const blob = new Blob([brandLogoSvg], { type: 'image/svg+xml' });
     link.href = URL.createObjectURL(blob);
 };
-
