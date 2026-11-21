@@ -383,7 +383,12 @@ export function createStylesProductionActions(ctxRef) {
         beats.forEach((beat) => frames.push({ beat, image: null }));
       } else {
         setStage('keyframes', activeTemplate === 'productAd' ? 'Creating commercial keyframes for each scene...' : 'Preparing the visual guide for each scene...');
-        for (const beat of beats) {
+        // Generate keyframes in parallel batches of 3 so dynamic AI beat counts (1s/2s/3s/4s+) stay fast.
+        const keyframeResults = new Array(beats.length);
+        const KEYFRAME_CONCURRENCY = 3;
+        const buildKeyframeForIndex = async (beatIdx) => {
+          throwIfStopped();
+          const beat = beats[beatIdx];
           const isProductAd = activeTemplate === 'productAd';
           const beatCharacters = (beat.characterIds || []).length
             ? characters.filter((item) => beat.characterIds.includes(item.id))
@@ -404,9 +409,17 @@ export function createStylesProductionActions(ctxRef) {
           const productImageRefs = (isProductAd || isAgentMode || productReferenceAssets.length > 0) ? productReferenceAssets.map((asset) => asset.url) : [];
           const imageReferences = [...new Set([...(lockContinuity ? [character] : []), ...locationImageRefs, ...productImageRefs].filter(Boolean))];
           const image = existingKeyframe?.url || await imageRequest(imagePrompt, imageReferences, { assetRole: 'keyframe', assetTitle: `Beat ${beat.id} - ${beat.label}`, beatId: beat.id });
-          frames.push({ beat, image });
+          keyframeResults[beatIdx] = { beat, image };
           if (!existingKeyframe) addAsset({ kind: 'Images', title: `Beat ${beat.id} - ${beat.label}`, url: image, prompt: imagePrompt, beatId: beat.id, assetRole: 'keyframe', badge: isProductAd ? 'COMMERCIAL KEYFRAME' : 'KEYFRAME' });
+        };
+        for (let start = 0; start < beats.length; start += KEYFRAME_CONCURRENCY) {
+          const batchIndices = [];
+          for (let offset = 0; offset < KEYFRAME_CONCURRENCY && start + offset < beats.length; offset += 1) {
+            batchIndices.push(start + offset);
+          }
+          await Promise.all(batchIndices.map(buildKeyframeForIndex));
         }
+        keyframeResults.forEach((item) => { if (item) frames.push(item); });
       }
 
       let voiceReference = options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.assetRole === 'voice-reference' && (asset.url?.startsWith('data:audio/') || /^https:\/\//i.test(asset.url || '')))?.url || null;
@@ -456,9 +469,19 @@ export function createStylesProductionActions(ctxRef) {
           elapsed += beat.duration;
           return item;
         }).join('\n');
+        const priorHandoff = index > 0 ? plan.clips?.[index - 1]?.handoff : null;
+        const prevSegmentLines = index > 0
+          ? segments[index - 1].frames.flatMap(({ beat }) => (beat.spokenLines || []).length
+            ? beat.spokenLines
+            : beat.narration ? [{ speakerId: 'narrator', text: beat.narration, delivery: 'Natural continuous flow' }] : [])
+          : [];
+        const prevLastLine = prevSegmentLines.length ? prevSegmentLines[prevSegmentLines.length - 1] : null;
+        const voiceFlowContinuityCue = index > 0 && effectiveVoiceEnabled
+          ? ` [CONTINUOUS VOICE FLOW FROM CLIP ${index}: This clip continues IMMEDIATELY after Clip ${index}${prevLastLine ? ` (which ended on ${prevLastLine.speakerId} saying "${prevLastLine.text}" with ${prevLastLine.delivery || 'natural continuous flow'})` : ''}. ${priorHandoff?.audio ? `Audio handoff spec: ${priorHandoff.audio}. ` : ''}STRICTLY LOCK THE EXACT SAME VOICE FLOW as Clip 1 and Clip ${index}: keep identical vocal timbre, pitch register, speaking speed/WPM, cadence, warmth, breath rhythm, accent, microphone proximity, and room tone. Do NOT reset vocal energy, do NOT sound like a new narrator or fresh take, and continue seamlessly mid-flow on the exact next thought.]`
+          : '';
         const audioDirection = !effectiveVoiceEnabled
           ? `Generate this clip's audio natively together with its video: silent performance with location-appropriate ambience${options.soundEffectsEnabled === false ? ' and no foreground effects' : ' plus restrained, realistic sound effects only when a visible action triggers them'}. No speech, voiceover track, or music.`
-          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to Google prebuilt voice "${googlePrebuiltVoice}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.`;
+          : `Generate all speech and sound natively as part of this Omni Flash video clip; do not create a separate voiceover or TTS asset. Speak only the exact supplied lines, once, in their specified beat-local time windows. Use ${voiceDirection} consistently across every line and clip: lock vocal identity, timbre, pitch range, accent, cadence, and pronunciation to Google prebuilt voice "${googlePrebuiltVoice}" and seed=${storyVoiceSeed}; follow each line's detailed delivery direction for emotion, subtext, pace, pauses, breath, emphasis, pitch and intensity. Make character voices match the visible speaker and synchronize mouth movement to the exact words. Keep narration clearly off-screen when its speakerId is narrator. ${options.soundEffectsEnabled === false ? 'Use only quiet, location-appropriate ambience under speech; no foreground SFX or music.' : 'Add natural location ambience and specific, restrained SFX only at the visible triggers and timings in the beat cues; match distance, material, intensity and decay, and leave dialogue intelligible.'} Carry room tone and speaker identity smoothly through continuous shots. Do not invent extra dialogue, effects or music.${voiceFlowContinuityCue}`;
         const hasAgentOmniSpec = isAgentMode && Boolean(plan.clips?.[index]?.omniFlashPrompt);
         const visualDirection = hasAgentOmniSpec
           ? plan.clips[index].omniFlashPrompt
@@ -520,25 +543,30 @@ export function createStylesProductionActions(ctxRef) {
           });
         }
         const referenceDirection = omniReferences.filter((reference) => reference.role).map((reference) => `${reference.tag} is the locked ${reference.role} reference. Match its identity, design, layout, and visual details.`).join(' ');
-        const priorHandoff = index > 0 ? plan.clips?.[index - 1]?.handoff : null;
+        // Always capture the exact last frame of the preceding 15s clip across Auto, Manual, and Agent modes
+        // so Clip N+1 starts seamlessly from Clip N's ending frame with zero jump or gap.
         let continuationFrame = null;
-        if ((isMicroDrama || isAgentMode) && priorHandoff?.type === 'continuation') {
-          updateWorkspace({ stageMessage: `Matching scene ${index + 1} to the end of the previous scene...` });
+        if (index > 0 && clips[index - 1]) {
+          updateWorkspace({ stageMessage: `Capturing last frame of section ${index} for seamless continuation into section ${index + 1}...` });
           try {
-            const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ videoUrl: clips[index - 1], storyId, clipIndex: index }) });
+            const frameResponse = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ videoUrl: clips[index - 1], storyId, clipIndex: index }) });
             const frameData = await frameResponse.json().catch(() => ({}));
             if (!frameResponse.ok || !frameData.frame) throw new Error(frameData.error || `Could not prepare the continuation frame for clip ${index + 1}.`);
             continuationFrame = frameData.frame;
             addAsset({ kind: 'Images', title: `Clip ${index} ending frame - continuation`, url: continuationFrame, badge: 'CONTINUITY FRAME', assetRole: 'continuity-frame', clipIndex: index });
           } catch (frameFailure) {
-            console.warn(`[Pipeline C] Ending-frame extraction failed for clip ${index + 1}; continuing from the Argon handoff and cast/location references:`, frameFailure.message);
-            updateWorkspace({ stageMessage: `Continuing scene ${index + 1} from the saved story and cast/location references.` });
+            if (frameFailure?.name === 'AbortError') throw frameFailure;
+            console.warn(`[Pipeline C] Ending-frame extraction failed for clip ${index + 1}; continuing from storyboard keyframe/references:`, frameFailure.message);
+            updateWorkspace({ stageMessage: `Continuing section ${index + 1} from storyboard references.` });
           }
         }
-        const isLiveActionContinuation = (isMicroDrama || isAgentMode) && Boolean(continuationFrame);
-        const useOpeningKeyframe = !isMicroDrama && !isLiveActionContinuation && Boolean(leadFrame?.image);
-        const firstAction = isLiveActionContinuation
-          ? 'Start from the supplied actual ending frame of the preceding clip and continue the same uninterrupted action, preserving who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Do not replay the previous action or dialogue.'
+        const useLastFrameContinuation = Boolean(continuationFrame);
+        if (useLastFrameContinuation && leadFrame?.image && !omniReferences.some((r) => r.url === leadFrame.image)) {
+          omniReferences.push({ url: leadFrame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'target composition for next beat' });
+        }
+        const useOpeningKeyframe = !isMicroDrama && !useLastFrameContinuation && Boolean(leadFrame?.image);
+        const firstAction = useLastFrameContinuation
+          ? 'Start IMMEDIATELY from the supplied exact ending frame screenshot of the preceding clip and continue the same uninterrupted motion, preserving subject position, who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Smoothly transition from this exact opening frame into the next storyboard beats without resetting or replaying the previous action or dialogue.'
           : useOpeningKeyframe
             ? 'Use the provided generated keyframe as the exact opening composition and smoothly move the camera (zoom in, zoom out, push-in, pull-back, pan, or orbit) through any referenced beat keyframes in storyboard order.'
             : priorHandoff?.type === 'continuation'
@@ -546,13 +574,13 @@ export function createStylesProductionActions(ctxRef) {
               : priorHandoff?.type === 'intentional_cut'
                 ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
                 : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
-        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity and delivery consistent across clips. No captions, on-screen text, logos, or watermark.`;
-        const task = isLiveActionContinuation || useOpeningKeyframe
+        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. No captions, on-screen text, logos, or watermark.`;
+        const task = useLastFrameContinuation || useOpeningKeyframe
           ? 'image_to_video'
           : (isMicroDrama || isAgentMode)
             ? (omniReferences.length ? 'reference_to_video' : 'text_to_video')
             : 'image_to_video';
-        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: isLiveActionContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: activeAspectRatio, resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
+        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: useLastFrameContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: activeAspectRatio, resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
         const data = await response.json().catch(() => ({}));
         const videoUrl = data.videoUrl || data.url || data.urls?.[0];
         if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);

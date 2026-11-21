@@ -1894,28 +1894,49 @@ Return ONLY valid JSON.`
             let image = null;
             let extractedAt = timestamp;
             let lastFrameError = null;
-            for (const frameTimestamp of frameTimestamps) {
-                await fs.promises.unlink(outputPath).catch(() => {});
+            // Fast path: input-side -sseof jumps directly to the last 120ms without decoding the whole clip (~10x faster).
+            if (!Number.isFinite(requestedTimestamp)) {
                 try {
-                    // Output-side seeking decodes from an earlier keyframe, so a
-                    // final-frame request still yields a frame on short clips.
+                    await fs.promises.unlink(outputPath).catch(() => {});
                     await new Promise((resolve, reject) => ffmpeg(inputPath)
-                        .seekOutput(frameTimestamp)
-                        .outputOptions(['-an', '-frames:v 1', '-q:v 2'])
+                        .inputOptions(['-sseof', '-0.12'])
+                        .outputOptions(['-an', '-frames:v 1', '-q:v 2', '-update', '1'])
                         .output(outputPath)
                         .on('end', resolve)
                         .on('error', reject)
                         .run());
-                    const candidate = await fs.promises.readFile(outputPath);
-                    if (candidate.length) {
-                        image = candidate;
-                        extractedAt = frameTimestamp;
-                        break;
+                    const fastCandidate = await fs.promises.readFile(outputPath).catch(() => null);
+                    if (fastCandidate?.length) {
+                        image = fastCandidate;
+                        extractedAt = Math.max(0, Number((durationSeconds - 0.08).toFixed(3)));
                     }
-                    throw new Error('FFmpeg produced an empty ending-frame image.');
-                } catch (frameError) {
-                    lastFrameError = frameError;
-                    console.warn(`[PIPELINE-C] No ending frame at ${frameTimestamp.toFixed(3)}s; trying an earlier frame: ${frameError.message}`);
+                } catch (fastErr) {
+                    lastFrameError = fastErr;
+                }
+            }
+            if (!image) {
+                for (const frameTimestamp of frameTimestamps) {
+                    await fs.promises.unlink(outputPath).catch(() => {});
+                    try {
+                        // Fallback output-side seek decodes from an earlier keyframe when -sseof is unsupported on short clips.
+                        await new Promise((resolve, reject) => ffmpeg(inputPath)
+                            .seekOutput(frameTimestamp)
+                            .outputOptions(['-an', '-frames:v 1', '-q:v 2'])
+                            .output(outputPath)
+                            .on('end', resolve)
+                            .on('error', reject)
+                            .run());
+                        const candidate = await fs.promises.readFile(outputPath);
+                        if (candidate.length) {
+                            image = candidate;
+                            extractedAt = frameTimestamp;
+                            break;
+                        }
+                        throw new Error('FFmpeg produced an empty ending-frame image.');
+                    } catch (frameError) {
+                        lastFrameError = frameError;
+                        console.warn(`[PIPELINE-C] No ending frame at ${frameTimestamp.toFixed(3)}s; trying an earlier frame: ${frameError.message}`);
+                    }
                 }
             }
             if (!image) throw new Error(`Could not extract a frame from the saved clip.${lastFrameError?.message ? ` ${lastFrameError.message}` : ''}`);
@@ -1934,8 +1955,10 @@ Return ONLY valid JSON.`
                 catch (saveError) { console.warn('[PIPELINE-C] Could not save continuity frame to local asset index:', saveError.message); }
                 const dbClient = deps.supabaseAdmin || deps.supabase;
                 if (dbClient && isValidUuid(owner.id)) {
-                    const { error: dbError } = await dbClient.from('assets').insert([{ name: fileName, type: 'image', url: frameUrl, user_id: owner.id, created_at: new Date().toISOString(), model: 'FFmpeg frame extraction', metadata }]);
-                    if (dbError) console.warn('[PIPELINE-C] Could not index continuity frame in Supabase:', dbError.message);
+                    // Index in background so the next video segment starts immediately without waiting on DB I/O.
+                    void dbClient.from('assets').insert([{ name: fileName, type: 'image', url: frameUrl, user_id: owner.id, created_at: new Date().toISOString(), model: 'FFmpeg frame extraction', metadata }]).then(({ error: dbError }) => {
+                        if (dbError) console.warn('[PIPELINE-C] Could not index continuity frame in Supabase:', dbError.message);
+                    }).catch(() => {});
                 }
             }
             return res.json({ frame: frameUrl, url: frameUrl, timestamp: extractedAt, persisted: frameUrl.startsWith('https://') });

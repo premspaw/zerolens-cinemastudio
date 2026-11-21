@@ -272,7 +272,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const systemInstruction = agentMode
     ? buildAgentSystemPrompt(templateId, getPipelineCArgonSystemPrompt(templateId), agentBrief)
     : getPipelineCArgonSystemPrompt(templateId);
-  const request = JSON.stringify({ mode: 'PLAN', ...(agentMode ? { agentMode: true, agentBrief } : {}), template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, timedBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
+  const request = JSON.stringify({ mode: 'PLAN', ...(agentMode ? { agentMode: true, agentBrief } : {}), template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, dynamicBeatPacing: true, beatDurationRule: 'Dynamically decide variable beat durations (1s, 2s, 3s, 4s, 5s+) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be >= 1s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.', suggestedBaselineBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset. Keep vocal identity, pitch, pace, and cadence continuous across every clip boundary.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
   const userParts = [
     ...resolvedRefParts.map(({ part }) => part),
     {
@@ -398,37 +398,111 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     throw fail(`${modelUsed} returned a plan with 0 storyboard beats. Please retry.`);
   }
 
-  // Align beats to the authoritative clip/beat schedule even if the model returned
-  // un-split beats across a 15s boundary or slightly different count/timestamps.
-  plan.beats = schedule.beats.map((expected, index) => {
-    const mappedIdx = rawBeats.length === schedule.beats.length
-      ? index
-      : Math.min(rawBeats.length - 1, Math.floor((index * rawBeats.length) / schedule.beats.length));
-    const source = rawBeats[mappedIdx] || rawBeats[rawBeats.length - 1] || {};
-    const isDuplicateSlice = index > 0 && mappedIdx === (rawBeats.length === schedule.beats.length
-      ? index - 1
-      : Math.min(rawBeats.length - 1, Math.floor(((index - 1) * rawBeats.length) / schedule.beats.length)));
-    return {
-      ...source,
-      beatId: expected.beatId,
-      clipIndex: expected.clipIndex,
-      globalStartSec: expected.globalStartSec,
-      globalEndSec: expected.globalEndSec,
-      startSec: expected.startSec,
-      endSec: expected.endSec,
-      storySceneId: String(source.storySceneId || `scene-${Math.min(index + 1, schedule.beats.length)}`),
-      label: String(source.label || `BEAT ${index + 1}`),
-      visual: String(source.visual || source.text || `Cinematic shot continuing ${String(input || 'the story').slice(0, 160)}`).trim(),
-      camera: String(source.camera || source.cameraMove || 'Smooth cinematic push-in').trim(),
-      locationIds: Array.isArray(source.locationIds) ? source.locationIds : [],
-      characterIds: Array.isArray(source.characterIds) ? source.characterIds : [],
-      spokenLines: isDuplicateSlice ? [] : (Array.isArray(source.spokenLines) ? source.spokenLines : []),
-      ambience: String(source.ambience || 'Natural room tone and scene ambience').trim(),
-      sfxCues: isDuplicateSlice ? [] : (Array.isArray(source.sfxCues) ? source.sfxCues : []),
-      openingState: String(source.openingState || 'Clean opening composition continuing the scene.').trim(),
-      endingState: String(source.endingState || 'Clear terminal pose ready for the next beat.').trim(),
-    };
-  });
+  // Preserve Hydrogen AI's dynamic story-driven beat durations (1s, 2s, 3s, 4s, 5s+)
+  // while guaranteeing exact clip boundaries (0..clip.durationSec), >= 1s per beat, and zero gaps/overlaps.
+  const normalizedBeats = [];
+  const normalizedTimingSchedule = [];
+  let runningBeatId = 1;
+  for (const clip of schedule.clips) {
+    const clipEndGlobal = clip.startSec + clip.durationSec;
+    // Match beats assigned to this clipIndex, or falling within this clip's global time window.
+    let clipRawBeats = rawBeats.filter((b) => Number(b.clipIndex) === clip.clipIndex);
+    if (!clipRawBeats.length) {
+      clipRawBeats = rawBeats.filter((b) => {
+        const gs = Number(b.globalStartSec);
+        return Number.isFinite(gs) && gs >= clip.startSec - 0.01 && gs < clipEndGlobal - 0.01;
+      });
+    }
+    if (!clipRawBeats.length) {
+      // Fall back to proportional slice of rawBeats for this clip.
+      const clipIdxZero = clip.clipIndex - 1;
+      const startIdx = Math.floor((clipIdxZero * rawBeats.length) / schedule.clips.length);
+      const endIdx = Math.max(startIdx + 1, Math.floor(((clipIdxZero + 1) * rawBeats.length) / schedule.clips.length));
+      clipRawBeats = rawBeats.slice(startIdx, endIdx);
+    }
+    // Cap beat count per clip so every beat can be >= 1s.
+    const maxBeatsInClip = Math.max(1, Math.floor(clip.durationSec));
+    if (clipRawBeats.length > maxBeatsInClip) {
+      clipRawBeats = clipRawBeats.slice(0, maxBeatsInClip);
+    }
+
+    // Compute AI-chosen raw durations (preserving 1s, 2s, 3s, 4s, 5s+ pacing) and normalize to clip.durationSec.
+    const rawDurs = clipRawBeats.map((b) => {
+      const localSpan = Number(b.endSec) - Number(b.startSec);
+      const globalSpan = Number(b.globalEndSec) - Number(b.globalStartSec);
+      const dur = Number.isFinite(localSpan) && localSpan >= 0.5
+        ? localSpan
+        : Number.isFinite(globalSpan) && globalSpan >= 0.5
+          ? globalSpan
+          : Number(b.duration) >= 0.5 ? Number(b.duration) : 3;
+      return Math.max(1, Math.round(dur));
+    });
+
+    // Adjust integer durations to sum exactly to clip.durationSec (preserving >= 1s each).
+    const targetClipDur = Math.max(1, Math.round(clip.durationSec));
+    let durSum = rawDurs.reduce((s, d) => s + d, 0);
+    if (durSum !== targetClipDur) {
+      const scaled = rawDurs.map((d) => Math.max(1, Math.round((d / Math.max(1, durSum)) * targetClipDur)));
+      let diff = targetClipDur - scaled.reduce((s, d) => s + d, 0);
+      let guard = 0;
+      while (diff !== 0 && guard < 100) {
+        guard += 1;
+        if (diff > 0) {
+          // Add 1s to the longest/last beat.
+          const idx = scaled.length - 1 - ((guard - 1) % scaled.length);
+          scaled[idx] += 1;
+          diff -= 1;
+        } else {
+          // Subtract 1s from the longest beat that is > 1s.
+          let longestIdx = -1;
+          for (let j = 0; j < scaled.length; j += 1) {
+            if (scaled[j] > 1 && (longestIdx < 0 || scaled[j] > scaled[longestIdx])) longestIdx = j;
+          }
+          if (longestIdx < 0) break;
+          scaled[longestIdx] -= 1;
+          diff += 1;
+        }
+      }
+      for (let j = 0; j < rawDurs.length; j += 1) rawDurs[j] = scaled[j];
+    }
+
+    let localCursor = 0;
+    for (let j = 0; j < clipRawBeats.length; j += 1) {
+      const source = clipRawBeats[j] || {};
+      const beatDur = j === clipRawBeats.length - 1
+        ? Math.max(1, clip.durationSec - localCursor)
+        : rawDurs[j];
+      const startSec = localCursor;
+      const endSec = Math.min(clip.durationSec, localCursor + beatDur);
+      const globalStartSec = clip.startSec + startSec;
+      const globalEndSec = clip.startSec + endSec;
+      const beatId = runningBeatId++;
+      normalizedTimingSchedule.push({ beatId, clipIndex: clip.clipIndex, globalStartSec, globalEndSec, startSec, endSec });
+      normalizedBeats.push({
+        ...source,
+        beatId,
+        clipIndex: clip.clipIndex,
+        globalStartSec,
+        globalEndSec,
+        startSec,
+        endSec,
+        storySceneId: String(source.storySceneId || `scene-${beatId}`),
+        label: String(source.label || `BEAT ${beatId}`),
+        visual: String(source.visual || source.text || `Cinematic shot continuing ${String(input || 'the story').slice(0, 160)}`).trim(),
+        camera: String(source.camera || source.cameraMove || 'Smooth cinematic push-in').trim(),
+        locationIds: Array.isArray(source.locationIds) ? source.locationIds : [],
+        characterIds: Array.isArray(source.characterIds) ? source.characterIds : [],
+        spokenLines: Array.isArray(source.spokenLines) ? source.spokenLines : [],
+        ambience: String(source.ambience || 'Natural room tone and scene ambience').trim(),
+        sfxCues: Array.isArray(source.sfxCues) ? source.sfxCues : [],
+        openingState: String(source.openingState || 'Clean opening composition continuing the scene.').trim(),
+        endingState: String(source.endingState || 'Clear terminal pose ready for the next beat.').trim(),
+      });
+      localCursor = endSec;
+    }
+  }
+  schedule.beats = normalizedTimingSchedule;
+  plan.beats = normalizedBeats;
 
   // Align clips to the authoritative clip schedule.
   const rawClips = Array.isArray(plan.clips) ? plan.clips : [];

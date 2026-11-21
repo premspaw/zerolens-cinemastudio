@@ -128,9 +128,9 @@ export const agentBeatDurationsFor = (seconds) => {
 };
 export const isValidBeatSchedule = (durations, total) => Array.isArray(durations)
   && durations.length >= 1
-  && durations.length <= 20
-  && durations.every((value) => Number.isFinite(Number(value)) && Number(value) >= 3 && Number(value) <= 15)
-  && Math.abs(durations.reduce((sum, value) => sum + Number(value), 0) - Number(total)) <= 0.01;
+  && durations.length <= 40
+  && durations.every((value) => Number.isFinite(Number(value)) && Number(value) >= 1 && Number(value) <= 15)
+  && Math.abs(durations.reduce((sum, value) => sum + Number(value), 0) - Number(total)) <= 0.05;
 export const timedDurationsFromPlan = (plan) => {
   const beats = Array.isArray(plan?.beats) && plan.beats.length ? plan.beats : Array.isArray(plan?.scenes) ? plan.scenes : [];
   if (!beats.length) return [];
