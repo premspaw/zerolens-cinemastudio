@@ -55,8 +55,7 @@ export function TemplateCard({
     return () => nearObserver.disconnect();
   }, []);
 
-  // Stage 2: Strict viewport-only lazy mount & playback for video templates
-  // Prevents off-screen MP4 streams from saturating mobile bandwidth & decoders
+  // Stage 2: Viewport-only playback for video templates (prevents off-screen streams from saturating mobile bandwidth)
   useEffect(() => {
     if (isImageTemplate) return undefined;
     const el = containerRef.current;
@@ -82,7 +81,7 @@ export function TemplateCard({
           setIsPlaying(false);
         }
       },
-      { rootMargin: '0px', threshold: 0.35 }
+      { rootMargin: '80px', threshold: 0.05 }
     );
 
     videoObserver.observe(el);
@@ -128,7 +127,10 @@ export function TemplateCard({
     }
   };
 
-  const cleanVideoUrl = !isImageTemplate ? resolveUrl(template.video_url) : '';
+  const rawVideoUrl = !isImageTemplate ? resolveUrl(template.video_url) : '';
+  const cleanVideoUrl = rawVideoUrl
+    ? (!rawVideoUrl.includes('#') && !template.thumbnail_url ? `${rawVideoUrl}#t=0.01` : rawVideoUrl)
+    : '';
   const cleanImageUrl = isImageTemplate
     ? resolveUrl(template.image_url || template.thumbnail_url)
     : resolveUrl(template.thumbnail_url);
@@ -213,7 +215,7 @@ export function TemplateCard({
               />
             )}
 
-            {isVisibleInViewport && cleanVideoUrl && !hasMediaError && (
+            {(isVisibleInViewport || (hasEnteredView && !cleanImageUrl)) && cleanVideoUrl && !hasMediaError && (
               <video
                 ref={videoRef}
                 src={cleanVideoUrl}
@@ -221,7 +223,7 @@ export function TemplateCard({
                 loop
                 muted
                 playsInline
-                preload="metadata"
+                preload={isVisibleInViewport ? 'auto' : 'metadata'}
                 onLoadedData={handleCanPlay}
                 onCanPlay={handleCanPlay}
                 onError={() => {
