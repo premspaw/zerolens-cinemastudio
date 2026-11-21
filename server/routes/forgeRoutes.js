@@ -2,6 +2,7 @@ import express from 'express';
 import * as cacheService from '../../services/cacheService.js';
 
 import { createUtilityAuth } from '../utils/utilityAuth.js';
+import { callGeminiModel } from './edits/shared/llm.js';
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -211,114 +212,74 @@ ${antiMorphingRules}
         }
     });
 
-    // Dedicated Prompt & Scenario Writer
+    // Dedicated Context-Aware Gemini Prompt Writer (Gemini 4 Hydrogen -> Neon)
     router.post('/write-prompt', utilityAuth, async (req, res) => {
         try {
-            const { prompt, scenario = "", type = "video", style = "", character = "", location = "", aiModel = "gemini-2.5-flash" } = req.body;
-            if (!prompt && !scenario) return res.status(400).json({ error: "Prompt or scenario is required" });
+            const { prompt = "", scenario = "", type = "video", style = "", character = "", location = "" } = req.body || {};
+            const cleanPrompt = String(prompt || '').trim();
+            if (!cleanPrompt) {
+                return res.status(400).json({ error: "Type a short idea or basic prompt first so Gemini AI has context to write from." });
+            }
 
-            const systemPrompt = `You are the Lead AI Director and Cinematic Prompt Architect of ZeroLens AI Studio.
-Your specialty is taking a user's rough idea, story beat, or scenario, and expanding it into a world-class, production-grade ${type === 'image' ? 'Image' : 'Video'} generation prompt.
+            const systemPrompt = `You are the Lead AI Director and Cinematic Prompt Architect of ZeroLens Director Studio.
+Your job is to take the user's exact basic idea or rough prompt and expand it into a camera-ready, production-grade ${type === 'image' ? 'Image' : 'Video'} generation prompt.
 
-Key Directives:
-1. Scenario Comprehension: Character identities, location geography, dramatic tension, and emotional tone.
-2. Prompt Precision: Concrete visual cues (e.g. "anamorphic 50mm T1.5 lens, shallow depth-of-field, volumetric golden-hour backlight raking across rain-soaked asphalt, subtle 24fps push-in tracking shot").
-3. Tag Integration: Seamlessly place anchors like @character, @location, <FIRST_FRAME>, <LAST_FRAME> where appropriate.
-4. ANTI-MORPHING & ANTI-SLOP: Prohibit morphing, liquid transitions, melting faces, extra fingers, or rubbery artifacts. Specify clean cinematic cuts between angles.
+Strict Rules:
+1. Stay 100% faithful to the user's exact subject, action, and intent — do NOT invent unrelated characters, random plots, or change the user's idea.
+2. Preserve every @tag (such as @image1, @image2, @video1, @character, @location) that appears in the user's prompt verbatim.
+3. Add concrete, filmable cinematography: lens/framing, motivated camera movement, lighting direction/mood, textures, and natural motion/ambience that match the studio context (aspect ratio, duration, mode, loaded keyframes).
+4. Keep the expanded prompt crisp, direct, and ready to paste into a video/image model (2–4 vivid sentences, no fluff, no bullet lists, no morphing/artifacts).
 
-Format your response as a JSON object:
+Return JSON only:
 {
-  "refinedPrompt": "The complete, camera-ready prompt text with zero morphing and 24fps physical realism",
-  "cameraMotion": "Specific camera movement description (e.g. Slow push-in dolly at 24fps)",
-  "lighting": "Specific lighting setup (e.g. Chiaroscuro high-contrast neon with soft amber fill)",
+  "refinedPrompt": "The complete, camera-ready prompt text expanding the user's exact idea",
+  "cameraMotion": "Specific camera movement description",
+  "lighting": "Specific lighting setup",
   "audioCue": "Atmospheric sound and foley cue for video generation"
 }`;
 
             const userContent = `REQUEST TYPE: ${type.toUpperCase()} PROMPT
-USER PROMPT / IDEA: "${prompt || ''}"
-SCENARIO / STORY CONTEXT: "${scenario || 'None provided'}"
+USER BASIC PROMPT: "${cleanPrompt}"
+STUDIO CONTEXT: "${scenario || 'Standard cinema mode'}"
 STYLE PREFERENCE: "${style || 'Cinematic Film'}"
-CHARACTER ANCHOR: "${character || 'None'}"
-LOCATION ANCHOR: "${location || 'None'}"
+${character ? `CHARACTER ANCHOR: "${character}"` : ''}
+${location ? `LOCATION ANCHOR: "${location}"` : ''}
 
-Write the ultimate, high-fidelity prompt for this scenario.`;
+Expand ONLY the user's basic prompt above into a crisp, camera-ready ${type} prompt.`;
 
             let result = null;
-            let usedModel = 'gpt-6-astra';
+            let usedModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
 
-            // 1. Primary: Try Astra (GPT-6 Astra / OpenAI) for everyone
-            if (process.env.EXPLABS_API_KEY && openaiChat) {
-                try {
-                    const response = await openaiChat([
-                        { role: 'system', content: systemPrompt },
-                        { role: 'user', content: userContent }
-                    ], aiModel === 'gpt-4o' ? 'gpt-4o' : 'gpt-6-astra', true);
-
-                    if (response) {
-                        try {
-                            const match = response.match(/\{[\s\S]*\}/);
-                            result = JSON.parse(match ? match[0] : response);
-                            usedModel = 'gpt-6-astra';
-                        } catch (_) {
-                            result = { refinedPrompt: response };
-                            usedModel = 'gpt-6-astra';
-                        }
-                    }
-                } catch (astraErr) {
-                    console.warn('[WRITE-PROMPT] Astra call failed, falling back to Vertex AI / Gemini Latest:', astraErr.message);
-                }
-            }
-
-            // 2. Fallback: Vertex AI Gemini MCP / Latest Gemini 2.5 Models
-            if (!result || !result.refinedPrompt) {
-                let user;
-                try { user = await requireAuth(req); } catch (_) {}
-                const targetUserId = user ? user.id : req.body.userId;
-                const rawApiKey = await resolveGoogleApiKey(req, targetUserId);
-                const apiKey = (rawApiKey && rawApiKey !== 'VERTEX_AI_CLIENT') ? rawApiKey : (process.env.ADMIN_GOOGLE_API_KEY || process.env.GOOGLE_API_KEY || process.env.VITE_GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
-
-                if (apiKey) {
-                    const geminiRes = await callGeminiWithCascade('gemini-2.5-flash', `${systemPrompt}\n\n${userContent}`, apiKey, true);
-                    if (geminiRes && geminiRes.text) {
-                        try {
-                            const match = geminiRes.text.match(/\{[\s\S]*\}/);
-                            result = JSON.parse(match ? match[0] : geminiRes.text);
-                            usedModel = `Gemini MCP (${geminiRes.model})`;
-                        } catch (_) {
-                            result = { refinedPrompt: geminiRes.text };
-                            usedModel = `Gemini MCP (${geminiRes.model})`;
-                        }
-                    }
-                }
-
-                // If still not resolved, try Vertex AI MCP generate content directly
-                if (!result || !result.refinedPrompt) {
+            try {
+                const geminiRes = await callGeminiModel({
+                    systemInstruction: systemPrompt,
+                    userPrompt: userContent,
+                    jsonMode: true,
+                    thinkingLevel: 'low',
+                    maxOutputTokens: 1200,
+                    preferredModels: [
+                        process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+                        process.env.CODER_MODEL || 'gemini-4-neon',
+                    ],
+                    timeoutMs: 30000,
+                });
+                if (geminiRes?.text) {
+                    usedModel = geminiRes.modelUsed || usedModel;
                     try {
-                        const { vertexMcpGenerateContent } = await import('../services/vertexMcpService.js');
-                        const mcpText = await vertexMcpGenerateContent({
-                            prompt: userContent,
-                            systemInstruction: systemPrompt,
-                            model: 'gemini-2.5-flash',
-                            temperature: 0.7
-                        });
-                        if (mcpText) {
-                            try {
-                                const match = mcpText.match(/\{[\s\S]*\}/);
-                                result = JSON.parse(match ? match[0] : mcpText);
-                                usedModel = 'Vertex AI Gemini MCP (2.5)';
-                            } catch (_) {
-                                result = { refinedPrompt: mcpText };
-                                usedModel = 'Vertex AI Gemini MCP (2.5)';
-                            }
-                        }
-                    } catch (mcpErr) {
-                        console.warn('[WRITE-PROMPT] Vertex MCP fallback failed:', mcpErr.message);
+                        const cleaned = String(geminiRes.text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+                        const match = cleaned.match(/\{[\s\S]*\}/);
+                        result = JSON.parse(match ? match[0] : cleaned);
+                    } catch (_) {
+                        result = { refinedPrompt: String(geminiRes.text).trim() };
                     }
                 }
+            } catch (geminiErr) {
+                console.warn('[WRITE-PROMPT] Gemini Hydrogen/Neon call failed:', geminiErr?.message || geminiErr);
+                return res.status(502).json({ error: geminiErr?.message || 'Gemini prompt writer failed. Please retry.' });
             }
 
             if (!result || !result.refinedPrompt) {
-                result = { refinedPrompt: prompt || scenario };
+                return res.status(502).json({ error: 'Gemini returned an empty prompt. Please retry.' });
             }
 
             res.json({

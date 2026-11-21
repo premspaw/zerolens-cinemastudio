@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { getApiUrl, resolveUrl } from '../../../../config/apiConfig';
+import { supabase } from '../../../../lib/supabase';
 import { useAppStore } from '../../../../store';
 import { resolveBlobToBase64 } from '../../SeedanceEngine';
 import { calculateEngineCredits } from '../../../../config/shortsConfig';
@@ -1098,7 +1099,7 @@ export function useSidePanelState(props) {
   const [localPrompt, setLocalPrompt] = useState(promptText || '');
   const localPromptRef = useRef(promptText || '');
   const isTypingRef = useRef(false);
-  const [isAstraWriting, setIsAstraWriting] = useState(false);
+  const [isAiWriting, setIsAiWriting] = useState(false);
   const debounceTimerRef = useRef(null);
 
   useEffect(() => {
@@ -1111,11 +1112,17 @@ export function useSidePanelState(props) {
     }
   }, [promptText]);
 
-  // Astra (ChatGPT 6) Scenario & Prompt Writer (with Vertex AI Gemini MCP Fallback)
-  const handleAstraWritePrompt = useCallback(async () => {
-    if (isAstraWriting) return;
-    setIsAstraWriting(true);
+  // Context-Aware Gemini AI Prompt Writer (requires user's basic prompt/idea first)
+  const handleAiWritePrompt = useCallback(async () => {
+    if (isAiWriting) return;
     const showToast = useAppStore.getState().showToast;
+    const trimmedPrompt = String(localPrompt || '').trim();
+    if (!trimmedPrompt) {
+      if (showToast) showToast("Type a short idea or basic prompt first (e.g. 'man walking in rain'), then click Write with AI.", "info");
+      textareaRef?.current?.focus();
+      return;
+    }
+    setIsAiWriting(true);
     try {
       const scenarioContext = [
         firstFramePreview ? "Start Keyframe loaded" : "",
@@ -1126,91 +1133,36 @@ export function useSidePanelState(props) {
         panelTab ? `Mode: ${panelTab}` : ""
       ].filter(Boolean).join(" | ");
 
+      const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
       const res = await fetch(getApiUrl('/api/forge/write-prompt'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
-          prompt: localPrompt || '',
+          prompt: trimmedPrompt,
           scenario: scenarioContext,
           type: panelTab === 'image' ? 'image' : 'video',
           style: 'Cinematic Cinema'
         })
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       if (data.refinedPrompt) {
         localPromptRef.current = data.refinedPrompt;
         setLocalPrompt(data.refinedPrompt);
         setPromptText(data.refinedPrompt);
-        const isGemini = data.model && (data.model.toLowerCase().includes('gemini') || data.model.includes('MCP'));
-        if (showToast) showToast(isGemini ? `Prompt crafted with ${data.model} (Fallback)!` : "Prompt crafted by Astra (ChatGPT 6)!", "success");
+        if (showToast) showToast("Prompt expanded with Gemini AI!", "success");
       }
     } catch (err) {
-      console.warn('[Astra Prompt Fallback to Gemini MCP]', err);
-      try {
-        const res = await fetch(getApiUrl('/api/mcp/enhance-prompt'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt: localPrompt || 'Cinematic shot of subject in dramatic lighting',
-            style: 'Cinematic Cinema Masterwork',
-            engine: panelTab === 'image' ? 'imagen-3' : 'seedance',
-            aspectRatio: aspectRatio || '16:9'
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.enhancedPrompt) {
-            localPromptRef.current = data.enhancedPrompt;
-            setLocalPrompt(data.enhancedPrompt);
-            setPromptText(data.enhancedPrompt);
-            if (showToast) showToast("Prompt enhanced with Vertex AI Gemini MCP (Fallback)!", "success");
-            return;
-          }
-        }
-      } catch (mcpFallbackErr) {
-        console.debug('[MCP Fallback Error]', mcpFallbackErr);
-      }
-      if (showToast) showToast("Prompt generation failed", "error");
+      console.error('[AI Prompt Write Error]', err);
+      if (showToast) showToast(err?.message || "Prompt writing failed", "error");
     } finally {
-      setIsAstraWriting(false);
+      setIsAiWriting(false);
     }
-  }, [isAstraWriting, firstFramePreview, lastFramePreview, videoPreview, aspectRatio, duration, panelTab, localPrompt, setPromptText]);
-
-  // Vertex AI Gemini MCP Prompt Enhancer
-  const [isMcpEnhancing, setIsMcpEnhancing] = useState(false);
-  const handleVertexMcpEnhancePrompt = useCallback(async () => {
-    if (isMcpEnhancing) return;
-    setIsMcpEnhancing(true);
-    const showToast = useAppStore.getState().showToast;
-    try {
-      const res = await fetch(getApiUrl('/api/mcp/enhance-prompt'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: localPrompt || 'Cinematic shot of subject in dramatic lighting',
-          style: 'Cinematic Cinema Masterwork',
-          engine: panelTab === 'image' ? 'imagen-3' : 'seedance',
-          aspectRatio: aspectRatio || '16:9'
-        })
-      });
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      if (data.enhancedPrompt) {
-        localPromptRef.current = data.enhancedPrompt;
-        setLocalPrompt(data.enhancedPrompt);
-        setPromptText(data.enhancedPrompt);
-        if (showToast) showToast("Prompt enhanced with Vertex AI Gemini MCP!", "success");
-      }
-    } catch (err) {
-      console.error('[MCP Prompt Enhance Error]', err);
-      if (showToast) showToast("MCP enhancement failed: " + err.message, "error");
-    } finally {
-      setIsMcpEnhancing(false);
-    }
-  }, [isMcpEnhancing, localPrompt, panelTab, aspectRatio, setPromptText]);
+  }, [isAiWriting, firstFramePreview, lastFramePreview, videoPreview, aspectRatio, duration, panelTab, localPrompt, setPromptText]);
 
   // Cursor tracker to prevent scrolling to top on tag insertion
   const lastCursorRef = useRef({ start: 0, end: 0, scrollTop: 0 });
@@ -2389,7 +2341,7 @@ export function useSidePanelState(props) {
     extensionSourceVideo,
     firstPreview,
     galleryPickerSlot,
-    handleAstraWritePrompt,
+    handleAiWritePrompt,
     handleClearEndFrame,
     handleClearMotionSubject,
     handleClearMotionVideo,
@@ -2428,7 +2380,6 @@ export function useSidePanelState(props) {
     handleSeedanceLastFrameSelect,
     handleSeedanceVideoSelect,
     handleStartFrameSelect,
-    handleVertexMcpEnhancePrompt,
     handleVideoSelect,
     insertTagAtCursor,
     internalBackgroundSource,
@@ -2442,9 +2393,8 @@ export function useSidePanelState(props) {
     internalMultiImages,
     internalMultiVideos,
     isAdmin,
-    isAstraWriting,
+    isAiWriting,
     isCooldown,
-    isMcpEnhancing,
     isOmniEngine,
     isSeedanceEngine,
     isTypingRef,

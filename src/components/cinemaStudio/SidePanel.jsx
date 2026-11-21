@@ -57,10 +57,8 @@ export const SidePanel = React.memo((props) => {
   const renderPromptStudioWrapper = (placeholder) => (
     <PromptStudio
       placeholderText={placeholder}
-      handleVertexMcpEnhancePrompt={state.handleVertexMcpEnhancePrompt}
-      isMcpEnhancing={state.isMcpEnhancing}
-      handleAstraWritePrompt={state.handleAstraWritePrompt}
-      isAstraWriting={state.isAstraWriting}
+      handleAiWritePrompt={state.handleAiWritePrompt}
+      isAiWriting={state.isAiWriting}
       mentionSearch={state.mentionSearch}
       availableMentionItems={state.availableMentionItems}
       selectMention={state.selectMention}
@@ -146,10 +144,8 @@ export const SidePanel = React.memo((props) => {
             seedanceLastFrameInputRef={state.seedanceLastFrameInputRef}
             setGalleryPickerSlot={state.setGalleryPickerSlot}
             handleClearSeedanceAudio={state.handleClearSeedanceAudio}
-            handleVertexMcpEnhancePrompt={state.handleVertexMcpEnhancePrompt}
-            isMcpEnhancing={state.isMcpEnhancing}
-            handleAstraWritePrompt={state.handleAstraWritePrompt}
-            isAstraWriting={state.isAstraWriting}
+            handleAiWritePrompt={state.handleAiWritePrompt}
+            isAiWriting={state.isAiWriting}
             localPrompt={state.localPrompt}
             handlePromptChange={state.handlePromptChange}
             handlePromptBlur={state.handlePromptBlur}

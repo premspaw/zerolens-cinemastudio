@@ -5,10 +5,8 @@ import { useAppStore } from '../../../store';
 
 export function PromptStudio({
   placeholderText,
-  handleVertexMcpEnhancePrompt,
-  isMcpEnhancing,
-  handleAstraWritePrompt,
-  isAstraWriting,
+  handleAiWritePrompt,
+  isAiWriting,
   mentionSearch,
   availableMentionItems = [],
   selectMention,
@@ -36,39 +34,29 @@ export function PromptStudio({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={handleVertexMcpEnhancePrompt}
-            disabled={isMcpEnhancing}
-            className="px-2 py-1 rounded-full bg-neutral-950/90 hover:bg-neutral-800 border border-white/[0.09] text-neutral-200 hover:text-white text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-            title="Expand with Gemini MCP"
+            onClick={handleAiWritePrompt}
+            disabled={isAiWriting}
+            className={cn(
+              "px-2.5 py-1 rounded-full bg-neutral-950/90 hover:bg-neutral-800 border text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
+              String(localPrompt || '').trim()
+                ? "border-[#c8f135]/35 text-neutral-100 hover:text-white hover:border-[#c8f135]/60"
+                : "border-white/[0.08] text-neutral-400 hover:text-neutral-200"
+            )}
+            title={
+              String(localPrompt || '').trim()
+                ? "Expand your basic prompt with Gemini AI"
+                : "Type a short idea or basic prompt first, then click Write with AI"
+            }
           >
-            {isMcpEnhancing ? (
+            {isAiWriting ? (
               <>
                 <Loader2 className="size-2.5 animate-spin text-[#c8f135]" />
-                <span>Expanding</span>
+                <span>Writing…</span>
               </>
             ) : (
               <>
                 <Sparkles className="size-2.5 text-[#c8f135]" />
-                <span>Gemini MCP</span>
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={handleAstraWritePrompt}
-            disabled={isAstraWriting}
-            className="px-2 py-1 rounded-full bg-neutral-950/90 hover:bg-neutral-800 border border-white/[0.09] text-neutral-200 hover:text-white text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-            title="Write prompt with Astra AI"
-          >
-            {isAstraWriting ? (
-              <>
-                <Loader2 className="size-2.5 animate-spin text-[#c8f135]" />
-                <span>Writing</span>
-              </>
-            ) : (
-              <>
-                <Wand2 className="size-2.5 text-neutral-300" />
-                <span>Astra AI</span>
+                <span>Write with AI</span>
               </>
             )}
           </button>
