@@ -235,11 +235,36 @@ export function getGallerySaveHint(kind: GalleryMediaKind = "video"): string {
   return "Opens your device Share sheet to save into Photos / Gallery.";
 }
 
+export function buildProxyDownloadUrl(url: string, filename: string): string {
+  if (!url) return "";
+  if (url.startsWith("blob:") || url.startsWith("data:")) return url;
+  if (url.startsWith("/api/")) {
+    const resolved = getApiUrl(url);
+    if (resolved.includes("/api/proxy-image") && !/[?&]download=/i.test(resolved)) {
+      const sep = resolved.includes("?") ? "&" : "?";
+      return `${resolved}${sep}download=${encodeURIComponent(filename)}`;
+    }
+    return resolved;
+  }
+  if (/^https?:\/\//i.test(url)) {
+    if (url.includes("/api/proxy-image")) {
+      if (/[?&]download=/i.test(url)) return url;
+      const sep = url.includes("?") ? "&" : "?";
+      return `${url}${sep}download=${encodeURIComponent(filename)}`;
+    }
+    return getApiUrl(
+      `/api/proxy-image?url=${encodeURIComponent(url)}&download=${encodeURIComponent(filename)}`
+    );
+  }
+  return url;
+}
+
 export function triggerDirectFileDownload(url: string, filename: string) {
   const resolved = url.startsWith("/api/") ? getApiUrl(url) : url;
   const a = document.createElement("a");
   a.href = resolved;
   a.download = filename;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   setTimeout(() => {
@@ -247,6 +272,16 @@ export function triggerDirectFileDownload(url: string, filename: string) {
       document.body.removeChild(a);
     } catch {}
   }, 1000);
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const blobUrl = URL.createObjectURL(blob);
+  triggerDirectFileDownload(blobUrl, filename);
+  setTimeout(() => {
+    try {
+      URL.revokeObjectURL(blobUrl);
+    } catch {}
+  }, 60000);
 }
 
 export interface SaveMediaToGalleryOptions {
@@ -340,33 +375,20 @@ export async function saveMediaToGallery({
 
     // Desktop or browsers without Web Share file support: download cleanly
     if (blob) {
-      const blobUrl = URL.createObjectURL(blob);
-      triggerDirectFileDownload(blobUrl, safeName);
-      setTimeout(() => {
-        try {
-          URL.revokeObjectURL(blobUrl);
-        } catch {}
-      }, 10000);
+      triggerBlobDownload(blob, safeName);
       return { status: "downloaded", message: "Saved to device." };
     }
 
     if (url) {
       const file = fileToShare || (await prepareMediaFileForShare(url, safeName, kind));
-      const blobUrl = URL.createObjectURL(file);
-      triggerDirectFileDownload(blobUrl, file.name);
-      setTimeout(() => {
-        try {
-          URL.revokeObjectURL(blobUrl);
-        } catch {}
-      }, 10000);
+      triggerBlobDownload(file, file.name);
       return { status: "downloaded", file, message: "Saved to device." };
     }
 
     return { status: "error", message: "No media available to save." };
   } catch (err: any) {
     if (url) {
-      const fallbackUrl = url.includes("?") ? `${url}&download=1` : `${url}?download=1`;
-      triggerDirectFileDownload(fallbackUrl, safeName);
+      triggerDirectFileDownload(buildProxyDownloadUrl(url, safeName), safeName);
       return { status: "downloaded", message: "Download started." };
     }
     return { status: "error", message: err?.message || "Could not save media." };
@@ -416,9 +438,10 @@ export function useGalleryShareFile(
 
   useEffect(() => {
     setFeedback(null);
-    if (!enabled || (!preloadedBlob && !url) || (!canShareFiles && !isMobile)) {
+    if (!enabled || (!preloadedBlob && !url) || !isMobile || !canShareFiles) {
       setPreparedFile(null);
       preparedKeyRef.current = null;
+      setIsPreparing(false);
       return;
     }
 
@@ -463,6 +486,13 @@ export function useGalleryShareFile(
     if (!preloadedBlob && !url) return;
     setFeedback(null);
     const actionLabel = mediaKind === "image" ? "Save Image" : "Save Video";
+    const safeName = sanitizeMediaFilename(filename, mediaKind);
+
+    const canNativeShareFile = (fileToShare: File) =>
+      isMobile &&
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function" &&
+      (!navigator.canShare || navigator.canShare({ files: [fileToShare] }));
 
     const shareFile = async (fileToShare: File) => {
       await navigator.share({
@@ -471,24 +501,31 @@ export function useGalleryShareFile(
       });
     };
 
+    let activeFile: File | null =
+      preparedFile && preparedKeyRef.current === activeKey ? preparedFile : null;
+
     try {
       setIsSharing(true);
 
       // Fast path: file is already cached, so navigator.share executes synchronously in this tap gesture
-      if (preparedFile && preparedKeyRef.current === activeKey && typeof navigator.share === "function") {
-        await shareFile(preparedFile);
-        setFeedback(
-          isIOS
-            ? `Opened Share menu — tap "${actionLabel}" to save to Photos!`
-            : "Shared! Choose Photos / Gallery to save it."
-        );
+      if (activeFile) {
+        if (canNativeShareFile(activeFile)) {
+          await shareFile(activeFile);
+          setFeedback(
+            isIOS
+              ? `Opened Share menu — tap "${actionLabel}" to save to Photos!`
+              : "Shared! Choose Photos / Gallery to save it."
+          );
+          return;
+        }
+        triggerBlobDownload(activeFile, activeFile.name || safeName);
+        setFeedback("Saved to Downloads / Files.");
         return;
       }
 
-      // Build/fetch file if user tapped before pre-cache finished
+      // Build/fetch file if user tapped before pre-cache finished (or on desktop/non-share browsers)
       let freshFile: File;
       if (preloadedBlob) {
-        const safeName = sanitizeMediaFilename(filename, mediaKind);
         if (mediaKind === "image") {
           const norm = await normalizeImageBlobForGallery(preloadedBlob, safeName);
           freshFile = new File([norm.blob], norm.filename, { type: norm.mime });
@@ -499,13 +536,11 @@ export function useGalleryShareFile(
       } else {
         freshFile = await prepareMediaFileForShare(url!, filename, mediaKind);
       }
+      activeFile = freshFile;
       setPreparedFile(freshFile);
       preparedKeyRef.current = activeKey;
 
-      if (
-        typeof navigator.share === "function" &&
-        (!navigator.canShare || navigator.canShare({ files: [freshFile] }))
-      ) {
+      if (canNativeShareFile(freshFile)) {
         await shareFile(freshFile);
         setFeedback(
           isIOS
@@ -515,15 +550,9 @@ export function useGalleryShareFile(
         return;
       }
 
-      // Browser does not support sharing files: trigger standard download fallback
-      const blobUrl = URL.createObjectURL(freshFile);
-      triggerDirectFileDownload(blobUrl, freshFile.name);
-      setTimeout(() => {
-        try {
-          URL.revokeObjectURL(blobUrl);
-        } catch {}
-      }, 10000);
-      setFeedback("Your browser doesn't support Share-to-Gallery here; saved to Downloads/Files instead.");
+      // Browser does not support sharing files (or desktop responsive view): trigger clean download
+      triggerBlobDownload(freshFile, freshFile.name || safeName);
+      setFeedback("Saved to Downloads / Files.");
     } catch (err: any) {
       if (err?.name === "AbortError") {
         return;
@@ -532,11 +561,27 @@ export function useGalleryShareFile(
         setFeedback(`Ready! Tap "Save to Gallery" again to open "${actionLabel}".`);
         return;
       }
-      setFeedback("Share-to-Gallery isn't supported in this browser; use Save to Files below.");
+      // Graceful download fallback if Web Share rejects or fetch fails (e.g. mobile responsive emulation / WebView)
+      if (activeFile) {
+        triggerBlobDownload(activeFile, activeFile.name || safeName);
+        setFeedback("Saved to Downloads / Files.");
+        return;
+      }
+      if (preloadedBlob) {
+        triggerBlobDownload(preloadedBlob, safeName);
+        setFeedback("Saved to Downloads / Files.");
+        return;
+      }
+      if (url) {
+        triggerDirectFileDownload(buildProxyDownloadUrl(url, safeName), safeName);
+        setFeedback("Download started — check your Downloads / Files.");
+        return;
+      }
+      setFeedback("Could not save media. Try the download button next to it.");
     } finally {
       setIsSharing(false);
     }
-  }, [url, preloadedBlob, activeKey, preparedFile, filename, title, isIOS, mediaKind]);
+  }, [url, preloadedBlob, activeKey, preparedFile, filename, title, isMobile, isIOS, mediaKind]);
 
   return {
     canShareFiles,

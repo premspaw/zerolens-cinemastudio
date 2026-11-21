@@ -25,6 +25,7 @@ import { VERTEX_AGENT_ENGINE_RESOURCE, parseAgentEngineLocation } from '../pipel
 import { storageSegment } from '../utils/storageInput.js';
 import { transcribeAudioBuffer } from './edits/shared/media.js';
 import { buildAssFromStateOrOverrides } from '../pipeline-b/media/overlayCompositor.js';
+import { recordCortexRun } from '../cortex/cortexBrain.js';
 
 import { createUtilityAuth, validateUtilityInput } from '../utils/utilityAuth.js';
 
@@ -848,7 +849,7 @@ Return ONLY valid JSON.`
     router.post('/compile-ad', async (req, res) => {
         try {
             const user=await requireAuth(req);
-            const { script, sceneVideos, bgMusicPath, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p' } = req.body;
+            const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p' } = req.body;
             const validAspectRatio = aspectRatio === '16:9' ? '16:9' : '9:16';
             const validResolution = String(resolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p';
             validateExportInput({ script, sceneVideos, bgMusicPath, nodeId });
@@ -890,7 +891,7 @@ Return ONLY valid JSON.`
                     nativeAudio === true,
                     sceneTrims,
                     user.id,
-                    { pipelineC: String(nodeId || '').startsWith('pipeline_c_'), aspectRatio: validAspectRatio, resolution: validResolution }
+                    { pipelineC: String(nodeId || '').startsWith('pipeline_c_'), aspectRatio: validAspectRatio, resolution: validResolution, bgMusicUrl: typeof bgMusicUrl === 'string' ? bgMusicUrl.trim() : '', voiceTrackUrl: typeof voiceTrackUrl === 'string' ? voiceTrackUrl.trim() : '' }
                 ),
                 {
                     waitTimeoutMs: 300000,
@@ -923,6 +924,18 @@ Return ONLY valid JSON.`
                 }
                 deps.updateJobStatus?.(taskId, 'completed', { userId: user.id, url: result.url, filename: result.filename, voiceoverUrl: result.voiceoverUrl });
                 broadcastComplete(taskId, { url: result.url, filename: result.filename, voiceoverUrl: result.voiceoverUrl });
+                void recordCortexRun({
+                    pipeline: isPipelineC ? 'pipeline-c' : 'ugc',
+                    runId: taskId,
+                    templateId: isPipelineC ? 'pipeline-c-export' : 'ugc-ad',
+                    durationSec: Number(duration) || 0,
+                    contentSource: 'export',
+                    audioRole: bgMusicUrl ? 'music' : (voiceTrackUrl ? 'voice' : 'none'),
+                    modelUsed: isPipelineC ? 'Pipeline C FFmpeg' : 'UGC Export',
+                    inputSummary: String(script?.fullScript || '').slice(0, 600),
+                    craft: { summary: `${isPipelineC ? 'Pipeline C' : 'UGC'} final stitched export (${sceneVideos.length} clip(s), ${validAspectRatio}, ${validResolution})` },
+                    signals: { exportCompleted: true, validationPassedFirstTry: true },
+                }).catch(() => {});
             }).catch(err => {
                 console.error(`[SERVER] Export Task ${taskId} failed:`, err);
                 deps.updateJobStatus?.(taskId, 'failed', { userId: user.id }, err.message);
@@ -1752,9 +1765,16 @@ Return ONLY valid JSON.`
     const pipelineCPlanJobs = new Map();
 
     function parsePipelineCPlanInput(body = {}) {
-        const { input, duration, beatDurations, templateId, templateSettings, userOverrides, inputType, language, aspectRatio, references, voice, voiceEnabled = true, soundEffectsEnabled = true, agentMode = false } = body;
+        const { input, duration, beatDurations, templateId, templateSettings, userOverrides, inputType, contentSource, styleSource, styleText, audio, voiceReferenceUrl, language, aspectRatio, references, voice, voiceEnabled = true, soundEffectsEnabled = true, agentMode = false } = body;
         const totalDuration = Number(duration);
-        if (typeof input !== 'string' || !input.trim() || input.length > 100_000) {
+        const safeAudio = audio && typeof audio === 'object' ? {
+            role: ['voice', 'music', 'none'].includes(String(audio.role || '').toLowerCase()) ? String(audio.role).toLowerCase() : 'none',
+            url: typeof audio.url === 'string' && audio.url.length <= 28_000_000 ? audio.url.trim() : null,
+            durationSec: Number.isFinite(Number(audio.durationSec)) && Number(audio.durationSec) > 0 ? Number(audio.durationSec) : null,
+            segments: Array.isArray(audio.segments) ? audio.segments.slice(0, 12) : [],
+            transcript: typeof audio.transcript === 'string' ? audio.transcript.slice(0, 20_000) : '',
+        } : null;
+        if (typeof input !== 'string' || (!input.trim() && !(safeAudio?.role === 'voice' && (safeAudio.url || safeAudio.segments.length))) || input.length > 100_000) {
             return { errorStatus: 400, error: 'Enter a topic, brief, or script up to 100,000 characters.' };
         }
         if (!Number.isFinite(totalDuration) || totalDuration < 3 || totalDuration > 60) {
@@ -1772,6 +1792,11 @@ Return ONLY valid JSON.`
                 templateSettings: templateSettings && typeof templateSettings === 'object' ? templateSettings : {},
                 userOverrides: userOverrides && typeof userOverrides === 'object' ? userOverrides : {},
                 inputType: typeof inputType === 'string' ? inputType.slice(0, 40) : 'topic_or_brief',
+                contentSource: ['brief', 'script', 'audio'].includes(String(contentSource || '').toLowerCase()) ? String(contentSource).toLowerCase() : undefined,
+                styleSource: ['none', 'preset', 'text', 'reference_images'].includes(String(styleSource || '').toLowerCase()) ? String(styleSource).toLowerCase() : undefined,
+                styleText: typeof styleText === 'string' ? styleText.slice(0, 4000) : '',
+                audio: safeAudio,
+                voiceReferenceUrl: typeof voiceReferenceUrl === 'string' ? voiceReferenceUrl.trim() : null,
                 language: typeof language === 'string' ? language.slice(0, 80) : 'en',
                 aspectRatio: ['9:16', '16:9'].includes(aspectRatio) ? aspectRatio : '9:16',
                 references: Array.isArray(references) ? references.slice(0, 30) : [],
@@ -1779,6 +1804,7 @@ Return ONLY valid JSON.`
                 voiceEnabled: voiceEnabled !== false,
                 soundEffectsEnabled: soundEffectsEnabled !== false,
                 agentMode: Boolean(agentMode),
+                deps,
             },
         };
     }
@@ -2083,42 +2109,11 @@ Return ONLY valid JSON.`
             const audioBuffer = await fs.promises.readFile(outputPath);
             if (!audioBuffer.length) return res.json({ transcript: '', words: [], segments: [], timingSource: 'empty-audio' });
             const durationSec = Math.max(1, Number(req.body?.durationSec) || 15);
-            const scriptHint = String(req.body?.scriptHint || '').trim().slice(0, 800);
 
-            // 1. Primary: Deepgram Nova-3 (via transcribeAudioBuffer); falls back to Whisper / faster-whisper
-            const dgFirst = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec });
-            if (dgFirst?.timingSource === 'deepgram-nova-3' && Array.isArray(dgFirst.words) && dgFirst.words.length > 0) {
-                const lastEnd = dgFirst.words[dgFirst.words.length - 1].end;
-                console.log(`[PIPELINE-C] Deepgram Nova-3 transcribed ${durationSec}s video: words=${dgFirst.words.length}, lastEnd=${lastEnd}s, lang=${dgFirst.language || 'auto'}`);
-                return res.json(dgFirst);
-            }
-
-            // 2. Fallback: local faster-whisper (with scriptHint)
-            try {
-                const scriptPath = path.resolve(process.cwd(), 'src/features/ZeroEdits/lib/story-transcribe.py');
-                if (fs.existsSync(scriptPath)) {
-                    const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
-                    const args = [scriptPath, outputPath, 'base', ...(scriptHint ? [scriptHint] : [])];
-                    const { stdout } = await execFileAsync(pyBin, args, { timeout: 60000, maxBuffer: 10 * 1024 * 1024 });
-                    const parsed = JSON.parse(String(stdout || '').trim().split('\n').pop() || '{}');
-                    if (Array.isArray(parsed.words) && parsed.words.length > 0) {
-                        const lastEnd = parsed.words[parsed.words.length - 1].end;
-                        console.log(`[PIPELINE-C] faster-whisper fallback transcribed ${durationSec}s video: words=${parsed.words.length}, lastEnd=${lastEnd}s, lang=${parsed.language || 'auto'}`);
-                        return res.json({
-                            transcript: parsed.text || '',
-                            words: parsed.words,
-                            segments: [],
-                            language: parsed.language || '',
-                            timingSource: 'faster-whisper',
-                        });
-                    }
-                }
-            } catch (whisperErr) {
-                console.warn('[PIPELINE-C] faster-whisper fallback warning:', whisperErr.message);
-            }
-            const result = dgFirst?.words?.length ? dgFirst : await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec });
+            // Deepgram Nova-3 ONLY (no Whisper / faster-whisper fallback)
+            const result = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec, nova3Only: true });
             const lastEnd = result.words?.length ? result.words[result.words.length - 1].end : 0;
-            console.log(`[PIPELINE-C] Transcribed ${durationSec}s video: source=${result.timingSource}, words=${result.words?.length || 0}, segments=${result.segments?.length || 0}, lastEnd=${lastEnd}s`);
+            console.log(`[PIPELINE-C] Deepgram Nova-3 transcribed ${durationSec}s video: words=${result.words?.length || 0}, segments=${result.segments?.length || 0}, lastEnd=${lastEnd}s, lang=${result.language || 'auto'}`);
             return res.json(result);
         } catch (error) {
             console.warn('[PIPELINE-C] Video transcription failed:', error.message);

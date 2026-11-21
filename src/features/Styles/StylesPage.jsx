@@ -56,6 +56,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualAction, manualActionLabel, manualUploadedReferences,
     mobileAiTab, setMobileAiTab, handleMobileDownload, isDownloading,
+    downloadFeedback, hasReadyBurnedShare, hasBurnableCC,
   } = useStylesPageState({ layoutMode });
 
   const DURATION_OPTIONS = ['10 sec', '15 sec', '20 sec', '30 sec', '35 sec', '40 sec', '45 sec', '55 sec', '60 sec'];
@@ -90,7 +91,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const mobileGalleryShare = useGalleryShareFile(
     activePreviewItem?.url,
     mobilePreviewFilename,
-    Boolean(activePreviewItem?.url && mobileAiTab === 'preview'),
+    Boolean(activePreviewItem?.url && mobileAiTab === 'preview' && !hasBurnableCC),
     activePreviewItem?.title || workspace.topic || 'ZeroLens Reel',
     mobilePreviewMediaKind
   );
@@ -338,10 +339,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                     type="button"
                     disabled={isDownloading || mobileGalleryShare.isSharing}
                     onClick={() => {
-                      const hasBurnableCC = activePreviewItem.kind === 'Videos' && !hideCaptions && aiStudioCaptionWords.length > 0;
                       if (hasBurnableCC) {
                         void handleMobileDownload(activePreviewItem);
-                      } else if (mobileGalleryShare.canShareFiles || mobileGalleryShare.isMobile) {
+                      } else if (mobileGalleryShare.isMobile && mobileGalleryShare.canShareFiles) {
                         void mobileGalleryShare.saveToGallery();
                       } else {
                         void handleMobileDownload(activePreviewItem);
@@ -349,18 +349,20 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                     }}
                     className="h-10 flex-1 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.28)] active:scale-[0.98] transition cursor-pointer disabled:opacity-60"
                   >
-                    {isDownloading || mobileGalleryShare.isSharing || (mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared) ? (
+                    {isDownloading || mobileGalleryShare.isSharing || (!hasBurnableCC && mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared) ? (
                       <Loader2 size={14} className="animate-spin" />
                     ) : (
                       <ImageDown size={14} />
                     )}
                     <span>
                       {isDownloading
-                        ? (!hideCaptions && aiStudioCaptionWords.length > 0 && activePreviewItem.kind === 'Videos' ? 'Burning CC…' : 'Saving…')
+                        ? (hasBurnableCC ? 'Burning CC…' : 'Saving…')
                         : mobileGalleryShare.isSharing
                         ? 'Opening Gallery…'
-                        : mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared
+                        : !hasBurnableCC && mobileGalleryShare.isPreparing && !mobileGalleryShare.isPrepared
                         ? 'Preparing…'
+                        : hasReadyBurnedShare
+                        ? 'Tap to Save to Gallery'
                         : 'Save to Gallery'}
                     </span>
                   </button>
@@ -376,9 +378,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                     {isDownloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                   </button>
                 </div>
-                {mobileGalleryShare.feedback && (
+                {(downloadFeedback || mobileGalleryShare.feedback) && (
                   <p className="text-[10.5px] text-center text-[#D5FF40]/90 leading-snug px-1">
-                    {mobileGalleryShare.feedback}
+                    {downloadFeedback || mobileGalleryShare.feedback}
                   </p>
                 )}
               </div>

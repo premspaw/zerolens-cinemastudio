@@ -4,6 +4,19 @@ import { fileURLToPath } from 'node:url';
 import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
 import { createRequire } from 'node:module';
 import { normalizeProductAdBrief, validateProductAdPlan } from './productAdContract.js';
+import {
+  classifyPipelineCInput,
+  compileClipPromptFromPlan,
+  enforceClipReferenceBudget,
+  estimateLanguageSpeakingDuration,
+  extractStyleBibleFromReferences,
+  getLanguageSpeakingPace,
+  splitAudioTranscriptIntoClips,
+  validatePipelineCPlan,
+} from './pipelineCContract.js';
+import { transcribeAudioBuffer } from '../routes/edits/shared/media.js';
+import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
+import { getCortexGuidance, recordCortexPreferencePair, recordCortexRun } from '../cortex/cortexBrain.js';
 import { extractGeminiUsage, mergeTokenUsages, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
 import { callGeminiModel } from '../routes/edits/shared/llm.js';
 import {
@@ -97,15 +110,52 @@ async function resolveReferenceImagePart(rawUrl) {
     clearTimeout(timer);
   }
 }
-const PIPELINE_C_PLAN_SCHEMA = {
-  type: 'OBJECT', required: ['status', 'title', 'templateId', 'storyArc', 'hookSuggestions', 'voiceover', 'characters', 'locations', 'props', 'references', 'clips', 'beats'],
+const STYLE_BIBLE_SCHEMA = {
+  type: 'OBJECT',
+  required: ['look', 'lensRange', 'cameraLanguage', 'lighting', 'colorGrade', 'paletteHex', 'textureGrain', 'productionDesignRules', 'forbiddenLooks'],
   properties: {
-    status: { type: 'STRING', enum: ['ready', 'needs_input'] }, issue: { type: 'STRING' }, title: { type: 'STRING' }, templateId: { type: 'STRING' }, storyArc: { type: 'STRING' }, hookSuggestions: { type: 'ARRAY', items: { type: 'STRING' } }, voiceover: { type: 'STRING' },
+    look: { type: 'STRING' },
+    lensRange: { type: 'STRING' },
+    cameraLanguage: { type: 'STRING' },
+    lighting: { type: 'STRING' },
+    colorGrade: { type: 'STRING' },
+    paletteHex: { type: 'ARRAY', items: { type: 'STRING' } },
+    textureGrain: { type: 'STRING' },
+    productionDesignRules: { type: 'STRING' },
+    forbiddenLooks: { type: 'STRING' },
+  },
+};
+
+const AUDIO_BIBLE_SCHEMA = {
+  type: 'OBJECT',
+  required: ['voice', 'roomTone', 'ambienceBed', 'musicPolicy'],
+  properties: {
+    voice: {
+      type: 'OBJECT',
+      required: ['age', 'accent', 'pitch', 'wpm', 'warmth'],
+      properties: {
+        age: { type: 'STRING' },
+        accent: { type: 'STRING' },
+        pitch: { type: 'STRING' },
+        wpm: { type: 'NUMBER' },
+        warmth: { type: 'STRING' },
+      },
+    },
+    roomTone: { type: 'STRING' },
+    ambienceBed: { type: 'STRING' },
+    musicPolicy: { type: 'STRING' },
+  },
+};
+
+const PIPELINE_C_PLAN_SCHEMA = {
+  type: 'OBJECT', required: ['status', 'title', 'templateId', 'storyArc', 'styleBible', 'audioBible', 'hookSuggestions', 'voiceover', 'characters', 'locations', 'props', 'references', 'clips', 'beats'],
+  properties: {
+    status: { type: 'STRING', enum: ['ready', 'needs_input'] }, issue: { type: 'STRING' }, wordCount: { type: 'INTEGER' }, estimatedSec: { type: 'NUMBER' }, maxSec: { type: 'NUMBER' }, title: { type: 'STRING' }, templateId: { type: 'STRING' }, storyArc: { type: 'STRING' }, styleBible: STYLE_BIBLE_SCHEMA, audioBible: AUDIO_BIBLE_SCHEMA, hookSuggestions: { type: 'ARRAY', items: { type: 'STRING' } }, voiceover: { type: 'STRING' },
     characters: { type: 'ARRAY', items: { type: 'OBJECT', required: ['characterId', 'name', 'appearance', 'wardrobe', 'voiceId', 'voiceDirection', 'referenceIds'], properties: { characterId: { type: 'STRING' }, name: { type: 'STRING' }, appearance: { type: 'STRING' }, wardrobe: { type: 'STRING' }, voiceId: { type: 'STRING' }, voiceDirection: { type: 'STRING' }, referenceIds: { type: 'ARRAY', items: { type: 'STRING' } } } } },
     locations: { type: 'ARRAY', items: { type: 'OBJECT', required: ['locationId', 'description', 'referenceIds'], properties: { locationId: { type: 'STRING' }, description: { type: 'STRING' }, referenceIds: { type: 'ARRAY', items: { type: 'STRING' } } } } },
     props: { type: 'ARRAY', items: { type: 'OBJECT', required: ['propId', 'description', 'referenceIds'], properties: { propId: { type: 'STRING' }, description: { type: 'STRING' }, referenceIds: { type: 'ARRAY', items: { type: 'STRING' } } } } },
     references: { type: 'ARRAY', items: { type: 'OBJECT', required: ['referenceId', 'kind', 'description', 'sourceAssetIds'], properties: { referenceId: { type: 'STRING' }, kind: { type: 'STRING' }, description: { type: 'STRING' }, sourceAssetIds: { type: 'ARRAY', items: { type: 'STRING' } } } } },
-    clips: { type: 'ARRAY', items: { type: 'OBJECT', required: ['clipIndex', 'startSec', 'durationSec', 'referenceIds', 'openingState', 'endingState', 'handoff'], properties: { clipIndex: { type: 'INTEGER' }, startSec: { type: 'NUMBER' }, durationSec: { type: 'NUMBER' }, referenceIds: { type: 'ARRAY', items: { type: 'STRING' } }, openingState: { type: 'STRING' }, endingState: { type: 'STRING' }, handoff: { type: 'OBJECT', required: ['type', 'match', 'nextAction', 'audio'], properties: { type: { type: 'STRING', enum: ['continuation', 'intentional_cut'] }, match: { type: 'STRING' }, nextAction: { type: 'STRING' }, audio: { type: 'STRING' } } } } } },
+    clips: { type: 'ARRAY', items: { type: 'OBJECT', required: ['clipIndex', 'startSec', 'durationSec', 'referenceIds', 'openingState', 'endingState', 'openingAudio', 'endingAudio', 'handoff'], properties: { clipIndex: { type: 'INTEGER' }, startSec: { type: 'NUMBER' }, durationSec: { type: 'NUMBER' }, referenceIds: { type: 'ARRAY', maxItems: '4', items: { type: 'STRING' } }, openingState: { type: 'STRING' }, endingState: { type: 'STRING' }, openingAudio: { type: 'STRING' }, endingAudio: { type: 'STRING' }, handoff: { type: 'OBJECT', required: ['type', 'match', 'nextAction', 'audio'], properties: { type: { type: 'STRING', enum: ['continuation', 'intentional_cut'] }, match: { type: 'STRING' }, nextAction: { type: 'STRING' }, audio: { type: 'STRING' } } } } } },
     beats: { type: 'ARRAY', items: { type: 'OBJECT', required: ['beatId', 'storySceneId', 'locationIds', 'characterIds', 'clipIndex', 'globalStartSec', 'globalEndSec', 'startSec', 'endSec', 'label', 'visual', 'camera', 'spokenLines', 'ambience', 'sfxCues', 'openingState', 'endingState'], properties: { beatId: { type: 'INTEGER' }, storySceneId: { type: 'STRING' }, locationIds: { type: 'ARRAY', items: { type: 'STRING' } }, characterIds: { type: 'ARRAY', items: { type: 'STRING' } }, clipIndex: { type: 'INTEGER' }, globalStartSec: { type: 'NUMBER' }, globalEndSec: { type: 'NUMBER' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' }, label: { type: 'STRING' }, visual: { type: 'STRING' }, camera: { type: 'STRING' }, spokenLines: { type: 'ARRAY', items: { type: 'OBJECT', required: ['speakerId', 'text', 'delivery', 'startSec', 'endSec'], properties: { speakerId: { type: 'STRING' }, text: { type: 'STRING' }, delivery: { type: 'STRING' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' } } } }, ambience: { type: 'STRING' }, sfxCues: { type: 'ARRAY', items: { type: 'OBJECT', required: ['description', 'visibleTrigger', 'startSec', 'endSec'], properties: { description: { type: 'STRING' }, visibleTrigger: { type: 'STRING' }, startSec: { type: 'NUMBER' }, endSec: { type: 'NUMBER' } } } }, openingState: { type: 'STRING' }, endingState: { type: 'STRING' } } } },
   },
 };
@@ -191,9 +241,28 @@ function spokenTextToTimedLines(text, timedBeats) {
   return result;
 }
 
-export async function planPipelineCStory({ input, duration, beatDurations, templateId, templateSettings, userOverrides = {}, inputType = 'topic_or_brief', language = 'en', aspectRatio = '9:16', references = [], voice, voiceEnabled, soundEffectsEnabled, agentMode = false, onAgentProgress = null }) {
+export async function planPipelineCStory({ input, duration, beatDurations, templateId, templateSettings, userOverrides = {}, inputType = 'topic_or_brief', contentSource, styleSource, styleText = '', audio = null, voiceReferenceUrl = null, language = 'en', aspectRatio = '9:16', references = [], voice, voiceEnabled, soundEffectsEnabled, agentMode = false, onAgentProgress = null, deps = {} }) {
   const template = PIPELINE_C_TEMPLATES[templateId];
   if (!template) throw fail(`Unknown Pipeline C template ID: ${templateId || '(missing)'}`, 400);
+
+  // Step 1: Classify input into the 3 orthogonal axes (contentSource, styleSource, audio.role)
+  const classified = classifyPipelineCInput({
+    input,
+    inputType,
+    contentSource,
+    styleSource,
+    styleText,
+    templateId,
+    userOverrides,
+    references,
+    audio,
+    voiceReferenceUrl,
+  });
+  const languagePace = getLanguageSpeakingPace(language);
+  const scriptTimingEstimate = classified.contentSource === 'script'
+    ? estimateLanguageSpeakingDuration(input, language)
+    : null;
+
   // Product Ad inputs are normalized before any creative model receives them.
   const adBrief = templateId === 'productAd'
     ? normalizeProductAdBrief({ input, duration, aspectRatio, language, references, userOverrides })
@@ -210,15 +279,101 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       : authError?.message || 'Check GOOGLE_APPLICATION_CREDENTIALS and the service-account permissions.';
     throw Object.assign(new Error(`Pipeline C could not initialize Vertex AI: ${authDetail}`), { status: 503 });
   }
-  const schedule = buildClipSchedule(Number(duration), beatDurations.map(Number));
+
+  // Step 2: Code-side audio transcription + pause-aware clip splitting when audio.role === 'voice'
+  let audioSegments = Array.isArray(classified.audio.segments) && classified.audio.segments.length
+    ? classified.audio.segments
+    : [];
+  let effectiveDuration = Number(duration);
+  let schedule = buildClipSchedule(effectiveDuration, beatDurations.map(Number));
+
+  if (classified.audio.role === 'voice' && !audioSegments.length && classified.audio.url) {
+    try {
+      let audioBuffer = null;
+      let audioMime = 'audio/mpeg';
+      const dataMatch = String(classified.audio.url).match(/^data:(audio\/[a-z0-9.+-]+);base64,(.+)$/i);
+      if (dataMatch) {
+        audioMime = dataMatch[1];
+        audioBuffer = Buffer.from(dataMatch[2], 'base64');
+      } else if (/^https:\/\//i.test(classified.audio.url)) {
+        const fetched = await fetchAllowedProxyResource(classified.audio.url, { maxBytes: 30 * 1024 * 1024, timeoutMs: 45000 });
+        audioBuffer = fetched.buffer;
+        audioMime = fetched.contentType || 'audio/mpeg';
+      }
+      if (audioBuffer && audioBuffer.length > 0) {
+        const transcribed = await transcribeAudioBuffer({
+          deps,
+          audioBuffer,
+          mimeType: audioMime,
+          durationSec: classified.audio.durationSec || effectiveDuration,
+          nova3Only: true,
+        });
+        if (Array.isArray(transcribed?.words) && transcribed.words.length > 0) {
+          const splitResult = splitAudioTranscriptIntoClips(
+            transcribed.words,
+            classified.audio.durationSec || effectiveDuration
+          );
+          audioSegments = splitResult.audioSegments;
+          effectiveDuration = splitResult.totalDurationSec;
+          schedule = {
+            clips: splitResult.clips,
+            beats: splitResult.audioSegments.map((seg, i) => ({
+              beatId: i + 1,
+              clipIndex: seg.clipIndex,
+              globalStartSec: seg.startSec,
+              globalEndSec: seg.endSec,
+              startSec: 0,
+              endSec: seg.durationSec,
+            })),
+          };
+          classified.audio.segments = audioSegments;
+          classified.audio.transcript = transcribed.transcript || audioSegments.map((s) => s.transcript).join(' ').trim();
+        }
+      }
+    } catch (audioErr) {
+      console.warn('[PIPELINE-C] Voice audio transcription/splitting skipped:', audioErr?.message || audioErr);
+    }
+  } else if (classified.audio.role === 'voice' && audioSegments.length > 0) {
+    schedule = {
+      clips: audioSegments.map((seg, idx) => ({
+        clipIndex: Number(seg.clipIndex) || idx + 1,
+        startSec: Number(seg.startSec) || 0,
+        durationSec: Math.min(15, Math.max(1, Number(seg.durationSec) || (Number(seg.endSec) - Number(seg.startSec)) || 10)),
+      })),
+      beats: audioSegments.map((seg, idx) => {
+        const dur = Math.min(15, Math.max(1, Number(seg.durationSec) || (Number(seg.endSec) - Number(seg.startSec)) || 10));
+        return {
+          beatId: idx + 1,
+          clipIndex: Number(seg.clipIndex) || idx + 1,
+          globalStartSec: Number(seg.startSec) || 0,
+          globalEndSec: (Number(seg.startSec) || 0) + dur,
+          startSec: 0,
+          endSec: dur,
+        };
+      }),
+    };
+    effectiveDuration = schedule.clips.reduce((s, c) => s + c.durationSec, 0);
+  }
+  schedule.totalDuration = effectiveDuration;
+
   const prioritizedRefs = [
     ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind === 'product' && (ref?.url || ref?.imageUrl)),
-    ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind !== 'product' && (ref?.url || ref?.imageUrl)),
+    ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind === 'style' && (ref?.url || ref?.imageUrl)),
+    ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind !== 'product' && ref?.kind !== 'style' && (ref?.url || ref?.imageUrl)),
   ].slice(0, 4);
   const resolvedRefParts = (await Promise.all(prioritizedRefs.map(async (ref) => {
     const part = await resolveReferenceImagePart(ref.url || ref.imageUrl);
     return part ? { ref, part } : null;
   }))).filter(Boolean);
+
+  // Extract styleBible upfront from reference images when styleSource === 'reference_images'
+  const styleRefParts = resolvedRefParts
+    .filter(({ ref }) => ['style', 'mood', 'look'].includes(String(ref?.kind || ref?.referenceType || '').toLowerCase()))
+    .map(({ part }) => part);
+  const extractedStyleBible = classified.styleSource === 'reference_images' && styleRefParts.length > 0
+    ? await extractStyleBibleFromReferences({ client, styleRefParts, styleText: classified.styleText })
+    : null;
+
   let agentBrief = null;
   let knowledgeUsage = null;
   const agentTrace = [];
@@ -238,7 +393,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       input,
       resolvedRefParts,
       templateId,
-      duration,
+      duration: effectiveDuration,
       aspectRatio,
       language,
     });
@@ -265,107 +420,227 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       agentTrace: [...agentTrace],
     });
   }
-  const systemInstruction = agentMode
+  const baseSystemInstruction = agentMode
     ? buildAgentSystemPrompt(templateId, getPipelineCArgonSystemPrompt(templateId), agentBrief)
     : getPipelineCArgonSystemPrompt(templateId);
-  const request = JSON.stringify({ mode: 'PLAN', ...(agentMode ? { agentMode: true, agentBrief } : {}), template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, dynamicBeatPacing: true, beatDurationRule: 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.', suggestedBaselineBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset. Keep vocal identity, pitch, pace, and cadence continuous across every clip boundary.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
+  const cortexGuidance = !agentMode
+    ? await getCortexGuidance({
+        pipeline: 'pipeline-c',
+        templateId,
+        language,
+        durationSec: effectiveDuration,
+      }).catch(() => ({ text: '', patternsCount: 0, rulesCount: 0 }))
+    : { text: '', patternsCount: 0, rulesCount: 0 };
+  const systemInstruction = cortexGuidance.text
+    ? `${baseSystemInstruction}\n\n${cortexGuidance.text}`
+    : baseSystemInstruction;
+  const isExternalVoice = classified.audio.role === 'voice';
+  const isExternalMusic = classified.audio.role === 'music';
+  const request = JSON.stringify({
+    mode: 'PLAN',
+    ...(agentMode ? { agentMode: true, agentBrief } : {}),
+    contentSource: classified.contentSource,
+    styleSource: classified.styleSource,
+    ...(classified.styleText ? { styleText: classified.styleText } : {}),
+    ...(extractedStyleBible ? { extractedStyleBible } : {}),
+    audio: {
+      role: classified.audio.role,
+      ...(classified.audio.durationSec ? { durationSec: classified.audio.durationSec } : {}),
+      ...(audioSegments.length ? { segments: audioSegments.map(({ clipIndex, startSec, endSec, durationSec, transcript }) => ({ clipIndex, startSec, endSec, durationSec, transcript })) } : {}),
+    },
+    template: { ...template, settings: templateSettings || template.settings || {} },
+    ...(adBrief ? { adBrief } : { userOverrides, userInput: input }),
+    inputType,
+    language,
+    languagePace,
+    ...(scriptTimingEstimate ? { scriptTimingEstimate: { wordCount: scriptTimingEstimate.wordCount, estimatedSec: scriptTimingEstimate.estimatedSec, maxSec: effectiveDuration } } : {}),
+    aspectRatio,
+    durationSec: effectiveDuration,
+    clipSchedule: schedule.clips,
+    referenceBudgetMax: 4,
+    dynamicBeatPacing: true,
+    beatDurationRule: 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.',
+    suggestedBaselineBeats: schedule.beats,
+    references,
+    attachedVisualInspectionCount: resolvedRefParts.length,
+    voice: {
+      enabled: !isExternalVoice && voiceEnabled !== false,
+      selection: voice || 'default narrator',
+      requirement: isExternalVoice
+        ? 'Supplied audio IS the spoken track. Leave spokenLines empty [] on every beat and build visuals matching the supplied audio.segments transcripts and startSec/endSec.'
+        : voiceEnabled === false
+          ? 'No speech.'
+          : 'Write exact timed spoken lines and detailed per-line performance direction. Keep vocal identity, pitch, pace, and cadence continuous across every clip boundary.',
+    },
+    sound: {
+      effectsEnabled: soundEffectsEnabled !== false,
+      musicEnabled: false,
+      musicPostMix: isExternalMusic,
+      requirement: isExternalMusic
+        ? 'Generate NO music; user music track is mixed once in post. Match visual pacing and mood to the music.'
+        : soundEffectsEnabled === false
+          ? 'No foreground SFX.'
+          : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.',
+    },
+  });
   const userParts = [
     ...resolvedRefParts.map(({ part }) => part),
     {
       text: resolvedRefParts.length
-        ? `Analyze the ${resolvedRefParts.length} attached reference image(s) deeply (exact product shape, materials, colors, visible branding/label, texture, and design details) and use those exact visual facts to craft the script, ad concepts, and detailed keyframe/camera prompts.\n\n${request}`
+        ? `Analyze the ${resolvedRefParts.length} attached reference image(s) deeply (exact product shape, materials, colors, visible branding/label, texture, and design details) and use those exact visual facts to craft the styleBible, script, and detailed shot prompts.\n\n${request}`
         : request,
     },
   ];
   const candidateModels = agentMode
     ? [...CREATIVE_DIRECTOR_CANDIDATE_MODELS]
-    : [
-        process.env.PIPELINE_C_PLANNER_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
-        process.env.CODER_MODEL || 'gemini-4-neon',
-        process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon',
-      ];
-  let response;
-  let modelUsed = candidateModels[0];
-  for (const model of candidateModels) {
-    try {
-      console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}, agentMode=${Boolean(agentMode)}`);
-      const isThinking = /hydrogen|neon|argon|thinking/i.test(model);
-      const thinkingLevel = /argon/i.test(model) ? 'MEDIUM' : 'LOW';
-      const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
-        model,
-        contents: [{ role: 'user', parts: userParts }],
-        config: {
-          systemInstruction,
-          ...(agentMode ? { httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS } } : {}),
-          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel } } : {}),
-          ...(useJsonMime ? { responseMimeType: 'application/json' } : {}),
-          ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
-          maxOutputTokens: 12000,
-        },
-      });
+    : [...new Set([
+        process.env.PIPELINE_C_PLANNER_MODEL || process.env.CODER_MODEL || 'gemini-4-neon',
+        process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen',
+      ].filter(Boolean))];
+  const invokePlannerModel = async (partsToSend, promptTextFallback) => {
+    let localResponse;
+    let localModelUsed = candidateModels[0];
+    for (const model of candidateModels) {
       try {
-        response = await baseCall(true, true);
-      } catch (strictErr) {
-        const sMsg = String(strictErr?.message || '');
-        if (/RESOURCE_EXHAUSTED|429/i.test(sMsg) || strictErr?.status === 429) {
-          console.warn(`[PIPELINE-C] ${model} rate-limited (429), backing off 3s before retry...`);
-          await new Promise((r) => setTimeout(r, 3000));
-          response = await baseCall(true, true);
-        } else if (strictErr?.status === 400 || /INVALID_ARGUMENT/i.test(sMsg)) {
-          console.warn(`[PIPELINE-C] ${model} rejected strict schema/thinking (400), retrying in relaxed JSON mode...`);
-          try {
-            response = await baseCall(false, true);
-          } catch (relaxedErr) {
-            if (relaxedErr?.status === 400 || /INVALID_ARGUMENT/i.test(String(relaxedErr?.message || ''))) {
-              console.warn(`[PIPELINE-C] ${model} rejected responseMimeType (400), retrying in plain JSON text mode...`);
-              response = await baseCall(false, false);
-            } else {
-              throw relaxedErr;
-            }
-          }
-        } else {
-          throw strictErr;
-        }
-      }
-      modelUsed = model;
-      break;
-    } catch (providerError) {
-      console.warn(`[PIPELINE-C] Model ${model} failed, attempting fallback:`, providerError.message);
-      const providerCode = providerError?.code || providerError?.cause?.code;
-      const providerDetail = String(providerError?.message || 'Unknown provider error').slice(0, 1200);
-      if (providerCode === 'ETIMEDOUT' || providerCode === 'DEADLINE_EXCEEDED' || /timed? ?out|deadline exceeded|aborted/i.test(providerDetail)) {
-        throw fail(`Vertex model ${model} timed out while planning the story: ${providerDetail}`, 504);
-      }
-      if (model === candidateModels[candidateModels.length - 1]) {
-        try {
-          console.warn('[PIPELINE-C] All direct @google/genai calls failed; attempting callGeminiModel REST fallback...');
-          const llmFallback = await callGeminiModel({
+        console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}, agentMode=${Boolean(agentMode)}, contentSource=${classified.contentSource}, styleSource=${classified.styleSource}, audioRole=${classified.audio.role}`);
+        const isThinking = /hydrogen|neon|argon|thinking/i.test(model);
+        const thinkingLevel = /argon/i.test(model) ? 'MEDIUM' : 'LOW';
+        const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts: partsToSend }],
+          config: {
             systemInstruction,
-            userPrompt: request,
-            jsonMode: true,
-            thinkingLevel: 'low',
+            ...(agentMode ? { httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS } } : {}),
+            ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel } } : {}),
+            ...(useJsonMime ? { responseMimeType: 'application/json' } : {}),
+            ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
             maxOutputTokens: 12000,
-            preferredModels: candidateModels,
-            timeoutMs: plannerTimeoutMs,
-          });
-          response = { text: llmFallback.text, usageMetadata: llmFallback.usageMetadata || null };
-          modelUsed = llmFallback.modelUsed || model;
-          break;
-        } catch (restErr) {
-          const providerStatus = Number(restErr?.status || providerError?.status || providerError?.statusCode);
-          const detail = String(restErr?.message || providerDetail).slice(0, 1200);
-          console.error(`[PIPELINE-C] All planner candidate models failed:`, detail);
-          const responseStatus = Number.isFinite(providerStatus) && providerStatus >= 400 && providerStatus < 500 ? providerStatus : 502;
-          throw fail(`Story planner request failed${Number.isFinite(providerStatus) ? ` (provider HTTP ${providerStatus})` : ''}: ${detail}`, responseStatus);
+          },
+        });
+        try {
+          localResponse = await baseCall(true, true);
+        } catch (strictErr) {
+          const sMsg = String(strictErr?.message || '');
+          if (/RESOURCE_EXHAUSTED|429/i.test(sMsg) || strictErr?.status === 429) {
+            console.warn(`[PIPELINE-C] ${model} rate-limited (429), backing off 3s before retry...`);
+            await new Promise((r) => setTimeout(r, 3000));
+            localResponse = await baseCall(true, true);
+          } else if (strictErr?.status === 400 || /INVALID_ARGUMENT/i.test(sMsg)) {
+            console.warn(`[PIPELINE-C] ${model} rejected strict schema/thinking (400), retrying in relaxed JSON mode...`);
+            try {
+              localResponse = await baseCall(false, true);
+            } catch (relaxedErr) {
+              if (relaxedErr?.status === 400 || /INVALID_ARGUMENT/i.test(String(relaxedErr?.message || ''))) {
+                console.warn(`[PIPELINE-C] ${model} rejected responseMimeType (400), retrying in plain JSON text mode...`);
+                localResponse = await baseCall(false, false);
+              } else {
+                throw relaxedErr;
+              }
+            }
+          } else {
+            throw strictErr;
+          }
+        }
+        localModelUsed = model;
+        break;
+      } catch (providerError) {
+        console.warn(`[PIPELINE-C] Model ${model} failed, attempting fallback:`, providerError.message);
+        const providerCode = providerError?.code || providerError?.cause?.code;
+        const providerDetail = String(providerError?.message || 'Unknown provider error').slice(0, 1200);
+        if (providerCode === 'ETIMEDOUT' || providerCode === 'DEADLINE_EXCEEDED' || /timed? ?out|deadline exceeded|aborted/i.test(providerDetail)) {
+          throw fail(`Vertex model ${model} timed out while planning the story: ${providerDetail}`, 504);
+        }
+        if (model === candidateModels[candidateModels.length - 1]) {
+          try {
+            console.warn('[PIPELINE-C] All direct @google/genai calls failed; attempting callGeminiModel REST fallback...');
+            const llmFallback = await callGeminiModel({
+              systemInstruction,
+              userPrompt: promptTextFallback,
+              jsonMode: true,
+              thinkingLevel: 'low',
+              maxOutputTokens: 12000,
+              preferredModels: candidateModels,
+              timeoutMs: plannerTimeoutMs,
+            });
+            localResponse = { text: llmFallback.text, usageMetadata: llmFallback.usageMetadata || null };
+            localModelUsed = llmFallback.modelUsed || model;
+            break;
+          } catch (restErr) {
+            const providerStatus = Number(restErr?.status || providerError?.status || providerError?.statusCode);
+            const detail = String(restErr?.message || providerDetail).slice(0, 1200);
+            console.error(`[PIPELINE-C] All planner candidate models failed:`, detail);
+            const responseStatus = Number.isFinite(providerStatus) && providerStatus >= 400 && providerStatus < 500 ? providerStatus : 502;
+            throw fail(`Story planner request failed${Number.isFinite(providerStatus) ? ` (provider HTTP ${providerStatus})` : ''}: ${detail}`, responseStatus);
+          }
         }
       }
     }
-  }
+    return { response: localResponse, modelUsed: localModelUsed };
+  };
+
+  let { response, modelUsed } = await invokePlannerModel(userParts, request);
   let plan;
   try { plan = parseJson(response.text); } catch (error) { throw fail(`${modelUsed} returned an invalid JSON story plan: ${error.message}`); }
-  if (plan?.status === 'needs_input') throw fail(plan.issue || 'The supplied script needs adjustment before generation.', 422);
+  if (plan?.status === 'needs_input') {
+    const metrics = plan.wordCount || plan.estimatedSec || plan.maxSec
+      ? ` (wordCount=${plan.wordCount ?? scriptTimingEstimate?.wordCount ?? 0}, estimatedSec=${plan.estimatedSec ?? scriptTimingEstimate?.estimatedSec ?? 0}s, maxSec=${plan.maxSec ?? effectiveDuration}s)`
+      : '';
+    throw fail(`${plan.issue || 'The supplied script cannot fit the requested duration.'}${metrics}`, 422);
+  }
   if (!plan || typeof plan !== 'object') {
     throw fail(`${modelUsed} returned an empty story plan. Please retry.`);
+  }
+
+  // Code validation pass BEFORE normalization: retry once with exact diff/errors if hard contract fails
+  let validationRetried = false;
+  let rejectedDraftForDpo = null;
+  let validationRetryReasons = [];
+  const initialValidation = validatePipelineCPlan(plan, {
+    contentSource: classified.contentSource,
+    styleSource: classified.styleSource,
+    audio: classified.audio,
+    input,
+    schedule,
+    voiceEnabled: !isExternalVoice && voiceEnabled !== false,
+  });
+  if (!initialValidation.ok) {
+    validationRetried = true;
+    rejectedDraftForDpo = plan;
+    validationRetryReasons = [...initialValidation.errors];
+    console.warn(`[PIPELINE-C] Code validation failed (${initialValidation.errors.length} error(s)); retrying once with exact diff:`, initialValidation.errors);
+    const repairText = [
+      'VALIDATION REPAIR REQUIRED — Fix every code-detected contract error below and return the complete repaired JSON plan.',
+      'ERRORS:',
+      ...initialValidation.errors.map((e, i) => `${i + 1}. ${e}`),
+      initialValidation.scriptDiff && !initialValidation.scriptDiff.exactMatch
+        ? `VERBATIM SCRIPT DIFF: ${JSON.stringify(initialValidation.scriptDiff)}`
+        : '',
+      '',
+      'PREVIOUS DRAFT JSON:',
+      JSON.stringify(plan).slice(0, 24000),
+      '',
+      'ORIGINAL REQUEST:',
+      request,
+    ].filter(Boolean).join('\n');
+    try {
+      const retryRes = await invokePlannerModel(
+        [...resolvedRefParts.map(({ part }) => part), { text: repairText }],
+        repairText
+      );
+      const repairedPlan = parseJson(retryRes.response?.text);
+      if (repairedPlan?.status === 'needs_input') {
+        const metrics = ` (wordCount=${repairedPlan.wordCount ?? scriptTimingEstimate?.wordCount ?? 0}, estimatedSec=${repairedPlan.estimatedSec ?? scriptTimingEstimate?.estimatedSec ?? 0}s, maxSec=${repairedPlan.maxSec ?? effectiveDuration}s)`;
+        throw fail(`${repairedPlan.issue || 'The supplied script cannot fit the requested duration.'}${metrics}`, 422);
+      }
+      if (repairedPlan && typeof repairedPlan === 'object') {
+        plan = repairedPlan;
+        response = retryRes.response;
+        modelUsed = retryRes.modelUsed;
+      }
+    } catch (repairErr) {
+      if (repairErr?.status === 422) throw repairErr;
+      console.warn('[PIPELINE-C] Validation repair retry failed; continuing with normalized initial plan:', repairErr?.message || repairErr);
+    }
   }
   plan.status = 'ready';
   plan.characters = Array.isArray(plan.characters) ? plan.characters : [];
@@ -518,17 +793,55 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   schedule.beats = normalizedTimingSchedule;
   plan.beats = normalizedBeats;
 
-  // Align clips to the authoritative clip schedule.
+  // Normalize top-level styleBible and audioBible so every clip inherits identical visual & audio anchors
+  const fallbackStyle = extractedStyleBible || {};
+  plan.styleBible = {
+    look: String(plan.styleBible?.look || fallbackStyle.look || classified.styleText || template.style || 'Coherent cinematic visual style').trim(),
+    lensRange: String(plan.styleBible?.lensRange || fallbackStyle.lensRange || '35mm–85mm prime').trim(),
+    cameraLanguage: String(plan.styleBible?.cameraLanguage || fallbackStyle.cameraLanguage || template.settings?.camera || 'Motivated stable camera movement and clean cuts').trim(),
+    lighting: String(plan.styleBible?.lighting || fallbackStyle.lighting || 'Motivated directional key light with natural fill').trim(),
+    colorGrade: String(plan.styleBible?.colorGrade || fallbackStyle.colorGrade || 'Balanced natural film contrast and consistent white balance').trim(),
+    paletteHex: Array.isArray(plan.styleBible?.paletteHex) && plan.styleBible.paletteHex.length
+      ? plan.styleBible.paletteHex.map(String)
+      : Array.isArray(fallbackStyle.paletteHex) && fallbackStyle.paletteHex.length
+        ? fallbackStyle.paletteHex.map(String)
+        : ['#111318', '#F2EDE4', '#D4A373'],
+    textureGrain: String(plan.styleBible?.textureGrain || fallbackStyle.textureGrain || 'Fine organic surface texture, no plastic sheen').trim(),
+    productionDesignRules: String(plan.styleBible?.productionDesignRules || fallbackStyle.productionDesignRules || 'Consistent wardrobe, props, and spatial geography across clips').trim(),
+    forbiddenLooks: String(plan.styleBible?.forbiddenLooks || fallbackStyle.forbiddenLooks || 'No morphing, no watermarks, no burned text, no unmotivated style drift').trim(),
+  };
+
+  const rawVoiceBible = plan.audioBible?.voice && typeof plan.audioBible.voice === 'object' ? plan.audioBible.voice : {};
+  plan.audioBible = {
+    voice: {
+      age: String(rawVoiceBible.age || 'Consistent adult').trim(),
+      accent: String(rawVoiceBible.accent || language || 'Consistent natural accent').trim(),
+      pitch: String(rawVoiceBible.pitch || 'Mid-range steady').trim(),
+      wpm: Number.isFinite(Number(rawVoiceBible.wpm)) && Number(rawVoiceBible.wpm) > 0 ? Number(rawVoiceBible.wpm) : languagePace.wpm,
+      warmth: String(rawVoiceBible.warmth || 'Warm natural presence').trim(),
+    },
+    roomTone: String(plan.audioBible?.roomTone || 'Consistent quiet natural room tone').trim(),
+    ambienceBed: String(plan.audioBible?.ambienceBed || 'Location-matched subtle natural ambience').trim(),
+    musicPolicy: isExternalMusic
+      ? 'No generated music; user music track mixed once in post over the stitched video.'
+      : isExternalVoice
+        ? 'Supplied external voice track is authoritative; no generated speech or music.'
+        : String(plan.audioBible?.musicPolicy || 'No generated music.').trim(),
+  };
+
+  // Align clips to the authoritative clip schedule, enforce <= 4 refs & openingAudio/endingAudio continuity.
   const rawClips = Array.isArray(plan.clips) ? plan.clips : [];
   plan.clips = schedule.clips.map((expected, index) => {
     const source = rawClips[index] || {};
     const clipBeats = plan.beats.filter((b) => Number(b.clipIndex) === expected.clipIndex);
+    const audioSegment = audioSegments[index] || null;
     const defaultHandoff = {
       type: index === 0 ? 'intentional_cut' : 'continuation',
       match: 'Preserve character identity, wardrobe, lighting temperature, and spatial continuity.',
       nextAction: clipBeats[0]?.visual || 'Continue the visual narrative smoothly.',
-      audio: 'Carry natural room tone cleanly across the transition.',
+      audio: plan.audioBible.roomTone,
     };
+    const defaultAudioAnchor = `${plan.audioBible.roomTone}; ${plan.audioBible.ambienceBed}`;
     return {
       ...source,
       clipIndex: expected.clipIndex,
@@ -537,6 +850,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       referenceIds: Array.isArray(source.referenceIds) ? source.referenceIds : [],
       openingState: String(source.openingState || clipBeats[0]?.openingState || 'Clean opening frame matching scene continuity.').trim(),
       endingState: String(source.endingState || clipBeats.at(-1)?.endingState || 'Stable terminal frame ready for handoff.').trim(),
+      openingAudio: String(source.openingAudio || defaultAudioAnchor).trim(),
+      endingAudio: String(source.endingAudio || source.handoff?.audio || defaultAudioAnchor).trim(),
+      ...(audioSegment ? { audioSegment: { startSec: audioSegment.startSec, endSec: audioSegment.endSec, durationSec: audioSegment.durationSec, transcript: audioSegment.transcript } } : {}),
       handoff: source.handoff && typeof source.handoff === 'object'
         ? {
             type: source.handoff.type === 'continuation' || source.handoff.type === 'intentional_cut' ? source.handoff.type : defaultHandoff.type,
@@ -547,6 +863,13 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         : defaultHandoff,
     };
   });
+
+  // Lock clip[i].openingAudio === clip[i-1].endingAudio for seamless audio continuity across clips
+  for (let i = 1; i < plan.clips.length; i += 1) {
+    if (plan.clips[i - 1]?.endingAudio) {
+      plan.clips[i].openingAudio = plan.clips[i - 1].endingAudio;
+    }
+  }
 
   const characterIds = new Set((plan.characters || []).map((character) => character.characterId));
   const characterForName = (name) => plan.characters?.find((character) => character.name?.toLowerCase() === String(name || '').trim().toLowerCase());
@@ -560,10 +883,10 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   };
   const locationIds = new Set((plan.locations || []).map((location) => location.locationId));
   const fallbackLocationId = plan.locations[0]?.locationId;
-  const referenceIds = new Set((plan.references || []).map((reference) => reference.referenceId));
 
+  // Enforce hard max-4 reference budget per clip in priority order
   plan.clips.forEach((clip) => {
-    clip.referenceIds = (clip.referenceIds || []).filter((id) => referenceIds.has(id));
+    clip.referenceIds = enforceClipReferenceBudget(clip, plan, 4);
   });
 
   plan.beats.forEach((beat, index) => {
@@ -611,7 +934,8 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       };
     });
 
-    if (voiceEnabled === false) {
+    // External voice track or speech-off: spokenLines MUST remain empty []
+    if (isExternalVoice || voiceEnabled === false) {
       beat.spokenLines = [];
       return;
     }
@@ -644,14 +968,15 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     });
   });
 
-  if (voiceEnabled !== false && !plan.beats.some((beat) => beat.spokenLines.length)) {
-    const fallbackSpeech = String(plan.voiceover || plan.storyArc || (inputType === 'verbatim_script' ? input : '') || '').trim();
+  if (!isExternalVoice && voiceEnabled !== false && !plan.beats.some((beat) => beat.spokenLines.length)) {
+    const fallbackSpeech = String(plan.voiceover || plan.storyArc || (classified.contentSource === 'script' ? input : '') || '').trim();
     if (fallbackSpeech) {
       spokenTextToTimedLines(fallbackSpeech, schedule.beats).forEach((lines, index) => { plan.beats[index].spokenLines = lines; });
     }
   }
   const allLines = plan.beats.flatMap((beat) => beat.spokenLines);
-  if ((templateId === 'zack3d' || templateId === 'productAd') && voiceEnabled !== false && allLines.length) {
+  // Only apply template opening hook delivery arcs for briefs (never override user's supplied script or voice audio)
+  if (classified.contentSource === 'brief' && !isExternalVoice && (templateId === 'zack3d' || templateId === 'productAd') && voiceEnabled !== false && allLines.length) {
     const originalHookDirection = String(allLines[0].delivery || '');
     const hookDirection = templateId === 'productAd'
       ? 'PRODUCT AD HOOK: begin immediately with natural curiosity or recognition of the supplied customer need; emphasize the product-relevant question without sounding like an announcer or making an unsupported claim.'
@@ -662,18 +987,56 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       allLines[1].delivery = `AFTER THE HOOK: relax into a warm, clear, natural conversational tone at a calmer pace while keeping the viewer curious. ${originalFollowDirection}`.trim();
     }
   }
-  if (voiceEnabled !== false && !allLines.length) {
+  if (!isExternalVoice && voiceEnabled !== false && !allLines.length) {
     throw fail(`${modelUsed} returned no timed spoken lines for a speech-enabled video. Please retry.`);
   }
-  const transcript = allLines.map((line) => line.text).join(' ').trim();
+  const transcript = isExternalVoice
+    ? (classified.audio.transcript || audioSegments.map((s) => s.transcript).filter(Boolean).join(' ').trim())
+    : allLines.map((line) => line.text).join(' ').trim();
   if (transcript) {
     plan.voiceover = transcript;
   } else if (voiceEnabled === false) {
     plan.voiceover = '';
   }
+
+  // Final post-normalization code validation report + deterministic per-clip prompt compilation
+  const finalValidation = validatePipelineCPlan(plan, {
+    contentSource: classified.contentSource,
+    styleSource: classified.styleSource,
+    audio: classified.audio,
+    input,
+    schedule,
+    voiceEnabled: !isExternalVoice && voiceEnabled !== false,
+  });
+  plan.inputClassification = {
+    contentSource: classified.contentSource,
+    styleSource: classified.styleSource,
+    audioRole: classified.audio.role,
+    ...(isExternalVoice ? { asrProvider: 'deepgram-nova-3' } : {}),
+    languagePace,
+  };
+  plan.validationReport = finalValidation;
+  if (audioSegments.length) {
+    plan.audioSegments = audioSegments;
+  }
+
+  // Compile each clip's prompt deterministically in code from verbatim styleBible + audioBible + clip beats
+  plan.clips = plan.clips.map((clip) => ({
+    ...clip,
+    compiledPrompt: compileClipPromptFromPlan({
+      clip,
+      clipBeats: plan.beats.filter((beat) => Number(beat.clipIndex) === Number(clip.clipIndex)),
+      plan,
+      audioRole: classified.audio.role,
+      soundEffectsEnabled: soundEffectsEnabled !== false,
+      aspectRatio,
+      totalClips: plan.clips.length,
+    }),
+  }));
+
   if (templateId === 'productAd') {
     try {
-      validateProductAdPlan(plan, adBrief, { voiceEnabled: voiceEnabled !== false });
+      validateProductAdPlan(plan, adBrief, { voiceEnabled: !isExternalVoice && voiceEnabled !== false });
     } catch (adValErr) {
       if (adValErr?.status === 422 || /prohibited/i.test(String(adValErr?.message || ''))) {
         throw adValErr;
@@ -764,5 +1127,53 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   }
   // Existing Pipeline C UI consumes scenes as timed beats; keep this view derived.
   plan.scenes = plan.beats.map((beat) => ({ ...beat, sceneNumber: Number(String(beat.storySceneId).match(/\d+/)?.[0]) || beat.beatId, label: beat.label || `BEAT ${beat.beatId}`, narration: beat.spokenLines.filter((line) => line.speakerId === 'narrator').map((line) => line.text).join(' '), dialogue: beat.spokenLines.filter((line) => line.speakerId !== 'narrator').map((line) => `${plan.characters.find((character) => character.characterId === line.speakerId)?.name || line.speakerId}: ${line.text}`).join(' '), visual: beat.visual, cameraMove: beat.camera, audio: [beat.ambience, ...beat.sfxCues.map((cue) => cue.description)].filter(Boolean).join('; ') }));
+
+  // Fire-and-forget ZeroLens Cortex learning hook (never blocks planning response)
+  const cortexRunId = `pc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  plan.cortexRunId = cortexRunId;
+  void recordCortexRun({
+    pipeline: 'pipeline-c',
+    runId: cortexRunId,
+    templateId,
+    language,
+    durationSec: effectiveDuration,
+    contentSource: classified.contentSource,
+    styleSource: classified.styleSource,
+    audioRole: classified.audio.role,
+    modelUsed,
+    inputSummary: String(input || '').slice(0, 800),
+    outputSnapshot: {
+      title: plan.title,
+      storyArc: plan.storyArc,
+      styleBible: plan.styleBible,
+      audioBible: plan.audioBible,
+      clips: plan.clips.map(({ clipIndex, durationSec, referenceIds, openingAudio, endingAudio, handoff }) => ({ clipIndex, durationSec, referenceIds, openingAudio, endingAudio, handoff })),
+      beats: plan.beats.map(({ beatId, clipIndex, startSec, endSec, label, visual, camera, spokenLines }) => ({ beatId, clipIndex, startSec, endSec, label, visual, camera, spokenLines })),
+    },
+    craft: {
+      summary: plan.storyArc || plan.title,
+      styleBible: plan.styleBible,
+      audioBible: plan.audioBible,
+      beatPacing: plan.beats.map((b) => +(Number(b.endSec) - Number(b.startSec)).toFixed(2)),
+      cameraNotes: plan.beats.slice(0, 6).map((b) => b.camera),
+    },
+    signals: {
+      validationPassedFirstTry: !validationRetried && finalValidation.ok,
+      validationRetried,
+    },
+    antiSlopIssues: validationRetryReasons,
+  }).catch(() => {});
+  if (validationRetried && rejectedDraftForDpo && finalValidation.ok) {
+    void recordCortexPreferencePair({
+      pipeline: 'pipeline-c',
+      runId: cortexRunId,
+      templateId,
+      prompt: String(input || '').slice(0, 1200),
+      rejected: rejectedDraftForDpo,
+      chosen: plan,
+      reason: validationRetryReasons.join(' | '),
+    }).catch(() => {});
+  }
+
   return { plan, modelUsed, schedule, tokenUsage, costBreakdown };
 }

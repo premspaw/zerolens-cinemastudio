@@ -103,7 +103,28 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
 
         // 3. FFmpeg Processing
         const finalOutputPath = path.resolve(tempDir, 'final_ugc_ad.mp4');
-        const hasMusic = bgMusicPath && fs.existsSync(bgMusicPath);
+        let resolvedMusicPath = bgMusicPath && fs.existsSync(bgMusicPath) ? bgMusicPath : '';
+        if (!resolvedMusicPath && storageOptions?.bgMusicUrl && /^https:\/\//i.test(storageOptions.bgMusicUrl)) {
+            const musicTarget = path.resolve(tempDir, 'post_mix_music.mp3');
+            try {
+                await downloadFile(storageOptions.bgMusicUrl, musicTarget);
+                if (fs.existsSync(musicTarget) && fs.statSync(musicTarget).size > 0) resolvedMusicPath = musicTarget;
+            } catch (musicErr) {
+                console.warn('[EXPORT] Could not fetch bgMusicUrl for post-mix:', musicErr?.message || musicErr);
+            }
+        }
+        let resolvedVoiceTrackPath = '';
+        if (storageOptions?.voiceTrackUrl && /^https:\/\//i.test(storageOptions.voiceTrackUrl)) {
+            const voiceTarget = path.resolve(tempDir, 'post_mix_voice.mp3');
+            try {
+                await downloadFile(storageOptions.voiceTrackUrl, voiceTarget);
+                if (fs.existsSync(voiceTarget) && fs.statSync(voiceTarget).size > 0) resolvedVoiceTrackPath = voiceTarget;
+            } catch (voiceErr) {
+                console.warn('[EXPORT] Could not fetch voiceTrackUrl for post-mix:', voiceErr?.message || voiceErr);
+            }
+        }
+        const hasMusic = Boolean(resolvedMusicPath);
+        const hasExternalVoiceTrack = Boolean(resolvedVoiceTrackPath);
 
         await new Promise((resolve, reject) => {
             let command = ffmpeg();
@@ -118,7 +139,11 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
 
             // Add Background Music if provided
             if (hasMusic) {
-                command = command.input(bgMusicPath);
+                command = command.input(resolvedMusicPath);
+            }
+
+            if (hasExternalVoiceTrack) {
+                command = command.input(resolvedVoiceTrackPath);
             }
 
             if (soundEffectsPath) command = command.input(soundEffectsPath);
@@ -146,7 +171,29 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}[a_trim_${i}]`);
                     return `[v_trim_${i}][a_trim_${i}]`;
                 }).join('');
-                filters.push(`${videoAndAudioInputs} concat=n=${videoPaths.length}:v=1:a=1 [v_out][a_out]`);
+                if (hasMusic || hasExternalVoiceTrack) {
+                    filters.push(`${videoAndAudioInputs} concat=n=${videoPaths.length}:v=1:a=1 [v_out][a_native]`);
+                    const mixInputs = [];
+                    let nextIdx = videoPaths.length;
+                    if (hasExternalVoiceTrack) {
+                        filters.push(`[a_native] volume=0.35 [a_bed]`);
+                        mixInputs.push('[a_bed]');
+                    } else {
+                        mixInputs.push('[a_native]');
+                    }
+                    if (hasMusic) {
+                        filters.push(`[${nextIdx}:a] ${audioNormFilter},volume=0.16 [a_music]`);
+                        mixInputs.push('[a_music]');
+                        nextIdx += 1;
+                    }
+                    if (hasExternalVoiceTrack) {
+                        filters.push(`[${nextIdx}:a] ${audioNormFilter},volume=1.0 [a_voice]`);
+                        mixInputs.push('[a_voice]');
+                    }
+                    filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0 [a_out]`);
+                } else {
+                    filters.push(`${videoAndAudioInputs} concat=n=${videoPaths.length}:v=1:a=1 [v_out][a_out]`);
+                }
             } else {
                 const voiceIdx = videoPaths.length;
                 const musicIdx = voiceIdx + 1;

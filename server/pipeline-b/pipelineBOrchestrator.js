@@ -10,6 +10,7 @@ import { auditPipelineBRun } from './media/qaAuditor.js';
 import { generateHydrogenVisualOverlay, CODER_MODEL, HYDROGEN_MODEL } from './media/motionDirector.js';
 import { generatePipelineBSoundEffects } from './media/sfxPlanner.js';
 import { compositeHydrogenFinalMp4 } from './media/overlayCompositor.js';
+import { recordCortexRun } from '../cortex/cortexBrain.js';
 import {
   transcribeWords,
   formatWordsForPrompt,
@@ -358,6 +359,44 @@ export async function executePipelineBRun({
   editPlan.cleanVideoUrl = resolvedCleanUrl;
   if (resolvedSfxUrl) editPlan.soundEffectsUrl = resolvedSfxUrl;
   if (ownerUserId) editPlan.ownerUserId = ownerUserId;
+
+  // Fire-and-forget ZeroLens Cortex capture for Pipeline B video editing runs
+  void recordCortexRun({
+    pipeline: 'pipeline-b',
+    runId,
+    templateId: String(stylePreset || 'talking-head-auto-edit'),
+    language: String(asr?.language || 'en'),
+    durationSec: Number(editPlan?.duration || probe?.duration) || 0,
+    contentSource: 'video_edit',
+    styleSource: 'preset',
+    audioRole: 'voice',
+    modelUsed: String(manifest?.modelUsed || resolvedDirectorModel || 'gemini-4-neon'),
+    inputSummary: String(userPrompt || '').slice(0, 600),
+    outputSnapshot: {
+      keepSegments: Array.isArray(manifest?.keepSegments) ? manifest.keepSegments : [],
+      visualOverlaysCount: Array.isArray(manifest?.visualOverlays) ? manifest.visualOverlays.length : 0,
+      executionAudit: editPlan.executionAudit,
+    },
+    craft: {
+      summary: `Talking-head auto-edit (${Number(probe?.duration || 0).toFixed(1)}s -> ${Number(editPlan?.duration || 0).toFixed(1)}s)`,
+      editStats: {
+        sourceDurationSec: Number(probe?.duration) || 0,
+        finalDurationSec: Number(editPlan?.duration) || 0,
+        cutsCount: Array.isArray(manifest?.keepSegments) ? manifest.keepSegments.length : 0,
+        heroesCount: editPlan.executionAudit?.hydrogenHeroes || 0,
+        hasFallbacks: Boolean(editPlan.executionAudit?.hasFallbacks),
+      },
+    },
+    signals: {
+      validationPassedFirstTry: !editPlan.executionAudit?.hasFallbacks,
+      exportCompleted: true,
+    },
+    antiSlopIssues: [
+      editPlan.executionAudit?.argonError,
+      editPlan.executionAudit?.motionOverlayError,
+      editPlan.executionAudit?.ffmpegError,
+    ].filter(Boolean),
+  }).catch(() => {});
 
   const finalState = {
     runId, status: 'completed', currentStage: 'PREVIEW_READY', progress: 100,

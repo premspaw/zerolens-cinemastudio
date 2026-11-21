@@ -17,7 +17,15 @@ import {
   buildPipelineCProjectCheckpoint,
 } from '../stylesHelpers';
 import { createStylesProductionActions } from './stylesProductionActions';
-import { getMobilePlatformInfo, saveMediaToGallery } from '../../ZeroEdits/utils/mobileGallerySave';
+import {
+  buildProxyDownloadUrl,
+  canShareMediaFiles,
+  getMobilePlatformInfo,
+  saveMediaToGallery,
+  triggerBlobDownload,
+  triggerDirectFileDownload,
+} from '../../ZeroEdits/utils/mobileGallerySave';
+import { reportCortexSignal } from '../../../utils/cortexClient';
 
 export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const { shorts, refresh: refreshShorts } = useShorts();
@@ -1055,12 +1063,76 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
 
   const [mobileAiTab, setMobileAiTab] = useState('chat');
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadFeedback, setDownloadFeedback] = useState('');
+  const [hasReadyBurnedShare, setHasReadyBurnedShare] = useState(false);
+  const preparedBurnedFileRef = useRef({ key: '', file: null });
+
+  const hasBurnableCC = Boolean(
+    activePreviewItem?.kind === 'Videos' &&
+    !hideCaptions &&
+    Array.isArray(aiStudioCaptionWords) &&
+    aiStudioCaptionWords.length > 0 &&
+    /^https:\/\//i.test(String(activePreviewItem?.url || ''))
+  );
+
+  const getBurnSignature = (item) => {
+    if (!item?.url) return '';
+    const wordsSig = Array.isArray(aiStudioCaptionWords)
+      ? `${aiStudioCaptionWords.length}:${aiStudioCaptionWords[0]?.text || ''}:${aiStudioCaptionWords[aiStudioCaptionWords.length - 1]?.text || ''}:${aiStudioCaptionWords[aiStudioCaptionWords.length - 1]?.end || ''}`
+      : '0';
+    return `${item.url}|${captionStyleId}|${captionSizeScale}|${captionYPercent}|${workspace.aspectRatio || videoAspectRatio || '9:16'}|${wordsSig}`;
+  };
+
+  useEffect(() => {
+    setDownloadFeedback('');
+    setHasReadyBurnedShare(false);
+  }, [activePreviewItem?.url, hideCaptions, captionStyleId, captionSizeScale, captionYPercent, aiStudioCaptionWords.length]);
+
   const handleMobileDownload = async (targetItem = activePreviewItem, options = {}) => {
     const itemToDownload = targetItem?.url ? targetItem : activePreviewItem;
     if (!itemToDownload?.url || isDownloading) return;
     const isImage = itemToDownload.kind === 'Images';
+    const mediaKind = isImage ? 'image' : 'video';
     const filename = `${String(itemToDownload.title || workspace.topic || 'AI_Studio_Reel').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}.${isImage ? 'png' : 'mp4'}`;
     const shouldBurnCaptions = !isImage && !hideCaptions && Array.isArray(aiStudioCaptionWords) && aiStudioCaptionWords.length > 0 && /^https:\/\//i.test(itemToDownload.url);
+    const { isMobile, isIOS } = getMobilePlatformInfo();
+    const canNativeShare = !options?.forceFiles && isMobile && canShareMediaFiles(mediaKind);
+    const shareTitle = itemToDownload.title || workspace.topic || 'ZeroLens Reel';
+    const burnSig = shouldBurnCaptions ? getBurnSignature(itemToDownload) : '';
+
+    setDownloadFeedback('');
+    void reportCortexSignal({
+      pipeline: 'pipeline-c',
+      runId: workspace?.plan?.cortexRunId || workspace?.activeStoryId || '',
+      signal: !options?.forceFiles && isMobile ? 'saved_to_gallery' : 'downloaded',
+      templateId: workspace?.templateId || selectedTemplate || 'zack3d',
+      metadata: { mediaKind, withCaptions: shouldBurnCaptions },
+    });
+
+    // Fast path (0ms synchronous user gesture): share/download already-burned captioned MP4 immediately
+    if (shouldBurnCaptions && preparedBurnedFileRef.current?.key === burnSig && preparedBurnedFileRef.current?.file) {
+      const cachedFile = preparedBurnedFileRef.current.file;
+      if (canNativeShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [cachedFile] }))) {
+        try {
+          await navigator.share({ files: [cachedFile], title: shareTitle });
+          setHasReadyBurnedShare(false);
+          setDownloadFeedback(isIOS ? 'Opened Share menu — tap "Save Video" to save to Photos!' : 'Shared! Choose Photos / Gallery to save it.');
+          return;
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') return;
+          if (shareErr?.name === 'NotAllowedError') {
+            setHasReadyBurnedShare(true);
+            setDownloadFeedback('Captioned video ready! Tap "Tap to Save to Gallery" once more.');
+            return;
+          }
+          // Fall through to clean blob download if Web Share is unsupported/blocked in this environment
+        }
+      }
+      triggerBlobDownload(cachedFile, filename);
+      setHasReadyBurnedShare(false);
+      setDownloadFeedback('Saved to Downloads / Files.');
+      return;
+    }
 
     setIsDownloading(true);
     try {
@@ -1087,25 +1159,33 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
           if (burnRes.ok && String(burnRes.headers.get('content-type') || '').includes('video/')) {
             const burnedBlob = await burnRes.blob();
             if (burnedBlob.size > 0) {
-              if (!options?.forceFiles && getMobilePlatformInfo().isMobile && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+              const burnedFile = new File([burnedBlob], filename, { type: 'video/mp4' });
+              preparedBurnedFileRef.current = { key: burnSig, file: burnedFile };
+
+              if (canNativeShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [burnedFile] }))) {
                 try {
-                  const file = new File([burnedBlob], filename, { type: 'video/mp4' });
-                  if (!navigator.canShare || navigator.canShare({ files: [file] })) {
-                    await navigator.share({ files: [file], title: itemToDownload.title || workspace.topic || 'ZeroLens Reel' });
-                    return;
-                  }
+                  await navigator.share({ files: [burnedFile], title: shareTitle });
+                  setHasReadyBurnedShare(false);
+                  setDownloadFeedback(isIOS ? 'Opened Share menu — tap "Save Video" to save to Photos!' : 'Shared! Choose Photos / Gallery to save it.');
+                  return;
                 } catch (shareErr) {
                   if (shareErr?.name === 'AbortError') return;
+                  if (shareErr?.name === 'NotAllowedError') {
+                    // User gesture expired while FFmpeg burned captions; keep file cached for 0ms next tap
+                    setHasReadyBurnedShare(true);
+                    setDownloadFeedback(
+                      isIOS
+                        ? 'Video with captions ready! Tap "Tap to Save to Gallery" to open Save Video.'
+                        : 'Video with captions ready! Tap "Tap to Save to Gallery" to save to Gallery.'
+                    );
+                    return;
+                  }
                 }
               }
-              const blobUrl = URL.createObjectURL(burnedBlob);
-              const link = document.createElement('a');
-              link.href = blobUrl;
-              link.download = filename;
-              document.body.appendChild(link);
-              link.click();
-              document.body.removeChild(link);
-              setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+
+              triggerBlobDownload(burnedBlob, filename);
+              setHasReadyBurnedShare(false);
+              setDownloadFeedback('Saved to Downloads / Files.');
               return;
             }
           }
@@ -1114,39 +1194,62 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         }
       }
 
-      if (!options?.forceFiles && getMobilePlatformInfo().isMobile) {
+      if (canNativeShare) {
         const result = await saveMediaToGallery({
           url: itemToDownload.url,
           filename,
-          kind: isImage ? 'image' : 'video',
+          kind: mediaKind,
           title: itemToDownload.title || workspace.topic || 'ZeroLens Media',
         });
-        if (result.status === 'shared' || result.status === 'cancelled' || result.status === 'needs_tap') {
+        if (result.message) {
+          setDownloadFeedback(result.message);
+        }
+        if (
+          result.status === 'shared' ||
+          result.status === 'cancelled' ||
+          result.status === 'needs_tap' ||
+          result.status === 'downloaded'
+        ) {
           return;
         }
       }
 
+      const resolvedUrl = itemToDownload.url.startsWith('/api/') ? getApiUrl(itemToDownload.url) : itemToDownload.url;
+      let downloadedBlob = null;
+
       try {
-        const response = await fetch(itemToDownload.url);
-        if (!response.ok) throw new Error('Direct fetch failed');
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        const response = await fetch(resolvedUrl, { cache: 'no-store' });
+        const ctype = String(response.headers.get('content-type') || '').toLowerCase();
+        if (response.ok && !ctype.includes('text/html') && !ctype.includes('application/json')) {
+          const blob = await response.blob();
+          if (blob.size > 128) downloadedBlob = blob;
+        }
       } catch {
-        const link = document.createElement('a');
-        const url = itemToDownload.url;
-        link.href = url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
-        link.download = filename;
-        link.target = '_blank';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        // Direct fetch blocked by CORS; retry through backend media proxy below
+      }
+
+      if (!downloadedBlob && /^https?:\/\//i.test(resolvedUrl) && !resolvedUrl.includes('/api/proxy-image')) {
+        try {
+          const proxyResp = await fetch(
+            getApiUrl(`/api/proxy-image?url=${encodeURIComponent(resolvedUrl)}&cors=1`),
+            { cache: 'no-store' }
+          );
+          const ctype = String(proxyResp.headers.get('content-type') || '').toLowerCase();
+          if (proxyResp.ok && !ctype.includes('text/html') && !ctype.includes('application/json')) {
+            const blob = await proxyResp.blob();
+            if (blob.size > 128) downloadedBlob = blob;
+          }
+        } catch {
+          // Fall through to Content-Disposition attachment download via proxy
+        }
+      }
+
+      if (downloadedBlob) {
+        triggerBlobDownload(downloadedBlob, filename);
+        setDownloadFeedback('Saved to Downloads / Files.');
+      } else {
+        triggerDirectFileDownload(buildProxyDownloadUrl(resolvedUrl, filename), filename);
+        setDownloadFeedback('Download started — check your Downloads / Files.');
       }
     } finally {
       setIsDownloading(false);
@@ -1233,5 +1336,6 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft, prepareManualReferences, generateManualVideo,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualVisualChange, manualNeedsReferenceRefresh,
     manualAction, manualActionLabel, manualUploadedReferences, mobileAiTab, setMobileAiTab, handleMobileDownload, isDownloading,
+    downloadFeedback, hasReadyBurnedShare, hasBurnableCC,
   };
 }

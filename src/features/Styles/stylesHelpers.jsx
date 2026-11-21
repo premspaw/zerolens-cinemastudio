@@ -198,7 +198,7 @@ export async function planStory(topic, duration, durations, templateId, options 
   const planningTimeoutMs = 14 * 60 * 1000;
   const timeout = window.setTimeout(() => controller.abort(), planningTimeoutMs);
   const waitingNotice = window.setTimeout(() => options.onWaiting?.(), 12_000);
-  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', language: options.language || 'en', aspectRatio: options.aspectRatio || '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled, agentMode: Boolean(options.agentMode) });
+  const payload = JSON.stringify({ input: topic, duration, beatDurations: durations, templateId, templateSettings: options.templateSettings, userOverrides: options.userOverrides || {}, inputType: options.inputType || 'topic_or_brief', ...(options.contentSource ? { contentSource: options.contentSource } : {}), ...(options.styleSource ? { styleSource: options.styleSource } : {}), ...(options.styleText ? { styleText: options.styleText } : {}), ...(options.audio ? { audio: options.audio } : {}), ...(options.voiceReferenceUrl ? { voiceReferenceUrl: options.voiceReferenceUrl } : {}), language: options.language || 'en', aspectRatio: options.aspectRatio || '9:16', references: options.references || [], voice: options.voice, voiceEnabled: options.voiceEnabled, soundEffectsEnabled: options.soundEffectsEnabled, agentMode: Boolean(options.agentMode) });
 
   let data = {};
   try {
@@ -297,10 +297,11 @@ export async function planStory(topic, duration, durations, templateId, options 
   if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length === 0) {
     throw new Error('The planner returned no storyboard scenes. Please retry.');
   }
-  if (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue || (Array.isArray(scene.spokenLines) && scene.spokenLines.length > 0)) && !String(plan.voiceover || '').trim()) {
+  const isExternalVoicePlan = plan.inputClassification?.audioRole === 'voice';
+  if (!isExternalVoicePlan && options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue || (Array.isArray(scene.spokenLines) && scene.spokenLines.length > 0)) && !String(plan.voiceover || '').trim()) {
     throw new Error('The planner returned no voiceover or dialogue lines for this speech-enabled video. Please retry.');
   }
-  return { plan, modelUsed: data.modelUsed || 'gemini-4-hydrogen', tokenUsage: data.tokenUsage || null, costBreakdown: data.costBreakdown || null };
+  return { plan, modelUsed: data.modelUsed || 'gemini-4-neon', tokenUsage: data.tokenUsage || null, costBreakdown: data.costBreakdown || null };
 }
 export function waitForExport(taskId, onProgress, signal) {
   return new Promise((resolve, reject) => {

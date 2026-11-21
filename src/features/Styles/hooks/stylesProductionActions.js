@@ -1,5 +1,6 @@
 import { getApiUrl } from '../../../config/apiConfig';
 import { supabase } from '../../../lib/supabase';
+import { reportCortexSignal } from '../../../utils/cortexClient';
 import { VOICE_OPTIONS } from '../../ZeroEdits/types';
 import {
   AUTO_MODE_KEY,
@@ -122,7 +123,7 @@ export function createStylesProductionActions(ctxRef) {
       userOverrides: options.userOverrides || {},
       visualNotes: options.visualNotes || '',
       plan: options.plan || null,
-      modelUsed: options.modelUsed || 'gemini-4-hydrogen',
+      modelUsed: options.modelUsed || 'gemini-4-neon',
       planOnly: Boolean(options.planOnly),
       stopAfterReferences: Boolean(options.stopAfterReferences),
       reuseReferences: Boolean(options.reuseReferences),
@@ -214,11 +215,16 @@ export function createStylesProductionActions(ctxRef) {
         ...(workspaceAtPlanning.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === storyId)).map((asset, index) => ({ referenceId: `uploaded-reference-${index + 1}`, kind: asset.referenceType === 'location' ? 'location' : asset.referenceType === 'product' ? 'product' : 'character', url: asset.url, description: `${asset.title} ${asset.referenceTarget && asset.referenceTarget !== 'auto' ? `for ${asset.referenceTarget}` : ''}`, sourceAssetIds: [String(asset.id)] })),
       ];
       const planned = options.plan
-        ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-hydrogen' }
+        ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-neon' }
         : await planStory(plannerInput, total, durations, activeTemplate, {
           templateSettings: template.settings,
           userOverrides: options.userOverrides,
           inputType: options.inputType,
+          contentSource: options.contentSource,
+          styleSource: options.styleSource,
+          styleText: options.styleText,
+          audio: options.audio,
+          voiceReferenceUrl: options.voiceReferenceUrl || readWorkspace().voiceReferenceUrl || null,
           language: options.language,
           aspectRatio: activeAspectRatio,
           references: planningReferences,
@@ -545,7 +551,6 @@ export function createStylesProductionActions(ctxRef) {
             if (frame.image) omniReferences.push({ url: frame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, beat: frame.beat });
           });
         }
-        const referenceDirection = omniReferences.filter((reference) => reference.role).map((reference) => `${reference.tag} is the locked ${reference.role} reference. Match its identity, design, layout, and visual details.`).join(' ');
         // Always capture the exact last frame of the preceding 15s clip across Auto, Manual, and Agent modes
         // so Clip N+1 starts seamlessly from Clip N's ending frame with zero jump or gap.
         let continuationFrame = null;
@@ -567,6 +572,16 @@ export function createStylesProductionActions(ctxRef) {
         if (useLastFrameContinuation && leadFrame?.image && !omniReferences.some((r) => r.url === leadFrame.image)) {
           omniReferences.push({ url: leadFrame.image, slot: omniReferences.length, tag: `@image${omniReferences.length + 1}`, role: 'target composition for next beat' });
         }
+        // Hard reference budget: Omni Flash accepts at most 4 reference images per clip
+        const cappedOmniReferences = omniReferences.slice(0, 4).map((ref, idx) => ({
+          ...ref,
+          slot: idx,
+          tag: `@image${idx + 1}`,
+        }));
+        const cappedReferenceDirection = cappedOmniReferences
+          .filter((reference) => reference.role)
+          .map((reference) => `${reference.tag} is the locked ${reference.role} reference. Match its identity, design, layout, and visual details.`)
+          .join(' ');
         const useOpeningKeyframe = !isMicroDrama && !useLastFrameContinuation && Boolean(leadFrame?.image);
         const firstAction = useLastFrameContinuation
           ? 'Start IMMEDIATELY from the supplied exact ending frame screenshot of the preceding clip and continue the same uninterrupted motion, preserving subject position, who holds each prop, blocking, eyelines, screen direction, emotional state, wardrobe, product orientation, and lighting. Smoothly transition from this exact opening frame into the next storyboard beats without resetting or replaying the previous action or dialogue.'
@@ -577,13 +592,16 @@ export function createStylesProductionActions(ctxRef) {
               : priorHandoff?.type === 'intentional_cut'
                 ? 'This is an intentional cut. Start a fresh composition in the new scene using its location reference; preserve cast identity, product appearance and relevant story facts, but do not imitate the previous clip ending.'
                 : 'Begin directly as a cinematic live-action shot. Use attached cast, location and product sheets only as visual identity/set/product references; never frame them as a lineup, location board, or opening frame.';
-        const motionPrompt = `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${referenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. No captions, on-screen text, logos, or watermark.`;
+        const compiledClipPrompt = !isAgentMode ? plan.clips?.[index]?.compiledPrompt : '';
+        const motionPrompt = compiledClipPrompt
+          ? `${compiledClipPrompt}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. No captions, on-screen text, logos, or watermark.`
+          : `${visualDirection}\nTopic: ${topic}\nStory arc: ${plan.storyArc || ''}\nClip ${index + 1} of ${segments.length}. ${priorHandoff ? `Planned handoff: ${JSON.stringify(priorHandoff)}.` : ''}\n${timeline}\n${cappedReferenceDirection}\n[Audio: ${audioDirection}]\n${firstAction} Generate exactly ${segmentPlan.duration} seconds in ${activeAspectRatio === '16:9' ? 'widescreen 16:9' : 'vertical 9:16'}. Keep speaker identity, voice flow, and delivery 100% consistent across clips. No captions, on-screen text, logos, or watermark.`;
         const task = useLastFrameContinuation || useOpeningKeyframe
           ? 'image_to_video'
           : (isMicroDrama || isAgentMode)
-            ? (omniReferences.length ? 'reference_to_video' : 'text_to_video')
+            ? (cappedOmniReferences.length ? 'reference_to_video' : 'text_to_video')
             : 'image_to_video';
-        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: useLastFrameContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: omniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: omniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: activeAspectRatio, resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
+        const response = await fetch(getApiUrl('/api/omni-i2v'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ model: 'gemini-omni-1.2-flash', task, image: useLastFrameContinuation ? continuationFrame : useOpeningKeyframe ? leadFrame.image : undefined, voice: selectedVoiceId, voiceName: googlePrebuiltVoice, seed: storyVoiceSeed, ref_images: cappedOmniReferences.map(({ url, slot, tag, role }) => ({ url, slot, tag, role })), multiReferenceMode: cappedOmniReferences.length > 0, prompt: motionPrompt, motionPrompt, duration: segmentPlan.duration, aspectRatio: activeAspectRatio, resolution: activeResolution, generateAudio: true, storyId, assetRole: 'omni-segment', assetTitle: segments.length === 1 ? `${template.name} final video` : `${template.name} segment ${index + 1}`, clipIndex: index + 1, finalCut: segments.length === 1, beatIds: segmentFrames.map((item) => item.beat.id), nodeId: `pipeline_c_${activeTemplate}_${Date.now()}_${index}` }) });
         const data = await response.json().catch(() => ({}));
         const videoUrl = data.videoUrl || data.url || data.urls?.[0];
         if (!response.ok || !videoUrl) throw new Error(data.error || `Could not create video section ${index + 1}.`);
@@ -596,10 +614,13 @@ export function createStylesProductionActions(ctxRef) {
 
       const existingFinalAsset = options.resume ? (readWorkspace().assets || []).find((asset) => asset.storyId === storyId && asset.kind === 'Videos' && asset.finalCut && /^https:\/\//i.test(asset.url || '')) : null;
       let finalVideoUrl = existingFinalAsset?.url || clips[0];
-      if (!existingFinalAsset && clips.length > 1) {
+      const postMixMusicUrl = options.audio?.role === 'music' && options.audio?.url ? options.audio.url : '';
+      const postMixVoiceUrl = plan.inputClassification?.audioRole === 'voice' && (options.audio?.url || voiceReference) ? (options.audio?.url || voiceReference) : '';
+      const needsCompilePass = !existingFinalAsset && (clips.length > 1 || Boolean(postMixMusicUrl) || Boolean(postMixVoiceUrl));
+      if (needsCompilePass) {
         throwIfStopped();
-        setStage('voice', `Joining ${clips.length} video sections into one final video...`);
-        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || topic }, sceneVideos: clips, nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true, aspectRatio: activeAspectRatio, resolution: activeResolution }) });
+        setStage('voice', clips.length > 1 ? `Joining ${clips.length} video sections into one final video...` : 'Mixing final audio track onto video...');
+        const response = await fetch(getApiUrl('/api/ugc/compile-ad'), { method: 'POST', headers: await getAuthHeaders({ 'Content-Type': 'application/json' }), signal: productionController.signal, body: JSON.stringify({ script: { fullScript: plan.voiceover || beats.map((beat) => beat.dialogue).join(' ') || topic }, sceneVideos: clips, ...(postMixMusicUrl ? { bgMusicUrl: postMixMusicUrl } : {}), ...(postMixVoiceUrl ? { voiceTrackUrl: postMixVoiceUrl } : {}), nodeId: `pipeline_c_${activeTemplate}_export_${Date.now()}`, storyId, duration: total, nativeAudio: true, aspectRatio: activeAspectRatio, resolution: activeResolution }) });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.taskId) throw new Error(data.error || 'Could not stitch the Omni audiovisual segments.');
         const finalVideo = await waitForExport(data.taskId, (message) => updateWorkspace({ stageMessage: message }), productionController.signal);
@@ -724,7 +745,7 @@ export function createStylesProductionActions(ctxRef) {
       voiceEnabled: savedPending.voiceEnabled ?? current.voiceEnabled,
       soundEffectsEnabled: savedPending.soundEffectsEnabled ?? current.soundEffectsEnabled,
       plan: plan || undefined,
-      modelUsed: savedPending.modelUsed || current.plannerModel || 'gemini-4-hydrogen',
+      modelUsed: savedPending.modelUsed || current.plannerModel || 'gemini-4-neon',
       resume: Boolean(plan),
       reuseReferences: Boolean(plan),
     };
@@ -752,6 +773,14 @@ export function createStylesProductionActions(ctxRef) {
     if (!beat || !instructions) return;
     setPendingRecreateBeat(null);
     setRecreateInstructions('');
+    void reportCortexSignal({
+      pipeline: 'pipeline-c',
+      runId: workspace?.plan?.cortexRunId || workspace?.activeStoryId || '',
+      signal: 'regenerated',
+      templateId: workspace?.templateId || selectedTemplate || 'zack3d',
+      reason: instructions,
+      metadata: { beatId: beat.id },
+    });
     recreateBeat(beat, instructions);
   };
 
