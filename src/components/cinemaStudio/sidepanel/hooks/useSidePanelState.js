@@ -1154,7 +1154,7 @@ export function useSidePanelState(props) {
         localPromptRef.current = data.refinedPrompt;
         setLocalPrompt(data.refinedPrompt);
         setPromptText(data.refinedPrompt);
-        if (showToast) showToast("Prompt expanded with Gemini AI!", "success");
+        if (showToast) showToast("Prompt expanded with AI!", "success");
       }
     } catch (err) {
       console.error('[AI Prompt Write Error]', err);

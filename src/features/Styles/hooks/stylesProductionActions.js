@@ -183,9 +183,11 @@ export function createStylesProductionActions(ctxRef) {
       else setStage(
         'planning',
         isAgentMode
-          ? (options.productPhotoFile
-            ? 'ZeroLens AI Showrunner: Inspecting your product image, researching brand knowledge & directing storyboard...'
-            : 'ZeroLens AI Showrunner: Researching product/story knowledge & directing Omni 1.2 storyboard...')
+          ? (activeTemplate === 'microDrama'
+            ? 'ZeroLens AI Showrunner & Micro Drama Agent are running...'
+            : activeTemplate === 'productAd'
+              ? 'ZeroLens AI Showrunner & Product Ad Agent are running...'
+              : 'ZeroLens AI Showrunner & Zack D 3D Agent are running...')
           : (options.productPhotoFile ? 'Analyzing your product photo & planning the ad...' : 'Planning your story and scene timing...')
       );
       if (options.productPhotoFile) {

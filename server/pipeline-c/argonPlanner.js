@@ -222,10 +222,15 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   let agentBrief = null;
   let knowledgeUsage = null;
   const agentTrace = [];
+  const subAgentDisplayName = templateId === 'microDrama'
+    ? 'Micro Drama Agent'
+    : templateId === 'productAd'
+      ? 'Product Ad Agent'
+      : 'Zack D 3D Agent';
   if (agentMode) {
     onAgentProgress?.({
       activeAgent: 'ZeroLens AI Showrunner',
-      phaseMessage: 'Phase 1/2 · ZeroLens AI Showrunner: Analyzing brief & directing creative workflow...',
+      phaseMessage: `ZeroLens AI Showrunner is running — routing to ${subAgentDisplayName}...`,
       agentTrace: [...agentTrace],
     });
     const knowledgeResult = await gatherAgentProductKnowledge({
@@ -240,22 +245,15 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     agentBrief = knowledgeResult.agentBrief;
     knowledgeUsage = knowledgeResult.knowledgeUsage;
     const isLiveCloudAgent = agentBrief?.source === 'vertex-agent-engine';
-    const routedAgentsLabel = Array.isArray(agentBrief?.routedAgents) && agentBrief.routedAgents.length
-      ? agentBrief.routedAgents.join(' → ')
-      : 'ZeroLens_AI_Showrunner';
-    const step2AgentLabel = isLiveCloudAgent
-      ? (templateId === 'microDrama' ? 'Micro Drama Beat & Omni Flash Formatter' : 'Omni Flash 1.2 Beat Formatter')
-      : 'zerolens_creative_director';
+    const step2AgentLabel = subAgentDisplayName;
     agentTrace.push({
       step: 1,
-      agent: isLiveCloudAgent
-        ? `${routedAgentsLabel} (Cloud Agent Engine)`
-        : 'ZeroLens_AI_Showrunner',
+      agent: 'ZeroLens AI Showrunner',
       model: agentBrief?.modelUsed || 'gemini-4-hydrogen',
       source: isLiveCloudAgent ? 'vertex-agent-engine' : 'vertex-direct',
       cloudAgentError: agentBrief?.cloudAgentError || null,
       deployedAgentEngine: agentBrief?.deployedAgentEngine || null,
-      routedAgents: agentBrief?.routedAgents || [],
+      routedAgents: agentBrief?.routedAgents || ['ZeroLens AI Showrunner', subAgentDisplayName],
       status: 'completed',
       summary: agentBrief?.productSummary || '',
       searchGrounded: Boolean(agentBrief?.searchGrounded),
@@ -263,9 +261,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     });
     onAgentProgress?.({
       activeAgent: step2AgentLabel,
-      phaseMessage: isLiveCloudAgent
-        ? `Phase 2/2 · Structuring Cloud Agent (${routedAgentsLabel}) direction into Omni Flash 1.2 beats...`
-        : 'Phase 2/2 · ZeroLens Creative Director: Writing script, timed beats & Omni Flash 1.2 prompts...',
+      phaseMessage: `${subAgentDisplayName} is running — directing script, pacing & scenes...`,
       agentTrace: [...agentTrace],
     });
   }
@@ -752,15 +748,12 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         totalInr: phase1Cost.totalInr,
       };
     }
-    const isCloudStep2 = agentBrief?.source === 'vertex-agent-engine';
     agentTrace.push({
       step: 2,
-      agent: isCloudStep2
-        ? (templateId === 'microDrama' ? 'Micro Drama Beat & Omni Flash Formatter' : 'Omni Flash 1.2 Beat Formatter')
-        : 'zerolens_creative_director',
+      agent: subAgentDisplayName,
       model: modelUsed,
       status: 'completed',
-      summary: `${plan.beats.length} ${templateId === 'microDrama' ? 'micro-drama' : 'commercial'} beats across ${plan.clips.length} Omni Flash 1.2 segment(s) (${agentBrief?.storyFramework || ''})`,
+      summary: `${plan.beats.length} scenes directed across ${plan.clips.length} video segment(s)`,
       inputTokens: phase2Cost.inputTokens,
       outputTokens: phase2Cost.outputTokens,
       totalTokens: phase2Cost.totalTokens,

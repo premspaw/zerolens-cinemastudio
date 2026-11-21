@@ -44,7 +44,7 @@ export function PromptStudio({
             )}
             title={
               String(localPrompt || '').trim()
-                ? "Expand your basic prompt with Gemini AI"
+                ? "Expand your basic prompt with AI"
                 : "Type a short idea or basic prompt first, then click Write with AI"
             }
           >

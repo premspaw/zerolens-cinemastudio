@@ -336,23 +336,39 @@ export default function PipelineCStoryboard({
             )}
           </section>
           <section className="min-w-0 overflow-hidden rounded-xl border border-white/[.08] bg-white/[.025] p-2.5"><div className="flex items-center gap-1.5 text-[11px] sm:text-[8px] font-semibold text-white/80"><Icon3DSparkles className="w-3.5 h-3.5 sm:w-3 sm:h-3"/><span>Production conversation</span></div><div className="mt-2 max-h-44 sm:max-h-36 space-y-2 overflow-y-auto">{(workspace.history || []).length ? workspace.history.map((item, index) => <div key={index} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[92%] break-words rounded-xl px-3 py-2 text-[11px] sm:text-[8px] leading-relaxed ${item.role === 'user' ? 'bg-violet-500/15 border border-violet-400/20 text-white/90' : 'bg-white/[.045] text-white/70'}`}>{item.text}</div></div>) : <p className="text-[11px] sm:text-[8px] text-white/40">Your prompt and production updates will appear here.</p>}</div></section>
-          {showAgentBrain && (
+          {showAgentBrain && (() => {
+            const subAgentLabel = currentTemplateId === 'microDrama'
+              ? 'Micro Drama Agent'
+              : currentTemplateId === 'productAd'
+                ? 'Product Ad Agent'
+                : 'Zack D 3D Agent';
+            const cleanAgentName = (rawName) => {
+              const s = String(rawName || '').trim();
+              if (/showrunner/i.test(s)) return 'ZeroLens AI Showrunner';
+              if (/micro.?drama/i.test(s)) return 'Micro Drama Agent';
+              if (/product.?ad/i.test(s)) return 'Product Ad Agent';
+              if (/zack|3d/i.test(s)) return 'Zack D 3D Agent';
+              if (/creative.?director|formatter|omni/i.test(s)) return subAgentLabel;
+              return s.replace(/\s*\((?:Cloud Agent Engine|Local Fallback)\)/gi, '').trim() || subAgentLabel;
+            };
+            const cleanSummary = (raw) => String(raw || '')
+              .replace(/Omni Flash 1\.2/gi, 'video')
+              .replace(/Omni 1\.2/gi, 'video')
+              .replace(/gemini-[a-z0-9.-]+/gi, 'AI')
+              .trim();
+            return (
             <section className="rounded-xl border border-[#d2ff58]/25 bg-[#d2ff58]/[.04] p-3 md:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.12em] text-[#d2ff58]">
                   <Bot size={12} />
-                  <span>
-                    {Array.isArray(agentTrace[0]?.routedAgents) && agentTrace[0].routedAgents.length > 0
-                      ? `${agentTrace[0].routedAgents.join(' → ')} — Cloud Agent Brain`
-                      : `ZeroLens AI Showrunner · ${activeTemplate} — Brain Activity`}
-                  </span>
+                  <span>ZeroLens AI Showrunner · {subAgentLabel}</span>
                 </div>
                 <span className="rounded-full border border-[#d2ff58]/30 bg-black/30 px-2 py-0.5 font-mono text-[9px] sm:text-[7px] text-[#d2ff58]">
                   {agentTrace.length >= 2
-                    ? (agentTrace[0]?.source === 'local-fallback' ? 'Local Fallback (Cloud Timed Out)' : 'Cloud Agent Active · 2/2 Done')
+                    ? `${subAgentLabel} · Done`
                     : agentTrace.length === 1
-                    ? (agentTrace[0]?.source === 'local-fallback' ? '1/2 Fallback · Structuring Beats' : '1/2 Cloud Agent Done · Structuring Beats')
-                    : busy ? 'Waking Cloud Agent Engine...' : 'Agent Ready'}
+                    ? `${subAgentLabel} Running…`
+                    : busy ? 'Showrunner Agent Running…' : 'Agent Ready'}
                 </span>
               </div>
               {agentTrace.length > 0 && (
@@ -361,22 +377,17 @@ export default function PipelineCStoryboard({
                     <div key={`${entry.step}-${entry.agent}`} className="rounded-lg border border-white/[.08] bg-black/25 p-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] sm:text-[8px] font-semibold text-white/90">
-                          {entry.step}. {entry.agent}
+                          {entry.step}. {cleanAgentName(entry.agent)}
                         </span>
                         <span className="rounded bg-[#d2ff58]/15 px-1.5 py-0.5 font-mono text-[9px] sm:text-[7px] text-[#d2ff58]">
-                          {entry.model}
+                          {entry.status === 'completed' ? 'Done' : 'Running'}
                         </span>
                       </div>
-                      <p className="mt-1 text-[10px] sm:text-[7.5px] leading-relaxed text-white/70">{entry.summary}</p>
-                      {Number(entry.totalTokens) > 0 && (
-                        <div className="mt-1 font-mono text-[8.5px] sm:text-[6.5px] text-[#d2ff58]/85">
-                          Tokens: {Number(entry.inputTokens || 0).toLocaleString()} in + {Number(entry.outputTokens || 0).toLocaleString()} out = {Number(entry.totalTokens || 0).toLocaleString()} · 0% margin
-                        </div>
-                      )}
+                      <p className="mt-1 text-[10px] sm:text-[7.5px] leading-relaxed text-white/70">{cleanSummary(entry.summary)}</p>
                       {(entry.searchGrounded || Number(entry.imageCount) > 0) && (
                         <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8px] sm:text-[6.5px] text-sky-200/80">
-                          {entry.searchGrounded && <span className="rounded border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5">Google Search Grounded</span>}
-                          {Number(entry.imageCount) > 0 && <span className="rounded border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200">{entry.imageCount} Image(s) Inspected</span>}
+                          {entry.searchGrounded && <span className="rounded border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5">Live Research</span>}
+                          {Number(entry.imageCount) > 0 && <span className="rounded border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200">{entry.imageCount} Reference(s)</span>}
                         </div>
                       )}
                     </div>
@@ -406,7 +417,7 @@ export default function PipelineCStoryboard({
               {agentClips.length > 0 && (
                 <details className="mt-2.5 rounded-lg border border-white/[.08] bg-black/30 p-2">
                   <summary className="cursor-pointer select-none font-mono text-[10px] sm:text-[7.5px] font-semibold text-[#d2ff58]">
-                    View {agentClips.length} Omni Flash 1.2 6-Section Prompt{agentClips.length > 1 ? 's' : ''} (zerolens_creative_director)
+                    View {agentClips.length} Directed Scene Plan{agentClips.length > 1 ? 's' : ''} ({subAgentLabel})
                   </summary>
                   <div className="mt-2 max-h-60 space-y-2 overflow-y-auto custom-scrollbar">
                     {agentClips.map((clip) => (
@@ -423,7 +434,8 @@ export default function PipelineCStoryboard({
                 </details>
               )}
             </section>
-          )}
+            );
+          })()}
           {workspace.storyArc && <section className="rounded-xl border border-violet-400/20 bg-violet-500/[.05] p-3 md:col-span-2"><div className="text-[10px] sm:text-[7px] font-semibold uppercase tracking-[.14em] text-violet-300">Story arc</div><p className="mt-1 text-xs sm:text-[8px] leading-relaxed text-white/75">{workspace.storyArc}</p></section>}
           {!workspace.topic && <div className="rounded-xl border border-dashed border-white/10 p-3 text-center text-[11px] sm:text-[8px] text-white/45 md:col-span-2">Pick a style below and describe your video or tap Script to paste your own.</div>}
         </div>}
