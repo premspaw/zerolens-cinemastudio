@@ -20,7 +20,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageDraw, ImageFont
+    HAS_PIL = True
+except ImportError:
+    Image = ImageDraw = ImageFont = None
+    HAS_PIL = False
 
 FPS = 30
 CANVAS_W = 1080
@@ -53,8 +58,10 @@ def find_font(preferred=None):
     return None
 
 
-def render_hook_banner_png(line1: str, line2: str, out_png: Path, font_path: str | None):
-    """Renders the persistent 2-line hook title on a transparent 1080x360 PNG."""
+def render_hook_banner_png(line1: str, line2: str, out_png: Path, font_path: str | None) -> bool:
+    """Renders the persistent 2-line hook title on a transparent 1080x360 PNG if Pillow is installed."""
+    if not HAS_PIL:
+        return False
     img = Image.new("RGBA", (CANVAS_W, TOP_BAR_H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
@@ -87,6 +94,7 @@ def render_hook_banner_png(line1: str, line2: str, out_png: Path, font_path: str
     draw_centered(line1, 185, (250, 204, 21, 255))   # Yellow #FACC15
     draw_centered(line2, 268, (255, 255, 255, 255))  # White  #FFFFFF
     img.save(out_png)
+    return True
 
 
 def format_ass_time(sec: float) -> str:
@@ -97,10 +105,17 @@ def format_ass_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def generate_ass_subtitles(storyboard: dict, word_timestamps: list | None, out_ass: Path, font_name="Noto Sans"):
+def generate_ass_subtitles(
+    storyboard: dict,
+    word_timestamps: list | None,
+    out_ass: Path,
+    font_name="Noto Sans",
+    include_hook_in_ass: bool = False,
+):
     """
     Generates ASS subtitles positioned cleanly inside the bottom black bar (y ~ 1580-1680).
     Uses exact word_timestamps if provided, otherwise distributes words evenly per beat.
+    When include_hook_in_ass is True (Pillow fallback), also renders the 2-line top hook banner via ASS.
     """
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -111,11 +126,24 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{font_name},56,&H00FFFFFF,&H0015CCFA,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,1,2,70,70,255,1
+Style: HookTop,{font_name},60,&H0015CCFA,&H0015CCFA,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,2,8,70,70,130,1
+Style: HookSub,{font_name},58,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,2,8,70,70,215,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events = []
+    if include_hook_in_ass:
+        hook = storyboard.get("hook_title", {}) or {}
+        l1 = str(hook.get("line1_yellow", "")).strip()
+        l2 = str(hook.get("line2_white", "")).strip()
+        total_end = format_ass_time(
+            max((float(b.get("end_sec", 0)) for b in storyboard.get("beats", [])), default=60.0) + 1.0
+        )
+        if l1:
+            events.append(f"Dialogue: 1,0:00:00.00,{total_end},HookTop,,0,0,0,,{l1}")
+        if l2:
+            events.append(f"Dialogue: 1,0:00:00.00,{total_end},HookSub,,0,0,0,,{l2}")
 
     if word_timestamps:
         chunk_size = 3
@@ -244,7 +272,7 @@ def render_project(project_dir: Path, bgm_path: Path | None, font_path: str | No
     resolved_font = find_font(font_path)
     hook_png = clips_dir / "hook_banner.png"
     hook = storyboard.get("hook_title", {})
-    render_hook_banner_png(
+    has_hook_png = render_hook_banner_png(
         hook.get("line1_yellow", ""),
         hook.get("line2_white", ""),
         hook_png,
@@ -254,7 +282,7 @@ def render_project(project_dir: Path, bgm_path: Path | None, font_path: str | No
     wt_path = project_dir / "word_timestamps.json"
     word_ts = json.loads(wt_path.read_text(encoding="utf-8")) if wt_path.exists() else None
     ass_path = clips_dir / "subtitles.ass"
-    generate_ass_subtitles(storyboard, word_ts, ass_path)
+    generate_ass_subtitles(storyboard, word_ts, ass_path, include_hook_in_ass=not has_hook_png)
 
     print("[3/4] Compositing 1080x1920 letterbox, hook, subtitles, and audio...")
     vo_candidates = [
@@ -267,34 +295,45 @@ def render_project(project_dir: Path, bgm_path: Path | None, font_path: str | No
     final_mp4 = project_dir / "final_reel.mp4"
     escaped_ass = str(ass_path.resolve()).replace("\\", "/").replace(":", "\\:")
 
-    inputs = [
-        "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-        "-i", str(hook_png),
-    ]
-    filter_parts = [
-        f"[0:v]pad={CANVAS_W}:{CANVAS_H}:0:{TOP_BAR_H}:black[padded]",
-        f"[padded][1:v]overlay=0:0[with_hook]",
-        f"[with_hook]ass='{escaped_ass}'[vout]",
-    ]
+    if has_hook_png:
+        inputs = [
+            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+            "-i", str(hook_png),
+        ]
+        filter_parts = [
+            f"[0:v]pad={CANVAS_W}:{CANVAS_H}:0:{TOP_BAR_H}:black[padded]",
+            f"[padded][1:v]overlay=0:0[with_hook]",
+            f"[with_hook]ass='{escaped_ass}'[vout]",
+        ]
+        audio_input_idx = 2
+    else:
+        inputs = [
+            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+        ]
+        filter_parts = [
+            f"[0:v]pad={CANVAS_W}:{CANVAS_H}:0:{TOP_BAR_H}:black[padded]",
+            f"[padded]ass='{escaped_ass}'[vout]",
+        ]
+        audio_input_idx = 1
 
     map_args = ["-map", "[vout]"]
 
     if vo_path and bgm_path and bgm_path.exists():
         inputs += ["-i", str(vo_path), "-stream_loop", "-1", "-i", str(bgm_path)]
         filter_parts += [
-            "[2:a]loudnorm=I=-14:TP=-1.5:LRA=11[vo]",
-            "[3:a]volume=0.16[bgm_low]",
+            f"[{audio_input_idx}:a]loudnorm=I=-14:TP=-1.5:LRA=11[vo]",
+            f"[{audio_input_idx + 1}:a]volume=0.16[bgm_low]",
             "[bgm_low][vo]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=250[bgm_ducked]",
             "[vo][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2[aout]",
         ]
         map_args += ["-map", "[aout]"]
     elif vo_path:
         inputs += ["-i", str(vo_path)]
-        filter_parts += ["[2:a]loudnorm=I=-14:TP=-1.5:LRA=11[aout]"]
+        filter_parts += [f"[{audio_input_idx}:a]loudnorm=I=-14:TP=-1.5:LRA=11[aout]"]
         map_args += ["-map", "[aout]"]
     elif bgm_path and bgm_path.exists():
         inputs += ["-stream_loop", "-1", "-i", str(bgm_path)]
-        map_args += ["-map", "2:a", "-shortest"]
+        map_args += ["-map", f"{audio_input_idx}:a", "-shortest"]
 
     cmd = (
         ["ffmpeg", "-y", "-v", "error"]

@@ -38,11 +38,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     python3 \
     python3-pip \
+    python3-pil \
     python3-numpy \
     python3-soundfile \
     curl \
     && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --no-cache-dir --break-system-packages faster-whisper
+    && pip3 install --no-cache-dir --break-system-packages faster-whisper pillow
 
 ENV HF_HOME=/opt/hf-cache
 ENV HF_HUB_DISABLE_TELEMETRY=1
