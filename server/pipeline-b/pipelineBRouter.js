@@ -781,6 +781,7 @@ export default function createPipelineBRouter(deps = {}) {
         captionSizeScale,
         captionYPercent,
         hideCaptions,
+        accentColor,
         words,
       } = req.body || {};
       if (!runId) return res.status(400).json({ success: false, error: 'runId is required' });
@@ -790,8 +791,8 @@ export default function createPipelineBRouter(deps = {}) {
       }
 
       const captionOverrides =
-        words || captionStyleId || captionSizeScale !== undefined || captionYPercent !== undefined || hideCaptions !== undefined
-          ? { captionStyleId, captionSizeScale, captionYPercent, hideCaptions, words }
+        words || captionStyleId || accentColor || captionSizeScale !== undefined || captionYPercent !== undefined || hideCaptions !== undefined
+          ? { captionStyleId, accentColor, captionSizeScale, captionYPercent, hideCaptions, words }
           : null;
       const exported = await exportPipelineBFinalVideo({ runId, captionOverrides });
 

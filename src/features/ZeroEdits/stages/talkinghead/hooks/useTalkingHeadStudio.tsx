@@ -997,34 +997,30 @@ export function useTalkingHeadStudio({
             : null
         );
         if (effectiveRunId) {
-          try {
-            await fetchGenerationWithPolling(
-              "/api/pipeline-b/export",
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  runId: effectiveRunId,
-                  captionStyleId,
-                  captionSizeScale,
-                  captionYPercent,
-                  hideCaptions,
-                  words: effectiveWords,
-                }),
-              },
-              "Zee Editor Export",
-              "/api/pipeline-b/jobs"
-            );
-          } catch (exportErr) {
-            console.warn("[Export] Server export job warning (falling back to direct media):", exportErr);
-          }
+          await fetchGenerationWithPolling(
+            "/api/pipeline-b/export",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                runId: effectiveRunId,
+                captionStyleId,
+                accentColor: palette?.accent,
+                captionSizeScale,
+                captionYPercent,
+                hideCaptions,
+                words: effectiveWords,
+              }),
+            },
+            "Zee Editor Export",
+            "/api/pipeline-b/jobs"
+          );
         }
 
         const candidateUrls = [
           ...(effectiveRunId
             ? [
                 getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1&filename=${encodeURIComponent(filename)}&t=${Date.now()}`),
-                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/clean?download=1&filename=${encodeURIComponent(filename)}&t=${Date.now()}`),
               ]
             : []),
           ...(activeVideoSrc

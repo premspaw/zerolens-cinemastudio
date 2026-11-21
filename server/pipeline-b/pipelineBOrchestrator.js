@@ -668,18 +668,18 @@ export async function exportPipelineBFinalVideo({ runId, captionOverrides = null
   }
 
   if (fs.existsSync(cleanPath)) {
-    try {
-      await compositeHydrogenFinalMp4({
-        runDir,
-        cleanPath,
-        sfxPath,
-        outputPath: finalPath,
-        captionOverrides,
-      });
-    } catch (err) {
-      console.warn('[PIPELINE-B] Export composite fallback to clean video:', err.message);
-      try { fs.copyFileSync(cleanPath, finalPath); } catch {}
+    await compositeHydrogenFinalMp4({
+      runDir,
+      cleanPath,
+      sfxPath,
+      outputPath: finalPath,
+      captionOverrides,
+    });
+    if (!fs.existsSync(finalPath) || fs.statSync(finalPath).size < 4096) {
+      throw new Error('Final bundled MP4 was not produced.');
     }
+  } else {
+    throw new Error('Clean cut video is missing for this run.');
   }
 
   return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };

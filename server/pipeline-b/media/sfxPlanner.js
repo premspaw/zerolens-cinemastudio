@@ -416,16 +416,16 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
     ];
 
     const child = spawn('ffmpeg', args, hasAss ? { cwd: path.dirname(assPath) } : undefined);
+    let stderr = '';
+    child.stderr?.on('data', (d) => { stderr += d.toString(); });
     const timeout = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch {}
-      try { fs.copyFileSync(cleanPath, outputPath); } catch {}
-      resolve({ success: true, outputPath, mixed: false });
-    }, 45000);
+      resolve({ success: false, error: 'FFmpeg caption/SFX bundle timed out after 240s' });
+    }, 240000);
 
-    child.on('error', () => {
+    child.on('error', (err) => {
       clearTimeout(timeout);
-      try { fs.copyFileSync(cleanPath, outputPath); } catch {}
-      resolve({ success: true, outputPath, mixed: false });
+      resolve({ success: false, error: err?.message || 'FFmpeg spawn failed' });
     });
 
     child.on('close', (code) => {

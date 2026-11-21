@@ -22,6 +22,34 @@ function escapeAssText(str) {
   return String(str || '').replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\r?\n/g, ' ');
 }
 
+function hexToAssBgr(hex, fallback = '&H0022E6FF&') {
+  const clean = String(hex || '').trim().replace(/^#/, '');
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return fallback;
+  const r = clean.slice(0, 2);
+  const g = clean.slice(2, 4);
+  const b = clean.slice(4, 6);
+  return `&H00${b}${g}${r}&`.toUpperCase();
+}
+
+function resolveAssStylePreset(styleId = '', accentHex = '') {
+  const id = String(styleId || '').toLowerCase().trim();
+  const customHighlight = accentHex ? hexToAssBgr(accentHex, '') : '';
+  if (id.includes('beast') || id.includes('impact') || id.includes('punch')) {
+    return { font: 'Impact', primary: '&H00FFFFFF', highlight: customHighlight || '&H0000EAFF&', outline: 8, shadow: 4, borderStyle: 1, back: '&H80000000', upper: true, bold: -1, italic: 0 };
+  }
+  if (id.includes('minimal') || id.includes('clean') || id.includes('apple') || id.includes('editorial')) {
+    return { font: 'DejaVu Sans', primary: '&H00F8FAFC', highlight: customHighlight || '&H0040FFD5&', outline: 3, shadow: 2, borderStyle: 1, back: '&H64000000', upper: false, bold: -1, italic: 0 };
+  }
+  if (id.includes('cinema') || id.includes('film') || id.includes('serif')) {
+    return { font: 'Liberation Serif', primary: '&H00F5F5F5', highlight: customHighlight || '&H0000D7FF&', outline: 2, shadow: 3, borderStyle: 1, back: '&H70000000', upper: false, bold: 0, italic: -1 };
+  }
+  if (id.includes('pill') || id.includes('box') || id.includes('karaoke') || id.includes('podcast') || id.includes('neon')) {
+    return { font: 'DejaVu Sans', primary: '&H00FFFFFF', highlight: customHighlight || '&H0040FFD5&', outline: 4, shadow: 0, borderStyle: 3, back: '&HB4121218', upper: true, bold: -1, italic: 0 };
+  }
+  // Default / Hormozi bold pop
+  return { font: 'DejaVu Sans', primary: '&H00FFFFFF', highlight: customHighlight || '&H0022E6FF&', outline: 6, shadow: 3, borderStyle: 1, back: '&H80000000', upper: true, bold: -1, italic: 0 };
+}
+
 function buildAssFromStateOrOverrides({ state, captionOverrides }) {
   if (captionOverrides?.hideCaptions === true) return '';
   const rawWords = Array.isArray(captionOverrides?.words) && captionOverrides.words.length > 0
@@ -39,6 +67,7 @@ function buildAssFromStateOrOverrides({ state, captionOverrides }) {
     : 84.6;
   const marginV = Math.max(80, Math.min(1650, Math.round(((100 - yPct) / 100) * 1920)));
   const fontSize = Math.round(74 * scale);
+  const preset = resolveAssStylePreset(captionOverrides?.captionStyleId, captionOverrides?.accentColor);
 
   const lines = [
     '[Script Info]',
@@ -50,7 +79,7 @@ function buildAssFromStateOrOverrides({ state, captionOverrides }) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,Arial,${fontSize},&H00FFFFFF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,3,2,60,60,${marginV},1`,
+    `Style: Default,${preset.font},${fontSize},${preset.primary},&H0000D7FF,&H00000000,${preset.back},${preset.bold},${preset.italic},0,0,100,100,0,0,${preset.borderStyle},${preset.outline},${preset.shadow},2,60,60,${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -72,9 +101,12 @@ function buildAssFromStateOrOverrides({ state, captionOverrides }) {
         const nextW = group[activeIdx + 1];
         const segEnd = nextW ? Math.max(w.start + 0.06, Math.min(w.end, nextW.start)) : w.end;
         const styledText = group
-          .map((item, j) => (j === activeIdx
-            ? `{\\c&H0022E6FF&}${escapeAssText(item.word.toUpperCase())}{\\c&H00FFFFFF&}`
-            : escapeAssText(item.word.toUpperCase())))
+          .map((item, j) => {
+            const label = escapeAssText(preset.upper ? item.word.toUpperCase() : item.word);
+            return j === activeIdx
+              ? `{\\c${preset.highlight}}${label}{\\c${preset.primary}&}`
+              : label;
+          })
           .join(' ');
         events.push(`Dialogue: 0,${formatAssTime(w.start)},${formatAssTime(segEnd)},Default,,0,0,0,,${styledText}`);
       }
@@ -85,7 +117,8 @@ function buildAssFromStateOrOverrides({ state, captionOverrides }) {
       if (!text.trim()) continue;
       const st = Number(c.start) || 0;
       const en = Math.max(st + 0.25, Number(c.end) || st + 1.5);
-      events.push(`Dialogue: 0,${formatAssTime(st)},${formatAssTime(en)},Default,,0,0,0,,${escapeAssText(text.toUpperCase())}`);
+      const label = escapeAssText(preset.upper ? text.toUpperCase() : text);
+      events.push(`Dialogue: 0,${formatAssTime(st)},${formatAssTime(en)},Default,,0,0,0,,${label}`);
     }
   }
 
@@ -137,12 +170,15 @@ export async function compositeHydrogenFinalMp4({
 
   if (!sparkCode || sparkCode.trim().length <= 30) {
     try {
-      await mixVideoWithSfx({
+      const mixRes = await mixVideoWithSfx({
         cleanPath: absCleanPath,
         sfxPath: absSfxPath,
         outputPath: absOutputPath,
         assPath: hasAss ? assPath : null,
       });
+      if (!mixRes?.success) {
+        throw new Error(mixRes?.error || 'Failed to bundle captions and SFX into final MP4.');
+      }
     } finally {
       try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
     }
@@ -260,12 +296,15 @@ export async function compositeHydrogenFinalMp4({
     return outputPath;
   } catch (err) {
     console.warn('[OVERLAY-COMPOSITOR] Falling back to 9:16 SFX + Captions mix:', err.message);
-    await mixVideoWithSfx({
+    const mixRes = await mixVideoWithSfx({
       cleanPath: absCleanPath,
       sfxPath: absSfxPath,
       outputPath: absOutputPath,
       assPath: hasAss ? assPath : null,
     });
+    if (!mixRes?.success) {
+      throw new Error(mixRes?.error || err.message || 'Failed to bundle final MP4.');
+    }
     return outputPath;
   } finally {
     if (browser) await browser.close().catch(() => {});
