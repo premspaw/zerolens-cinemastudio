@@ -109,7 +109,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setDurationMenuOpen(false);
       setSavedStoriesMenuOpen(false);
     }
-  }, [activePopover]);
+  }, [activePopover, setTemplateMenuOpen, setRatioMenuOpen, setResMenuOpen, setModeMenuOpen, setSavedStoriesMenuOpen]);
 
   React.useEffect(() => {
     if (templateMenuOpen || ratioMenuOpen || resMenuOpen || modeMenuOpen || savedStoriesMenuOpen) {
