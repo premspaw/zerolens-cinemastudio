@@ -1,4 +1,5 @@
 import { GoogleGenAI, Modality, Type } from '@google/genai';
+import WebSocket from 'ws';
 import { createBeatTracker } from './beatTracker.js';
 
 function makeCueGate({ cooldownMs = 5000 } = {}) {
@@ -438,6 +439,111 @@ export function attachMobileDirectorLiveWs({
     });
   };
 
+  // PRIMARY Teleprompter ASR: Deepgram Nova-3 Live WebSocket (16kHz linear16 PCM), with Gemini Transcribe Live fallback
+  const connectDeepgramNova3Live = () =>
+    new Promise((resolve, reject) => {
+      const deepgramKey = (process.env.DEEPGRAM_API_KEY || '').trim();
+      if (!deepgramKey) {
+        reject(new Error('DEEPGRAM_API_KEY not configured'));
+        return;
+      }
+      const dgModel = process.env.DEEPGRAM_MODEL || 'nova-3';
+      const qs = new URLSearchParams({
+        model: dgModel,
+        encoding: 'linear16',
+        sample_rate: '16000',
+        channels: '1',
+        interim_results: 'true',
+        punctuate: 'true',
+        smart_format: 'true',
+      });
+      const lang = String(currentLanguage || '').trim();
+      if (lang) {
+        qs.set('language', lang.split('-')[0] || 'en');
+      }
+      const dgWs = new WebSocket(`wss://api.deepgram.com/v1/listen?${qs.toString()}`, {
+        headers: { Authorization: `Token ${deepgramKey}` },
+      });
+      let settled = false;
+      let keepAliveTimer = null;
+
+      const clearKeepAlive = () => {
+        if (keepAliveTimer) {
+          clearInterval(keepAliveTimer);
+          keepAliveTimer = null;
+        }
+      };
+
+      const connectTimeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try { dgWs.terminate(); } catch {}
+          reject(new Error('Deepgram Nova-3 Live connection timeout'));
+        }
+      }, 4500);
+
+      dgWs.on('open', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(connectTimeout);
+        keepAliveTimer = setInterval(() => {
+          if (dgWs.readyState === WebSocket.OPEN) {
+            try { dgWs.send(JSON.stringify({ type: 'KeepAlive' })); } catch {}
+          }
+        }, 8000);
+        resolve({
+          provider: 'deepgram-nova-3',
+          sendRealtimeInput({ audio }) {
+            if (dgWs.readyState !== WebSocket.OPEN || !audio?.data) return;
+            try {
+              dgWs.send(Buffer.from(audio.data, 'base64'));
+            } catch {}
+          },
+          close() {
+            clearKeepAlive();
+            try {
+              if (dgWs.readyState === WebSocket.OPEN) {
+                dgWs.send(JSON.stringify({ type: 'CloseStream' }));
+              }
+              dgWs.close();
+            } catch {}
+          },
+        });
+      });
+
+      dgWs.on('message', (raw) => {
+        if (closed) return;
+        try {
+          const data = JSON.parse(String(raw || '{}'));
+          const text = data?.channel?.alternatives?.[0]?.transcript;
+          if (typeof text === 'string' && text.trim()) {
+            handleLiveTranscript(text, 'deepgram-nova-3');
+          }
+        } catch {}
+      });
+
+      dgWs.on('error', (err) => {
+        clearTimeout(connectTimeout);
+        clearKeepAlive();
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+
+      dgWs.on('close', () => {
+        clearKeepAlive();
+        // If Deepgram closes mid-session while recording, hot-fallback to Gemini Transcribe Live
+        if (!closed && settled) {
+          connectTranscribeLive()
+            .then((fallbackSess) => {
+              if (!closed) transcribeSession = fallbackSess;
+            })
+            .catch(() => {});
+        }
+      });
+    });
+
   // Initialize Live Vertex connections
   (async () => {
     let activeModel = primaryLiveModel;
@@ -462,9 +568,14 @@ export function attachMobileDirectorLiveWs({
       } catch {}
     } else {
       try {
-        transcribeSession = await connectTranscribeLive();
-        auxModel = transcribeLiveModel;
-      } catch {}
+        transcribeSession = await connectDeepgramNova3Live();
+        auxModel = `deepgram-${process.env.DEEPGRAM_MODEL || 'nova-3'}`;
+      } catch {
+        try {
+          transcribeSession = await connectTranscribeLive();
+          auxModel = transcribeLiveModel;
+        } catch {}
+      }
     }
 
     if (closed) {
