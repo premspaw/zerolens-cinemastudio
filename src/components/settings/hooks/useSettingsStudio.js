@@ -293,15 +293,15 @@ export function useSettingsStudio() {
   const currentTier = profile?.tier || 'FREE';
 
   const tabs = [
-    { id: 'credits', label: 'Credits & Plans', icon: Coins, badge: `${userCredits}⚡` },
+    { id: 'credits', label: 'Credits', icon: Coins },
     { id: 'history', label: 'Usage', icon: Clock },
     { id: 'assets', label: 'Assets', icon: FolderOpen },
     { id: 'profile', label: 'Profile', icon: User },
     { id: 'security', label: 'Security', icon: ShieldCheck },
     { id: 'notifications', label: 'Alerts', icon: Bell },
     ...(isAdmin ? [
-      { id: 'mcp', label: 'Connectors', icon: Cpu, badge: 'Live', mobileHidden: true },
-      { id: 'admin-audit', label: 'Admin Audit', icon: Shield, badge: 'Admin', mobileHidden: true }
+      { id: 'mcp', label: 'Connectors', icon: Cpu, mobileHidden: true },
+      { id: 'admin-audit', label: 'Admin Audit', icon: Shield, mobileHidden: true }
     ] : [])
   ];
 

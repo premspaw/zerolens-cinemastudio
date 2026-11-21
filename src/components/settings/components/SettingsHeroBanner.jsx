@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, Check, Copy, Coins, Zap } from 'lucide-react';
+import { Shield, Check, Copy, Zap } from 'lucide-react';
 
 export default function SettingsHeroBanner({
   profile,
@@ -13,101 +13,99 @@ export default function SettingsHeroBanner({
   copiedId,
   handleCopyUserId,
   setShowAuditModal,
-  handleTopUpRenew
+  handleTopUpRenew,
 }) {
-  const shortId = (profile?.id || authUser?.id || '').slice(0, 10);
+  const shortId = (profile?.id || authUser?.id || '').slice(0, 8);
   const expiresAt = profile?.credits_expires_at ? new Date(profile.credits_expires_at) : null;
   const isExpired = Boolean(expiresAt && !isNaN(expiresAt.getTime()) && expiresAt.getTime() <= Date.now());
-  const expiresLabel = expiresAt && !isNaN(expiresAt.getTime())
-    ? expiresAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-    : null;
+  const expiresLabel =
+    expiresAt && !isNaN(expiresAt.getTime())
+      ? expiresAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+      : null;
 
   return (
-    <section className="rounded-2xl bg-[#11131A] border border-white/10 p-4 sm:p-5">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        {/* User Identity */}
+    <section className="rounded-2xl border border-white/[0.08] bg-[#11131A] p-4 sm:px-6 sm:py-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        {/* Identity */}
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="size-12 sm:size-14 rounded-xl bg-[#181C26] border border-[#D5FF40]/40 flex items-center justify-center overflow-hidden shrink-0">
+          <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#D5FF40]/35 bg-[#171A24] sm:size-12">
             {profile?.avatar_url ? (
-              <img src={profile.avatar_url} alt={displayName || 'Creator'} className="size-full object-cover" />
+              <img
+                src={profile.avatar_url}
+                alt={displayName || 'Creator'}
+                className="size-full object-cover"
+              />
             ) : (
-              <span className="text-lg sm:text-xl font-bold text-[#D5FF40] uppercase">
+              <span className="text-base font-extrabold uppercase text-[#D5FF40] sm:text-lg">
                 {firstWord.charAt(0)}
               </span>
             )}
           </div>
 
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-base sm:text-xl font-bold text-white tracking-tight text-balance truncate">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-base font-bold text-white sm:text-lg">
                 {displayName || 'ZeroLens Creator'}
               </h1>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                {currentTier} Plan
+              <span className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#D5FF40]">
+                {currentTier}
               </span>
               {isAdmin && (
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-500/15 text-red-300 border border-red-500/30 inline-flex items-center gap-1">
-                  <Shield className="size-3" />
+                <span className="rounded-md border border-red-500/30 bg-red-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-red-300">
                   Admin
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-400">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#8E94A6]">
               {displayEmail && <span className="truncate">{displayEmail}</span>}
               {shortId && (
                 <button
                   type="button"
                   onClick={handleCopyUserId}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-mono text-zinc-300 hover:text-[#D5FF40] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
-                  title="Copy full User ID"
+                  aria-label="Copy user ID"
+                  className="inline-flex items-center gap-1 font-mono text-[11px] text-[#8E94A6] transition-colors hover:text-[#D5FF40] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] rounded"
                 >
-                  <span>ID: {shortId}</span>
-                  {copiedId ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
+                  <span>{shortId}</span>
+                  {copiedId ? (
+                    <Check className="size-3 text-[#00FF87]" />
+                  ) : (
+                    <Copy className="size-3" />
+                  )}
                 </button>
               )}
               {expiresLabel && (
                 <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                  className={
                     isExpired
-                      ? 'bg-red-500/15 text-red-300 border-red-500/30'
-                      : 'bg-white/5 text-zinc-300 border-white/10'
-                  }`}
+                      ? 'font-mono text-[11px] text-red-300'
+                      : 'font-mono text-[11px] text-[#8E94A6]'
+                  }
                 >
-                  {isExpired ? `Expired (${expiresLabel})` : `Valid until ${expiresLabel}`}
+                  {isExpired ? `Expired ${expiresLabel}` : `Valid until ${expiresLabel}`}
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Shorts Balance & Primary Action */}
-        <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 bg-[#0B0D13] border border-white/10 p-3 sm:px-4 sm:py-3 rounded-xl shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="size-10 rounded-lg bg-[#D5FF40]/12 border border-[#D5FF40]/25 flex items-center justify-center text-[#D5FF40] shrink-0">
-              <Coins className="size-5" />
-            </div>
-            <div>
-              <span className="text-[11px] font-medium text-zinc-400 block">
-                Shorts Balance
-              </span>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold text-[#D5FF40] tabular-nums leading-none">
-                  {Number(userCredits).toLocaleString('en-IN')}
-                </span>
-                <span className="text-[11px] font-medium text-zinc-400">
-                  Available
-                </span>
-              </div>
-            </div>
+        {/* Balance + Single Primary CTA */}
+        <div className="flex items-center justify-between gap-4 border-t border-white/[0.07] pt-3 sm:justify-end sm:border-t-0 sm:pt-0">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-2xl font-extrabold text-[#D5FF40] tabular-nums leading-none">
+              {Number(userCredits).toLocaleString('en-IN')}
+            </span>
+            <span className="font-mono text-[11px] font-medium uppercase text-[#8E94A6]">
+              Shorts
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 border-l border-white/10 pl-3">
+          <div className="flex items-center gap-2">
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => setShowAuditModal(true)}
-                className="hidden md:inline-flex px-2.5 py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition-colors items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                className="hidden md:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-[#181C26] px-3 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-red-400/40 hover:text-red-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
               >
                 <Shield className="size-3.5" />
                 <span>Audit</span>
@@ -116,9 +114,9 @@ export default function SettingsHeroBanner({
             <button
               type="button"
               onClick={handleTopUpRenew}
-              className="px-3.5 py-2 rounded-lg bg-[#D5FF40] hover:bg-[#e4ff70] text-black font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D5FF40] px-4 py-2 text-xs font-bold text-[#08090C] transition-colors hover:bg-[#C4F02E] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
             >
-              <Zap className="size-3.5 fill-black" />
+              <Zap className="size-3.5 fill-current" />
               <span>Buy Shorts</span>
             </button>
           </div>

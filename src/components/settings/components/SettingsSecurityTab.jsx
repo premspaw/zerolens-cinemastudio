@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyRound, LogOut, Cpu, EyeOff, Eye } from 'lucide-react';
+import { LogOut, EyeOff, Eye } from 'lucide-react';
 
 export default function SettingsSecurityTab({
   displayEmail,
@@ -14,45 +14,36 @@ export default function SettingsSecurityTab({
   setShowApiKey,
   adminTrialKey,
   setAdminTrialKey,
-  handleSaveAdminKeys
+  handleSaveAdminKeys,
 }) {
   return (
-    <div className="space-y-4 sm:space-y-5 font-['Poppins',sans-serif]">
-      {/* Password & Authentication */}
-      <div className="p-4 sm:p-6 rounded-2xl bg-[#11131A] border border-white/10 space-y-4">
-        <div>
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-            <KeyRound className="size-4 text-[#D5FF40]" />
-            <span>Password &amp; Session Security</span>
-          </h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Manage your login credentials or sign out of active sessions.
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-white/[0.08] bg-[#11131A] p-4 sm:p-6 space-y-4">
+        <h2 className="text-base font-bold text-white">Security</h2>
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl bg-[#0B0D13] border border-white/[0.08]">
+        <div className="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-[#0B0D12] p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <span className="text-xs font-semibold text-white block">Reset Account Password</span>
-            <p className="text-[11px] text-zinc-400 truncate">
-              Send a reset link to <span className="text-zinc-200">{displayEmail || 'your email'}</span>
+            <p className="text-sm font-semibold text-white">Password</p>
+            <p className="mt-0.5 truncate text-xs text-[#8E94A6]">
+              Send reset link to {displayEmail || 'your email'}
             </p>
           </div>
           <button
             type="button"
             onClick={handleSendResetEmail}
             disabled={sendingReset || resetEmailSent}
-            className="w-full sm:w-auto px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs border border-white/10 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            className="inline-flex min-h-[38px] w-full shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#181C26] px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-[#D5FF40]/45 disabled:opacity-50 sm:w-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
           >
-            {sendingReset ? 'Sending' : resetEmailSent ? 'Link Sent' : 'Send Reset Link'}
+            {sendingReset ? 'Sending' : resetEmailSent ? 'Link Sent' : 'Reset Password'}
           </button>
         </div>
 
-        <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-white/[0.07]">
-          <span className="text-xs text-zinc-400">Sign out of all devices and active sessions</span>
+        <div className="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-[#0B0D12] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm font-semibold text-white">Session</p>
           <button
             type="button"
             onClick={handleSignOut}
-            className="w-full sm:w-auto px-4 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-500/30 font-semibold text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+            className="inline-flex min-h-[38px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-300 transition-colors hover:bg-red-500/20 sm:w-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
           >
             <LogOut className="size-3.5" />
             <span>Sign Out</span>
@@ -60,70 +51,51 @@ export default function SettingsSecurityTab({
         </div>
       </div>
 
-      {/* Developer & Admin API Configuration (Admin & Desktop only) */}
       {isAdmin && (
-      <div className="hidden md:block p-6 rounded-2xl bg-[#11131A] border border-white/10 space-y-4">
-        <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-cyan-400" />
-            <span>Vertex AI MCP &amp; Developer API Overrides</span>
-          </h3>
-          <p className="text-xs text-[#C0C2B8] font-mono mt-0.5">
-            Optionally override with custom Google Cloud Vertex AI Service Account keys.
-          </p>
-        </div>
+        <div className="hidden rounded-2xl border border-white/[0.08] bg-[#11131A] p-6 space-y-4 md:block">
+          <h3 className="text-sm font-bold text-white">Admin API Override</h3>
 
-        <div className="space-y-3 max-w-xl">
-          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.08]">
-            <div className="space-y-0.5">
-              <span className="text-xs font-bold text-white block">Use Custom Admin API Trial Key</span>
-              <p className="text-[11px] text-[#C0C2B8]">Routes calls through your custom API quota.</p>
-            </div>
-            <input
-              type="checkbox"
-              checked={useAdminTrialKey}
-              onChange={(e) => setUseAdminTrialKey(e.target.checked)}
-              className="w-4 h-4 accent-[#D5FF40] cursor-pointer shrink-0"
-            />
-          </div>
+          <div className="max-w-lg space-y-3">
+            <label className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#0B0D12] p-3.5 cursor-pointer">
+              <span className="text-xs font-semibold text-white">Use Custom Admin Trial Key</span>
+              <input
+                type="checkbox"
+                checked={useAdminTrialKey}
+                onChange={(e) => setUseAdminTrialKey(e.target.checked)}
+                className="size-4 accent-[#D5FF40] cursor-pointer shrink-0"
+              />
+            </label>
 
-          {useAdminTrialKey && (
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-widest text-zinc-300">
-                Admin Trial Key / Bearer Token
-              </label>
+            {useAdminTrialKey && (
               <div className="relative">
                 <input
                   type={showApiKey ? 'text' : 'password'}
                   value={adminTrialKey}
                   onChange={(e) => setAdminTrialKey(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full bg-[#0a0a10] border border-white/15 focus:border-cyan-400 rounded-xl p-3 pr-10 text-xs text-white outline-none font-mono"
+                  placeholder="Bearer token or API key"
+                  className="w-full rounded-xl border border-white/10 bg-[#0B0D12] px-3.5 py-2.5 pr-10 font-mono text-xs text-white outline-none focus:border-[#D5FF40]"
                 />
                 <button
                   type="button"
+                  aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
                   onClick={() => setShowApiKey(!showApiKey)}
-                  className="absolute top-1/2 -translate-y-1/2 right-3 text-zinc-400 hover:text-white"
+                  className="absolute top-1/2 right-3 -translate-y-1/2 text-[#8E94A6] hover:text-white cursor-pointer"
                 >
-                  {showApiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
-            </div>
-          )}
+            )}
 
-          <div>
             <button
               type="button"
               onClick={handleSaveAdminKeys}
-              className="px-5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-black font-black text-xs uppercase tracking-wider transition-all cursor-pointer active:scale-95"
+              className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-[#D5FF40] px-4 py-2 text-xs font-bold text-[#08090C] transition-colors hover:bg-[#C4F02E] cursor-pointer"
             >
-              Save API Configuration
+              Save Key
             </button>
           </div>
         </div>
-      </div>
       )}
     </div>
   );
 }
-

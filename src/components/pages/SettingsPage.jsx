@@ -18,21 +18,20 @@ export default function SettingsPage() {
 
   if (studio.loading) {
     return (
-      <div className="h-full w-full flex items-center justify-center bg-[#090A0F]">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="size-8 text-[#D5FF40] animate-spin" />
-          <p className="text-zinc-400 text-xs font-medium">
-            Loading account settings
-          </p>
-        </div>
+      <div className="flex h-full w-full items-center justify-center bg-[#07080B]">
+        <Loader2 className="size-7 animate-spin text-[#D5FF40]" />
       </div>
     );
   }
 
   return (
-    <div className="w-full h-full overflow-y-auto overflow-x-hidden custom-scrollbar bg-[#090A0F] text-white font-['Poppins',sans-serif]">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-24 space-y-4 sm:space-y-5">
-        {/* 1. Account & Shorts Balance Header */}
+    <div
+      data-testid="SettingsPage"
+      className="h-full w-full overflow-y-auto overflow-x-hidden bg-[#07080B] text-white custom-scrollbar"
+      style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
+    >
+      <div className="mx-auto w-full max-w-[1440px] space-y-4 px-4 pt-4 pb-24 sm:px-6 md:px-8 md:pt-6 md:pb-14">
+        {/* Account Header */}
         <SettingsHeroBanner
           profile={studio.profile}
           authUser={studio.authUser}
@@ -48,42 +47,26 @@ export default function SettingsPage() {
           handleTopUpRenew={studio.handleTopUpRenew}
         />
 
-        {/* 2. Navigation Tabs */}
+        {/* Section Tabs */}
         <SettingsTabsNav
           tabs={studio.tabs}
           activeTab={studio.activeTab}
           setActiveTab={studio.setActiveTab}
         />
 
-        {/* 3. Active Tab Content */}
-        <div className="space-y-4 sm:space-y-5">
+        {/* Active Tab */}
+        <div>
           {studio.activeTab === 'credits' && (
             <SettingsCreditsTab
-              currentTier={studio.currentTier}
-              setActiveTab={studio.setActiveTab}
-              showProductionRates={studio.showProductionRates}
-              setShowProductionRates={studio.setShowProductionRates}
               handlePurchasePack={studio.handlePurchasePack}
               billingHistory={studio.billingHistory}
             />
           )}
 
           {studio.activeTab === 'assets' && (
-            <div className="p-3 sm:p-5 rounded-2xl bg-[#11131A] border border-white/10 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white">
-                    Studio Assets &amp; Generation History
-                  </h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Browse your media library, character references, videos, and audio.
-                  </p>
-                </div>
-                <span className="text-[11px] font-semibold text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-0.5 rounded-full self-start sm:self-auto">
-                  Cloud Synced
-                </span>
-              </div>
-              <div className="min-h-[550px] rounded-xl border border-white/10 bg-[#090A0F] overflow-hidden p-2 sm:p-4">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#11131A] p-3 sm:p-5 space-y-3">
+              <h2 className="text-base font-bold text-white">Assets</h2>
+              <div className="min-h-[520px] overflow-hidden rounded-xl border border-white/[0.08] bg-[#07080B] p-2 sm:p-4">
                 <AssetsLibrary
                   setActiveTab={studio.setActiveTabGlobal}
                   onSelectReference={() => studio.setActiveTabGlobal('studio')}
@@ -154,7 +137,6 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Admin User Credit Audit Modal */}
       {studio.isAdmin && (
         <UserCreditAuditModal
           isOpen={studio.showAuditModal}

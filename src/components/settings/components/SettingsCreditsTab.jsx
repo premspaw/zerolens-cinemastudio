@@ -1,292 +1,201 @@
 import React from 'react';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  Coins,
-  CreditCard,
-  Film,
-  Layers,
-  ShieldCheck,
-  Volume2,
-  Zap
-} from 'lucide-react';
+import { ArrowRight, Gift, ShieldCheck, Zap } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { CREDIT_PACKS } from '../settingsConstants';
 
+const COMPACT_METRICS = {
+  pack_starter: [
+    { value: '4–6', label: 'UGC Ads' },
+    { value: '4–5', label: 'Product' },
+    { value: '300+', label: 'Photos' },
+  ],
+  pack_creator: [
+    { value: '~14', label: 'UGC Ads' },
+    { value: '~14', label: 'Product' },
+    { value: '1,000+', label: 'Photos' },
+  ],
+  pack_studio: [
+    { value: '~37', label: 'UGC Ads' },
+    { value: '~37', label: 'Product' },
+    { value: '2,600+', label: 'Photos' },
+  ],
+  pack_enterprise: [
+    { value: '~78', label: 'UGC Ads' },
+    { value: '~78', label: 'Product' },
+    { value: '5,500+', label: 'Photos' },
+  ],
+  pack_agency: [
+    { value: '~157', label: 'UGC Ads' },
+    { value: '~157', label: 'Product' },
+    { value: '11,000+', label: 'Photos' },
+  ],
+};
+
 export default function SettingsCreditsTab({
-  currentTier,
-  setActiveTab,
-  showProductionRates,
-  setShowProductionRates,
   handlePurchasePack,
-  billingHistory
+  billingHistory,
 }) {
   const corePacks = CREDIT_PACKS.filter((p) => p.tier === 'core');
   const volumePacks = CREDIT_PACKS.filter((p) => p.tier === 'volume');
 
-  const renderPackCard = (pack) => (
-    <article
-      key={pack.id}
-      className={cn(
-        "rounded-2xl p-5 border flex flex-col justify-between transition-colors",
-        pack.cardClass
-      )}
-    >
-      <div className="space-y-4">
-        {/* Header: Name + Badge (never overlapping) */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-base font-bold text-white">{pack.name}</h4>
-            <span className={cn("text-[11px] px-2.5 py-0.5 rounded-full shrink-0", pack.badgeClass)}>
-              {pack.badge}
-            </span>
-          </div>
-          <p className="text-xs text-zinc-400 text-pretty leading-relaxed">
-            {pack.tagline}
-          </p>
-        </div>
+  const renderPackCard = (pack) => {
+    const metrics = COMPACT_METRICS[pack.id] || [];
+    const hasUnlimitedLite = pack.deliverables?.some((d) =>
+      String(d.value || '').toLowerCase().includes('unlimited')
+    );
 
-        {/* Price & Savings */}
-        <div className="space-y-1.5">
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-3xl font-bold text-white tabular-nums tracking-tight">
+    return (
+      <article
+        key={pack.id}
+        className={cn(
+          'flex flex-col justify-between rounded-2xl border p-5 transition-colors',
+          pack.popular
+            ? 'border-[#D5FF40]/45 bg-[#121611]'
+            : 'border-white/[0.08] bg-[#11131A] hover:border-white/20'
+        )}
+      >
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-white">{pack.name}</h3>
+            {pack.popular ? (
+              <span className="rounded-full bg-[#D5FF40] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#08090C]">
+                Popular
+              </span>
+            ) : (
+              <span className="rounded-full border border-[#00FF87]/30 bg-[#00FF87]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#00FF87]">
+                {pack.discount}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3 flex items-baseline gap-2 flex-wrap">
+            <span className="text-3xl font-extrabold text-white tabular-nums">
               {pack.price}
             </span>
             {pack.originalPrice && pack.originalPrice !== pack.price && (
-              <span className="text-sm text-zinc-500 line-through tabular-nums">
+              <span className="font-mono text-sm text-[#767C8E] line-through tabular-nums">
                 {pack.originalPrice}
               </span>
             )}
-            <span className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full tabular-nums">
-              {pack.discount} · {pack.savings}
-            </span>
+            <span className="text-xs text-[#8E94A6]">one-time</span>
           </div>
-        </div>
 
-        {/* Shorts Allocation Box */}
-        <div className="rounded-xl bg-black/40 border border-white/10 p-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Zap className="size-4 text-[#D5FF40] fill-[#D5FF40] shrink-0" />
-            <span className="text-sm font-bold text-[#D5FF40] tabular-nums">
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-[#D5FF40] tabular-nums">
+              <Zap className="size-3.5 fill-current" />
               {pack.credits.toLocaleString('en-IN')} Shorts
             </span>
+            <span className="text-xs text-[#8E94A6]">· {pack.validity}</span>
           </div>
-          <span className="text-xs font-mono text-zinc-400 tabular-nums">
-            {pack.validity}
-          </span>
+
+          {metrics.length > 0 && (
+            <div className="mt-4 grid grid-cols-3 divide-x divide-white/[0.08] rounded-xl border border-white/[0.08] bg-[#0B0D12] py-2.5">
+              {metrics.map((m) => (
+                <div key={m.label} className="flex flex-col items-center px-1.5 text-center">
+                  <span className="text-xs font-extrabold text-white tabular-nums sm:text-sm">
+                    {m.value}
+                  </span>
+                  <span className="mt-0.5 text-[10px] text-[#8E94A6]">{m.label}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(pack.bonusLabel || hasUnlimitedLite) && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              {pack.bonusLabel && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-[#00FF87]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#00FF87]">
+                  <Gift className="size-3" />
+                  {pack.bonusLabel}
+                </span>
+              )}
+              {hasUnlimitedLite && (
+                <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-[#C8CDDA]">
+                  7d Unlimited Lite Images
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Clear Deliverables List (all visible) */}
-        <ul className="space-y-2 pt-1 border-t border-white/[0.07]">
-          {pack.deliverables.map((item, idx) => (
-            <li key={idx} className="flex items-center justify-between gap-2 text-xs">
-              <span className="flex items-center gap-2 text-zinc-300 min-w-0">
-                <Check className="size-3.5 text-emerald-400 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </span>
-              <span
-                className={cn(
-                  "font-semibold shrink-0 tabular-nums",
-                  item.highlight ? "text-[#D5FF40]" : "text-white"
-                )}
-              >
-                {item.value}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {/* Single Primary CTA */}
-      <div className="pt-5">
         <button
           type="button"
           onClick={() => handlePurchasePack(pack)}
           className={cn(
-            "w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]",
-            pack.buttonClass
+            'mt-5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
+            pack.popular
+              ? 'bg-[#D5FF40] text-[#08090C] hover:bg-[#C4F02E]'
+              : 'border border-white/15 bg-[#181C26] text-white hover:border-[#D5FF40]/50 hover:bg-[#1F2432]'
           )}
         >
-          <Zap className="size-3.5 fill-current" />
-          <span>Pay {pack.price} · Get {pack.credits.toLocaleString('en-IN')} Shorts</span>
+          <span>Pay {pack.price}</span>
+          <ArrowRight className="size-3.5" />
         </button>
-      </div>
-    </article>
-  );
+      </article>
+    );
+  };
 
   return (
     <div className="space-y-6">
-      {/* 1. Plan Summary & How Shorts Work */}
-      <section className="rounded-2xl bg-[#11131A] border border-white/10 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-bold text-white text-balance">
-                {currentTier} Membership
-              </h2>
-              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                Pay-As-You-Go · No Recurring Bill
-              </span>
-            </div>
-            <p className="text-xs text-zinc-400 text-pretty">
-              Shorts credits work across UGC Ads, Product Shoots, Video Studio, Remix, and Image tools.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-semibold border border-white/10 transition-colors cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
-          >
-            <Clock className="size-3.5 text-[#D5FF40]" />
-            <span>Usage History</span>
-          </button>
-        </div>
-
-        {/* Optional Model-by-Model Breakdown */}
-        <div className="rounded-xl border border-white/[0.08] bg-[#0B0D13] overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowProductionRates((prev) => !prev)}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between hover:bg-white/[0.04] transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
-          >
-            <span className="text-xs font-semibold text-zinc-300 flex items-center gap-2">
-              <Zap className="size-3.5 text-[#D5FF40]" />
-              <span>Detailed Engine Rates</span>
-            </span>
-            <span className="flex items-center gap-1 text-zinc-400 text-xs">
-              <span>{showProductionRates ? 'Hide' : 'Show'}</span>
-              {showProductionRates ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-            </span>
-          </button>
-
-          {showProductionRates && (
-            <div className="border-t border-white/[0.07] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
-                <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Zap className="size-3.5 text-[#D5FF40]" /> Omni Flash 1.2 Video
-                </span>
-                <p className="font-bold text-white font-mono tabular-nums">9–14⚡ / sec (720p/1080p)</p>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
-                <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Film className="size-3.5 text-cyan-400" /> Remix &amp; Object Swap
-                </span>
-                <p className="font-bold text-white font-mono tabular-nums">36 / 63 / 90⚡ per render</p>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
-                <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Layers className="size-3.5 text-violet-400" /> Video 1080p Upscaler
-                </span>
-                <p className="font-bold text-white font-mono tabular-nums">5⚡ / sec</p>
-              </div>
-              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.06] space-y-0.5">
-                <span className="text-zinc-400 flex items-center gap-1.5">
-                  <Volume2 className="size-3.5 text-emerald-400" /> Your Voice TTS
-                </span>
-                <p className="font-bold text-emerald-300 font-mono tabular-nums">From 0.1⚡ / gen</p>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 2. Buyable Credit Packs */}
+      {/* Credit Packs */}
       <section id="topup-packs" className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 text-balance">
-              <Coins className="size-5 text-[#D5FF40]" />
-              <span>Choose Your Shorts Pack</span>
-            </h3>
-            <p className="text-xs text-zinc-400 mt-0.5 text-pretty">
-              One-time top-up with instant credit delivery. No auto-renewal.
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-full self-start sm:self-auto">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-white sm:text-lg">Shorts Packs</h2>
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[#00FF87]">
             <ShieldCheck className="size-3.5" />
-            <span>Secured by Razorpay</span>
+            <span>One-time · No auto-renew</span>
           </span>
         </div>
 
-        {/* Core 3 Packs */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {corePacks.map(renderPackCard)}
         </div>
 
-        {/* High-Volume & Agency 2 Packs */}
-        <div className="space-y-2.5 pt-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            High-Volume &amp; Agency Packs
-          </h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {volumePacks.map(renderPackCard)}
-          </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {volumePacks.map(renderPackCard)}
         </div>
       </section>
 
-      {/* 3. Recent Billing & Receipts */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-[#11131A] border border-white/10 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h4 className="text-sm font-bold text-white flex items-center gap-2">
-              <CreditCard className="size-4 text-[#D5FF40]" />
-              <span>Recent Billing &amp; Receipts</span>
-            </h4>
-            <p className="text-xs text-zinc-400">Razorpay payment receipts and top-up history</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className="text-xs font-semibold text-[#D5FF40] hover:underline self-start sm:self-auto cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] rounded"
-          >
-            View Shorts Usage Ledger →
-          </button>
-        </div>
+      {/* Billing History */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#11131A] p-4 sm:p-5 space-y-3">
+        <h3 className="text-sm font-bold text-white">Billing History</h3>
 
         {billingHistory.length === 0 ? (
-          <div className="py-6 text-center text-xs text-zinc-500 bg-[#0B0D13] rounded-xl border border-dashed border-white/10">
-            No recent billing charges recorded for this account.
-          </div>
+          <p className="rounded-xl border border-white/[0.06] bg-[#0B0D12] py-5 text-center text-xs text-[#7E8496]">
+            No payments yet.
+          </p>
         ) : (
           <>
-            {/* Mobile Card List */}
-            <div className="space-y-2.5 sm:hidden">
+            {/* Mobile List */}
+            <div className="space-y-2 sm:hidden">
               {billingHistory.map((item, i) => {
                 const isSuccess = item.status === 'SUCCESS' || item.status === 'PAID';
                 const formattedDate = item.created_at
-                  ? new Date(item.created_at).toLocaleString('en-US', {
-                      month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                  ? new Date(item.created_at).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
                     })
                   : 'Recent';
 
                 return (
                   <div
                     key={item.id || i}
-                    className="p-3 rounded-xl bg-[#0B0D13] border border-white/[0.08] space-y-2 text-xs"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#0B0D12] p-3 text-xs"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-white truncate">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-white">
                         {item.plan_name || item.description || 'Shorts Top-Up'}
-                      </span>
-                      <span className="font-bold text-[#D5FF40] tabular-nums shrink-0">
-                        ₹{Number(item.amount || 0).toLocaleString('en-IN')}
-                      </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#8E94A6]">{formattedDate}</p>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
-                      <span>{formattedDate}</span>
-                      <span
-                        className={cn(
-                          "px-2 py-0.5 rounded-full text-[10px] font-semibold border",
-                          isSuccess
-                            ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                            : "bg-red-500/10 text-red-300 border-red-500/30"
-                        )}
-                      >
+                    <div className="text-right shrink-0">
+                      <p className="font-bold text-[#D5FF40] tabular-nums">
+                        ₹{Number(item.amount || 0).toLocaleString('en-IN')}
+                      </p>
+                      <p className={cn('text-[10px] font-semibold', isSuccess ? 'text-[#00FF87]' : 'text-red-400')}>
                         {item.status || 'PAID'}
-                      </span>
+                      </p>
                     </div>
                   </div>
                 );
@@ -294,50 +203,47 @@ export default function SettingsCreditsTab({
             </div>
 
             {/* Desktop Table */}
-            <div className="hidden sm:block overflow-x-auto">
+            <div className="hidden overflow-x-auto sm:block">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-white/10 text-zinc-400 font-mono text-[10px] uppercase">
-                    <th className="pb-2.5 pl-1">Date &amp; Time</th>
-                    <th className="pb-2.5">Plan / Description</th>
-                    <th className="pb-2.5">Transaction ID</th>
-                    <th className="pb-2.5">Amount Paid</th>
-                    <th className="pb-2.5 pr-1 text-right">Status</th>
+                  <tr className="border-b border-white/[0.08] font-mono text-[10px] uppercase text-[#8E94A6]">
+                    <th className="pb-2.5">Date</th>
+                    <th className="pb-2.5">Pack</th>
+                    <th className="pb-2.5">Reference</th>
+                    <th className="pb-2.5">Amount</th>
+                    <th className="pb-2.5 text-right">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
                   {billingHistory.map((item, i) => {
                     const isSuccess = item.status === 'SUCCESS' || item.status === 'PAID';
                     const formattedDate = item.created_at
-                      ? new Date(item.created_at).toLocaleString('en-US', {
-                          month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                      ? new Date(item.created_at).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
                         })
                       : 'Recent';
 
                     return (
-                      <tr key={item.id || i} className="hover:bg-white/[0.02] transition-colors">
-                        <td className="py-3 pl-1 text-zinc-400 text-[11px] whitespace-nowrap">{formattedDate}</td>
-                        <td className="py-3 font-semibold text-white text-xs">
-                          <div className="flex items-center gap-2">
-                            <span className={cn("size-2 rounded-full shrink-0", isSuccess ? "bg-emerald-400" : "bg-red-400")} />
-                            <span>{item.plan_name || item.description || 'Shorts Top-Up'}</span>
-                          </div>
+                      <tr key={item.id || i}>
+                        <td className="py-3 text-[#8E94A6] whitespace-nowrap">{formattedDate}</td>
+                        <td className="py-3 font-semibold text-white">
+                          {item.plan_name || item.description || 'Shorts Top-Up'}
                         </td>
-                        <td className="py-3 text-[11px] text-zinc-400">
-                          <span className="bg-white/5 border border-white/10 px-2 py-0.5 rounded text-[10px] text-zinc-300 font-mono">
-                            {item.transaction_id || '-'}
-                          </span>
+                        <td className="py-3 font-mono text-[11px] text-[#8E94A6]">
+                          {item.transaction_id || '-'}
                         </td>
-                        <td className="py-3 text-[#D5FF40] font-bold text-xs tabular-nums">
+                        <td className="py-3 font-bold text-[#D5FF40] tabular-nums">
                           ₹{Number(item.amount || 0).toLocaleString('en-IN')}
                         </td>
-                        <td className="py-3 pr-1 text-right">
+                        <td className="py-3 text-right">
                           <span
                             className={cn(
-                              "px-2 py-0.5 rounded-full text-[10px] font-semibold border",
+                              'rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold',
                               isSuccess
-                                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                                : "bg-red-500/10 text-red-300 border-red-500/30"
+                                ? 'bg-[#00FF87]/10 text-[#00FF87]'
+                                : 'bg-red-500/10 text-red-300'
                             )}
                           >
                             {item.status || 'PAID'}
