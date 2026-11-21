@@ -1,6 +1,7 @@
 import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
-import { sendWelcomeEmail } from '../services/emailService.js';
+import { sendWelcomeEmail, sendPaymentSuccessEmail } from '../services/emailService.js';
 import { createCreditService } from '../services/creditService.js';
 
 export default function createRouter(deps) {
@@ -282,6 +283,7 @@ export default function createRouter(deps) {
                 return res.status(500).json({ error: "Failed to update profile" });
             }
 
+            const txId = 'PURCHASE_' + Math.random().toString(36).substr(2, 9).toUpperCase();
             try {
                 await supabase.from('shorts_transactions').insert({
                     user_id: userId,
@@ -295,10 +297,23 @@ export default function createRouter(deps) {
                     plan_name: planName,
                     amount: priceAmount,
                     status: 'SUCCESS',
-                    transaction_id: 'SIMULATED_PURCHASE_' + Math.random().toString(36).substr(2, 9).toUpperCase()
+                    transaction_id: txId
                 });
             } catch (txErr) {
                 console.warn("[SERVER] Failed to record transaction/billing log:", txErr);
+            }
+
+            const recipientEmail = profile.email || req.user?.email;
+            if (recipientEmail) {
+                sendPaymentSuccessEmail({
+                    email: recipientEmail,
+                    name: profile.full_name || profile.name || recipientEmail.split('@')[0],
+                    planName,
+                    amountPaid: priceAmount,
+                    creditsAdded: creditsToAdd,
+                    newBalance,
+                    transactionId: txId,
+                }).catch(e => console.error('[EMAIL_SERVICE] Payment receipt error:', e.message));
             }
 
             console.log(`[PRICING] User ${userId} purchased ${planId}. New Balance: ${newBalance}`);
@@ -307,6 +322,135 @@ export default function createRouter(deps) {
         } catch (error) {
             console.error('Pricing Purchase Error:', error);
             res.status(500).json({ error: error.message });
+        }
+    });
+
+    /**
+     * POST /api/webhooks/razorpay
+     * Verified Razorpay webhook (payment.captured) — automatically credits Shorts,
+     * logs billing_history, and emails the official receipt from support@zerolens.in.
+     */
+    router.post('/webhooks/razorpay', async (req, res) => {
+        try {
+            const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+            if (!webhookSecret) {
+                return res.status(503).json({ error: 'RAZORPAY_WEBHOOK_SECRET is not configured on the server.' });
+            }
+            const signature = String(req.headers['x-razorpay-signature'] || '');
+            const rawBody = req.rawBody ? Buffer.from(req.rawBody) : Buffer.from(JSON.stringify(req.body || {}));
+            const expectedSig = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+            const sigBuf = Buffer.from(signature);
+            const expBuf = Buffer.from(expectedSig);
+            if (!signature || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+                return res.status(401).json({ error: 'Invalid Razorpay webhook signature.' });
+            }
+
+            const event = req.body?.event;
+            if (event !== 'payment.captured') {
+                return res.json({ received: true, ignored: event });
+            }
+
+            const payment = req.body?.payload?.payment?.entity || {};
+            const paymentId = String(payment.id || '').trim();
+            const amountInr = Math.round(Number(payment.amount || 0) / 100);
+            const payerEmail = String(payment.email || payment.notes?.email || '').trim().toLowerCase();
+            const clientUserId = String(payment.notes?.client_id || payment.notes?.user_id || '').trim();
+
+            const client = supabaseAdmin || supabase;
+            if (!client || !paymentId) {
+                return res.json({ received: true });
+            }
+
+            // Idempotency guard: do not double-credit the same Razorpay payment ID
+            const { data: existingTx } = await client
+                .from('billing_history')
+                .select('id')
+                .eq('transaction_id', paymentId)
+                .maybeSingle();
+            if (existingTx) {
+                return res.json({ received: true, duplicate: true });
+            }
+
+            // Map amount to pack credits & validity
+            const packByAmount = amountInr >= 9000
+                ? { credits: 11000, planName: 'Agency Max', tier: 'ENTERPRISE', validityDays: 365, unlimitedLiteDays: 7 }
+                : amountInr >= 4000
+                    ? { credits: 5500, planName: 'Enterprise Bulk', tier: 'DIRECTOR', validityDays: 365, unlimitedLiteDays: 7 }
+                    : amountInr >= 2000
+                        ? { credits: 2600, planName: 'Studio Master', tier: 'INFLUENCER', validityDays: 365, unlimitedLiteDays: 7 }
+                        : amountInr >= 850
+                            ? { credits: 1000, planName: 'Creator Pro', tier: null, validityDays: 180, unlimitedLiteDays: 0 }
+                            : { credits: 300, planName: 'Starter Fuel', tier: 'STARTER', validityDays: 90, unlimitedLiteDays: 0 };
+
+            let profile = null;
+            if (clientUserId) {
+                const { data } = await client.from('profiles').select('*').eq('id', clientUserId).maybeSingle();
+                profile = data;
+            }
+            if (!profile && payerEmail) {
+                const { data } = await client.from('profiles').select('*').ilike('email', payerEmail).maybeSingle();
+                profile = data;
+            }
+            if (!profile) {
+                console.warn(`[RAZORPAY_WEBHOOK] Captured ${paymentId} (₹${amountInr}) but no matching user profile for client_id=${clientUserId} email=${payerEmail}`);
+                return res.json({ received: true, unmatched: true });
+            }
+
+            const nowMs = Date.now();
+            const isExpired = Boolean(profile.credits_expires_at && new Date(profile.credits_expires_at).getTime() < nowMs);
+            const newBalance = (isExpired ? 0 : (profile.shorts_balance ?? 0)) + packByAmount.credits;
+            const validityBaseMs = (profile.credits_expires_at && new Date(profile.credits_expires_at).getTime() > nowMs)
+                ? new Date(profile.credits_expires_at).getTime()
+                : nowMs;
+            const nextExpiresAt = new Date(validityBaseMs + packByAmount.validityDays * 86400000).toISOString();
+
+            const updatePayload = {
+                shorts_balance: newBalance,
+                credits_expires_at: nextExpiresAt,
+                ...(packByAmount.tier ? { tier: packByAmount.tier } : {}),
+                ...(packByAmount.unlimitedLiteDays > 0
+                    ? { unlimited_lite_until: new Date(nowMs + packByAmount.unlimitedLiteDays * 86400000).toISOString() }
+                    : {}),
+            };
+            let { error: updErr } = await client.from('profiles').update(updatePayload).eq('id', profile.id);
+            if (updErr) {
+                ({ error: updErr } = await client.from('profiles').update({ shorts_balance: newBalance }).eq('id', profile.id));
+            }
+            if (updErr) throw updErr;
+
+            await client.from('shorts_transactions').insert({
+                user_id: profile.id,
+                amount: packByAmount.credits,
+                action_type: 'RAZORPAY_TOPUP',
+                reason: `${packByAmount.planName} (Razorpay ${paymentId})`,
+            }).catch(() => {});
+
+            await client.from('billing_history').insert({
+                user_id: profile.id,
+                plan_name: packByAmount.planName,
+                amount: amountInr,
+                status: 'PAID',
+                transaction_id: paymentId,
+            }).catch(() => {});
+
+            const receiptEmail = profile.email || payerEmail;
+            if (receiptEmail) {
+                sendPaymentSuccessEmail({
+                    email: receiptEmail,
+                    name: profile.full_name || profile.name || receiptEmail.split('@')[0],
+                    planName: packByAmount.planName,
+                    amountPaid: amountInr,
+                    creditsAdded: packByAmount.credits,
+                    newBalance,
+                    transactionId: paymentId,
+                }).catch(e => console.error('[RAZORPAY_WEBHOOK] Receipt email error:', e.message));
+            }
+
+            console.log(`[RAZORPAY_WEBHOOK] ✅ Credited +${packByAmount.credits} Shorts to ${profile.id} (${receiptEmail}) for ${paymentId} (₹${amountInr})`);
+            return res.json({ received: true, credited: packByAmount.credits, newBalance });
+        } catch (err) {
+            console.error('[RAZORPAY_WEBHOOK_ERROR]:', err);
+            return res.status(500).json({ error: err.message });
         }
     });
 
