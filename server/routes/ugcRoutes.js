@@ -1973,6 +1973,16 @@ Return ONLY valid JSON.`
             if (!audioBuffer.length) return res.json({ transcript: '', words: [], segments: [], timingSource: 'empty-audio' });
             const durationSec = Math.max(1, Number(req.body?.durationSec) || 15);
             const scriptHint = String(req.body?.scriptHint || '').trim().slice(0, 800);
+
+            // 1. Primary: Deepgram Nova-3 (via transcribeAudioBuffer); falls back to Whisper / faster-whisper
+            const dgFirst = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec });
+            if (dgFirst?.timingSource === 'deepgram-nova-3' && Array.isArray(dgFirst.words) && dgFirst.words.length > 0) {
+                const lastEnd = dgFirst.words[dgFirst.words.length - 1].end;
+                console.log(`[PIPELINE-C] Deepgram Nova-3 transcribed ${durationSec}s video: words=${dgFirst.words.length}, lastEnd=${lastEnd}s, lang=${dgFirst.language || 'auto'}`);
+                return res.json(dgFirst);
+            }
+
+            // 2. Fallback: local faster-whisper (with scriptHint)
             try {
                 const scriptPath = path.resolve(process.cwd(), 'src/features/ZeroEdits/lib/story-transcribe.py');
                 if (fs.existsSync(scriptPath)) {
@@ -1982,7 +1992,7 @@ Return ONLY valid JSON.`
                     const parsed = JSON.parse(String(stdout || '').trim().split('\n').pop() || '{}');
                     if (Array.isArray(parsed.words) && parsed.words.length > 0) {
                         const lastEnd = parsed.words[parsed.words.length - 1].end;
-                        console.log(`[PIPELINE-C] faster-whisper transcribed ${durationSec}s video: words=${parsed.words.length}, lastEnd=${lastEnd}s, lang=${parsed.language || 'auto'}`);
+                        console.log(`[PIPELINE-C] faster-whisper fallback transcribed ${durationSec}s video: words=${parsed.words.length}, lastEnd=${lastEnd}s, lang=${parsed.language || 'auto'}`);
                         return res.json({
                             transcript: parsed.text || '',
                             words: parsed.words,
@@ -1993,9 +2003,9 @@ Return ONLY valid JSON.`
                     }
                 }
             } catch (whisperErr) {
-                console.warn('[PIPELINE-C] faster-whisper fallback to Gemini transcriber:', whisperErr.message);
+                console.warn('[PIPELINE-C] faster-whisper fallback warning:', whisperErr.message);
             }
-            const result = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec });
+            const result = dgFirst?.words?.length ? dgFirst : await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec });
             const lastEnd = result.words?.length ? result.words[result.words.length - 1].end : 0;
             console.log(`[PIPELINE-C] Transcribed ${durationSec}s video: source=${result.timingSource}, words=${result.words?.length || 0}, segments=${result.segments?.length || 0}, lastEnd=${lastEnd}s`);
             return res.json(result);
