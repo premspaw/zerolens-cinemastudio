@@ -272,7 +272,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const systemInstruction = agentMode
     ? buildAgentSystemPrompt(templateId, getPipelineCArgonSystemPrompt(templateId), agentBrief)
     : getPipelineCArgonSystemPrompt(templateId);
-  const request = JSON.stringify({ mode: 'PLAN', ...(agentMode ? { agentMode: true, agentBrief } : {}), template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, dynamicBeatPacing: true, beatDurationRule: 'Dynamically decide variable beat durations (1s, 2s, 3s, 4s, 5s+) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be >= 1s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.', suggestedBaselineBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset. Keep vocal identity, pitch, pace, and cadence continuous across every clip boundary.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
+  const request = JSON.stringify({ mode: 'PLAN', ...(agentMode ? { agentMode: true, agentBrief } : {}), template: { ...template, settings: templateSettings || template.settings || {} }, ...(adBrief ? { adBrief } : { userOverrides, userInput: input }), inputType, language, aspectRatio, durationSec: duration, clipSchedule: schedule.clips, dynamicBeatPacing: true, beatDurationRule: 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.', suggestedBaselineBeats: schedule.beats, references, attachedVisualInspectionCount: resolvedRefParts.length, voice: { enabled: voiceEnabled !== false, selection: voice || 'default narrator', requirement: voiceEnabled === false ? 'No speech.' : 'Write exact timed spoken lines and detailed per-line performance direction. The selected voice is a performance target for Omni Flash native audio; do not create a separate voiceover asset. Keep vocal identity, pitch, pace, and cadence continuous across every clip boundary.' }, sound: { effectsEnabled: soundEffectsEnabled !== false, musicEnabled: false, requirement: soundEffectsEnabled === false ? 'No foreground SFX.' : 'Describe timed, scene-specific SFX cues triggered by visible events; Omni Flash generates them with the video.' } });
   const userParts = [
     ...resolvedRefParts.map(({ part }) => part),
     {
@@ -426,7 +426,8 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       clipRawBeats = clipRawBeats.slice(0, maxBeatsInClip);
     }
 
-    // Compute AI-chosen raw durations (preserving 1s, 2s, 3s, 4s, 5s+ pacing) and normalize to clip.durationSec.
+    // Compute AI-chosen raw durations (1s, 2s, 3s, or 4s MAX — never > 4s) and normalize to clip.durationSec.
+    const MAX_BEAT_SEC = 4;
     const rawDurs = clipRawBeats.map((b) => {
       const localSpan = Number(b.endSec) - Number(b.startSec);
       const globalSpan = Number(b.globalEndSec) - Number(b.globalStartSec);
@@ -435,25 +436,42 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         : Number.isFinite(globalSpan) && globalSpan >= 0.5
           ? globalSpan
           : Number(b.duration) >= 0.5 ? Number(b.duration) : 3;
-      return Math.max(1, Math.round(dur));
+      return Math.max(1, Math.min(MAX_BEAT_SEC, Math.round(dur)));
     });
 
-    // Adjust integer durations to sum exactly to clip.durationSec (preserving >= 1s each).
+    // Ensure enough beats in this clip so no beat ever has to exceed 4s.
     const targetClipDur = Math.max(1, Math.round(clip.durationSec));
+    const minBeatsNeeded = Math.ceil(targetClipDur / MAX_BEAT_SEC);
+    while (clipRawBeats.length < minBeatsNeeded && clipRawBeats.length < targetClipDur) {
+      let splitIdx = 0;
+      for (let j = 1; j < rawDurs.length; j += 1) {
+        if (rawDurs[j] > rawDurs[splitIdx]) splitIdx = j;
+      }
+      const origDur = rawDurs[splitIdx];
+      const firstHalf = Math.max(1, Math.floor(origDur / 2));
+      const secondHalf = Math.max(1, origDur - firstHalf);
+      const origBeat = clipRawBeats[splitIdx];
+      clipRawBeats.splice(splitIdx, 1, origBeat, { ...origBeat, spokenLines: [], sfxCues: [] });
+      rawDurs.splice(splitIdx, 1, firstHalf, secondHalf);
+    }
+
+    // Adjust integer durations to sum exactly to clip.durationSec while staying strictly within 1s..4s.
     let durSum = rawDurs.reduce((s, d) => s + d, 0);
     if (durSum !== targetClipDur) {
-      const scaled = rawDurs.map((d) => Math.max(1, Math.round((d / Math.max(1, durSum)) * targetClipDur)));
+      const scaled = rawDurs.map((d) => Math.max(1, Math.min(MAX_BEAT_SEC, Math.round((d / Math.max(1, durSum)) * targetClipDur))));
       let diff = targetClipDur - scaled.reduce((s, d) => s + d, 0);
       let guard = 0;
-      while (diff !== 0 && guard < 100) {
+      while (diff !== 0 && guard < 120) {
         guard += 1;
         if (diff > 0) {
-          // Add 1s to the longest/last beat.
-          const idx = scaled.length - 1 - ((guard - 1) % scaled.length);
-          scaled[idx] += 1;
+          let shortestIdx = -1;
+          for (let j = 0; j < scaled.length; j += 1) {
+            if (scaled[j] < MAX_BEAT_SEC && (shortestIdx < 0 || scaled[j] < scaled[shortestIdx])) shortestIdx = j;
+          }
+          if (shortestIdx < 0) break;
+          scaled[shortestIdx] += 1;
           diff -= 1;
         } else {
-          // Subtract 1s from the longest beat that is > 1s.
           let longestIdx = -1;
           for (let j = 0; j < scaled.length; j += 1) {
             if (scaled[j] > 1 && (longestIdx < 0 || scaled[j] > scaled[longestIdx])) longestIdx = j;
