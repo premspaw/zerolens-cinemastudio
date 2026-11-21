@@ -16,7 +16,7 @@ const PROMO_SLIDES = [
         accentColor: '#c8f135',
         bgGradient: 'from-black via-[#0d1607] to-black',
         borderGlow: 'border-[#c8f135]/40 hover:border-[#c8f135]/80 shadow-[0_0_25px_rgba(200,241,53,0.15)]',
-        link: 'https://rzp.io/rzp/4U0cJGRV',
+        link: 'https://rzp.io/rzp/7QeXsmHJ',
         ctaText: 'Claim ₹999 Deal'
     },
     {
@@ -30,7 +30,7 @@ const PROMO_SLIDES = [
         accentColor: '#38bdf8',
         bgGradient: 'from-black via-[#04141e] to-black',
         borderGlow: 'border-cyan-500/40 hover:border-cyan-400/80 shadow-[0_0_25px_rgba(56,189,248,0.15)]',
-        link: 'https://rzp.io/rzp/WhaNtMa',
+        link: 'https://rzp.io/rzp/57B8aajk',
         ctaText: 'Claim ₹299 Deal'
     },
     {
@@ -44,7 +44,7 @@ const PROMO_SLIDES = [
         accentColor: '#c084fc',
         bgGradient: 'from-black via-[#160624] to-black',
         borderGlow: 'border-purple-500/40 hover:border-purple-400/80 shadow-[0_0_25px_rgba(192,132,252,0.15)]',
-        link: 'https://rzp.io/rzp/nM3CK28p',
+        link: 'https://rzp.io/rzp/hqAHDjU',
         ctaText: 'Claim ₹2,499 Deal'
     },
     {
@@ -58,7 +58,7 @@ const PROMO_SLIDES = [
         accentColor: '#fbbf24',
         bgGradient: 'from-black via-[#1f1304] to-black',
         borderGlow: 'border-amber-500/40 hover:border-amber-400/80 shadow-[0_0_25px_rgba(251,191,36,0.15)]',
-        link: 'https://rzp.io/rzp/bcCR05bt',
+        link: 'https://rzp.io/rzp/VdFqcpT',
         ctaText: 'Claim ₹4,999 Deal'
     }
 ];

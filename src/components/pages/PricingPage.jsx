@@ -77,7 +77,7 @@ const PricingPage = () => {
             iconColor: "text-gray-400",
             buttonText: "Get Started",
             popular: false,
-            link: "https://rzp.io/rzp/WhaNtMa"
+            link: "https://rzp.io/rzp/57B8aajk"
         },
         {
             name: "Influencer",
@@ -123,7 +123,7 @@ const PricingPage = () => {
             iconColor: "text-blue-400",
             buttonText: "Start Exploring",
             popular: false,
-            link: "https://rzp.io/rzp/nM3CK28p"
+            link: "https://rzp.io/rzp/hqAHDjU"
         },
         {
             name: "Director",
@@ -171,7 +171,7 @@ const PricingPage = () => {
             iconColor: "text-[#D4FF00]",
             buttonText: "Go Professional",
             popular: true,
-            link: "https://rzp.io/rzp/bcCR05bt"
+            link: "https://rzp.io/rzp/VdFqcpT"
         },
         {
             name: "Enterprise",
@@ -218,7 +218,7 @@ const PricingPage = () => {
             iconColor: "text-purple-400",
             buttonText: "Get Enterprise",
             popular: false,
-            link: "https://rzp.io/rzp/fLdtNkEx"
+            link: "https://rzp.io/rzp/Kei6USE"
         }
     ];
 
@@ -232,7 +232,7 @@ const PricingPage = () => {
             credits: 300,
             originalCredits: null,
             desc: 'Quick Boost · 300 Shorts · 3 Months',
-            link: 'https://rzp.io/rzp/WhaNtMa',
+            link: 'https://rzp.io/rzp/57B8aajk',
             popular: false,
             badge: 'Quick Boost',
             deliverables: [
@@ -254,7 +254,7 @@ const PricingPage = () => {
             credits: 1000,
             originalCredits: null,
             desc: '1,000 Shorts · 6 Months Validity',
-            link: 'https://rzp.io/rzp/4U0cJGRV',
+            link: 'https://rzp.io/rzp/7QeXsmHJ',
             popular: true,
             badge: 'MOST POPULAR',
             deliverables: [
@@ -277,7 +277,7 @@ const PricingPage = () => {
             originalCredits: 2500,
             desc: '+100 Bonus Shorts · 1 Year Validity',
             bonus: '+100 BONUS',
-            link: 'https://rzp.io/rzp/nM3CK28p',
+            link: 'https://rzp.io/rzp/hqAHDjU',
             popular: false,
             badge: 'PRO STUDIO · 2,600 SHORTS',
             deliverables: [
@@ -300,7 +300,7 @@ const PricingPage = () => {
             originalCredits: 5000,
             desc: '+500 Bonus Shorts · 1 Year Validity',
             bonus: '+500 BONUS',
-            link: 'https://rzp.io/rzp/bcCR05bt',
+            link: 'https://rzp.io/rzp/VdFqcpT',
             popular: false,
             badge: 'BEST VALUE · +500 BONUS',
             deliverables: [
@@ -323,7 +323,7 @@ const PricingPage = () => {
             originalCredits: 10000,
             desc: '+1,000 Bonus Shorts · 1 Year Validity',
             bonus: '+1,000 BONUS',
-            link: 'https://rzp.io/rzp/fLdtNkEx',
+            link: 'https://rzp.io/rzp/Kei6USE',
             popular: false,
             badge: 'MAX VOLUME · +1,000 BONUS',
             deliverables: [
