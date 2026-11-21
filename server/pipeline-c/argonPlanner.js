@@ -44,7 +44,19 @@ export const getPipelineCArgonSystemPrompt = (templateId) => [
   ...(templateId === 'productAd' && PRODUCT_AD_SKILL_PROMPT ? [PRODUCT_AD_SKILL_PROMPT] : []),
 ].join('\n\n');
 
-const parseJson = (text) => JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+const parseJson = (text) => {
+  const cleaned = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch (firstErr) {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw firstErr;
+  }
+};
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
 
 const isSafePublicImageUrl = (rawUrl) => {
@@ -271,20 +283,25 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   ];
   const candidateModels = agentMode
     ? [...CREATIVE_DIRECTOR_CANDIDATE_MODELS]
-    : [process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+    : [
+        process.env.PIPELINE_C_PLANNER_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+        process.env.CODER_MODEL || 'gemini-4-neon',
+        process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon',
+      ];
   let response;
   let modelUsed = candidateModels[0];
   for (const model of candidateModels) {
     try {
       console.info(`[PIPELINE-C] Planning with Vertex model=${model}, location=${vertexLocation}, auth=${authMode}, attachedImages=${resolvedRefParts.length}, agentMode=${Boolean(agentMode)}`);
-      const isThinking = /argon|thinking/i.test(model);
+      const isThinking = /hydrogen|neon|argon|thinking/i.test(model);
+      const thinkingLevel = /argon/i.test(model) ? 'MEDIUM' : 'LOW';
       const baseCall = (useStrictSchema, useJsonMime = true) => client.models.generateContent({
         model,
         contents: [{ role: 'user', parts: userParts }],
         config: {
           systemInstruction,
           ...(agentMode ? { httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS } } : {}),
-          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
+          ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel } } : {}),
           ...(useJsonMime ? { responseMimeType: 'application/json' } : {}),
           ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
           maxOutputTokens: 12000,
@@ -330,7 +347,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
             systemInstruction,
             userPrompt: request,
             jsonMode: true,
-            thinkingLevel: 'medium',
+            thinkingLevel: 'low',
             maxOutputTokens: 12000,
             preferredModels: candidateModels,
             timeoutMs: plannerTimeoutMs,
@@ -341,38 +358,140 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         } catch (restErr) {
           const providerStatus = Number(restErr?.status || providerError?.status || providerError?.statusCode);
           const detail = String(restErr?.message || providerDetail).slice(0, 1200);
-          console.error(`[PIPELINE-C] All Argon candidate models failed:`, detail);
+          console.error(`[PIPELINE-C] All planner candidate models failed:`, detail);
           const responseStatus = Number.isFinite(providerStatus) && providerStatus >= 400 && providerStatus < 500 ? providerStatus : 502;
-          throw fail(`Gemini Argon request failed${Number.isFinite(providerStatus) ? ` (provider HTTP ${providerStatus})` : ''}: ${detail}`, responseStatus);
+          throw fail(`Story planner request failed${Number.isFinite(providerStatus) ? ` (provider HTTP ${providerStatus})` : ''}: ${detail}`, responseStatus);
         }
       }
     }
   }
   let plan;
-  try { plan = parseJson(response.text); } catch (error) { throw fail(`Gemini 4 Argon returned an invalid story plan: ${error.message}`); }
+  try { plan = parseJson(response.text); } catch (error) { throw fail(`${modelUsed} returned an invalid JSON story plan: ${error.message}`); }
   if (plan?.status === 'needs_input') throw fail(plan.issue || 'The supplied script needs adjustment before generation.', 422);
-  if (!plan || plan.status !== 'ready' || !Array.isArray(plan.beats) || plan.beats.length !== schedule.beats.length || !Array.isArray(plan.clips) || plan.clips.length !== schedule.clips.length) {
-    throw fail('Gemini 4 Argon returned a plan that does not match the requested beat and clip schedule.');
+  if (!plan || typeof plan !== 'object') {
+    throw fail(`${modelUsed} returned an empty story plan. Please retry.`);
   }
-  if (templateId === 'productAd' && !(plan.props || []).length) throw fail('The Product Ad plan needs the advertised product declared as a continuity prop.', 502);
-  for (let index = 0; index < schedule.beats.length; index += 1) {
-    const expected = schedule.beats[index];
-    const actual = plan.beats[index];
-    if (Number(actual.beatId) !== expected.beatId || Number(actual.clipIndex) !== expected.clipIndex || Math.abs(Number(actual.globalStartSec) - expected.globalStartSec) > 0.01 || Math.abs(Number(actual.globalEndSec) - expected.globalEndSec) > 0.01 || Math.abs(Number(actual.startSec) - expected.startSec) > 0.01 || Math.abs(Number(actual.endSec) - expected.endSec) > 0.01) throw fail(`Beat ${index + 1} timing does not match the application schedule.`);
-    if (!actual.storySceneId || !actual.visual || !actual.camera || !Array.isArray(actual.locationIds) || !Array.isArray(actual.characterIds) || !Array.isArray(actual.spokenLines) || !Array.isArray(actual.sfxCues)) throw fail(`Beat ${index + 1} is missing required storyboard fields.`);
+  plan.status = 'ready';
+  plan.characters = Array.isArray(plan.characters) ? plan.characters : [];
+  plan.locations = Array.isArray(plan.locations) && plan.locations.length
+    ? plan.locations
+    : [{ locationId: 'loc-1', name: 'Primary location', description: `Coherent visual setting for ${String(input || '').slice(0, 200)}`, referenceIds: [] }];
+  plan.props = Array.isArray(plan.props) ? plan.props : [];
+  plan.references = Array.isArray(plan.references) ? plan.references : [];
+  plan.hookSuggestions = Array.isArray(plan.hookSuggestions) ? plan.hookSuggestions : [];
+
+  if (templateId === 'productAd' && !plan.props.length) {
+    plan.props.push({
+      propId: 'product-hero',
+      name: adBrief?.product?.name || 'Hero Product',
+      description: adBrief?.product?.description || String(input || 'Featured advertised product').slice(0, 300),
+      referenceIds: plan.references.filter((r) => r?.kind === 'product').map((r) => r.referenceId),
+    });
   }
-  for (let index = 0; index < schedule.clips.length; index += 1) {
-    const expected = schedule.clips[index];
-    const actual = plan.clips[index];
-    if (Number(actual.clipIndex) !== expected.clipIndex || Math.abs(Number(actual.startSec) - expected.startSec) > 0.01 || Math.abs(Number(actual.durationSec) - expected.durationSec) > 0.01 || !actual.openingState || !actual.endingState || !actual.handoff) throw fail(`Clip ${index + 1} does not match the required continuity schedule.`);
+
+  const rawBeats = Array.isArray(plan.beats) && plan.beats.length
+    ? plan.beats
+    : Array.isArray(plan.scenes) && plan.scenes.length
+      ? plan.scenes
+      : [];
+  if (!rawBeats.length) {
+    throw fail(`${modelUsed} returned a plan with 0 storyboard beats. Please retry.`);
   }
+
+  // Align beats to the authoritative clip/beat schedule even if the model returned
+  // un-split beats across a 15s boundary or slightly different count/timestamps.
+  plan.beats = schedule.beats.map((expected, index) => {
+    const mappedIdx = rawBeats.length === schedule.beats.length
+      ? index
+      : Math.min(rawBeats.length - 1, Math.floor((index * rawBeats.length) / schedule.beats.length));
+    const source = rawBeats[mappedIdx] || rawBeats[rawBeats.length - 1] || {};
+    const isDuplicateSlice = index > 0 && mappedIdx === (rawBeats.length === schedule.beats.length
+      ? index - 1
+      : Math.min(rawBeats.length - 1, Math.floor(((index - 1) * rawBeats.length) / schedule.beats.length)));
+    return {
+      ...source,
+      beatId: expected.beatId,
+      clipIndex: expected.clipIndex,
+      globalStartSec: expected.globalStartSec,
+      globalEndSec: expected.globalEndSec,
+      startSec: expected.startSec,
+      endSec: expected.endSec,
+      storySceneId: String(source.storySceneId || `scene-${Math.min(index + 1, schedule.beats.length)}`),
+      label: String(source.label || `BEAT ${index + 1}`),
+      visual: String(source.visual || source.text || `Cinematic shot continuing ${String(input || 'the story').slice(0, 160)}`).trim(),
+      camera: String(source.camera || source.cameraMove || 'Smooth cinematic push-in').trim(),
+      locationIds: Array.isArray(source.locationIds) ? source.locationIds : [],
+      characterIds: Array.isArray(source.characterIds) ? source.characterIds : [],
+      spokenLines: isDuplicateSlice ? [] : (Array.isArray(source.spokenLines) ? source.spokenLines : []),
+      ambience: String(source.ambience || 'Natural room tone and scene ambience').trim(),
+      sfxCues: isDuplicateSlice ? [] : (Array.isArray(source.sfxCues) ? source.sfxCues : []),
+      openingState: String(source.openingState || 'Clean opening composition continuing the scene.').trim(),
+      endingState: String(source.endingState || 'Clear terminal pose ready for the next beat.').trim(),
+    };
+  });
+
+  // Align clips to the authoritative clip schedule.
+  const rawClips = Array.isArray(plan.clips) ? plan.clips : [];
+  plan.clips = schedule.clips.map((expected, index) => {
+    const source = rawClips[index] || {};
+    const clipBeats = plan.beats.filter((b) => Number(b.clipIndex) === expected.clipIndex);
+    const defaultHandoff = {
+      type: index === 0 ? 'intentional_cut' : 'continuation',
+      match: 'Preserve character identity, wardrobe, lighting temperature, and spatial continuity.',
+      nextAction: clipBeats[0]?.visual || 'Continue the visual narrative smoothly.',
+      audio: 'Carry natural room tone cleanly across the transition.',
+    };
+    return {
+      ...source,
+      clipIndex: expected.clipIndex,
+      startSec: expected.startSec,
+      durationSec: expected.durationSec,
+      referenceIds: Array.isArray(source.referenceIds) ? source.referenceIds : [],
+      openingState: String(source.openingState || clipBeats[0]?.openingState || 'Clean opening frame matching scene continuity.').trim(),
+      endingState: String(source.endingState || clipBeats.at(-1)?.endingState || 'Stable terminal frame ready for handoff.').trim(),
+      handoff: source.handoff && typeof source.handoff === 'object'
+        ? {
+            type: source.handoff.type === 'continuation' || source.handoff.type === 'intentional_cut' ? source.handoff.type : defaultHandoff.type,
+            match: String(source.handoff.match || defaultHandoff.match),
+            nextAction: String(source.handoff.nextAction || defaultHandoff.nextAction),
+            audio: String(source.handoff.audio || defaultHandoff.audio),
+          }
+        : defaultHandoff,
+    };
+  });
+
   const characterIds = new Set((plan.characters || []).map((character) => character.characterId));
-  const characterForName = (name) => plan.characters?.find((character) => character.name?.toLowerCase() === String(name || '').toLowerCase());
+  const characterForName = (name) => plan.characters?.find((character) => character.name?.toLowerCase() === String(name || '').trim().toLowerCase());
+  const resolveSpeakerId = (rawSpeakerId) => {
+    const id = String(rawSpeakerId || '').trim();
+    if (!id || id.toLowerCase() === 'narrator' || id.toLowerCase() === 'voiceover') return 'narrator';
+    if (characterIds.has(id)) return id;
+    const byName = characterForName(id);
+    if (byName?.characterId) return byName.characterId;
+    return 'narrator';
+  };
+  const locationIds = new Set((plan.locations || []).map((location) => location.locationId));
+  const fallbackLocationId = plan.locations[0]?.locationId;
+  const referenceIds = new Set((plan.references || []).map((reference) => reference.referenceId));
+
+  plan.clips.forEach((clip) => {
+    clip.referenceIds = (clip.referenceIds || []).filter((id) => referenceIds.has(id));
+  });
+
   plan.beats.forEach((beat, index) => {
     const timing = schedule.beats[index];
-    const beatDuration = timing.endSec - timing.startSec;
+    const beatDuration = Math.max(0.5, timing.endSec - timing.startSec);
     const clipGlobalStart = timing.globalStartSec - timing.startSec;
-    beat.sfxCues = beat.sfxCues.map((cue) => {
+
+    beat.characterIds = (beat.characterIds || [])
+      .map((id) => (characterIds.has(id) ? id : characterForName(id)?.characterId || null))
+      .filter(Boolean);
+    beat.locationIds = (beat.locationIds || []).filter((id) => locationIds.has(id));
+    if (!beat.locationIds.length && fallbackLocationId) {
+      beat.locationIds = [fallbackLocationId];
+    }
+
+    beat.sfxCues = (beat.sfxCues || []).filter((cue) => cue && String(cue.description || '').trim()).map((cue) => {
       let startSec = Number(cue.startSec);
       let endSec = Number(cue.endSec);
       if (Number.isFinite(startSec) && Number.isFinite(endSec) && endSec > startSec) {
@@ -395,8 +514,20 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         startSec = timing.startSec;
         endSec = Math.min(timing.endSec, startSec + Math.min(1, beatDuration));
       }
-      return { ...cue, startSec, endSec };
+      if (endSec <= startSec) endSec = Math.min(timing.endSec, startSec + Math.min(0.5, beatDuration));
+      return {
+        description: String(cue.description || '').trim(),
+        visibleTrigger: String(cue.visibleTrigger || 'On-screen visual action').trim(),
+        startSec,
+        endSec,
+      };
     });
+
+    if (voiceEnabled === false) {
+      beat.spokenLines = [];
+      return;
+    }
+
     let lines = Array.isArray(beat.spokenLines) ? beat.spokenLines.filter((line) => String(line?.text || '').trim()) : [];
     if (!lines.length) {
       const legacyLines = [];
@@ -411,14 +542,25 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     beat.spokenLines = lines.map((line) => {
       let startSec = Number(line.startSec);
       let endSec = Number(line.endSec);
-      if (!Number.isFinite(startSec) || startSec < timing.startSec - 0.01) startSec = timing.startSec;
+      if (!Number.isFinite(startSec) || startSec < timing.startSec - 0.01 || startSec >= timing.endSec) startSec = timing.startSec;
       if (!Number.isFinite(endSec) || endSec <= startSec) endSec = timing.endSec;
       if (endSec > timing.endSec + 0.01) endSec = timing.endSec;
-      return { ...line, speakerId: line.speakerId || 'narrator', text: String(line.text || '').trim(), delivery: line.delivery || 'Natural, clear delivery.', startSec, endSec };
+      return {
+        ...line,
+        speakerId: resolveSpeakerId(line.speakerId),
+        text: String(line.text || '').trim(),
+        delivery: String(line.delivery || 'Natural, clear delivery.').trim(),
+        startSec,
+        endSec,
+      };
     });
   });
-  if (voiceEnabled !== false && !plan.beats.some((beat) => beat.spokenLines.length) && String(plan.voiceover || '').trim()) {
-    spokenTextToTimedLines(plan.voiceover, schedule.beats).forEach((lines, index) => { plan.beats[index].spokenLines = lines; });
+
+  if (voiceEnabled !== false && !plan.beats.some((beat) => beat.spokenLines.length)) {
+    const fallbackSpeech = String(plan.voiceover || plan.storyArc || (inputType === 'verbatim_script' ? input : '') || '').trim();
+    if (fallbackSpeech) {
+      spokenTextToTimedLines(fallbackSpeech, schedule.beats).forEach((lines, index) => { plan.beats[index].spokenLines = lines; });
+    }
   }
   const allLines = plan.beats.flatMap((beat) => beat.spokenLines);
   if ((templateId === 'zack3d' || templateId === 'productAd') && voiceEnabled !== false && allLines.length) {
@@ -432,27 +574,29 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       allLines[1].delivery = `AFTER THE HOOK: relax into a warm, clear, natural conversational tone at a calmer pace while keeping the viewer curious. ${originalFollowDirection}`.trim();
     }
   }
-  const locationIds = new Set((plan.locations || []).map((location) => location.locationId));
-  const referenceIds = new Set((plan.references || []).map((reference) => reference.referenceId));
-  for (const clip of plan.clips) {
-    if (clip.referenceIds.some((id) => !referenceIds.has(id))) throw fail(`Clip ${clip.clipIndex} references an undeclared visual reference.`);
+  if (voiceEnabled !== false && !allLines.length) {
+    throw fail(`${modelUsed} returned no timed spoken lines for a speech-enabled video. Please retry.`);
   }
-  for (const beat of plan.beats) {
-    if (beat.characterIds.some((id) => !characterIds.has(id)) || beat.locationIds.some((id) => !locationIds.has(id))) throw fail(`Beat ${beat.beatId} refers to an undeclared character or location.`);
-    if (beat.sfxCues.some((cue) => !Number.isFinite(Number(cue.startSec)) || !Number.isFinite(Number(cue.endSec)) || Number(cue.startSec) < Number(beat.startSec) - 0.01 || Number(cue.endSec) <= Number(cue.startSec) || Number(cue.endSec) > Number(beat.endSec) + 0.01)) throw fail(`Beat ${beat.beatId} has an SFX cue outside its clip-local time range.`);
-    if (beat.spokenLines.some((line) => !line.text || !Number.isFinite(Number(line.startSec)) || !Number.isFinite(Number(line.endSec)) || Number(line.startSec) < Number(beat.startSec) - 0.01 || Number(line.endSec) <= Number(line.startSec) || Number(line.endSec) > Number(beat.endSec) + 0.01 || (line.speakerId !== 'narrator' && !characterIds.has(line.speakerId)))) throw fail(`Beat ${beat.beatId} has an invalid timed spoken line or speaker ID.`);
-  }
-  if (voiceEnabled === false && allLines.length) throw fail('Argon returned spoken lines although speech is disabled.');
-  if (voiceEnabled !== false && !allLines.length) throw fail('Argon returned no timed spoken lines for a speech-enabled video.');
   const transcript = allLines.map((line) => line.text).join(' ').trim();
-  const normalizeSpeech = (value) => String(value || '').trim().replace(/\s+/g, ' ');
-  if (plan.voiceover && normalizeSpeech(plan.voiceover) !== normalizeSpeech(transcript)) throw fail('Argon voiceover does not exactly match the ordered timed spoken lines.');
-  if (!plan.voiceover) plan.voiceover = transcript;
-  if (templateId === 'productAd') validateProductAdPlan(plan, adBrief, { voiceEnabled: voiceEnabled !== false });
+  if (transcript) {
+    plan.voiceover = transcript;
+  } else if (voiceEnabled === false) {
+    plan.voiceover = '';
+  }
+  if (templateId === 'productAd') {
+    try {
+      validateProductAdPlan(plan, adBrief, { voiceEnabled: voiceEnabled !== false });
+    } catch (adValErr) {
+      if (adValErr?.status === 422 || /prohibited/i.test(String(adValErr?.message || ''))) {
+        throw adValErr;
+      }
+      console.warn('[PIPELINE-C] Non-fatal productAd rubric validation warning:', adValErr?.message || adValErr);
+    }
+  }
   plan.storyArc = String(plan.storyArc || '');
   plan.title = String(plan.title || 'Untitled story');
   const planningUsage = extractGeminiUsage(response, request.length, String(response?.text || '').length);
-  const phase1Model = agentBrief?.modelUsed || 'gemini-4-argon';
+  const phase1Model = agentBrief?.modelUsed || 'gemini-4-hydrogen';
   const phase1Cost = knowledgeUsage
     ? calculateVertexShortsCost({
         model: phase1Model,

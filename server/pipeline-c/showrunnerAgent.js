@@ -159,9 +159,9 @@ export const AGENT_STUDIO_EXPORT_HEADERS = Object.freeze({
 });
 
 export const CREATIVE_DIRECTOR_CANDIDATE_MODELS = Object.freeze([
-  process.env.PIPELINE_C_CREATIVE_DIRECTOR_MODEL || 'gemini-3.8-flash',
+  process.env.PIPELINE_C_CREATIVE_DIRECTOR_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+  process.env.CODER_MODEL || 'gemini-4-neon',
   process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon',
-  'gemini-3.1-pro-preview',
 ]);
 
 export const ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION = `You are the ZeroLens AI Showrunner, the central autonomous production orchestrator inside the ZeroLens application.
@@ -516,7 +516,7 @@ export async function gatherAgentProductKnowledge({
     storyFramework: `${framework.tierLabel} — ${framework.structure}`,
     visualStyleDirection: defaultVisualStyleDirection,
     continuityRules: 'Preserve exact product shape, colors, logo/label placement, canonical character appearance, wardrobe, lighting temperature, and spatial continuity across every 15s Omni Flash 1.2 segment.',
-    modelUsed: process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon',
+    modelUsed: process.env.PIPELINE_C_PLANNER_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
     attachedImageCount: resolvedRefParts.length,
     urlContexts,
     searchGrounded: false,
@@ -529,7 +529,7 @@ export async function gatherAgentProductKnowledge({
     let imageInspectionUsage = null;
     if (resolvedRefParts.length > 0 && client?.models?.generateContent) {
       try {
-        const visionModel = process.env.PIPELINE_C_SHOWRUNNER_KNOWLEDGE_MODEL || 'gemini-3.8-flash';
+        const visionModel = process.env.PIPELINE_C_SHOWRUNNER_KNOWLEDGE_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
         const visionPrompt = 'Inspect the attached product/reference image(s) objectively. Describe exact shape, packaging materials, colors, visible brand name/logo/label text, textures, and any person appearance in a concise factual paragraph.';
         const visionResp = await client.models.generateContent({
           model: visionModel,
@@ -639,8 +639,9 @@ export async function gatherAgentProductKnowledge({
   ];
 
   const knowledgeModels = [
+    process.env.PIPELINE_C_PLANNER_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+    process.env.CODER_MODEL || 'gemini-4-neon',
     process.env.PIPELINE_C_ARGON_MODEL || 'gemini-4-argon',
-    process.env.PIPELINE_C_SHOWRUNNER_KNOWLEDGE_MODEL || 'gemini-3.8-flash',
   ];
 
   for (const model of knowledgeModels) {

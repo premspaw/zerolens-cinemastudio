@@ -84,6 +84,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [ratioMenuOpen, setRatioMenuOpen] = useState(false);
   const [resMenuOpen, setResMenuOpen] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const templateMenuRef = useRef(null);
   const chatTextareaRef = useRef(null);
@@ -152,15 +153,16 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   }, [templateMenuOpen]);
 
   useEffect(() => {
-    if (!ratioMenuOpen && !resMenuOpen) return undefined;
+    if (!ratioMenuOpen && !resMenuOpen && !modeMenuOpen) return undefined;
     const handleOutside = (event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (ratioMenuOpen && !target?.closest('[data-dropup-menu="ratio"]')) setRatioMenuOpen(false);
       if (resMenuOpen && !target?.closest('[data-dropup-menu="res"]')) setResMenuOpen(false);
+      if (modeMenuOpen && !target?.closest('[data-dropup-menu="mode"]')) setModeMenuOpen(false);
     };
     document.addEventListener('pointerdown', handleOutside);
     return () => document.removeEventListener('pointerdown', handleOutside);
-  }, [ratioMenuOpen, resMenuOpen]);
+  }, [ratioMenuOpen, resMenuOpen, modeMenuOpen]);
   const [openingStoryId, setOpeningStoryId] = useState('');
   const [deletingStoryId, setDeletingStoryId] = useState('');
   const [storageUserId, setStorageUserId] = useState(null);
@@ -1158,6 +1160,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     previewMuted, setPreviewMuted, showCCStudio, setShowCCStudio,
     savedStories, savedStoriesLoading, savedStoriesError, savedStoriesMenuOpen, setSavedStoriesMenuOpen,
     templateMenuOpen, setTemplateMenuOpen, ratioMenuOpen, setRatioMenuOpen, resMenuOpen, setResMenuOpen,
+    modeMenuOpen, setModeMenuOpen,
     mobileHistoryOpen, setMobileHistoryOpen, templateMenuRef, chatTextareaRef, manualScriptTextareaRef,
     startingNewStory, mobileScriptViewport, openingStoryId, deletingStoryId, r2SyncStatus, r2SyncError,
     recreatingCharacterId, recreatingLocationId, isUploadingReference, busyRef, previewVideoRef, audioFileInputRef,

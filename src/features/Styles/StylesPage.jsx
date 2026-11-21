@@ -39,6 +39,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     previewMuted, setPreviewMuted, showCCStudio, setShowCCStudio,
     savedStories, savedStoriesLoading, savedStoriesError, savedStoriesMenuOpen, setSavedStoriesMenuOpen,
     templateMenuOpen, setTemplateMenuOpen, ratioMenuOpen, setRatioMenuOpen, resMenuOpen, setResMenuOpen,
+    modeMenuOpen, setModeMenuOpen,
     mobileHistoryOpen, setMobileHistoryOpen, templateMenuRef, chatTextareaRef, manualScriptTextareaRef,
     startingNewStory, mobileScriptViewport, openingStoryId, deletingStoryId, r2SyncStatus, r2SyncError,
     recreatingCharacterId, recreatingLocationId, isUploadingReference, busyRef, previewVideoRef, audioFileInputRef,
@@ -104,17 +105,18 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setTemplateMenuOpen(false);
       setRatioMenuOpen(false);
       setResMenuOpen(false);
+      setModeMenuOpen(false);
       setDurationMenuOpen(false);
       setSavedStoriesMenuOpen(false);
     }
   }, [activePopover]);
 
   React.useEffect(() => {
-    if (templateMenuOpen || ratioMenuOpen || resMenuOpen || savedStoriesMenuOpen) {
+    if (templateMenuOpen || ratioMenuOpen || resMenuOpen || modeMenuOpen || savedStoriesMenuOpen) {
       setDurationMenuOpen(false);
       setActivePopover(null);
     }
-  }, [templateMenuOpen, ratioMenuOpen, resMenuOpen, savedStoriesMenuOpen, setActivePopover]);
+  }, [templateMenuOpen, ratioMenuOpen, resMenuOpen, modeMenuOpen, savedStoriesMenuOpen, setActivePopover]);
 
   React.useEffect(() => {
     if (!durationMenuOpen) return undefined;
@@ -142,8 +144,22 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       setTemplateMenuOpen(false);
       setRatioMenuOpen(false);
       setResMenuOpen(false);
+      setModeMenuOpen(false);
     }
     setDurationMenuOpen((prev) => !prev);
+  };
+
+  const activeStudioMode = agentMode ? 'agent' : autoMode ? 'auto' : 'manual';
+  const STUDIO_MODE_OPTIONS = [
+    { id: 'agent', label: 'Agent', desc: 'AI Showrunner autonomous pipeline' },
+    { id: 'auto', label: 'Auto', desc: 'Full template pipeline end-to-end' },
+    { id: 'manual', label: 'Manual', desc: 'Review script & sheets before video' },
+  ];
+  const selectStudioMode = (modeId) => {
+    if (modeId === 'agent') changeAgentMode(true);
+    else if (modeId === 'auto') changeAutoMode(true);
+    else changeAutoMode(false);
+    setModeMenuOpen(false);
   };
 
   const workspaceView = (
@@ -682,6 +698,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   dismissMobileKeyboard();
                   setRatioMenuOpen(false);
                   setResMenuOpen(false);
+                  setModeMenuOpen(false);
                   setDurationMenuOpen(false);
                   setActivePopover(null);
                   setTemplateMenuOpen((prev) => !prev);
@@ -761,7 +778,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   aria-haspopup="listbox"
                   aria-expanded={ratioMenuOpen}
                   aria-label="Video aspect ratio"
-                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setResMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setRatioMenuOpen((prev) => !prev); }}
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setResMenuOpen(false); setModeMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setRatioMenuOpen((prev) => !prev); }}
                   className="inline-flex h-8 items-center justify-center gap-0.5 rounded-lg border border-sky-400/25 bg-[#14161D] px-1.5 text-[10px] font-bold leading-none text-sky-200 transition hover:border-sky-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoAspectRatio}</span>
@@ -811,7 +828,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   aria-haspopup="listbox"
                   aria-expanded={resMenuOpen}
                   aria-label="Video output resolution"
-                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setRatioMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setResMenuOpen((prev) => !prev); }}
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setRatioMenuOpen(false); setModeMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setResMenuOpen((prev) => !prev); }}
                   className="inline-flex h-8 items-center justify-center gap-0.5 rounded-lg border border-violet-400/25 bg-[#14161D] px-1.5 text-[10px] font-bold leading-none text-violet-200 transition hover:border-violet-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoResolution}</span>
@@ -854,50 +871,75 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 )}
               </div>
 
-              <div className="inline-flex h-8 shrink-0 items-center rounded-lg border border-white/[.12] bg-[#14161D] p-0.5">
+              <div className="relative shrink-0 flex items-center" data-dropup-menu="mode">
                 <button
                   type="button"
                   disabled={busy}
-                  aria-pressed={agentMode}
-                  title="Agent Mode — ZeroLens AI Showrunner autonomous pipeline"
-                  onClick={() => changeAgentMode(true)}
-                  className={`inline-flex h-full items-center gap-1 rounded-md px-2 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
-                    agentMode
-                      ? 'bg-[#d2ff58] text-[#171a0b]'
-                      : 'text-white/55 hover:text-white'
+                  aria-haspopup="listbox"
+                  aria-expanded={modeMenuOpen}
+                  aria-label="Production mode"
+                  onClick={() => {
+                    dismissMobileKeyboard();
+                    setTemplateMenuOpen(false);
+                    setRatioMenuOpen(false);
+                    setResMenuOpen(false);
+                    setDurationMenuOpen(false);
+                    setActivePopover(null);
+                    setModeMenuOpen((prev) => !prev);
+                  }}
+                  className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
+                    activeStudioMode === 'manual'
+                      ? 'border-amber-400/50 bg-[#261D0D] text-amber-300'
+                      : 'border-[#d2ff58]/50 bg-[#1B230E] text-[#d2ff58]'
                   }`}
                 >
-                  <Bot size={10} />
-                  <span>Agent</span>
+                  {activeStudioMode === 'agent' && <Bot size={11} className="shrink-0" />}
+                  <span>{activeStudioMode === 'agent' ? 'Agent' : activeStudioMode === 'auto' ? 'Auto' : 'Manual'}</span>
+                  <ChevronUp size={10} className={`opacity-70 transition-transform ${modeMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={!agentMode && autoMode}
-                  title="Auto Mode — Standard template keyframe pipeline"
-                  onClick={() => changeAutoMode(true)}
-                  className={`inline-flex h-full items-center rounded-md px-1.5 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
-                    !agentMode && autoMode
-                      ? 'bg-[#d2ff58] text-[#171a0b]'
-                      : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  Auto
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={!agentMode && !autoMode}
-                  title="Manual Mode — Review script and sheets before video generation"
-                  onClick={() => changeAutoMode(false)}
-                  className={`inline-flex h-full items-center rounded-md px-1.5 text-[10px] font-bold leading-none transition cursor-pointer disabled:opacity-40 ${
-                    !agentMode && !autoMode
-                      ? 'bg-amber-400 text-[#171a0b]'
-                      : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  Manual
-                </button>
+                {modeMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Choose production mode"
+                    className="absolute bottom-full right-0 mb-2 z-[95] w-56 rounded-2xl border border-white/[0.16] bg-[#10121A] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.06]"
+                  >
+                    <div className="px-2 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/45">
+                      Director Mode
+                    </div>
+                    <div className="space-y-0.5">
+                      {STUDIO_MODE_OPTIONS.map((opt) => {
+                        const active = activeStudioMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => selectStudioMode(opt.id)}
+                            className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition cursor-pointer ${
+                              active
+                                ? opt.id === 'manual'
+                                  ? 'bg-amber-400 text-[#0A0B0E]'
+                                  : 'bg-[#D5FF40] text-[#0A0B0E]'
+                                : 'text-white/85 hover:bg-white/[0.07] hover:text-white'
+                            }`}
+                          >
+                            <span className="min-w-0">
+                              <span className="flex items-center gap-1 text-[11px] font-bold leading-tight">
+                                {opt.id === 'agent' && <Bot size={11} className="shrink-0" />}
+                                <span>{opt.label}</span>
+                              </span>
+                              <span className={`block text-[9.5px] leading-snug mt-0.5 ${active ? 'text-[#0A0B0E]/75' : 'text-white/45'}`}>
+                                {opt.desc}
+                              </span>
+                            </span>
+                            {active && <Check size={13} className="shrink-0 text-[#0A0B0E]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -922,7 +964,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   aria-haspopup="listbox"
                   aria-expanded={ratioMenuOpen}
                   aria-label="Video aspect ratio"
-                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setResMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setRatioMenuOpen((prev) => !prev); }}
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setResMenuOpen(false); setModeMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setRatioMenuOpen((prev) => !prev); }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#14161D] px-2.5 text-[9px] font-bold text-sky-200 transition hover:border-sky-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoAspectRatio}</span>
@@ -972,7 +1014,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   aria-haspopup="listbox"
                   aria-expanded={resMenuOpen}
                   aria-label="Video output resolution"
-                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setRatioMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setResMenuOpen((prev) => !prev); }}
+                  onClick={() => { dismissMobileKeyboard(); setTemplateMenuOpen(false); setRatioMenuOpen(false); setModeMenuOpen(false); setDurationMenuOpen(false); setActivePopover(null); setResMenuOpen((prev) => !prev); }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-400/25 bg-[#14161D] px-2.5 text-[9px] font-bold text-violet-200 transition hover:border-violet-400/50 cursor-pointer disabled:opacity-40"
                 >
                   <span>{videoResolution}</span>
@@ -1052,38 +1094,75 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 </button>
               )}
               <button type="button" disabled={busy || startingNewStory} onClick={startNewStory} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#d2ff58]/30 bg-[#d2ff58]/[.06] px-2.5 text-[8px] font-semibold text-[#d2ff58] transition hover:border-sky-300/40 hover:bg-[#d2ff58]/[.1] disabled:opacity-40"><span className="grid h-5 w-5 place-items-center rounded-md bg-gradient-to-br from-[#e2ff79] via-[#b7ee48] to-sky-300 text-[#14170b] shadow-[0_0_9px_rgba(210,255,88,.2)]">{startingNewStory ? <Loader2 size={11} className="animate-spin"/> : <Plus size={12}/>}</span>New story</button>
-              <div className="flex rounded-lg border border-white/[.09] bg-black/30 p-0.5">
+              <div className="relative" data-dropup-menu="mode">
                 <button
                   type="button"
                   disabled={busy}
-                  aria-pressed={agentMode}
-                  title="Agent Mode — ZeroLens AI Showrunner researches product knowledge & directs end-to-end video without Auto keyframes"
-                  onClick={() => changeAgentMode(true)}
-                  className={"inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[8px] font-bold transition cursor-pointer disabled:opacity-40 " + (agentMode ? "bg-[#d2ff58] text-[#171a0b] shadow-[0_0_12px_rgba(210,255,88,0.28)]" : "text-white/45 hover:text-white/75")}
+                  aria-haspopup="listbox"
+                  aria-expanded={modeMenuOpen}
+                  aria-label="Production mode"
+                  onClick={() => {
+                    dismissMobileKeyboard();
+                    setTemplateMenuOpen(false);
+                    setRatioMenuOpen(false);
+                    setResMenuOpen(false);
+                    setDurationMenuOpen(false);
+                    setActivePopover(null);
+                    setModeMenuOpen((prev) => !prev);
+                  }}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[9.5px] font-bold transition cursor-pointer disabled:opacity-40 ${
+                    activeStudioMode === 'manual'
+                      ? 'border-amber-400/50 bg-[#261D0D] text-amber-300'
+                      : 'border-[#d2ff58]/50 bg-[#1B230E] text-[#d2ff58]'
+                  }`}
                 >
-                  <Bot size={11} />
-                  <span>Agent</span>
+                  {activeStudioMode === 'agent' && <Bot size={11} className="shrink-0" />}
+                  <span>{activeStudioMode === 'agent' ? 'Agent' : activeStudioMode === 'auto' ? 'Auto' : 'Manual'}</span>
+                  <ChevronUp size={10} className={`opacity-70 transition-transform ${modeMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={!agentMode && autoMode}
-                  title="Auto Mode — Standard template keyframe pipeline"
-                  onClick={() => changeAutoMode(true)}
-                  className={"rounded-md px-2.5 py-1.5 text-[8px] font-semibold transition cursor-pointer disabled:opacity-40 " + (!agentMode && autoMode ? "bg-[#d2ff58] text-[#171a0b]" : "text-white/45 hover:text-white/75")}
-                >
-                  Auto
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={!agentMode && !autoMode}
-                  title="Manual Mode — Review script and sheets before generation"
-                  onClick={() => changeAutoMode(false)}
-                  className={"rounded-md px-2.5 py-1.5 text-[8px] font-semibold transition cursor-pointer disabled:opacity-40 " + (!agentMode && !autoMode ? "bg-amber-400 text-[#171a0b]" : "text-white/45 hover:text-white/75")}
-                >
-                  Manual
-                </button>
+                {modeMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Choose production mode"
+                    className="absolute bottom-full right-0 mb-2 z-[95] w-56 rounded-2xl border border-white/[0.16] bg-[#10121A] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.92)] ring-1 ring-white/[0.06]"
+                  >
+                    <div className="px-2 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/45">
+                      Director Mode
+                    </div>
+                    <div className="space-y-0.5">
+                      {STUDIO_MODE_OPTIONS.map((opt) => {
+                        const active = activeStudioMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => selectStudioMode(opt.id)}
+                            className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition cursor-pointer ${
+                              active
+                                ? opt.id === 'manual'
+                                  ? 'bg-amber-400 text-[#0A0B0E]'
+                                  : 'bg-[#D5FF40] text-[#0A0B0E]'
+                                : 'text-white/85 hover:bg-white/[0.07] hover:text-white'
+                            }`}
+                          >
+                            <span className="min-w-0">
+                              <span className="flex items-center gap-1 text-[10.5px] font-bold leading-tight">
+                                {opt.id === 'agent' && <Bot size={11} className="shrink-0" />}
+                                <span>{opt.label}</span>
+                              </span>
+                              <span className={`block text-[9px] leading-snug mt-0.5 ${active ? 'text-[#0A0B0E]/75' : 'text-white/45'}`}>
+                                {opt.desc}
+                              </span>
+                            </span>
+                            {active && <Check size={12} className="shrink-0 text-[#0A0B0E]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1093,15 +1172,17 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             compactContainer
             hidePip
             hideStorytellerBanner
+            stackedToolbar
+            hideScriptPill
             inputAccessory={
               agentMode || selectedTemplate === 'productAd' || productPhotoUrl ? (
                 productPhotoUrl ? (
-                  <div className="relative flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[#D5FF40]/45 bg-[#D5FF40]/12 pl-1 pr-1.5">
-                    <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-5 w-5 rounded-full object-cover border border-white/20" />
+                  <div className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#D5FF40]/55 bg-[#1B2410] pl-1.5 pr-1.5">
+                    <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-5 w-5 rounded-md object-cover border border-white/20" />
                     <span className="max-w-[68px] truncate text-[10px] font-bold text-[#D5FF40]">
                       {productPhotoName || 'Product'}
                     </span>
-                    <button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-black/60 text-white/75 hover:bg-rose-500/80 hover:text-white transition cursor-pointer">
+                    <button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#0A0B0E] text-white/80 hover:bg-rose-500 hover:text-white transition cursor-pointer">
                       <X size={9} />
                     </button>
                   </div>
@@ -1110,7 +1191,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                     type="button"
                     onClick={() => productPhotoInputRef.current?.click()}
                     title="Upload product or reference photo for AI Showrunner Agent analysis"
-                    className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border border-dashed border-emerald-400/45 bg-emerald-500/10 px-2.5 text-[10px] font-bold leading-none text-emerald-200 transition hover:border-[#D5FF40]/70 hover:bg-emerald-500/20 cursor-pointer"
+                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-[#10241D] px-2.5 text-[10px] font-bold leading-none text-emerald-200 transition hover:border-[#D5FF40]/75 hover:bg-[#153328] cursor-pointer"
                   >
                     <Plus className="h-3 w-3 text-[#D5FF40] shrink-0" />
                     <span>{selectedTemplate === 'productAd' ? 'Product' : 'Image'}</span>
@@ -1124,7 +1205,6 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             hideFormatPill
             hideEnginePill
             hideSfxPill
-            noToolbarScroll
             hideSelectedTemplateBadge
             seamlessToolbar
             activePopover={activePopover}
@@ -1186,8 +1266,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   onClick={toggleDurationMenu}
                   className={`flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 sm:px-2.5 font-mono text-[10px] font-bold leading-none transition active:scale-95 whitespace-nowrap cursor-pointer disabled:opacity-40 ${
                     durationMenuOpen
-                      ? 'border-[#D5FF40] bg-[#D5FF40]/15 text-[#D5FF40]'
-                      : 'border-[#2A2E3D] bg-[#14161D] text-white hover:border-[#D5FF40]/45'
+                      ? 'border-[#D5FF40] bg-[#1B2410] text-[#D5FF40]'
+                      : 'border-[#2C3347] bg-[#161B26] text-white hover:border-[#D5FF40]/50'
                   }`}
                 >
                   <Clock size={11} className={durationMenuOpen ? 'text-[#D5FF40]' : 'text-sky-300'} />

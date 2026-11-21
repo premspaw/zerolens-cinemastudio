@@ -149,8 +149,9 @@ test('gatherAgentProductKnowledge passes multimodal image parts and export heade
   });
 
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].model, 'gemini-4-argon');
-  assert.equal(CREATIVE_DIRECTOR_CANDIDATE_MODELS[0], 'gemini-3.8-flash');
+  assert.equal(calls[0].model, 'gemini-4-hydrogen');
+  assert.equal(CREATIVE_DIRECTOR_CANDIDATE_MODELS[0], 'gemini-4-hydrogen');
+  assert.equal(CREATIVE_DIRECTOR_CANDIDATE_MODELS[1], 'gemini-4-neon');
   assert.deepEqual(calls[0].config.httpOptions.headers, AGENT_STUDIO_EXPORT_HEADERS);
   assert.equal(calls[0].contents[0].parts.length, 2);
   assert.equal(result.agentBrief.productSummary, 'Glass amber dropper serum bottle with white minimalist label.');
@@ -181,9 +182,10 @@ test('UGC router exposes /pipeline-c/agent-health verifying Showrunner & Creativ
     assert.equal(body.deployedAgentEngine, VERTEX_AGENT_ENGINE_RESOURCE);
     assert.equal(body.deployedAgentLocation, 'us-west1');
     assert.equal(body.rootAgent, 'ZeroLens_AI_Showrunner');
-    assert.equal(body.rootModel, 'gemini-4-argon');
+    assert.equal(body.rootModel, 'gemini-4-hydrogen');
     assert.equal(body.subAgent, 'zerolens_creative_director');
-    assert.equal(body.subAgentModel, 'gemini-3.8-flash');
+    assert.equal(body.subAgentModel, 'gemini-4-hydrogen');
+    assert.equal(body.fallbackModel, 'gemini-4-neon');
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

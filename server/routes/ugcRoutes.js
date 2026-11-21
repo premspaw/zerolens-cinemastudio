@@ -1791,9 +1791,10 @@ Return ONLY valid JSON.`
             deployedAgentEngine: VERTEX_AGENT_ENGINE_RESOURCE,
             deployedAgentLocation: parseAgentEngineLocation(VERTEX_AGENT_ENGINE_RESOURCE),
             rootAgent: 'ZeroLens_AI_Showrunner',
-            rootModel: 'gemini-4-argon',
+            rootModel: process.env.PIPELINE_C_PLANNER_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
             subAgent: 'zerolens_creative_director',
-            subAgentModel: 'gemini-3.8-flash',
+            subAgentModel: process.env.PIPELINE_C_CREATIVE_DIRECTOR_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+            fallbackModel: process.env.CODER_MODEL || 'gemini-4-neon',
         });
     });
 

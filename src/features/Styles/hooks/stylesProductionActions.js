@@ -121,7 +121,7 @@ export function createStylesProductionActions(ctxRef) {
       userOverrides: options.userOverrides || {},
       visualNotes: options.visualNotes || '',
       plan: options.plan || null,
-      modelUsed: options.modelUsed || 'gemini-4-argon',
+      modelUsed: options.modelUsed || 'gemini-4-hydrogen',
       planOnly: Boolean(options.planOnly),
       stopAfterReferences: Boolean(options.stopAfterReferences),
       reuseReferences: Boolean(options.reuseReferences),
@@ -211,7 +211,7 @@ export function createStylesProductionActions(ctxRef) {
         ...(workspaceAtPlanning.assets || []).filter((asset) => asset.badge === 'UPLOADED' && asset.kind === 'Images' && (!asset.storyId || asset.storyId === storyId)).map((asset, index) => ({ referenceId: `uploaded-reference-${index + 1}`, kind: asset.referenceType === 'location' ? 'location' : asset.referenceType === 'product' ? 'product' : 'character', url: asset.url, description: `${asset.title} ${asset.referenceTarget && asset.referenceTarget !== 'auto' ? `for ${asset.referenceTarget}` : ''}`, sourceAssetIds: [String(asset.id)] })),
       ];
       const planned = options.plan
-        ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-argon' }
+        ? { plan: options.plan, modelUsed: options.modelUsed || 'gemini-4-hydrogen' }
         : await planStory(plannerInput, total, durations, activeTemplate, {
           templateSettings: template.settings,
           userOverrides: options.userOverrides,
@@ -256,7 +256,13 @@ export function createStylesProductionActions(ctxRef) {
       const orderedDramaGroups = [...new Set(dramaSceneNumbers)];
       const validDramaGrouping = activeTemplate === 'microDrama' && dramaSceneNumbers.every(Number.isFinite) && orderedDramaGroups.length >= 2 && orderedDramaGroups.length <= 4 && orderedDramaGroups.every((sceneNumber, index) => sceneNumber === index + 1);
       const fallbackDramaGroupCount = Math.min(4, Math.max(2, Math.floor(plan.scenes.length / 2)));
-      const beats = plan.scenes.map((scene, index) => ({ id: index + 1, storySceneId: scene.storySceneId, locationIds: scene.locationIds || [], characterIds: scene.characterIds || [], spokenLines: scene.spokenLines || [], sceneNumber: activeTemplate === 'microDrama' ? (validDramaGrouping ? Number(scene.sceneNumber) : Math.floor(index * fallbackDramaGroupCount / plan.scenes.length) + 1) : (Number(scene.sceneNumber) || index + 1), text: scene.visual, narration: scene.narration || '', dialogue: scene.dialogue || '', audio: scene.audio || '', cameraMove: scene.cameraMove || 'slow cinematic push-in', label: scene.label || `BEAT ${index + 1}`, duration: durations[index], sourceDuration: durations[index] }));
+      const beats = plan.scenes.map((scene, index) => {
+        const localSpan = Number(scene.endSec) - Number(scene.startSec);
+        const globalSpan = Number(scene.globalEndSec) - Number(scene.globalStartSec);
+        const beatDuration = localSpan > 0 ? localSpan : globalSpan > 0 ? globalSpan : (Number(durations[index]) || 3);
+        return { id: index + 1, storySceneId: scene.storySceneId, locationIds: scene.locationIds || [], characterIds: scene.characterIds || [], spokenLines: scene.spokenLines || [], sceneNumber: activeTemplate === 'microDrama' ? (validDramaGrouping ? Number(scene.sceneNumber) : Math.floor(index * fallbackDramaGroupCount / plan.scenes.length) + 1) : (Number(scene.sceneNumber) || index + 1), text: scene.visual, narration: scene.narration || '', dialogue: scene.dialogue || '', audio: scene.audio || '', cameraMove: scene.cameraMove || 'slow cinematic push-in', label: scene.label || `BEAT ${index + 1}`, duration: beatDuration, sourceDuration: beatDuration };
+      });
+      durations = beats.map((beat) => beat.duration);
       const reusableByName = new Map((workspaceAtPlanning.reusableCharacters || []).map((saved) => [String(saved.character?.name || '').trim().toLocaleLowerCase(), saved]).filter(([name]) => name));
       const usedReusableCharacterIds = new Set();
       const characters = Array.isArray(plan.characters) && plan.characters.length ? plan.characters.map((character, index) => {
@@ -641,6 +647,7 @@ export function createStylesProductionActions(ctxRef) {
       topic,
       plannerInput: script,
       inputType: 'verbatim_script',
+      agentMode: false,
       planOnly: true,
       totalDuration,
       durations: beatDurationsFor(totalDuration),
@@ -1202,7 +1209,7 @@ export function createStylesProductionActions(ctxRef) {
     const draft = readWorkspace().manualDraft;
     if (!draft || !revisionNote.trim()) return;
     const plannerInput = `Original brief: ${draft.topic}\nCurrent script draft:\n${draft.script}\n\nUser revision request:\n${revisionNote.trim()}\n\nRevise the script and timed scene plan to follow the user's request. Keep the same selected template and duration.`;
-    runProduction(draft.topic, { topic: draft.topic, plannerInput, planOnly: true, storyId: draft.storyId, totalDuration: draft.totalDuration, durations: draft.durations, templateId: draft.templateId, voice: draft.voice, voiceEnabled: draft.voiceEnabled, soundEffectsEnabled: draft.soundEffectsEnabled, userOverrides: { sourceTopic: draft.topic, revisionRequest: revisionNote.trim() } });
+    runProduction(draft.topic, { topic: draft.topic, plannerInput, agentMode: false, planOnly: true, storyId: draft.storyId, totalDuration: draft.totalDuration, durations: draft.durations, templateId: draft.templateId, voice: draft.voice, voiceEnabled: draft.voiceEnabled, soundEffectsEnabled: draft.soundEffectsEnabled, userOverrides: { sourceTopic: draft.topic, revisionRequest: revisionNote.trim() } });
   };
   const prepareManualReferences = () => {
     const {
@@ -1216,6 +1223,7 @@ export function createStylesProductionActions(ctxRef) {
       topic: draft.topic,
       plannerInput: scriptChanged ? draft.script : inputType === 'verbatim_script' ? draft.sourceScript : draft.topic,
       inputType,
+      agentMode: false,
       userOverrides: scriptChanged ? { sourceTopic: draft.topic, userApprovedScript: true } : {},
       plan: scriptChanged ? undefined : draft.plan,
       modelUsed: draft.modelUsed,
@@ -1238,7 +1246,7 @@ export function createStylesProductionActions(ctxRef) {
     if (!draft) return;
     const scriptChanged = draft.script.trim() !== String(draft.sourceScript ?? draft.plan?.voiceover ?? '').trim();
     if (scriptChanged) return prepareManualReferences();
-    runProduction(draft.topic, { topic: draft.topic, plannerInput: draft.topic, plan: draft.plan, modelUsed: draft.modelUsed, reuseReferences: true, storyId: draft.storyId, totalDuration: draft.totalDuration, durations: draft.durations, templateId: draft.templateId, voice: draft.voice, voiceEnabled: draft.voiceEnabled, soundEffectsEnabled: draft.soundEffectsEnabled });
+    runProduction(draft.topic, { topic: draft.topic, plannerInput: draft.topic, plan: draft.plan, modelUsed: draft.modelUsed, agentMode: false, reuseReferences: true, storyId: draft.storyId, totalDuration: draft.totalDuration, durations: draft.durations, templateId: draft.templateId, voice: draft.voice, voiceEnabled: draft.voiceEnabled, soundEffectsEnabled: draft.soundEffectsEnabled });
   };
 
   return {

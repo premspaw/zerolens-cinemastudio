@@ -27,6 +27,8 @@ interface ConsoleToolbarPillsProps {
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
   hideSfxPill?: boolean;
+  hideScriptPill?: boolean;
+  solidPills?: boolean;
   noToolbarScroll?: boolean;
   composerAccessory?: React.ReactNode;
   studioMode: "create" | "autoEdit";
@@ -71,6 +73,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   hideFormatPill = false,
   hideEnginePill = false,
   hideSfxPill = false,
+  hideScriptPill = false,
+  solidPills = false,
   noToolbarScroll = false,
   composerAccessory,
   studioMode,
@@ -331,6 +335,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
       )}
 
       {/* Script Pill — available in both Create (fast direct script + voiceover) and Auto-Edit modes */}
+      {!hideScriptPill && (
       <button
         type="button"
         onClick={() => {
@@ -344,7 +349,11 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         }
         className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
           showEditScript || editScript.trim()
-            ? "bg-sky-500/20 text-sky-200 border-sky-400/50"
+            ? solidPills
+              ? "bg-[#112433] text-sky-200 border-sky-400/55"
+              : "bg-sky-500/20 text-sky-200 border-sky-400/50"
+            : solidPills
+            ? "bg-[#161B26] border-[#2C3347] text-white hover:border-sky-400/45"
             : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
         }`}
       >
@@ -354,6 +363,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
         )}
       </button>
+      )}
 
       {/* AI Engine Selector Pill — compact in chat bar */}
       {!hideEnginePill && <button
@@ -436,9 +446,15 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
           }
           className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
             voiceEnabled
-              ? activePopover === "voice"
+              ? solidPills
+                ? activePopover === "voice"
+                  ? "bg-[#133024] text-emerald-100 border-emerald-400/70"
+                  : "bg-[#10261D] border-emerald-400/50 text-emerald-200"
+                : activePopover === "voice"
                 ? "bg-emerald-500/25 text-emerald-100 border-emerald-400/60"
                 : "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
+              : solidPills
+              ? "bg-[#161B26] border-[#2C3347] text-[#9AA0B4] hover:border-white/30 hover:text-white"
               : activePopover === "voice"
               ? "bg-white/10 border-white/25 text-white"
               : "bg-[#14161D] border-[#2A2E3D] text-[#7A7E8F] hover:border-white/25 hover:text-[#C0C2B8]"
@@ -506,7 +522,11 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               }
               className={`h-6.5 sm:h-7 w-7 sm:w-7.5 rounded-full border flex items-center justify-center transition active:scale-95 shrink-0 cursor-pointer ${
                 isInternetEnabled
-                  ? "bg-cyan-500/20 border-cyan-400/60 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.25)]"
+                  ? solidPills
+                    ? "bg-[#0F2630] border-cyan-400/65 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.2)]"
+                    : "bg-cyan-500/20 border-cyan-400/60 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.25)]"
+                  : solidPills
+                  ? "bg-[#161B26] border-[#2C3347] text-[#9A9CA8] hover:border-cyan-400/45 hover:text-cyan-200"
                   : "bg-[#14161D] border-[#2A2E3D] text-[#9A9CA8] hover:border-cyan-400/40 hover:text-cyan-200"
               }`}
             >
@@ -535,9 +555,15 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               }
               className={`relative h-7 px-2 sm:px-2.5 border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
                 audioVoiceoverName && showInlineAudioClear && handleClearAudioVoiceover
-                  ? "rounded-l-full border-r-0 bg-sky-500/20 text-sky-200 border-sky-400/50"
+                  ? solidPills
+                    ? "rounded-l-full border-r-0 bg-[#112433] text-sky-200 border-sky-400/55"
+                    : "rounded-l-full border-r-0 bg-sky-500/20 text-sky-200 border-sky-400/50"
                   : audioVoiceoverName
-                  ? "rounded-full bg-sky-500/20 text-sky-200 border-sky-400/50"
+                  ? solidPills
+                    ? "rounded-full bg-[#112433] text-sky-200 border-sky-400/55"
+                    : "rounded-full bg-sky-500/20 text-sky-200 border-sky-400/50"
+                  : solidPills
+                  ? "rounded-full bg-[#161B26] border-[#2C3347] text-white hover:border-sky-400/45"
                   : "rounded-full bg-[#14161D] border-[#2A2E3D] text-white hover:border-sky-400/40"
               }`}
             >

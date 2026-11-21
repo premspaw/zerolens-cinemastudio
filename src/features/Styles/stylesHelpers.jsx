@@ -265,8 +265,13 @@ export async function planStory(topic, duration, durations, templateId, options 
     if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
   }
   const plan = data.plan;
-  if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length !== durations.length || (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue))) throw new Error('The story plan was incomplete. Please retry.');
-  return { plan, modelUsed: data.modelUsed || 'gemini-4-argon', tokenUsage: data.tokenUsage || null, costBreakdown: data.costBreakdown || null };
+  if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length === 0) {
+    throw new Error('The planner returned no storyboard scenes. Please retry.');
+  }
+  if (options.voiceEnabled !== false && !plan.scenes.some((scene) => scene.narration || scene.dialogue || (Array.isArray(scene.spokenLines) && scene.spokenLines.length > 0)) && !String(plan.voiceover || '').trim()) {
+    throw new Error('The planner returned no voiceover or dialogue lines for this speech-enabled video. Please retry.');
+  }
+  return { plan, modelUsed: data.modelUsed || 'gemini-4-hydrogen', tokenUsage: data.tokenUsage || null, costBreakdown: data.costBreakdown || null };
 }
 export function waitForExport(taskId, onProgress, signal) {
   return new Promise((resolve, reject) => {

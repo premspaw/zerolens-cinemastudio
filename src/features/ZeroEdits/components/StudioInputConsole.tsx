@@ -21,6 +21,8 @@ export interface StudioInputConsoleProps {
   hideFormatPill?: boolean;
   hideEnginePill?: boolean;
   hideSfxPill?: boolean;
+  hideScriptPill?: boolean;
+  stackedToolbar?: boolean;
   noToolbarScroll?: boolean;
   hideSelectedTemplateBadge?: boolean;
   seamlessToolbar?: boolean;
@@ -100,6 +102,8 @@ export default function StudioInputConsole({
   hideFormatPill = false,
   hideEnginePill = false,
   hideSfxPill = false,
+  hideScriptPill = false,
+  stackedToolbar = false,
   noToolbarScroll = false,
   hideSelectedTemplateBadge = false,
   seamlessToolbar = false,
@@ -327,8 +331,8 @@ export default function StudioInputConsole({
               />
             )}
 
-            {/* Top: Text Input + Optional Pip + Clear button */}
-            <div className={seamlessToolbar ? "px-3 pt-2.5 pb-1 relative flex items-center gap-2" : "px-3 sm:px-3.5 pt-2.5 pb-2 relative flex items-center gap-2.5"}>
+            {/* Top: Text Input + Optional Pip + Clear button (+ Rectangular Generate button when stackedToolbar) */}
+            <div className={stackedToolbar ? "px-2.5 sm:px-3 pt-2.5 pb-2 relative flex items-center gap-2" : seamlessToolbar ? "px-3 pt-2.5 pb-1 relative flex items-center gap-2" : "px-3 sm:px-3.5 pt-2.5 pb-2 relative flex items-center gap-2.5"}>
               {!hidePip && (
                 <div
                   className="shrink-0 self-start pt-0.5"
@@ -387,7 +391,7 @@ export default function StudioInputConsole({
                 )}
                 rows={seamlessToolbar ? 1 : 2}
                 enterKeyHint="send"
-                className={`w-full resize-none bg-transparent outline-none border-none text-[16px] sm:text-[14px] leading-[1.4] text-white placeholder:text-[#C0C2B8]/65 ${seamlessToolbar ? "min-h-[38px] max-h-[112px] py-1" : "min-h-[48px] sm:min-h-[42px] max-h-[140px] py-1"} font-sans select-text`}
+                className={`w-full min-w-0 flex-1 resize-none bg-transparent outline-none border-none text-[16px] sm:text-[14px] leading-[1.4] text-white placeholder:text-[#C0C2B8]/65 ${seamlessToolbar ? "min-h-[40px] max-h-[112px] py-1" : "min-h-[48px] sm:min-h-[42px] max-h-[140px] py-1"} font-sans select-text`}
               />
               {input.trim().length > 0 && (
                 <button
@@ -404,17 +408,55 @@ export default function StudioInputConsole({
                   <X size={15} />
                 </button>
               )}
+
+              {stackedToolbar && (
+                <button
+                  type="button"
+                  onClick={handleSend}
+                  disabled={
+                    isGenerating ||
+                    isGeneratingCode ||
+                    (audioVoiceoverName
+                      ? studioMode === "create" && audioVoiceoverOverLimit
+                      : studioMode === "autoEdit"
+                      ? !editVideoFileRef.current && !editVideoName && !input.trim()
+                      : !input.trim() && !editScript.trim() && !referenceImageName)
+                  }
+                  aria-label="Generate Reel"
+                  className="h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-extrabold text-[12px] flex items-center justify-center gap-1.5 shadow-[0_0_18px_rgba(213,255,64,0.3)] disabled:opacity-40 disabled:shadow-none active:scale-[0.97] transition shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  {isGenerating || isGeneratingCode ? (
+                    <>
+                      <Sparkles size={13} className="shrink-0 animate-pulse" />
+                      <span>{studioMode === "autoEdit" ? "Editing" : "Directing"}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {audioVoiceoverName
+                          ? "Direct"
+                          : studioMode === "autoEdit"
+                          ? "Edit"
+                          : "Direct"}
+                      </span>
+                      <Send size={12} className="opacity-85 shrink-0" />
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
             {/* Bottom Toolbar */}
-            <div className={`${seamlessToolbar ? "px-2.5 sm:px-3 pt-1 pb-2 bg-transparent" : "px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D]"} flex items-center justify-between gap-2 flex-nowrap`}>
-              <div className={noToolbarScroll ? "min-w-0 flex-1" : "min-w-0 flex-1 overflow-x-auto no-scrollbar"}>
+            <div className={`${stackedToolbar ? "px-2.5 sm:px-3 py-2 bg-[#0D1018] border-t border-[#242938]" : seamlessToolbar ? "px-2.5 sm:px-3 pt-1 pb-2 bg-transparent" : "px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D]"} flex items-center justify-between gap-2 flex-nowrap`}>
+              <div className={stackedToolbar ? "min-w-0 flex-1 overflow-x-auto no-scrollbar" : noToolbarScroll ? "min-w-0 flex-1" : "min-w-0 flex-1 overflow-x-auto no-scrollbar"}>
                 <ConsoleToolbarPills
                 hideTimingPill={hideTimingPill}
                 hideFormatPill={hideFormatPill}
                 hideEnginePill={hideEnginePill}
                 hideSfxPill={hideSfxPill}
-                noToolbarScroll={noToolbarScroll}
+                hideScriptPill={hideScriptPill}
+                solidPills={stackedToolbar}
+                noToolbarScroll={stackedToolbar ? false : noToolbarScroll}
                 composerAccessory={composerAccessory}
                 studioMode={studioMode}
                 activePopover={activePopover}
@@ -452,7 +494,8 @@ export default function StudioInputConsole({
               />
               </div>
 
-              {/* Right: Vibrant Generate Button */}
+              {/* Right: Vibrant Generate Button (standard inline mode when not stackedToolbar) */}
+              {!stackedToolbar && (
               <button
                 type="button"
                 onClick={handleSend}
@@ -508,6 +551,7 @@ export default function StudioInputConsole({
                   </>
                 )}
               </button>
+              )}
             </div>
           </div>
         </div>
