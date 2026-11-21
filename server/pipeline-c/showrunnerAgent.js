@@ -108,7 +108,7 @@ export async function queryDeployedAgentEngine({
   message,
   userId = 'zerolens-ai-studio',
   resourceName = VERTEX_AGENT_ENGINE_RESOURCE,
-  timeoutMs = Number(process.env.VERTEX_AGENT_ENGINE_TIMEOUT_MS) || 180000,
+  timeoutMs = Number(process.env.VERTEX_AGENT_ENGINE_TIMEOUT_MS) || 25000,
   fetchImpl = fetch,
   getAccessTokenImpl = getAgentEngineAccessToken,
 }) {
@@ -492,7 +492,7 @@ export async function gatherAgentProductKnowledge({
   aspectRatio = '9:16',
   language = 'en',
   userId = 'zerolens-ai-studio',
-  useDeployedAgentEngine = process.env.VERTEX_AGENT_ENGINE_DISABLED !== 'true',
+  useDeployedAgentEngine = process.env.VERTEX_AGENT_ENGINE_ENABLED === 'true',
   queryAgentEngineImpl = queryDeployedAgentEngine,
 }) {
   const framework = getStoryFrameworkForDuration(duration);
@@ -648,11 +648,13 @@ export async function gatherAgentProductKnowledge({
     // Try with Google Search grounding first; retry without tools if the model rejects search+multimodal.
     for (const useSearch of [true, false]) {
       try {
+        const isFastGemini4 = /hydrogen|neon/i.test(model);
         const resp = await client.models.generateContent({
           model,
           contents: [{ role: 'user', parts: userParts }],
           config: {
             systemInstruction: ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION,
+            ...(isFastGemini4 ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
             ...(useSearch ? { tools: [{ googleSearch: {} }] } : {}),
             httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS },
             maxOutputTokens: 2048,

@@ -224,8 +224,8 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const agentTrace = [];
   if (agentMode) {
     onAgentProgress?.({
-      activeAgent: 'ZeroLens AI Showrunner (Cloud Agent Engine)',
-      phaseMessage: 'Phase 1/2 · ZeroLens AI Showrunner (Google Cloud Agent Engine): Routing request & directing creative workflow...',
+      activeAgent: 'ZeroLens AI Showrunner',
+      phaseMessage: 'Phase 1/2 · ZeroLens AI Showrunner: Analyzing brief & directing creative workflow...',
       agentTrace: [...agentTrace],
     });
     const knowledgeResult = await gatherAgentProductKnowledge({
@@ -250,9 +250,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       step: 1,
       agent: isLiveCloudAgent
         ? `${routedAgentsLabel} (Cloud Agent Engine)`
-        : 'ZeroLens_AI_Showrunner (Local Fallback)',
-      model: agentBrief?.modelUsed || 'gemini-4-argon',
-      source: isLiveCloudAgent ? 'vertex-agent-engine' : 'local-fallback',
+        : 'ZeroLens_AI_Showrunner',
+      model: agentBrief?.modelUsed || 'gemini-4-hydrogen',
+      source: isLiveCloudAgent ? 'vertex-agent-engine' : 'vertex-direct',
       cloudAgentError: agentBrief?.cloudAgentError || null,
       deployedAgentEngine: agentBrief?.deployedAgentEngine || null,
       routedAgents: agentBrief?.routedAgents || [],
@@ -264,8 +264,8 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     onAgentProgress?.({
       activeAgent: step2AgentLabel,
       phaseMessage: isLiveCloudAgent
-        ? `Phase 2/2 · Structuring live Cloud Agent (${routedAgentsLabel}) direction into Omni Flash 1.2 beats...`
-        : 'Phase 2/2 · Local Fallback (zerolens_creative_director): Applying Storytelling Framework & engineering Omni Flash 1.2 prompts...',
+        ? `Phase 2/2 · Structuring Cloud Agent (${routedAgentsLabel}) direction into Omni Flash 1.2 beats...`
+        : 'Phase 2/2 · ZeroLens Creative Director: Writing script, timed beats & Omni Flash 1.2 prompts...',
       agentTrace: [...agentTrace],
     });
   }
