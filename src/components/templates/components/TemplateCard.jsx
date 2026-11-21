@@ -122,8 +122,8 @@ export function TemplateCard({
       }}
       className="group relative rounded-xl sm:rounded-2xl overflow-hidden border border-[#2A2E3D] hover:border-[#D5FF40]/60 bg-[#0C0C0E] cursor-pointer touch-manipulation active:scale-[0.98] transition-transform duration-150 flex flex-col justify-between shadow-md sm:shadow-lg sm:hover:shadow-[0_0_25px_rgba(213,255,64,0.2)]"
     >
-      {/* 9:16 Clean Media Preview (no dark overlay or bottom text covering the image) */}
-      <div className="relative w-full aspect-[9/16] overflow-hidden bg-[#0A0B0E]">
+      {/* 9:16 Clean Media Preview (full uncropped fit for images, no dark overlay covering media) */}
+      <div className="relative w-full aspect-[9/16] overflow-hidden bg-[#0A0B0E] flex items-center justify-center">
         {/* Placeholder / Skeleton before load */}
         {!isLoaded && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#14161F] animate-pulse z-0">
@@ -137,21 +137,36 @@ export function TemplateCard({
         {/* Image Template OR Video Thumbnail */}
         {isImageTemplate ? (
           hasEnteredView && cleanImageUrl && !hasMediaError && (
-            <img
-              src={cleanImageUrl}
-              alt={template.title}
-              loading="lazy"
-              decoding="async"
-              onLoad={() => setIsLoaded(true)}
-              onError={() => {
-                setIsLoaded(true);
-                setHasMediaError(true);
-              }}
-              className={cn(
-                'w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]',
-                isLoaded ? 'opacity-100' : 'opacity-0'
-              )}
-            />
+            <>
+              {/* Subtle ambient backdrop so non-9:16 images sit cleanly inside the 9:16 frame */}
+              <img
+                src={cleanImageUrl}
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                decoding="async"
+                className={cn(
+                  'absolute inset-0 w-full h-full object-cover scale-110 blur-md opacity-25 pointer-events-none select-none transition-opacity duration-300',
+                  isLoaded ? 'opacity-25' : 'opacity-0'
+                )}
+              />
+              {/* Full uncropped template image */}
+              <img
+                src={cleanImageUrl}
+                alt={template.title}
+                loading="lazy"
+                decoding="async"
+                onLoad={() => setIsLoaded(true)}
+                onError={() => {
+                  setIsLoaded(true);
+                  setHasMediaError(true);
+                }}
+                className={cn(
+                  'relative z-[1] w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]',
+                  isLoaded ? 'opacity-100' : 'opacity-0'
+                )}
+              />
+            </>
           )
         ) : (
           <>

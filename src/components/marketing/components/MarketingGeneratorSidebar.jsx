@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Sparkles, Zap, Image as ImageIcon, Video, Upload, X, Loader2,
-  Trash2, Wand2, Plus, Building, ChevronRight, LayoutGrid, Volume2, VolumeX, Clock, Layers, Check
+  Trash2, Wand2, Plus, Building, ChevronRight, LayoutGrid, Volume2, VolumeX, Clock, Layers, Check, Slash, Palette
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
+import { mapMarketingContextToSlashCategory, expandSlashPrompt } from '../../../constants/slashCommands';
+import { SlashCommandMenu, getActiveSlashQuery } from '../../common/SlashCommandMenu';
 import {
   ENGINES,
   IMAGE_ENGINES,
@@ -65,8 +67,10 @@ export function MarketingGeneratorSidebar({ studio }) {
     referenceImages, setReferenceImages,
     fileInputRef,
     logoImage, setLogoImage,
+    colorPaletteImage, setColorPaletteImage,
     logoInputRef,
     marketingCampaignType, setMarketingCampaignType,
+    handleCampaignTypeChange,
     promptText, setPromptText,
     selectedTemplate, setSelectedTemplate,
     activeCategory,
@@ -89,6 +93,41 @@ export function MarketingGeneratorSidebar({ studio }) {
   } = studio;
 
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
+  const [slashMenuOpenFor, setSlashMenuOpenFor] = useState(null); // 'ads' | 'campaign' | null
+  const [slashDismissedValue, setSlashDismissedValue] = useState(null);
+  const adsTextareaRef = useRef(null);
+  const campaignTextareaRef = useRef(null);
+  const colorPaletteInputRef = useRef(null);
+
+  const adsSlashQuery = getActiveSlashQuery(adsPrompt);
+  const campaignSlashQuery = getActiveSlashQuery(promptText);
+  const isAdsSlashOpen =
+    slashMenuOpenFor === 'ads' ||
+    (adsSlashQuery !== null && slashDismissedValue !== adsPrompt);
+  const isCampaignSlashOpen =
+    slashMenuOpenFor === 'campaign' ||
+    (campaignSlashQuery !== null && slashDismissedValue !== promptText);
+
+  const adsPreferredSlashCat = mapMarketingContextToSlashCategory(activeCategory, adsCustomNiche || adsNiche);
+  const campaignPreferredSlashCat = mapMarketingContextToSlashCategory(activeCategory);
+  const activeCampaignSlashCmd = expandSlashPrompt(promptText, { scope: 'marketing' }).matchedCommand;
+
+  const handleSelectAdsSlash = (cmd) => {
+    const nextVal = `${cmd.command} `;
+    setAdsPrompt(nextVal);
+    setSlashMenuOpenFor(null);
+    setSlashDismissedValue(null);
+    requestAnimationFrame(() => adsTextareaRef.current?.focus());
+  };
+
+  const handleSelectCampaignSlash = (cmd) => {
+    const nextVal = `${cmd.command} `;
+    setPromptText(nextVal);
+    setSlashMenuOpenFor(null);
+    setSlashDismissedValue(null);
+    requestAnimationFrame(() => campaignTextareaRef.current?.focus());
+  };
+
   const dismissMobileKeyboard = (e) => {
     e.preventDefault();
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
@@ -258,7 +297,24 @@ export function MarketingGeneratorSidebar({ studio }) {
                 <label className="text-xs font-semibold text-neutral-200">
                   Creative Brief
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSlashDismissedValue(null);
+                      setSlashMenuOpenFor(prev => (prev === 'ads' ? null : 'ads'));
+                    }}
+                    className={cn(
+                      "px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 transition-colors cursor-pointer touch-manipulation",
+                      isAdsSlashOpen
+                        ? "bg-rose-500 text-white border-rose-400"
+                        : "bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 border-rose-400/35"
+                    )}
+                    title="Browse marketing slash prompts"
+                  >
+                    <Slash className="size-2.5 stroke-[2.5]" />
+                    <span>Prompts</span>
+                  </button>
                   <span className="text-[11px] text-neutral-500 tabular-nums">{adsPrompt.length}/8000</span>
                   {isMobileKeyboardOpen && (
                     <button
@@ -289,13 +345,33 @@ export function MarketingGeneratorSidebar({ studio }) {
                 ))}
               </div>
 
-              <textarea
-                value={adsPrompt}
-                onChange={e => setAdsPrompt(e.target.value)}
-                placeholder="Describe the product setting, lighting, and visual mood"
-                rows={4}
-                className="w-full bg-neutral-950/85 border border-white/[0.08] focus:border-rose-400/70 rounded-xl p-3 text-[16px] md:text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors select-text touch-manipulation"
-              />
+              <div className="relative">
+                <SlashCommandMenu
+                  open={isAdsSlashOpen}
+                  scope="marketing"
+                  query={adsSlashQuery || ''}
+                  preferredCategory={adsPreferredSlashCat}
+                  placement="up"
+                  accent="rose"
+                  onSelect={handleSelectAdsSlash}
+                  onClose={() => {
+                    setSlashMenuOpenFor(null);
+                    setSlashDismissedValue(adsPrompt);
+                  }}
+                />
+                <textarea
+                  ref={adsTextareaRef}
+                  value={adsPrompt}
+                  onChange={e => {
+                    setAdsPrompt(e.target.value);
+                    setSlashDismissedValue(null);
+                    if (!e.target.value.startsWith('/')) setSlashMenuOpenFor(null);
+                  }}
+                  placeholder="Type / for marketing prompts, or describe your ad brief..."
+                  rows={4}
+                  className="w-full bg-neutral-950/85 border border-white/[0.08] focus:border-rose-400/70 rounded-xl p-3 text-[16px] md:text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors select-text touch-manipulation"
+                />
+              </div>
             </div>
 
             {/* Industry Niche */}
@@ -366,80 +442,134 @@ export function MarketingGeneratorSidebar({ studio }) {
           </>
         ) : generateMode === 'image' ? (
           <>
-            {/* Reference Photos + Brand Logo Card */}
-            <div className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] flex items-start gap-3">
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="flex items-center justify-between gap-1">
-                  <label className="text-xs font-semibold text-neutral-200 truncate tabular-nums">
-                    Photos ({referenceImages.length}/9)
-                  </label>
-                  {referenceImages.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setReferenceImages([])}
-                      className="text-[11px] font-medium text-rose-400 hover:text-rose-300 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 rounded px-1"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {referenceImages.map((img, index) => (
-                    <div key={img.id || index} className="relative group size-11 rounded-xl overflow-hidden border border-white/[0.14] bg-neutral-950 shrink-0">
-                      <img src={resolveUrl(img.url)} alt={`Reference ${index + 1}`} className="w-full h-full object-cover" />
+            {/* Reference Photos + Brand Logo + Optional Color Palette Card */}
+            <div className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="text-xs font-semibold text-neutral-200 truncate tabular-nums">
+                      Photos ({referenceImages.length}/9)
+                    </label>
+                    {referenceImages.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setReferenceImages(prev => prev.filter((_, i) => i !== index))}
-                        aria-label={`Remove reference photo ${index + 1}`}
-                        className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                        onClick={() => setReferenceImages([])}
+                        className="text-[11px] font-medium text-rose-400 hover:text-rose-300 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 rounded px-1"
                       >
-                        <X className="size-2.5 text-white" />
+                        Clear
                       </button>
-                    </div>
-                  ))}
-                  {referenceImages.length < 9 && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label="Add Reference Photo"
-                      className="size-11 rounded-xl border border-dashed border-white/20 hover:border-[#c8f135]/60 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
-                    >
-                      <Plus className="size-3.5" />
-                      <span className="text-[10px] font-medium leading-none">Photo</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Brand Logo Slot */}
-              <div className="shrink-0 pl-3 border-l border-white/[0.08] flex flex-col items-center gap-2">
-                <span className="text-xs font-semibold text-neutral-200 leading-none py-0.5">
-                  Logo
-                </span>
-                {logoImage ? (
-                  <div className="relative group size-11 rounded-xl overflow-hidden border border-amber-500/40 bg-neutral-950 p-1 flex items-center justify-center">
-                    <img src={logoImage} alt="Brand Logo" className="w-full h-full object-contain" />
-                    <button
-                      type="button"
-                      onClick={() => setLogoImage(null)}
-                      aria-label="Remove Brand Logo"
-                      className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
-                    >
-                      <Trash2 className="size-2.5 text-red-300" />
-                    </button>
+                    )}
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => logoInputRef.current?.click()}
-                    aria-label="Upload Brand Logo"
-                    className="size-11 rounded-xl border border-dashed border-white/20 hover:border-amber-400/60 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                  >
-                    <Upload className="size-3.5" />
-                    <span className="text-[10px] font-medium leading-none">Logo</span>
-                  </button>
-                )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {referenceImages.map((img, index) => (
+                      <div key={img.id || index} className="relative group size-11 rounded-xl overflow-hidden border border-white/[0.14] bg-neutral-950 shrink-0">
+                        <img src={resolveUrl(img.url)} alt={`Reference ${index + 1}`} className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => setReferenceImages(prev => prev.filter((_, i) => i !== index))}
+                          aria-label={`Remove reference photo ${index + 1}`}
+                          className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                        >
+                          <X className="size-2.5 text-white" />
+                        </button>
+                      </div>
+                    ))}
+                    {referenceImages.length < 9 && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        aria-label="Add Reference Photo"
+                        className="size-11 rounded-xl border border-dashed border-white/20 hover:border-[#c8f135]/60 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]"
+                      >
+                        <Plus className="size-3.5" />
+                        <span className="text-[10px] font-medium leading-none">Photo</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Brand Logo & Optional Color Palette Upload Slots */}
+                <div className="shrink-0 pl-3 border-l border-white/[0.08] flex items-start gap-2">
+                  {/* Brand Logo */}
+                  <div className="flex flex-col items-center gap-2">
+                    <span className="text-xs font-semibold text-neutral-200 leading-none py-0.5">
+                      Logo
+                    </span>
+                    {logoImage ? (
+                      <div className="relative group size-11 rounded-xl overflow-hidden border border-amber-500/40 bg-neutral-950 p-1 flex items-center justify-center">
+                        <img src={logoImage} alt="Brand Logo" className="w-full h-full object-contain" />
+                        <button
+                          type="button"
+                          onClick={() => setLogoImage(null)}
+                          aria-label="Remove Brand Logo"
+                          className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="size-2.5 text-red-300" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => logoInputRef.current?.click()}
+                        aria-label="Upload Brand Logo"
+                        className="size-11 rounded-xl border border-dashed border-white/20 hover:border-amber-400/60 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      >
+                        <Upload className="size-3.5" />
+                        <span className="text-[10px] font-medium leading-none">Logo</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Optional Color Palette Image Upload */}
+                  <div className="flex flex-col items-center gap-2">
+                    <span className="text-xs font-semibold text-neutral-200 leading-none py-0.5">
+                      Palette
+                    </span>
+                    <input
+                      ref={colorPaletteInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setColorPaletteImage(reader.result);
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                        e.target.value = '';
+                      }}
+                    />
+                    {colorPaletteImage ? (
+                      <div className="relative group size-11 rounded-xl overflow-hidden border border-cyan-400/45 bg-neutral-950 p-0.5 flex items-center justify-center">
+                        <img src={colorPaletteImage} alt="Color Palette" className="w-full h-full object-cover rounded-lg" />
+                        <button
+                          type="button"
+                          onClick={() => setColorPaletteImage(null)}
+                          aria-label="Remove Color Palette"
+                          className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/80 hover:bg-red-600 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="size-2.5 text-red-300" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => colorPaletteInputRef.current?.click()}
+                        aria-label="Upload Color Palette (Optional)"
+                        title="Upload your color palette image (optional)"
+                        className="size-11 rounded-xl border border-dashed border-white/20 hover:border-cyan-400/60 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                      >
+                        <Palette className="size-3.5" />
+                        <span className="text-[9.5px] font-medium leading-none">Optional</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -449,13 +579,19 @@ export function MarketingGeneratorSidebar({ studio }) {
                 <label className="text-xs font-semibold text-neutral-200">
                   Campaign Format
                 </label>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#c8f135]/10 text-[#c8f135] border border-[#c8f135]/25">
-                  {activeCampaignMeta.badge}
-                </span>
+                {activeCampaignSlashCmd ? (
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#c8f135]/15 text-[#c8f135] border border-[#c8f135]/35 truncate max-w-[175px]">
+                    Using {activeCampaignSlashCmd.command}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#c8f135]/10 text-[#c8f135] border border-[#c8f135]/25">
+                    {activeCampaignMeta.badge}
+                  </span>
+                )}
               </div>
               <DropUpSelect
                 value={marketingCampaignType}
-                onChange={val => setMarketingCampaignType(val)}
+                onChange={val => (handleCampaignTypeChange ? handleCampaignTypeChange(val) : setMarketingCampaignType(val))}
                 options={MARKETING_CAMPAIGN_TYPES}
                 accentColor="lime"
                 menuTitle="Campaign Format"
@@ -471,8 +607,25 @@ export function MarketingGeneratorSidebar({ studio }) {
                   Prompt
                 </label>
                 <div className="flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSlashDismissedValue(null);
+                      setSlashMenuOpenFor(prev => (prev === 'campaign' ? null : 'campaign'));
+                    }}
+                    className={cn(
+                      "px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 transition-colors cursor-pointer touch-manipulation shrink-0",
+                      isCampaignSlashOpen
+                        ? "bg-[#c8f135] text-black border-[#c8f135]"
+                        : "bg-[#c8f135]/12 hover:bg-[#c8f135]/20 text-[#d9ff52] border-[#c8f135]/35"
+                    )}
+                    title="Browse marketing slash prompts"
+                  >
+                    <Slash className="size-2.5 stroke-[2.5]" />
+                    <span>Prompts</span>
+                  </button>
                   {selectedTemplate && (
-                    <div className="flex items-center gap-1 max-w-[170px] px-2 py-0.5 rounded-full bg-[#c8f135]/12 border border-[#c8f135]/30 text-[#c8f135]">
+                    <div className="flex items-center gap-1 max-w-[140px] px-2 py-0.5 rounded-full bg-[#c8f135]/12 border border-[#c8f135]/30 text-[#c8f135]">
                       <span className="text-[10px] font-semibold truncate">{selectedTemplate.name}</span>
                       <button
                         type="button"
@@ -515,13 +668,33 @@ export function MarketingGeneratorSidebar({ studio }) {
                 ))}
               </div>
 
-              <textarea
-                value={promptText}
-                onChange={e => setPromptText(e.target.value)}
-                placeholder="Describe your product, offer headline, mood, and lighting"
-                rows={4}
-                className="w-full bg-neutral-950/85 border border-white/[0.08] focus:border-[#c8f135]/75 rounded-xl p-3 text-[16px] md:text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors select-text touch-manipulation"
-              />
+              <div className="relative">
+                <SlashCommandMenu
+                  open={isCampaignSlashOpen}
+                  scope="marketing"
+                  query={campaignSlashQuery || ''}
+                  preferredCategory={campaignPreferredSlashCat}
+                  placement="up"
+                  accent="lime"
+                  onSelect={handleSelectCampaignSlash}
+                  onClose={() => {
+                    setSlashMenuOpenFor(null);
+                    setSlashDismissedValue(promptText);
+                  }}
+                />
+                <textarea
+                  ref={campaignTextareaRef}
+                  value={promptText}
+                  onChange={e => {
+                    setPromptText(e.target.value);
+                    setSlashDismissedValue(null);
+                    if (!e.target.value.startsWith('/')) setSlashMenuOpenFor(null);
+                  }}
+                  placeholder="Type / for marketing prompts (e.g. /product-ad, /food-ad)..."
+                  rows={4}
+                  className="w-full bg-neutral-950/85 border border-white/[0.08] focus:border-[#c8f135]/75 rounded-xl p-3 text-[16px] md:text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none leading-relaxed transition-colors select-text touch-manipulation"
+                />
+              </div>
             </div>
 
             {/* Real Estate Property Details */}

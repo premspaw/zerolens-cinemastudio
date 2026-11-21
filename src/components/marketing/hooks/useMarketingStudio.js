@@ -6,6 +6,7 @@ import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
+import { expandSlashPrompt } from '../../../constants/slashCommands';
 import {
   ENGINES,
   IMAGE_ENGINES,
@@ -56,7 +57,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [adsCustomAudience, setAdsCustomAudience] = useState('');
     const [adsAspectRatio, setAdsAspectRatio] = useState('1:1');
     const [adsBatchSize, setAdsBatchSize] = useState(1);
-    const [adsEngine, setAdsEngine] = useState('higgsfield/ads-studio/v1.0');
+    const [adsEngine, setAdsEngine] = useState('gpt-image-2.6-flare');
     const [adsImages, setAdsImages] = useState([]);
     const [adsIsUploading, setAdsIsUploading] = useState(false);
     const adsFileInputRef = useRef(null);
@@ -143,6 +144,10 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         try {
             const finalNiche = adsCustomNiche.trim() || adsNiche;
             const finalAudience = adsCustomAudience.trim() || adsAudience;
+            const { expandedPrompt: resolvedAdsPrompt } = expandSlashPrompt(adsPrompt.trim(), {
+                hasReferenceImage: adsImages.length > 0,
+                scope: 'marketing',
+            });
 
             const resp = await fetch(getApiUrl('/api/ads-studio/generate'), {
                 method: 'POST',
@@ -151,7 +156,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
                     'x-user-id': currentUserId || 'anonymous'
                 },
                 body: JSON.stringify({
-                    prompt: adsPrompt.trim(),
+                    prompt: resolvedAdsPrompt,
                     niche: finalNiche,
                     target_audience: finalAudience,
                     aspect_ratio: adsAspectRatio,
@@ -220,13 +225,14 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [selectedTemplate, setSelectedTemplate] = useState(null);
     const [referenceImages, setReferenceImages] = useState([]); // Array of { id, url, base64, meta }
     const [logoImage, setLogoImage] = useState(null);
+    const [colorPaletteImage, setColorPaletteImage] = useState(null);
     const [isPostProcessing, setIsPostProcessing] = useState(false);
     const [editInstruction, setEditInstruction] = useState('');
     const [showEditBar, setShowEditBar] = useState(false);
     const [showSidePanel, setShowSidePanel] = useState(false);
     const [panelTab, setPanelTab] = useState('veo');
     const [generateMode, setGenerateMode] = useState('image');
-    const [imageEngine, setImageEngine] = useState('gpt-image-2.6-sunburst');
+    const [imageEngine, setImageEngine] = useState('gpt-image-2.6-flare');
     const [videoEngine, setVideoEngine] = useState('omni-flash');
     const [videoDuration, setVideoDuration] = useState(8);
     const [generateAudio, setGenerateAudio] = useState(false);
@@ -245,7 +251,7 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [isGenerating, setIsGenerating] = useState(false);
     const [generatedImage, setGeneratedImage] = useState(null);
     const fileInputRef = useRef(null);
-    const [promptText, setPromptText] = useState('');
+    const [promptText, setPromptText] = useState(() => MARKETING_CAMPAIGN_TYPES[0]?.starterPrompt || '');
     const [selectedStyle, setSelectedStyle] = useState('premium marketing');
     const [brandColors, setBrandColors] = useState(['#FF0000', '#000000']);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -255,6 +261,13 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [inpaintOpen, setInpaintOpen] = useState(false);
     const [upscalingItems, setUpscalingItems] = useState({});
     const [marketingCampaignType, setMarketingCampaignType] = useState('carousel');
+    const handleCampaignTypeChange = useCallback((nextTypeId) => {
+        setMarketingCampaignType(nextTypeId);
+        const nextMeta = MARKETING_CAMPAIGN_TYPES.find(t => t.id === nextTypeId);
+        if (nextMeta) {
+            setPromptText(nextMeta.starterPrompt || '');
+        }
+    }, []);
     const [showGeneratorPanel, setShowGeneratorPanel] = useState(true);
     const [showTemplatePanel, setShowTemplatePanel] = useState(false);
     const [customTemplates, setCustomTemplates] = useState({ food: [], restaurant: [], realestate: [], medical: [], other: [] });
@@ -1360,6 +1373,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
             // Convert JSON template → clean English prompt if needed
             let templateEnglish = '';
             let userInstruction = '';
+            let matchedSlashCommand = null;
             if (promptText && promptText.trim().startsWith('{')) {
                 try {
                     const parsed = JSON.parse(promptText);
@@ -1452,16 +1466,29 @@ Any written text, characters, letters, numbers, and labels inside the image must
                     /* ignore */
                 }
             } else {
-                userInstruction = promptText?.trim() || '';
+                const rawUserPrompt = promptText?.trim() || '';
+                const slashResult = expandSlashPrompt(rawUserPrompt, {
+                    hasReferenceImage: referenceImages.length > 0 || Boolean(logoImage),
+                    scope: 'marketing',
+                });
+                matchedSlashCommand = slashResult.matchedCommand;
+                userInstruction = slashResult.expandedPrompt;
             }
 
             // Build structured behind-the-scenes image brief that deeply understands user prompt + marketing format
+            const hasUploadedPalette = Boolean(colorPaletteImage);
+            const logoSlotIndex = referenceImages.length > 0 ? 2 : 1;
+
             const logoDirective = logoImage
-                ? 'Brand Logo: Place the uploaded brand logo cleanly and proportionally in an uncluttered corner or header zone without distorting or stretching it.'
+                ? `Brand Logo (Image ${logoSlotIndex}): Image ${logoSlotIndex} is the official brand logo. Place this exact logo cleanly and proportionally in an uncluttered corner or header zone without distorting, stretching, or redrawing it.${!hasUploadedPalette ? ' Analyze this logo to extract the brand’s primary and accent color palette and harmonize the entire creative’s colors and typography with the logo’s identity.' : ''}`
                 : 'Clean finish: no watermarks, no random logos, no garbled text, and no messy collage chunks.';
 
+            const colorPaletteDirective = hasUploadedPalette
+                ? 'Color Palette Reference: Extract and strictly follow the exact color palette, tones, and color harmony from the uploaded color palette reference image across the background, lighting accents, and typography—do NOT draw the swatch chart itself into the final creative.'
+                : '';
+
             const referenceDirective = referenceImages.length > 0
-                ? 'Subject Reference Fidelity: Use the uploaded reference photo(s) as the hero subject, preserving exact shape, labels, materials, and details faithfully while elevating commercial lighting, shadows, and backdrop cleanliness.'
+                ? 'Subject Reference Fidelity: Use Image 1 (and any additional uploaded product/subject photo(s)) as the hero subject, preserving exact shape, labels, materials, and details faithfully while elevating commercial lighting, shadows, and backdrop cleanliness.'
                 : '';
 
             let textPrompt = '';
@@ -1527,15 +1554,20 @@ Any written text, characters, letters, numbers, and labels inside the image must
             // Logo: if there's reference images, logo goes as secondImage for multi-image edit.
             // If there's NO reference images but there IS a logo, use the logo as the primary image
             // so gpt-image-2 can use it in edit mode (incorporating it into the design).
-            const payloadReferenceImages = referenceImages.map(img => img.base64 || img.url);
-            const imageToSend = referenceImages[0]?.base64 || referenceImages[0]?.url || (logoImage ? logoImage : undefined);
+            const payloadReferenceImages = [
+                ...referenceImages.map(img => img.base64 || img.url),
+                ...(colorPaletteImage ? [colorPaletteImage] : []),
+            ];
+            const imageToSend = referenceImages[0]?.base64 || referenceImages[0]?.url || (logoImage ? logoImage : (colorPaletteImage || undefined));
             const secondImageToSend = (imageToSend && logoImage && referenceImages.length > 0)
                 ? logoImage
                 : undefined;
             const activeCampaign = MARKETING_CAMPAIGN_TYPES.find(c => c.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
+            // When a /slash command is active, let the slash command drive the format cleanly with zero conflict
             const marketingSystemPrompt = [
                 MARKETING_BASE_SYSTEM_PROMPT,
-                `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}`,
+                !matchedSlashCommand ? `Selected Marketing Format (${activeCampaign.label}): ${activeCampaign.systemPrompt}` : '',
+                colorPaletteDirective,
             ].filter(Boolean).join('\n\n').trim();
             const isOpenAIModel = imageEngine.includes('gpt') || imageEngine.includes('sunburst') || imageEngine.includes('flare');
             const isNanoBanana2 = imageEngine === 'nano-banana-2';
@@ -1551,7 +1583,7 @@ Any written text, characters, letters, numbers, and labels inside the image must
             };
             const finalPrompt = isOpenAIModel
                 ? [marketingSystemPrompt, textPrompt].filter(Boolean).join('\n\n').trim()
-                : textPrompt;
+                : [textPrompt, colorPaletteDirective].filter(Boolean).join('\n\n').trim();
 
             const payload = {
                 model: imageEngine,
@@ -1564,9 +1596,11 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 userId: currentUserId,
                 image: imageToSend,
                 secondImage: secondImageToSend,
+                logoImage: logoImage || undefined,
+                colorPaletteImage: colorPaletteImage || undefined,
                 referenceImages: payloadReferenceImages,
                 folder: 'marketing',
-                campaignType: marketingCampaignType,
+                campaignType: matchedSlashCommand ? matchedSlashCommand.command : marketingCampaignType,
                 ...(isNanoBanana2 ? {
                     imageSize: '2K',
                     resolution: '2K',
@@ -1673,6 +1707,9 @@ Any written text, characters, letters, numbers, and labels inside the image must
     setReferenceImages,
     logoImage,
     setLogoImage,
+    colorPaletteImage,
+    setColorPaletteImage,
+    handleCampaignTypeChange,
     isPostProcessing,
     setIsPostProcessing,
     editInstruction,

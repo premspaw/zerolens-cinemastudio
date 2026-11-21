@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   X,
   Plus,
@@ -10,9 +10,11 @@ import {
   Square,
   SlidersHorizontal,
   Gauge,
+  Slash,
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
+import { SlashCommandMenu, getActiveSlashQuery } from '../../common/SlashCommandMenu';
 import {
   IMAGE_TEMPLATE_MODELS,
   IMAGE_ASPECT_RATIOS,
@@ -68,11 +70,26 @@ export function ImageTemplateComposer({
   handleCancelTurn,
   handleGenerate,
   placeholder,
+  slashScope = null,
 }) {
   const supportsAdvanced = Boolean(activeModelMeta?.supportsAdvanced);
   const resolvedCost = activeCost ?? activeModelMeta?.cost ?? 1;
   const isCustomAdvanced =
     supportsAdvanced && (outputFormat !== 'png' || background !== 'auto');
+
+  const [slashManualOpen, setSlashManualOpen] = useState(false);
+  const [slashDismissedValue, setSlashDismissedValue] = useState(null);
+  const slashQuery = slashScope ? getActiveSlashQuery(userPrompt) : null;
+  const isSlashMenuOpen =
+    Boolean(slashScope) &&
+    (slashManualOpen || (slashQuery !== null && slashDismissedValue !== userPrompt));
+
+  const handleSelectSlashCommand = (cmd) => {
+    setUserPrompt(`${cmd.command} `);
+    setSlashManualOpen(false);
+    setSlashDismissedValue(null);
+    requestAnimationFrame(() => chatInputRef.current?.focus());
+  };
 
   return (
     <form
@@ -494,9 +511,48 @@ export function ImageTemplateComposer({
             )}
           </div>
         )}
+
+        {/* Slash Prompts Trigger Pill (Personal Image Chat) */}
+        {slashScope && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpenDropdown(null);
+              setSlashDismissedValue(null);
+              setSlashManualOpen((prev) => !prev);
+            }}
+            aria-label="Open prompt shortcuts"
+            title="Browse / prompt shortcuts"
+            className={cn(
+              'ml-auto h-7 px-2 rounded-lg border text-[10.5px] sm:text-xs font-bold flex items-center gap-1 transition-all cursor-pointer touch-manipulation active:scale-95 shrink-0',
+              isSlashMenuOpen
+                ? 'bg-[#D5FF40] border-[#D5FF40] text-[#0A0B0E]'
+                : 'bg-[#14161D] border-white/[0.1] hover:border-[#D5FF40]/60 text-[#D5FF40]'
+            )}
+          >
+            <Slash size={10} className="stroke-[2.5] shrink-0" />
+            <span>Prompts</span>
+          </button>
+        )}
       </div>
 
       {/* Bottom Row (stuck above navbar): Single-line Chat Dock (+ Image | Input | Generate CTA) */}
+      <div className="relative">
+        {slashScope && (
+          <SlashCommandMenu
+            open={isSlashMenuOpen}
+            scope={slashScope}
+            query={slashQuery || ''}
+            preferredCategory="featured"
+            placement="up"
+            accent="lime"
+            onSelect={handleSelectSlashCommand}
+            onClose={() => {
+              setSlashManualOpen(false);
+              setSlashDismissedValue(userPrompt);
+            }}
+          />
+        )}
       <div className="rounded-[18px] border-[1.5px] border-[#D5FF40]/75 bg-gradient-to-br from-[#1F2538] via-[#141827] to-[#101420] shadow-[0_0_20px_rgba(213,255,64,0.16),0_12px_32px_rgba(0,0,0,0.8)] px-2 sm:px-3 py-1.5 flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
@@ -517,10 +573,17 @@ export function ImageTemplateComposer({
           ref={chatInputRef}
           rows={1}
           value={userPrompt}
-          onChange={(e) => setUserPrompt(e.target.value)}
+          onChange={(e) => {
+            setUserPrompt(e.target.value);
+            setSlashDismissedValue(null);
+            if (!e.target.value.startsWith('/')) setSlashManualOpen(false);
+          }}
           onFocus={() => setOpenDropdown(null)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
+              if (isSlashMenuOpen && slashQuery) {
+                return;
+              }
               e.preventDefault();
               handleGenerate();
             }
@@ -558,6 +621,7 @@ export function ImageTemplateComposer({
             </span>
           </button>
         )}
+      </div>
       </div>
     </form>
   );

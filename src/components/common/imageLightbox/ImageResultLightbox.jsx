@@ -152,6 +152,22 @@ export function ImageResultLightbox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, index, total, list]);
 
+  // Preload adjacent images so arrow/swipe navigation is instant with zero blank flash on mobile
+  useEffect(() => {
+    if (!open || total < 2 || typeof window === 'undefined') return;
+    const neighbors = [
+      list[(index + 1) % total],
+      list[(index - 1 + total) % total],
+    ];
+    neighbors.forEach((item) => {
+      if (item?.url && !isVideoLightboxItem(item)) {
+        const preload = new window.Image();
+        preload.decoding = 'async';
+        preload.src = resolveUrl(item.url);
+      }
+    });
+  }, [open, index, total, list]);
+
   // Keep active filmstrip thumbnail in view
   useEffect(() => {
     if (!open || !filmstripRef.current) return;
@@ -341,38 +357,28 @@ export function ImageResultLightbox({
                     if (e.target === e.currentTarget) onClose?.();
                   }}
                 >
-                  <AnimatePresence mode="wait" initial={false}>
-                    {isVideo ? (
-                      <motion.video
-                        key={current.url}
-                        initial={{ opacity: 0, scale: 0.98 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.15 }}
-                        src={resolveUrl(current.url)}
-                        controls
-                        autoPlay
-                        playsInline
-                        className="max-w-full max-h-full rounded-xl border border-white/10 bg-black shadow-2xl"
-                      />
-                    ) : (
-                      <motion.img
-                        key={current.url}
-                        initial={{ opacity: 0, scale: 0.98 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.15 }}
-                        src={resolveUrl(current.url)}
-                        alt={current.prompt || 'Generated image'}
-                        draggable={false}
-                        style={current.background === 'transparent' ? CHECKER_BG : undefined}
-                        className={cn(
-                          'max-w-full max-h-full object-contain rounded-xl border border-white/10 shadow-2xl select-none transition-[filter,opacity] duration-300',
-                          currentBusy && 'opacity-60 blur-[2px]'
-                        )}
-                      />
-                    )}
-                  </AnimatePresence>
+                  {isVideo ? (
+                    <video
+                      key={current.url}
+                      src={resolveUrl(current.url)}
+                      controls
+                      autoPlay
+                      playsInline
+                      className="max-w-full max-h-full rounded-xl border border-white/10 bg-black shadow-2xl"
+                    />
+                  ) : (
+                    <img
+                      src={resolveUrl(current.url)}
+                      alt={current.prompt || 'Generated image'}
+                      draggable={false}
+                      decoding="sync"
+                      style={current.background === 'transparent' ? CHECKER_BG : undefined}
+                      className={cn(
+                        'max-w-full max-h-full object-contain rounded-xl border border-white/10 shadow-2xl select-none',
+                        currentBusy && 'opacity-60 blur-[2px] transition-[filter,opacity] duration-200'
+                      )}
+                    />
+                  )}
                 </div>
 
                 {/* Processing overlay */}

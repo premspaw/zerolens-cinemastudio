@@ -3,6 +3,7 @@ import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGallerySave';
 import { useAppStore } from '../../../store';
 import { useShorts } from '../../../hooks/useShorts';
+import { expandSlashPrompt } from '../../../constants/slashCommands';
 import {
   IMAGE_ASPECT_RATIOS,
   MAX_USER_REFERENCE_IMAGES,
@@ -368,8 +369,12 @@ export function useImageTemplateRemix({ template, onClose }) {
 
     if (snap.reEditTarget?.url) {
       const editRefs = [snap.reEditTarget.url, ...photoUrls].slice(0, MAX_USER_REFERENCE_IMAGES);
-      const editInstruction = trimmedInput
-        ? `Edit Image 1 with this exact minor adjustment while keeping everything else in Image 1 (subject face, likeness, pose, outfit, composition, lighting, and background) consistent: ${trimmedInput}`
+      const { expandedPrompt: expandedReEdit } = expandSlashPrompt(trimmedInput, {
+        hasReferenceImage: true,
+        scope: 'personal',
+      });
+      const editInstruction = expandedReEdit
+        ? `Edit Image 1 with this exact adjustment while keeping everything else in Image 1 (subject face, likeness, pose, composition, and natural consistency) intact: ${expandedReEdit}`
         : `Refine and enhance Image 1 subtly while keeping face, pose, outfit, and composition identical.`;
 
       return {
@@ -399,7 +404,12 @@ export function useImageTemplateRemix({ template, onClose }) {
       }
     }
 
-    let finalPrompt = trimmedInput;
+    const { expandedPrompt: expandedInput } = expandSlashPrompt(trimmedInput, {
+      hasReferenceImage: photoUrls.length > 0 || hasTemplateRef,
+      scope: 'personal',
+    });
+
+    let finalPrompt = expandedInput;
     if (template) {
       const baseTemplatePrompt =
         template?.prompt?.trim() ||

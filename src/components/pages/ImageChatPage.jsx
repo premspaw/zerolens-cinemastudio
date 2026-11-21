@@ -223,7 +223,8 @@ export default function ImageChatPage() {
           elapsedSec={elapsedSec}
           handleCancelTurn={handleCancelTurn}
           handleGenerate={handleGenerate}
-          placeholder="Type prompt..."
+          placeholder="Type / for prompts, or describe any image..."
+          slashScope="personal"
         />
           </div>
         </div>

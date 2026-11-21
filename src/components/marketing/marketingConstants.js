@@ -68,6 +68,8 @@ const MARKETING_CAMPAIGN_TYPES = [
     shortLabel: 'Carousel',
     badge: 'Viral Hook',
     desc: 'Best for multi-slide hooks, saves & engagement',
+    starterPrompt:
+      'Instagram Carousel slide — bold scroll-stopping hook headline, clean focal hierarchy, generous negative space, and modern social styling.',
     systemPrompt: 'Format Goal — Scroll-Stopping Instagram Carousel Slide: Design an editorial, high-save social slide with bold simplicity, clean negative space reserved for a headline/hook, modern spatial balance, crisp subject separation from the backdrop, and cohesive aspirational styling.',
   },
   {
@@ -76,6 +78,8 @@ const MARKETING_CAMPAIGN_TYPES = [
     shortLabel: 'Flash Promo',
     badge: 'Conversion',
     desc: 'Best for discounts, flash sales & seasonal promos',
+    starterPrompt:
+      'Flash Sale & Promo ad — punchy high-contrast offer spotlight, clean headline & discount badge space, and strong conversion CTA.',
     systemPrompt: 'Format Goal — Clean High-Conversion Promotional Ad: Spotlight the hero offer or product cleanly with punchy studio contrast, clear unobstructed badge/headline breathing room, refined promotional energy, and zero tacky starbursts or chaotic badge clutter.',
   },
   {
@@ -84,6 +88,8 @@ const MARKETING_CAMPAIGN_TYPES = [
     shortLabel: 'Product',
     badge: 'Studio',
     desc: 'Best for clean studio product photography',
+    starterPrompt:
+      'Hero Product Shot — billboard-grade studio product showcase on a refined plinth with sculpted rim lighting, crisp reflections, and shallow depth of field.',
     systemPrompt: 'Format Goal — Billboard-Grade Hero Product Showcase: Frame the hero subject prominently on an atmospheric studio surface or plinth with sculpted rim lighting, crisp surface reflections, shallow depth of field, and zero background distractions.',
   },
   {
@@ -92,6 +98,8 @@ const MARKETING_CAMPAIGN_TYPES = [
     shortLabel: 'Brand Story',
     badge: 'Lifestyle',
     desc: 'Best for lifestyle storytelling & feed ads',
+    starterPrompt:
+      'Brand Story Ad — warm, authentic editorial lifestyle scene communicating brand prestige with cinematic natural light and effortless composition.',
     systemPrompt: 'Format Goal — Aspirational Lifestyle Brand Ad: Craft a warm, authentic editorial lifestyle scene that communicates emotion and brand prestige in one clean, natural frame with cinematic lighting and effortless composition.',
   },
   {
@@ -100,6 +108,8 @@ const MARKETING_CAMPAIGN_TYPES = [
     shortLabel: 'Compare',
     badge: 'Proof',
     desc: 'Best for clean transformation & results proof',
+    starterPrompt:
+      'Before & After comparison — clean balanced split transformation with unified lighting temperature, minimal divider, and unmistakable visual proof.',
     systemPrompt: 'Format Goal — Clean Split Before & After Visual: Build a crisp, balanced side-by-side transformation visual with unified lighting temperature, honest clarity, clean divider restraint, and unmistakable visual contrast.',
   },
   {
@@ -108,6 +118,8 @@ const MARKETING_CAMPAIGN_TYPES = [
     shortLabel: 'Launch',
     badge: 'Drop',
     desc: 'Best for announcements, drops & launch teasers',
+    starterPrompt:
+      'Product Launch Poster — dramatic sculptural spotlight reveal, bold editorial headline space, and flagship campaign restraint.',
     systemPrompt: 'Format Goal — Editorial Product Launch Poster: Compose an iconic campaign reveal poster with dramatic sculptural lighting, bold negative space for a clean headline, and museum-grade visual restraint.',
   },
   {
@@ -116,6 +128,7 @@ const MARKETING_CAMPAIGN_TYPES = [
     shortLabel: 'Custom',
     badge: 'Universal',
     desc: 'Best for custom prompt-driven commercial visuals',
+    starterPrompt: '',
     systemPrompt: 'Format Goal — Tailored Commercial Visual: Execute the user brief faithfully with agency-level restraint, crisp lighting, clean foreground-to-background separation, and polished commercial finish.',
   },
 ];

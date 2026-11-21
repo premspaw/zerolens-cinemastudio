@@ -12,20 +12,10 @@ export const CATEGORIES = [
   { id: 'portrait', label: 'Portrait & Style', icon: Sparkles, color: 'text-emerald-400' },
 ];
 
-export const DEFAULT_IMAGE_TEMPLATE_MODEL = 'gpt-image-2.6-sunburst';
+export const DEFAULT_IMAGE_TEMPLATE_MODEL = 'gpt-image-2.6-flare';
 export const MAX_USER_REFERENCE_IMAGES = 9;
 
 export const IMAGE_TEMPLATE_MODELS = [
-  {
-    id: 'gpt-image-2.6-sunburst',
-    label: 'Sunburst 2.6',
-    shortLabel: 'Sunburst',
-    badge: '2.6',
-    provider: 'OpenAI',
-    cost: 2.5,
-    supportsAdvanced: true,
-    desc: 'Best photo + prompt remix, transparency & GIFs',
-  },
   {
     id: 'gpt-image-2.6-flare',
     label: 'Flare 2.6',
@@ -35,6 +25,16 @@ export const IMAGE_TEMPLATE_MODELS = [
     cost: 1.5,
     supportsAdvanced: true,
     desc: 'Fast 2.6 generation, transparent & GIF support',
+  },
+  {
+    id: 'gpt-image-2.6-sunburst',
+    label: 'Sunburst 2.6',
+    shortLabel: 'Sunburst',
+    badge: '2.6',
+    provider: 'OpenAI',
+    cost: 2.5,
+    supportsAdvanced: true,
+    desc: 'Best photo + prompt remix, transparency & GIFs',
   },
   {
     id: 'nano-banana-2',
@@ -93,6 +93,7 @@ export function getImageModelMeta(modelId) {
   const normalized = LEGACY_MODEL_ALIASES[modelId] || modelId;
   return (
     IMAGE_TEMPLATE_MODELS.find((m) => m.id === normalized) ||
+    IMAGE_TEMPLATE_MODELS.find((m) => m.id === DEFAULT_IMAGE_TEMPLATE_MODEL) ||
     IMAGE_TEMPLATE_MODELS[0]
   );
 }
