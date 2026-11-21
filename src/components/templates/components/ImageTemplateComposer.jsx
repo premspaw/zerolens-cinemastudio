@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
-import { SlashCommandMenu, getActiveSlashQuery } from '../../common/SlashCommandMenu';
+import { getActiveSlashQuery } from '../../../constants/slashCommands';
+import { SlashCommandMenu } from '../../common/SlashCommandMenu';
 import {
   IMAGE_TEMPLATE_MODELS,
   IMAGE_ASPECT_RATIOS,

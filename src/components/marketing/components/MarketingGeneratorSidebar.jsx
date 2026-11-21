@@ -6,8 +6,8 @@ import {
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
-import { mapMarketingContextToSlashCategory, expandSlashPrompt } from '../../../constants/slashCommands';
-import { SlashCommandMenu, getActiveSlashQuery } from '../../common/SlashCommandMenu';
+import { mapMarketingContextToSlashCategory, expandSlashPrompt, getActiveSlashQuery } from '../../../constants/slashCommands';
+import { SlashCommandMenu } from '../../common/SlashCommandMenu';
 import {
   ENGINES,
   IMAGE_ENGINES,

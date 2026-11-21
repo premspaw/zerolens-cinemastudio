@@ -133,7 +133,9 @@ export function useTemplatesPageState() {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch (_) {}
+    } catch (e) {
+      console.debug('[Templates] session cache read:', e);
+    }
     return [];
   });
   const [isLoading, setIsLoading] = useState(() => {
@@ -143,7 +145,9 @@ export function useTemplatesPageState() {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return false;
       }
-    } catch (_) {}
+    } catch (e) {
+      console.debug('[Templates] session cache check:', e);
+    }
     return true;
   });
   const [displayLimit, setDisplayLimit] = useState(8);
@@ -269,7 +273,9 @@ export function useTemplatesPageState() {
       setTemplates(merged);
       try {
         sessionStorage.setItem('zerolens_templates_cache_v1', JSON.stringify(merged));
-      } catch (_) {}
+      } catch (e) {
+        console.debug('[Templates] session cache write:', e);
+      }
     } catch (err) {
       console.warn('[TemplatesPage] Fallback to seeds:', err);
       setTemplates((prev) => (prev.length > 0 ? prev : SEED_TEMPLATES));

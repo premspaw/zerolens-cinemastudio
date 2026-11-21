@@ -7,18 +7,6 @@ import {
 } from '../../constants/slashCommands';
 
 /**
- * Extract an active slash query if the user is typing a command at the start
- * of the prompt (e.g. "/", "/food", "/brand-k"). Returns `null` once a space
- * follows a completed token (e.g. "/food-ad spicy burger").
- */
-export function getActiveSlashQuery(value) {
-  const str = String(value || '');
-  if (!str.startsWith('/')) return null;
-  if (/\s/.test(str)) return null;
-  return str.slice(1).toLowerCase();
-}
-
-/**
  * Reusable Slash Command Popover for Marketing Studio (`scope="marketing"`)
  * and Image Chat (`scope="personal"`).
  */
@@ -63,7 +51,7 @@ export function SlashCommandMenu({
       return allCommands.filter((item) => item.featured);
     }
     return allCommands.filter((item) => item.category === activeTab);
-  }, [allCommands, activeTab, normalizedQuery, scope]);
+  }, [allCommands, activeTab, normalizedQuery]);
 
   useEffect(() => {
     setHighlightIndex(0);

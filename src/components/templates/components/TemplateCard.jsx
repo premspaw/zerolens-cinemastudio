@@ -87,11 +87,6 @@ export function TemplateCard({
     videoObserver.observe(el);
     return () => {
       videoObserver.disconnect();
-      if (videoRef.current) {
-        try {
-          videoRef.current.pause();
-        } catch (_) {}
-      }
     };
   }, [isImageTemplate]);
 

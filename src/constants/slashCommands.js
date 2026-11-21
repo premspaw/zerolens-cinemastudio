@@ -1157,6 +1157,18 @@ const PERSONAL_COMMAND_MAP = new Map(
   PERSONAL_SLASH_COMMANDS.map((item) => [item.command.toLowerCase(), item])
 );
 
+/**
+ * Extract an active slash query if the user is typing a command at the start
+ * of the prompt (e.g. "/", "/food", "/brand-k"). Returns `null` once a space
+ * follows a completed token (e.g. "/food-ad spicy burger").
+ */
+export function getActiveSlashQuery(value) {
+  const str = String(value || '');
+  if (!str.startsWith('/')) return null;
+  if (/\s/.test(str)) return null;
+  return str.slice(1).toLowerCase();
+}
+
 export function getSlashCommandsByScope(scope = 'marketing') {
   return scope === 'personal' ? PERSONAL_SLASH_COMMANDS : MARKETING_SLASH_COMMANDS;
 }
