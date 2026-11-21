@@ -394,7 +394,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
       ? `[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,ass=${assBase},format=yuv420p[vout]`
       : '[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p[vout]';
     const filterComplex = hasSfx
-      ? `${videoFilter};[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.75[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.025:ratio=5:attack=15:release=250[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+      ? `${videoFilter};[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
       : videoFilter;
 
     const args = [

@@ -32,6 +32,16 @@ export default function ZeroEditsPage() {
   const studio = useZeroEditsStudio();
   const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
   const userProfile = useAppStore((s: any) => s.userProfile);
+  const userShorts = useAppStore((s: any) => s.userShorts);
+  const [creditsHydrated, setCreditsHydrated] = React.useState(false);
+  React.useEffect(() => {
+    if (storeIsAdmin || Number(userShorts) > 0 || userProfile?.id) {
+      setCreditsHydrated(true);
+      return undefined;
+    }
+    const t = window.setTimeout(() => setCreditsHydrated(true), 1800);
+    return () => window.clearTimeout(t);
+  }, [storeIsAdmin, userShorts, userProfile?.id]);
   const isAdmin = Boolean(
     storeIsAdmin ||
       userProfile?.role === "admin" ||
@@ -317,7 +327,7 @@ export default function ZeroEditsPage() {
           cached.script,
           cached.title || "Live Reel Take",
           cached.duration || 28,
-          { cuttingPace: cached.cuttingPace, templateId: cached.templateId }
+          { cuttingPace: cached.cuttingPace, templateId: cached.templateId, autoStart: true }
         );
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
@@ -379,7 +389,7 @@ export default function ZeroEditsPage() {
       if (cached) {
         const file = new File([cached.blob], cached.fileName, { type: cached.mimeType });
         setReadyForAutoEdit(id!);
-        receive.current(file, scriptText, takeTitle, takeDuration, sessionPrefs);
+        receive.current(file, scriptText, takeTitle, takeDuration, { ...sessionPrefs, autoStart: true });
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
         return;
@@ -397,7 +407,7 @@ export default function ZeroEditsPage() {
         type: blob.type || session.videoType || "video/webm",
       });
       setReadyForAutoEdit(id!);
-      receive.current(file, scriptText, takeTitle, takeDuration, sessionPrefs);
+      receive.current(file, scriptText, takeTitle, takeDuration, { ...sessionPrefs, autoStart: true });
       sessionStorage.removeItem("zeroLens.phoneTake");
     }
 
@@ -424,6 +434,7 @@ export default function ZeroEditsPage() {
 
   React.useEffect(() => {
     if (!readyForAutoEdit || studio.studioMode !== "autoEdit" || !studio.editVideoName) return;
+    if (!creditsHydrated) return;
     if (studio.isGenerating || studio.isGeneratingCode) return;
     if (!studio.editVideoFileRef.current && !studio.phoneSourceRef.current) return;
     const startFlag = sessionStorage.getItem("zeroLens.startPhoneEdit");
@@ -448,6 +459,7 @@ export default function ZeroEditsPage() {
     });
   }, [
     readyForAutoEdit,
+    creditsHydrated,
     studio.studioMode,
     studio.editVideoName,
     studio.isGenerating,

@@ -311,7 +311,7 @@ export function buildElevenLabsCuePlan({
         durationSeconds: Math.max(0.5, Math.min(spec.durationSeconds, Math.max(0.5, safeDuration - at))),
         promptInfluence: 0.72,
         loop: false,
-        gainDb: -13.0,
+        gainDb: -7.5,
         role: spec.role,
         beatIndex: i,
       });

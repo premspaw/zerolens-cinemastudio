@@ -714,7 +714,7 @@ export function useTalkingHeadStudio({
     const audio = new Audio();
     audio.preload = "auto";
     audio.loop = false;
-    audio.volume = 0.72; // ElevenLabs talking-head cues are pre-attenuated (-13 dB) inside sfx.wav
+    audio.volume = 0.95; // Balanced to match exported MP4 SFX mix
     audio.muted = isMuted;
     soundEffectsAudioRef.current = audio;
 
