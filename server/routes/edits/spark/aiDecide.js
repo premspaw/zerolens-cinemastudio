@@ -13,11 +13,10 @@ const AI_DECIDE_SYSTEM_PROMPT = `You are the Master Creative Router for ZeroLens
 Your job is to inspect the user's prompt/script, optional voiceover status, and optional uploaded reference image, and choose the single BEST template in Pipeline A so the resulting video matches the user's intent, explicit style instructions, and reference aesthetics.
 
 CRITICAL ROUTING RULES:
-- **USER STYLE INSTRUCTIONS IN PROMPT WIN**: If the user explicitly names or describes a style in their prompt (e.g. "clay 3D", "claymation", "anime", "manga", "paper cut", "diorama", "paper card", "editorial", "black neon", "cyberpunk", "minimal", "swiss", "glass", "cutout", "collage", "procedural", "synthwave", "galaxy", "ink wash", or specific colors/lighting/medium), ALWAYS choose the matching template AND capture their exact style details in "visualDirection".
-- **DEFAULT TO MOTION ANIMATION TEMPLATES (#1–#9)**: For general reels, explainers, stories, facts, car/beach scenes, mythology, tech, or product prompts, choose one of the code-driven motion animation templates (#1–#9).
-- **NEVER DEFAULT TO "imageStory" FOR NORMAL STORIES**: A narrative story, myth, or character journey does NOT automatically mean "imageStory". ONLY choose "imageStory" (#10) when:
-  (a) Uploaded Reference Photo Attached is YES and the user wants a story featuring that uploaded photo/illustration; OR
-  (b) The user EXPLICITLY asks for an "image story", "illustrated story", "picture story", "photo story", "picture book", or "photorealistic images".
+- **USER CUSTOM / NEW STYLE IN PROMPT WINS 100%**: If the user did NOT pick a template and describes a completely new or specific visual style in their prompt (e.g., "1980s VHS pixel art", "chalkboard sketch", "watercolor storybook", "charcoal ink", "isometric 3D diorama", "stained glass", "blueprint schematic", "retro 90s anime VHS", "oil painting", "low-poly 3D", or custom hex colors/moods/mediums), set "isCustomStyle": true and design a complete bespoke "customStyle" spec (name, renderEngine: "threejs" | "canvas2d" | "svg" | "hybrid", palette, artDirection, typography, motionPhysics)! Pick "motion3d" as chosenFormat when the custom style benefits from Three.js 3D, or the closest structural engine otherwise — the downstream generator will honor "customStyle" 100% without forcing preset template colors/rules.
+- **PRESET TEMPLATE MATCH**: If the user explicitly names one of the preset templates ("clay 3D", "claymation", "anime", "paper cut", "paper card", "black neon", "minimal", "glass", "cutout", "procedural", "stickman", "3D motion", "fable cutout"), choose that matching template and set "isCustomStyle": false.
+- **DEFAULT TO CODE-DRIVEN MOTION TEMPLATES (#1–#12)**: For general reels, explainers, stories, dialogues, or custom-style prompts, choose a code-driven animation engine (#1–#12) — NOT imageStory.
+- **NEVER DEFAULT TO "imageStory" FOR NORMAL STORIES OR DIALOGUE PROMPTS**: ONLY choose "imageStory" (#13) when the user EXPLICITLY asks for an "image story", "illustrated photo story", "picture book", or "photorealistic images". Even if a reference photo is attached, if the user describes a custom animated/3D/motion style or dialogue scene, keep it in code-driven animation (isCustomStyle: true or matching motion template) so it animates smoothly!
 
 Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
 1. "clay3d" — Clay 3D Stop-Motion (tactile handmade plasticine 3D characters, squash-and-stretch bounce, studio rim-lighting).
@@ -44,19 +43,34 @@ Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
    CHOOSE "motion3d" WHEN: The prompt asks for 3D motion, 3D product promo/commercial (food, beverage, gym supplement, sneaker, bottle, gadget), flash sale kinetic poster, medical/skin/hair clinic luxury promo, or 3D spatial SaaS UI demo.
 12. "fable_cutout_story" — Fable Cutout Story (5-layer storybook cutout diorama with per-beat atmospheric palettePreset shifts like morning_pastoral/night_tragedy/stormy_maritime/feudal_noir/dusk_betrayal/dawn_redemption, ghosted far backdrop, 3-6 varied cast cutouts with crisp #DCDAD2-#EAE8E0 hairline outlines, micro-detailed props, foreground framing, and centered single-word captions).
    CHOOSE "fable_cutout_story" WHEN: The prompt is a story, fable, parable, moral tale, folktale, legend, allegory, bedtime story, Aesop/Panchatantra story, or character-driven dramatic narrative arc.
-13. "imageStory" — Image Storyteller (Nano Banana 2 character-consistent illustrated scenes + 2.5D Ken Burns camera).
-   CHOOSE "imageStory" ONLY WHEN:
+13. "storyBeatReel" — Image Story (fast beat-synced Nano Banana Lite 1:1 illustrated scenes + letterbox + voiceover & karaoke).
+   CHOOSE "storyBeatReel" ONLY WHEN:
    - Uploaded Reference Photo Attached is YES and the user wants scenes matching that photo; OR
-   - The prompt EXPLICITLY asks for illustrated/image/picture/photo scenes ("image story", "illustrated", "picture book", "photo reel", "realistic photo").
+   - The prompt EXPLICITLY asks for illustrated/image/picture/photo scenes ("image story", "illustrated", "picture book", "photo reel", "comic story").
 
 Return ONLY valid JSON with this structure:
 {
-  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "blackNeon" | "procedural" | "minimal" | "glass" | "cutout" | "stickman" | "motion3d" | "fable_cutout_story" | "imageStory",
+  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "blackNeon" | "procedural" | "minimal" | "glass" | "stickman" | "motion3d" | "storyBeatReel",
+  "isCustomStyle": true | false,
+  "customStyle": {
+    "name": "Short name of the user's bespoke visual style (e.g. '1980s VHS Pixel Noir' or 'Chalkboard Physics')",
+    "renderEngine": "threejs" | "canvas2d" | "svg" | "hybrid",
+    "palette": {
+      "bg": "#hex",
+      "paper": "#hex",
+      "ink": "#hex",
+      "accent": "#hex",
+      "secondary": "#hex"
+    },
+    "artDirection": "2-3 sentences detailing exact textures, shading, lighting, camera feel, and character/world look from the user's prompt",
+    "typography": "Font mood, caption treatment, and dialogue presentation style",
+    "motionPhysics": "Exact motion rhythm, transitions, and atmospheric effects"
+  },
   "proceduralStyle": "procedural-dusk" | "neon-synthwave" | "paper-cut-parallax" | "particle-galaxy" | "kinetic-typography" | "ink-wash" | "clay-3d-world",
   "imageStoryStyle": "anime" | "ghibli" | "manhwa" | "shinkai" | "cyberpunk" | "watercolor" | "oil-painting" | "pixar-3d" | "clay-3d" | "dark-fantasy" | "comic-book" | "photoreal-cinema",
   "referenceAnalysis": "Detailed description of the uploaded reference photo's style, character appearance, palette, and lighting (or empty string if no photo uploaded)",
   "visualDirection": "1-2 sentences of specific visual art direction honoring any style/colors/mood the user wrote in their prompt",
-  "reason": "Short 1-sentence explanation of why AI Decides selected this template"
+  "reason": "Short 1-sentence explanation of why AI Decides selected this approach"
 }`;
 
 export async function decideOptimalPipelineATemplate({
@@ -91,6 +105,7 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
 
     const parsed = extractJsonObject(result.text);
     const validFormats = [
+      'storyBeatReel',
       'imageStory',
       'procedural',
       'clay3d',
@@ -107,13 +122,28 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
     ];
 
     if (parsed && validFormats.includes(parsed.chosenFormat)) {
+      const customStyle =
+        parsed.isCustomStyle && parsed.customStyle && typeof parsed.customStyle === 'object'
+          ? {
+              name: String(parsed.customStyle.name || 'Custom Prompt Style').trim(),
+              renderEngine: ['threejs', 'canvas2d', 'svg', 'hybrid'].includes(String(parsed.customStyle.renderEngine || '').toLowerCase())
+                ? String(parsed.customStyle.renderEngine).toLowerCase()
+                : 'hybrid',
+              palette: parsed.customStyle.palette && typeof parsed.customStyle.palette === 'object' ? parsed.customStyle.palette : null,
+              artDirection: String(parsed.customStyle.artDirection || parsed.visualDirection || '').trim(),
+              typography: String(parsed.customStyle.typography || '').trim(),
+              motionPhysics: String(parsed.customStyle.motionPhysics || '').trim(),
+            }
+          : null;
       return {
         chosenFormat: parsed.chosenFormat,
+        isCustomStyle: Boolean(customStyle),
+        customStyle,
         proceduralStyle: parsed.proceduralStyle || 'procedural-dusk',
         imageStoryStyle: parsed.imageStoryStyle || 'auto',
         referenceAnalysis: String(parsed.referenceAnalysis || '').trim(),
         visualDirection: String(parsed.visualDirection || '').trim(),
-        reason: String(parsed.reason || `AI Decides selected ${parsed.chosenFormat}`).trim(),
+        reason: String(parsed.reason || `AI Decides selected ${customStyle ? customStyle.name : parsed.chosenFormat}`).trim(),
         modelUsed: result.modelUsed,
       };
     }
@@ -149,23 +179,23 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
 
   if (referenceImageDataUri) {
     return {
-      chosenFormat: 'imageStory',
+      chosenFormat: 'storyBeatReel',
       proceduralStyle: 'procedural-dusk',
       imageStoryStyle: 'auto',
       referenceAnalysis: 'Reference image provided by user for character and style consistency.',
       visualDirection: 'Match the uploaded reference image style and character appearance across all scenes.',
-      reason: 'Reference photo detected — routing to Image Storyteller with Nano Banana 2.',
+      reason: 'Reference photo detected — routing to Image Story with Nano Banana Lite.',
       modelUsed: 'heuristic',
     };
   }
-  if (/\b(illustrated|picture story|photo story|image story|picture book|photoreal|realistic photo)\b/i.test(lower)) {
+  if (/\b(illustrated|picture story|photo story|image story|picture book|photoreal|realistic photo|comic story)\b/i.test(lower)) {
     return {
-      chosenFormat: 'imageStory',
+      chosenFormat: 'storyBeatReel',
       proceduralStyle: 'procedural-dusk',
       imageStoryStyle: 'auto',
       referenceAnalysis: '',
-      visualDirection: 'Cinematic character-consistent illustrated scenes.',
-      reason: 'Explicit image/illustrated story style requested — routing to Image Storyteller.',
+      visualDirection: 'Fast beat-synced illustrated scenes with consistent character art.',
+      reason: 'Explicit image/illustrated story style requested — routing to Image Story.',
       modelUsed: 'heuristic',
     };
   }

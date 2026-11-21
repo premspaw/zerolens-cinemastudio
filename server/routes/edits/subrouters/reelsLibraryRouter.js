@@ -4,6 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import { handleTranscribeAudio } from '../../editsPipelineA.js';
+import { streamFileWithRange } from './renderExportRouter.js';
 
 export function createReelsLibraryRouter(ctx) {
   const router = express.Router();
@@ -126,6 +127,7 @@ export function createReelsLibraryRouter(ctx) {
                 soundEffectsTrack: mergedSfx,
                 videoUrl: r.videoUrl || prev.videoUrl,
                 finalDownloadUrl: r.finalDownloadUrl || prev.finalDownloadUrl,
+                renderedVideoUrl: r.renderedVideoUrl || prev.renderedVideoUrl,
               }
             : r
         );
@@ -687,7 +689,37 @@ export function createReelsLibraryRouter(ctx) {
   // 12. Audio Transcription & Webhooks
   // ──────────────────────────────────────────────────────────────────────────
   router.post(['/script-brain/transcribe', '/transcribe-audio'], upload.single('audio'), async (req, res) => {
+    if (isAsyncJobRequest(req)) {
+      return runAsyncEditsJob(req, res, 'transcribe', (jobReq, jobRes) =>
+        handleTranscribeAudio(jobReq, jobRes, deps)
+      );
+    }
     return handleTranscribeAudio(req, res, deps);
+  });
+
+  router.get('/audio-uploads/:filename', async (req, res) => {
+    const safeName = path.basename(String(req.params.filename || '')).replace(/[^a-zA-Z0-9._-]/g, '');
+    if (!safeName) return res.status(400).end();
+    const dir = path.join(process.cwd(), 'workspace', 'audio-uploads');
+    const filePath = path.join(dir, safeName);
+    const ext = path.extname(safeName).toLowerCase();
+    const ct =
+      ext === '.wav' ? 'audio/wav'
+      : ext === '.m4a' || ext === '.mp4' ? 'audio/mp4'
+      : ext === '.ogg' ? 'audio/ogg'
+      : ext === '.webm' ? 'audio/webm'
+      : 'audio/mpeg';
+    if (!fs.existsSync(filePath) && storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+      try {
+        const r2Res = await fetch(storage.getPublicUrl(`audio-uploads/${safeName}`));
+        if (r2Res.ok) {
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(filePath, Buffer.from(await r2Res.arrayBuffer()));
+        }
+      } catch (_) {}
+    }
+    if (!fs.existsSync(filePath)) return res.status(404).end();
+    return streamFileWithRange(filePath, req, res, ct);
   });
 
   router.get('/whatsapp/webhook', (req, res) => {

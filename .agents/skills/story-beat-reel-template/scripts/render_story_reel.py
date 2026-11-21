@@ -15,6 +15,7 @@ Usage:
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import subprocess
@@ -226,16 +227,20 @@ def render_project(project_dir: Path, bgm_path: Path | None, font_path: str | No
     clips_dir = project_dir / "_clips"
     clips_dir.mkdir(exist_ok=True)
 
-    concat_lines = []
     beats = storyboard["beats"]
     print(f"[1/4] Rendering {len(beats)} beat clips with 2x-supersampled camera motion...")
 
-    for idx, beat in enumerate(beats, start=1):
-        beat_id = beat.get("id", idx)
+    def render_single_beat(item):
+        idx, beat = item
+        try:
+            beat_id = int(beat.get("id", idx))
+        except (TypeError, ValueError):
+            beat_id = idx
         img_candidates = [
             frames_dir / f"beat_{beat_id:03d}.png",
             frames_dir / f"beat_{beat_id:02d}.png",
             frames_dir / f"beat_{beat_id}.png",
+            frames_dir / f"beat_{idx:03d}.png",
             frames_dir / f"beat_{beat_id:03d}.jpg",
             frames_dir / f"beat_{beat_id:02d}.jpg",
         ]
@@ -263,7 +268,11 @@ def render_project(project_dir: Path, bgm_path: Path | None, font_path: str | No
             ],
             label=f"beat {beat_id}",
         )
-        concat_lines.append(f"file '{out_clip.resolve()}'")
+        return f"file '{out_clip.resolve()}'"
+
+    max_workers = max(1, min(4, os.cpu_count() or 2))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        concat_lines = list(pool.map(render_single_beat, enumerate(beats, start=1)))
 
     concat_txt = clips_dir / "concat.txt"
     concat_txt.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
@@ -288,7 +297,12 @@ def render_project(project_dir: Path, bgm_path: Path | None, font_path: str | No
     vo_candidates = [
         project_dir / "audio" / "voiceover.mp3",
         project_dir / "audio" / "voiceover.wav",
+        project_dir / "audio" / "voiceover.m4a",
+        project_dir / "audio" / "voiceover.aac",
+        project_dir / "audio" / "voiceover.ogg",
+        project_dir / "audio" / "voiceover.webm",
         project_dir / "voiceover.mp3",
+        project_dir / "voiceover.wav",
     ]
     vo_path = next((p for p in vo_candidates if p.exists()), None)
 

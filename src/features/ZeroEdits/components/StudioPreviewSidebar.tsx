@@ -30,6 +30,7 @@ export interface StudioPreviewSidebarProps {
   galleryClips: GalleryClipItem[];
   soundEffectsEnabled?: boolean;
   onSoundTrackGenerated?: (track: NonNullable<ChatMessageItem["soundEffectsTrack"]>) => void;
+  onVideoFinalized?: (url: string) => void;
   handleRecreateSingleScene: (
     msg: any,
     sceneIdx: number,
@@ -66,6 +67,7 @@ export default function StudioPreviewSidebar({
   galleryClips,
   soundEffectsEnabled = true,
   onSoundTrackGenerated,
+  onVideoFinalized,
   handleRecreateSingleScene,
 }: StudioPreviewSidebarProps) {
   return (
@@ -135,6 +137,8 @@ export default function StudioPreviewSidebar({
           key={activeMessage?.id || "default-preview"}
           videoUrl={activeMessage?.videoUrl}
           finalDownloadUrl={activeMessage?.finalDownloadUrl}
+          renderedVideoUrl={activeMessage?.renderedVideoUrl}
+          onVideoFinalized={onVideoFinalized}
           audioStory={activeMessage?.audioStory}
           proceduralStory={activeMessage?.proceduralStory}
           editPlan={activeMessage?.editPlan}

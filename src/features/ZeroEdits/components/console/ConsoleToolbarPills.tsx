@@ -542,7 +542,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               aria-label={
                 audioVoiceoverName
                   ? `Audio/Video: ${audioVoiceoverName}`
-                  : "Upload audio or video (extracts audio only, max 100 MB / 195s)"
+                  : "Upload audio or video (max 30s · 25 MB)"
               }
               title={
                 audioVoiceoverName
@@ -550,8 +550,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
                       audioVoiceoverDuration
                         ? ` (${Math.round(audioVoiceoverDuration)}s)`
                         : ""
-                    } — Max 100 MB · 195s`
-                  : "Upload Audio or Video (MP3, WAV, M4A, MP4, MOV — Max 100 MB · 195s; video extracts audio only & understands any language)"
+                    } — Limit: 30s · 25 MB`
+                  : "Upload Audio or Video (MP3, WAV, M4A, MP4, MOV — Max 30s · 25 MB; understands any language)"
               }
               className={`relative h-7 px-2 sm:px-2.5 border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
                 audioVoiceoverName && showInlineAudioClear && handleClearAudioVoiceover

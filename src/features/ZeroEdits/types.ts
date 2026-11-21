@@ -195,7 +195,7 @@ export type VoiceLang =
 
 export type VideoAspectRatio = "9:16" | "16:9";
 
-export const MAX_AUDIO_STORY_DURATION_SEC = 195;
+export const MAX_AUDIO_STORY_DURATION_SEC = 30;
 
 export interface VoiceTrack {
   id: number | string;
@@ -302,6 +302,8 @@ export interface ChatMessageItem {
   captionsSrt?: string;
   editPlan?: any;
   sparkCode?: string;
+  /** Durable finalized H.264/AAC MP4 video URL (baked from sparkCode + voice + SFX so revisits & downloads play instantly without re-running code). */
+  renderedVideoUrl?: string;
   generationStatus?: "storyboarding" | "rendering" | "ready" | "error";
   generationError?: string;
   /** Set when the server quality gate replaced model output (e.g. clay richness). */
@@ -366,7 +368,7 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     bg: "#090A0F",
     paper: "#14161D",
     accent: "#FACC15",
-    effect: "Story-Beat Comic Reel — Hydrogen beat-synced script + Nano Banana Lite 1:1 frames + 1080x1920 letterbox & karaoke",
+    effect: "Image Story — fast beat-synced Nano Banana Lite illustrated frames + voiceover or uploaded audio + karaoke",
     font: "Montserrat",
   },
   storyExplainer: {
@@ -470,6 +472,13 @@ export const FORMAT_OPTIONS: {
     desc: "AI decides theme & style",
   },
   {
+    id: "storyBeatReel",
+    label: "Image Story",
+    shortLabel: "Image Story",
+    swatch: "linear-gradient(135deg, #090A0F 0%, #FACC15 55%, #EA580C 100%)",
+    desc: "Fast beat-synced Nano Banana Lite illustrated story with voiceover or your uploaded audio",
+  },
+  {
     id: "toon3d",
     label: "Toon 3D Story",
     shortLabel: "Toon 3D",
@@ -481,7 +490,7 @@ export const FORMAT_OPTIONS: {
     label: "3D Motion",
     shortLabel: "3D Motion",
     swatch: "linear-gradient(135deg, #E4002B 0%, #FFB800 50%, #0C0A09 100%)",
-    desc: "Prompt-adaptive 3D products, kinetic posters, medical luxury & SaaS spatial UI",
+    desc: "Prompt-adaptive Three.js 3D products, kinetic posters & spatial motion",
   },
   {
     id: "clay3d",
@@ -512,34 +521,6 @@ export const FORMAT_OPTIONS: {
     desc: "Layered paper diorama shaped around your story",
   },
   {
-    id: "fable_cutout_story",
-    label: "Fable Cutout Story",
-    shortLabel: "Fable",
-    swatch: "linear-gradient(135deg, #172030 0%, #E76F51 55%, #ECE8DC 100%)",
-    desc: "5-layer cutout diorama with per-beat sky shifts & locked cast",
-  },
-  {
-    id: "imageStory",
-    label: "Image Storyteller",
-    shortLabel: "Story",
-    swatch: "linear-gradient(135deg, #16193B 0%, #9E4F6E 55%, #FFE17D 100%)",
-    desc: "Consistent AI story images + motion & VFX",
-  },
-  {
-    id: "imageStory2",
-    label: "Image Storyteller 2",
-    shortLabel: "Story 2",
-    swatch: "linear-gradient(135deg, #1B1440 0%, #7C3AED 45%, #FFD166 100%)",
-    desc: "Universal cinematic — 5 frames, story timing, parallax (Nano Banana 2 Lite)",
-  },
-  {
-    id: "storyBeatReel",
-    label: "Story-Beat Comic",
-    shortLabel: "Story Beat",
-    swatch: "linear-gradient(135deg, #090A0F 0%, #FACC15 55%, #EA580C 100%)",
-    desc: "Beat-synced comic story + Nano Banana Lite 1:1 frames + letterbox & karaoke",
-  },
-  {
     id: "paperCard",
     label: "Paper Card",
     shortLabel: "Paper",
@@ -559,13 +540,6 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Minimal",
     swatch: "#FFFFFF",
     desc: "Clean, editorial",
-  },
-  {
-    id: "cutout",
-    label: "Cutout",
-    shortLabel: "Cutout",
-    swatch: "linear-gradient(135deg, #D5FF40 0%, #FFE600 50%, #00D9FF 100%)",
-    desc: "Codebase story animations + SAM 3.1 speaker cutout",
   },
   {
     id: "anime",
@@ -643,11 +617,9 @@ export const TIMING_OPTIONS: {
 }[] = [
   { id: "5s", label: "5s", words: "14 words", count: 2, desc: "Fast whipPan, 2 beats" },
   { id: "10s", label: "10s", words: "28 words", count: 4, desc: "Punchy, 4 beats" },
-  { id: "15s", label: "15s", words: "42 words", count: 6, desc: "Detailed, 6 beats" },
-  { id: "20s", label: "20s", words: "56 words", count: 8, desc: "Storytelling, 8 beats" },
-  { id: "30s", label: "30s", words: "84 words", count: 8, desc: "Extended cut, 8 beats" },
-  { id: "45s", label: "45s", words: "125 words", count: 10, desc: "Deep dive, 10 beats" },
-  { id: "60s", label: "60s", words: "165 words", count: 12, desc: "Full 1 min, 12 beats" },
+  { id: "15s", label: "15s", words: "42 words", count: 4, desc: "Detailed, 4 beats" },
+  { id: "20s", label: "20s", words: "56 words", count: 5, desc: "Storytelling, 5 beats" },
+  { id: "30s", label: "30s", words: "84 words", count: 6, desc: "Max 30s cut, 6 beats" },
 ];
 
 export interface VoiceLanguageItem {

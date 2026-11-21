@@ -9,16 +9,96 @@ import { callGeminiModel } from '../../editsPipelineA.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 
-// In-memory async job store for long-running /api/generate and /api/code requests.
-// Prevents Cloudflare HTTP 524 (100s origin timeout) on domain-level requests.
+// Durable async job store for long-running /api/transcribe-audio, /api/generate,
+// /api/code, /api/audio-story, and /api/story-beat-reel requests.
+// Prevents Cloudflare HTTP 524 (100s origin timeout) AND multi-instance Cloud Run
+// 404s by mirroring job status to local disk + R2 when configured.
 const EDITS_ASYNC_JOBS = new Map();
-const EDITS_JOB_TTL_MS = 15 * 60 * 1000;
+const EDITS_JOB_TTL_MS = 45 * 60 * 1000;
+const EDITS_JOBS_DIR = path.join(process.cwd(), 'workspace', 'edits-jobs');
+let activeJobStorage = null;
+
+function isSafeJobId(jobId) {
+  return typeof jobId === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(jobId);
+}
+
+function editsJobDiskPath(jobId) {
+  return path.join(EDITS_JOBS_DIR, `${jobId}.json`);
+}
+
+function serializeEditsJob(job) {
+  if (!job) return null;
+  return {
+    jobId: job.jobId,
+    stage: job.stage,
+    progressText: job.progressText || '',
+    status: job.status,
+    httpStatus: job.httpStatus,
+    result: job.result,
+    error: job.error,
+    timings: job.timings || undefined,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+  };
+}
+
+function persistEditsJob(job) {
+  if (!job || !isSafeJobId(job.jobId)) return;
+  const serialized = serializeEditsJob(job);
+  const raw = JSON.stringify(serialized);
+  try {
+    if (!fs.existsSync(EDITS_JOBS_DIR)) fs.mkdirSync(EDITS_JOBS_DIR, { recursive: true });
+    fs.writeFileSync(editsJobDiskPath(job.jobId), raw, 'utf8');
+  } catch (_) {}
+  const st = activeJobStorage;
+  if (st && typeof st.writeToR2 === 'function') {
+    // Only write to R2 if payload fits reasonably (< 25 MB)
+    if (raw.length < 25 * 1024 * 1024) {
+      st.writeToR2(`edits-jobs/${job.jobId}.json`, raw, 'application/json').catch(() => {});
+    }
+  }
+}
+
+async function loadEditsJob(jobId) {
+  if (!isSafeJobId(jobId)) return null;
+  const inMem = EDITS_ASYNC_JOBS.get(jobId);
+  if (inMem) return inMem;
+  try {
+    const diskFile = editsJobDiskPath(jobId);
+    if (fs.existsSync(diskFile)) {
+      const parsed = JSON.parse(fs.readFileSync(diskFile, 'utf8'));
+      if (parsed && parsed.jobId === jobId) {
+        if (parsed.status !== 'running') {
+          EDITS_ASYNC_JOBS.set(jobId, parsed);
+        }
+        return parsed;
+      }
+    }
+  } catch (_) {}
+  const st = activeJobStorage;
+  if (st && typeof st.readFromR2 === 'function') {
+    try {
+      const raw = await st.readFromR2(`edits-jobs/${jobId}.json`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.jobId === jobId) {
+          if (parsed.status !== 'running') {
+            EDITS_ASYNC_JOBS.set(jobId, parsed);
+          }
+          return parsed;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
 
 function pruneExpiredEditsJobs() {
   const cutoff = Date.now() - EDITS_JOB_TTL_MS;
   for (const [id, job] of EDITS_ASYNC_JOBS.entries()) {
     if (job.status !== 'running' && job.updatedAt < cutoff) {
       EDITS_ASYNC_JOBS.delete(id);
+      try { fs.rmSync(editsJobDiskPath(id), { force: true }); } catch (_) {}
     }
   }
 }
@@ -39,14 +119,36 @@ function runAsyncEditsJob(req, res, stage, handler) {
   const job = {
     jobId,
     stage,
+    progressText: '',
     status: 'running',
     httpStatus: 200,
     result: null,
     error: null,
     createdAt: now,
     updatedAt: now,
+    setProgress(nextStage, nextText) {
+      if (nextStage) this.stage = nextStage;
+      if (typeof nextText === 'string') this.progressText = nextText;
+      this.updatedAt = Date.now();
+      persistEditsJob(this);
+    },
   };
   EDITS_ASYNC_JOBS.set(jobId, job);
+  persistEditsJob(job);
+
+  // Attach job handle to req so downstream handlers can publish live progress
+  req.editsJob = job;
+
+  // Periodic heartbeat while running so multi-instance readers & TTL checks see it's alive
+  const heartbeat = setInterval(() => {
+    if (job.status === 'running') {
+      job.updatedAt = Date.now();
+      persistEditsJob(job);
+    } else {
+      clearInterval(heartbeat);
+    }
+  }, 15000);
+  if (typeof heartbeat.unref === 'function') heartbeat.unref();
 
   // Capture handler's Express response without holding the HTTP socket open.
   let settled = false;
@@ -60,12 +162,14 @@ function runAsyncEditsJob(req, res, stage, handler) {
     json(payload) {
       if (settled) return this;
       settled = true;
+      clearInterval(heartbeat);
       this.headersSent = true;
       job.httpStatus = this.statusCode || 200;
       job.result = payload;
       job.status = job.httpStatus >= 400 || payload?.success === false ? 'failed' : 'completed';
       job.error = job.status === 'failed' ? payload?.error || `${stage} failed (HTTP ${job.httpStatus})` : null;
       job.updatedAt = Date.now();
+      persistEditsJob(job);
       return this;
     },
     send(payload) {
@@ -78,11 +182,13 @@ function runAsyncEditsJob(req, res, stage, handler) {
     .catch((err) => {
       if (settled) return;
       settled = true;
+      clearInterval(heartbeat);
       job.httpStatus = 500;
       job.status = 'failed';
       job.error = err?.message || `${stage} failed`;
       job.result = { success: false, error: job.error };
       job.updatedAt = Date.now();
+      persistEditsJob(job);
     });
 
   return res.status(202).json({
@@ -97,6 +203,7 @@ function runAsyncEditsJob(req, res, stage, handler) {
 
 export function createEditsContext(router, deps = {}) {
   const storage = deps.storageService || defaultStorageService;
+  activeJobStorage = storage;
   const consumeCredits = deps.consumeCredits;
 
   const STORYBANK_DIR = path.join(process.cwd(), 'data', 'storybank');
@@ -462,7 +569,7 @@ export function createEditsContext(router, deps = {}) {
   });
 
   return {
-    deps, storage, consumeCredits, upload, EDITS_ASYNC_JOBS, isAsyncJobRequest, runAsyncEditsJob,
+    deps, storage, consumeCredits, upload, EDITS_ASYNC_JOBS, isAsyncJobRequest, runAsyncEditsJob, loadEditsJob,
     STORYBANK_DIR, PROJECTS_DIR, PROJECTS_INDEX_FILE, SESSIONS_FILE, CREATOR_CONTEXT_FILE, PERSONAL_MD_FILE, USER_JSON_DIR, RUNS_ROOT,
     ensureDirs, isSharedPlaceholderUserId, cleanReelsUserId, reelsUserId, resolveVerifiedReelsUserId, isSafeProjectId, reelsDbPath, scriptsDbPath,
     r2JsonReady, userDiskFile, readUserJson, writeUserJson, sanitizeAndFilterReels, readUserReels,

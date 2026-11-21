@@ -51,6 +51,8 @@ export interface VideoExportModalProps {
   format?: string;
   storyboard?: any;
   sparkCode?: string;
+  renderedVideoUrl?: string;
+  onVideoFinalized?: (url: string) => void;
   voiceTracks?: VoiceTrackInfo[];
   soundEffectsUrl?: string;
   soundEffectsEnabled?: boolean;

@@ -17,6 +17,7 @@ import { getRegisteredTemplateManifests } from '../templates/templateManifests.j
 import { buildMotion3dFallbackCode } from '../templates/motion3d/motion3dGenerator.js';
 
 const DEMO_STORAGE_DIR = path.join(process.cwd(), 'workspace', 'template-demos');
+const PUBLIC_DEMO_DIR = path.join(process.cwd(), 'public', 'media', 'template-demos');
 const SAVED_DEMOS_DIR = path.join(process.cwd(), 'server', 'routes', 'edits', 'templates', 'motion3d', 'demos');
 const R2_MANIFEST_PATH = path.join(DEMO_STORAGE_DIR, 'r2-manifest.json');
 const inFlightDemoRenders = new Map();
@@ -67,18 +68,18 @@ export const TEMPLATE_HOUSE_CATALOG = [
   {
     id: 'storyBeatReel',
     targetFormat: 'storyBeatReel',
-    label: 'Story-Beat Comic Reel',
-    shortLabel: 'Story Beat',
-    category: 'Storytelling',
-    tagline: 'Hydrogen beat-synced comic story + Nano Banana Lite 1:1 frames + 1080x1920 letterbox & karaoke.',
+    label: 'Image Story',
+    shortLabel: 'Image Story',
+    category: 'Character & Story',
+    tagline: 'Fast beat-synced illustrated story powered by Nano Banana Lite — works with your script or uploaded audio.',
     swatch: 'linear-gradient(135deg, #090A0F 0%, #FACC15 55%, #EA580C 100%)',
     accent: '#FACC15',
-    demoDurationSec: 6,
-    samplePrompt: 'Moral story about a tiny sparrow trying to empty the ocean with its beak until all birds unite',
+    demoDurationSec: 15,
+    samplePrompt: 'A tiny lion cub proving courage to the savanna before finding his true crown',
     sampleBeats: [
-      { id: 1, start: 0, end: 1.5, headline: 'ONE TINY SPARROW', script: 'One tiny sparrow stood before the endless ocean.' },
-      { id: 2, start: 1.5, end: 4.1, headline: 'EVERY DROP COUNTS', script: 'Every single drop carried in its beak mattered.' },
-      { id: 3, start: 4.1, end: 6.0, headline: 'UNITY MOVES MOUNTAINS', script: 'Together, even the impossible bows.' },
+      { id: 1, start: 0, end: 3.5, headline: 'A TINY CUB', script: 'A tiny cub stepped onto the sunlit cliff edge.' },
+      { id: 2, start: 3.5, end: 9.0, headline: 'EVERYONE DOUBTED HIM', script: 'They measured his size, never his courage.' },
+      { id: 3, start: 9.0, end: 15.0, headline: 'THE TRUE CROWN', script: 'Courage turns the smallest voice into a roar.' },
     ],
   },
   {
@@ -464,35 +465,6 @@ export const TEMPLATE_HOUSE_CATALOG = [
     ],
   },
   {
-    id: 'cutout',
-    label: 'Pop Cutout',
-    shortLabel: 'Cutout',
-    category: 'High Impact',
-    tagline: 'Neo-brutalist yellow & magenta poster collage with thick 3px ink outlines & hard offset shadows.',
-    swatch: 'linear-gradient(135deg, #FFE600 0%, #FF2A85 60%, #00E5FF 100%)',
-    accent: '#FF2A85',
-    demoDurationSec: 6,
-    samplePrompt: 'Mustang speed racing — win attention in the first 2 seconds',
-    sampleBeats: [
-      {
-        id: 1,
-        start: 0,
-        end: 3,
-        headline: 'FULL THROTTLE HOOK',
-        script: 'Launch at maximum speed before viewers even blink.',
-        visualDesc: 'Bold poster yellow cutout card with racing car silhouette and sticker burst',
-      },
-      {
-        id: 2,
-        start: 3,
-        end: 6,
-        headline: 'VICTORY LAP PUNCH',
-        script: 'High-contrast graphic stamps hold attention effortlessly.',
-        visualDesc: 'Magenta and cyan neo-brutalist speed sticker card pop',
-      },
-    ],
-  },
-  {
     id: 'glass',
     label: 'Spatial Glass',
     shortLabel: 'Glass',
@@ -521,35 +493,6 @@ export const TEMPLATE_HOUSE_CATALOG = [
       },
     ],
   },
-  {
-    id: 'imageStory',
-    label: 'Image Storyteller',
-    shortLabel: 'Story',
-    category: 'Character & Story',
-    tagline: 'Consistent AI-illustrated 9:16 artwork panels with 2.5D Ken Burns pan & synchronized captions.',
-    swatch: 'linear-gradient(135deg, #16193B 0%, #9E4F6E 55%, #FFE17D 100%)',
-    accent: '#F59E0B',
-    demoDurationSec: 6,
-    samplePrompt: 'Illustrated tale of an explorer crossing glowing canyons',
-    sampleBeats: [
-      {
-        id: 1,
-        start: 0,
-        end: 3,
-        headline: 'ILLUSTRATED TALES',
-        script: 'Every scene locks character look and cinematic mood consistently.',
-        visualDesc: 'Illustrated story panel drifting across twilight canyon panorama',
-      },
-      {
-        id: 2,
-        start: 3,
-        end: 6,
-        headline: 'CINEMATIC DEPTH',
-        script: 'Smooth Ken Burns push brings painted illustrations to life.',
-        visualDesc: 'Warm amber spotlight over painterly story frame',
-      },
-    ],
-  },
 ];
 
 function getAllCatalogItems() {
@@ -565,7 +508,15 @@ function findTemplateItem(id) {
 
 function getDemoMp4Path(id) {
   const safeId = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
-  return path.join(DEMO_STORAGE_DIR, `${safeId}.mp4`);
+  const workspacePath = path.join(DEMO_STORAGE_DIR, `${safeId}.mp4`);
+  if (fs.existsSync(workspacePath) && fs.statSync(workspacePath).size > 4096) {
+    return workspacePath;
+  }
+  const publicPath = path.join(PUBLIC_DEMO_DIR, `${safeId}.mp4`);
+  if (fs.existsSync(publicPath) && fs.statSync(publicPath).size > 4096) {
+    return publicPath;
+  }
+  return workspacePath;
 }
 
 function buildTemplateDemoPreview(item) {

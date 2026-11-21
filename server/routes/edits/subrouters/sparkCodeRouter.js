@@ -26,7 +26,7 @@ import { streamFileWithRange } from './renderExportRouter.js';
 export function createSparkCodeRouter(ctx) {
   const router = express.Router();
   const {
-    deps, storage, consumeCredits, upload, EDITS_ASYNC_JOBS, isAsyncJobRequest, runAsyncEditsJob,
+    deps, storage, consumeCredits, upload, EDITS_ASYNC_JOBS, isAsyncJobRequest, runAsyncEditsJob, loadEditsJob,
     STORYBANK_DIR, PROJECTS_DIR, PROJECTS_INDEX_FILE, SESSIONS_FILE, CREATOR_CONTEXT_FILE, PERSONAL_MD_FILE, USER_JSON_DIR, RUNS_ROOT,
     ensureDirs, cleanReelsUserId, reelsUserId, resolveVerifiedReelsUserId, isSafeProjectId, reelsDbPath, scriptsDbPath,
     r2JsonReady, userDiskFile, readUserJson, writeUserJson, sanitizeAndFilterReels, readUserReels,
@@ -78,8 +78,8 @@ export function createSparkCodeRouter(ctx) {
     return handleAiDecide(req, res, deps);
   });
 
-  router.get('/edits/jobs/:jobId', (req, res) => {
-    const job = EDITS_ASYNC_JOBS.get(req.params.jobId);
+  router.get('/edits/jobs/:jobId', async (req, res) => {
+    const job = EDITS_ASYNC_JOBS.get(req.params.jobId) || (loadEditsJob ? await loadEditsJob(req.params.jobId) : null);
     if (!job) {
       return res.status(404).json({
         success: false,
@@ -90,6 +90,7 @@ export function createSparkCodeRouter(ctx) {
       success: true,
       jobId: job.jobId,
       stage: job.stage,
+      progressText: job.progressText || '',
       status: job.status,
       httpStatus: job.httpStatus,
       result: job.result,
@@ -601,6 +602,11 @@ ${motionVars}${clayVars}  return (
   // 5b. Procedural Story & Audio Story (/api/procedural-story, /api/audio-story)
   // ──────────────────────────────────────────────────────────────────────────
   router.post('/procedural-story', upload.any(), async (req, res) => {
+    if (isAsyncJobRequest(req)) {
+      return runAsyncEditsJob(req, res, 'procedural-story', (jobReq, jobRes) =>
+        handleProceduralStory(jobReq, jobRes, deps)
+      );
+    }
     return handleProceduralStory(req, res, deps);
   });
 
@@ -609,6 +615,11 @@ ${motionVars}${clayVars}  return (
   });
 
   router.post('/audio-story', upload.any(), async (req, res) => {
+    if (isAsyncJobRequest(req)) {
+      return runAsyncEditsJob(req, res, 'audio-story', (jobReq, jobRes) =>
+        handleAudioStory(jobReq, jobRes, deps)
+      );
+    }
     return handleAudioStory(req, res, deps);
   });
 
@@ -657,6 +668,11 @@ ${motionVars}${clayVars}  return (
   // Nano Banana 2 Lite frames, story-driven timing, per-scene camera moves).
   router.post('/audio-story-2', upload.any(), async (req, res) => {
     req.imageStoryteller2 = true;
+    if (isAsyncJobRequest(req)) {
+      return runAsyncEditsJob(req, res, 'audio-story-2', (jobReq, jobRes) =>
+        handleAudioStory(jobReq, jobRes, deps)
+      );
+    }
     return handleAudioStory(req, res, deps);
   });
 
@@ -671,18 +687,30 @@ ${motionVars}${clayVars}  return (
     return handleStoryBeatReel(req, res, deps);
   });
 
-  router.get('/story-beat-reel/media/:runId/:filename', (req, res) => {
+  router.get('/story-beat-reel/media/:runId/:filename', async (req, res) => {
     const safeRunId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const safeFile = path.basename(String(req.params.filename || ''));
     if (!safeRunId || !safeFile) {
       return res.status(400).json({ success: false, error: 'Invalid media path' });
     }
-    const filePath = path.join(process.cwd(), 'workspace', 'reels', safeRunId, safeFile);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ success: false, error: 'Media file not found' });
-    }
     const contentType = safeFile.endsWith('.mp4') ? 'video/mp4' : safeFile.endsWith('.png') ? 'image/png' : 'application/octet-stream';
-    return streamFileWithRange(filePath, req, res, contentType);
+    const filePath = path.join(process.cwd(), 'workspace', 'reels', safeRunId, safeFile);
+    if (fs.existsSync(filePath)) {
+      return streamFileWithRange(filePath, req, res, contentType);
+    }
+    if (deps?.storage?.isR2Configured?.() && typeof deps?.storage?.getPublicUrl === 'function') {
+      try {
+        const r2Url = deps.storage.getPublicUrl(`story-beat-reels/${safeRunId}/${safeFile}`);
+        const r2Res = await fetch(r2Url, { signal: AbortSignal.timeout(25000) });
+        if (r2Res.ok) {
+          const buf = Buffer.from(await r2Res.arrayBuffer());
+          fs.mkdirSync(path.dirname(filePath), { recursive: true });
+          fs.writeFileSync(filePath, buf);
+          return streamFileWithRange(filePath, req, res, contentType);
+        }
+      } catch (_) {}
+    }
+    return res.status(404).json({ success: false, error: 'Media file not found' });
   });
 
   // ──────────────────────────────────────────────────────────────────────────

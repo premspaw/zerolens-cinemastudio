@@ -667,7 +667,7 @@ async function getSharedRenderBrowser() {
 async function fetchCdnCached(url) {
   if (_cdnAssetCache.has(url)) return _cdnAssetCache.get(url);
   const promise = (async () => {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const contentType = res.headers.get('content-type') || 'application/octet-stream';
     const body = Buffer.from(await res.arrayBuffer());
@@ -762,17 +762,27 @@ export async function renderClayReelToMp4({
 
   const ffProc = spawn(ffmpegBin, ffArgs);
   let ffStderr = '';
+  ffProc.stdin?.on('error', () => {});
   ffProc.stderr.on('data', (d) => { ffStderr += d.toString(); });
   const ffDone = new Promise((resolve, reject) => {
+    const ffTimer = setTimeout(() => {
+      try { ffProc.kill('SIGKILL'); } catch (_) {}
+      reject(new Error('FFmpeg render timed out after 4 minutes'));
+    }, 240000);
     ffProc.on('close', (code) => {
+      clearTimeout(ffTimer);
       if (code === 0 && fs.existsSync(outMp4Path) && fs.statSync(outMp4Path).size > 0) {
         resolve();
       } else {
         reject(new Error(`FFmpeg A8 mux failed (code ${code}): ${ffStderr.slice(-300)}`));
       }
     });
-    ffProc.on('error', reject);
+    ffProc.on('error', (err) => {
+      clearTimeout(ffTimer);
+      reject(err);
+    });
   });
+  ffDone.catch(() => {});
 
   const browser = await getSharedRenderBrowser();
   _activeRenderContexts += 1;
@@ -825,11 +835,18 @@ export async function renderClayReelToMp4({
         networkRequests.push(url);
         return route.abort();
       });
-      await p.goto(fileUrl, { waitUntil: 'load', timeout: 20000 });
+      await p.goto(fileUrl, { waitUntil: 'load', timeout: 25000 });
       try {
-        await p.waitForFunction(() => typeof window.renderFrame === 'function', { timeout: 15000 });
+        await p.waitForFunction(
+          () => typeof window.renderFrame === 'function' || Boolean(window.__SPARK_ERROR__),
+          { timeout: 25000 }
+        );
       } catch (waitErr) {
-        console.warn('[renderClayReelToMp4] window.renderFrame not detected within 15s:', waitErr.message);
+        console.warn('[renderClayReelToMp4] window.renderFrame not detected within 25s:', waitErr.message);
+      }
+      const bootErr = await p.evaluate(() => window.__SPARK_ERROR__ || null).catch(() => null);
+      if (bootErr) {
+        throw new Error(`Animation failed to mount for render: ${bootErr}`);
       }
       return p;
     };

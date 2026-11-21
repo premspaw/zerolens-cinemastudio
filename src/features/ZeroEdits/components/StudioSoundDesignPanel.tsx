@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   Icon3DDownload,
@@ -56,6 +56,14 @@ export default function StudioSoundDesignPanel({
   const [muted, setMuted] = useState<Set<number>>(new Set());
   const [rendering, setRendering] = useState(false);
   const [error, setError] = useState("");
+  const renderSeqRef = useRef(0);
+  const renderAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      try { renderAbortRef.current?.abort(); } catch {}
+    };
+  }, []);
 
   const cues = useMemo<StudioSoundCue[]>(() => {
     return planStudioSoundDesign(beats).map((cue) => {
@@ -73,6 +81,11 @@ export default function StudioSoundDesignPanel({
     overrideMap: Record<number, SceneSoundKind> = overrides,
     mutedSet: Set<number> = muted
   ) => {
+    const seq = ++renderSeqRef.current;
+    try { renderAbortRef.current?.abort(); } catch {}
+    const controller = new AbortController();
+    renderAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 95000);
     setRendering(true);
     setError("");
     try {
@@ -114,6 +127,7 @@ export default function StudioSoundDesignPanel({
       const res = await fetch(getApiUrl("/api/create-sound-effects"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           duration: Math.max(1, totalSec || beats.length * 3),
           beats: payloadBeats,
@@ -126,6 +140,7 @@ export default function StudioSoundDesignPanel({
         }),
       });
       const json = await res.json().catch(() => null);
+      if (seq !== renderSeqRef.current) return;
       if (!res.ok || !json?.success) throw new Error(json?.error || "Sound track render failed.");
       if (!json.data?.url) throw new Error("No sounds were needed for this story.");
       const rawUrl = String(json.data.url);
@@ -139,9 +154,18 @@ export default function StudioSoundDesignPanel({
         cues: json.data.cues || [],
       });
     } catch (err: any) {
-      setError(err?.message || "Could not render — preview each sound with ▶ instead.");
+      if (seq !== renderSeqRef.current) return;
+      const isTimeout = err?.name === "AbortError";
+      setError(
+        isTimeout
+          ? "Sound track took too long — tap Generate Sound Track to retry."
+          : err?.message || "Could not render — preview each sound with ▶ instead."
+      );
     } finally {
-      setRendering(false);
+      window.clearTimeout(timeoutId);
+      if (seq === renderSeqRef.current) {
+        setRendering(false);
+      }
     }
   };
 

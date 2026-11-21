@@ -36,12 +36,18 @@ export function sfxRequestKey({ duration, beats, format, mode, topic, voiceEnabl
 }
 
 /** Run `render` once per key; concurrent identical callers share the same promise. */
-export async function renderOnce(key, render, { force = false } = {}) {
+export async function renderOnce(key, render, { force = false, timeoutMs = 90000 } = {}) {
   if (!force && cache.has(key)) return { ...cache.get(key), cached: true };
   if (!force && inflight.has(key)) return inflight.get(key);
   const p = (async () => {
+    let timer = null;
     try {
-      const out = await render();
+      const out = await Promise.race([
+        render(),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve({ success: false, error: 'SFX render timed out' }), timeoutMs);
+        }),
+      ]);
       if (out?.success) {
         // `file` points at a shared "latest" wav that the next render overwrites -
         // cache only the self-contained data URL so a cache hit can never replay another reel's audio.
@@ -50,6 +56,7 @@ export async function renderOnce(key, render, { force = false } = {}) {
       }
       return out;
     } finally {
+      if (timer) clearTimeout(timer);
       inflight.delete(key);
     }
   })();

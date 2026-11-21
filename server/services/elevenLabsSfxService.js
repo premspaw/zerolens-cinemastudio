@@ -98,19 +98,41 @@ export async function generateSfxClipFile({
     return returnMeta ? { filePath: cachePath, cached: true } : cachePath;
   }
 
-  const audioStream = await client.textToSoundEffects.convert({
-    text: normalizedPrompt,
-    modelId: MODEL_ID,
-    ...(clampedDuration !== undefined ? { durationSeconds: clampedDuration } : {}),
-    promptInfluence: clampedInfluence,
-    loop: Boolean(loop),
+  const mp3Buf = await new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`ElevenLabs SFX timed out after 25s for: ${normalizedPrompt.slice(0, 60)}`));
+    }, 25000);
+    (async () => {
+      try {
+        const audioStream = await client.textToSoundEffects.convert({
+          text: normalizedPrompt,
+          modelId: MODEL_ID,
+          ...(clampedDuration !== undefined ? { durationSeconds: clampedDuration } : {}),
+          promptInfluence: clampedInfluence,
+          loop: Boolean(loop),
+        });
+        const chunks = [];
+        for await (const chunk of audioStream) {
+          if (settled) break;
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(Buffer.concat(chunks));
+        }
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+      }
+    })();
   });
-
-  const chunks = [];
-  for await (const chunk of audioStream) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  const mp3Buf = Buffer.concat(chunks);
   if (!mp3Buf.length || mp3Buf.length < 128) {
     throw new Error(`ElevenLabs returned empty SFX buffer for prompt: ${normalizedPrompt}`);
   }
@@ -488,16 +510,25 @@ export async function renderTimelineSoundtrackWithElevenLabs({
     return { success: false, error: 'No ElevenLabs SFX cues planned for timeline' };
   }
 
-  const resolvedClips = await runWithConcurrency(cues, 3, async (cue) => {
-    const { filePath, cached } = await generateSfxClipFile({
-      text: cue.prompt,
-      durationSeconds: cue.durationSeconds,
-      promptInfluence: cue.promptInfluence,
-      loop: cue.loop,
-      returnMeta: true,
-    });
-    return { ...cue, filePath, cached };
+  const rawClips = await runWithConcurrency(cues, 3, async (cue) => {
+    try {
+      const { filePath, cached } = await generateSfxClipFile({
+        text: cue.prompt,
+        durationSeconds: cue.durationSeconds,
+        promptInfluence: cue.promptInfluence,
+        loop: cue.loop,
+        returnMeta: true,
+      });
+      return { ...cue, filePath, cached };
+    } catch (cueErr) {
+      console.warn(`[ELEVENLABS-SFX] Skipping failed/timed-out cue "${cue.prompt?.slice(0, 48)}":`, cueErr?.message);
+      return null;
+    }
   });
+  const resolvedClips = rawClips.filter((c) => c && c.filePath && fs.existsSync(c.filePath));
+  if (!resolvedClips.length) {
+    return { success: false, error: 'All ElevenLabs SFX cues failed or timed out' };
+  }
 
   const apiCalls = resolvedClips.filter((c) => !c.cached).length;
   const cacheHits = resolvedClips.length - apiCalls;

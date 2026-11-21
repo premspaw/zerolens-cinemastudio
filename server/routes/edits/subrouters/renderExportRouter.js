@@ -154,7 +154,7 @@ export function createRenderExportRouter(ctx) {
       : raw;
     if (/^https?:\/\//i.test(fetchTarget)) {
       const { default: fetch } = await import('node-fetch');
-      const resp = await fetch(fetchTarget);
+      const resp = await fetch(fetchTarget, { signal: AbortSignal.timeout(30000) });
       if (!resp.ok) return null;
       const buf = Buffer.from(await resp.arrayBuffer());
       if (buf.length < 256) return null;
@@ -168,9 +168,19 @@ export function createRenderExportRouter(ctx) {
     if (!mediaPath || !fs.existsSync(mediaPath)) return resolve(false);
     const proc = spawn('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', mediaPath]);
     let out = '';
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch (_) {}
+      resolve(false);
+    }, 15000);
     proc.stdout.on('data', (d) => { out += d.toString(); });
-    proc.on('close', (code) => resolve(code === 0 && out.trim().length > 0));
-    proc.on('error', () => resolve(false));
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 && out.trim().length > 0);
+    });
+    proc.on('error', () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
   });
 
   // Helper: Transcode or remux WebM/MP4/H.264 Annex-B or JPEG frame sequence to H.264 MP4 + synced audio
@@ -322,15 +332,23 @@ export function createRenderExportRouter(ctx) {
 
         const proc = spawn('ffmpeg', ffArgs);
         let stderr = '';
+        const timer = setTimeout(() => {
+          try { proc.kill('SIGKILL'); } catch (_) {}
+          reject(new Error('FFmpeg remux timed out after 120s'));
+        }, 120000);
         proc.stderr.on('data', (d) => { stderr += d.toString(); });
         proc.on('close', (code) => {
+          clearTimeout(timer);
           if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
             resolve();
           } else {
             reject(new Error(`FFmpeg exited with code ${code}: ${stderr.slice(-400)}`));
           }
         });
-        proc.on('error', reject);
+        proc.on('error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
       });
 
       if (hasSfx) {
@@ -542,12 +560,20 @@ export function createRenderExportRouter(ctx) {
       await editsRenderQueue.run('mux-export-audio', () => new Promise((resolve, reject) => {
         const proc = spawn(process.env.REELS_FFMPEG_PATH || 'ffmpeg', args);
         let stderr = '';
+        const timer = setTimeout(() => {
+          try { proc.kill('SIGKILL'); } catch (_) {}
+          reject(new Error('FFmpeg audio mux timed out after 120s'));
+        }, 120000);
         proc.stderr.on('data', (d) => { stderr += d.toString(); });
         proc.on('close', (code) => {
+          clearTimeout(timer);
           if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) resolve();
           else reject(new Error(`FFmpeg mux exited with code ${code}: ${stderr.slice(-300)}`));
         });
-        proc.on('error', reject);
+        proc.on('error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
       }));
       const outBuffer = fs.readFileSync(outputPath);
       // Pipeline A A10: credits are charged exactly once — here, on a
@@ -617,16 +643,40 @@ export function createRenderExportRouter(ctx) {
 
   const resolveAudioToTempFile = async (srcUrl, tempDir, tag) => {
     const raw = String(srcUrl || '').trim();
-    if (!raw) return null;
-    const sfxMatch = raw.match(/\/api\/sfx\/([^/?#]+)/i);
-    if (sfxMatch?.[1]) {
-      const safeName = path.basename(decodeURIComponent(sfxMatch[1]));
-      const localSfx = path.join(process.cwd(), 'public', 'sfx', safeName);
-      if (fs.existsSync(localSfx)) return localSfx;
-    }
+    if (!raw || raw.startsWith('blob:')) return null;
     const urlExtMatch = raw.split('?')[0].match(/\.(m4a|mp3|wav|ogg|aac|webm)$/i);
     const ext = urlExtMatch ? urlExtMatch[0].toLowerCase() : '.bin';
     const outFile = path.join(tempDir, `rv-audio-${tag}${ext}`);
+    const sfxMatch = raw.match(/\/api\/sfx\/([^/?#]+)/i);
+    if (sfxMatch?.[1]) {
+      const safeName = path.basename(decodeURIComponent(sfxMatch[1])).replace(/[^a-zA-Z0-9._-]/g, '');
+      const localSfx = path.join(process.cwd(), 'public', 'sfx', safeName);
+      if (fs.existsSync(localSfx)) return localSfx;
+      if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+        try {
+          const r2Res = await fetch(storage.getPublicUrl(`sfx/${safeName}`), { signal: AbortSignal.timeout(30000) });
+          if (r2Res.ok) {
+            fs.writeFileSync(outFile, Buffer.from(await r2Res.arrayBuffer()));
+            return outFile;
+          }
+        } catch (_) {}
+      }
+    }
+    const uploadMatch = raw.match(/\/api\/audio-uploads\/([^/?#]+)/i);
+    if (uploadMatch?.[1]) {
+      const safeName = path.basename(decodeURIComponent(uploadMatch[1])).replace(/[^a-zA-Z0-9._-]/g, '');
+      const localUpload = path.join(process.cwd(), 'workspace', 'audio-uploads', safeName);
+      if (fs.existsSync(localUpload)) return localUpload;
+      if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+        try {
+          const r2Res = await fetch(storage.getPublicUrl(`audio-uploads/${safeName}`), { signal: AbortSignal.timeout(30000) });
+          if (r2Res.ok) {
+            fs.writeFileSync(outFile, Buffer.from(await r2Res.arrayBuffer()));
+            return outFile;
+          }
+        } catch (_) {}
+      }
+    }
     if (raw.startsWith('data:')) {
       const commaIdx = raw.indexOf(',');
       if (commaIdx < 0) return null;
@@ -637,13 +687,13 @@ export function createRenderExportRouter(ctx) {
       const localPublic = path.join(process.cwd(), 'public', raw.replace(/^\/+/, ''));
       if (fs.existsSync(localPublic)) return localPublic;
       const localUrl = `http://127.0.0.1:${process.env.PORT || 3002}${raw}`;
-      const r = await fetch(localUrl);
+      const r = await fetch(localUrl, { signal: AbortSignal.timeout(30000) });
       if (!r.ok) return null;
       fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
       return outFile;
     }
     if (/^https?:\/\//i.test(raw)) {
-      const r = await fetch(raw);
+      const r = await fetch(raw, { signal: AbortSignal.timeout(30000) });
       if (!r.ok) return null;
       fs.writeFileSync(outFile, Buffer.from(await r.arrayBuffer()));
       return outFile;
@@ -924,12 +974,20 @@ export function createRenderExportRouter(ctx) {
                   await new Promise((resolve, reject) => {
                     const proc = spawn(process.env.REELS_FFMPEG_PATH || 'ffmpeg', ffMuxArgs);
                     let stderr = '';
+                    const timer = setTimeout(() => {
+                      try { proc.kill('SIGKILL'); } catch (_) {}
+                      reject(new Error('FFmpeg render-video mux timed out after 120s'));
+                    }, 120000);
                     proc.stderr.on('data', (d) => { stderr += d.toString(); });
                     proc.on('close', (code) => {
+                      clearTimeout(timer);
                       if (code === 0 && fs.existsSync(muxedOutPath) && fs.statSync(muxedOutPath).size > 1000) resolve();
                       else reject(new Error(`FFmpeg render-video mux failed (${code}): ${stderr.slice(-300)}`));
                     });
-                    proc.on('error', reject);
+                    proc.on('error', (err) => {
+                      clearTimeout(timer);
+                      reject(err);
+                    });
                   });
 
                   finalMp4Path = muxedOutPath;
@@ -1022,7 +1080,7 @@ export function createRenderExportRouter(ctx) {
     });
   });
 
-  router.get('/render-video/status/:hash', (req, res) => {
+  router.get('/render-video/status/:hash', async (req, res) => {
     const safeHash = String(req.params.hash || '').trim();
     if (!/^[a-f0-9]{16,32}$/i.test(safeHash)) {
       return res.status(400).json({ success: false, error: 'Invalid render hash' });
@@ -1039,6 +1097,18 @@ export function createRenderExportRouter(ctx) {
     const st = renderStatusCache.get(safeHash);
     if (st) {
       return res.json({ success: true, renderHash: safeHash, ...st });
+    }
+    // Multi-instance check: if another container finished & uploaded to R2, report ready immediately!
+    if (typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function') {
+      try {
+        const r2Url = storage.getPublicUrl(`renders/${safeHash}.mp4`);
+        if (r2Url) {
+          const headRes = await fetch(r2Url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+          if (headRes.ok) {
+            return res.json({ success: true, renderHash: safeHash, status: 'ready', progress: 1, downloadPath, r2Url });
+          }
+        }
+      } catch (_) {}
     }
     return res.json({ success: true, renderHash: safeHash, status: 'missing', progress: 0, downloadPath });
   });

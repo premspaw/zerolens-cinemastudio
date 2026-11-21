@@ -55,7 +55,7 @@ export interface StudioChatStreamProps {
   hasBeats: boolean;
   isMobilePreviewOpen: boolean;
   setIsMobilePreviewOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  handleOpenFullReel: (msg: any, beatIdx?: number) => void;
+  handleOpenFullReel: (msg: any, beatIdx?: number, options?: { allowCodeGen?: boolean }) => void;
   handleApproveCuts: (msg: any) => void;
   handleRecreateSingleScene: (
     msg: any,
@@ -390,7 +390,9 @@ export default function StudioChatStream({
                         disabled={isGenerating || isGeneratingCode}
                         onClick={() =>
                           handleOpenFullReel(
-                            message.sparkCode ? message : { ...message, sparkCode: "" }
+                            message.sparkCode ? message : { ...message, sparkCode: "" },
+                            0,
+                            { allowCodeGen: true }
                           )
                         }
                         className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/15 hover:bg-rose-500/25 px-3 py-1.5 text-[11.5px] font-bold text-rose-200 transition cursor-pointer disabled:opacity-50"
@@ -404,9 +406,6 @@ export default function StudioChatStream({
                         onClick={() => {
                           setSelectedMessageId(message.id);
                           setIsMobilePreviewOpen(true);
-                          if (!message.sparkCode && !message.videoUrl && !message.audioStory) {
-                            handleOpenFullReel(message);
-                          }
                         }}
                         className="inline-flex items-center gap-1.5 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] px-3.5 py-1.5 text-[11.5px] font-bold text-[#0A0B0E] shadow-xs transition active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                       >
@@ -433,8 +432,7 @@ export default function StudioChatStream({
                       interactive={true}
                     />
                   </div>
-                ) : (
-                  (message.beats || message.editPlan) && (
+                ) : (message.beats || message.editPlan) ? (
                     <WonderStoryboard
                       key={message.id}
                       beats={message.beats ?? EMPTY_BEATS}
@@ -457,7 +455,7 @@ export default function StudioChatStream({
                       generatingStep={generatingStep}
                       soundEffectsTrack={message.soundEffectsTrack}
                       onSoundTrackGenerated={(track) =>
-                        updateMessage(message.id, { soundEffectsTrack: track })
+                        updateMessage(message.id, { soundEffectsTrack: track, renderedVideoUrl: undefined })
                       }
                       onEdit={(scene) => {
                         setSelectedMessageId(message.id);
@@ -484,11 +482,12 @@ export default function StudioChatStream({
                       onPlay={() => {
                         setSelectedMessageId(message.id);
                         setIsMobilePreviewOpen(true);
-                        handleOpenFullReel(message);
                       }}
                       onRetry={() =>
                         handleOpenFullReel(
-                          message.sparkCode ? message : { ...message, sparkCode: "" }
+                          message.sparkCode ? message : { ...message, sparkCode: "" },
+                          0,
+                          { allowCodeGen: true }
                         )
                       }
                       onApproveCuts={() => handleApproveCuts(message)}
@@ -517,8 +516,11 @@ export default function StudioChatStream({
                       }}
                       unifiedMode={true}
                     />
-                  )
-                )}
+                ) : message.generationStatus === "error" ? (
+                  <div className="px-3.5 py-3 text-[12px] text-rose-200 bg-rose-500/10 border-t border-rose-500/20 leading-relaxed">
+                    {message.generationError || message.text || "Generation failed. Please retry."}
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

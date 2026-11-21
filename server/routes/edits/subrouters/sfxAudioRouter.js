@@ -378,7 +378,7 @@ export function createSfxAudioRouter(ctx) {
     if (!fs.existsSync(sfxPath) && storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
       try {
         const r2Url = storage.getPublicUrl(`sfx/${safeName}`);
-        const r2Res = await fetch(r2Url);
+        const r2Res = await fetch(r2Url, { signal: AbortSignal.timeout(15000) });
         if (r2Res.ok) {
           const buf = Buffer.from(await r2Res.arrayBuffer());
           fs.mkdirSync(sfxDir, { recursive: true });
@@ -498,8 +498,9 @@ export function createSfxAudioRouter(ctx) {
             if (fs.existsSync(wavDest)) {
               const m4aOk = await new Promise((resolve) => {
                 const proc = spawn('ffmpeg', ['-y', '-i', wavDest, '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', m4aDest]);
-                proc.on('error', () => resolve(false));
-                proc.on('close', (code) => resolve(code === 0 && fs.existsSync(m4aDest) && fs.statSync(m4aDest).size > 0));
+                const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch (_) {} resolve(false); }, 25000);
+                proc.on('error', () => { clearTimeout(timer); resolve(false); });
+                proc.on('close', (code) => { clearTimeout(timer); resolve(code === 0 && fs.existsSync(m4aDest) && fs.statSync(m4aDest).size > 0); });
               });
               if (m4aOk && fs.existsSync(m4aDest)) {
                 publicSfxUrl = `/api/sfx/${m4aFilename}`;
@@ -547,8 +548,9 @@ export function createSfxAudioRouter(ctx) {
       const m4aPath = path.join(sfxDir, m4aFilename);
       const transcoded = await new Promise((resolve) => {
         const proc = spawn('ffmpeg', ['-y', '-i', wavPath, '-c:a', 'aac', '-b:a', '128k', '-f', 'mp4', m4aPath]);
-        proc.on('error', () => resolve(false));
-        proc.on('close', (code) => resolve(code === 0 && fs.existsSync(m4aPath) && fs.statSync(m4aPath).size > 0));
+        const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch (_) {} resolve(false); }, 25000);
+        proc.on('error', () => { clearTimeout(timer); resolve(false); });
+        proc.on('close', (code) => { clearTimeout(timer); resolve(code === 0 && fs.existsSync(m4aPath) && fs.statSync(m4aPath).size > 0); });
       });
       if (transcoded && fs.existsSync(m4aPath)) {
         await persistSfxToR2(m4aPath, m4aFilename, 'audio/mp4');

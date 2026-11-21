@@ -39,6 +39,8 @@ interface UseVideoExportParams {
   format: string;
   storyboard?: any;
   sparkCode: string;
+  renderedVideoUrl?: string;
+  onVideoFinalized?: (url: string) => void;
   voiceTracks: VoiceTrackInfo[];
   soundEffectsUrl?: string;
   soundEffectsEnabled?: boolean;
@@ -64,6 +66,8 @@ export const useVideoExportState = ({
   format,
   storyboard,
   sparkCode,
+  renderedVideoUrl,
+  onVideoFinalized,
   voiceTracks,
   soundEffectsUrl,
   soundEffectsEnabled = true,
@@ -199,22 +203,24 @@ export const useVideoExportState = ({
       lighting: b.lighting || "",
       sound: b.sound || "",
     }));
-    const resp = await fetch("/api/code", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal,
-      body: JSON.stringify({
-        beats: normalizedBeats,
-        theme: theme || storyboard?.theme || null,
-        topic,
-        duration: totalDuration,
-        timing,
-        format,
-      }),
-    });
-    const data = await resp.json().catch(() => null);
+    const data = await fetchGenerationWithPolling(
+      "/api/code",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...userIdHeaders() },
+        signal,
+        body: JSON.stringify({
+          beats: normalizedBeats,
+          theme: theme || storyboard?.theme || null,
+          topic,
+          duration: totalDuration,
+          timing,
+          format,
+        }),
+      },
+      "Animation Compose"
+    );
     if (
-      !resp.ok ||
       !data?.success ||
       typeof data?.data?.code !== "string" ||
       data.data.code.trim().length <= 30
@@ -510,35 +516,17 @@ export const useVideoExportState = ({
         const isMobileBrowser =
           typeof navigator !== "undefined" &&
           /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);
-        const resp = cached ? new Response(cached) : await fetch(getApiUrl("/api/render-video"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: renderBody,
-          signal: abortController.signal,
-        });
+        const cleanName = topic
+          .replace(/[^a-zA-Z0-9_-]/g, "_")
+          .slice(0, 30)
+          .replace(/_+/g, "_")
+          .replace(/^_|_$/g, "") || "SparkReel";
+        const fileName = `${cleanName}_${Math.round(totalDuration)}s_Reel.mp4`;
 
-        if (!resp.ok || isInvalidMediaResponse(resp)) {
-          const errBody = await resp.json().catch(() => null);
-          throw new Error(`Server render failed (HTTP ${resp.status})${errBody?.error ? `: ${errBody.error}` : ""}`);
-        }
-        const contentType = resp.headers.get("content-type") || "";
-        const headerDownloadPath = resp.headers.get("x-render-download-path");
-
-        if (contentType.includes("video/mp4")) {
-          // Direct server-rendered MP4 binary response
-          const blob = cached || await resp.blob();
-          if (blob.size < 4096) {
-            throw new Error("Server returned an empty or invalid MP4 file.");
-          }
+        const finalizeDownloadedMp4 = (blob: Blob, serverDownloadPath?: string | null) => {
           if (reuseExport && blob.size) previousExport.current = { body: renderBody, blob };
-          const cleanName = topic
-            .replace(/[^a-zA-Z0-9_-]/g, "_")
-            .slice(0, 30)
-            .replace(/_+/g, "_")
-            .replace(/^_|_$/g, "") || "SparkReel";
-          const fileName = `${cleanName}_${totalDuration}s_Reel.mp4`;
-          const directServerUrl = headerDownloadPath
-            ? getApiUrl(`${headerDownloadPath}?filename=${encodeURIComponent(fileName)}`)
+          const directServerUrl = serverDownloadPath
+            ? getApiUrl(`${serverDownloadPath}?filename=${encodeURIComponent(fileName)}`)
             : null;
           const url = isMobileBrowser && directServerUrl ? directServerUrl : URL.createObjectURL(blob);
           setDownloadUrl(url);
@@ -561,119 +549,257 @@ export const useVideoExportState = ({
               try { document.body.removeChild(a); } catch {}
             }, 1000);
           }
+        };
+
+        if (cached && cached.size >= 4096) {
+          finalizeDownloadedMp4(cached, null);
         } else {
-          // Streaming progress + --VIDEO--\n binary marker protocol
-          const reader = resp.body?.getReader();
-          if (!reader) throw new Error("The render stream could not be read.");
-          const marker = new TextEncoder().encode("--VIDEO--\n");
-          let pending = new Uint8Array(0);
-          let videoStarted = false;
-          let renderFailure: string | null = null;
-          let streamDownloadPath: string | null = headerDownloadPath;
-          const videoChunks: Uint8Array[] = [];
-          const concat = (a: Uint8Array, b: Uint8Array) => {
-            const merged = new Uint8Array(a.length + b.length);
-            merged.set(a);
-            merged.set(b, a.length);
-            return merged;
-          };
-
-          const markerIndex = (bytes: Uint8Array) => {
-            outer: for (let i = 0; i <= bytes.length - marker.length; i++) {
-              for (let j = 0; j < marker.length; j++) if (bytes[i + j] !== marker[j]) continue outer;
-              return i;
-            }
-            return -1;
-          };
-
-          const parseEvents = (bytes: Uint8Array) => {
-            const lines = new TextDecoder().decode(bytes).split("\n").filter(Boolean);
-            for (const line of lines) {
-              let event: any;
-              try { event = JSON.parse(line); } catch { continue; }
-              if (event.type === "progress") {
-                setPhase("rendering");
-                setHasMeasuredRemotionProgress(true);
-                setProgress(Math.min(88, Math.max(5, 5 + Math.floor(Number(event.progress || 0) * 83))));
-              } else if (event.type === "queue") {
-                setPhase("rendering");
-                setProgress((prev) => Math.max(prev, 3));
-              } else if (event.type === "ready" && typeof event.downloadPath === "string") {
-                streamDownloadPath = event.downloadPath;
-              } else if (event.type === "error" || event.type === "cancelled") {
-                renderFailure = event.error || "Export cancelled.";
+          // Fast path: if this reel was already finalized into a stored MP4 video, download it directly!
+          let downloadedFromStored = false;
+          if (renderedVideoUrl && !regeneratedSceneCode && !pipelineBVideoUrl) {
+            try {
+              setHasMeasuredRemotionProgress(true);
+              setProgress(75);
+              const resolvedStored = renderedVideoUrl.startsWith("/api/")
+                ? getApiUrl(renderedVideoUrl)
+                : renderedVideoUrl;
+              const storedRes = await fetch(resolvedStored, { cache: "no-store", signal: abortController.signal });
+              if (storedRes.ok && !isInvalidMediaResponse(storedRes)) {
+                const storedBlob = await storedRes.blob();
+                if (storedBlob.size >= 4096) {
+                  finalizeDownloadedMp4(storedBlob, renderedVideoUrl.startsWith("/api/") ? renderedVideoUrl : null);
+                  downloadedFromStored = true;
+                }
               }
+            } catch (storedErr: any) {
+              if (abortController.signal.aborted) throw storedErr;
+              console.warn("[VideoExport] Stored finalized MP4 unavailable, re-rendering:", storedErr?.message);
             }
-          };
+          }
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (videoStarted) {
-              videoChunks.push(value);
-              continue;
+          // Primary Cloudflare-safe async render protocol:
+          // POST /api/render-video/prepare (202 + renderHash) -> poll /status/:hash -> GET /file/:hash
+          // Never holds a single HTTP socket open for >100s and never restarts on brief network blips.
+          let asyncHandled = downloadedFromStored;
+          if (!downloadedFromStored) {
+          try {
+            const prepRes = await fetch(getApiUrl("/api/render-video/prepare"), {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...userIdHeaders() },
+              body: renderBody,
+              signal: abortController.signal,
+            });
+            const prepJson = prepRes.status !== 404 ? await prepRes.json().catch(() => null) : null;
+            if ((prepRes.ok || prepRes.status === 202) && prepJson?.success && prepJson?.renderHash) {
+              asyncHandled = true;
+              const rHash = String(prepJson.renderHash);
+              let dlPath = String(prepJson.downloadPath || `/api/render-video/file/${rHash}`);
+              let finalR2Url: string | null = prepJson.r2Url ? String(prepJson.r2Url) : null;
+              let ready = prepJson.status === "ready";
+              const pollStart = Date.now();
+              const maxPollMs = 8 * 60 * 1000;
+              let pollErrors = 0;
+              let missingCount = 0;
+
+              setHasMeasuredRemotionProgress(true);
+              setProgress(Math.max(4, Math.min(92, Math.round(Number(prepJson.progress || 0.04) * 90))));
+
+              while (!ready && Date.now() - pollStart < maxPollMs) {
+                if (abortController.signal.aborted) throw new Error("Export cancelled.");
+                await new Promise((r) => setTimeout(r, pollErrors > 0 ? 2500 : 1200));
+                if (abortController.signal.aborted) throw new Error("Export cancelled.");
+
+                let stRes: Response;
+                let stJson: any = null;
+                try {
+                  stRes = await fetch(getApiUrl(`/api/render-video/status/${encodeURIComponent(rHash)}`), {
+                    method: "GET",
+                    cache: "no-store",
+                    signal: abortController.signal,
+                  });
+                  stJson = await stRes.json().catch(() => null);
+                } catch (netErr: any) {
+                  if (abortController.signal.aborted) throw new Error("Export cancelled.");
+                  pollErrors += 1;
+                  if (pollErrors >= 20) throw netErr;
+                  continue;
+                }
+
+                if (!stRes.ok || !stJson?.success) {
+                  pollErrors += 1;
+                  if (pollErrors >= 20) {
+                    throw new Error(stJson?.error || `Render status check failed (HTTP ${stRes.status})`);
+                  }
+                  continue;
+                }
+                pollErrors = 0;
+
+                if (stJson.downloadPath) dlPath = String(stJson.downloadPath);
+                if (stJson.r2Url) finalR2Url = String(stJson.r2Url);
+                if (stJson.status === "ready") {
+                  ready = true;
+                  break;
+                }
+                if (stJson.status === "failed") {
+                  throw new Error(stJson.error || "Server MP4 render failed.");
+                }
+                if (stJson.status === "missing") {
+                  missingCount += 1;
+                  // Re-kick prepare once if container restarted mid-render; stop after 3 missing ticks
+                  if (missingCount === 2) {
+                    await fetch(getApiUrl("/api/render-video/prepare"), {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", ...userIdHeaders() },
+                      body: renderBody,
+                      signal: abortController.signal,
+                    }).catch(() => {});
+                  } else if (missingCount >= 5) {
+                    throw new Error("Render job was interrupted on server. Tap Retry to download.");
+                  }
+                  continue;
+                }
+                missingCount = 0;
+                const p = Number(stJson.progress || 0);
+                setProgress((prev) => Math.max(prev, Math.min(94, 4 + Math.round(p * 90))));
+              }
+
+              if (!ready) {
+                throw new Error("MP4 render timed out. Please retry.");
+              }
+
+              // Persist finalized MP4 URL back onto the reel so future revisits & downloads are instant!
+              if (!regeneratedSceneCode && !pipelineBVideoUrl) {
+                onVideoFinalized?.(finalR2Url || dlPath);
+              }
+
+              setProgress(96);
+              const fileRes = await fetch(
+                getApiUrl(`${dlPath}?filename=${encodeURIComponent(fileName)}`),
+                { method: "GET", cache: "no-store", signal: abortController.signal }
+              );
+              if (!fileRes.ok || isInvalidMediaResponse(fileRes)) {
+                throw new Error(`Could not download rendered MP4 (HTTP ${fileRes.status}).`);
+              }
+              const blob = await fileRes.blob();
+              if (blob.size < 4096) {
+                throw new Error("Server returned an empty or incomplete MP4 file.");
+              }
+              finalizeDownloadedMp4(blob, dlPath);
             }
-            pending = concat(pending, value);
-            const index = markerIndex(pending);
-            if (index >= 0) {
-              parseEvents(pending.slice(0, index));
-              const firstVideoBytes = pending.slice(index + marker.length);
-              if (firstVideoBytes.length) videoChunks.push(firstVideoBytes);
-              videoStarted = true;
-              pending = new Uint8Array(0);
+          } catch (prepErr: any) {
+            if (asyncHandled || abortController.signal.aborted) {
+              throw prepErr;
+            }
+            console.warn("[VideoExport] /render-video/prepare unavailable, using streaming /render-video:", prepErr?.message);
+          }
+          }
+
+          if (!asyncHandled) {
+            const resp = await fetch(getApiUrl("/api/render-video"), {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...userIdHeaders() },
+              body: renderBody,
+              signal: abortController.signal,
+            });
+
+            if (!resp.ok || isInvalidMediaResponse(resp)) {
+              const errBody = await resp.json().catch(() => null);
+              throw new Error(`Server render failed (HTTP ${resp.status})${errBody?.error ? `: ${errBody.error}` : ""}`);
+            }
+            const contentType = resp.headers.get("content-type") || "";
+            const headerDownloadPath = resp.headers.get("x-render-download-path");
+
+            if (contentType.includes("video/mp4")) {
+              const blob = await resp.blob();
+              if (blob.size < 4096) {
+                throw new Error("Server returned an empty or invalid MP4 file.");
+              }
+              finalizeDownloadedMp4(blob, headerDownloadPath);
             } else {
-              const lastLineEnd = pending.lastIndexOf(10);
-              if (lastLineEnd >= 0) {
-                parseEvents(pending.slice(0, lastLineEnd + 1));
-                pending = pending.slice(lastLineEnd + 1);
+              // Streaming progress + --VIDEO--\n binary marker protocol
+              const reader = resp.body?.getReader();
+              if (!reader) throw new Error("The render stream could not be read.");
+              const marker = new TextEncoder().encode("--VIDEO--\n");
+              let pending = new Uint8Array(0);
+              let videoStarted = false;
+              let renderFailure: string | null = null;
+              let streamDownloadPath: string | null = headerDownloadPath;
+              const videoChunks: Uint8Array[] = [];
+              const concat = (a: Uint8Array, b: Uint8Array) => {
+                const merged = new Uint8Array(a.length + b.length);
+                merged.set(a);
+                merged.set(b, a.length);
+                return merged;
+              };
+
+              const markerIndex = (bytes: Uint8Array) => {
+                outer: for (let i = 0; i <= bytes.length - marker.length; i++) {
+                  for (let j = 0; j < marker.length; j++) if (bytes[i + j] !== marker[j]) continue outer;
+                  return i;
+                }
+                return -1;
+              };
+
+              const parseEvents = (bytes: Uint8Array) => {
+                const lines = new TextDecoder().decode(bytes).split("\n").filter(Boolean);
+                for (const line of lines) {
+                  let event: any;
+                  try { event = JSON.parse(line); } catch { continue; }
+                  if (event.type === "progress") {
+                    setPhase("rendering");
+                    setHasMeasuredRemotionProgress(true);
+                    setProgress(Math.min(88, Math.max(5, 5 + Math.floor(Number(event.progress || 0) * 83))));
+                  } else if (event.type === "queue") {
+                    setPhase("rendering");
+                    setProgress((prev) => Math.max(prev, 3));
+                  } else if (event.type === "ready" && typeof event.downloadPath === "string") {
+                    streamDownloadPath = event.downloadPath;
+                  } else if (event.type === "error" || event.type === "cancelled") {
+                    renderFailure = event.error || "Export cancelled.";
+                  }
+                }
+              };
+
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (videoStarted) {
+                  videoChunks.push(value);
+                  continue;
+                }
+                pending = concat(pending, value);
+                const index = markerIndex(pending);
+                if (index >= 0) {
+                  parseEvents(pending.slice(0, index));
+                  const firstVideoBytes = pending.slice(index + marker.length);
+                  if (firstVideoBytes.length) videoChunks.push(firstVideoBytes);
+                  videoStarted = true;
+                  pending = new Uint8Array(0);
+                } else {
+                  const lastLineEnd = pending.lastIndexOf(10);
+                  if (lastLineEnd >= 0) {
+                    parseEvents(pending.slice(0, lastLineEnd + 1));
+                    pending = pending.slice(lastLineEnd + 1);
+                  }
+                }
               }
+
+              if (!videoStarted) {
+                parseEvents(pending);
+                throw new Error(renderFailure || "Remotion did not return a rendered video.");
+              }
+
+              const blobParts: BlobPart[] = videoChunks.map((chunk) => {
+                const copy = new Uint8Array(chunk.byteLength);
+                copy.set(chunk);
+                return copy.buffer;
+              });
+              const blob = new Blob(blobParts, { type: "video/mp4" });
+              if (blob.size < 4096) {
+                throw new Error("Rendered MP4 stream was empty or incomplete.");
+              }
+              finalizeDownloadedMp4(blob, streamDownloadPath);
             }
-          }
-
-          if (!videoStarted) {
-            parseEvents(pending);
-            throw new Error(renderFailure || "Remotion did not return a rendered video.");
-          }
-
-          const blobParts: BlobPart[] = videoChunks.map((chunk) => {
-            const copy = new Uint8Array(chunk.byteLength);
-            copy.set(chunk);
-            return copy.buffer;
-          });
-          const blob = new Blob(blobParts, { type: "video/mp4" });
-          if (blob.size < 4096) {
-            throw new Error("Rendered MP4 stream was empty or incomplete.");
-          }
-          if (reuseExport && blob.size) previousExport.current = { body: renderBody, blob };
-          const cleanName = topic
-            .replace(/[^a-zA-Z0-9_-]/g, "_")
-            .slice(0, 30)
-            .replace(/_+/g, "_")
-            .replace(/^_|_$/g, "") || "SparkReel";
-          const fileName = `${cleanName}_${totalDuration}s_Reel.mp4`;
-          const directServerUrl = streamDownloadPath
-            ? getApiUrl(`${streamDownloadPath}?filename=${encodeURIComponent(fileName)}`)
-            : null;
-          const url = isMobileBrowser && directServerUrl ? directServerUrl : URL.createObjectURL(blob);
-          setDownloadUrl(url);
-          setExportedBlob(blob);
-          setExportedFilename(fileName);
-          setExportFormat("mp4");
-          setRenderedFps(30);
-          setExportComplete(true);
-          setProgress(100);
-          renderedOk = true;
-
-          // Desktop auto-downloads; mobile keeps the rendered Blob ready for 1-tap Save to Gallery
-          if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = fileName;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => {
-              try { document.body.removeChild(a); } catch {}
-            }, 1000);
           }
         }
       } catch (err: any) {

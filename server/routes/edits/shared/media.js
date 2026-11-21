@@ -324,16 +324,19 @@ export async function extractAudioOnlyFromFile(inputPath, outMp3Path) {
   return outMp3Path;
 }
 
-export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType = 'audio/mpeg', durationSec = 15 }) {
+export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType = 'audio/mpeg', durationSec = 15, nova3Only = false }) {
   if (!audioBuffer || audioBuffer.length === 0) {
     return { transcript: '', words: [], segments: [], englishSummary: '' };
   }
 
   // 1. PRIMARY: Deepgram Nova-3 (fast, word-accurate ASR)
   const deepgramKey = (process.env.DEEPGRAM_API_KEY || '').trim();
+  if (nova3Only && !deepgramKey) {
+    throw new Error('DEEPGRAM_API_KEY is not configured; Deepgram Nova-3 is required for this transcription.');
+  }
   if (deepgramKey) {
     try {
-      const model = process.env.DEEPGRAM_MODEL || 'nova-3';
+      const model = nova3Only ? 'nova-3' : (process.env.DEEPGRAM_MODEL || 'nova-3');
       const qs = new URLSearchParams({
         model,
         smart_format: 'true',
@@ -392,7 +395,13 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
         };
       }
     } catch (dgErr) {
+      if (nova3Only) {
+        throw new Error(`Deepgram Nova-3 transcription failed: ${dgErr?.message || dgErr}`);
+      }
       console.warn('[transcribeAudioBuffer Deepgram Nova-3] fallback to Whisper:', dgErr?.message);
+    }
+    if (nova3Only) {
+      throw new Error('Deepgram Nova-3 returned no word timestamps for this audio.');
     }
   }
 
@@ -466,11 +475,12 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
       temperature: 0.1,
       maxOutputTokens: 4096,
       preferredModels: [
-        process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-3.5-transcribe',
+        process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-4-neon',
         'gemini-3.8-flash',
-        'gemini-4-argon'
+        'gemini-4-hydrogen',
+        'gemini-4-argon',
       ],
-      timeoutMs: 45000,
+      timeoutMs: 120000,
     });
     const parsed = extractJsonObject(res.text);
     const transcript = String(parsed?.transcript || '').trim();

@@ -1,5 +1,6 @@
 export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, background = '#0B0C10', ink = '#FFFFFF' } = {}) {
   const safeCode = JSON.stringify(sparkCode || '');
+  const usesThree = /\bTHREE\b|from\s+['"]three['"]|require\(\s*['"]three['"]\s*\)/.test(String(sparkCode || ''));
   return `<!doctype html>
 <html>
 <head>
@@ -12,6 +13,11 @@ export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, 
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/framer-motion@11.11.17/dist/framer-motion.js"></script>
   <script src="https://unpkg.com/lucide-react@0.468.0/dist/umd/lucide-react.min.js"></script>
+  ${usesThree ? `<script>
+  window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/three.module.js')
+    .catch(function(){ return import('https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.1/three.module.min.js'); })
+    .then(function(mod){ window.THREE = mod; return mod; });
+  </script>` : ''}
   <script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -166,53 +172,64 @@ export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, 
       if (name === 'react-dom' || name === 'react-dom/client') return window.ReactDOM;
       if (name === 'framer-motion' || name === 'motion' || name === 'motion/react') return window.Motion || window.FramerMotion;
       if (name === 'lucide-react') return window.LucideReact;
+      if (name === 'three') return window.THREE;
       if (name === './clay-kit' || name === 'clay-kit' || name.indexOf('clay-kit') !== -1) return window.ClayKit;
       return {};
     }
 
-    try {
-      const rawCode = ${safeCode};
-      const cleaned = rawCode.trim()
-        .replace(new RegExp('^' + String.fromCharCode(96, 96, 96) + '(?:tsx|jsx|typescript|javascript)?\\\\s*\\\\r?\\\\n', 'i'), '')
-        .replace(new RegExp('\\\\r?\\\\n' + String.fromCharCode(96, 96, 96) + '\\\\s*$', ''), '')
-        .replace(/[\\u201C\\u201D\\u201E]/g, '"')
-        .replace(/[\\u2018\\u2019]/g, "'")
-        .replace(new RegExp("[\\\\u200B-\\\\u200D\\\\uFEFF]", "g"), "")
-        .trim();
+    function bootSparkReel() {
+      try {
+        const rawCode = ${safeCode};
+        const cleaned = rawCode.trim()
+          .replace(new RegExp('^' + String.fromCharCode(96, 96, 96) + '(?:tsx|jsx|typescript|javascript)?\\\\s*\\\\r?\\\\n', 'i'), '')
+          .replace(new RegExp('\\\\r?\\\\n' + String.fromCharCode(96, 96, 96) + '\\\\s*$', ''), '')
+          .replace(/[\\u201C\\u201D\\u201E]/g, '"')
+          .replace(/[\\u2018\\u2019]/g, "'")
+          .replace(new RegExp("[\\\\u200B-\\\\u200D\\\\uFEFF]", "g"), "")
+          .trim();
 
-      const transformed = Babel.transform(cleaned, {
-        presets: [['env', { modules: 'commonjs' }], ['react', { runtime: 'classic' }], 'typescript'],
-        filename: 'reel.tsx'
-      }).code;
+        const transformed = Babel.transform(cleaned, {
+          presets: [['env', { modules: 'commonjs' }], ['react', { runtime: 'classic' }], 'typescript'],
+          filename: 'reel.tsx'
+        }).code;
 
-      const module = { exports: {} };
-      new Function('React', 'require', 'module', 'exports', transformed)(window.React, requireModule, module, module.exports);
-      const ComponentToRender = module.exports.default || module.exports.GeneratedReel || module.exports.FullReel || module.exports.SparkStoryReel || module.exports.GeneratedComponent;
-      if (!ComponentToRender) throw new Error('No exported React component found.');
+        const module = { exports: {} };
+        new Function('React', 'require', 'module', 'exports', transformed)(window.React, requireModule, module, module.exports);
+        const ComponentToRender = module.exports.default || module.exports.GeneratedReel || module.exports.FullReel || module.exports.SparkStoryReel || module.exports.GeneratedComponent;
+        if (!ComponentToRender) throw new Error('No exported React component found.');
 
-      const root = ReactDOM.createRoot(document.getElementById('root'));
-      const TOTAL_DURATION = ${Number(duration) || 15};
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        const TOTAL_DURATION = ${Number(duration) || 15};
 
-      window.renderFrame = function(timeSec) {
-        const safeTime = Number.isFinite(timeSec) ? Math.max(0, Math.min(TOTAL_DURATION, timeSec)) : 0;
-        ReactDOM.flushSync(() => {
-          root.render(React.createElement(ComponentToRender, {
-            currentTime: safeTime,
-            time: safeTime,
-            duration: TOTAL_DURATION,
-            fps: ${Number(fps) || 30},
-            width: 1080,
-            height: 1920,
-            isPlaying: false
-          }));
-        });
-      };
+        window.renderFrame = function(timeSec) {
+          const safeTime = Number.isFinite(timeSec) ? Math.max(0, Math.min(TOTAL_DURATION, timeSec)) : 0;
+          ReactDOM.flushSync(() => {
+            root.render(React.createElement(ComponentToRender, {
+              currentTime: safeTime,
+              time: safeTime,
+              duration: TOTAL_DURATION,
+              fps: ${Number(fps) || 30},
+              width: 1080,
+              height: 1920,
+              isPlaying: false
+            }));
+          });
+        };
 
-      window.renderFrame(0);
-      window.__SPARK_READY__ = true;
-    } catch (err) {
-      console.error('[SparkRenderHtml Error]', err);
-      window.__SPARK_ERROR__ = err.message || String(err);
+        window.renderFrame(0);
+        window.__SPARK_READY__ = true;
+      } catch (err) {
+        console.error('[SparkRenderHtml Error]', err);
+        window.__SPARK_ERROR__ = err.message || String(err);
+      }
+    }
+
+    if (window.__SPARK_THREE_READY__ && typeof window.__SPARK_THREE_READY__.then === 'function') {
+      window.__SPARK_THREE_READY__.then(bootSparkReel, function(err) {
+        window.__SPARK_ERROR__ = (err && err.message) || 'Failed to load Three.js for render';
+      });
+    } else {
+      bootSparkReel();
     }
   </script>
 </body>

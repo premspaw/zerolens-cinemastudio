@@ -32,6 +32,7 @@ export interface StudioMobilePreviewSheetProps {
   setIsExportModalOpen: (open: boolean) => void;
   galleryClips: GalleryClipItem[];
   soundEffectsEnabled?: boolean;
+  onVideoFinalized?: (url: string) => void;
   handleRecreateSingleScene: (
     msg: any,
     sceneIdx: number,
@@ -70,6 +71,7 @@ export default function StudioMobilePreviewSheet({
   setIsExportModalOpen,
   galleryClips,
   soundEffectsEnabled = true,
+  onVideoFinalized,
   handleRecreateSingleScene,
 }: StudioMobilePreviewSheetProps) {
   if (!isMobilePreviewOpen || !hasBeats) return null;
@@ -140,6 +142,8 @@ export default function StudioMobilePreviewSheet({
                 <PreviewCard
                   videoUrl={activeMessage?.videoUrl}
                   finalDownloadUrl={activeMessage?.finalDownloadUrl}
+                  renderedVideoUrl={activeMessage?.renderedVideoUrl}
+                  onVideoFinalized={onVideoFinalized}
                   audioStory={activeMessage?.audioStory}
                   proceduralStory={activeMessage?.proceduralStory}
                   editPlan={activeMessage?.editPlan}

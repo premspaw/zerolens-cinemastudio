@@ -90,7 +90,7 @@ function isRealReel(m: any): boolean {
   // If it's a showcase reel but has user-generated sparkCode or edits, it IS a real reel and MUST be saved!
   if (SHOWCASE_IDS.has(m.id) && !m?.sparkCode) return false;
   return Boolean(
-    m?.generationStatus || m?.sparkCode || m?.videoUrl || m?.pipelineBRunId || m?.audioStory || m?.proceduralStory
+    m?.generationStatus || m?.sparkCode || m?.renderedVideoUrl || m?.videoUrl || m?.pipelineBRunId || m?.audioStory || m?.proceduralStory
   );
 }
 
@@ -699,6 +699,7 @@ export function useZeroEditsStudio() {
                     cm?.generationStatus === "rendering") &&
                   !cm?.pipelineBRunId &&
                   !cm?.sparkCode &&
+                  !cm?.renderedVideoUrl &&
                   !cm?.videoUrl &&
                   !cm?.audioStory &&
                   !cm?.proceduralStory;
@@ -716,7 +717,7 @@ export function useZeroEditsStudio() {
                     : cm
                 );
               } else {
-                const hasCode = Boolean(cm.sparkCode || existing.sparkCode);
+                const hasCode = Boolean(cm.sparkCode || existing.sparkCode || cm.renderedVideoUrl || existing.renderedVideoUrl);
                 const mergedStatus = hasCode
                   ? "ready"
                   : cm.generationStatus || existing.generationStatus;
@@ -736,6 +737,7 @@ export function useZeroEditsStudio() {
                   ...cm,
                   ownerUserId: effectiveUserId,
                   sparkCode: cm.sparkCode || existing.sparkCode || "",
+                  renderedVideoUrl: cm.renderedVideoUrl || existing.renderedVideoUrl,
                   storyboard: cm.storyboard || existing.storyboard,
                   beats:
                     Array.isArray(cm.beats) && cm.beats.length > 0
@@ -1468,8 +1470,8 @@ export function useZeroEditsStudio() {
     ) return;
 
     const isExplicitRetake = forceRegenerate === true;
-    // If we already have valid sparkCode and this is a reload attempt, do NOT wipe the code!
-    if (!isExplicitRetake && targetMessage.sparkCode && targetMessage.sparkCode.length > 50) {
+    // If we already have a finalized video or valid sparkCode and this is NOT an explicit retake, NEVER re-call /api/code!
+    if (!isExplicitRetake && (targetMessage.renderedVideoUrl || (targetMessage.sparkCode && targetMessage.sparkCode.length > 50))) {
       updateMessage(targetMessage.id, {
         generationStatus: "ready",
         generationError: undefined,
@@ -1478,7 +1480,7 @@ export function useZeroEditsStudio() {
       return;
     }
 
-    if (!sb) return handleOpenFullReel({ ...targetMessage, sparkCode: targetMessage.sparkCode || "" });
+    if (!sb) return handleOpenFullReel({ ...targetMessage, sparkCode: targetMessage.sparkCode || "" }, 0, { allowCodeGen: isExplicitRetake });
     const durationNum =
       sb.duration || Number((targetMessage.timing || timing).replace("s", "")) || 10;
     const retakeEngine = targetMessage.engine || engine;
@@ -1542,6 +1544,7 @@ export function useZeroEditsStudio() {
       if (codeJson.success && codeJson.data?.code) {
         updateMessage(targetMessage.id, {
           sparkCode: codeJson.data.code,
+          renderedVideoUrl: undefined,
           generationStatus: "ready",
           generationError: undefined,
           tokenUsage: addTokenUsage(targetMessage.tokenUsage, codeJson.data.tokenUsage),
@@ -1603,9 +1606,10 @@ export function useZeroEditsStudio() {
       /\.(mp4|mov|m4v|mkv|avi)$/i.test(file.name);
     if (!isAudio && !isVideo) return;
 
-    const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB server limit
+    const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB Z Animator upload limit
     if (file.size > MAX_UPLOAD_BYTES) {
-      setAudioVoiceoverName(`${file.name.slice(0, 22)}... (Too large > 100 MB)`);
+      setAudioVoiceoverName(`${file.name.slice(0, 20)}... (Max 25 MB)`);
+      setAudioVoiceoverDuration(null);
       setAudioVoiceoverOverLimit(true);
       audioVoiceoverFileRef.current = null;
       return;
@@ -1623,7 +1627,8 @@ export function useZeroEditsStudio() {
       probe.onloadedmetadata = () => {
         if (Number.isFinite(probe.duration)) {
           setAudioVoiceoverDuration(probe.duration);
-          setAudioVoiceoverOverLimit(probe.duration > MAX_AUDIO_STORY_DURATION_SEC);
+          const isOverDuration = probe.duration > MAX_AUDIO_STORY_DURATION_SEC + 0.5;
+          setAudioVoiceoverOverLimit(isOverDuration);
         }
       };
       probe.src = url;
@@ -1657,6 +1662,16 @@ export function useZeroEditsStudio() {
   const handleReferenceImageFile = (file: File | undefined) => {
     if (!file) return;
     if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) return;
+    const MAX_REF_IMG_BYTES = 10 * 1024 * 1024; // 10 MB reference image limit
+    if (file.size > MAX_REF_IMG_BYTES) {
+      notifyCredits({
+        type: "error",
+        amount: 0,
+        reason: "Reference image too large",
+        message: "Max 10 MB allowed for reference images",
+      });
+      return;
+    }
     referenceImageFileRef.current = file;
     setReferenceImageName(file.name.length > 24 ? `${file.name.slice(0, 21)}...` : file.name);
     try {
@@ -1938,6 +1953,7 @@ export function useZeroEditsStudio() {
           beats: finalBeats,
           storyboard: nextStoryboard,
           sparkCode: updatedCode,
+          renderedVideoUrl: undefined,
           generationStatus: "ready",
           generationError: undefined,
           text: `✨ Recreated Scene ${sceneIndex + 1} (${data.updatedBeat.start}s–${data.updatedBeat.end}s)! The Hook and all other scenes were preserved untouched.`,
@@ -2030,9 +2046,13 @@ export function useZeroEditsStudio() {
       }
 
       const explicitScript = editScript.trim();
+      const hasEmbeddedDialogue =
+        /(?:^|\n)\s*[A-Z][a-zA-Z0-9 _-]{1,22}\s*:\s*\S+/.test(userNote) ||
+        /\b(dialogue|dialog|voiceover|narrat|says?|speaks?)\b/i.test(userNote) ||
+        /["“][^"”]{8,}["”]/.test(userNote);
       const customScript =
         explicitScript ||
-        (userNote.length > 220 || userNote.split("\n").filter(Boolean).length >= 3
+        (userNote.length > 160 || userNote.split("\n").filter(Boolean).length >= 2 || hasEmbeddedDialogue
           ? userNote
           : "");
 
@@ -2040,8 +2060,9 @@ export function useZeroEditsStudio() {
 
       if (
         audioFile &&
-        audioVoiceoverDuration !== null &&
-        audioVoiceoverDuration > MAX_AUDIO_STORY_DURATION_SEC
+        (audioVoiceoverOverLimit ||
+          (audioVoiceoverDuration !== null &&
+            audioVoiceoverDuration > MAX_AUDIO_STORY_DURATION_SEC + 0.5))
       ) {
         setAudioVoiceoverOverLimit(true);
         return;
@@ -2165,15 +2186,19 @@ export function useZeroEditsStudio() {
         }
       }
 
-      // 1. Resolve template: if activeFormat === "auto" ("AI Decides"), call /api/ai-decide
+      // 1. Resolve template: if activeFormat === "auto" (no template selected), call /api/ai-decide
+      //    and preserve any customStyle so user-described brand-new styles are honored 100%.
+      const isNoTemplateSelected = activeFormat === "auto";
       let effectiveFormat: FormatType = activeFormat;
       let aiDecisionNote = "";
       let aiVisualDirection = "";
       let aiReferenceAnalysis = "";
+      let aiCustomStyle: any = null;
+      let aiIsCustomStyle = false;
       let decidedProceduralStyle = "auto";
       let decidedImageStoryStyle = "auto";
 
-      if (activeFormat === "auto") {
+      if (isNoTemplateSelected) {
         try {
           const decideRes = await fetch("/api/ai-decide", {
             method: "POST",
@@ -2192,6 +2217,11 @@ export function useZeroEditsStudio() {
             aiDecisionNote = decideData.reason || "";
             if (decideData.visualDirection) aiVisualDirection = String(decideData.visualDirection);
             if (decideData.referenceAnalysis) aiReferenceAnalysis = String(decideData.referenceAnalysis);
+            if (decideData.isCustomStyle) aiIsCustomStyle = true;
+            if (decideData.customStyle && typeof decideData.customStyle === "object") {
+              aiCustomStyle = decideData.customStyle;
+              aiIsCustomStyle = true;
+            }
             if (decideData.proceduralStyle) decidedProceduralStyle = decideData.proceduralStyle;
             if (decideData.imageStoryStyle) decidedImageStoryStyle = decideData.imageStoryStyle;
           }
@@ -2200,16 +2230,16 @@ export function useZeroEditsStudio() {
         }
       }
 
-      // 2a. Route: Story-Beat Comic Reel (story-beat-reel-template: Hydrogen + Nano Banana Lite + render_story_reel.py)
+      // 2a. Route: Image Story (fast beat-synced Nano Banana Lite illustrated story reel)
       if (effectiveFormat === "storyBeatReel") {
         const clientRunId = `sbr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         updateMessage(userMsgId, {
           text: audioFile
-            ? `Story-Beat Comic • Voiceover: ${audioFile.name} (${Math.round(audioVoiceoverDuration || 0)}s)${userNote ? ` • ${userNote}` : ""}`
-            : `Story-Beat Comic: ${trimmedPrompt}`,
+            ? `Image Story • Audio uploaded (${Math.round(audioVoiceoverDuration || 0)}s)${userNote ? ` • ${userNote}` : ""}`
+            : `Image Story: ${trimmedPrompt}`,
         });
         updateMessage(botMsgId, {
-          text: "Creating your beat-synced illustrated story reel...",
+          text: "Creating your fast-beat illustrated Image Story...",
           typing: true,
           generationStatus: "storyboarding",
           topic: trimmedPrompt,
@@ -2240,10 +2270,19 @@ export function useZeroEditsStudio() {
               method: "POST",
               body: formData,
             },
-            "Zee"
+            "Image Story",
+            "/api/edits/jobs",
+            ({ progressText, elapsedMs }) => {
+              if (progressText) {
+                const mins = elapsedMs && elapsedMs >= 60000
+                  ? `${Math.floor(elapsedMs / 60000)}m ${Math.floor((elapsedMs % 60000) / 1000)}s`
+                  : "";
+                setGeneratingStep(mins ? `${progressText} (${mins})` : progressText);
+              }
+            }
           );
           if (!res?.success || !res?.data) {
-            throw new Error(res?.error || "Failed to generate Story-Beat Comic reel");
+            throw new Error(res?.error || "Failed to generate Image Story reel");
           }
           const payload = res.data;
           updateMessage(botMsgId, {
@@ -2252,8 +2291,8 @@ export function useZeroEditsStudio() {
             generationError: undefined,
             format: "storyBeatReel",
             aspectRatio: "9:16",
-            timing: payload.timing || "35s",
-            text: `Your Story-Beat Comic reel is ready (${payload.beats?.length || 0} illustrated beats).`,
+            timing: payload.timing || "20s",
+            text: `Your Image Story reel is ready (${payload.beats?.length || 0} illustrated beats with audio).`,
             beats: payload.beats || [],
             ...(payload.tokenUsage ? { tokenUsage: payload.tokenUsage } : {}),
             ...(payload.shortsCharged !== undefined ? { shortsCharged: payload.shortsCharged } : {}),
@@ -2270,8 +2309,8 @@ export function useZeroEditsStudio() {
           updateMessage(botMsgId, {
             typing: false,
             generationStatus: "error",
-            generationError: err?.message || "Failed to generate Story-Beat Comic reel",
-            text: `Story-Beat Comic error: ${err?.message || "Generation failed"}`,
+            generationError: err?.message || "Failed to generate Image Story reel",
+            text: `Image Story error: ${err?.message || "Generation failed"}`,
           });
         } finally {
           setIsGenerating(false);
@@ -2344,25 +2383,24 @@ export function useZeroEditsStudio() {
             formData.append("referenceImage", refImgFile);
           }
 
-          // Storyteller 2 rides the long-existing /api/audio-story endpoint
-          // with pipeline=imageStory2 (appended above) — never a new route,
-          // so it cannot 404 on a backend that predates the v2 endpoint.
-          let response = await fetch("/api/audio-story", {
-            method: "POST",
-            body: formData,
-          });
-          // Belt-and-braces: if a newer backend prefers the dedicated v2
-          // route and this one 404s, retry there once.
-          if (isStory2 && response.status === 404) {
-            response = await fetch("/api/audio-story-2", {
+          // Storyteller 1 & 2 run through async job polling (?async=1) so long
+          // uploaded-audio stories (2–5+ min for transcription, image generation &
+          // FFmpeg rendering) never hit Cloudflare's 100s HTTP 524 origin timeout.
+          const data = await fetchGenerationWithPolling(
+            "/api/audio-story",
+            {
               method: "POST",
+              headers: userId ? { "x-user-id": userId } : {},
               body: formData,
-            });
-          }
-
-          const data = await response.json();
-          if (!response.ok || !data.success) {
-            throw new Error(data.error || "Failed to direct image storytelling animation");
+            },
+            storyLabel,
+            "/api/edits/jobs",
+            ({ progressText }) => {
+              if (progressText) setGeneratingStep(progressText);
+            }
+          );
+          if (!data?.success) {
+            throw new Error(data?.error || "Failed to direct image storytelling animation");
           }
 
           const beats: Beat[] = (data.beats || []).map((b: any) => ({
@@ -2442,6 +2480,12 @@ export function useZeroEditsStudio() {
               .catch(() => {});
           }
         } catch (err: any) {
+          await (refund as any)("zeroedits_script_gen", reelShorts);
+          notifyCredits({
+            type: "refunded",
+            amount: reelShorts,
+            reason: "Generation failed — refunded",
+          });
           updateMessage(botMsgId, {
             typing: false,
             generationStatus: "error",
@@ -2484,39 +2528,71 @@ export function useZeroEditsStudio() {
 
       const typingMessage = { id: botMsgId };
 
-      const stepTimer1 = setTimeout(() => {
-        setGeneratingStep("Writing the scenes & visual elements...");
-      }, 1200);
-
-      const stepTimer2 = setTimeout(() => {
-        setGeneratingStep("Directing camera & motion choreography...");
-      }, 2400);
+      let stepTimer1: ReturnType<typeof setTimeout> | null = null;
+      let stepTimer2: ReturnType<typeof setTimeout> | null = null;
 
       try {
-        // Optional uploaded audio / video-audio transcription (supports any language)
+        // Optional uploaded audio / video-audio transcription (supports any language).
+        // Uses async job polling so large audio/video files never hit Cloudflare 100s timeout.
         let uploadedTranscript = customScript;
+        let uploadedAudioSegments: Array<{ start: number; end: number; text: string }> = [];
         let uploadedVoiceTracks: VoiceTrack[] | undefined = undefined;
+        let resolvedAudioDur = audioVoiceoverDuration || 0;
+
         if (audioFile && audioVoiceoverUrl) {
           let resolvedTrackUrl = audioVoiceoverUrl;
           let probedDur = audioVoiceoverDuration || 0;
+          setGeneratingStep("Listening to & transcribing your uploaded audio...");
           try {
             const tForm = new FormData();
             tForm.append("audio", audioFile);
-            const tRes = await fetch("/api/transcribe-audio", { method: "POST", body: tForm });
-            const tJson = await tRes.json().catch(() => null);
+            const tJson = await fetchGenerationWithPolling(
+              "/api/transcribe-audio",
+              {
+                method: "POST",
+                headers: userId ? { "x-user-id": userId } : {},
+                body: tForm,
+              },
+              "Audio Transcription",
+              "/api/edits/jobs",
+              ({ progressText }) => {
+                if (progressText) setGeneratingStep(progressText);
+              }
+            );
             if (tJson?.transcript) {
               uploadedTranscript = tJson.englishSummary
                 ? `${tJson.transcript}\n\n[Meaning: ${tJson.englishSummary}]`
                 : tJson.transcript;
             }
-            if (tJson?.extractedAudioDataUrl) {
+            if (Array.isArray(tJson?.segments) && tJson.segments.length > 0) {
+              uploadedAudioSegments = tJson.segments;
+            }
+            if (tJson?.audioUrl) {
+              resolvedTrackUrl = tJson.audioUrl;
+            } else if (tJson?.extractedAudioDataUrl) {
               resolvedTrackUrl = tJson.extractedAudioDataUrl;
             }
             if (typeof tJson?.duration === "number" && tJson.duration > 0) {
               probedDur = tJson.duration;
             }
-          } catch {}
-          const uploadDur = probedDur || Number(timing.replace("s", "")) || 15;
+          } catch (transcribeErr: any) {
+            if (!userNote && !customScript) {
+              throw new Error(
+                `Could not transcribe uploaded audio (${transcribeErr?.message || "transcription error"}). Please retry or add a short prompt.`
+              );
+            }
+            console.warn("[Z Animator] Audio transcription warning (continuing with user prompt/script):", transcribeErr?.message || transcribeErr);
+          }
+          if (!uploadedTranscript && !userNote && !customScript) {
+            throw new Error(
+              "Could not detect clear speech in the uploaded audio. Add a short visual prompt or script so Z Animator knows what to recreate."
+            );
+          }
+          resolvedAudioDur = Math.min(
+            MAX_AUDIO_STORY_DURATION_SEC,
+            probedDur || audioVoiceoverDuration || 0
+          );
+          const uploadDur = resolvedAudioDur || Math.min(MAX_AUDIO_STORY_DURATION_SEC, Number(timing.replace("s", "")) || 15);
           uploadedVoiceTracks = [
             {
               id: `upload-${Date.now()}`,
@@ -2530,10 +2606,24 @@ export function useZeroEditsStudio() {
           ];
         }
 
+        const effectiveTopic =
+          userNote ||
+          (uploadedTranscript
+            ? uploadedTranscript.split(/[\n.!?]/).map((s) => s.trim()).find(Boolean)?.slice(0, 140) || trimmed
+            : trimmed);
+
         const effectiveTiming =
-          audioFile && audioVoiceoverDuration
-            ? `${Math.max(5, Math.round(audioVoiceoverDuration))}s`
+          audioFile && resolvedAudioDur > 0
+            ? `${Math.max(5, Math.min(MAX_AUDIO_STORY_DURATION_SEC, Math.round(resolvedAudioDur)))}s`
             : timing;
+
+        setGeneratingStep(`Directing ${effectiveFormat} storyboard (${effectiveTiming})...`);
+        stepTimer1 = setTimeout(() => {
+          setGeneratingStep("Writing the scenes & visual elements...");
+        }, 2500);
+        stepTimer2 = setTimeout(() => {
+          setGeneratingStep("Directing camera & motion choreography...");
+        }, 5000);
 
         const json = await fetchGenerationWithPolling(
           "/api/generate",
@@ -2541,9 +2631,12 @@ export function useZeroEditsStudio() {
             method: "POST",
             headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
             body: JSON.stringify({
-              prompt: trimmed,
+              prompt: effectiveTopic,
               userScript: uploadedTranscript,
+              audioSegments: uploadedAudioSegments.length > 0 ? uploadedAudioSegments : undefined,
               format: effectiveFormat,
+              customStyleMode: Boolean(isNoTemplateSelected && aiIsCustomStyle),
+              customStyle: aiCustomStyle || undefined,
               engine,
               timing: effectiveTiming,
               voice,
@@ -2558,10 +2651,18 @@ export function useZeroEditsStudio() {
               internetSearch: Boolean(isInternetEnabled),
             }),
           },
-          "Zee"
+          "Zee",
+          "/api/edits/jobs",
+          ({ progressText }) => {
+            if (progressText) {
+              if (stepTimer1) { clearTimeout(stepTimer1); stepTimer1 = null; }
+              if (stepTimer2) { clearTimeout(stepTimer2); stepTimer2 = null; }
+              setGeneratingStep(progressText);
+            }
+          }
         );
-        clearTimeout(stepTimer1);
-        clearTimeout(stepTimer2);
+        if (stepTimer1) { clearTimeout(stepTimer1); stepTimer1 = null; }
+        if (stepTimer2) { clearTimeout(stepTimer2); stepTimer2 = null; }
 
         if (json.success && json.data) {
           const lockedFormat = (json.data.format || effectiveFormat) as FormatType;
@@ -2750,12 +2851,22 @@ export function useZeroEditsStudio() {
                   duration: totalReelDuration,
                   timing: `${Math.round(totalReelDuration)}s`,
                   format: lockedFormat,
+                  customStyleMode: Boolean(isNoTemplateSelected && aiIsCustomStyle),
+                  customStyle: aiCustomStyle || json.data.storyboard?.customStyle || undefined,
                   engine,
                   theme: json.data.theme,
-                  topic: trimmed,
+                  topic: effectiveTopic,
+                  referenceImage: refImageDataUri || undefined,
                 }),
               },
-              "Zee"
+              "Zee",
+              "/api/edits/jobs",
+              ({ progressText, elapsedMs }) => {
+                if (progressText) {
+                  const mins = elapsedMs && elapsedMs >= 60000 ? `${Math.floor(elapsedMs / 60000)}m ${Math.floor((elapsedMs % 60000) / 1000)}s` : "";
+                  setGeneratingStep(mins ? `${progressText} (${mins})` : progressText);
+                }
+              }
             );
             if (codeJson.success && codeJson.data?.code) {
               updateMessage(typingMessage.id, {
@@ -2813,8 +2924,8 @@ export function useZeroEditsStudio() {
         });
         setInput(trimmed);
       } finally {
-        clearTimeout(stepTimer1);
-        clearTimeout(stepTimer2);
+        if (stepTimer1) clearTimeout(stepTimer1);
+        if (stepTimer2) clearTimeout(stepTimer2);
         setIsGenerating(false);
         setGeneratingStep("");
         setIsPlaying(true);
@@ -3356,7 +3467,8 @@ export function useZeroEditsStudio() {
 
   const handleOpenFullReel = async (
     message?: ChatMessageItem,
-    targetBeatIndex: number = 0
+    targetBeatIndex: number = 0,
+    options?: { allowCodeGen?: boolean }
   ) => {
     const targetMessage = message || activeMessage;
     if (!targetMessage || isGenerating || isGeneratingCode) return;
@@ -3371,6 +3483,14 @@ export function useZeroEditsStudio() {
       setTimeout(() => {
         window.dispatchEvent(new CustomEvent("restart-pipeline-b"));
       }, 60);
+      return;
+    }
+
+    // If this animation is already finalized as a saved MP4 video, open preview directly —
+    // never re-run code or consume tokens!
+    if (targetMessage.renderedVideoUrl && !options?.allowCodeGen) {
+      setIsMobilePreviewOpen(true);
+      setIsPlaying(true);
       return;
     }
 
@@ -3391,12 +3511,20 @@ export function useZeroEditsStudio() {
 
     if (!targetMessage.beats || targetMessage.beats.length === 0) return;
 
-    setIsGeneratingCode(true);
     if (targetMessage.sparkCode) {
       setCodeModalContent(targetMessage.sparkCode);
       setIsGeneratingCode(false);
       return;
     }
+
+    // NEVER silently auto-call /api/code and burn tokens when viewing/revisiting an older storyboard!
+    // Code generation only runs when the user explicitly taps Retry / Retake (allowCodeGen: true).
+    if (!options?.allowCodeGen) {
+      setIsGeneratingCode(false);
+      return;
+    }
+
+    setIsGeneratingCode(true);
     updateMessage(targetMessage.id, {
       generationStatus: "rendering",
       generationError: undefined,

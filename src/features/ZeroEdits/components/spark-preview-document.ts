@@ -196,7 +196,11 @@ window.addEventListener('unhandledrejection', function(event) { failPreview(even
 <script data-spark-runtime="React DOM" src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script data-spark-runtime="Framer Motion" src="https://unpkg.com/framer-motion@11.11.17/dist/framer-motion.js"></script>
 <script data-spark-runtime="Lucide icons" src="https://unpkg.com/lucide-react@0.468.0/dist/umd/lucide-react.min.js"></script>
-${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/three@0.160.1/build/three.module.js'; window.THREE = THREE;</script>` : ''}
+${usesThree ? `<script>
+window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/three.module.js')
+  .catch(function(){ return import('https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.1/three.module.min.js'); })
+  .then(function(mod){ window.THREE = mod; return mod; });
+</script>` : ''}
 <script data-spark-runtime="the animation compiler" src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
 </head><body style=" background: transparent !important; background-color: transparent !important;"><div id="stage-container"><div id="root"></div></div>
 <script>
@@ -941,41 +945,60 @@ ${usesThree ? `<script type="module">import * as THREE from 'https://unpkg.com/t
   }
 
   let RuntimeBoundary;
-  try {
-    if (!rawCode) throw new Error('No animation code was returned. Retry Spark to generate the video.');
-    if (!window.React || !window.ReactDOM || !window.Babel || !(window.Motion || window.FramerMotion) || !window.LucideReact) {
-      throw new Error('An animation dependency failed to load. Retry the preview.');
-    }
-    RuntimeBoundary = class extends React.Component {
-      constructor(props) { super(props); this.state = { failed: false }; }
-      static getDerivedStateFromError() { return { failed: true }; }
-      componentDidCatch(error) { failPreview(error); }
-      render() { return this.state.failed ? null : this.props.children; }
-    };
-    const transformed = Babel.transform(rawCode, {
-      presets: [['env', { modules: 'commonjs', targets: { chrome: '115' } }], ['react', { runtime: 'classic' }], 'typescript'],
-      compact: true,
-      filename: 'animation.tsx'
-    }).code;
-    const animationModule = { exports: {} };
-    new Function('React', 'require', 'module', 'exports', transformed + '\\n//# sourceURL=spark-animation.js')(window.React, requireModule, animationModule, animationModule.exports);
-    ComponentToRender = animationModule.exports.default || animationModule.exports.SparkStoryReel || animationModule.exports.GeneratedComponent || animationModule.exports.GeneratedReel || animationModule.exports.FullReel;
-    if (!ComponentToRender) throw new Error('No exported animation component was found. Retry Spark.');
-    rootInstance = ReactDOM.createRoot(rootEl);
-    renderFrame();
-    if (!previewFailed) {
-      updateScale();
-      sendPreviewMessage('SPARK_MOUNTED');
-      lastTime = performance.now();
-      if (!EXTERNAL_SYNC) {
-        animationFrameId = requestAnimationFrame(tick);
+  function mountAnimation() {
+    try {
+      if (!rawCode) throw new Error('No animation code was returned. Retry Spark to generate the video.');
+      if (!window.React || !window.ReactDOM || !window.Babel || !(window.Motion || window.FramerMotion) || !window.LucideReact) {
+        throw new Error('An animation dependency failed to load. Retry the preview.');
       }
-    }
-  } catch (error) { failPreview(error); }
+      RuntimeBoundary = class extends React.Component {
+        constructor(props) { super(props); this.state = { failed: false }; }
+        static getDerivedStateFromError() { return { failed: true }; }
+        componentDidCatch(error) { failPreview(error); }
+        render() { return this.state.failed ? null : this.props.children; }
+      };
+      const transformed = Babel.transform(rawCode, {
+        presets: [['env', { modules: 'commonjs', targets: { chrome: '115' } }], ['react', { runtime: 'classic' }], 'typescript'],
+        compact: true,
+        filename: 'animation.tsx'
+      }).code;
+      const animationModule = { exports: {} };
+      new Function('React', 'require', 'module', 'exports', transformed + '\\n//# sourceURL=spark-animation.js')(window.React, requireModule, animationModule, animationModule.exports);
+      ComponentToRender = animationModule.exports.default || animationModule.exports.SparkStoryReel || animationModule.exports.GeneratedComponent || animationModule.exports.GeneratedReel || animationModule.exports.FullReel;
+      if (!ComponentToRender) throw new Error('No exported animation component was found. Retry Spark.');
+      rootInstance = ReactDOM.createRoot(rootEl);
+      renderFrame();
+      if (!previewFailed) {
+        updateScale();
+        sendPreviewMessage('SPARK_MOUNTED');
+        lastTime = performance.now();
+        if (!EXTERNAL_SYNC) {
+          animationFrameId = requestAnimationFrame(tick);
+        }
+      }
+    } catch (error) { failPreview(error); }
+  }
+  if (window.__SPARK_THREE_READY__ && typeof window.__SPARK_THREE_READY__.then === 'function') {
+    window.__SPARK_THREE_READY__.then(mountAnimation, function(err) {
+      failPreview(err || new Error('Could not load Three.js 3D engine. Check connection and retry.'));
+    });
+  } else {
+    mountAnimation();
+  }
 
   function buildSerializedRootSvgDataUrl() {
     if (!rootEl) return '';
     try {
+      // Three.js / WebGL / 2D Canvas capture: serialize primary canvas pixels cleanly for MP4 export
+      const liveCanvas = rootEl.querySelector('canvas');
+      if (liveCanvas && typeof liveCanvas.toDataURL === 'function' && liveCanvas.width > 0 && liveCanvas.height > 0) {
+        try {
+          const canvasPng = liveCanvas.toDataURL('image/png');
+          if (canvasPng && canvasPng.startsWith('data:image/png')) {
+            return canvasPng;
+          }
+        } catch (_) {}
+      }
       const liveSvgs = Array.from(rootEl.querySelectorAll('svg'));
       const hasText = (rootEl.textContent || '').trim().length > 0;
       if (liveSvgs.length === 0 && !hasText) return '';

@@ -426,15 +426,23 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     }
 
     const rawTiming = req.body?.duration ?? timing ?? '15s';
-    const durationNum = Math.max(5, Math.min(90, parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15));
+    const durationNum = Math.max(5, Math.min(30, parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15));
+    const audioSegments = Array.isArray(req.body?.audioSegments) ? req.body.audioSegments : [];
+    req.editsJob?.setProgress?.('storyboard', `Planning ${durationNum}s ${format === 'auto' ? '' : `${format} `}storyboard...`);
 
-    // Resolve format: if 'auto', run AI Decides and Character Deep Research in parallel
+    // Resolve format: if 'auto' (no template selected), run AI Decides and Character Deep Research in parallel.
+    // When no template is selected and the user describes a brand-new custom style + dialogue, preserve
+    // `customStyleMode` + `customStyle` so preset template palettes NEVER overwrite their creative direction!
     const internetSearchEnabled = req.body?.internetSearch === true || req.body?.internetSearch === 'true';
+    const requestedCustomStyleMode = Boolean(req.body?.customStyleMode || !format || format === 'auto');
+    let customStyle = req.body?.customStyle && typeof req.body.customStyle === 'object' ? req.body.customStyle : null;
     let resolvedFormat = format;
-    let aiDecision = (req.body?.aiVisualDirection || req.body?.aiReferenceAnalysis)
+    let aiDecision = (req.body?.aiVisualDirection || req.body?.aiReferenceAnalysis || customStyle)
       ? {
-          visualDirection: String(req.body?.aiVisualDirection || '').trim(),
+          visualDirection: String(req.body?.aiVisualDirection || customStyle?.artDirection || '').trim(),
           referenceAnalysis: String(req.body?.aiReferenceAnalysis || '').trim(),
+          isCustomStyle: Boolean(customStyle),
+          customStyle,
         }
       : null;
     let characterDeepCheck = null;
@@ -451,11 +459,12 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
           deps,
           prompt: cleanPrompt,
           userScript,
-          format: 'clay3d',
+          format: 'custom',
           referenceImageDataUri: referenceImage,
         }),
       ]);
       aiDecision = decisionResult;
+      if (decisionResult?.customStyle) customStyle = decisionResult.customStyle;
       resolvedFormat = aiDecision.chosenFormat;
       // If Stage 1 /api/generate is called directly for a code-driven reel, map imageStory -> clay3d/paperCard if caller didn't branch
       if (resolvedFormat === 'imageStory' && !req.body?.allowImageStoryRedirect) {
@@ -472,11 +481,22 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       });
     }
 
+    const isFreeformCustomStyle = Boolean(
+      (requestedCustomStyleMode && (customStyle || aiDecision?.isCustomStyle)) ||
+      (requestedCustomStyleMode && !PIPELINE_A_TEMPLATES[format])
+    );
+
     const templateConfig = PIPELINE_A_TEMPLATES[resolvedFormat] || PIPELINE_A_TEMPLATES.paperCard;
     const formatDirection = FORMAT_DIRECTIONS[resolvedFormat] || FORMAT_DIRECTIONS.paperCard;
 
     const hasUserScript = Boolean(String(userScript || '').trim());
-    const asksForStoryOrCaptions = /\b(story|explain|explainer|fact|facts|history|myth|narrat|voiceover|caption|captions|hook|list|reasons|tips|steps|why\s+|how\s+to)\b/i.test(cleanPrompt);
+    const hasEmbeddedDialogue =
+      /(?:^|\n)\s*[A-Z][a-zA-Z0-9 _-]{1,22}\s*:\s*\S+/.test(cleanPrompt) ||
+      /\b(dialogue|dialog|narrat|voiceover|says?|speaks?|line\s*\d+|scene\s*\d+)\b/i.test(cleanPrompt) ||
+      /["“][^"”]{8,}["”]/.test(cleanPrompt);
+    const asksForStoryOrCaptions =
+      hasEmbeddedDialogue ||
+      /\b(story|explain|explainer|fact|facts|history|myth|narrat|voiceover|caption|captions|hook|list|reasons|tips|steps|why\s+|how\s+to)\b/i.test(cleanPrompt);
     const isExplicitSingleScene =
       durationNum <= 5 ||
       Boolean((req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 12) ||
@@ -490,12 +510,23 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       .map((s) => s.trim())
       .filter((s) => s.length > 8);
 
-    // Scale shot count: 2–3 distinct 3–4s visual beats per 10 seconds of narration
-    // (e.g. 5s->1-2, 10s->3, 15s->4, 20s->6, 30s->8-9, 45s->12-13, 60s->16).
+    // Scale shot count sensibly so long uploaded-audio reels stay vivid (via per-beat
+    // motionBeats every 2-4s) WITHOUT exploding into 18 separate monolithic TSX scenes
+    // that truncate mid-generation.
     const durationShotCap =
-      durationNum <= 6 ? 2 : Math.max(3, Math.min(18, Math.ceil((durationNum / 10) * 3)));
+      durationNum <= 6
+        ? 2
+        : durationNum <= 16
+        ? 4
+        : durationNum <= 32
+        ? 6
+        : durationNum <= 65
+        ? 8
+        : durationNum <= 125
+        ? 10
+        : 12;
     const naturalBeatCount =
-      durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 3.5)));
+      durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 5)));
 
     const targetBeatCount = isExplicitSingleScene
       ? 1
@@ -555,12 +586,23 @@ Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exa
       ? await researchTopicWithGoogleSearch({ deps, prompt: cleanPrompt, userScript })
       : '';
 
-    const userDirectorPrompt = `Direct a complete ${durationNum}-second (${isExplicitSingleScene ? '1 continuous scene' : `${targetBeatCount} beats`}) vertical ${aspectRatio} animation storyboard for:
+    const audioTimelineHint = audioSegments.length > 0
+      ? `\nTIMED AUDIO TRANSCRIPT SEGMENTS (align beat boundaries & spoken scripts to these exact timestamps):\n${audioSegments
+          .slice(0, 40)
+          .map((s) => `- [${Number(s.start || 0).toFixed(1)}s–${Number(s.end || 0).toFixed(1)}s] ${String(s.text || '').trim()}`)
+          .join('\n')}\n`
+      : '';
 
-TOPIC / PROMPT: "${cleanPrompt}"
-${userScript ? `\nUSER SCRIPT / NARRATION:\n"""\n${userScript}\n"""\n` : ''}
-SELECTED VISUAL TEMPLATE: "${resolvedFormat}" — ${templateConfig.name}
-${characterBlueprintBlock}
+    const styleDirectiveBlock = isFreeformCustomStyle
+      ? `FREEFORM BESPOKE STYLE MODE (NO PRESET TEMPLATE SELECTED — USER'S PROMPT STYLE IS 100% LAW):
+- Do NOT force any preset template palette or boilerplate layout! Invent the complete visual world, color palette (\`theme.bg\`, \`theme.paper\`, \`theme.ink\`, \`theme.accent\`, \`theme.secondary\`), lighting, textures, character design, and camera feel strictly from the user's TOPIC / PROMPT!
+${customStyle ? `- Detected Custom Style: "${customStyle.name}" (Recommended Engine: ${customStyle.renderEngine || 'hybrid'})
+- Custom Palette Guidance: ${JSON.stringify(customStyle.palette || {})}
+- Custom Art Direction: ${customStyle.artDirection || ''}
+- Custom Typography: ${customStyle.typography || ''}
+- Custom Motion Physics: ${customStyle.motionPhysics || ''}` : ''}
+- DIALOGUE & NARRATION FIDELITY: If the prompt contains spoken dialogue, character lines (\`Speaker: "..."\`), or narration alongside visual style instructions, separate the visual direction from the spoken lines cleanly — preserve EVERY spoken dialogue line faithfully in \`beats[].script\` across the ${durationNum}s timeline (never drop or invent contradicting dialogue!) and choreograph expressive character reactions, props, and synced captions to match each spoken line!`
+      : `SELECTED VISUAL TEMPLATE: "${resolvedFormat}" — ${templateConfig.name}
 TEMPLATE PALETTE & AESTHETIC LOCK:
 - Background: ${templateConfig.bg}
 - Card/Surface: ${templateConfig.paper}
@@ -569,12 +611,20 @@ TEMPLATE PALETTE & AESTHETIC LOCK:
 - Secondary Accent: ${templateConfig.secondary}
 - Visual Effect Signature: ${templateConfig.effect}
 
-${formatDirection}
+${formatDirection}`;
+
+    const userDirectorPrompt = `Direct a complete ${durationNum}-second (${isExplicitSingleScene ? '1 continuous scene' : `${targetBeatCount} beats`}) vertical ${aspectRatio} animation storyboard for:
+
+TOPIC / PROMPT: "${cleanPrompt}"
+${userScript ? `\nUSER SCRIPT / DIALOGUE / NARRATION:\n"""\n${userScript}\n"""\n` : ''}${audioTimelineHint}
+${styleDirectiveBlock}
+${characterBlueprintBlock}
 ${zBrain.promptBlock}
 ${aiDecision?.referenceAnalysis ? `\nUPLOADED REFERENCE PHOTO STYLE & CHARACTER LOCK:\n${aiDecision.referenceAnalysis}\n` : ''}
 ${aiDecision?.visualDirection ? `\nADDITIONAL AI DIRECTOR GUIDANCE:\n${aiDecision.visualDirection}\n` : ''}
-USER PROMPT STYLE OVERRIDE (HIGHEST PRIORITY):
-- If the user's TOPIC / PROMPT contains explicit style instructions (colors, lighting, medium, mood, aesthetic, camera feel, or custom look), honor those exact style instructions in \`theme\` and every beat's \`visualDesc\` instead of generic defaults!
+USER PROMPT STYLE & DIALOGUE PRIORITY (HIGHEST PRIORITY):
+- If the user's TOPIC / PROMPT contains explicit style instructions (colors, lighting, medium, mood, aesthetic, camera feel, or a completely new custom style), honor those exact style instructions in \`theme\` and every beat's \`visualDesc\` instead of generic defaults!
+- If the prompt includes dialogue or narration lines, keep every spoken line intact across contiguous beats covering 0s to ${durationNum}s!
 ${sourceUrls.length ? `\nSOURCE URLS — READ THESE WITH URL CONTEXT AND USE THEM AS THE PRIMARY SOURCE OF TRUTH:\n${sourceUrls.join('\n')}\nDo not add unsupported facts. If a page cannot be retrieved, say so in the storyboard's claims/notes instead of guessing.\n` : ''}
 ${internetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH — USE THESE REAL-TIME FACTS IN AN ENGAGING INSTAGRAM STORY FORMAT):\n${internetBrief}\n` : ''}
 
@@ -588,6 +638,8 @@ ${structureInstructions}
    - \`reason\`: the exact visual section, \`motionBeats\` trigger, or transition it accompanies.
 4. Return ONLY valid JSON matching the Wonder Storyboard schema.`;
 
+    req.editsJob?.setProgress?.('storyboard', `Directing ${targetBeatCount} ${resolvedFormat} scene${targetBeatCount === 1 ? '' : 's'}...`);
+    const storyboardMaxTokens = durationNum >= 35 || targetBeatCount >= 7 ? 24576 : 16384;
     const llmResult = await callUnifiedDirectorLLM({
       deps,
       role: 'wonder',
@@ -598,10 +650,10 @@ ${structureInstructions}
       jsonSchema: WONDER_STORYBOARD_JSON_SCHEMA,
       jsonMode: true,
       reasoningEffort: 'medium',
-      maxOutputTokens: 16384,
+      maxOutputTokens: storyboardMaxTokens,
       temperature: 0.65,
       preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'hydrogen' || engine === 'argon' || referenceImage),
-      enableGoogleSearch: true,
+      enableGoogleSearch: Boolean(internetSearchEnabled),
       enableUrlContext: sourceUrls.length > 0,
       timeoutMs: 600000,
     });
@@ -612,7 +664,36 @@ ${structureInstructions}
     }
 
     if (!parsedRaw || !Array.isArray(parsedRaw.beats) || parsedRaw.beats.length === 0) {
-      console.warn('[/api/generate] Primary wonder attempt produced unusable JSON, running repair pass...');
+      console.warn('[/api/generate] Primary wonder attempt produced unusable JSON, running Gemini repair pass...');
+      req.editsJob?.setProgress?.('storyboard', 'Refining storyboard structure...');
+      try {
+        const repairPrompt = `The previous storyboard response failed to parse as valid JSON. Generate a COMPLETE, clean, valid Wonder Storyboard JSON with { "title": "...", "beats": [...] } containing exactly ${targetBeatCount} contiguous beats from 0s to ${durationNum}s.
+TOPIC: "${cleanPrompt}"
+FORMAT: "${resolvedFormat}"
+${userScript ? `SCRIPT:\n${userScript.slice(0, 4000)}\n` : ''}
+Keep each beat's fields concise so the JSON is never truncated. Return ONLY valid JSON.`;
+        const repairGem = await callGeminiModel({
+          deps,
+          systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
+          userPrompt: repairPrompt,
+          jsonMode: true,
+          temperature: 0.4,
+          maxOutputTokens: 24576,
+          thinkingLevel: 'none',
+          preferredModels: [process.env.PRIMARY_MODEL || 'gemini-4-hydrogen', process.env.ARGON_MODEL || 'gemini-4-argon'],
+          timeoutMs: 180000,
+        });
+        parsedRaw = extractJsonObject(repairGem?.text);
+        if (parsedRaw && !Array.isArray(parsedRaw.beats) && Array.isArray(parsedRaw.scenes)) {
+          parsedRaw.beats = parsedRaw.scenes;
+        }
+      } catch (gemRepairErr) {
+        console.warn('[/api/generate] Gemini Wonder repair failed:', gemRepairErr?.message);
+      }
+    }
+
+    if (!parsedRaw || !Array.isArray(parsedRaw.beats) || parsedRaw.beats.length === 0) {
+      console.warn('[/api/generate] Trying OpenAI Codex Wonder repair fallback...');
       try {
         const repairRes = await callOpenAICodexModel({
           systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
@@ -620,9 +701,9 @@ ${structureInstructions}
 TOPIC: "${cleanPrompt}"
 FORMAT: "${resolvedFormat}"
 RAW OUTPUT:
-${llmResult?.text || userDirectorPrompt}`,
+${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
           jsonMode: true,
-          timeoutMs: 45000,
+          timeoutMs: 60000,
         });
         parsedRaw = extractJsonObject(repairRes?.text);
         if (parsedRaw && !Array.isArray(parsedRaw.beats) && Array.isArray(parsedRaw.scenes)) {
@@ -654,6 +735,23 @@ ${llmResult?.text || userDirectorPrompt}`,
     });
     if (characterDeepCheck && !validatedStoryboard.characterBible) {
       validatedStoryboard.characterBible = characterDeepCheck;
+    }
+    if (isFreeformCustomStyle) {
+      validatedStoryboard.customStyleMode = true;
+      if (customStyle) {
+        validatedStoryboard.customStyle = customStyle;
+        if (customStyle.palette && typeof customStyle.palette === 'object') {
+          validatedStoryboard.theme = {
+            ...(validatedStoryboard.theme || {}),
+            name: customStyle.name || validatedStoryboard.theme?.name || 'Custom Style',
+            ...(customStyle.palette.bg ? { bg: customStyle.palette.bg } : {}),
+            ...(customStyle.palette.paper ? { paper: customStyle.palette.paper } : {}),
+            ...(customStyle.palette.ink ? { ink: customStyle.palette.ink } : {}),
+            ...(customStyle.palette.accent ? { accent: customStyle.palette.accent } : {}),
+            ...(customStyle.palette.secondary ? { secondary: customStyle.palette.secondary } : {}),
+          };
+        }
+      }
     }
     if (isExplicitSingleScene && !hasUserScript && Array.isArray(validatedStoryboard.beats)) {
       validatedStoryboard.singleSceneMode = true;
@@ -752,12 +850,13 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       model = null,
       topic = '',
       theme = null,
+      referenceImage = null,
       preferGemini = false,
     } = req.body || {};
 
     const resolvedEngine = provider ? provider.toLowerCase() : engine;
 
-    const durationNum = Number(duration) || parseInt(String(timing).replace(/\D/g, ''), 10) || 15;
+    const durationNum = Math.max(5, Math.min(30, Number(duration) || parseInt(String(timing).replace(/\D/g, ''), 10) || 15));
     const resolvedFormat =
       format && format !== 'auto'
         ? format
@@ -851,17 +950,45 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
           (durationNum <= 10 && !beats[0]?.script && !beats[0]?.headline))
     );
 
+    const isCustomStyleCode = Boolean(
+      req.body?.customStyleMode ||
+      storyboard?.customStyleMode ||
+      req.body?.customStyle ||
+      storyboard?.customStyle
+    );
+    const activeCustomStyle = req.body?.customStyle || storyboard?.customStyle || null;
+    const needsThreeJsContract =
+      resolvedFormat === 'motion3d' ||
+      String(activeCustomStyle?.renderEngine || '').toLowerCase() === 'threejs' ||
+      (isCustomStyleCode && /\b(three\.?js|webgl|3d\s+(?:scene|world|model|product|camera|orbit|room|city|planet|character|motion|render|diorama|isometric))\b/i.test(`${topic || ''} ${activeCustomStyle?.artDirection || ''}`));
+
     const userCodePrompt = `Compile this Wonder Storyboard into a complete, self-contained, studio-grade 60fps React/TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`). Choose React HTML/CSS, SVG, Canvas, or Three.js as best serves the visual. Three.js is available as the browser global \`window.THREE\`; use it when it meaningfully improves the scene, without importing it. Return TSX only.
 
 TOPIC / USER PROMPT: "${topic || storyboard?.title || 'Motion Reel'}"
 TOTAL DURATION: ${durationNum} seconds
 MODE: ${isExplicitSingleSceneCode ? `PURE CONTINUOUS SCENE ANIMATION (1 single continuous visual world from 0s to ${durationNum}s)` : `MULTI-BEAT STORY REEL (${beats.length} beats across ${durationNum}s)`}
-STRICT VISUAL TEMPLATE: "${resolvedFormat}" (${activeTheme.name})
+${isCustomStyleCode ? `FREEFORM CUSTOM STYLE MODE (NO PRESET TEMPLATE LOCK — HONOR USER'S CUSTOM STYLE 100%):
+- Style Name: "${activeCustomStyle?.name || 'Bespoke Prompt Style'}"
+- Preferred Render Engine: ${activeCustomStyle?.renderEngine || (needsThreeJsContract ? 'threejs' : 'hybrid')}
+- Custom Art Direction: ${activeCustomStyle?.artDirection || 'Build 100% faithfully to the exact visual aesthetic, medium, textures, lighting, and characters described in the user prompt and storyboard.'}
+- Custom Typography & Dialogue: ${activeCustomStyle?.typography || 'Match the prompt aesthetic; display spoken dialogue & captions cleanly synced to currentTime.'}
+- Custom Motion Physics: ${activeCustomStyle?.motionPhysics || 'Smooth 60fps deterministic motion driven purely by currentTime.'}
+THEME PALETTE (DERIVED FROM USER'S CUSTOM STYLE):
+${JSON.stringify(activeTheme, null, 2)}` : `STRICT VISUAL TEMPLATE: "${resolvedFormat}" (${activeTheme.name})
 THEME PALETTE:
 ${JSON.stringify(activeTheme, null, 2)}
 
-${formatDirection}
-${resolvedFormat === 'motion3d' ? `\n${buildMotion3dPromptContext(topic || storyboard?.title || '', durationNum)}\n` : ''}
+${formatDirection}`}
+${needsThreeJsContract ? `\n${resolvedFormat === 'motion3d' ? buildMotion3dPromptContext(topic || storyboard?.title || '', durationNum) : ''}\n
+================================================================================
+MANDATORY THREE.JS WEBGL 3D ENGINE CONTRACT:
+================================================================================
+- You MUST render the primary 3D world using **Three.js** via \`window.THREE\` (already pre-loaded before mount; do NOT use \`import * as THREE from 'three'\` — read \`const THREE = (window as any).THREE;\` safely inside \`useEffect\`).
+- Initialize ONE persistent \`THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true })\` inside a \`useRef\` on mount, sized to \`390x693\` with \`setPixelRatio(Math.min(2, window.devicePixelRatio || 1))\` (full-bleed \`width: '100%', height: '100%'\`), and dispose it cleanly on unmount.
+- NEVER use \`requestAnimationFrame\`, \`setInterval\`, or \`Date.now()\` inside the component! Drive ALL 3D object transforms, camera position/lookAt, light intensity, particle positions, and beat transitions deterministically inside \`useEffect(() => { ... renderer.render(scene, camera); }, [currentTime]);\`.
+- Build real sculpted 3D meshes (\`CylinderGeometry\`, \`SphereGeometry\`, \`TorusGeometry\`, \`BoxGeometry\`, \`LatheGeometry\`, \`ExtrudeGeometry\`, \`InstancedMesh\`/\`Points\`) with PBR \`MeshStandardMaterial\` / \`MeshPhysicalMaterial\` (metalness, roughness, emissive accents) + 3-point studio + colored rim lighting matching the prompt and each beat's \`palettePreset\`.
+- Vary the 3D camera choreography & active 3D hero props per beat (\`activeIdx\`) synced to \`currentTime\`, with crisp 2D kinetic typography / captions layered cleanly in an absolute overlay \`<div>\` above the WebGL \`<canvas>\`.
+================================================================================\n` : ''}
 ${zBrainCode.promptBlock}
 ${characterBible ? `
 ================================================================================
@@ -955,21 +1082,28 @@ ${
    - STRICTLY ZERO technical/template/FPS/timer badges on screen! Only real story content!`
 }
 4. NEVER use \`Math.random()\`, \`Date.now()\`, \`performance.now()\`, \`setInterval\`, \`setTimeout\`, \`requestAnimationFrame\`, or CSS \`@keyframes\`. All motion must be pure deterministic math of \`currentTime\`.
-5. Return ONLY valid, complete, syntax-checked TSX code starting with \`import React from 'react';\`.`;
+${beats.length >= 5 || durationNum >= 25 ? `5. **COMPACT MODULAR ARCHITECTURE (CRITICAL FOR LONG AUDIO / MULTI-BEAT REELS)**: Build reusable helper components (\`BackdropLayer\`, \`CastFigure\`, \`StoryProp\`, \`CaptionBar\`) driven by each beat's config & \`switch (activeIdx)\` instead of copy-pasting thousands of duplicate SVG paths across ${beats.length} scenes. Keep the entire TSX clean, complete, visually rich, and well under output token limits so EVERY beat from 0s to ${durationNum}s compiles cleanly without truncation!
+6. Return ONLY valid, complete, syntax-checked TSX code starting with \`import React from 'react';\`.` : `5. Return ONLY valid, complete, syntax-checked TSX code starting with \`import React from 'react';\`.`}`;
 
     let candidateCode = '';
     let modelUsed = '';
     let lastSyntaxErr = null;
+    let lastFinishReason = null;
     let totalTokenUsage = null;
 
-    // Attempt 1: CODER_MODEL (default gemini-4-neon) with `medium` thinking and Vertex context caching.
+    // Attempt 1: CODER_MODEL (default gemini-4-neon) with Vertex context caching.
     // Respect explicit UI engine override when provided (e.g. hydrogen, codex, claude).
     const explicitEngineOverride = Boolean(
       provider ||
       req.body?.engineOverride ||
       ['hydrogen', 'codex', 'claude'].includes(String(resolvedEngine || '').toLowerCase())
     );
-    const codegenThinkingEffort = (isExplicitSingleSceneCode || durationNum <= 10) ? 'low' : 'medium';
+    const isLongMultiBeat = beats.length >= 5 || durationNum >= 25;
+    const codegenMaxTokens = beats.length >= 4 || durationNum >= 20 ? 65536 : 32768;
+    // Use `low` thinking on short single-scene OR long multi-beat audio reels so thinking tokens
+    // never starve/truncate multi-beat TSX generation or cause multi-minute stalls.
+    const codegenThinkingEffort = (isExplicitSingleSceneCode || durationNum <= 10 || isLongMultiBeat) ? 'low' : 'medium';
+    req.editsJob?.setProgress?.('code', `Coding 60fps ${resolvedFormat} animation (${beats.length} scene${beats.length === 1 ? '' : 's'})...`);
     let primaryErr = null;
     try {
       const res1 = await callUnifiedDirectorLLM({
@@ -980,8 +1114,9 @@ ${
         allowEngineOverride: explicitEngineOverride,
         systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
         userPrompt: userCodePrompt,
+        referenceImageDataUri: referenceImage,
         reasoningEffort: codegenThinkingEffort,
-        maxOutputTokens: 32768,
+        maxOutputTokens: codegenMaxTokens,
         temperature: 0.55,
         preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'neon' || engine === 'hydrogen' || engine === 'argon' || resolvedEngine === 'neon'),
         enableGoogleSearch: false,
@@ -994,6 +1129,7 @@ ${
       });
       candidateCode = extractCodeBlock(res1.text);
       modelUsed = res1.modelUsed;
+      lastFinishReason = res1.finishReason || null;
       totalTokenUsage = addTokenUsage(
         totalTokenUsage,
         res1.usage ||
@@ -1009,9 +1145,10 @@ ${
       console.warn(`[/api/code engine=${engine}] Primary attempt failed:`, err1?.message);
     }
 
-    // If medium-thinking codegen timed out (e.g. dense 30s+ multi-beat reel), retry once with low thinking
+    // If medium-thinking codegen timed out (e.g. dense multi-beat reel), retry once with low thinking
     if (!candidateCode && primaryErr && /timeout|abort/i.test(String(primaryErr.message || '')) && codegenThinkingEffort !== 'low') {
       console.warn(`[/api/code engine=${engine}] Primary attempt timed out; retrying once with low thinking...`);
+      req.editsJob?.setProgress?.('code', `Retrying ${resolvedFormat} animation in fast mode...`);
       try {
         const resFast = await callUnifiedDirectorLLM({
           deps,
@@ -1022,7 +1159,7 @@ ${
           systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
           userPrompt: userCodePrompt,
           reasoningEffort: 'low',
-          maxOutputTokens: 32768,
+          maxOutputTokens: codegenMaxTokens,
           temperature: 0.55,
           preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'neon' || engine === 'hydrogen' || engine === 'argon' || resolvedEngine === 'neon'),
           enableGoogleSearch: false,
@@ -1035,6 +1172,7 @@ ${
         });
         candidateCode = extractCodeBlock(resFast.text);
         modelUsed = `${resFast.modelUsed} (fast-retry)`;
+        lastFinishReason = resFast.finishReason || null;
         totalTokenUsage = addTokenUsage(
           totalTokenUsage,
           resFast.usage ||
@@ -1060,10 +1198,31 @@ ${
       }
     }
 
-    // One-shot syntax-repair retry escalated to `high` thinking (never `xhigh`)
+    // One-shot syntax/truncation repair pass.
+    // IMPORTANT: When output was truncated (MAX_TOKENS / unexpected EOF), NEVER escalate to `high`
+    // thinking (which consumes even more output tokens and truncates again) — use `low` thinking
+    // with 65536 maxOutputTokens and compact reusable scene helpers!
     if (candidateCode && lastSyntaxErr) {
-      console.warn(`[/api/code] Coder syntax/contract error (${lastSyntaxErr}), running 1-shot repair pass (high thinking)...`);
+      const looksTruncated =
+        lastFinishReason === 'MAX_TOKENS' ||
+        /unexpected end|truncated|unbalanced|corresponding closing tag|expected '\}'|expected '\)'/i.test(String(lastSyntaxErr));
+      const repairThinking = looksTruncated || isLongMultiBeat ? 'low' : 'high';
+      console.warn(`[/api/code] Coder syntax/contract error (${lastSyntaxErr}, truncated=${looksTruncated}), running 1-shot repair pass (${repairThinking} thinking)...`);
+      req.editsJob?.setProgress?.('code', looksTruncated ? `Completing full ${resolvedFormat} animation...` : `Repairing ${resolvedFormat} animation code...`);
       try {
+        const repairUserPrompt = looksTruncated
+          ? `${userCodePrompt}
+
+PREVIOUS ATTEMPT WAS TRUNCATED BEFORE CLOSING THE FILE (${lastSyntaxErr}).
+MANDATORY FIX: Write a COMPLETE, COMPACT, syntactically valid TSX file from \`import React from 'react';\` through the final closing \`}\` of \`GeneratedReel\`.
+Use shared reusable helper components (\`Backdrop\`, \`CastMember\`, \`PropItem\`) parameterized per beat so ALL ${beats.length} beats render with distinct visuals, colors, and animations while staying concise (~400–800 lines total) so it NEVER truncates.`
+          : `${userCodePrompt}
+
+PREVIOUS ATTEMPT FAILED VALIDATION WITH ERROR: "${lastSyntaxErr}"
+Fix ONLY the reported error while preserving the full 5-layer visual richness, storyboard beats, and determinism. Return ONLY the complete, valid TSX starting with \`import React from 'react';\`.
+
+PREVIOUS CODE:
+${candidateCode.slice(0, 24000)}`;
         const repairRes = await callUnifiedDirectorLLM({
           deps,
           role: 'coder',
@@ -1071,15 +1230,9 @@ ${
           modelOverride: model || null,
           allowEngineOverride: explicitEngineOverride,
           systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
-          userPrompt: `${userCodePrompt}
-
-PREVIOUS ATTEMPT FAILED VALIDATION WITH ERROR: "${lastSyntaxErr}"
-Fix ONLY the reported error while preserving the full 5-layer visual richness, storyboard beats, and determinism. Return ONLY the complete, valid TSX starting with \`import React from 'react';\`.
-
-PREVIOUS CODE:
-${candidateCode.slice(0, 24000)}`,
-          reasoningEffort: 'high',
-          maxOutputTokens: 32768,
+          userPrompt: repairUserPrompt,
+          reasoningEffort: repairThinking,
+          maxOutputTokens: 65536,
           temperature: 0.25,
           preferGemini: true,
           enableContextCache: true,
@@ -1105,6 +1258,52 @@ ${candidateCode.slice(0, 24000)}`,
         }
       } catch (repairErr) {
         console.warn('[/api/code] Coder syntax-repair retry failed:', repairErr?.message);
+      }
+    }
+
+    // Stage-3 Compact Rescue via Hydrogen (`low` thinking, 65536 tokens) if primary coder failed/truncated
+    if (!candidateCode || lastSyntaxErr) {
+      console.warn(`[/api/code] Running Stage-3 compact Hydrogen coder rescue (prevErr: ${lastSyntaxErr || primaryErr?.message})...`);
+      req.editsJob?.setProgress?.('code', `Finalizing ${resolvedFormat} animation (rescue pass)...`);
+      try {
+        const rescueRes = await callUnifiedDirectorLLM({
+          deps,
+          role: 'coder',
+          engine: 'hydrogen',
+          hydrogenOnly: true,
+          systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+          userPrompt: `${userCodePrompt}
+
+FINAL COMPACT RELIABILITY PASS:
+Produce ONE complete, self-contained, syntax-checked TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`) covering ALL ${beats.length} beats from 0s to ${durationNum}s.
+Keep helpers clean and modular (~350–700 lines total) so the file finishes cleanly with zero truncation or syntax errors. Return ONLY valid TSX starting with \`import React from 'react';\`.`,
+          reasoningEffort: 'low',
+          maxOutputTokens: 65536,
+          temperature: 0.3,
+          preferGemini: true,
+          enableContextCache: false,
+          timeoutMs: 360000,
+        });
+        const rescueCandidate = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(extractCodeBlock(rescueRes.text)));
+        totalTokenUsage = addTokenUsage(
+          totalTokenUsage,
+          rescueRes.usage ||
+            buildTokenUsage({
+              systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+              userPrompt: userCodePrompt,
+              outputText: rescueRes.text || '',
+            })
+        );
+        const rescueErr = sparkCodeSyntaxError(rescueCandidate);
+        if (rescueCandidate && !rescueErr) {
+          candidateCode = rescueCandidate;
+          modelUsed = `${rescueRes.modelUsed} (hydrogen-rescue)`;
+          lastSyntaxErr = null;
+        } else if (rescueErr) {
+          lastSyntaxErr = rescueErr;
+        }
+      } catch (rescueFail) {
+        console.warn('[/api/code] Stage-3 Hydrogen rescue failed:', rescueFail?.message);
       }
     }
 
@@ -1137,9 +1336,9 @@ ${candidateCode.slice(0, 24000)}`,
     );
 
     // Clay quality gate: syntax-valid LLM code can still be one cheap blob
-    // repeated for every beat. If it fails the richness check, retry once with `high` thinking.
+    // repeated for every beat. Only enforce when clay3d was explicitly chosen (never override freeform custom styles).
     let qualityNote = null;
-    if (resolvedFormat === 'clay3d') {
+    if (resolvedFormat === 'clay3d' && !isCustomStyleCode) {
       const richErr = sparkClayRichnessError(candidateCode, normalizedSb);
       if (richErr) {
         console.warn(`[/api/code] Clay quality gate rejected LLM output: ${richErr}. Retrying once with high thinking...`);
@@ -1446,6 +1645,13 @@ export async function handleAudioStory(req, res, deps = {}) {
     let spokenTranscript = userScript || '';
 
     if (audioFile?.buffer) {
+      if (audioFile.buffer.length > 25 * 1024 * 1024) {
+        return res.status(400).json({
+          success: false,
+          error: 'Uploaded audio/video exceeds the 25 MB Z Animator limit. Please upload a file under 25 MB (max 30s).',
+        });
+      }
+      req.editsJob?.setProgress?.('audio-story', 'Listening to & transcribing your uploaded audio...');
       const ext = path.extname(audioFile.originalname || '.mp3') || '.mp3';
       const rawUploadPath = path.join(runDir, `voiceover_raw${ext}`);
       fs.writeFileSync(rawUploadPath, audioFile.buffer);
@@ -1453,6 +1659,7 @@ export async function handleAudioStory(req, res, deps = {}) {
       let audioBufferForTranscribe = audioFile.buffer;
       let mimeForTranscribe = audioFile.mimetype || 'audio/mpeg';
       if (isVideoUpload(audioFile)) {
+        req.editsJob?.setProgress?.('audio-story', 'Extracting audio track from uploaded video...');
         const extractedMp3 = path.join(runDir, 'voiceover_extracted.mp3');
         await extractAudioOnlyFromFile(rawUploadPath, extractedMp3);
         audioPath = extractedMp3;
@@ -1464,8 +1671,15 @@ export async function handleAudioStory(req, res, deps = {}) {
 
       const probed = await probeMediaDurationSec(audioPath);
       if (probed) measuredDuration = probed;
+      if (measuredDuration > 31) {
+        return res.status(400).json({
+          success: false,
+          error: `Uploaded audio is ${Math.round(measuredDuration)}s long. Z Animator supports up to 30 seconds max. Please trim your audio to 30s or less and retry.`,
+        });
+      }
 
       if (!spokenTranscript) {
+        req.editsJob?.setProgress?.('audio-story', 'Transcribing voiceover speech...');
         const trans = await transcribeAudioBuffer({
           deps,
           audioBuffer: audioBufferForTranscribe,
@@ -1478,12 +1692,14 @@ export async function handleAudioStory(req, res, deps = {}) {
 
     const targetDuration =
       measuredDuration > 1
-        ? Math.min(90, +measuredDuration.toFixed(2))
-        : Math.max(5, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
+        ? Math.min(30, +measuredDuration.toFixed(2))
+        : Math.max(5, Math.min(30, parseInt(timing.replace(/\D/g, ''), 10) || 15));
 
     // Image Storyteller 2 always directs exactly FIVE story beats, timed by
-    // the narration. The original Image Storyteller scales to 2–3 distinct 3–4s beats per 10s.
-    const sceneCount = isStory2 ? 5 : Math.max(2, Math.min(18, Math.round(targetDuration / 3.5)));
+    // the narration. Original Image Storyteller scales cleanly up to 12 scenes so
+    // long uploaded audio finishes reliably without excessive sequential image waits.
+    const sceneCount = isStory2 ? 5 : Math.max(2, Math.min(12, Math.round(targetDuration / 5)));
+    req.editsJob?.setProgress?.('audio-story', `Directing ${sceneCount} story scenes (${Math.round(targetDuration)}s)...`);
 
     // Inject Z Animator Brain skills (e.g. clay-reel-director, anime-blitz-director) into Audio/Image Storyteller
     const zBrainStory = buildZAnimatorPromptContext({
@@ -1667,6 +1883,7 @@ Return JSON with:
     const completedScenes = [];
 
     for (let i = 0; i < plannedScenes.length; i++) {
+      req.editsJob?.setProgress?.('audio-story', `Illustrating scene ${i + 1} of ${plannedScenes.length}...`);
       const sc = plannedScenes[i];
       const start = isStory2 ? story2Timed[i].start : +(i * stepDur).toFixed(2);
       const end = isStory2 ? story2Timed[i].end : i === plannedScenes.length - 1 ? finalDuration : +((i + 1) * stepDur).toFixed(2);
@@ -1793,6 +2010,7 @@ Return JSON with:
     }
 
     // 6. Render 2.5D Ken Burns MP4 on server so download is immediately ready
+    req.editsJob?.setProgress?.('audio-story', `Rendering ${Math.round(finalDuration)}s story video...`);
     const renderedMp4 = await renderServerSideStoryMp4({
       runDir,
       scenes: completedScenes,
@@ -2415,6 +2633,12 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
     if (!audioFile?.buffer) {
       return res.json({ success: true, transcript: '', segments: [], duration: 0 });
     }
+    if (audioFile.buffer.length > 25 * 1024 * 1024) {
+      return res.status(400).json({
+        success: false,
+        error: 'Uploaded audio/video exceeds the 25 MB Z Animator limit. Please upload a file under 25 MB (max 30s).',
+      });
+    }
     const tmpDir = path.join(process.cwd(), 'workspace', 'tmp');
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
     const ext = path.extname(audioFile.originalname || '.mp3') || '.mp3';
@@ -2428,6 +2652,7 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
     const fromVideo = isVideoUpload(audioFile);
 
     if (fromVideo) {
+      req.editsJob?.setProgress?.('transcribe', 'Extracting audio track from uploaded video...');
       extractedMp3Path = path.join(tmpDir, `trans_audio_${Date.now()}.mp3`);
       await extractAudioOnlyFromFile(tmpPath, extractedMp3Path);
       bufferToUse = fs.readFileSync(extractedMp3Path);
@@ -2438,11 +2663,42 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
     }
 
     const dur = (await probeMediaDurationSec(extractedMp3Path || tmpPath)) || 15;
+    if (dur > 31) {
+      try { fs.unlinkSync(tmpPath); } catch {}
+      if (extractedMp3Path) {
+        try { fs.unlinkSync(extractedMp3Path); } catch {}
+      }
+      return res.status(400).json({
+        success: false,
+        error: `Uploaded audio is ${Math.round(dur)}s long. Z Animator supports up to 30 seconds max. Please trim your audio to 30s or less and retry.`,
+      });
+    }
+    // Persist uploaded/extracted audio to workspace/audio-uploads (+ R2) so playback & MP4 export
+    // always have a durable HTTP URL instead of an ephemeral browser blob: URL.
+    let durableAudioUrl = null;
+    try {
+      const uploadsDir = path.join(process.cwd(), 'workspace', 'audio-uploads');
+      if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+      const safeExt = (fromVideo ? '.mp3' : (ext || '.mp3')).replace(/[^a-zA-Z0-9.]/g, '') || '.mp3';
+      const savedName = `vo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${safeExt}`;
+      const savedPath = path.join(uploadsDir, savedName);
+      fs.writeFileSync(savedPath, bufferToUse);
+      durableAudioUrl = `/api/audio-uploads/${encodeURIComponent(savedName)}`;
+      const storageSvc = deps?.storageService;
+      if (storageSvc && typeof storageSvc.uploadToGCS === 'function') {
+        const cloudUrl = await storageSvc.uploadToGCS(bufferToUse, `audio-uploads/${savedName}`, mimeToUse).catch(() => null);
+        if (cloudUrl) durableAudioUrl = cloudUrl;
+      }
+    } catch (persistErr) {
+      console.warn('[handleTranscribeAudio] Audio persistence warning:', persistErr?.message);
+    }
+
     try { fs.unlinkSync(tmpPath); } catch {}
     if (extractedMp3Path) {
       try { fs.unlinkSync(extractedMp3Path); } catch {}
     }
 
+    req.editsJob?.setProgress?.('transcribe', `Transcribing ${Math.round(dur)}s audio...`);
     const trans = await transcribeAudioBuffer({
       deps,
       audioBuffer: bufferToUse,
@@ -2458,6 +2714,7 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
       segments: trans.segments,
       words: trans.words,
       duration: dur,
+      audioUrl: durableAudioUrl,
       extractedFromVideo: fromVideo,
       extractedAudioDataUrl,
     });

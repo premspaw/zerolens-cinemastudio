@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Disc3, Loader2 } from "lucide-react";
+import { Disc3, Loader2, Play, Pause, RotateCcw, Volume2, VolumeX, Download, Maximize2 } from "lucide-react";
 import Pip, {
   inferPipMoodFromContext,
   inferPipScenePersona,
@@ -51,6 +51,8 @@ export interface PreviewCardProps {
   topic?: string;
   videoUrl?: string;
   finalDownloadUrl?: string;
+  renderedVideoUrl?: string;
+  onVideoFinalized?: (url: string) => void;
   audioStory?: any;
   proceduralStory?: ChatMessageItem["proceduralStory"];
   onUpdateProceduralScript?: (updated: SceneScript) => void;
@@ -87,6 +89,8 @@ export default function PreviewCard({
   topic = "",
   videoUrl,
   finalDownloadUrl,
+  renderedVideoUrl,
+  onVideoFinalized,
   audioStory,
   proceduralStory,
   onUpdateProceduralScript,
@@ -110,13 +114,32 @@ export default function PreviewCard({
   const effectiveTheme = theme || (format !== "auto" && TEMPLATES[format] ? TEMPLATES[format] : null);
   const [showCleanCut, setShowCleanCut] = useState(false);
   const [sparkRuntimeFailed, setSparkRuntimeFailed] = useState(false);
+  const [finalizedVideoFailed, setFinalizedVideoFailed] = useState(false);
+  const finalizedVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [finalizedPlaying, setFinalizedPlaying] = useState(true);
+  const [finalizedMuted, setFinalizedMuted] = useState(false);
+  const [finalizedTime, setFinalizedTime] = useState(0);
+  const [finalizedDur, setFinalizedDur] = useState(durationNum);
+  const onVideoFinalizedRef = useRef(onVideoFinalized);
+  onVideoFinalizedRef.current = onVideoFinalized;
 
   useEffect(() => {
     setSparkRuntimeFailed(false);
   }, [sparkCode]);
 
+  useEffect(() => {
+    setFinalizedVideoFailed(false);
+  }, [renderedVideoUrl]);
+
+  const resolvedFinalizedVideoUrl = renderedVideoUrl
+    ? renderedVideoUrl.startsWith("/api/")
+      ? getApiUrl(renderedVideoUrl)
+      : renderedVideoUrl
+    : "";
+  const useFinalizedMp4Stage = Boolean(resolvedFinalizedVideoUrl && !finalizedVideoFailed);
+
   const useSparkStage = Boolean(
-    sparkCode || ((errorMessage || storyboard) && !sparkRuntimeFailed)
+    !useFinalizedMp4Stage && (sparkCode || ((errorMessage || storyboard) && !sparkRuntimeFailed))
   );
 
   const beatAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -133,10 +156,18 @@ export default function PreviewCard({
 
   const lastPreparedKeyRef = useRef<string>("");
 
-  // Auto pre-bundle Pipeline A MP4 (video + voice + SFX) in the background as soon as preview loads
-  // so clicking Download serves the bundled H.264/AAC .mp4 immediately.
+  // Auto-finalize Pipeline A animation into a stored H.264/AAC MP4 (video + voice + SFX)
+  // in the background and save its URL onto the reel so refreshes, revisits & downloads
+  // play the saved video instantly without re-running code or consuming tokens.
   useEffect(() => {
-    if (isGenerating || videoUrl || audioStory || !sparkCode || sparkCode.trim().length <= 30) {
+    if (
+      isGenerating ||
+      videoUrl ||
+      audioStory ||
+      useFinalizedMp4Stage ||
+      !sparkCode ||
+      sparkCode.trim().length <= 30
+    ) {
       return undefined;
     }
     const audioTracksPayload = (voiceTracks || [])
@@ -156,23 +187,71 @@ export default function PreviewCard({
       soundEffectsEnabled: Boolean(soundEffectsEnabled),
       mobileFriendly,
     };
-    const key = `${sparkCode.length}:${durationNum}:${aspectRatio}:${audioTracksPayload.length}:${soundEffectsEnabled ? soundEffectsUrl || "" : ""}:${mobileFriendly}`;
+    const key = `${sparkCode.length}:${durationNum}:${aspectRatio}:${audioTracksPayload.map((t) => t.url).join("|")}:${soundEffectsEnabled ? soundEffectsUrl || "" : ""}:${mobileFriendly}`;
     if (lastPreparedKeyRef.current === key) return undefined;
 
+    let cancelled = false;
+    const controller = new AbortController();
+    // If SFX is enabled on a fresh reel and hasn't arrived yet, wait up to 12s
+    // so we don't occupy a server Chromium slot with a no-SFX pre-render before SFX lands.
+    const delayMs = soundEffectsEnabled && !soundEffectsUrl && beats.length > 0 ? 12000 : 1200;
     const timer = setTimeout(() => {
       lastPreparedKeyRef.current = key;
-      fetch(getApiUrl("/api/render-video/prepare"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-    }, 1400);
+      void (async () => {
+        try {
+          const prepRes = await fetch(getApiUrl("/api/render-video/prepare"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+          const prepJson = await prepRes.json().catch(() => null);
+          if (cancelled || !prepJson?.success || !prepJson?.renderHash) return;
 
-    return () => clearTimeout(timer);
+          const rHash = String(prepJson.renderHash);
+          if (prepJson.status === "ready") {
+            const finalUrl = String(prepJson.r2Url || prepJson.downloadPath || `/api/render-video/file/${rHash}`);
+            onVideoFinalizedRef.current?.(finalUrl);
+            return;
+          }
+
+          // Quietly poll until server finishes baking the MP4, then store its URL on the reel
+          const pollStart = Date.now();
+          while (!cancelled && Date.now() - pollStart < 6 * 60 * 1000) {
+            await new Promise((r) => setTimeout(r, 3000));
+            if (cancelled) return;
+            const stRes = await fetch(getApiUrl(`/api/render-video/status/${encodeURIComponent(rHash)}`), {
+              method: "GET",
+              cache: "no-store",
+              signal: controller.signal,
+            }).catch(() => null);
+            const stJson = stRes && stRes.ok ? await stRes.json().catch(() => null) : null;
+            if (!stJson?.success) continue;
+            if (stJson.status === "ready") {
+              const finalUrl = String(stJson.r2Url || stJson.downloadPath || `/api/render-video/file/${rHash}`);
+              if (!cancelled) onVideoFinalizedRef.current?.(finalUrl);
+              return;
+            }
+            if (stJson.status === "failed" || stJson.status === "missing") {
+              return;
+            }
+          }
+        } catch {
+          // Non-fatal: live preview still works and Download can still render on demand
+        }
+      })();
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      try { controller.abort(); } catch {}
+    };
   }, [
     isGenerating,
     videoUrl,
     audioStory,
+    useFinalizedMp4Stage,
     sparkCode,
     storyboard,
     beats,
@@ -183,6 +262,9 @@ export default function PreviewCard({
     soundEffectsUrl,
     soundEffectsEnabled,
   ]);
+
+  const sfxConfigRef = useRef({ compact, hasActiveVoice, soundEffectsEnabled });
+  sfxConfigRef.current = { compact, hasActiveVoice, soundEffectsEnabled };
 
   useEffect(() => {
     if (!soundEffectsUrl) return;
@@ -196,15 +278,18 @@ export default function PreviewCard({
 
     let cancelled = false;
     let objectUrl: string | null = null;
+    const controller = new AbortController();
+    const fetchTimeout = window.setTimeout(() => controller.abort(), 25000);
     const audio = new Audio();
     audio.preload = "auto";
     audio.loop = false;
     // Gently duck SFX well underneath narration so speech is always clear
-    audio.volume = hasActiveVoice ? 0.22 : 0.90;
+    audio.volume = sfxConfigRef.current.hasActiveVoice ? 0.22 : 0.90;
     soundEffectsAudioRef.current = audio;
 
     const tryStartSfx = () => {
-      if (cancelled || compact || !soundEffectsEnabled || !lastSfxPlayingRef.current || !audio.src) return;
+      const cfg = sfxConfigRef.current;
+      if (cancelled || cfg.compact || !cfg.soundEffectsEnabled || !lastSfxPlayingRef.current || !audio.src) return;
       const t = Math.max(0, lastSfxTimeRef.current || 0);
       const maxT = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.05) : Infinity;
       if (t < maxT) {
@@ -228,8 +313,15 @@ export default function PreviewCard({
 
     void (async () => {
       try {
-        const res = await fetch(resolvedSfxUrl, { cache: "no-store" });
-        if (!res.ok || cancelled) return;
+        const res = await fetch(resolvedSfxUrl, { cache: "no-store", signal: controller.signal });
+        window.clearTimeout(fetchTimeout);
+        if (!res.ok || cancelled) {
+          if (!cancelled) {
+            audio.src = resolvedSfxUrl;
+            audio.load();
+          }
+          return;
+        }
         const blob = await res.blob();
         if (cancelled || !blob.size) return;
         objectUrl = URL.createObjectURL(blob);
@@ -237,12 +329,18 @@ export default function PreviewCard({
         audio.load();
         tryStartSfx();
       } catch {
-        // Silently ignore if SFX track is unavailable
+        window.clearTimeout(fetchTimeout);
+        // Fallback to direct media URL streaming if blob fetch aborted/failed
+        if (!cancelled && !audio.src) {
+          audio.src = resolvedSfxUrl;
+          audio.load();
+        }
       }
     })();
 
     const handleUserUnlock = () => {
-      if (!sfxUnlockPendingRef.current || !audio.src) return;
+      const cfg = sfxConfigRef.current;
+      if (!sfxUnlockPendingRef.current || !audio.src || cfg.compact || !cfg.soundEffectsEnabled) return;
       sfxUnlockPendingRef.current = false;
       try {
         audio.currentTime = Math.max(0, lastSfxTimeRef.current || 0);
@@ -253,6 +351,8 @@ export default function PreviewCard({
     window.addEventListener("keydown", handleUserUnlock, { passive: true });
     return () => {
       cancelled = true;
+      window.clearTimeout(fetchTimeout);
+      try { controller.abort(); } catch {}
       audio.removeEventListener("canplay", tryStartSfx);
       window.removeEventListener("pointerdown", handleUserUnlock);
       window.removeEventListener("keydown", handleUserUnlock);
@@ -265,7 +365,24 @@ export default function PreviewCard({
       }
       if (soundEffectsAudioRef.current === audio) soundEffectsAudioRef.current = null;
     };
-  }, [soundEffectsUrl, compact, hasActiveVoice, soundEffectsEnabled]);
+  }, [soundEffectsUrl]);
+
+  // Update SFX volume / mute state in-place without re-fetching or restarting playback
+  useEffect(() => {
+    const audio = soundEffectsAudioRef.current;
+    if (!audio) return;
+    audio.volume = hasActiveVoice ? 0.22 : 0.90;
+    if (compact || !soundEffectsEnabled) {
+      audio.pause();
+    } else if (lastSfxPlayingRef.current && audio.src && audio.paused) {
+      const t = Math.max(0, lastSfxTimeRef.current || 0);
+      const maxT = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 0.05) : Infinity;
+      if (t < maxT) {
+        try { audio.currentTime = t; } catch {}
+        void audio.play().catch(() => {});
+      }
+    }
+  }, [compact, hasActiveVoice, soundEffectsEnabled]);
 
   const syncSoundEffects = useCallback((time: number, playing: boolean) => {
     lastSfxTimeRef.current = time;
@@ -455,10 +572,25 @@ export default function PreviewCard({
   const activeVideoUrl = showCleanCut ? (videoUrl || finalDownloadUrl) : (finalDownloadUrl || videoUrl);
 
   useEffect(() => {
-    if (activeVideoUrl || audioStory || proceduralStory) {
+    if (activeVideoUrl || useFinalizedMp4Stage || audioStory || proceduralStory) {
       stopVoice();
     }
-  }, [activeVideoUrl, audioStory, proceduralStory, stopVoice]);
+  }, [activeVideoUrl, useFinalizedMp4Stage, audioStory, proceduralStory, stopVoice]);
+
+  useEffect(() => {
+    if (!useFinalizedMp4Stage) return;
+    const vid = finalizedVideoRef.current;
+    if (!vid) return;
+    if (isPlaying) {
+      vid.play().catch(() => {
+        vid.muted = true;
+        setFinalizedMuted(true);
+        vid.play().catch(() => {});
+      });
+    } else {
+      vid.pause();
+    }
+  }, [isPlaying, useFinalizedMp4Stage]);
 
   const [GeneratingClock, setGeneratingElapsedSec] = useState(0);
   useEffect(() => {
@@ -604,6 +736,158 @@ export default function PreviewCard({
         onExportMP4={onExportMP4}
         onRecreateScene={onRecreateScene}
       />
+    );
+  }
+
+  if (useFinalizedMp4Stage) {
+    const safeDur = Math.max(0.1, finalizedDur || durationNum || 10);
+    const fmtSec = (s: number) => {
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      return `${m}:${String(sec).padStart(2, "0")}`;
+    };
+    return (
+      <div className={`w-full flex flex-col gap-2 text-white ${compact ? "scale-[0.98]" : ""}`}>
+        <div
+          className="relative mx-auto overflow-hidden rounded-[20px] border-2 border-[#1E2028] bg-[#0B0C10] shadow-[0_18px_50px_-22px_rgba(0,0,0,0.6)]"
+          style={{
+            aspectRatio: aspectRatio === "16:9" ? "16/9" : "9/16",
+            width: aspectRatio === "16:9" ? "100%" : "min(100%, calc((100dvh - 210px) * 9 / 16))",
+          }}
+        >
+          <video
+            ref={finalizedVideoRef}
+            key={resolvedFinalizedVideoUrl}
+            src={resolvedFinalizedVideoUrl}
+            autoPlay={isPlaying}
+            loop
+            muted={finalizedMuted}
+            playsInline
+            preload="auto"
+            onLoadedMetadata={(e) => {
+              const d = e.currentTarget.duration;
+              if (Number.isFinite(d) && d > 0) setFinalizedDur(d);
+            }}
+            onTimeUpdate={(e) => setFinalizedTime(e.currentTarget.currentTime || 0)}
+            onPlay={() => setFinalizedPlaying(true)}
+            onPause={() => setFinalizedPlaying(false)}
+            onError={() => setFinalizedVideoFailed(true)}
+            onClick={() => {
+              const v = finalizedVideoRef.current;
+              if (!v) return;
+              if (v.paused) {
+                v.play().catch(() => {});
+              } else {
+                v.pause();
+              }
+            }}
+            className="w-full h-full object-cover cursor-pointer"
+          />
+
+          <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-full bg-black/65 backdrop-blur-md border border-emerald-400/35 px-2 py-0.5 font-mono text-[9px] font-bold text-emerald-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span>Saved Video</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const v = finalizedVideoRef.current;
+              if (!v) return;
+              if (document.fullscreenElement) {
+                document.exitFullscreen().catch(() => {});
+              } else {
+                v.requestFullscreen?.().catch(() => {});
+              }
+            }}
+            aria-label="Fullscreen video"
+            title="Fullscreen"
+            className="absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-full grid place-items-center bg-black/55 hover:bg-black/80 backdrop-blur-md text-white/90 border border-white/15 transition active:scale-95 cursor-pointer"
+          >
+            <Maximize2 size={12} />
+          </button>
+        </div>
+
+        {/* Sleek Video Controls Bar */}
+        <div className="mx-auto w-full flex items-center gap-2 rounded-xl border border-[#252A3A] bg-[#12151E] px-2.5 py-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const v = finalizedVideoRef.current;
+              if (!v) return;
+              if (v.paused) {
+                v.play().catch(() => {});
+              } else {
+                v.pause();
+              }
+            }}
+            aria-label={finalizedPlaying ? "Pause" : "Play"}
+            className="w-7 h-7 rounded-full bg-[#D5FF40] text-[#0A0B0E] grid place-items-center shrink-0 hover:bg-[#C0EC2B] transition active:scale-95 cursor-pointer"
+          >
+            {finalizedPlaying ? <Pause size={12} /> : <Play size={12} className="ml-0.5 fill-current" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const v = finalizedVideoRef.current;
+              if (!v) return;
+              v.currentTime = 0;
+              v.play().catch(() => {});
+            }}
+            aria-label="Replay"
+            title="Replay"
+            className="w-6.5 h-6.5 rounded-full bg-[#191D2A] border border-[#2A2E3D] text-white/80 hover:text-white grid place-items-center shrink-0 transition cursor-pointer"
+          >
+            <RotateCcw size={11} />
+          </button>
+
+          <input
+            type="range"
+            min={0}
+            max={safeDur}
+            step={0.05}
+            value={Math.min(finalizedTime, safeDur)}
+            onChange={(e) => {
+              const t = Number(e.target.value);
+              setFinalizedTime(t);
+              if (finalizedVideoRef.current) finalizedVideoRef.current.currentTime = t;
+            }}
+            aria-label="Seek video"
+            className="flex-1 min-w-0 accent-[#D5FF40] h-1 cursor-pointer"
+          />
+
+          <span className="mono text-[9.5px] text-[#A2A8B4] tabular-nums shrink-0">
+            {fmtSec(finalizedTime)}/{fmtSec(safeDur)}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !finalizedMuted;
+              setFinalizedMuted(next);
+              if (finalizedVideoRef.current) finalizedVideoRef.current.muted = next;
+            }}
+            aria-label={finalizedMuted ? "Unmute" : "Mute"}
+            className="w-6.5 h-6.5 rounded-full bg-[#191D2A] border border-[#2A2E3D] text-white/80 hover:text-white grid place-items-center shrink-0 transition cursor-pointer"
+          >
+            {finalizedMuted ? <VolumeX size={11} /> : <Volume2 size={11} />}
+          </button>
+
+          {onExportMP4 && (
+            <button
+              type="button"
+              onClick={onExportMP4}
+              title="Download MP4"
+              aria-label="Download MP4"
+              className="h-7 px-2.5 rounded-full bg-[#D5FF40]/15 hover:bg-[#D5FF40]/25 border border-[#D5FF40]/45 text-[#D5FF40] mono text-[10px] font-bold inline-flex items-center gap-1 shrink-0 transition cursor-pointer"
+            >
+              <Download size={11} />
+              <span>MP4</span>
+            </button>
+          )}
+        </div>
+      </div>
     );
   }
 

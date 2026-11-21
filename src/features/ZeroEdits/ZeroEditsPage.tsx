@@ -939,10 +939,19 @@ export default function ZeroEditsPage() {
                   handleApproveCuts={studio.handleApproveCuts}
                   handleRecreateSingleScene={studio.handleRecreateSingleScene}
                   soundEffectsEnabled={studio.soundEffectsEnabled}
+                  onVideoFinalized={(url) => {
+                    if (studio.activeMessage) {
+                      studio.updateMessage(studio.activeMessage.id, {
+                        renderedVideoUrl: url,
+                        generationStatus: "ready",
+                      });
+                    }
+                  }}
                   onSoundTrackGenerated={(track) => {
                     if (studio.activeMessage) {
                       studio.updateMessage(studio.activeMessage.id, {
                         soundEffectsTrack: track,
+                        renderedVideoUrl: undefined,
                       });
                     }
                   }}
@@ -1091,9 +1100,20 @@ export default function ZeroEditsPage() {
                 setIsExportModalOpen={studio.setIsExportModalOpen}
                 galleryClips={studio.galleryClips}
                 soundEffectsEnabled={studio.soundEffectsEnabled}
+                onVideoFinalized={(url) => {
+                  if (studio.activeMessage) {
+                    studio.updateMessage(studio.activeMessage.id, {
+                      renderedVideoUrl: url,
+                      generationStatus: "ready",
+                    });
+                  }
+                }}
                 onSoundTrackGenerated={(track) => {
                   if (studio.activeMessage) {
-                    studio.updateMessage(studio.activeMessage.id, { soundEffectsTrack: track });
+                    studio.updateMessage(studio.activeMessage.id, {
+                      soundEffectsTrack: track,
+                      renderedVideoUrl: undefined,
+                    });
                   }
                 }}
                 handleRecreateSingleScene={studio.handleRecreateSingleScene}
@@ -1190,6 +1210,15 @@ export default function ZeroEditsPage() {
           studio.activeMessage?.sparkCode ||
           ""
         }
+        renderedVideoUrl={studio.activeMessage?.renderedVideoUrl}
+        onVideoFinalized={(url) => {
+          if (studio.activeMessage) {
+            studio.updateMessage(studio.activeMessage.id, {
+              renderedVideoUrl: url,
+              generationStatus: "ready",
+            });
+          }
+        }}
         voiceTracks={studio.activeMessage?.voiceTracks}
         soundEffectsUrl={studio.soundEffectsEnabled ? studio.activeMessage?.soundEffectsTrack?.url : undefined}
         soundEffectsEnabled={studio.soundEffectsEnabled}

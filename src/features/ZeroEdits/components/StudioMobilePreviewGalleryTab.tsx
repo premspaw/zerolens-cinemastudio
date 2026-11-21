@@ -63,6 +63,7 @@ export interface StudioMobilePreviewGalleryTabProps {
     visualStyle?: string
   ) => Promise<void>;
   soundEffectsEnabled?: boolean;
+  onVideoFinalized?: (url: string) => void;
   onSoundTrackGenerated?: (track: any) => void;
 }
 
@@ -112,6 +113,7 @@ export default function StudioMobilePreviewGalleryTab({
   handleRecreateSingleScene,
   soundEffectsEnabled,
   onSoundTrackGenerated,
+  onVideoFinalized,
 }: StudioMobilePreviewGalleryTabProps) {
   const [historyOpen, setHistoryOpen] = React.useState(false);
 
@@ -120,6 +122,7 @@ export default function StudioMobilePreviewGalleryTab({
     return Boolean(
       (Array.isArray(m.beats) && m.beats.length > 0) ||
         m.sparkCode ||
+        m.renderedVideoUrl ||
         m.storyboard ||
         m.videoUrl ||
         m.finalDownloadUrl ||
@@ -137,6 +140,7 @@ export default function StudioMobilePreviewGalleryTab({
           (m.topic ||
             (Array.isArray(m.beats) && m.beats.length > 0) ||
             m.sparkCode ||
+            m.renderedVideoUrl ||
             m.storyboard ||
             m.audioStory ||
             m.proceduralStory ||
@@ -296,6 +300,8 @@ export default function StudioMobilePreviewGalleryTab({
                 voiceTracks={effectiveMessage?.voiceTracks}
                 videoUrl={effectiveMessage?.videoUrl}
                 finalDownloadUrl={effectiveMessage?.finalDownloadUrl}
+                renderedVideoUrl={effectiveMessage?.renderedVideoUrl}
+                onVideoFinalized={onVideoFinalized}
                 editPlan={effectiveMessage?.editPlan}
                 audioStory={effectiveMessage?.audioStory}
                 proceduralStory={effectiveMessage?.proceduralStory}

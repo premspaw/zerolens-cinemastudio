@@ -227,7 +227,8 @@ export async function fetchGenerationWithPolling(
   url: string,
   init: RequestInit,
   stage: string,
-  pollBaseUrl = "/api/edits/jobs"
+  pollBaseUrl = "/api/edits/jobs",
+  onProgress?: (info: { stage?: string; progressText?: string; elapsedMs?: number }) => void
 ) {
   const asyncUrl = url.includes("?") ? `${url}&async=1` : `${url}?async=1`;
   const headers = new Headers(init.headers || {});
@@ -236,13 +237,16 @@ export async function fetchGenerationWithPolling(
   // Resume the same silent reel after a lost connection or tab reload.
   let resumeKey = "";
   let savedJob = "";
-  if (url === "/api/generate" && typeof init.body === "string" && JSON.parse(init.body).chainSilentAnimation) {
+  if (url === "/api/generate" && typeof init.body === "string") {
     try {
-      const input = new TextEncoder().encode(JSON.stringify([headers.get("x-user-id"), init.body]));
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
-      resumeKey = "zeroedits-job-" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-      savedJob = sessionStorage.getItem(resumeKey) || "";
-    } catch { /* Storage may be unavailable in a private browser. */ }
+      const parsedBody = JSON.parse(init.body);
+      if (parsedBody?.chainSilentAnimation) {
+        const input = new TextEncoder().encode(JSON.stringify([headers.get("x-user-id"), init.body]));
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
+        resumeKey = "zeroedits-job-" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+        savedJob = sessionStorage.getItem(resumeKey) || "";
+      }
+    } catch { /* Storage or JSON parse may be unavailable. */ }
   }
   const remember = (id: string) => {
     try {
@@ -269,15 +273,17 @@ export async function fetchGenerationWithPolling(
     jobId = initialPayload.jobId;
     remember(jobId);
   }
-  const maxWaitMs = resumeKey ? 30 * 60 * 1000 : 15 * 60 * 1000;
+  const maxWaitMs = 30 * 60 * 1000;
   const startedAt = Date.now();
   let consecutivePollErrors = 0;
+  let consecutiveNotFound = 0;
 
   while (Date.now() - startedAt < maxWaitMs) {
     if (init.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
     }
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const pollDelayMs = consecutivePollErrors > 0 ? Math.min(4000, 1500 + consecutivePollErrors * 400) : 1500;
+    await new Promise((resolve) => setTimeout(resolve, pollDelayMs));
     if (init.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
     }
@@ -296,28 +302,38 @@ export async function fetchGenerationWithPolling(
         throw netErr;
       }
       consecutivePollErrors += 1;
-      if (consecutivePollErrors >= 5) {
+      if (consecutivePollErrors >= 24) {
         throw new Error(`${stage} failed: lost connection while waiting for result. Please retry.`);
       }
       continue;
     }
 
     if (!pollRes.ok || !pollJson?.success) {
-      // 404 means the server restarted mid-job or the job expired
+      // 404 can briefly happen right after handoff across instances/R2; retry 3 times before giving up
       if (pollRes.status === 404) {
-        remember("");
-        throw new Error(`${stage} failed: the server restarted or the job expired. Please retry.`);
+        consecutiveNotFound += 1;
+        if (consecutiveNotFound >= 4) {
+          remember("");
+          throw new Error(`${stage} failed: the server restarted or the job expired. Please retry.`);
+        }
+        continue;
       }
       consecutivePollErrors += 1;
-      if (consecutivePollErrors >= 5) {
+      if (consecutivePollErrors >= 24) {
         throw new Error(pollJson?.error || `${stage} polling failed (HTTP ${pollRes.status}). Please retry.`);
       }
       continue;
     }
 
     consecutivePollErrors = 0;
+    consecutiveNotFound = 0;
 
     if (pollJson.status === "running") {
+      onProgress?.({
+        stage: pollJson.stage,
+        progressText: pollJson.progressText || "",
+        elapsedMs: typeof pollJson.elapsedMs === "number" ? pollJson.elapsedMs : Date.now() - startedAt,
+      });
       continue;
     }
 

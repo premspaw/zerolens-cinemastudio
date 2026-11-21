@@ -202,16 +202,16 @@ export function normalizeBrainKey(input = '') {
   if (raw === 'argon' || raw === 'gemini-4-argon') return 'argon';
   if (raw === 'gemini' || raw === 'google' || raw === 'very_smart') return 'gemini';
   if (raw === 'claude' || raw === 'anthropic' || raw === 'sonnet' || raw === 'claude-sonnet-5') return 'claude';
-  return raw || 'hydrogen';
+  return raw || 'neon';
 }
 
-let activePrimaryBrain = normalizeBrainKey(process.env.PRIMARY_AI_BRAIN || 'hydrogen');
+let activePrimaryBrain = normalizeBrainKey(process.env.PRIMARY_AI_BRAIN || 'neon');
 
 export function getActiveBrain() {
-  return AVAILABLE_BRAINS[activePrimaryBrain] || AVAILABLE_BRAINS.hydrogen;
+  return AVAILABLE_BRAINS[activePrimaryBrain] || AVAILABLE_BRAINS.neon;
 }
 
-export function setActiveBrain(brainKey = 'hydrogen') {
+export function setActiveBrain(brainKey = 'neon') {
   const key = normalizeBrainKey(brainKey);
   if (!AVAILABLE_BRAINS[key]) {
     throw new Error(`Unknown brain "${brainKey}". Supported brains: ${Object.keys(AVAILABLE_BRAINS).join(', ')} (aliases: nexxon, spark, openai, meta)`);
@@ -908,7 +908,7 @@ export async function callUnifiedDirectorLLM({
     ...(inlineMedia || []),
   ];
 
-  const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
+  const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-neon';
   const legacyArgonModel = process.env.ARGON_MODEL || 'gemini-4-argon';
   const coderModel = process.env.CODER_MODEL || 'gemini-4-neon';
   const hydrogenModel = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
@@ -939,11 +939,11 @@ export async function callUnifiedDirectorLLM({
       }
       return [...new Set([coderModel, hydrogenModel, legacyArgonModel].filter(Boolean))];
     }
-    // Brain / Director / Router roles default to PRIMARY_MODEL (gemini-4-hydrogen), keeping ARGON_MODEL only as legacy fallback
-    if (effectiveEngine === 'neon' && allowEngineOverride) {
-      return [...new Set([coderModel, primaryModel, legacyArgonModel].filter(Boolean))];
+    // Brain / Director / Router roles default to PRIMARY_MODEL (gemini-4-neon), keeping Hydrogen & Argon as fallbacks
+    if (effectiveEngine === 'hydrogen' && allowEngineOverride) {
+      return [...new Set([hydrogenModel, coderModel, legacyArgonModel].filter(Boolean))];
     }
-    return [...new Set([primaryModel, legacyArgonModel].filter(Boolean))];
+    return [...new Set([primaryModel, hydrogenModel, legacyArgonModel].filter(Boolean))];
   })();
 
   // Default to `medium` thinking for codegen; only escalate to `high` on explicit retry; never use `xhigh`.

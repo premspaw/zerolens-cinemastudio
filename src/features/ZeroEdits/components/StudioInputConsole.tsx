@@ -240,24 +240,49 @@ export default function StudioInputConsole({
                 background: "linear-gradient(90deg, #D5FF40 0%, #00FF87 55%, #ffdada 100%)",
               }}
             />
-            {/* Selected Template Status Bar inside Chat Bar (Z Animator mode) */}
-            {!hideSelectedTemplateBadge && studioMode === "create" && currentFormat && (
-              <div className="px-3.5 pt-2 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={onOpenTemplateHouse}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161924] border border-[#D5FF40]/35 hover:border-[#D5FF40]/70 font-mono text-[10px] text-white transition cursor-pointer"
-                  title="Click to switch template"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0 border border-white/25"
-                    style={{ background: currentFormat.swatch }}
-                  />
-                  <span className="text-[#C0C2B8]">Template Selected:</span>
-                  <span className="font-bold text-[#D5FF40]">{currentFormat.label}</span>
-                </button>
-              </div>
-            )}
+            {/* Compact Single-Row Status Strip inside Chat Bar (Template 1-2 words + Uploaded Media) */}
+            {studioMode === "create" &&
+              ((!hideSelectedTemplateBadge && currentFormat) ||
+                (!hideStorytellerBanner && audioVoiceoverName)) && (
+                <div className="px-3 pt-1.5 flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none">
+                  {!hideSelectedTemplateBadge && currentFormat && (
+                    <button
+                      type="button"
+                      onClick={onOpenTemplateHouse}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#161924] border border-[#D5FF40]/35 hover:border-[#D5FF40]/70 font-mono text-[10px] text-white transition cursor-pointer shrink-0 whitespace-nowrap"
+                      title={`Template: ${currentFormat.label} (Click to switch)`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0 border border-white/25"
+                        style={{ background: currentFormat.swatch }}
+                      />
+                      <span className="font-bold text-[#D5FF40]">
+                        {currentFormat.shortLabel || currentFormat.label}
+                      </span>
+                    </button>
+                  )}
+
+                  {!hideStorytellerBanner && audioVoiceoverName && (
+                    <ConsoleStorytellerBanner
+                      inline
+                      studioMode={studioMode}
+                      format={format}
+                      audioVoiceoverName={audioVoiceoverName}
+                      audioVoiceoverUrl={audioVoiceoverUrl}
+                      audioVoiceoverDuration={audioVoiceoverDuration}
+                      audioVoiceoverPlaying={audioVoiceoverPlaying}
+                      toggleAudioVoiceoverPreview={toggleAudioVoiceoverPreview}
+                      handleClearAudioVoiceover={handleClearAudioVoiceover}
+                      audioFileInputRef={audioFileInputRef}
+                      audioPreviewAudioRef={audioPreviewAudioRef}
+                      referenceImageName={referenceImageName}
+                      referenceImageUrl={referenceImageUrl}
+                      handleClearReferenceImage={handleClearReferenceImage}
+                      referenceImageInputRef={referenceImageInputRef}
+                    />
+                  )}
+                </div>
+              )}
             {/* Script box — works in both Create (direct voiceover script) and Auto-Edit modes */}
             {showEditScript && (
               <div className="px-3.5 pt-2.5">
@@ -311,24 +336,22 @@ export default function StudioInputConsole({
               </div>
             )}
 
-            {/* Image Storyteller Controller Banner */}
-            {!hideStorytellerBanner && (
-              <ConsoleStorytellerBanner
-                studioMode={studioMode}
-                format={format}
-                audioVoiceoverName={audioVoiceoverName}
-                audioVoiceoverUrl={audioVoiceoverUrl}
-                audioVoiceoverDuration={audioVoiceoverDuration}
-                audioVoiceoverPlaying={audioVoiceoverPlaying}
-                toggleAudioVoiceoverPreview={toggleAudioVoiceoverPreview}
-                handleClearAudioVoiceover={handleClearAudioVoiceover}
-                audioFileInputRef={audioFileInputRef}
-                audioPreviewAudioRef={audioPreviewAudioRef}
-                referenceImageName={referenceImageName}
-                referenceImageUrl={referenceImageUrl}
-                handleClearReferenceImage={handleClearReferenceImage}
-                referenceImageInputRef={referenceImageInputRef}
-              />
+            {/* Hard Upload Limit Warning Banner (Max 30s / 25 MB in Z Animator) */}
+            {studioMode === "create" && audioVoiceoverOverLimit && (
+              <div className="w-full px-3.5 py-1.5 bg-rose-500/15 border-b border-rose-500/35 flex items-center justify-between gap-2 text-[11px] text-rose-200">
+                <span className="font-semibold">
+                  {audioVoiceoverDuration && audioVoiceoverDuration > 30.5
+                    ? `Uploaded audio is ${Math.round(audioVoiceoverDuration)}s — Z Animator max limit is 30s. Please trim to 30s or less.`
+                    : "Uploaded file exceeds Z Animator's 25 MB / 30s limit. Please choose a smaller file."}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearAudioVoiceover}
+                  className="shrink-0 px-2 py-0.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 mono text-[10px] font-bold transition cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
             )}
 
             {/* Top: Text Input + Optional Pip + Clear button (+ Rectangular Generate button when stackedToolbar) */}
@@ -384,10 +407,12 @@ export default function StudioInputConsole({
                 }}
                 placeholder={inputPlaceholder || (
                   audioVoiceoverName
-                    ? "Add optional story direction, character details, or visual prompt..."
+                    ? "Add optional style or story prompt..."
                     : studioMode === "autoEdit"
-                    ? "Hey, I’m Zee! Add custom edit instructions (optional) — e.g. 'cut retakes & silences, 50/50 story explainer'"
-                    : `Template selected: ${currentFormat?.label || "Paper Card"} — Type your prompt here to create your animation...`
+                    ? "Add custom edit instructions (optional)..."
+                    : format === "auto"
+                    ? "Describe your video idea or paste dialogue..."
+                    : `Describe your ${currentFormat?.shortLabel || currentFormat?.label || "video"} idea...`
                 )}
                 rows={seamlessToolbar ? 1 : 2}
                 enterKeyHint="send"
@@ -542,9 +567,9 @@ export default function StudioInputConsole({
                   <>
                     <span>
                       {audioVoiceoverName
-                        ? `Direct ${audioStyle.toUpperCase()} Story`
+                        ? "Generate"
                         : studioMode === "autoEdit"
-                        ? "Auto-Edit Video"
+                        ? "Auto-Edit"
                         : "Generate"}
                     </span>
                     <Send size={12} className="opacity-80 ml-0.5" />
