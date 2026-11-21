@@ -49,6 +49,7 @@ server/data/reels/
 public/assets/generations/
 public/assets/videos/
 public/assets/story-*/
+public/assets/sbr-*/
 public/assets/*.mp4
 public/sfx/
 
