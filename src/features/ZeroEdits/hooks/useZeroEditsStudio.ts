@@ -23,7 +23,7 @@ import {
   AUTO_EDIT_TEMPLATE_OPTIONS,
   MAX_AUDIO_STORY_DURATION_SEC,
 } from "../types";
-import { SHOWCASE_REELS } from "../constants";
+import { SHOWCASE_REELS, REMOVED_SHOWCASE_IDS } from "../constants";
 import { fetchGenerationWithPolling, addTokenUsage } from "../lib/studio-generators";
 import { calcReelShorts } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
@@ -78,7 +78,13 @@ function slimReelsForStorage(list: ChatMessageItem[]): ChatMessageItem[] {
 
 // Only real, user-generated reels belong in the durable library — not the
 // bundled showcase placeholders.
-const SHOWCASE_IDS = new Set(SHOWCASE_REELS.map((r) => r.id));
+const SHOWCASE_IDS = new Set([
+  ...SHOWCASE_REELS.map((r) => r.id),
+  ...Array.from(REMOVED_SHOWCASE_IDS),
+]);
+function isRemovedShowcaseReel(m: any): boolean {
+  return Boolean(m?.id && REMOVED_SHOWCASE_IDS.has(m.id) && !m?.sparkCode);
+}
 function isRealReel(m: any): boolean {
   if (!m?.id) return false;
   // If it's a showcase reel but has user-generated sparkCode or edits, it IS a real reel and MUST be saved!
@@ -482,6 +488,7 @@ export function useZeroEditsStudio() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           const cleaned = parsed
             .filter(filterValidHydratedReel)
+            .filter((m: any) => !isRemovedShowcaseReel(m))
             .filter((m: any) => !isRealReel(m) || !m?.ownerUserId || m.ownerUserId === effectiveUserId);
           const repaired = cleaned.map((m: any) => {
             const cleanedText =
@@ -667,6 +674,7 @@ export function useZeroEditsStudio() {
         const cloud: any[] = Array.isArray(json.data) ? json.data : [];
         const cleaned = cloud
           .filter(filterValidHydratedReel)
+          .filter((cm: any) => !isRemovedShowcaseReel(cm))
           .filter((cm: any) => !cm?.ownerUserId || cm.ownerUserId === effectiveUserId)
           .map((cm: any) => ({ ...cm, ownerUserId: effectiveUserId }));
         cloudReelsJsonRef.current = JSON.stringify(
