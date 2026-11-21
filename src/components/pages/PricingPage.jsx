@@ -1,714 +1,610 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
 import {
-    Check,
-    Shield,
-    Zap,
-    Sparkles,
-    Coins,
-    ArrowRight,
-    ChevronDown,
-    ChevronUp,
-    Smartphone,
-    Film,
-    Camera,
-    Gift,
-    Percent
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Gift,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  Zap,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
+import { useShorts } from '../../hooks/useShorts';
 import { openRazorpayCheckout } from '../../utils/paymentCheckout';
-import MarketingPromoBanner from '../common/MarketingPromoBanner';
 
-const PricingPage = () => {
-    const [isYearly] = useState(false);
-    const { userProfile } = useAppStore();
-    const [expandedPlans, setExpandedPlans] = useState({});
-    const [expandedPacks, setExpandedPacks] = useState({});
+const CORE_PACKS = [
+  {
+    id: 'pack_starter',
+    name: 'Starter',
+    tagline: 'Quick start for testing campaigns and reels.',
+    price: 299,
+    originalPrice: 399,
+    discount: '25% Off',
+    credits: 300,
+    bonus: null,
+    validity: '3 Months Validity',
+    popular: false,
+    cta: 'Get 300 Shorts',
+    link: 'https://rzp.io/rzp/57B8aajk',
+    metrics: [
+      { value: '4–6', label: 'UGC Ads' },
+      { value: '4–5', label: 'Product Ads' },
+      { value: '300+', label: 'AI Photos' },
+    ],
+    highlights: [
+      'Full access to AI Reel Editor, UGC & Product Studio',
+      'Remix Studio & AI Object Swap included',
+      'Flare 2.6, Sunburst 2.6 & Seedance video modes',
+      '2 concurrent studio jobs',
+    ],
+    allFeatures: [
+      'Preloaded 9:16 templates & UGC script builder',
+      'Storyboard & multi-angle shots in one click',
+      'Standard text-to-speech voiceovers',
+      'Standard motion control presets',
+      'Standard support',
+    ],
+  },
+  {
+    id: 'pack_creator',
+    name: 'Creator Pro',
+    tagline: 'Balanced fuel for weekly content creators and D2C brands.',
+    price: 999,
+    originalPrice: 1499,
+    discount: '33% Off',
+    credits: 1000,
+    bonus: null,
+    validity: '6 Months Validity',
+    popular: false,
+    cta: 'Get 1,000 Shorts',
+    link: 'https://rzp.io/rzp/7QeXsmHJ',
+    metrics: [
+      { value: '~14', label: 'UGC Ads' },
+      { value: '~14', label: 'Product Ads' },
+      { value: '1,000+', label: 'AI Photos' },
+    ],
+    highlights: [
+      'Everything in Starter with 6-month credit validity',
+      'Full Remix Engine, Object Swap & 4K photo editing',
+      'Commercial ads & realistic UGC scene renders',
+      '3 concurrent studio jobs',
+    ],
+    allFeatures: [
+      'Flare 2.6 & Sunburst 2.6 studio image generation',
+      'Seedance & Veo video rendering',
+      'Preloaded viral templates ready to customize',
+      'Reference board for consistent styling',
+      'Priority email support',
+    ],
+  },
+  {
+    id: 'pack_studio',
+    name: 'Studio Master',
+    tagline: 'Most popular pack for growing creators and visual brands.',
+    price: 2499,
+    originalPrice: 3499,
+    discount: '29% Off',
+    credits: 2600,
+    bonus: '+100 Bonus Shorts',
+    validity: '1 Year Validity',
+    popular: true,
+    cta: 'Get 2,600 Shorts',
+    link: 'https://rzp.io/rzp/hqAHDjU',
+    metrics: [
+      { value: '~37', label: 'UGC Ads' },
+      { value: '~37', label: 'Product Ads' },
+      { value: '2,600+', label: 'AI Photos' },
+    ],
+    highlights: [
+      'Unlimited Nano Banana Lite images for 7 days',
+      'Premium TTS voices & 3 consistent characters',
+      'Cinema reference board & commercial ads creator',
+      '4 concurrent studio jobs + priority support',
+    ],
+    allFeatures: [
+      '2,500 base + 100 bonus Shorts valid for 1 full year',
+      'Influencer Seedance video & marketing product shoots',
+      'Full Remix Studio & AI Object Swap',
+      'Standard motion control & presets',
+      'Priority support',
+    ],
+  },
+];
 
-    const togglePlan = (name) => {
-        setExpandedPlans(prev => ({ ...prev, [name]: !prev[name] }));
-    };
+const SCALE_PACKS = [
+  {
+    id: 'pack_director',
+    name: 'Director',
+    badge: 'Best Value · +500 Bonus',
+    tagline: 'High-volume production horsepower for agencies and power creators.',
+    price: 4999,
+    originalPrice: 6999,
+    discount: '29% Off',
+    credits: 5500,
+    bonus: '+500 Bonus Shorts',
+    validity: '1 Year Validity',
+    cta: 'Get 5,500 Shorts',
+    link: 'https://rzp.io/rzp/VdFqcpT',
+    metrics: [
+      { value: '~78', label: 'UGC Ads' },
+      { value: '~78', label: 'Product Ads' },
+      { value: '5,500+', label: 'AI Photos' },
+    ],
+    highlights: [
+      'Unlimited Nano Banana Lite images for 7 days',
+      'Voice cloning, custom TTS & brand voices',
+      '10 consistent characters + advanced motion control',
+      '8 concurrent jobs & 24/7 dedicated support',
+    ],
+    allFeatures: [
+      '5,000 base + 500 bonus Shorts valid for 1 full year',
+      'Director Seedance & full Cinema Studio modes',
+      'Multi-scene UGC compilations & bulk commercial renders',
+      'Full Remix Studio & Object Swap',
+      'Collaborative storyboards & all camera angles',
+    ],
+  },
+  {
+    id: 'pack_agency',
+    name: 'Agency Max',
+    badge: 'Max Volume · +1,000 Bonus',
+    tagline: 'Maximum capacity for commercial studios and multi-brand teams.',
+    price: 9999,
+    originalPrice: 14999,
+    discount: '33% Off',
+    credits: 11000,
+    bonus: '+1,000 Bonus Shorts',
+    validity: '1 Year Validity',
+    cta: 'Get 11,000 Shorts',
+    link: 'https://rzp.io/rzp/Kei6USE',
+    metrics: [
+      { value: '~157', label: 'UGC Ads' },
+      { value: '~157', label: 'Product Ads' },
+      { value: '11,000+', label: 'AI Photos' },
+    ],
+    highlights: [
+      'Unlimited Nano Banana Lite images for 7 days',
+      'Unlimited consistent characters & custom voice cloning',
+      'Full AI Agent Team collaboration & 4K production',
+      '16 concurrent jobs & multi-node sync renders',
+    ],
+    allFeatures: [
+      '10,000 base + 1,000 bonus Shorts valid for 1 full year',
+      'Agency Remix Engine & full Object Replacement',
+      'Enterprise UGC autopilot & bulk turnarounds',
+      'Full motion control & emotion syncing',
+      'Dedicated 24/7 agency support',
+    ],
+  },
+];
 
-    const togglePack = (id) => {
-        setExpandedPacks(prev => ({ ...prev, [id]: !prev[id] }));
-    };
+const TRUST_PILLARS = [
+  { label: 'One-Time Payment', detail: 'Zero auto-renewals or hidden monthly charges' },
+  { label: 'Universal Wallet', detail: 'One Shorts balance works across every studio' },
+  { label: 'Instant Top-Up', detail: 'Credits appear immediately after checkout' },
+  { label: 'Razorpay Protected', detail: 'UPI, cards, and netbanking supported' },
+];
 
-    const plans = [
-        {
-            name: "Starter",
-            monthlyPrice: 299,
-            yearlyPrice: 299,
-            originalPrice: 399,
-            discount: "25% OFF",
-            period: "/3mo",
-            yearlyText: "One-time · 3 Months Validity",
-            creditsSummary: "300 Shorts Credits",
-            description: "Quick kickstart with 3 months credit validity and all AI tools.",
-            image: "https://cdn.zerolens.in/pricing/starter-card.png",
-            outputSummary: [
-                { label: "5–10s UGC Video Ads", count: "4–6 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Product Ads (5–10s)", count: "4–5 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Studio Images", count: "300+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
-            ],
-            features: [
-                "300 High-Speed Renders (Credits)",
-                "4–6 UGC Video Ads (5–10s)",
-                "4–5 Product Shoot Ads (5–10s)",
-                "300+ AI Studio Images",
-                "Highest Quality Editing Images (GPT 2.5)",
-                "Remix Studio (Remix any video or style)",
-                "Object Swap Studio (AI Object replacement)",
-                "Credits valid for 3 Months",
-                "Standard Text-to-Speech (TTS)",
-                "Seedance Video Mode Access",
-                "Standard Motion Control (Presets)",
-                "Marketing Mode Standard Renders",
-                "UGC Script Builder (No Prompting)",
-                "Preloaded Templates Ready to Use",
-                "Standard Reference Board",
-                "Storyboard in a click",
-                "Angles in a click",
-                "2 Concurrent Jobs",
-                "Standard Support"
-            ],
-            icon: Shield,
-            color: "from-gray-500/10 to-gray-600/5",
-            borderColor: "border-gray-500/20",
-            iconColor: "text-gray-400",
-            buttonText: "Get Started",
-            popular: false,
-            link: "https://rzp.io/rzp/57B8aajk"
-        },
-        {
-            name: "Influencer",
-            monthlyPrice: 2499,
-            yearlyPrice: 1999,
-            originalPrice: 3499,
-            discount: "29% OFF",
-            period: "/1yr",
-            yearlyText: "One-time · 1 Year Validity",
-            creditsSummary: "2,600 Shorts Credits",
-            description: "The choice for professional creators and growing visual brands.",
-            image: "/pricing/influencer.png",
-            outputSummary: [
-                { label: "5–10s UGC Video Ads", count: "~37 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Product Ads (5–10s)", count: "~37 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Studio Images", count: "2,600+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
-            ],
-            features: [
-                "2,600 High-Speed Renders (Credits)",
-                "Unlimited Nano Banana Lite Images for 7 Days",
-                "~37 UGC / Product Ads (5–10s, ~70⚡ avg)",
-                "2,600+ AI Studio Images",
-                "Highest Quality Editing Images (GPT 2.5)",
-                "Remix Studio (Remix any video or scene)",
-                "Object Swap Studio (AI Object replacement)",
-                "Credits valid for 1 Year",
-                "Premium TTS Voice Output",
-                "Standard Motion Control & Presets",
-                "Influencer Seedance Video Mode",
-                "Marketing Mode Product Shoots",
-                "Realistic UGC Scene Renders (No Prompting)",
-                "Preloaded Templates Ready to Use",
-                "Commercial Ads Creator",
-                "Reference Board for Cinematic",
-                "Standard Soul Images & Video",
-                "3 Consistent Characters",
-                "4 Concurrent Jobs",
-                "Priority Support"
-            ],
-            icon: Zap,
-            color: "from-blue-500/10 to-blue-600/5",
-            borderColor: "border-blue-500/20",
-            iconColor: "text-blue-400",
-            buttonText: "Start Exploring",
-            popular: false,
-            link: "https://rzp.io/rzp/hqAHDjU"
-        },
-        {
-            name: "Director",
-            monthlyPrice: 4999,
-            yearlyPrice: 3999,
-            originalPrice: 6999,
-            discount: "29% OFF",
-            period: "/1yr",
-            yearlyText: "One-time · 1 Year Validity",
-            creditsSummary: "5,500 Shorts Credits",
-            description: "Advanced horsepower for Agencies and Power Users.",
-            image: "/pricing/director.png",
-            outputSummary: [
-                { label: "5–10s UGC Video Ads", count: "~78 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Product Ads (5–10s)", count: "~78 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Studio Images", count: "5,500+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
-            ],
-            features: [
-                "5,500 High-Speed Renders (Credits)",
-                "Unlimited Nano Banana Lite Images for 7 Days",
-                "~78 UGC / Product Ads (5–10s, ~70⚡ avg)",
-                "5,500+ AI Studio Images",
-                "Highest Quality Editing Images (GPT 2.5)",
-                "Remix Studio (Remix any video or style)",
-                "Object Swap Studio (AI Object replacement)",
-                "Credits valid for 1 Year",
-                "Voice Cloning & Custom TTS Profiles",
-                "Advanced Motion Control & Emotions",
-                "Director Seedance & Cinematic Modes",
-                "Marketing Mode Brand Voices",
-                "Realistic UGC Multi-Scene Compilations",
-                "Premium Preloaded Templates",
-                "Commercial Ads Bulk Renders",
-                "Director Reference Board for Cinematic",
-                "Director Soul Images & Video",
-                "Collab Storyboard in a click",
-                "Camera Angles in a click (All)",
-                "10 Consistent Characters",
-                "8 Concurrent Jobs",
-                "24/7 Dedicated Support"
-            ],
-            icon: Sparkles,
-            color: "from-[#D4FF00]/10 to-[#D4FF00]/5",
-            borderColor: "border-[#D4FF00]/40",
-            iconColor: "text-[#D4FF00]",
-            buttonText: "Go Professional",
-            popular: true,
-            link: "https://rzp.io/rzp/VdFqcpT"
-        },
-        {
-            name: "Enterprise",
-            monthlyPrice: 9999,
-            yearlyPrice: 7999,
-            originalPrice: 14999,
-            discount: "33% OFF",
-            period: "/1yr",
-            yearlyText: "One-time · 1 Year Validity",
-            creditsSummary: "11,000 Shorts Credits",
-            description: "Maximum cinematic Enterprise Tier for Commercial workflows and large volumes.",
-            image: "/pricing/enterprise.png",
-            outputSummary: [
-                { label: "5–10s UGC Video Ads", count: "~157 Ads", icon: "📱", color: "text-amber-400 bg-amber-500/10 border-amber-500/25" },
-                { label: "Product Ads (5–10s)", count: "~157 Ads", icon: "🎬", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25" },
-                { label: "AI Studio Images", count: "11,000+ Photos", icon: "📸", color: "text-[#D4FF00] bg-[#D4FF00]/10 border-[#D4FF00]/25" }
-            ],
-            features: [
-                "11,000 High-Speed Renders (Credits)",
-                "Unlimited Nano Banana Lite Images for 7 Days",
-                "~157 UGC / Product Ads (5–10s, ~70⚡ avg)",
-                "11,000+ AI Studio Images",
-                "Highest Quality Editing Images (GPT 2.5)",
-                "Remix Studio (Full Remix Engine)",
-                "Object Swap Studio (AI Object replacement)",
-                "Credits valid for 1 Year",
-                "Unlimited Custom TTS & Voice Cloning",
-                "Full Motion Control & Emotion Syncing",
-                "Seedance & Cinematic 4K Video Production",
-                "Marketing Mode Bulk Turnarounds",
-                "Enterprise UGC Autopilot Renders (No Prompting)",
-                "Enterprise Preloaded Templates",
-                "Collab Reference Board for Cinematic",
-                "Enterprise Storyboard in a click",
-                "Bulk Angles in a click",
-                "AI Agent Team Collaboration (All Agents)",
-                "Unlimited Consistent Characters",
-                "16 Concurrent Jobs",
-                "Multi-node Sync renders"
-            ],
-            icon: Coins,
-            color: "from-purple-500/10 to-purple-600/5",
-            borderColor: "border-purple-500/20",
-            iconColor: "text-purple-400",
-            buttonText: "Get Enterprise",
-            popular: false,
-            link: "https://rzp.io/rzp/Kei6USE"
-        }
-    ];
+const PRICING_FAQS = [
+  {
+    q: 'Why do I need to sign in before checkout?',
+    a: 'Signing in links your payment directly to your ZeroLens account so your Shorts credits are deposited into your wallet automatically right after Razorpay confirms payment.',
+  },
+  {
+    q: 'Will my card or UPI be charged automatically again?',
+    a: 'Never. Every pack on this page is a strict one-time purchase. You only buy more Shorts when you choose to top up.',
+  },
+  {
+    q: 'How long do my Shorts credits stay valid?',
+    a: 'Starter stays valid for 3 months, Creator Pro stays valid for 6 months, and Studio Master, Director, and Agency Max stay valid for 1 full year.',
+  },
+  {
+    q: 'Can I spend Shorts across both videos and AI photos?',
+    a: 'Yes. One universal Shorts balance powers AI Reel Editor, UGC Video Ads, Product Shoots, Cinema Studio, 4K Images, Remix Studio, and Voice.',
+  },
+];
 
-    const topupPacks = [
-        {
-            id: 'pack_starter',
-            name: 'Starter Fuel',
-            price: '₹299',
-            originalPrice: '₹399',
-            discount: '25% OFF',
-            credits: 300,
-            originalCredits: null,
-            desc: 'Quick Boost · 300 Shorts · 3 Months',
-            link: 'https://rzp.io/rzp/57B8aajk',
-            popular: false,
-            badge: 'Quick Boost',
-            deliverables: [
-                { icon: '📱', label: '5–10s UGC Video Ads', value: '4–6 Ads' },
-                { icon: '🎬', label: 'Product Ads (5–10s)', value: '4–5 Ads' },
-                { icon: '📸', label: 'AI Studio Images', value: '300+ Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Included' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'Included' },
-                { icon: '🎨', label: 'Highest Quality Editing', value: 'GPT 2.5 Available' },
-                { icon: '⚡', label: 'Credits Validity', value: '3 Months' }
-            ]
-        },
-        {
-            id: 'pack_creator',
-            name: 'Creator Pro',
-            price: '₹999',
-            originalPrice: '₹1,499',
-            discount: '33% OFF',
-            credits: 1000,
-            originalCredits: null,
-            desc: '1,000 Shorts · 6 Months Validity',
-            link: 'https://rzp.io/rzp/7QeXsmHJ',
-            popular: true,
-            badge: 'MOST POPULAR',
-            deliverables: [
-                { icon: '📱', label: '5–10s UGC Video Ads', value: '~14 Ads' },
-                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~14 Ads' },
-                { icon: '📸', label: 'AI Studio Images', value: '1,000+ Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Included' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'Included' },
-                { icon: '🎨', label: 'Highest Quality Editing', value: 'GPT 2.5 Available' },
-                { icon: '⚡', label: 'Credits Validity', value: '6 Months' }
-            ]
-        },
-        {
-            id: 'pack_studio',
-            name: 'Studio Master',
-            price: '₹2,499',
-            originalPrice: '₹3,499',
-            discount: '29% OFF',
-            credits: 2600,
-            originalCredits: 2500,
-            desc: '+100 Bonus Shorts · 1 Year Validity',
-            bonus: '+100 BONUS',
-            link: 'https://rzp.io/rzp/hqAHDjU',
-            popular: false,
-            badge: 'PRO STUDIO · 2,600 SHORTS',
-            deliverables: [
-                { icon: '📱', label: '5–10s UGC Video Ads', value: '~37 Ads' },
-                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~37 Ads' },
-                { icon: '🎁', label: 'Nano Banana Lite', value: 'UNLIMITED 7 Days', highlight: true },
-                { icon: '📸', label: 'AI Studio Images', value: '2,600+ Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Included' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'Included' },
-                { icon: '⚡', label: 'Credits Validity', value: '1 Year' }
-            ]
-        },
-        {
-            id: 'pack_enterprise',
-            name: 'Enterprise Bulk',
-            price: '₹4,999',
-            originalPrice: '₹6,999',
-            discount: '29% OFF',
-            credits: 5500,
-            originalCredits: 5000,
-            desc: '+500 Bonus Shorts · 1 Year Validity',
-            bonus: '+500 BONUS',
-            link: 'https://rzp.io/rzp/VdFqcpT',
-            popular: false,
-            badge: 'BEST VALUE · +500 BONUS',
-            deliverables: [
-                { icon: '📱', label: '5–10s UGC Video Ads', value: '~78 Ads' },
-                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~78 Ads' },
-                { icon: '🎁', label: 'Nano Banana Lite', value: 'UNLIMITED 7 Days', highlight: true },
-                { icon: '📸', label: 'AI Studio Images', value: '5,500+ Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Full Remix Engine' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'Full Object Replacement' },
-                { icon: '⚡', label: 'Credits Validity', value: '1 Year' }
-            ]
-        },
-        {
-            id: 'pack_agency',
-            name: 'Agency Max',
-            price: '₹9,999',
-            originalPrice: '₹14,999',
-            discount: '33% OFF',
-            credits: 11000,
-            originalCredits: 10000,
-            desc: '+1,000 Bonus Shorts · 1 Year Validity',
-            bonus: '+1,000 BONUS',
-            link: 'https://rzp.io/rzp/Kei6USE',
-            popular: false,
-            badge: 'MAX VOLUME · +1,000 BONUS',
-            deliverables: [
-                { icon: '📱', label: '5–10s UGC Video Ads', value: '~157 Ads' },
-                { icon: '🎬', label: 'Product Ads (5–10s)', value: '~157 Ads' },
-                { icon: '🎁', label: 'Nano Banana Lite', value: 'UNLIMITED 7 Days', highlight: true },
-                { icon: '📸', label: 'AI Studio Images', value: '11,000+ Photos' },
-                { icon: '✨', label: 'Remix Studio', value: 'Agency Remix Engine' },
-                { icon: '🔄', label: 'Object Swap Studio', value: 'Agency Object Swap' },
-                { icon: '⚡', label: 'Credits Validity', value: '1 Year' }
-            ]
-        }
-    ];
-
-    return (
-        <div className="h-full w-full max-w-full bg-[#030303] text-white p-3 sm:p-4 md:p-6 flex flex-col relative overflow-y-auto overflow-x-hidden font-sans pb-24 md:pb-12 custom-scrollbar overscroll-x-none touch-pan-y box-border">
-            {/* Ambient Background Glows */}
-            <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10">
-                <div className="absolute top-[-10%] left-1/2 -translate-x-1/2 w-[320px] md:w-[600px] h-[300px] bg-gradient-to-b from-[#D4FF00]/15 to-transparent blur-[80px] md:blur-[120px] opacity-70" />
-                <div className="absolute bottom-[-20%] left-[-10%] w-[250px] md:w-[400px] h-[250px] md:h-[400px] bg-purple-500/10 rounded-full blur-[80px] md:blur-[100px]" />
-                <div className="absolute bottom-[-20%] right-[-10%] w-[250px] md:w-[400px] h-[250px] md:h-[400px] bg-blue-500/10 rounded-full blur-[80px] md:blur-[100px]" />
-            </div>
-
-            {/* Header Title Section */}
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 mb-4 shrink-0">
-                <div>
-                    <div className="flex items-center gap-2 mb-1">
-                        <span className="px-2 py-0.5 rounded-full bg-[#D4FF00]/10 border border-[#D4FF00]/30 text-[#D4FF00] font-mono text-[9px] font-black uppercase tracking-wider">
-                            ⚡ ZeroLens Studio Packs
-                        </span>
-                    </div>
-                    <h1 className="text-xl sm:text-2xl md:text-3xl font-black uppercase tracking-tight text-white flex items-center gap-2">
-                        Studio Production Plans
-                    </h1>
-                </div>
-
-                <div className="flex items-center justify-center text-center w-full md:w-auto bg-[#D4FF00]/5 border border-[#D4FF00]/20 px-3 py-1.5 rounded-xl text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider text-[#D4FF00] shadow-[0_0_15px_rgba(212,255,0,0.05)]">
-                    ⚡ One-Time Payments Only • No Auto-Renewal Subscriptions
-                </div>
-            </div>
-
-            {/* Special Season Promotional Marketing Banner */}
-            <MarketingPromoBanner
-                className="mb-5 shrink-0"
-                onCtaClick={() => document.getElementById('top-up')?.scrollIntoView({ behavior: 'smooth' })}
-            />
-
-            {/* Main Content Layout Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pb-6 shrink-0 w-full max-w-full box-border">
-                {plans.map((plan, idx) => {
-                    const currentPrice = isYearly ? plan.yearlyPrice : plan.monthlyPrice;
-                    const isPlanExpanded = !!expandedPlans[plan.name];
-
-                    return (
-                        <motion.div
-                            key={plan.name}
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            whileHover={{ y: -5, borderColor: plan.popular ? 'rgba(212,255,0,0.5)' : 'rgba(255,255,255,0.15)', boxShadow: plan.popular ? '0 10px 40px rgba(212,255,0,0.1)' : '0 10px 40px rgba(255,255,255,0.02)' }}
-                            transition={{ delay: 0.08 * idx, type: "spring", stiffness: 300, damping: 20 }}
-                            className={cn(
-                                "relative flex flex-col p-4 sm:p-5 md:p-6 rounded-2xl transition-all duration-300 overflow-hidden shadow-2xl w-full max-w-full min-w-0 box-border",
-                                "backdrop-blur-2xl border flex-1 flex flex-col",
-                                plan.popular
-                                    ? "bg-gradient-to-b from-[#D4FF00]/[0.05] via-white/[0.02] to-black/80 border-[#D4FF00]/40 shadow-[0_0_40px_rgba(212,255,0,0.08)]"
-                                    : "bg-gradient-to-b from-white/[0.03] via-white/[0.01] to-black/80 border-white/10 hover:border-white/20"
-                            )}
-                        >
-                            {/* Top Accent Bar (Distinct color per tier) */}
-                            <div
-                                className={cn(
-                                    "absolute inset-x-0 top-0 h-[3px]",
-                                    plan.name === "Starter"
-                                        ? "bg-gradient-to-r from-emerald-400 via-teal-400 to-transparent"
-                                        : plan.name === "Influencer"
-                                        ? "bg-gradient-to-r from-cyan-400 via-blue-400 to-transparent"
-                                        : plan.popular
-                                        ? "bg-gradient-to-r from-[#D4FF00] via-lime-300 to-emerald-400"
-                                        : "bg-gradient-to-r from-purple-400 via-fuchsia-400 to-transparent"
-                                )}
-                            />
-
-                            {plan.popular && (
-                                <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 px-2.5 py-0.5 bg-[#D4FF00] rounded-full text-[8px] font-black text-black uppercase tracking-wider shadow-[0_0_16px_rgba(212,255,0,0.4)]">
-                                    Most Popular
-                                </div>
-                            )}
-
-                            <div className="flex items-center gap-3 mb-4 shrink-0 min-w-0">
-                                <div className={cn("inline-flex p-2.5 rounded-xl bg-white/5 border border-white/10 shadow-sm shrink-0", plan.iconColor)}>
-                                    <plan.icon size={19} strokeWidth={2} />
-                                </div>
-                                <div className="min-w-0 pr-16 sm:pr-14">
-                                    <h3 className="text-sm font-black uppercase tracking-tight text-white mb-0.5 truncate">{plan.name}</h3>
-                                    <p className="text-white/55 text-[10.5px] font-medium leading-snug line-clamp-2">{plan.description}</p>
-                                </div>
-                            </div>
-
-                            <div className="space-y-1.5 mb-4 sm:mb-5 shrink-0 pb-3 sm:pb-4 border-b border-white/5">
-                                <div className="flex items-baseline gap-2 flex-wrap">
-                                    <span className="text-3xl sm:text-4xl font-black italic tracking-tighter text-white">₹{currentPrice}</span>
-                                    {plan.originalPrice && (
-                                        <span className="text-sm sm:text-base text-zinc-500 line-through font-mono font-medium">
-                                            ₹{plan.originalPrice}
-                                        </span>
-                                    )}
-                                    {plan.discount && (
-                                        <span className="text-[9px] sm:text-[9.5px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full shadow-[0_0_12px_rgba(52,211,153,0.2)]">
-                                            {plan.discount}
-                                        </span>
-                                    )}
-                                    <span className="text-white/40 text-xs font-bold uppercase">{plan.period || "/mo"}</span>
-                                </div>
-                                {plan.creditsSummary && (
-                                    <div className="flex items-center gap-1.5 text-[10px] text-[#D4FF00] font-black uppercase tracking-wider">
-                                        <Zap size={11} className="fill-current" />
-                                        <span>Includes {plan.creditsSummary}</span>
-                                    </div>
-                                )}
-                                {isYearly && <p className="text-[9px] text-[#D4FF00]/80 font-bold uppercase tracking-widest leading-none">{plan.yearlyText || `Billed ₹${(plan.yearlyPrice * 12).toLocaleString()} annually`}</p>}
-                            </div>
-
-                            {/* Glassmorphic Deliverables Matrix Box */}
-                            {plan.outputSummary && (
-                                <div className="mb-4 p-2.5 sm:p-3 rounded-xl bg-gradient-to-br from-white/[0.04] via-white/[0.02] to-transparent border border-white/10 backdrop-blur-xl shadow-inner space-y-2 relative overflow-hidden group/box shrink-0 w-full box-border">
-                                    <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.03] to-transparent -translate-x-full group-hover/box:translate-x-full transition-transform duration-1000 pointer-events-none" />
-                                    
-                                    <div className="flex items-center justify-between pb-1.5 border-b border-white/5">
-                                        <span className="text-[9px] font-black uppercase tracking-widest text-[#D4FF00] flex items-center gap-1.5">
-                                            <Sparkles size={10} className="text-[#D4FF00] animate-pulse" /> Included Production Output
-                                        </span>
-                                        <span className="text-[8px] font-mono font-bold text-white/40 uppercase">Estimate</span>
-                                    </div>
-
-                                    <div className="space-y-1.5 pt-0.5">
-                                        {plan.outputSummary.map((item, oIdx) => {
-                                            const OutputIcon = oIdx === 0 ? Smartphone : oIdx === 1 ? Film : Camera;
-                                            return (
-                                                <div key={oIdx} className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-all gap-2">
-                                                    <div className="flex items-center gap-2 min-w-0">
-                                                        <OutputIcon size={13} className="text-zinc-300 shrink-0" />
-                                                        <span className="text-[10px] font-bold text-white/90 truncate">{item.label}</span>
-                                                    </div>
-                                                    <span className={cn("text-[8.5px] sm:text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border shrink-0 shadow-sm", item.color)}>
-                                                        {item.count}
-                                                    </span>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Desktop Features Header */}
-                            <div className="hidden sm:flex items-center justify-between pb-1 border-b border-white/10 mb-2 text-[10px] font-bold text-[#D4FF00]">
-                                <span className="flex items-center gap-1.5">
-                                    <Sparkles size={11} className="text-[#D4FF00]" />
-                                    <span>Included Features</span>
-                                </span>
-                                <span className="text-[9px] font-mono text-zinc-400 font-normal">
-                                    {plan.features.length} features
-                                </span>
-                            </div>
-
-                            {/* Mobile Dropdown Toggle Button for Features List */}
-                            <button
-                                type="button"
-                                onClick={() => togglePlan(plan.name)}
-                                className={cn(
-                                    "sm:hidden w-full py-2.5 px-3 rounded-xl border text-[11px] font-black flex items-center justify-between mb-3 transition-all cursor-pointer shadow-md active:scale-98",
-                                    isPlanExpanded
-                                        ? "bg-[#D4FF00]/15 border-[#D4FF00]/50 text-white shadow-[0_0_15px_rgba(212,255,0,0.15)]"
-                                        : "bg-white/5 hover:bg-white/10 border-[#D4FF00]/30 text-white"
-                                )}
-                            >
-                                <span className="flex items-center gap-2 text-[#D4FF00]">
-                                    <Sparkles size={13} className="text-[#D4FF00]" />
-                                    <span>{isPlanExpanded ? "Hide What You Get" : `What You Get (${plan.features.length} Features)`}</span>
-                                </span>
-                                <span className="flex items-center gap-1 text-[10px] font-mono text-zinc-400">
-                                    <span>{isPlanExpanded ? "Close" : "View"}</span>
-                                    {isPlanExpanded ? <ChevronUp size={15} className="text-[#D4FF00]" /> : <ChevronDown size={15} className="text-[#D4FF00]" />}
-                                </span>
-                            </button>
-
-                            {/* Feature List (Top 6 by default on Desktop, expandable; toggled on Mobile) */}
-                            <div className={cn("flex-1 pr-1 space-y-2", !isPlanExpanded && "hidden sm:block")}>
-                                {(isPlanExpanded ? plan.features : plan.features.slice(0, 6)).map((feature, fIdx) => (
-                                    <div key={fIdx} className="flex items-start gap-2.5 group/feat min-w-0">
-                                        <div className={cn("p-0.5 rounded-full mt-0.5 border shrink-0 transition-colors", plan.popular ? "text-[#D4FF00] border-[#D4FF00]/30 bg-[#D4FF00]/10" : "text-emerald-400/80 border-white/15 bg-white/[0.03]")}>
-                                            <Check size={9} strokeWidth={3.5} />
-                                        </div>
-                                        <span className="text-[11px] font-medium text-zinc-300 group-hover/feat:text-white transition-colors leading-snug break-words">
-                                            {/unlimited/i.test(feature) ? (
-                                                feature.split(/(unlimited)/gi).map((part, pIdx) =>
-                                                    /unlimited/i.test(part) ? (
-                                                        <strong key={pIdx} className="text-black bg-[#D4FF00] font-black tracking-wider uppercase px-1.5 py-0.5 rounded text-[8.5px] mr-1 inline-block">
-                                                            {part}
-                                                        </strong>
-                                                    ) : part
-                                                )
-                                            ) : /High-Speed Renders/i.test(feature) ? (
-                                                (() => {
-                                                    const match = feature.match(/^([\d,]+)\s+(.*)$/);
-                                                    if (match) {
-                                                        const [, credits, rest] = match;
-                                                        return (
-                                                            <>
-                                                                <strong className="text-[#D4FF00] font-black mr-1">{credits}</strong>
-                                                                <span>{rest}</span>
-                                                            </>
-                                                        );
-                                                    }
-                                                    return feature;
-                                                })()
-                                            ) : (
-                                                feature.split(/(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|Remix Studio|Object Swap|Nano Banana Images|Nano Banana|GPT 2.5)/gi).map((part, idx) =>
-                                                    /(Seedance|Motion Control|Cinematic|Realistic UGC|UGC|Remix Studio|Object Swap|Nano Banana Images|Nano Banana|GPT 2.5)/i.test(part) ? (
-                                                        <strong key={idx} className="text-white font-semibold">{part}</strong>
-                                                    ) : part
-                                                )
-                                            )}
-                                        </span>
-                                    </div>
-                                ))}
-
-                                {plan.features.length > 6 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => togglePlan(plan.name)}
-                                        className="hidden sm:inline-flex items-center gap-1 pt-1 text-[10px] font-bold text-[#D4FF00]/80 hover:text-[#D4FF00] transition-colors cursor-pointer"
-                                    >
-                                        <span>{isPlanExpanded ? "Show less" : `+${plan.features.length - 6} more features`}</span>
-                                        {isPlanExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                                    </button>
-                                )}
-                            </div>
-
-                            <button 
-                                onClick={() => {
-                                    if (plan.link) {
-                                        openRazorpayCheckout(plan.link, { userProfile });
-                                    } else {
-                                        alert("Purchasing: " + plan.name);
-                                    }
-                                }} 
-                                className={cn(
-                                    "mt-4 sm:mt-5 w-full py-3 sm:py-3.5 rounded-xl text-[11px] sm:text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all shrink-0 group/btn cursor-pointer active:scale-[0.98]",
-                                    plan.popular 
-                                        ? "bg-[#D4FF00] text-black hover:bg-[#e6ff00] shadow-[0_0_25px_rgba(212,255,0,0.3)]" 
-                                        : plan.name === "Starter"
-                                        ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-400/40"
-                                        : plan.name === "Influencer"
-                                        ? "bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 border border-cyan-400/40"
-                                        : "bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-400/40"
-                                )}
-                            >
-                                {plan.buttonText} <ArrowRight size={13} className="group-hover/btn:translate-x-1 transition-transform" />
-                            </button>
-                        </motion.div>
-                    )
-                })}
-            </div>
-
-            {/* Top-Up Credits Section */}
-            <div id="top-up" className="mt-2 sm:mt-4 bg-white/[0.015] border border-white/10 rounded-2xl p-3.5 sm:p-5 backdrop-blur-md shrink-0 w-full max-w-full box-border">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 mb-4 pb-3 border-b border-white/10">
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <Coins className="w-4 h-4 text-[#D4FF00]" />
-                            <h2 className="text-xs sm:text-sm font-black uppercase tracking-widest text-white">
-                                Instant Shorts Top-Up Packs
-                            </h2>
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[9px] font-black uppercase tracking-wider">
-                                3M – 1Y Validity
-                            </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400 mt-1">
-                            <strong className="text-white">Why Shorts?</strong> One universal credit for all ZeroLens tools — Video Ads, AI Photos, Remix, Voice &amp; Edits, plus volume bonus Shorts.
-                        </p>
-                    </div>
-                </div>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 w-full max-w-full py-1 box-border">
-                    {topupPacks.map((topup, tIdx) => {
-                        const accentColors = [
-                            "border-emerald-400/30 hover:border-emerald-400/60",
-                            "border-cyan-400/30 hover:border-cyan-400/60",
-                            "bg-[#D4FF00]/[0.07] border-[#D4FF00]/60 shadow-[0_0_25px_rgba(212,255,0,0.1)]",
-                            "border-purple-400/30 hover:border-purple-400/60",
-                            "border-amber-400/30 hover:border-amber-400/60"
-                        ];
-                        const btnColors = [
-                            "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-400/40",
-                            "bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30 border border-cyan-400/40",
-                            "bg-[#D4FF00] text-black hover:bg-[#e6ff00] shadow-[0_0_15px_rgba(212,255,0,0.3)]",
-                            "bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-400/40",
-                            "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border border-amber-400/40"
-                        ];
-
-                        return (
-                            <motion.div
-                                key={topup.id}
-                                initial={{ opacity: 0, y: 12 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{ delay: 0.05 * tIdx, duration: 0.28 }}
-                                className={cn(
-                                    "w-full max-w-full p-4 rounded-xl border flex flex-col justify-between transition-all duration-300 box-border gap-3.5 group hover:-translate-y-0.5 bg-white/[0.02]",
-                                    accentColors[tIdx % accentColors.length]
-                                )}
-                            >
-                                <div className="space-y-3">
-                                    {/* Top Row: Pack Name + Highlighted Discount */}
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-[10.5px] font-black text-zinc-300 uppercase tracking-wider truncate">{topup.name}</span>
-                                        {topup.discount ? (
-                                            <span className="inline-flex items-center gap-1 text-[9.5px] font-black uppercase tracking-wider text-black bg-emerald-400 px-2 py-0.5 rounded-full shadow-[0_0_12px_rgba(52,211,153,0.35)] shrink-0">
-                                                <Percent size={9} strokeWidth={3} />
-                                                {topup.discount}
-                                            </span>
-                                        ) : (
-                                            <span className="text-[8.5px] font-black uppercase px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 shrink-0">
-                                                {topup.badge}
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    {/* Price + Strikethrough */}
-                                    <div className="flex items-baseline gap-2 flex-wrap">
-                                        <span className="text-2xl sm:text-3xl font-black italic tracking-tight text-white">{topup.price}</span>
-                                        {topup.originalPrice && (
-                                            <span className="text-xs sm:text-sm text-zinc-500 line-through font-mono font-medium">
-                                                {topup.originalPrice}
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    {/* Hero Shorts + Bonus Highlight */}
-                                    <div className="p-2.5 rounded-xl bg-black/50 border border-white/10 space-y-1.5">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="inline-flex items-center gap-1 text-[#D4FF00] font-black text-sm">
-                                                <Zap size={13} className="fill-current" />
-                                                <span>{topup.credits.toLocaleString()} Shorts</span>
-                                            </span>
-                                            {topup.popular && (
-                                                <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-[#D4FF00] text-black">
-                                                    Best Value
-                                                </span>
-                                            )}
-                                        </div>
-                                        {topup.bonus ? (
-                                            <div className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-300">
-                                                <Gift size={11} className="text-emerald-400 shrink-0" />
-                                                <span>{topup.bonus} Extra Included</span>
-                                            </div>
-                                        ) : (
-                                            <p className="text-[10px] text-zinc-400 font-medium">{topup.desc}</p>
-                                        )}
-                                    </div>
-                                </div>
-                                
-                                <button 
-                                    onClick={() => {
-                                        if (topup.link) {
-                                            openRazorpayCheckout(topup.link, { userProfile });
-                                        } else {
-                                            alert("Purchasing: " + topup.name);
-                                        }
-                                    }}
-                                    className={cn(
-                                        "w-full text-[10.5px] font-black uppercase tracking-widest py-2.5 rounded-xl transition-all shrink-0 cursor-pointer flex items-center justify-center gap-1.5 active:scale-[0.98]",
-                                        btnColors[tIdx % btnColors.length]
-                                    )}
-                                >
-                                    <Zap size={12} className="fill-current" />
-                                    <span>Get {topup.credits.toLocaleString()} Shorts</span>
-                                </button>
-                            </motion.div>
-                        );
-                    })}
-                </div>
-            </div>
+function PackOutputRow({ metrics }) {
+  return (
+    <div className="grid grid-cols-3 divide-x divide-white/[0.08] rounded-xl border border-white/[0.08] bg-[#0B0D12] py-2.5">
+      {metrics.map((metric) => (
+        <div key={metric.label} className="flex flex-col items-center justify-center px-2 text-center">
+          <span className="text-sm font-extrabold text-white tabular-nums sm:text-[15px]">
+            {metric.value}
+          </span>
+          <span className="mt-0.5 text-[10px] font-medium text-[#8E94A6] truncate max-w-full">
+            {metric.label}
+          </span>
         </div>
-    );
-};
+      ))}
+    </div>
+  );
+}
 
-export default PricingPage;
+export default function PricingPage() {
+  const userProfile = useAppStore((state) => state.userProfile);
+  const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const { shorts } = useShorts();
+
+  const [expandedCards, setExpandedCards] = useState({});
+  const [openFaq, setOpenFaq] = useState(0);
+
+  const isSignedIn = Boolean(userProfile?.id && userProfile.id !== 'local_admin');
+  const formattedShorts = Number.isInteger(shorts)
+    ? String(shorts)
+    : Number(shorts || 0).toFixed(2).replace(/\.?0+$/, '');
+
+  const toggleExpand = (id) => {
+    setExpandedCards((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleCheckout = (pack) => {
+    if (pack?.link) {
+      openRazorpayCheckout(pack.link, { userProfile });
+    }
+  };
+
+  return (
+    <div
+      data-testid="PricingPage"
+      className="h-full w-full overflow-y-auto overflow-x-hidden bg-[#07080B] text-[#F5F6F8] custom-scrollbar"
+      style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
+    >
+      <div className="mx-auto w-full max-w-[1680px] px-4 pt-5 pb-24 sm:px-6 md:px-8 md:pt-8 md:pb-16 xl:px-12">
+        {/* Page Header */}
+        <header className="flex flex-col gap-4 border-b border-white/[0.08] pb-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/25 bg-[#121611] px-3 py-1">
+              <Zap className="size-3.5 fill-current text-[#D5FF40]" />
+              <span className="font-mono text-[11px] font-semibold text-[#D5FF40]">
+                One-Time Packs · Zero Auto-Renew
+              </span>
+            </div>
+            <h1 className="mt-3 text-2xl font-extrabold text-white text-balance sm:text-4xl">
+              Simple Pay-As-You-Go Shorts Packs
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-[#A7ADBC] text-pretty sm:text-base">
+              Buy credits once and spend them across AI Reel Editor, UGC Ads, Product Shoots, Cinema Studio, and 4K Images.
+            </p>
+          </div>
+
+          {/* Account Connection / Live Balance Pill */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isSignedIn ? (
+              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#11131A] px-3.5 py-2.5">
+                <UserCheck className="size-4 text-[#00FF87]" />
+                <span className="text-xs font-medium text-[#B8BECC]">Balance:</span>
+                <span className="font-mono text-sm font-bold text-[#D5FF40] tabular-nums">
+                  {formattedShorts} Shorts
+                </span>
+              </div>
+            ) : (
+              <div className="flex w-full flex-col gap-2.5 rounded-xl border border-white/10 bg-[#11131A] p-3 sm:w-auto sm:flex-row sm:items-center sm:px-4 sm:py-2.5">
+                <div className="flex items-center gap-2 text-xs text-[#C2C7D4]">
+                  <Lock className="size-3.5 shrink-0 text-[#D5FF40]" />
+                  <span>Connect your account first so Shorts credit instantly.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('auth')}
+                  className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#D5FF40] px-3.5 py-1.5 text-xs font-bold text-[#08090C] transition-colors duration-150 hover:bg-[#C4F02E] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                >
+                  <span>Sign In</span>
+                  <ArrowRight className="size-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Core 3 Creator Packs */}
+        <section aria-label="Creator packs" className="mt-7">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-5">
+            {CORE_PACKS.map((pack) => {
+              const isExpanded = Boolean(expandedCards[pack.id]);
+              return (
+                <div
+                  key={pack.id}
+                  className={cn(
+                    'flex flex-col justify-between rounded-2xl border p-5 sm:p-6',
+                    pack.popular
+                      ? 'border-[#D5FF40]/45 bg-[#121611]'
+                      : 'border-white/[0.09] bg-[#11131A]'
+                  )}
+                >
+                  <div>
+                    {/* Top Row: Name + Discount/Recommended Badge */}
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-lg font-bold text-white">{pack.name}</h2>
+                      <div className="flex items-center gap-1.5">
+                        {pack.popular && (
+                          <span className="rounded-full bg-[#D5FF40] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#08090C]">
+                            Recommended
+                          </span>
+                        )}
+                        <span className="rounded-full border border-[#00FF87]/30 bg-[#00FF87]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#00FF87]">
+                          {pack.discount}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#9FA5B5] text-pretty sm:text-sm">
+                      {pack.tagline}
+                    </p>
+
+                    {/* Price + Shorts Summary */}
+                    <div className="mt-5 pb-4 border-b border-white/[0.08]">
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
+                        <span className="text-3xl font-extrabold text-white tabular-nums sm:text-4xl">
+                          ₹{pack.price.toLocaleString('en-IN')}
+                        </span>
+                        <span className="font-mono text-sm text-[#787E90] line-through tabular-nums">
+                          ₹{pack.originalPrice.toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-xs font-medium text-[#8E94A6]">
+                          one-time
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-[#D5FF40] tabular-nums">
+                          <Zap className="size-3.5 fill-current" />
+                          {pack.credits.toLocaleString('en-IN')} Shorts
+                        </span>
+                        <span className="text-xs text-[#8E94A6]">· {pack.validity}</span>
+                        {pack.bonus && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#00FF87]/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#00FF87]">
+                            <Gift className="size-3" />
+                            {pack.bonus}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Unified Compact Production Estimate Strip (No Stacked Nested Boxes) */}
+                    <div className="mt-4">
+                      <p className="mb-2 font-mono text-[10px] font-semibold uppercase text-[#8E94A6]">
+                        Estimated Output
+                      </p>
+                      <PackOutputRow metrics={pack.metrics} />
+                    </div>
+
+                    {/* Concise Key Highlights */}
+                    <ul className="mt-5 space-y-2.5">
+                      {pack.highlights.map((item) => (
+                        <li key={item} className="flex items-start gap-2.5 text-sm text-[#DCE0EA]">
+                          <Check className="mt-0.5 size-4 shrink-0 text-[#00FF87]" />
+                          <span className="leading-snug text-pretty">{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* Progressive Disclosure for Full Specs */}
+                    {isExpanded && (
+                      <ul className="mt-2.5 space-y-2 border-t border-white/[0.06] pt-3">
+                        {pack.allFeatures.map((extra) => (
+                          <li key={extra} className="flex items-start gap-2.5 text-xs text-[#A7ADBC]">
+                            <Check className="mt-0.5 size-3.5 shrink-0 text-[#D5FF40]" />
+                            <span className="leading-snug">{extra}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(pack.id)}
+                      aria-expanded={isExpanded}
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#A7ADBC] transition-colors duration-150 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] rounded"
+                    >
+                      <span>{isExpanded ? 'Hide details' : `See ${pack.allFeatures.length} more details`}</span>
+                      <ChevronDown className={cn('size-3.5 transition-transform duration-150', isExpanded && 'rotate-180')} />
+                    </button>
+                  </div>
+
+                  {/* Action CTA */}
+                  <button
+                    type="button"
+                    onClick={() => handleCheckout(pack)}
+                    className={cn(
+                      'mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition-transform duration-150 ease-out active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
+                      pack.popular
+                        ? 'bg-[#D5FF40] text-[#08090C] hover:bg-[#C4F02E]'
+                        : 'border border-white/15 bg-[#181C26] text-white hover:border-[#D5FF40]/50 hover:bg-[#1F2432]'
+                    )}
+                  >
+                    <span>{pack.cta}</span>
+                    <ArrowRight className="size-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* High-Volume Agency & Director Packs */}
+        <section aria-label="High-volume packs" className="mt-8">
+          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+                High-Volume &amp; Agencies
+              </p>
+              <h2 className="mt-1 text-xl font-bold text-white sm:text-2xl">
+                Bulk Studio Packs With Bonus Shorts
+              </h2>
+            </div>
+            <span className="text-xs text-[#8E94A6]">
+              Includes 1-year validity &amp; 7 days unlimited Nano Banana Lite
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5">
+            {SCALE_PACKS.map((pack) => {
+              const isExpanded = Boolean(expandedCards[pack.id]);
+              return (
+                <div
+                  key={pack.id}
+                  className="flex flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#11131A] p-5 sm:p-6"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <h3 className="text-lg font-bold text-white">{pack.name}</h3>
+                        <span className="rounded-md border border-[#D5FF40]/30 bg-[#D5FF40]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#D5FF40]">
+                          {pack.badge}
+                        </span>
+                      </div>
+                      <span className="rounded-full border border-[#00FF87]/30 bg-[#00FF87]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#00FF87]">
+                        {pack.discount}
+                      </span>
+                    </div>
+
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#9FA5B5] text-pretty sm:text-sm">
+                      {pack.tagline}
+                    </p>
+
+                    <div className="mt-4 flex flex-col gap-4 border-y border-white/[0.08] py-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <div className="flex items-baseline gap-2.5">
+                          <span className="text-3xl font-extrabold text-white tabular-nums">
+                            ₹{pack.price.toLocaleString('en-IN')}
+                          </span>
+                          <span className="font-mono text-sm text-[#787E90] line-through tabular-nums">
+                            ₹{pack.originalPrice.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1 font-mono font-bold text-[#D5FF40] tabular-nums">
+                            <Zap className="size-3.5 fill-current" />
+                            {pack.credits.toLocaleString('en-IN')} Shorts
+                          </span>
+                          <span className="text-[#8E94A6]">· {pack.validity}</span>
+                        </div>
+                      </div>
+
+                      <div className="sm:w-[270px] shrink-0">
+                        <PackOutputRow metrics={pack.metrics} />
+                      </div>
+                    </div>
+
+                    <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {pack.highlights.map((item) => (
+                        <li key={item} className="flex items-start gap-2 text-xs text-[#DCE0EA] sm:text-[13px]">
+                          <Check className="mt-0.5 size-3.5 shrink-0 text-[#00FF87]" />
+                          <span className="leading-snug">{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {isExpanded && (
+                      <ul className="mt-3 grid grid-cols-1 gap-1.5 border-t border-white/[0.06] pt-3 sm:grid-cols-2">
+                        {pack.allFeatures.map((extra) => (
+                          <li key={extra} className="flex items-start gap-2 text-xs text-[#A7ADBC]">
+                            <Check className="mt-0.5 size-3.5 shrink-0 text-[#D5FF40]" />
+                            <span className="leading-snug">{extra}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(pack.id)}
+                      aria-expanded={isExpanded}
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#A7ADBC] transition-colors duration-150 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] rounded"
+                    >
+                      <span>{isExpanded ? 'Hide details' : `See ${pack.allFeatures.length} more details`}</span>
+                      <ChevronDown className={cn('size-3.5 transition-transform duration-150', isExpanded && 'rotate-180')} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCheckout(pack)}
+                    className="mt-5 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#181C26] px-5 py-3 text-sm font-bold text-white transition-colors duration-150 hover:border-[#D5FF40]/50 hover:bg-[#1F2432] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                  >
+                    <span>{pack.cta}</span>
+                    <ArrowRight className="size-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Trust Pillars */}
+        <section aria-label="Billing guarantees" className="mt-8">
+          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-white/[0.08] bg-[#0E1016] p-4 sm:grid-cols-2 lg:grid-cols-4 lg:p-5">
+            {TRUST_PILLARS.map((item) => (
+              <div key={item.label} className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#D5FF40]" />
+                <div>
+                  <p className="text-xs font-bold text-white sm:text-sm">{item.label}</p>
+                  <p className="mt-0.5 text-xs text-[#8E94A6] text-pretty">{item.detail}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Quick Pricing FAQ */}
+        <section aria-label="Pricing questions" className="mt-8 border-t border-white/[0.08] pt-8">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-4">
+              <div className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+                <Sparkles className="size-3.5" />
+                <span>Billing FAQ</span>
+              </div>
+              <h2 className="mt-2 text-xl font-bold text-white sm:text-2xl">
+                Questions Before You Top Up
+              </h2>
+              <p className="mt-2 text-sm text-[#9FA5B5] text-pretty">
+                Clear pay-as-you-go billing with instant account syncing.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 lg:col-span-8">
+              {PRICING_FAQS.map((faq, idx) => {
+                const isOpen = openFaq === idx;
+                return (
+                  <div
+                    key={faq.q}
+                    className={cn(
+                      'overflow-hidden rounded-2xl border transition-colors duration-150',
+                      isOpen
+                        ? 'border-[#D5FF40]/35 bg-[#13161E]'
+                        : 'border-white/[0.08] bg-[#101218]'
+                    )}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                      className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D5FF40]"
+                    >
+                      <span className="text-sm font-semibold text-white">{faq.q}</span>
+                      <ChevronDown
+                        className={cn(
+                          'size-4 shrink-0 text-[#9FA5B5] transition-transform duration-150',
+                          isOpen && 'rotate-180 text-[#D5FF40]'
+                        )}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="border-t border-white/[0.06] px-5 pt-2.5 pb-4 text-sm leading-relaxed text-[#B2B8C7] text-pretty">
+                        {faq.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

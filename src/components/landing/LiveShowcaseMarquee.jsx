@@ -1,0 +1,162 @@
+import React, { useMemo } from 'react';
+import LandingShowcaseCard from './LandingShowcaseCard';
+import { cn } from '../../lib/utils';
+
+export default function LiveShowcaseMarquee({
+  reels = [],
+  onPlay,
+  previewPaused = false,
+}) {
+  const safeReels = useMemo(() => (Array.isArray(reels) ? reels.filter(Boolean) : []), [reels]);
+
+  // Ensure enough items for seamless infinite looping even if only a few reels exist
+  const mobileLoop = useMemo(() => {
+    if (safeReels.length === 0) return [];
+    const base = safeReels.length >= 4 ? safeReels : [...safeReels, ...safeReels];
+    return [...base, ...base];
+  }, [safeReels]);
+
+  const desktopColumns = useMemo(() => {
+    if (safeReels.length === 0) return [[], [], []];
+    const rotate = (arr, offset) =>
+      arr.map((_, i) => arr[(i + offset) % arr.length]);
+    const c1 = rotate(safeReels, 0);
+    const c2 = rotate(safeReels, Math.min(2, Math.max(1, safeReels.length - 1)));
+    const c3 = rotate(safeReels, Math.min(4, Math.max(1, safeReels.length - 1)));
+    return [
+      [...c1, ...c1],
+      [...c2, ...c2],
+      [...c3, ...c3],
+    ];
+  }, [safeReels]);
+
+  if (safeReels.length === 0) return null;
+
+  return (
+    <div className="w-full">
+      <style>{`
+        @keyframes zl-scroll-x {
+          0% { transform: translate3d(0, 0, 0); }
+          100% { transform: translate3d(-50%, 0, 0); }
+        }
+        @keyframes zl-scroll-y-up {
+          0% { transform: translate3d(0, 0, 0); }
+          100% { transform: translate3d(0, -50%, 0); }
+        }
+        @keyframes zl-scroll-y-down {
+          0% { transform: translate3d(0, -50%, 0); }
+          100% { transform: translate3d(0, 0, 0); }
+        }
+        .zl-marquee-x {
+          animation: zl-scroll-x 28s linear infinite;
+        }
+        .zl-marquee-y-up {
+          animation: zl-scroll-y-up 34s linear infinite;
+        }
+        .zl-marquee-y-down {
+          animation: zl-scroll-y-down 38s linear infinite;
+        }
+        .zl-marquee-y-up-slow {
+          animation: zl-scroll-y-up 42s linear infinite;
+        }
+        .zl-marquee-host:hover .zl-marquee-track,
+        .zl-marquee-host:active .zl-marquee-track,
+        .zl-marquee-paused .zl-marquee-track {
+          animation-play-state: paused;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .zl-marquee-track {
+            animation: none !important;
+          }
+        }
+      `}</style>
+
+      {/* Mobile: Continuous Auto-Scrolling Horizontal Reel Strip */}
+      <div
+        className={cn(
+          'zl-marquee-host relative -mx-4 overflow-hidden sm:hidden',
+          previewPaused && 'zl-marquee-paused'
+        )}
+        style={{
+          maskImage: 'linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%)',
+        }}
+      >
+        <div className="zl-marquee-track zl-marquee-x flex w-max gap-3 px-4 py-1">
+          {mobileLoop.map((reel, idx) => (
+            <div key={`m-${reel.id}-${idx}`} className="w-[48vw] max-w-[200px] shrink-0">
+              <LandingShowcaseCard
+                item={reel}
+                onPlay={onPlay}
+                playbackGroup="landing-hero"
+                previewPaused={previewPaused}
+                aspectClass="aspect-[9/14]"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tablet & Desktop: Continuous Opposing-Direction Vertical Reel Wall */}
+      <div
+        className={cn(
+          'zl-marquee-host relative hidden h-[440px] overflow-hidden sm:grid sm:grid-cols-2 sm:gap-3.5 lg:h-[calc(100dvh-205px)] lg:min-h-[540px] lg:max-h-[760px] lg:grid-cols-3',
+          previewPaused && 'zl-marquee-paused'
+        )}
+        style={{
+          maskImage: 'linear-gradient(to bottom, transparent 0%, black 9%, black 91%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 9%, black 91%, transparent 100%)',
+        }}
+      >
+        {/* Column 1 — scrolls up */}
+        <div className="overflow-hidden">
+          <div className="zl-marquee-track zl-marquee-y-up flex flex-col gap-3">
+            {desktopColumns[0].map((reel, idx) => (
+              <LandingShowcaseCard
+                key={`c1-${reel.id}-${idx}`}
+                item={reel}
+                onPlay={onPlay}
+                playbackGroup="landing-hero"
+                previewPaused={previewPaused}
+                aspectClass="aspect-[9/14]"
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Column 2 — scrolls down */}
+        <div className="overflow-hidden">
+          <div className="zl-marquee-track zl-marquee-y-down flex flex-col gap-3">
+            {desktopColumns[1].map((reel, idx) => (
+              <LandingShowcaseCard
+                key={`c2-${reel.id}-${idx}`}
+                item={reel}
+                onPlay={onPlay}
+                playbackGroup="landing-hero"
+                previewPaused={previewPaused}
+                aspectClass="aspect-[9/14]"
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Column 3 (desktop lg+) — scrolls up slower */}
+        <div className="hidden overflow-hidden lg:block">
+          <div className="zl-marquee-track zl-marquee-y-up-slow flex flex-col gap-3">
+            {desktopColumns[2].map((reel, idx) => (
+              <LandingShowcaseCard
+                key={`c3-${reel.id}-${idx}`}
+                item={reel}
+                onPlay={onPlay}
+                playbackGroup="landing-hero"
+                previewPaused={previewPaused}
+                aspectClass="aspect-[9/14]"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
