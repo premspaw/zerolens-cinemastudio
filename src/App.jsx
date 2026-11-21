@@ -499,6 +499,20 @@ function App() {
 
   const handleAuthSuccess = (authUser) => {
     setUser(authUser);
+    let hasPendingCheckout = false;
+    try {
+      if (sessionStorage.getItem('zerolens_pending_checkout')) {
+        sessionStorage.removeItem('zerolens_pending_checkout');
+        hasPendingCheckout = true;
+      }
+    } catch (e) {
+      console.debug('[Auth] pending checkout check:', e);
+    }
+    if (hasPendingCheckout) {
+      setActiveTab('pricing');
+      useAppStore.getState().showToast?.('Signed in! Select your Shorts pack to complete payment.', 'success');
+      return;
+    }
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
     setActiveTab(isMobile ? 'studio' : 'avatar');
   };

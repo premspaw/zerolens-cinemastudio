@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { useAppStore } from '../../../store';
+import { openRazorpayCheckout } from '../../../utils/paymentCheckout';
 import { useShorts } from '../../../hooks/useShorts';
 import { getApiUrl } from '../../../config/apiConfig';
 import {
@@ -52,9 +53,11 @@ export function useSettingsStudio() {
 
   const handlePurchasePack = (pack) => {
     if (pack?.link) {
-      const userId = profile?.id || authUser?.id;
-      const param = userId ? `?client_id=${userId}` : '';
-      window.open(`${pack.link}${param}`, '_blank');
+      openRazorpayCheckout(pack.link, {
+        userProfile: profile,
+        fallbackUserId: authUser?.id,
+        fallbackEmail: profile?.email || authUser?.email,
+      });
     } else {
       setActiveTabGlobal('pricing');
     }

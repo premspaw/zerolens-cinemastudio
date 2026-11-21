@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
+import { openRazorpayCheckout } from '../../utils/paymentCheckout';
 import MarketingPromoBanner from '../common/MarketingPromoBanner';
 
 const PricingPage = () => {
@@ -565,8 +566,7 @@ const PricingPage = () => {
                             <button 
                                 onClick={() => {
                                     if (plan.link) {
-                                        const userIdLink = userProfile?.id ? `?client_id=${userProfile.id}` : "";
-                                        window.open(`${plan.link}${userIdLink}`, "_blank");
+                                        openRazorpayCheckout(plan.link, { userProfile });
                                     } else {
                                         alert("Purchasing: " + plan.name);
                                     }
@@ -689,8 +689,7 @@ const PricingPage = () => {
                                 <button 
                                     onClick={() => {
                                         if (topup.link) {
-                                            const userIdLink = userProfile?.id ? `?client_id=${userProfile.id}` : "";
-                                            window.open(`${topup.link}${userIdLink}`, "_blank");
+                                            openRazorpayCheckout(topup.link, { userProfile });
                                         } else {
                                             alert("Purchasing: " + topup.name);
                                         }

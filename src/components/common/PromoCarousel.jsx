@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Zap, ChevronLeft, ChevronRight, Flame, ArrowRight } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
+import { openRazorpayCheckout } from '../../utils/paymentCheckout';
 
 const PROMO_SLIDES = [
     {
@@ -132,8 +133,7 @@ export function PromoCarousel({ className = '', onSelectPack }) {
             return;
         }
         if (slide.link) {
-            const clientIdParam = userProfile?.id ? `?client_id=${userProfile.id}` : '';
-            window.open(`${slide.link}${clientIdParam}`, '_blank');
+            openRazorpayCheckout(slide.link, { userProfile });
         } else {
             const topUpEl = document.getElementById('topup-packs');
             if (topUpEl) topUpEl.scrollIntoView({ behavior: 'smooth' });
