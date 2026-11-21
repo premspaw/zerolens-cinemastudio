@@ -1530,17 +1530,17 @@ wss.on('connection',(ws,req)=>{
 
 // ── RAZORPAY AUTOMATED Webhook (S2 signature timingSafeEqual verify) ─────────
 // Razorpay webhook must be placed BEFORE express.json() to get the raw body
-app.post('/api/webhook/razorpay',
+app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
     express.raw({ type: 'application/json' }),
     async (req, res) => {
     try {
-        const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+        const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
         if (!webhookSecret) {
             console.error('[RAZORPAY_WEBHOOK] RAZORPAY_WEBHOOK_SECRET not set!');
             return res.status(500).json({ error: 'Webhook secret not configured on server.' });
         }
 
-        const razorpaySignature = req.headers['x-razorpay-signature'];
+        const razorpaySignature = String(req.headers['x-razorpay-signature'] || '').trim();
         if (!razorpaySignature) {
             return res.status(401).json({ error: 'Missing signature header.' });
         }
@@ -1559,14 +1559,14 @@ app.post('/api/webhook/razorpay',
             const payment = payload.payload.payment.entity;
             const amount_in_rs = payment.amount / 100;
             let userId = payment.notes?.client_id || payment.notes?.user_id;
-            const customerEmail = payment.email;
+            const customerEmail = String(payment.email || payment.notes?.email || '').trim().toLowerCase();
             const transaction_id = payment.id || payment.order_id || 'N/A';
 
             if (!userId && customerEmail && supabaseAdmin) {
                 const { data: profileByEmail } = await supabaseAdmin
                     .from('profiles')
                     .select('id')
-                    .eq('email', customerEmail)
+                    .ilike('email', customerEmail)
                     .maybeSingle();
                 if (profileByEmail) {
                     userId = profileByEmail.id;
