@@ -99,6 +99,35 @@ export const beatDurationsFor = (seconds) => {
   const remainder = total % count;
   return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
 };
+// Auto-calculates exact video runtime from a pasted/uploaded script's spoken words
+// (~2.4 words/sec + natural sentence pauses + 1–2s tail buffer so the final clip never trims speech).
+export const estimateScriptDurationSec = (rawScript = '') => {
+  const lines = String(rawScript || '').split(/\r?\n/);
+  const spokenLines = [];
+  for (const rawLine of lines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    // Skip screenplay headings, transitions, and pure stage directions
+    if (/^(?:INT\.|EXT\.|INT\/EXT\.|EST\.|CUT TO:|FADE IN:|FADE OUT\.|TITLE:|SCENE\s+\d+)/i.test(line)) continue;
+    if (/^\[.*\]$/.test(line) || /^\(.*\)$/.test(line)) continue;
+    // Skip standalone uppercase character cue lines (e.g. "MAYA")
+    if (/^[A-Z][A-Z0-9 ._'()-]{0,32}$/.test(line) && line.split(/\s+/).length <= 3) continue;
+    // Strip inline speaker prefix ("MAYA: Hello" -> "Hello") and inline parentheticals
+    line = line.replace(/^[^:\n]{1,40}:\s+/, '').replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ').trim();
+    if (line) spokenLines.push(line);
+  }
+  const spokenText = spokenLines.join(' ').trim();
+  const words = spokenText ? spokenText.split(/\s+/).filter(Boolean).length : 0;
+  if (words === 0) return 10;
+  const sentenceBreaks = (spokenText.match(/[.!?]+/g) || []).length;
+  // ~2.4 words/sec natural speaking pace + 0.2s per sentence pause
+  const speechSec = words / 2.4 + Math.min(sentenceBreaks * 0.2, words * 0.08);
+  // Leave ~1.5s tail buffer on the final clip + ~0.8s breathing room per 15s merge boundary
+  const estimatedClips = Math.max(1, Math.ceil((speechSec + 1.5) / 15));
+  const boundaryBuffer = Math.max(0, estimatedClips - 1) * 0.8;
+  const tailBuffer = 1.5;
+  return Math.max(5, Math.min(60, Math.ceil(speechSec + boundaryBuffer + tailBuffer)));
+};
 const splitSegmentIntoCommercialBeats = (segmentSec) => {
   const seg = Math.max(3, Math.min(15, Math.round(Number(segmentSec) || 15)));
   if (seg <= 5) return [seg];

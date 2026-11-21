@@ -9,6 +9,7 @@ import {
   computeStoryVoiceSeed,
   resolveGooglePrebuiltVoice,
   beatDurationsFor,
+  estimateScriptDurationSec,
   agentBeatDurationsFor,
   isValidBeatSchedule,
   timedDurationsFromPlan,
@@ -661,14 +662,17 @@ export function createStylesProductionActions(ctxRef) {
 
   const startManualScriptPlan = () => {
     const {
-      workspace, selectedTemplate, autoMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+      workspace, selectedTemplate, autoMode, duration, setDuration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
     } = ctxRef.current;
     const script = manualScriptText.trim();
     if (!script || busyRef.current) return;
     const declaredTitle = script.match(/^\s*(?:title|story title)\s*:\s*(.+)$/im)?.[1]?.trim();
     const fileTitle = manualScriptFileName.replace(/\.(txt|md|fountain)$/i, '').replace(/[_-]+/g, ' ').trim();
     const topic = declaredTitle || fileTitle || 'User supplied script';
-    const totalDuration = Math.max(3, Math.min(60, parseInt(duration, 10) || 10));
+    // Automatically calculate exact duration from the script's spoken words (independent of dropdown)
+    // including ~1.5s tail buffer + clip-boundary breathing room so speech is never trimmed.
+    const totalDuration = estimateScriptDurationSec(script);
+    setDuration?.(`${totalDuration} sec`);
     setError('');
     changeAutoMode(false);
     runProduction(topic, {
@@ -683,7 +687,7 @@ export function createStylesProductionActions(ctxRef) {
       voice: z3dVoice,
       voiceEnabled: z3dVoiceEnabled,
       soundEffectsEnabled,
-      userOverrides: { sourceTopic: topic, userApprovedScript: true, source: 'user_supplied_script' },
+      userOverrides: { sourceTopic: topic, userApprovedScript: true, source: 'user_supplied_script', autoTimedFromScript: true },
     });
   };
 
@@ -1241,24 +1245,26 @@ export function createStylesProductionActions(ctxRef) {
   };
   const prepareManualReferences = () => {
     const {
-      workspace, selectedTemplate, autoMode, duration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+      workspace, selectedTemplate, autoMode, duration, setDuration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
     } = ctxRef.current;
     const draft = readWorkspace().manualDraft;
     if (!draft) return;
     const scriptChanged = draft.script.trim() !== String(draft.sourceScript ?? draft.plan?.voiceover ?? '').trim();
     const inputType = scriptChanged ? 'verbatim_script' : draft.inputType || 'topic_or_brief';
+    const resolvedDuration = scriptChanged ? estimateScriptDurationSec(draft.script) : draft.totalDuration;
+    if (scriptChanged) setDuration?.(`${resolvedDuration} sec`);
     runProduction(draft.topic, {
       topic: draft.topic,
       plannerInput: scriptChanged ? draft.script : inputType === 'verbatim_script' ? draft.sourceScript : draft.topic,
       inputType,
       agentMode: false,
-      userOverrides: scriptChanged ? { sourceTopic: draft.topic, userApprovedScript: true } : {},
+      userOverrides: scriptChanged ? { sourceTopic: draft.topic, userApprovedScript: true, autoTimedFromScript: true } : {},
       plan: scriptChanged ? undefined : draft.plan,
       modelUsed: draft.modelUsed,
       stopAfterReferences: true,
       storyId: draft.storyId,
-      totalDuration: draft.totalDuration,
-      durations: draft.durations,
+      totalDuration: resolvedDuration,
+      durations: scriptChanged ? beatDurationsFor(resolvedDuration) : draft.durations,
       templateId: draft.templateId,
       voice: draft.voice,
       voiceEnabled: draft.voiceEnabled,

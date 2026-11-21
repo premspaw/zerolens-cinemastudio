@@ -16,6 +16,7 @@ import PipelineCStoryboard from './PipelineCStoryboard';
 import {
   FILTERS,
   TEMPLATES,
+  estimateScriptDurationSec,
   userFacingAssetBadge,
   formatClock,
   formatSavedStoryDate,
@@ -557,7 +558,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   </div>
                   <h2 className="mt-0.5 text-sm sm:text-base font-semibold truncate">Bring your own script</h2>
                   <p className="mt-0.5 hidden sm:block text-[9px] text-white/45">
-                    {TEMPLATES.find((item) => item.id === selectedTemplate)?.name} · {parseInt(duration, 10) || 10}s · paste dialogue or upload a text script
+                    {TEMPLATES.find((item) => item.id === selectedTemplate)?.name} · Auto-timed {manualScriptText.trim() ? `(~${estimateScriptDurationSec(manualScriptText)}s from words + tail buffer)` : 'from your script word count'}
                   </p>
                 </div>
                 <button
