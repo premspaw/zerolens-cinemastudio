@@ -46,6 +46,7 @@ import {
     estimateMarkdownTokens,
     prefersMarkdown
 } from './server/http/markdownNegotiation.js';
+import { NOINDEX_ROUTES, injectRouteSeoMeta } from './server/lib/seoRouteMeta.js';
 import { discoveryLinkMiddleware, handleApiCatalogRequest } from './server/http/apiCatalog.js';
 import { handleAuthMdRequest } from './server/http/authMd.js';
 import { handleAgentCardRequest } from './server/http/agentCard.js';
@@ -2051,7 +2052,11 @@ app.get(/^\/(?!api).*/, (req, res) => {
     }
     
     try {
+        if (NOINDEX_ROUTES.has(routePath)) {
+            res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
         let html = fs.readFileSync(indexPath, 'utf8');
+        html = injectRouteSeoMeta(html, routePath);
         const envScript = `<script>window.__ENV__=${JSON.stringify({
             VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
             VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
