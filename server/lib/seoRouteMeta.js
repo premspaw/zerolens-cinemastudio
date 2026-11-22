@@ -1,105 +1,237 @@
 const BASE_URL = 'https://zerolens.in';
 
-export const NOINDEX_ROUTES = new Set(['/auth', '/settings', '/assets', '/mobile-record']);
+export const NOINDEX_ROUTES = new Set(['/auth', '/settings', '/assets', '/mobile-record', '/app', '/forge']);
 
 export const SEO_ROUTE_META = {
   '/': {
     title: 'ZeroLens | Cinematic AI Video Studio, UGC Ads & AI Reel Editor',
+    h1: 'Cinematic AI Video Studio, UGC Ads & 9:16 Reel Editor',
     description:
       'Create cinematic AI videos with camera controls, consistent AI characters, UGC product ads, and kinetic typography reels in one studio. Pay-as-you-go credits, no lock-in.',
     canonical: `${BASE_URL}/`,
+    priority: '1.0',
+    changefreq: 'daily',
+    highlights: [
+      'AI Cinema Studio with camera pans, dollies, lens control, and multi-shot sequencing',
+      'Consistent AI Influencer & Character Studio with locked face identity and voice',
+      'AI UGC Video Ad & 360° Product Commercial Generator',
+      'AI Reel Editor with auto jump cuts, Hormozi-style kinetic typography, and AI SFX',
+      'Flexible pay-as-you-go credits with no forced monthly subscription lock-in',
+    ],
   },
   '/cinematic-studio': {
     title: 'AI Cinema Studio & Camera Controls | ZeroLens',
+    h1: 'AI Cinema Studio with Camera Controls & Multi-Shot Direction',
     description:
       'Direct cinematic AI videos with camera pans, dollies, lens control, lighting, and multi-shot film sequencing in ZeroLens Cinema Studio.',
     canonical: `${BASE_URL}/cinematic-studio`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    highlights: [
+      'Direct camera movements: dolly, crane, pan, orbit, and probe-lens macro shots',
+      'Multi-shot film continuity with consistent characters, lighting, and color grading',
+      'Export cinema-grade video sequences directly from your browser',
+    ],
   },
   '/ugc': {
     title: 'AI UGC Video Ad Generator & Creator Ads | ZeroLens',
+    h1: 'AI UGC Video Ad Generator for Brands & Creators',
     description:
       'Turn a product link or photo into high-converting UGC video ads with AI creators, lip-synced voiceovers, hooks, and B-roll in minutes.',
     canonical: `${BASE_URL}/ugc`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    highlights: [
+      'Generate scroll-stopping UGC creator video ads from a single product photo or brief',
+      'Automatic viral 0–2s hooks, lip-synced narration, B-roll cutaways, and captions',
+      'Pay-as-you-go credits ideal for D2C brands, agencies, and performance marketers',
+    ],
   },
   '/ads-studio': {
     title: 'AI Product Commercial & 360° Ad Studio | ZeroLens',
+    h1: 'AI Product Commercial & 360° Turntable Ad Studio',
     description:
       'Create studio-grade product commercials with 360° turntable spins, macro probe-lens shots, high-speed motion, and ad voiceovers.',
     canonical: `${BASE_URL}/ads-studio`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    highlights: [
+      '5-beat commercial choreography: hook, 360° turntable, macro probe-lens, action, packshot',
+      'Product-identity lock preserves logos, labels, and bottle/packaging geometry',
+      'Sound-designed exports ready for Meta Ads, Instagram Reels, and YouTube Shorts',
+    ],
   },
   '/ai-influencer': {
     title: 'Consistent AI Character & Influencer Studio | ZeroLens',
+    h1: 'Consistent AI Character & Virtual Influencer Studio',
     description:
       'Build consistent virtual AI influencers with locked face identity, custom outfits, voices, and multi-scene short-form videos.',
     canonical: `${BASE_URL}/ai-influencer`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    highlights: [
+      'Lock character face, wardrobe, and voice across unlimited scenes and reels',
+      'Create daily short-form content, lookbooks, and sponsored product integrations',
+      'No monthly subscription lock-in — pay only for what you generate',
+    ],
   },
   '/edits': {
     title: 'AI Reel Editor & Kinetic Typography | ZeroLens',
+    h1: 'AI Reel Editor with Auto Jump Cuts & Kinetic Typography',
     description:
       'Auto-edit talking-head videos into viral 9:16 reels with jump cuts, Hormozi-style kinetic captions, animated B-roll, and AI sound effects.',
     canonical: `${BASE_URL}/edits`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    highlights: [
+      'Automatic silence, filler-word, and false-start removal for crisp talking-head pacing',
+      'Word-by-word Hormozi-style kinetic typography captions and pop animations',
+      'Beat-synced sound effects, animated visual cutaways, and 1080x1920 MP4 export',
+    ],
   },
   '/image': {
     title: '4K AI Image & Editorial Product Studio | ZeroLens',
+    h1: '4K AI Image & Editorial Product Photography Studio',
     description:
       'Generate photorealistic 4K product photography, fashion editorials, and consistent brand visuals with ZeroLens AI Image Studio.',
     canonical: `${BASE_URL}/image`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Photorealistic 4K studio lighting, product packshots, and lifestyle scenes',
+      'Consistent brand aesthetics across ads, ecommerce listings, and thumbnails',
+    ],
   },
   '/avatar-studio': {
     title: 'AI Talking Avatar & Lip-Sync Studio | ZeroLens',
+    h1: 'AI Talking Avatar & Lip-Sync Video Studio',
     description:
       'Create lifelike talking AI avatars with studio lip-sync, natural expressions, and custom brand backgrounds for ads, courses, and reels.',
     canonical: `${BASE_URL}/avatar-studio`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Natural facial expressions and accurate audio-driven lip synchronization',
+      'Produce spokesperson videos, explainers, and multilingual ads without a studio',
+    ],
   },
   '/remix': {
     title: 'AI Video Swap, Outfit & Object Remix | ZeroLens',
+    h1: 'AI Video Swap, Outfit & Object Remix Studio',
     description:
       'Swap products, outfits, subjects, or backgrounds inside existing images and videos while preserving lighting and motion.',
     canonical: `${BASE_URL}/remix`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Replace products, clothing, or props inside existing clips with matched lighting',
+      'Repurpose winning ad creatives for new SKUs and seasonal campaigns in minutes',
+    ],
   },
   '/ai': {
     title: 'Multi-Model AI Video & Story Director | ZeroLens',
+    h1: 'Multi-Model AI Video & Story Director',
     description:
       'Generate text-to-video and image-to-video storyboards across top AI video models in one unified creative workspace.',
     canonical: `${BASE_URL}/ai`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Unified text-to-video and image-to-video workspace across leading AI models',
+      'Prompt-to-storyboard orchestration with narration, SFX, and 9:16 export',
+    ],
   },
   '/marketing': {
     title: 'AI Marketing, Carousels & Ad Creative Studio | ZeroLens',
+    h1: 'AI Marketing, Social Carousels & Ad Creative Studio',
     description:
       'Produce scroll-stopping social carousels, campaign visuals, and multi-format ad creatives from a single brand brief.',
     canonical: `${BASE_URL}/marketing`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Generate multi-slide Instagram & LinkedIn carousels with locked brand typography',
+      'Turn briefs into ready-to-publish campaign graphics and ad variations',
+    ],
   },
   '/templates': {
     title: 'Viral 9:16 AI Video & Reel Templates | ZeroLens',
+    h1: 'Viral 9:16 AI Video & Motion Reel Templates',
     description:
       'Render ready-made 9:16 video templates including paper-card explainers, claymation stories, anime blitz reels, and stick-figure animations.',
     canonical: `${BASE_URL}/templates`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Paper-card explainers, 3D claymation dioramas, anime impact reels, and stick-figure stories',
+      'Deterministic 60fps 1080x1920 MP4 rendering with beat-synced audio',
+    ],
   },
   '/brand-voice': {
     title: 'AI Brand Voice, Voiceover & SFX Studio | ZeroLens',
+    h1: 'AI Brand Voice, Narration & Sound Effects Studio',
     description:
       'Create studio-grade voiceovers, cloned brand voices, and beat-synced sound effects in English and regional languages.',
     canonical: `${BASE_URL}/brand-voice`,
+    priority: '0.7',
+    changefreq: 'weekly',
+    highlights: [
+      'Studio narration and multilingual voiceovers tuned for short-form retention',
+      'Context-aware sound effects and clean voice ducking for ads and reels',
+    ],
   },
   '/script-writer': {
     title: 'AI Viral Hook, Reel & UGC Script Writer | ZeroLens',
+    h1: 'AI Viral Hook, Reel & UGC Ad Script Writer',
     description:
       'Generate high-retention 0–2s hooks, short-form reel scripts, and UGC ad copy structured for Instagram Reels, TikTok, and Shorts.',
     canonical: `${BASE_URL}/script-writer`,
+    priority: '0.7',
+    changefreq: 'weekly',
+    highlights: [
+      'Structured 0–2s hooks, story beats, and CTA scripts tailored to your niche',
+      'Send scripts directly to AI Reel Editor, UGC Studio, or Teleprompter',
+    ],
   },
   '/mcp-connection': {
     title: 'ZeroLens MCP for ChatGPT & AI Agents | ZeroLens',
+    h1: 'ZeroLens MCP Integration for ChatGPT & AI Agents',
     description:
       'Connect ZeroLens to ChatGPT and MCP-compatible AI agents to automate cinematic video, UGC ad, and 4K image generation.',
     canonical: `${BASE_URL}/mcp-connection`,
+    priority: '0.8',
+    changefreq: 'weekly',
+    highlights: [
+      'Native Model Context Protocol (MCP) server for ChatGPT and autonomous agents',
+      'Trigger 4K images, product ads, and video renders directly from chat workflows',
+    ],
   },
   '/pricing': {
     title: 'Pay-As-You-Go AI Video Credits & Pricing | ZeroLens',
+    h1: 'Pay-As-You-Go AI Video Credits & Pricing',
     description:
       'Flexible pay-as-you-go credits for AI cinema, UGC ads, reel editing, and 4K images on ZeroLens—no forced monthly lock-in.',
     canonical: `${BASE_URL}/pricing`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    highlights: [
+      'Transparent pay-as-you-go credit packs with instant activation',
+      'Use credits across Cinema Studio, UGC Ads, Reel Editor, 4K Images, and Voice',
+      'No forced recurring subscription lock-in',
+    ],
   },
 };
+
+const EXTRA_SITEMAP_URLS = [
+  { loc: `${BASE_URL}/higgsfield-alternative`, priority: '0.9', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/food`, priority: '0.8', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/fashion`, priority: '0.8', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/real-estate`, priority: '0.8', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/cinema`, priority: '0.8', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/privacy.html`, priority: '0.3', changefreq: 'monthly' },
+  { loc: `${BASE_URL}/terms.html`, priority: '0.3', changefreq: 'monthly' },
+  { loc: `${BASE_URL}/support.html`, priority: '0.4', changefreq: 'monthly' },
+];
 
 function escapeHtmlAttr(str = '') {
   return String(str)
@@ -116,6 +248,29 @@ function escapeHtmlText(str = '') {
     .replace(/>/g, '&gt;');
 }
 
+function buildSsrFallbackHtml(routePath, meta) {
+  const bullets = (meta.highlights || [])
+    .map((h) => `<li>${escapeHtmlText(h)}</li>`)
+    .join('');
+  return (
+    `<main data-ssr-shell="true" style="max-width:960px;margin:0 auto;padding:10vh 24px 64px;color:#f5f5f5;font-family:Inter,Arial,sans-serif;line-height:1.65">` +
+    `<p style="color:#c8f135;font-size:.8rem;letter-spacing:.18em;text-transform:uppercase">ZeroLens · AI Video Creation Studio</p>` +
+    `<h1 style="max-width:820px;font-size:clamp(2.2rem,6vw,4.5rem);line-height:1.05;margin:1rem 0">${escapeHtmlText(meta.h1 || meta.title)}</h1>` +
+    `<p style="max-width:680px;color:#c7c7c7;font-size:1.1rem">${escapeHtmlText(meta.description)}</p>` +
+    (bullets ? `<ul style="margin:1.5rem 0;padding-left:1.25rem;color:#d4d4d4">${bullets}</ul>` : '') +
+    `<nav aria-label="ZeroLens Studios" style="display:flex;flex-wrap:wrap;gap:1rem;margin:2rem 0">` +
+    `<a href="/cinematic-studio" style="color:#c8f135">AI Cinema Studio</a>` +
+    `<a href="/ugc" style="color:#c8f135">UGC Video Ads</a>` +
+    `<a href="/ads-studio" style="color:#c8f135">Product Commercials</a>` +
+    `<a href="/edits" style="color:#c8f135">AI Reel Editor</a>` +
+    `<a href="/ai-influencer" style="color:#c8f135">AI Influencer</a>` +
+    `<a href="/pricing" style="color:#c8f135">Pricing</a>` +
+    `<a href="/higgsfield-alternative" style="color:#c8f135">Higgsfield Alternative</a>` +
+    `</nav>` +
+    `</main>`
+  );
+}
+
 export function injectRouteSeoMeta(html, routePath) {
   const meta = SEO_ROUTE_META[routePath];
   if (!meta) return html;
@@ -125,7 +280,7 @@ export function injectRouteSeoMeta(html, routePath) {
   const safeDesc = escapeHtmlAttr(meta.description);
   const safeCanonical = escapeHtmlAttr(meta.canonical);
 
-  return html
+  let out = html
     .replace(/<title>[^<]*<\/title>/i, `<title>${safeTitle}</title>`)
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
     .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeCanonical}" />`)
@@ -135,4 +290,39 @@ export function injectRouteSeoMeta(html, routePath) {
     .replace(/<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:url" content="${safeCanonical}" />`)
     .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${safeAttrTitle}" />`)
     .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${safeDesc}" />`);
+
+  // Inject route-specific BreadcrumbList JSON-LD for sub-routes
+  if (routePath !== '/') {
+    const breadcrumbLd = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${BASE_URL}/` },
+        { '@type': 'ListItem', position: 2, name: meta.h1 || meta.title, item: meta.canonical },
+      ],
+    });
+    out = out.replace('</head>', `<script type="application/ld+json">${breadcrumbLd}</script></head>`);
+  }
+
+  // Pre-render semantic HTML inside <div id="root"> so crawlers read full HTML immediately before JS hydrates
+  const ssrHtml = buildSsrFallbackHtml(routePath, meta);
+  out = out.replace('<div id="root"></div>', `<div id="root">${ssrHtml}</div>`);
+  return out;
+}
+
+export function generateDynamicSitemapXml() {
+  const lastmod = new Date().toISOString().slice(0, 10);
+  const routeEntries = Object.values(SEO_ROUTE_META).map((m) => ({
+    loc: m.canonical,
+    priority: m.priority || '0.8',
+    changefreq: m.changefreq || 'weekly',
+  }));
+  const allEntries = [...routeEntries, ...EXTRA_SITEMAP_URLS];
+  const body = allEntries
+    .map(
+      (u) =>
+        `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+    )
+    .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }

@@ -46,7 +46,7 @@ import {
     estimateMarkdownTokens,
     prefersMarkdown
 } from './server/http/markdownNegotiation.js';
-import { NOINDEX_ROUTES, injectRouteSeoMeta } from './server/lib/seoRouteMeta.js';
+import { NOINDEX_ROUTES, injectRouteSeoMeta, generateDynamicSitemapXml } from './server/lib/seoRouteMeta.js';
 import { discoveryLinkMiddleware, handleApiCatalogRequest } from './server/http/apiCatalog.js';
 import { handleAuthMdRequest } from './server/http/authMd.js';
 import { handleAgentCardRequest } from './server/http/agentCard.js';
@@ -780,6 +780,26 @@ app.use(discoveryLinkMiddleware);
 
 // Content negotiation for agents requesting Accept: text/markdown (HTML remains default)
 app.use(createMarkdownNegotiationMiddleware(__dirname));
+
+// Canonical primary domain enforcement (301 redirect www/secondary domains -> https://zerolens.in)
+// and prevent search engines from indexing Cloud Run *.run.app mirror URLs as duplicate content.
+app.use((req, res, next) => {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase().split(':')[0];
+    if (host === 'www.zerolens.in' || host === 'zerolens.net' || host === 'www.zerolens.net') {
+        return res.redirect(301, `https://zerolens.in${req.originalUrl}`);
+    }
+    if (host.endsWith('.run.app')) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    next();
+});
+
+// Dynamic XML sitemap generated from canonical SEO routes + industry/legal pages
+app.get('/sitemap.xml', (req, res) => {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(generateDynamicSitemapXml());
+});
 
 // Serve the static, crawlable industry pages before the generic static middleware
 // so their slash and non-slash forms share the canonical page response.

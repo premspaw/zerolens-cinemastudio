@@ -38,7 +38,7 @@
   <link rel="canonical" href="https://zerolens.in/" />
 
   <!-- Preload hero LCP poster image immediately -->
-  <link rel="preload" as="image" href="/media/landing/gallery-0-poster.jpg" fetchpriority="high" />
+  <link rel="preload" as="image" href="/media/landing/gallery-0-poster.webp" type="image/webp" fetchpriority="high" />
 
   <!-- Preconnect to Google Fonts to start DNS+TLS handshake immediately -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -78,6 +78,13 @@
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Web",
         "publisher": { "@id": "https://zerolens.in/#organization" },
+        "offers": {
+          "@type": "AggregateOffer",
+          "priceCurrency": "INR",
+          "lowPrice": "0",
+          "offerCount": "5",
+          "url": "https://zerolens.in/pricing"
+        },
         "description": "All-in-one web studio for cinematic AI video generation with camera controls, consistent AI influencers, UGC video ads, 4K product photography, kinetic typography reels, and MCP agent workflows.",
         "featureList": [
           "AI Cinema Studio with camera movements and multi-shot sequencing",
