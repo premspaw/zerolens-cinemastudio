@@ -1311,11 +1311,31 @@ export default function createRouter(deps) {
         }
     });
 
-    // Marketing templates get (remains user accessible for prompt suggestions)
+    // Marketing templates get (100% public — visible to all visitors, logged-in or guest)
     router.get('/marketing/templates', async (req, res) => {
         try {
             let rows = [];
-            if (supabase) {
+            const dbClient = supabaseAdmin || supabase;
+            if (dbClient) {
+                try {
+                    const { data, error } = await dbClient
+                        .from('assets')
+                        .select('*')
+                        .or('type.eq.marketing_template,and(type.eq.image,name.like.*"category":*)')
+                        .order('created_at', { ascending: false });
+                    if (!error && Array.isArray(data)) {
+                        rows = data.map(row => {
+                            let meta = {};
+                            try { meta = JSON.parse(row.name); } catch (_) { meta = { name: row.name }; }
+                            const imgUrl = row.url;
+                            return { id: meta.id || row.id, name: meta.name || row.name, image_url: imgUrl, prompt: meta.prompt || '', aspect: meta.aspect || '16/9', category: meta.category || 'other' };
+                        });
+                    }
+                } catch (sdkErr) {
+                    console.warn('[SERVER] Supabase SDK marketing templates fetch failed:', sdkErr.message);
+                }
+            }
+            if (rows.length === 0 && (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)) {
                 try {
                     const r = await fetch(`${sbAssetsUrl()}?or=(type.eq.marketing_template,and(type.eq.image,name.like.*%22category%22:*))&order=created_at.desc`, { headers: sbH() });
                     if (r.ok) {
@@ -1364,6 +1384,8 @@ export default function createRouter(deps) {
                 return true;
             });
 
+            res.set('Access-Control-Allow-Origin', '*');
+            res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
             res.json(finalRows);
         } catch (err) {
             console.error('Marketing templates error:', err);
@@ -1816,16 +1838,17 @@ The response MUST be a JSON object with the following fields:
 
     // Helper functions for SB API (Supabase direct REST)
     function sbH() {
+        const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
         return {
             'Content-Type': 'application/json',
-            'apikey': (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim(),
-            'Authorization': `Bearer ${(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim()}`,
+            'apikey': key,
+            'Authorization': `Bearer ${key}`,
             'Prefer': 'return=representation'
         };
     }
 
     function sbAssetsUrl() {
-        return `${(process.env.VITE_SUPABASE_URL || '').trim()}/rest/v1/assets`;
+        return `${(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '')}/rest/v1/assets`;
     }
 
     return router;

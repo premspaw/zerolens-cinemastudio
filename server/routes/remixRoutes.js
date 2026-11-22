@@ -1136,6 +1136,7 @@ export default function createRouter(deps) {
                 }
             });
 
+            res.set('Access-Control-Allow-Origin', '*');
             res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
             return res.json({
                 success: true,
@@ -1354,6 +1355,8 @@ export default function createRouter(deps) {
                 console.warn('[UGC-TEMPLATES] Query warning:', error.message);
                 return res.json({ success: true, templates: [] });
             }
+            res.set('Access-Control-Allow-Origin', '*');
+            res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
             return res.json({
                 success: true,
                 templates: (data || []).map(mapUgcSceneRow),

@@ -13,11 +13,12 @@ export const SHOWCASE_REELS: ChatMessageItem[] = [
     id: "reel-1",
     role: "assistant",
     topic: "Now Edit Reels with AI",
-    text: "Zeroedits ready. 6 studio scenes planned with movable paper cards — 9:16, script-locked, ready for export.",
+    text: "Zeroedits ready. 15s Paper Physics showcase reel — 6 studio scenes, 9:16 video playback ready.",
     beats: generateBeats("Now Edit Reels with AI", "15s"),
     format: "paperCard",
     timing: "15s",
     voice: "EN-IN",
+    renderedVideoUrl: "/media/template-demos/paperCard.mp4",
     generationStatus: "ready",
   },
 ];

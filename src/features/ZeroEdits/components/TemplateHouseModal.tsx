@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState, useRef, useMemo } from "react";
-import { X, Check, Film, Loader2, Sparkles, RefreshCw, Play } from "lucide-react";
+import { X, Check, Film, Loader2, Sparkles, RefreshCw, Play, Search } from "lucide-react";
 import type { FormatType } from "../types";
 import { getApiUrl } from "../../../config/apiConfig";
+import { useAppStore } from "../../../store";
 import { createSparkPreviewDocument } from "./spark-preview-document";
 
 export interface TemplateHouseItem {
@@ -69,11 +70,13 @@ export function TemplateHouseIcon({ className = "w-4 h-4" }: { className?: strin
 function TemplateDemoCard({
   item,
   isSelected,
+  isAdmin,
   onSelect,
   onDemoGenerated,
 }: {
   item: TemplateHouseItem;
   isSelected: boolean;
+  isAdmin: boolean;
   onSelect: () => void;
   onDemoGenerated: (id: FormatType | string) => void;
 }) {
@@ -211,7 +214,7 @@ function TemplateDemoCard({
             <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 sm:px-2 font-mono text-[8px] sm:text-[9px] font-semibold text-emerald-200 backdrop-blur-md">
               MP4 Ready
             </span>
-          ) : (
+          ) : isAdmin ? (
             <button
               type="button"
               onClick={handleSaveDemoMp4}
@@ -222,6 +225,10 @@ function TemplateDemoCard({
               {renderingMp4 ? <Loader2 size={8} className="animate-spin" /> : <Film size={8} />}
               <span>{renderingMp4 ? "Saving…" : "Save MP4"}</span>
             </button>
+          ) : (
+            <span className="rounded-full bg-black/65 border border-white/15 px-1.5 py-0.5 sm:px-2 font-mono text-[8px] sm:text-[9px] font-semibold text-white/80 backdrop-blur-md">
+              Live Preview
+            </span>
           )}
         </div>
 
@@ -272,10 +279,14 @@ export default function TemplateHouseModal({
   selectedFormat,
   onSelectTemplate,
 }: TemplateHouseModalProps) {
+  const userProfile = useAppStore((s: any) => s.userProfile);
+  const storeIsAdmin = useAppStore((s: any) => s.isAdmin);
+  const isAdmin = Boolean(storeIsAdmin || userProfile?.email === "premspaw@gmail.com");
   const [items, setItems] = useState<TemplateHouseItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [category, setCategory] = useState("All");
+  const [searchQuery, setSearchQuery] = useState("");
   const [warmingAll, setWarmingAll] = useState(false);
 
   const loadCatalog = async () => {
@@ -312,8 +323,17 @@ export default function TemplateHouseModal({
 
   if (!isOpen) return null;
 
-  const filtered =
-    category === "All" ? items : items.filter((it) => it.category === category);
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = items.filter((it) => {
+    const matchesCat = category === "All" || it.category === category;
+    const matchesQuery =
+      !q ||
+      it.label.toLowerCase().includes(q) ||
+      it.tagline.toLowerCase().includes(q) ||
+      it.category.toLowerCase().includes(q) ||
+      it.samplePrompt.toLowerCase().includes(q);
+    return matchesCat && matchesQuery;
+  });
 
   const handleWarmAll = async () => {
     if (warmingAll) return;
@@ -363,8 +383,8 @@ export default function TemplateHouseModal({
           </button>
         </div>
 
-        {/* Category Filter Bar + Compact Cache MP4s action */}
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-2 border-b border-[#1E2230] overflow-x-auto scrollbar-none bg-[#0F1219]">
+        {/* Category Filter Bar + Public Search + Admin Cache Action */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-4 sm:px-6 py-2 border-b border-[#1E2230] overflow-x-auto scrollbar-none bg-[#0F1219]">
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {CATEGORIES.map((cat) => {
               const active = category === cat;
@@ -385,16 +405,31 @@ export default function TemplateHouseModal({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={handleWarmAll}
-            disabled={warmingAll}
-            title="Re-verify and cache all 6s MP4 demos"
-            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-[#2A2E3D] bg-[#181B25] hover:border-[#D5FF40]/45 font-mono text-[9.5px] font-semibold text-[#C0C2B8] hover:text-white transition shrink-0 ml-auto cursor-pointer"
-          >
-            {warmingAll ? <Loader2 size={11} className="animate-spin text-[#D5FF40]" /> : <RefreshCw size={11} />}
-            <span>{warmingAll ? "Syncing…" : "Sync MP4s"}</span>
-          </button>
+          <div className="flex items-center gap-2 ml-auto shrink-0">
+            <div className="relative">
+              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#C0C2B8]/70 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search templates..."
+                className="h-7 w-36 sm:w-44 rounded-full bg-[#171B26] border border-[#2A2E3D] focus:border-[#D5FF40]/60 pl-7 pr-3 text-[11px] text-white placeholder:text-[#C0C2B8]/60 outline-none"
+              />
+            </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={handleWarmAll}
+                disabled={warmingAll}
+                title="Re-verify and cache all MP4 demos"
+                className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-[#2A2E3D] bg-[#181B25] hover:border-[#D5FF40]/45 font-mono text-[9.5px] font-semibold text-[#C0C2B8] hover:text-white transition shrink-0 cursor-pointer"
+              >
+                {warmingAll ? <Loader2 size={11} className="animate-spin text-[#D5FF40]" /> : <RefreshCw size={11} />}
+                <span>{warmingAll ? "Syncing…" : "Sync MP4s"}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Visual Cards Grid */}
@@ -421,6 +456,7 @@ export default function TemplateHouseModal({
                 <TemplateDemoCard
                   key={item.id}
                   item={item}
+                  isAdmin={isAdmin}
                   isSelected={selectedFormat === item.id || (Boolean(item.targetFormat) && selectedFormat === item.targetFormat && item.id === "motion3d")}
                   onSelect={() => {
                     onSelectTemplate((item.targetFormat || item.id) as FormatType, item.samplePrompt);

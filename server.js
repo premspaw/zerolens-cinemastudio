@@ -106,6 +106,8 @@ const isOriginAllowed = (origin) => {
         })) return true;
         // Allow Railway deployment domains
         if (parsed.hostname.endsWith('.railway.app') || parsed.hostname.endsWith('.up.railway.app')) return true;
+        // Allow Google Cloud Run deployment domains (before custom domain is mapped)
+        if (parsed.hostname.endsWith('.run.app')) return true;
         // Allow ZeroLens domains
         if (parsed.hostname === 'zerolens.in' || parsed.hostname.endsWith('.zerolens.in')) return true;
         // Allow localhost & ngrok dev tunnels in non-production

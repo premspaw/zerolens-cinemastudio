@@ -52,6 +52,11 @@ export const getApiUrl = (endpoint = '') => {
         if (host === 'localhost' || host === '127.0.0.1') {
             return path;
         }
+        // Google Cloud Run & Railway single-container deployments serve frontend + /api on the same origin.
+        // Always use same-origin relative /api paths so Cloud Run works before a custom domain is mapped.
+        if (host.endsWith('.run.app') || host.endsWith('.railway.app') || host.endsWith('.up.railway.app')) {
+            return path;
+        }
         // Production same-site (e.g. zerolens.in <-> www.zerolens.in):
         // Avoid cross-origin preflight failures when frontend & backend share the same domain
         if (API_BASE_URL) {

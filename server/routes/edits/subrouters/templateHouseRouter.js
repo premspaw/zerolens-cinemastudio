@@ -356,24 +356,56 @@ export const TEMPLATE_HOUSE_CATALOG = [
     tagline: 'Warm cream archival cards, Instrument Serif headlines, highlighter sweeps & ink diagrams.',
     swatch: '#FFFEFB',
     accent: '#E4491B',
-    demoDurationSec: 6,
-    samplePrompt: 'How compound wealth & daily finance habits multiply $100 into freedom',
+    demoDurationSec: 15,
+    samplePrompt: 'Now Edit Reels with AI — 6 studio paper-physics scenes in 15 seconds',
     sampleBeats: [
       {
         id: 1,
         start: 0,
-        end: 3,
-        headline: 'THE WEALTH CURVE',
-        script: 'Small daily investments look quiet until compound profit kicks in.',
-        visualDesc: 'Editorial cream paper card with highlighted wealth curve and coin diagram',
+        end: 2.5,
+        headline: 'EDIT REELS WITH AI',
+        script: 'Drop raw footage or a script — studio cuts happen in seconds.',
+        visualDesc: 'Editorial cream paper card with highlighted headline and kinetic marker sweep',
       },
       {
         id: 2,
-        start: 3,
-        end: 6,
-        headline: '37X COMPOUND GAIN',
-        script: 'Consistent capital habits multiply long-term returns effortlessly.',
-        visualDesc: 'Crisp editorial finance chart card with orange highlighter emphasis',
+        start: 2.5,
+        end: 5.0,
+        headline: 'ZERO DEAD AIR',
+        script: 'Silences, stumbles and filler words vanish automatically.',
+        visualDesc: 'Crisp timeline waveform card trimming pauses with paper fold physics',
+      },
+      {
+        id: 3,
+        start: 5.0,
+        end: 7.5,
+        headline: 'SMART PUNCH-INS',
+        script: 'Alternating 100% and 110% framing hides every jump cut smoothly.',
+        visualDesc: 'Editorial camera framing card with clean ink focus brackets',
+      },
+      {
+        id: 4,
+        start: 7.5,
+        end: 10.0,
+        headline: '60FPS MOTION CARDS',
+        script: 'Deterministic paper cards & diagrams animate right on your beats.',
+        visualDesc: 'Layered tactile paper diagram card sliding in with spring motion',
+      },
+      {
+        id: 5,
+        start: 10.0,
+        end: 12.5,
+        headline: 'STUDIO VOICE & SFX',
+        script: 'Broadcast voice polish and transient-locked sound hits.',
+        visualDesc: 'Editorial soundbar equalizer card with -14 LUFS broadcast badge',
+      },
+      {
+        id: 6,
+        start: 12.5,
+        end: 15.0,
+        headline: 'READY TO EXPORT',
+        script: '1080×1920 30fps master MP4 ready to post anywhere.',
+        visualDesc: 'Clean editorial export checklist card with vibrant orange stamp',
       },
     ],
   },
@@ -648,14 +680,42 @@ async function ensureTemplateDemoMp4(item, ctx, { force = false } = {}) {
 export function createTemplateHouseRouter(ctx) {
   const router = express.Router();
 
-  const handleListCatalog = (_req, res) => {
+  // Cache R2-stored template-demos/<id>.mp4 URLs across ephemeral Cloud Run container restarts
+  let r2DemoCache = { map: new Map(), expiresAt: 0 };
+  const discoverR2TemplateDemos = async () => {
+    const now = Date.now();
+    if (now < r2DemoCache.expiresAt) return r2DemoCache.map;
+    const nextMap = new Map();
+    try {
+      if (typeof ctx?.storage?.listAssetsGCS === 'function' && typeof ctx?.storage?.getPublicUrl === 'function') {
+        const files = await ctx.storage.listAssetsGCS('template-demos/').catch(() => []);
+        if (Array.isArray(files)) {
+          for (const f of files) {
+            const name = String(f?.name || f?.Key || '');
+            const m = name.match(/template-demos\/([a-zA-Z0-9_-]+)\.mp4$/);
+            if (m) {
+              const pub = ctx.storage.getPublicUrl(`template-demos/${m[1]}.mp4`);
+              if (pub) nextMap.set(m[1], pub);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    r2DemoCache = { map: nextMap, expiresAt: now + 5 * 60 * 1000 };
+    return nextMap;
+  };
+
+  const handleListCatalog = async (_req, res) => {
     fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
     const manifest = readR2Manifest();
+    const r2Discovered = await discoverR2TemplateDemos();
     const items = getAllCatalogItems().map((item) => {
       const mp4Path = getDemoMp4Path(item.id);
-      const demoReady = fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096;
+      const localReady = fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096;
       const saved = loadSavedTemplateDemo(item.id);
-      const r2Url = manifest[sanitizeDemoId(item.id)]?.url || saved?.r2Url || null;
+      const cleanId = sanitizeDemoId(item.id);
+      const r2Url = manifest[cleanId]?.url || r2Discovered.get(cleanId) || saved?.r2Url || null;
+      const demoReady = localReady || Boolean(r2Url);
       return {
         id: item.id,
         targetFormat: item.targetFormat || item.id,
@@ -675,6 +735,8 @@ export function createTemplateHouseRouter(ctx) {
         generateEndpoint: `/api/template-house/${item.id}/generate`,
       };
     });
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json({ success: true, data: { templates: items, storageDir: 'workspace/template-demos' } });
   };
 
@@ -684,6 +746,8 @@ export function createTemplateHouseRouter(ctx) {
       return res.status(404).json({ success: false, error: 'Unknown template ID' });
     }
     const built = buildTemplateDemoPreview(item);
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'public, max-age=60');
     return res.json({
       success: true,
       data: {
@@ -701,9 +765,18 @@ export function createTemplateHouseRouter(ctx) {
     if (!item) {
       return res.status(404).json({ success: false, error: 'Unknown template ID' });
     }
+    res.set('Access-Control-Allow-Origin', '*');
     const mp4Path = getDemoMp4Path(item.id);
     if (fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096) {
       return streamFileWithRange(mp4Path, req, res, 'video/mp4');
+    }
+    // Check R2 CDN for persisted template demo MP4 on fresh Cloud Run containers
+    const cleanId = sanitizeDemoId(item.id);
+    const r2Discovered = await discoverR2TemplateDemos();
+    const manifest = readR2Manifest();
+    const r2Url = manifest[cleanId]?.url || r2Discovered.get(cleanId) || null;
+    if (r2Url && /^https?:\/\//i.test(r2Url)) {
+      return res.redirect(302, r2Url);
     }
     // In production, do not auto-trigger heavy headless Chromium renders on random visitor GET unless ?auto=1 is explicitly set.
     const allowAutoRender =
