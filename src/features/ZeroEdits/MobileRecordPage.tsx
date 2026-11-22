@@ -94,9 +94,8 @@ const TELEPROMPTER_PACE_OPTIONS: { id: "fast" | "normal" | "slow"; label: string
 const TELEPROMPTER_STYLE_OPTIONS: { id: string; label: string }[] = [
   { id: "storyExplainer", label: "Yapping" },
   { id: "motion3d", label: "3D Motion" },
+  { id: "imageStory", label: "Image Story" },
   { id: "auto", label: "Auto AI" },
-  { id: "clay3d", label: "Clay 3D" },
-  { id: "cutout", label: "Cutout" },
 ];
 
 export default function MobileRecordPage() {

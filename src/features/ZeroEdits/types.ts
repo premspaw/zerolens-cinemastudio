@@ -403,7 +403,7 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     bg: "#0E101A",
     paper: "#FFFFFF",
     accent: "#D5FF40",
-    effect: "SAM 3.1 speaker cutouts with layered depth typography",
+    effect: "Speaker cutouts with layered depth typography",
     font: "Montserrat",
   },
   anime: {
@@ -557,54 +557,82 @@ export const FORMAT_OPTIONS: {
   },
 ];
 
+export type AutoEditTemplateId =
+  | "storyExplainer"
+  | "motion3d"
+  | "imageStory"
+  | "auto"
+  | "gallery"
+  | "clay3d"
+  | "cutout";
+
 export const AUTO_EDIT_TEMPLATE_OPTIONS: {
-  id: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
+  id: AutoEditTemplateId;
   label: string;
   shortLabel?: string;
+  badgeText?: string;
   swatch: string;
   desc: string;
+  comingSoon?: boolean;
 }[] = [
   {
     id: "storyExplainer",
     label: "Yapping Style",
     shortLabel: "Yapping",
+    badgeText: "Aa",
     swatch: "linear-gradient(135deg, #14182B 0%, #D5FF40 50%, #FFE600 100%)",
-    desc: "High face-value yapping edit + script-driven pop-up motions & short 3s visual bursts",
+    desc: "High face-value talking-head edit + script-driven pop-up motions & short visual bursts",
   },
   {
     id: "motion3d",
     label: "3D Motion",
     shortLabel: "3D Motion",
+    badgeText: "3D",
     swatch: "linear-gradient(135deg, #E4002B 0%, #FFB800 50%, #0C0A09 100%)",
-    desc: "Prompt-adaptive 3D product, kinetic poster, medical luxury & SaaS UI overlays (?alpha=1)",
+    desc: "Talking-head edit powered by Z8 3D motion overlays, studio glare & 3D cutaways",
+  },
+  {
+    id: "imageStory",
+    label: "Image Story",
+    shortLabel: "Image Story",
+    badgeText: "IMG",
+    swatch: "linear-gradient(135deg, #F59E0B 0%, #10B981 55%, #0F172A 100%)",
+    desc: "Talking-head edit with illustrated AI story images & floating pop-up cutouts",
   },
   {
     id: "auto",
     label: "Auto (AI Decides)",
     shortLabel: "Auto",
+    badgeText: "AI",
     swatch: "linear-gradient(135deg, #D5FF40 0%, #00D9FF 100%)",
-    desc: "AI Master Editor: high face-value yapping flow + dynamic script pop-ups",
+    desc: "AI Master Editor picks the best active talking-head style for your video",
   },
   {
     id: "gallery",
-    label: "Gallery B-Roll Director",
+    label: "Gallery B-Roll Editor",
     shortLabel: "Gallery",
+    badgeText: "BR",
     swatch: "linear-gradient(135deg, #10B981 0%, #D5FF40 50%, #F59E0B 100%)",
     desc: "AI matches sampled gallery frames to spoken scenes, trimmed into B-roll",
+    comingSoon: true,
   },
   {
     id: "clay3d",
     label: "Clay 3D Explainer",
-    shortLabel: "3D",
+    shortLabel: "Clay 3D",
+    badgeText: "C3D",
     swatch: "linear-gradient(135deg, #FBE8D3 0%, #F4A261 50%, #E76F51 100%)",
     desc: "Handmade clay 3D characters, squash & stretch bounce, warm coral/amber palette",
+    comingSoon: true,
   },
   {
     id: "cutout",
-    label: "Cutout (SAM 3.1 + Code Animation)",
+    label: "Cutout",
     shortLabel: "Cutout",
+    badgeText: "CUT",
     swatch: "linear-gradient(135deg, #D5FF40 0%, #FFE600 50%, #00D9FF 100%)",
-    desc: "Codebase story animations run first, layered with SAM 3.1 speaker cutouts",
+    desc: "Layered speaker cutout overlays behind animated scenes",
+    comingSoon: true,
   },
 ];
 

@@ -457,8 +457,23 @@ export async function compositeHydrogenFinalMp4({
           }
           pngBuf = cachedBlankPng;
         } else {
-          await page.evaluate((sec) => {
+          await page.evaluate(async (sec) => {
             if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
+            const imgs = Array.from(globalThis.document?.querySelectorAll('img') || []);
+            if (imgs.length) {
+              await Promise.all(
+                imgs.map((img) =>
+                  img.complete
+                    ? Promise.resolve()
+                    : new Promise((res) => {
+                        const done = () => res();
+                        img.addEventListener('load', done, { once: true });
+                        img.addEventListener('error', done, { once: true });
+                        setTimeout(done, 4000);
+                      })
+                )
+              );
+            }
           }, t);
           pngBuf = await page.screenshot({ type: 'png', omitBackground: true });
         }

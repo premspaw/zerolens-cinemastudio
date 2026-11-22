@@ -101,6 +101,15 @@ export const STYLE_PROFILES = Object.freeze({
     hydrogenGuidance:
       'Use a high-converting product promo aesthetic: bold brand color energy, 3D-shaded hero product props with specular rim highlights, sunburst glare bursts, and punchy rotated promo/price sticker stamps.',
   },
+  image_story: {
+    id: 'image_story',
+    label: 'Illustrated Image Story',
+    primaryAccent: '#F59E0B',
+    secondaryAccent: '#D5FF40',
+    paletteMood: 'cinematic illustrated story frames, floating subject cutouts, soft 2.5D parallax depth',
+    hydrogenGuidance:
+      'Use Nano Banana 2 Lite illustrated story images and transparent floating cutouts synced to the speaker beats with smooth 2.5D pop-up and Ken Burns camera motion.',
+  },
 });
 
 export const PACE_PROFILES = Object.freeze({
@@ -137,15 +146,17 @@ export const PACE_PROFILES = Object.freeze({
  * Infers a context-appropriate visual design style from explicit templateId + spoken topic.
  */
 export function inferVisualDirection({ templateId = 'storyExplainer', text = '', existing = null } = {}) {
+  // Explicit user-selected templates ALWAYS override Argon's default designStyle
+  if (templateId === 'motion3d') return { domain: 'adaptive_3d', designStyle: 'motion_3d', ...STYLE_PROFILES.motion_3d };
+  if (templateId === 'imageStory') return { domain: 'image_story', designStyle: 'image_story', ...STYLE_PROFILES.image_story };
+  if (templateId === 'paperCard') return { domain: 'editorial', designStyle: 'editorial_paper', ...STYLE_PROFILES.editorial_paper };
+  if (templateId === 'clay3d') return { domain: 'creative', designStyle: 'clay_tactile', ...STYLE_PROFILES.clay_tactile };
   if (existing && existing.designStyle && STYLE_PROFILES[existing.designStyle]) {
     return {
       ...STYLE_PROFILES[existing.designStyle],
       ...existing,
     };
   }
-  if (templateId === 'paperCard') return { domain: 'editorial', designStyle: 'editorial_paper', ...STYLE_PROFILES.editorial_paper };
-  if (templateId === 'clay3d') return { domain: 'creative', designStyle: 'clay_tactile', ...STYLE_PROFILES.clay_tactile };
-  if (templateId === 'motion3d') return { domain: 'adaptive_3d', designStyle: 'motion_3d', ...STYLE_PROFILES.motion_3d };
 
   const lower = String(text || '').toLowerCase();
   if (/\b(clinic|derma|skin|hair|dental|medical|doctor|pharma|hospital|serum|aesthetic|medspa|luxury|watch|jewelry|perfume)\b/.test(lower)) {
@@ -200,8 +211,21 @@ export function buildHydrogenScenePrompts({ sc, box, dur, isFullScreen, modelNam
     ? `4. FULL-SCREEN CANVAS CONTRACT: Render ONE 1080x1920 full-stage animated visual scene in the "${styleProfile.label}" aesthetic tailored to the concept (never a generic repeated dark tech card). Root: <div style={{ position: "relative", width: 1080, height: 1920, overflow: "hidden" }}>. Develop smoothly across the full ${dur.toFixed(2)}s duration with clean entrance & graceful fade-out exit so returning to the speaker feels like a real film edit.`
     : `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): Your component renders inside a ${box.width}x${box.height}px negative-space box (${box.zone}). Root: <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}>. Host places box at left:${box.x}, top:${box.y}. Match the "${styleProfile.label}" aesthetic and keep artwork strictly within local 0..${box.width} x 0..${box.height} to protect the speaker's face.`;
 
+  const isMotion3D = styleProfile.id === 'motion_3d' || sc.templateId === 'motion3d';
+  const motion3DDirective = isMotion3D
+    ? [
+        `7. Z8 3D MOTION SKILL (MANDATORY FOR THIS TEMPLATE):`,
+        `   - Adapt archetype strictly from SPOKEN WORDS (never generic flat 2D cards):`,
+        `     * Physical product/object/food/retail -> sculpted 3D-shaded isometric/perspective SVG+CSS object with 3-point specular rim highlights, radial sunburst glare, and exploding deterministic particles.`,
+        `     * SaaS/AI/tech/app/metrics -> tilted CSS 3D spatial UI panels (perspective: 1100px, rotateY/rotateX depth, translateZ layers, animated diagonal glass sheen sweep, 1px specular border).`,
+        `     * Luxury/medical/editorial -> obsidian/pearl + champagne gold/emerald caustic light sweep & floating depth motes.`,
+        `     * High-energy offer/hook -> kinetic poster inversion, diagonal speed stripes, and rotated 3D extruded sticker stamps.`,
+        `   - ${isFullScreen ? 'In FULL-SCREEN cutaway mode: build a dramatic full-bleed 3D stage with continuous camera dolly/orbit parallax driven mathematically from t and p.' : 'In LOCAL speaker-safe mode: keep root background 100% transparent (?alpha=1 look) so ONLY the floating 3D object/panel, glare rim, and cast shadow appear cleanly beside the speaker.'}`,
+      ].join('\n')
+    : '';
+
   const scenePrompt = [
-    `Build ONE bespoke illustrated 60fps SVG animation for this Hero Beat:`,
+    `Build ONE bespoke illustrated 60fps ${isMotion3D ? '3D Motion (CSS-3D + shaded SVG)' : 'SVG'} animation for this Hero Beat:`,
     `- SCENE: ${sc.scene}   DURATION: ${dur.toFixed(2)}s   MODE: ${isFullScreen ? 'FULL-SCREEN' : `LOCAL (${box.zone})`}`,
     sc.storyContext ? `- OVERALL REEL CONTEXT: "${String(sc.storyContext).slice(0, 260)}"` : '',
     `- DESIGN STYLE (${styleProfile.id}): ${styleProfile.hydrogenGuidance}`,
@@ -218,7 +242,8 @@ export function buildHydrogenScenePrompts({ sc, box, dur, isFullScreen, modelNam
     `3. DO NOT output a generic dark HUD badge or canned icon unless the topic is literally technical code/HUD. Match "${styleProfile.label}" and illustrate the real visual situation in SPOKEN WORDS.`,
     canvasRule,
     `5. DWELL & SMOOTH EDITOR TRANSITION: Never hurry or cut off mid-motion. Enter smoothly over ~${paceProfile.enterSec.toFixed(2)}s, unfold organically with WORD TIMINGS across the full ${dur.toFixed(2)}s, and ease/fade out cleanly at the end.`,
-    `6. Stage is 1080x1920 (9:16). Clean JS/JSX inline SVG only (no TypeScript parameter type annotations).`,
+    `6. Stage is 1080x1920 (9:16). Clean JS/JSX inline SVG/HTML only (no TypeScript parameter type annotations).`,
+    motion3DDirective,
     `Return ONLY the function code.`,
   ].filter(Boolean).join('\n');
 

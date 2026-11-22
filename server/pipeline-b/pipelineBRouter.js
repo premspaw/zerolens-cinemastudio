@@ -270,7 +270,11 @@ export default function createPipelineBRouter(deps = {}) {
       }
 
       const userScript = String(req.body?.script || req.body?.userScript || '').trim();
-      const templateId = String(req.body?.templateId || 'storyExplainer').trim();
+      const rawTemplateId = String(req.body?.templateId || 'storyExplainer').trim();
+      // Active Pipeline B talking-head templates: storyExplainer (Yapping), motion3d (3D Motion), imageStory (Image Story), auto.
+      // Coming-soon templates (cutout, clay3d, gallery) fall back cleanly to Yapping Style.
+      const ACTIVE_PIPELINE_B_TEMPLATES = new Set(['storyExplainer', 'yappingStory', 'motion3d', 'imageStory', 'auto']);
+      const templateId = ACTIVE_PIPELINE_B_TEMPLATES.has(rawTemplateId) ? rawTemplateId : 'storyExplainer';
       const cuttingPace = ['fast', 'normal', 'slow'].includes(req.body?.cuttingPace) ? req.body.cuttingPace : 'normal';
       const engine = String(req.body?.engine || '').trim();
       const modelOverride = String(req.body?.modelOverride || req.body?.coderModel || '').trim();

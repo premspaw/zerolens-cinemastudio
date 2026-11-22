@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, Clock, Cpu, Mic, Languages, UserCheck, ChevronDown, Search, X, Film } from "lucide-react";
 import { useAppStore } from "../../../../store";
 import {
+  type AutoEditTemplateId,
   type EngineType,
   type FormatType,
   type TimingType,
@@ -21,7 +22,7 @@ interface ConsolePopoversProps {
   activePopover: "format" | "engine" | "timing" | "voice" | null;
   setActivePopover: (v: "format" | "engine" | "timing" | "voice" | null) => void;
   studioMode: "create" | "autoEdit";
-  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
+  autoEditTemplate: AutoEditTemplateId;
   setAutoEditTemplate: (t: any) => void;
   engine?: EngineType;
   setEngine?: (e: EngineType) => void;
@@ -538,29 +539,41 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
             </div>
             {studioMode === "autoEdit"
               ? AUTO_EDIT_TEMPLATE_OPTIONS.map((t) => {
-                  const isSelected = autoEditTemplate === t.id;
+                  const isComingSoon = Boolean(t.comingSoon);
+                  const isSelected = !isComingSoon && autoEditTemplate === t.id;
                   return (
                     <button
                       key={t.id}
                       type="button"
+                      disabled={isComingSoon}
                       onClick={() => {
+                        if (isComingSoon) return;
                         setAutoEditTemplate(t.id);
                         setActivePopover(null);
                       }}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-[14px] text-left transition ${
-                        isSelected
-                          ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs font-bold"
-                          : "hover:bg-[#1C1F2B] text-white"
+                        isComingSoon
+                          ? "opacity-55 cursor-not-allowed text-white/75"
+                          : isSelected
+                          ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs font-bold cursor-pointer"
+                          : "hover:bg-[#1C1F2B] text-white cursor-pointer"
                       }`}
                     >
                       <span
-                        className="w-7 h-7 rounded-full border border-[#2A2E3D] grid place-items-center text-[11px] font-bold shrink-0 shadow-xs text-white"
+                        className="w-7 h-7 rounded-full border border-[#2A2E3D] grid place-items-center text-[9.5px] font-black tracking-tight shrink-0 shadow-xs text-white"
                         style={{ background: t.swatch }}
                       >
-                        50
+                        {t.badgeText || "Z"}
                       </span>
-                      <span className="flex-1">
-                        <span className="block text-[13px] font-semibold">{t.label}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-2">
+                          <span className="block text-[13px] font-semibold truncate">{t.label}</span>
+                          {isComingSoon && (
+                            <span className="shrink-0 rounded-full border border-white/15 bg-white/8 px-2 py-0.5 mono text-[9px] font-bold uppercase tracking-wider text-[#C0C2B8]">
+                              Coming Soon
+                            </span>
+                          )}
+                        </span>
                         <span
                           className={`block mono text-[10.5px] ${
                             isSelected ? "text-[#0A0B0E]/70" : "text-[#C0C2B8]"
@@ -569,7 +582,7 @@ export const ConsolePopovers: React.FC<ConsolePopoversProps> = ({
                           {t.desc}
                         </span>
                       </span>
-                      {isSelected && <Check size={16} className="text-[#0A0B0E]" />}
+                      {isSelected && <Check size={16} className="text-[#0A0B0E] shrink-0" />}
                     </button>
                   );
                 })

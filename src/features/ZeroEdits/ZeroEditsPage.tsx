@@ -167,14 +167,12 @@ export default function ZeroEditsPage() {
   };
   const normalizeEditTemplate = (
     val?: string | null
-  ): "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery" | undefined => {
+  ): import("./types").AutoEditTemplateId | undefined => {
     if (
-      val === "cutout" ||
       val === "storyExplainer" ||
-      val === "auto" ||
-      val === "clay3d" ||
       val === "motion3d" ||
-      val === "gallery"
+      val === "imageStory" ||
+      val === "auto"
     ) {
       return val;
     }

@@ -186,7 +186,7 @@ export function useZeroEditsStudio() {
   const [engine, setEngine] = useState<EngineType>("gemini"); // Default to Gemini 4 Argon ("Very Smart")
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>("9:16");
   const [autoEditTemplate, setAutoEditTemplate] = useState<
-    "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery"
+    import("../types").AutoEditTemplateId
   >("storyExplainer");
   const [cuttingPace, setCuttingPace] = useState<"fast" | "normal" | "slow">("fast");
   const [timing, setTiming] = useState<TimingType>("15s");
@@ -2007,7 +2007,7 @@ export function useZeroEditsStudio() {
     overrideFormat?: FormatType,
     autoEditOverrides?: {
       cuttingPace?: "fast" | "normal" | "slow";
-      autoEditTemplate?: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
+      autoEditTemplate?: import("../types").AutoEditTemplateId;
     }
   ) => {
     // Shorts depend on engine + video length + voice (see PRICING.md)

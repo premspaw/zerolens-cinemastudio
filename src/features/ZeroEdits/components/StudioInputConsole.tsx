@@ -2,6 +2,7 @@ import React from "react";
 import { Sparkles, X, Send, ChevronDown } from "lucide-react";
 import Pip, { inferPipMoodFromContext } from "./Pip";
 import {
+  type AutoEditTemplateId,
   type EngineType,
   type FormatType,
   type TimingType,
@@ -37,7 +38,7 @@ export interface StudioInputConsoleProps {
   >;
   studioMode: "create" | "autoEdit";
   setStudioMode: React.Dispatch<React.SetStateAction<"create" | "autoEdit">>;
-  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
+  autoEditTemplate: AutoEditTemplateId;
   setAutoEditTemplate: (t: any) => void;
   cuttingPace?: "fast" | "normal" | "slow";
   setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;

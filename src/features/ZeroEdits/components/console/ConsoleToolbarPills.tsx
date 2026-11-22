@@ -11,6 +11,7 @@ import {
 } from "../SketchDirectorIcons";
 import { useAppStore } from "../../../../store";
 import {
+  type AutoEditTemplateId,
   type EngineType,
   ENGINE_OPTIONS,
   FormatType,
@@ -38,7 +39,7 @@ interface ConsoleToolbarPillsProps {
   >;
   engine?: EngineType;
   format: FormatType;
-  autoEditTemplate: "cutout" | "storyExplainer" | "auto" | "clay3d" | "motion3d" | "gallery";
+  autoEditTemplate: AutoEditTemplateId;
   currentFormat: any;
   aspectRatio: VideoAspectRatio;
   setAspectRatio: (r: VideoAspectRatio) => void;

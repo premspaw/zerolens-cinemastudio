@@ -494,9 +494,8 @@ function App() {
 
   const handleEnterStudio = () => {
     if (user) {
-      // Already logged in, go directly to avatar creator (or studio on mobile)
-      const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-      setActiveTab(isMobile ? 'studio' : 'avatar');
+      // Already logged in, go directly to Image Generator (/image)
+      setActiveTab('image');
     } else {
       // Not logged in, show auth page
       setActiveTab('auth');
@@ -519,8 +518,7 @@ function App() {
       useAppStore.getState().showToast?.('Signed in! Select your Shorts pack to complete payment.', 'success');
       return;
     }
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    setActiveTab(isMobile ? 'studio' : 'avatar');
+    setActiveTab('image');
   };
 
   if (!authChecked) return <StudioLoader />;
@@ -674,7 +672,16 @@ function App() {
 
             <div className="w-full flex-1 overflow-y-auto max-h-[85vh]">
               <Suspense fallback={<StudioLoader />}>
-                <AuthPage onAuthSuccess={(u) => { setShowingAuthModal(false); setUser(u); }} isModal={true} />
+                <AuthPage
+                  onAuthSuccess={(u) => {
+                    setShowingAuthModal(false);
+                    setUser(u);
+                    if (activeTab === 'home' || activeTab === 'auth') {
+                      setActiveTab('image');
+                    }
+                  }}
+                  isModal={true}
+                />
               </Suspense>
             </div>
 

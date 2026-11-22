@@ -53,6 +53,16 @@ export const TEMPLATE_MANIFESTS = Object.freeze({
     zoomLevels: [1.0, 1.12, 1.16],
     captionPlacement: 'bottom_safe_band',
   }),
+  imageStory: Object.freeze({
+    id: 'imageStory',
+    name: 'Image Story (Talking Head + AI Visuals)',
+    allowedLayouts: ['jump_cut_only', 'negative_space_overlay', 'full_broll_cutaway', 'TOP_BOTTOM_50'],
+    tierRatios: { tier1: 0.60, tier2: 0.20, tier3: 0.20 },
+    maxCutawayDuration: 3.5,
+    faceValueTargetPercent: 0.80,
+    zoomLevels: [1.0, 1.14, 1.04, 1.16],
+    captionPlacement: 'bottom_safe_band',
+  }),
 });
 
 export const VISUAL_DESIGN_STYLES = Object.freeze([
@@ -64,6 +74,7 @@ export const VISUAL_DESIGN_STYLES = Object.freeze([
   'organic_story',
   'cinematic_dark',
   'motion_3d',
+  'image_story',
   'medical_luxury',
   'educational_explainer',
   'product_promo',

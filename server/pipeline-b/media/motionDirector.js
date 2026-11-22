@@ -26,6 +26,7 @@ import {
 } from './framingAnalyzer.js';
 import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
 import { inferVisualDirection, getPaceProfile, buildHydrogenScenePrompts } from './motionStyleProfiles.js';
+import { generateImageStoryOverlayScenes } from './imageStoryOverlayGenerator.js';
 
 export const CODER_MODEL = process.env.CODER_MODEL || 'gemini-4-neon';
 export const HYDROGEN_MODEL = process.env.HYDROGEN_MODEL || 'gemini-4-hydrogen';
@@ -449,8 +450,9 @@ export async function generateHydrogenVisualOverlay({
     .filter(Boolean)
     .join(' ')
     .trim();
+  const activeTemplateId = editPlan?.templateId || 'storyExplainer';
   const visualDirection = inferVisualDirection({
-    templateId: editPlan?.templateId || 'storyExplainer',
+    templateId: activeTemplateId,
     text: storyContext,
     existing: editPlan?.visualDirection || manifest?.visualDirection || null,
   });
@@ -477,7 +479,12 @@ export async function generateHydrogenVisualOverlay({
       transcriptSegs.filter((t) => t.end > s0 && t.start < s1).map((t) => t.text).join(' ').trim();
     const ms = manifestScenes.find((m) => m.segIdx === idx) || manifestScenes[idx] || {};
     const zoom = Number(scene.zoom || ms.zoom || 1.12);
-    const resolvedStyle = scene.visualStyle || ms.visualStyle || visualDirection.designStyle;
+    const resolvedStyle =
+      activeTemplateId === 'motion3d'
+        ? 'motion_3d'
+        : activeTemplateId === 'imageStory'
+        ? 'image_story'
+        : (scene.visualStyle || ms.visualStyle || visualDirection.designStyle);
     const isTinyBridge = beatDur < paceProfile.minAnimatedBeatSec && scene.tier !== 'tier3_hero' && !scene.isFullScreen;
 
     const baseScene = {
@@ -485,6 +492,7 @@ export async function generateHydrogenVisualOverlay({
       start: s0,
       end: s1,
       zoom,
+      templateId: activeTemplateId,
       headline: scene.headlineText || scene.title || ms.title || `BEAT ${idx + 1}`,
       spokenDialogue: spoken,
       words: Array.isArray(scene.words) && scene.words.length
@@ -521,7 +529,51 @@ export async function generateHydrogenVisualOverlay({
   });
 
   // 4. Classify Beats into 3 Tiers (Respecting AI editorial breathing room & pace)
-  scenes = classifyBeatTiers(scenes, editPlan?.templateId || 'yappingStory', cuttingPace);
+  scenes = classifyBeatTiers(scenes, activeTemplateId || 'yappingStory', cuttingPace);
+
+  // Image Story template: same talking-head cuts, framing, safe boxes & Tier-1 clean speaker beats,
+  // but animated beats render Nano Banana 2 Lite illustrated images & floating cutouts instead of code animations.
+  if (activeTemplateId === 'imageStory') {
+    const imageStoryCodes = await generateImageStoryOverlayScenes({
+      scenes,
+      runId,
+      storyContext,
+      paceProfile,
+      onLog,
+    });
+    const imgBundle = generateModularReelBundle({
+      scenes,
+      generatedCodes: imageStoryCodes,
+      duration,
+      templateId: activeTemplateId,
+    });
+    if (runId) {
+      const runDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', runId);
+      if (fs.existsSync(runDir)) {
+        const overlaysDir = path.join(runDir, 'overlays');
+        if (!fs.existsSync(overlaysDir)) fs.mkdirSync(overlaysDir, { recursive: true });
+        for (const [filename, content] of Object.entries(imgBundle.beatOverlays)) {
+          try { fs.writeFileSync(path.join(overlaysDir, filename), content, 'utf8'); } catch {}
+        }
+        try { fs.writeFileSync(path.join(runDir, 'MasterReel.tsx'), imgBundle.masterReelTsx, 'utf8'); } catch {}
+      }
+    }
+    return imgBundle.monolithicTsx;
+  }
+
+  // 3D Motion template: promote animated Tier-2 callouts to the Z8 3D Motion coder as well
+  // so every overlay on a 3D Motion talking-head edit uses genuine 3D motion styling (never flat 2D badges).
+  if (activeTemplateId === 'motion3d') {
+    let promoted = 0;
+    scenes = scenes.map((s) => {
+      if (s.tier === 'tier2_callout' && s.placement !== 'none' && s.shouldAnimate !== false && promoted < 3) {
+        promoted += 1;
+        return { ...s, tier: 'tier3_hero', visualStyle: 'motion_3d', templateId: 'motion3d' };
+      }
+      return s;
+    });
+  }
+
   const heroScenes = scenes.filter((s) => s.tier === 'tier3_hero' && s.placement !== 'none' && s.shouldAnimate !== false);
   onLog('BEAT_TIERS_CLASSIFIED', {
     total: scenes.length,
