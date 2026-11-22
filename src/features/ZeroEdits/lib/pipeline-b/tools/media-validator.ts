@@ -61,10 +61,10 @@ export async function validateMedia(videoPath: string): Promise<MediaMetadata> {
       throw new Error("Unable to determine video duration from media stream.");
     }
 
-    // Allow raw unedited talking-head uploads up to 300 seconds (5 minutes) so retake-heavy footage can be trimmed down
-    if (duration > 300) {
+    // Allow raw unedited talking-head uploads up to 180 seconds (3 minutes)
+    if (duration > 180) {
       throw new Error(
-        `Video duration (${duration.toFixed(1)}s) exceeds the 300-second limit for Pipeline B. Please provide a clip under 5 minutes.`
+        `Video duration (${duration.toFixed(1)}s) exceeds the 180-second (3-minute) limit for Pipeline B. Please provide a clip of 3 minutes or less.`
       );
     }
 
@@ -80,7 +80,7 @@ export async function validateMedia(videoPath: string): Promise<MediaMetadata> {
       sizeBytes: stats.size,
     };
   } catch (err: any) {
-    if (err.message && err.message.includes("exceeds the 60-second limit")) {
+    if (err.message && /exceeds the \d+-second limit/i.test(err.message)) {
       throw err;
     }
     // Fallback if ffprobe binary is not directly responding or for quick testing

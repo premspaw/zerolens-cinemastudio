@@ -354,6 +354,15 @@ export default function StudioInputConsole({
               </div>
             )}
 
+            {/* Pipeline B Raw Video Input Limit Warning Banner (Max 3 minutes / 180s) */}
+            {studioMode === "autoEdit" && editVideoDuration > 180.5 && (
+              <div className="w-full px-3.5 py-1.5 bg-rose-500/15 border-b border-rose-500/35 flex items-center justify-between gap-2 text-[11px] text-rose-200">
+                <span className="font-semibold">
+                  Uploaded video is {Math.round(editVideoDuration)}s — Pipeline B max raw input is 3 minutes (180s). Please trim to 3 minutes or less.
+                </span>
+              </div>
+            )}
+
             {/* Top: Text Input + Optional Pip + Clear button (+ Rectangular Generate button when stackedToolbar) */}
             <div className={stackedToolbar ? "px-2.5 sm:px-3 pt-2.5 pb-2 relative flex items-center gap-2" : seamlessToolbar ? "px-3 pt-2.5 pb-1 relative flex items-center gap-2" : "px-3 sm:px-3.5 pt-2.5 pb-2 relative flex items-center gap-2.5"}>
               {!hidePip && (
@@ -444,7 +453,7 @@ export default function StudioInputConsole({
                     (audioVoiceoverName
                       ? studioMode === "create" && audioVoiceoverOverLimit
                       : studioMode === "autoEdit"
-                      ? !editVideoFileRef.current && !editVideoName && !input.trim()
+                      ? (!editVideoFileRef.current && !editVideoName && !input.trim()) || editVideoDuration > 180.5
                       : !input.trim() && !editScript.trim() && !referenceImageName)
                   }
                   aria-label="Generate Reel"
@@ -530,7 +539,7 @@ export default function StudioInputConsole({
                   (audioVoiceoverName
                     ? studioMode === "create" && audioVoiceoverOverLimit
                     : studioMode === "autoEdit"
-                    ? !editVideoFileRef.current && !editVideoName && !input.trim()
+                    ? (!editVideoFileRef.current && !editVideoName && !input.trim()) || editVideoDuration > 180.5
                     : !input.trim() && !editScript.trim() && !referenceImageName)
                 }
                 aria-label="Generate Reel"

@@ -208,6 +208,7 @@ export async function buildCleanCutVideo({
       }
     });
 
+    const cutTimeoutMs = Math.max(360000, Math.min(900000, Math.round((Number(maxDur) || 60) * 3500)));
     const timeout = setTimeout(() => {
       try { child.kill(); } catch {}
       cleanupScript();
@@ -215,9 +216,9 @@ export async function buildCleanCutVideo({
         fs.copyFileSync(rawVideoPath, outputPath);
         resolve({ outputPath, cutCount: cuttableSegments.length, fallbackUsed: true });
       } catch (copyErr) {
-        reject(new Error('FFmpeg cut timed out after 300s and copy failed'));
+        reject(new Error(`FFmpeg cut timed out after ${Math.round(cutTimeoutMs / 1000)}s and copy failed`));
       }
-    }, 300000);
+    }, cutTimeoutMs);
 
     child.on('close', (code) => {
       clearTimeout(timeout);

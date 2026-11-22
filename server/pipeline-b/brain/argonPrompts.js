@@ -28,8 +28,9 @@ You transform raw, unedited talking-head videos into publication-ready vertical 
    - Group words into **complete spoken ideas / clauses / sentences** — NEVER slice a single sentence into random 1–2s fragments just to force extra cuts or animations.
    - Each EDL segment represents ONE coherent thought or editorial beat.
 
-4. **1:1 DURATION INVARIANT**:
+4. **1:1 DURATION INVARIANT & FULL-LENGTH PRESERVATION**:
    - For every segment where \`layout !== "APPENDED_FULL_ANIMATION"\`, \`(editEnd - editStart) === (rawEnd - rawStart)\` to within 0.01s, and segments must be strictly contiguous: \`segment[i].editStart === segment[i-1].editEnd\`.
+   - **NEVER TRUNCATE LONG VIDEOS TO 30s**: Pipeline B supports raw talking-head videos up to 3 minutes (180s). Preserve the **entire** speaker's complete talk from first spoken word to final spoken word — ONLY cut dead air, vocal fillers, stumbles, and aborted retakes. Never drop valid later sections to artificially force a short runtime.
 
 5. **OPTIONAL FINALE**:
    - Only append an \`APPENDED_FULL_ANIMATION\` closing card (3.5s–5.0s, \`rawStart === rawEnd\`) if the speaker's narrative benefits from a dedicated takeaway/CTA end screen; otherwise end cleanly on the final spoken punchline.

@@ -254,8 +254,16 @@ export const useVideoExportState = ({
         : "";
 
       try {
-        // Primary: Deterministic 1080x1920 (9:16) canvas + Story Explainer + Hydrogen overlay + captions export
-        if (cleanSourceUrl) {
+        const expDurCheck = Math.max(Number(editPlan?.cleanDuration || totalDuration) || 15, 0.5);
+        const isMobileClient =
+          getMobilePlatformInfo().isMobile ||
+          (typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
+        // For multi-minute Pipeline B videos (>35s desktop, >25s mobile), export on the server
+        // so browser RAM and Cloud Run's 32 MB HTTP body limit never interrupt a 1-5 min download.
+        const preferServerComposite = Boolean(pipelineBRunId) && (expDurCheck > 35 || (isMobileClient && expDurCheck > 25));
+
+        // Primary (short clips): Deterministic 1080x1920 (9:16) canvas + Story Explainer + Hydrogen overlay + captions export
+        if (cleanSourceUrl && !preferServerComposite) {
           try {
             const thStore =
               typeof window !== "undefined" ? (window as any).__ZEROEDITS_TALKING_HEAD_OVERRIDES__ : undefined;

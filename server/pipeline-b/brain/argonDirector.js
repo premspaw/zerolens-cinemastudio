@@ -343,21 +343,22 @@ export async function analyzeVideoWithArgon({
       if (!videoPart && stats.size > 20 * 1024 * 1024) {
         onLog('EXTRACTING_COMPACT_VIDEO_PROXY_FOR_ARGON', { originalSizeBytes: stats.size });
         const tempProxyPath = path.join(path.dirname(videoPath), `argon_proxy_${Date.now()}.mp4`);
+        const proxyFps = rawDuration > 150 ? '2' : rawDuration > 75 ? '3' : '6';
         try {
           const proxyProc = spawnSync('ffmpeg', [
             '-y', '-i', videoPath,
-            '-vf', "scale='min(480,iw)':-2", '-r', '6',
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '33', '-pix_fmt', 'yuv420p',
+            '-vf', "scale='min(480,iw)':-2", '-r', proxyFps,
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '34', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-ar', '16000',
             '-movflags', '+faststart',
             tempProxyPath,
-          ], { timeout: 60000 });
+          ], { timeout: 180000 });
           if (proxyProc.status === 0 && fs.existsSync(tempProxyPath)) {
             const proxyBytes = fs.statSync(tempProxyPath).size;
             if (proxyBytes > 0 && proxyBytes <= 18 * 1024 * 1024) {
               const proxyBase64 = fs.readFileSync(tempProxyPath).toString('base64');
               videoPart = { inlineData: { mimeType: 'video/mp4', data: proxyBase64 } };
-              onLog('VIDEO_PROXY_ENCODED_FOR_ARGON', { proxySizeBytes: proxyBytes });
+              onLog('VIDEO_PROXY_ENCODED_FOR_ARGON', { proxySizeBytes: proxyBytes, proxyFps });
             }
           }
         } catch {}
@@ -376,7 +377,7 @@ export async function analyzeVideoWithArgon({
           '-ar', '16000',
           '-b:a', '64k',
           tempAudioPath,
-        ]);
+        ], { timeout: 120000 });
         if (proc.status === 0 && fs.existsSync(tempAudioPath)) {
           const audioBase64 = fs.readFileSync(tempAudioPath).toString('base64');
           videoPart = {
@@ -466,12 +467,13 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
         const isThinking = /argon|hydrogen|neon|carbon|thinking/i.test(modelName);
         onLog('INVOKING_GEMINI_DIRECTOR', { model: modelName, isThinking, cuttingPace, templateId });
 
+        const outputBudget = rawDuration > 75 ? 24576 : 16384;
         const config = {
           systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
           ...(isThinking ? { thinkingConfig: { thinkingLevel: 'medium' } } : {}),
           responseMimeType: 'application/json',
           responseSchema: EDIT_MANIFEST_JSON_SCHEMA,
-          maxOutputTokens: 8192,
+          maxOutputTokens: outputBudget,
         };
 
         let responseText = '';
@@ -502,7 +504,7 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
               ...(isThinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
               responseMimeType: 'application/json',
               ...(keepSchema ? { responseSchema: EDIT_MANIFEST_JSON_SCHEMA } : {}),
-              maxOutputTokens: 8192,
+              maxOutputTokens: outputBudget,
             },
           });
           responseText = extractGeminiJsonText(rawResponse);

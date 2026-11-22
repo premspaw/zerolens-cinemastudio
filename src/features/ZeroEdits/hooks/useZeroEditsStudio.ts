@@ -2973,6 +2973,25 @@ export function useZeroEditsStudio() {
         return;
       }
 
+      if (editVideoDuration && editVideoDuration > 180.5) {
+        notifyCredits({
+          type: "error",
+          amount: 0,
+          reason: "Video exceeds 3-minute limit",
+          message: `Uploaded video is ${Math.round(editVideoDuration)}s — max raw input is 3 minutes (180s).`,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-${Date.now()}`,
+            role: "assistant",
+            text: `⚠️ Uploaded video is ${Math.round(editVideoDuration)}s long. Pipeline B raw input is currently limited to **3 minutes (180s)** — please trim it to 3 minutes or less and try again.`,
+            generationStatus: "error",
+          },
+        ]);
+        return;
+      }
+
       if (!canAfford("zeroedits_story_render")) {
         notifyCredits({
           type: "error",
@@ -3066,7 +3085,7 @@ export function useZeroEditsStudio() {
         if (videoFile && videoFile.size > 4 * 1024 * 1024) {
           try {
             setGeneratingStep("Uploading video to Cloudflare R2 CDN...");
-            const r2Init = await fetch("/api/r2", {
+            const r2Init = await fetch(getApiUrl("/api/r2"), {
               method: "POST",
               headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
               body: JSON.stringify({
@@ -3137,9 +3156,10 @@ export function useZeroEditsStudio() {
         if (!response.ok || !data?.success) {
           await Promise.resolve().then(() => refund("zeroedits_story_render")).catch(() => {});
           const errMsg =
-            response.status === 413
+            data?.error ||
+            (response.status === 413
               ? "The upload was rejected as too large by the server (HTTP 413)."
-              : data?.error || `Failed to process video in Pipeline B (HTTP ${response.status})`;
+              : `Failed to process video in Pipeline B (HTTP ${response.status})`);
           updateMessage(botMsgId, {
             generationStatus: "error",
             generationError: errMsg,

@@ -4,6 +4,7 @@
 import express from 'express';
 import multer from 'multer';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { Readable } from 'stream';
@@ -18,11 +19,23 @@ import { callArgonSearchTool } from './brain/argonDirector.js';
 import { buildCaptionSegments } from './media/wordTranscriber.js';
 import { isAsyncJobRequest, runAsyncJob, getAsyncJob } from '../routes/edits/shared/asyncJobs.js';
 
-const MAX_PIPELINE_B_BYTES = Number(process.env.PIPELINE_B_MAX_BYTES) || 150 * 1024 * 1024;
+const MAX_PIPELINE_B_BYTES = Number(process.env.PIPELINE_B_MAX_BYTES) || 500 * 1024 * 1024;
 const MAX_PIPELINE_B_DURATION_SEC = Number(process.env.PIPELINE_B_MAX_DURATION_SEC) || 180;
 
+const uploadTmpDir = path.join(os.tmpdir(), 'zerolens-pipeline-b-uploads');
+try { fs.mkdirSync(uploadTmpDir, { recursive: true }); } catch {}
+
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      try { fs.mkdirSync(uploadTmpDir, { recursive: true }); } catch {}
+      cb(null, uploadTmpDir);
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file?.originalname || '.mp4') || '.mp4';
+      cb(null, `pb-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
+    },
+  }),
   limits: { fileSize: MAX_PIPELINE_B_BYTES },
 });
 
@@ -183,6 +196,21 @@ export default function createPipelineBRouter(deps = {}) {
 
       if (phoneSession) {
         if (!storage?.downloadPrivateR2ToFile) return res.status(503).json({ error: 'Private storage is unavailable.' });
+      } else if (req.file?.path && fs.existsSync(req.file.path)) {
+        const uploadedSize = fs.statSync(req.file.path).size;
+        if (uploadedSize > MAX_PIPELINE_B_BYTES) {
+          try { fs.unlinkSync(req.file.path); } catch {}
+          return res.status(413).json({
+            success: false,
+            error: `Video exceeds maximum size of ${Math.round(MAX_PIPELINE_B_BYTES / (1024 * 1024))} MB.`,
+          });
+        }
+        try {
+          fs.renameSync(req.file.path, rawVideoPath);
+        } catch (_) {
+          fs.copyFileSync(req.file.path, rawVideoPath);
+          try { fs.unlinkSync(req.file.path); } catch {}
+        }
       } else if (req.file?.buffer) {
         if (req.file.buffer.length > MAX_PIPELINE_B_BYTES) {
           return res.status(413).json({
@@ -231,9 +259,13 @@ export default function createPipelineBRouter(deps = {}) {
       let publicUrl = '';
       if (sourceR2Key && !phoneSession) {
         publicUrl = `https://cdn.zerolens.in/${sourceR2Key}`;
-      } else if (req.file?.buffer && typeof storage?.uploadToGCS === 'function') {
+      } else if (req.file && fs.existsSync(rawVideoPath)) {
         try {
-          publicUrl = await storage.uploadToGCS(req.file.buffer, `pipeline-b/${runId}/raw_video.mp4`, 'video/mp4');
+          if (typeof storage?.uploadToR2 === 'function' && storage?.isR2Configured?.()) {
+            publicUrl = await storage.uploadToR2(fs.createReadStream(rawVideoPath), `pipeline-b/${runId}/raw_video.mp4`, 'video/mp4');
+          } else if (typeof storage?.uploadToGCS === 'function') {
+            publicUrl = await storage.uploadToGCS(fs.readFileSync(rawVideoPath), `pipeline-b/${runId}/raw_video.mp4`, 'video/mp4');
+          }
         } catch (_) {}
       }
 

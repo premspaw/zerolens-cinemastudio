@@ -64,6 +64,7 @@ export async function executePipelineBRun({
     wav16kPath: rawWav16kPath,
     hasAudio: initialProbe?.hasAudio !== false,
     targetFps: 30,
+    timeoutMs: Math.max(300000, Math.round((Number(initialProbe?.duration) || 60) * 3000)),
   });
   const workingVideoPath = ingest.videoPath || videoPath;
   logEvent('INGEST_NORMALIZED', {
@@ -900,7 +901,7 @@ export async function exportPipelineBFinalVideo({ runId, captionOverrides = null
         const pullFromR2 = async (key, dest) => {
           const url = storage.getPublicUrl(key);
           if (!url) return false;
-          const resp = await fetch(url, { signal: AbortSignal.timeout(45000) }).catch(() => null);
+          const resp = await fetch(url, { signal: AbortSignal.timeout(120000) }).catch(() => null);
           if (!resp?.ok) return false;
           fs.writeFileSync(dest, Buffer.from(await resp.arrayBuffer()));
           return fs.existsSync(dest) && fs.statSync(dest).size > 256;
@@ -931,12 +932,13 @@ export async function exportPipelineBFinalVideo({ runId, captionOverrides = null
   let finalR2Url = null;
   try {
     const storage = await import('../../services/storageService.js');
-    if (storage?.isR2Configured?.() && typeof storage?.uploadToGCS === 'function') {
-      finalR2Url = await storage.uploadToGCS(
-        fs.readFileSync(finalPath),
-        `pipeline-b/${runId}/final.mp4`,
-        'video/mp4'
-      ).catch(() => null);
+    if (storage?.isR2Configured?.()) {
+      finalR2Url =
+        typeof storage.uploadToR2 === 'function'
+          ? await storage.uploadToR2(fs.createReadStream(finalPath), `pipeline-b/${runId}/final.mp4`, 'video/mp4').catch(() => null)
+          : typeof storage.uploadToGCS === 'function'
+          ? await storage.uploadToGCS(fs.readFileSync(finalPath), `pipeline-b/${runId}/final.mp4`, 'video/mp4').catch(() => null)
+          : null;
       if (finalR2Url) {
         const statePath = path.join(runDir, 'state.json');
         if (fs.existsSync(statePath)) {

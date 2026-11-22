@@ -431,12 +431,37 @@ export async function compositeHydrogenFinalMp4({
       const sparkErr = await page.evaluate(() => globalThis.__SPARK_ERROR__ || '');
       if (sparkErr) throw new Error(`MasterReel overlay error: ${sparkErr}`);
 
+      // Parse active overlay windows from Spark code so clean-speaker frames reuse a single
+      // cached transparent PNG instead of taking thousands of redundant Playwright screenshots
+      // on 2-5 minute Pipeline B videos.
+      const activeWindows = [
+        ...String(sparkCode || '').matchAll(/\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g),
+      ]
+        .filter((m) => m[3] !== 'tier1_rhythm')
+        .map((m) => ({ start: Number(m[1]), end: Number(m[2]) }))
+        .filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start);
+
+      let cachedBlankPng = null;
+      const isFrameActive = (sec) =>
+        activeWindows.length === 0 || activeWindows.some((w) => sec >= w.start - 0.05 && sec <= w.end + 0.05);
+
       for (let f = 0; f < totalFrames; f++) {
         const t = +(f / fps).toFixed(4);
-        await page.evaluate((sec) => {
-          if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
-        }, t);
-        const pngBuf = await page.screenshot({ type: 'png', omitBackground: true });
+        let pngBuf;
+        if (!isFrameActive(t)) {
+          if (!cachedBlankPng) {
+            await page.evaluate((sec) => {
+              if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
+            }, t);
+            cachedBlankPng = await page.screenshot({ type: 'png', omitBackground: true });
+          }
+          pngBuf = cachedBlankPng;
+        } else {
+          await page.evaluate((sec) => {
+            if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
+          }, t);
+          pngBuf = await page.screenshot({ type: 'png', omitBackground: true });
+        }
         if (!ffProc.stdin.write(pngBuf)) {
           await new Promise((res) => ffProc.stdin.once('drain', res));
         }
@@ -451,6 +476,7 @@ export async function compositeHydrogenFinalMp4({
         sfxPath: absSfxPath,
         outputPath: absOutputPath,
         assPath: hasAss ? assPath : null,
+        duration,
       });
       if (!mixRes?.success) {
         throw new Error(mixRes?.error || err.message || 'Failed to bundle final MP4.');

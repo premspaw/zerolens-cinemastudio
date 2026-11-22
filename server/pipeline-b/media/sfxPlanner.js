@@ -420,7 +420,7 @@ export async function generatePipelineBSoundEffects({
  * Mixes clean video audio track with sfx.wav ducked under voice
  * using FFmpeg amix into the final export MP4.
  */
-export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null }) {
+export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null, duration = 60 }) {
   return new Promise((resolve) => {
     if (!fs.existsSync(cleanPath)) {
       return resolve({ success: false, error: 'Clean video does not exist' });
@@ -462,10 +462,11 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
     const child = spawn('ffmpeg', args, hasAss ? { cwd: path.dirname(assPath) } : undefined);
     let stderr = '';
     child.stderr?.on('data', (d) => { stderr += d.toString(); });
+    const mixTimeoutMs = Math.max(300000, Math.min(900000, Math.round((Number(duration) || 60) * 3500)));
     const timeout = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch {}
-      resolve({ success: false, error: 'FFmpeg caption/SFX bundle timed out after 240s' });
-    }, 240000);
+      resolve({ success: false, error: `FFmpeg caption/SFX bundle timed out after ${Math.round(mixTimeoutMs / 1000)}s` });
+    }, mixTimeoutMs);
 
     child.on('error', (err) => {
       clearTimeout(timeout);

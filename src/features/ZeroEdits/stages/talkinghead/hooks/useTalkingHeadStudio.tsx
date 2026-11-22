@@ -1106,8 +1106,18 @@ export function useTalkingHeadStudio({
         });
       };
 
-      // Always run the deterministic 1080x1920 (9:16) canvas + animation + caption exporter first
-      // on both desktop and mobile so the downloaded MP4 preserves 9:16 framing and all animations
+      // For multi-minute Pipeline B videos (>35s desktop, >25s mobile), composite & stream
+      // directly from the server so browser RAM and Cloud Run's 32 MB upload limit never fail long exports.
+      const isMobileClient =
+        getMobilePlatformInfo().isMobile ||
+        (typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
+      if (effectiveRunId && (duration > 35 || (isMobileClient && duration > 25))) {
+        await triggerServerExport();
+        return;
+      }
+
+      // Short clips: run the deterministic 1080x1920 (9:16) canvas + animation + caption exporter first
+      // so the downloaded MP4 preserves 9:16 framing and all animations
       const exportWords: WordItem[] = effectiveWords.length > 0
         ? effectiveWords
         : activeScenes.flatMap((sc) => {
