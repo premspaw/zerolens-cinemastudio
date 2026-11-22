@@ -73,6 +73,7 @@ workspace/
 output/
 public/sfx/
 public/assets/story-*/
+public/assets/sbr-*/
 public/assets/*.mp4
 data/
 .temp_zeroedits_ref/
