@@ -64,33 +64,44 @@ export async function renderOnce(key, render, { force = false, timeoutMs = 90000
   return p;
 }
 
-const ANIMATION_SYSTEM_PROMPT = `You are an AI animation sound designer (SFX Director) producing cues for ElevenLabs SFX v3 following the sfx-director skill.
-Core Rules (ANIMATION — Physical-Source, Palette-Locked, Duration-Scaled Sound Design):
-1. Pick ONE cohesive palette for the entire video (Glass & Air, Analog Tape & Paper, Digital Glitch, Organic Foley, Cinematic Low, Liquid & Rubber, Kinetic Synth, or Anime Impact) and repeat its signature texture words across cues.
-2. NEVER use banned stock words ("whoosh", "swoosh", "swish", "cinematic whoosh", "epic riser", "tension riser", "pop sound", "ui click", "ding", "notification sound"). Always write a PHYSICAL SOURCE + GESTURE + TEXTURE + SHAPE (e.g., "a silk ribbon snapped through the air left to right, soft, fast, rising then falling" or "a tiny soap bubble popping on glass, bright, no reverb tail") ending with ", isolated sound effect, no music, no speech, no background noise, dry, starts immediately".
-3. Never reuse the same physical source twice in one video.
-4. Strictly respect the duration-scaled MAX total SFX cues budget specified in the prompt.
-5. Choose the highest-impact timestamps (offsetSec) evenly across the scenes (opening arrival, key visual action/reveal, scene transition peak).
-6. Carry continuous spatial ambience in "ambience" ONLY when the physical setting clearly has environmental sound (ocean, rain, wind, forest, street, fire, space) and budget allows; otherwise "".
-7. Honor explicit user cues and explicit empty arrays.
+const ANIMATION_SYSTEM_PROMPT = `You are an AI animation sound designer (SFX Director) implementing the 3-Layer Animation Sound model (.agents/skills/sfx-director/references/animation-layers.md) for ElevenLabs SFX v3.
+Core Rules (ANIMATION — 3-Layer Context-Aware Sound Design, up to 30s):
+1. THREE LAYERS (never flat single-sound edits, never >3 sounds at once):
+   - BED (1 per scene): continuous environment sound for the place. Choose "envSlug" from: forest-day, forest-night, mountain-wind, snow-field, desert, beach-shore, river-stream, rain-light, storm, city-street, night-city, village-morning, market, cafe, home-living, kitchen, office, classroom, temple-hall, cave-dripping, library, space-ship, space-void, underwater, battlefield-distant, fantasy-glow, sunrise-ridge, sunset-calm.
+   - ACTION (2–3 per scene): what VISIBLY happens on screen (footsteps by surface, cloth, water, fire, object, creature, magic, sci-fi, vehicle) anchored to real timestamps ("offsetSec") with physical perspective & material.
+   - ACCENT (0–1 per scene, max 4 total): scene transitions at cuts ("anchor":"peak"), hero reveal/payoff leader, or ending resolve.
+2. ONE COHESIVE PALETTE per video matching template flavour: clay3d -> Organic Foley, toon3d -> Liquid & Rubber, anime -> Anime Impact, cinematic -> Cinematic Low, paper/storybook -> Analog Tape & Paper or Glass & Air, 3D/sci-fi -> Kinetic Synth or Digital Glitch.
+3. FRESH, NOT STOCK: NEVER write banned stock words ("whoosh", "swoosh", "swish", "cinematic riser", "epic riser", "pop sound", "ui click", "ding", "notification sound"). Describe [physical source] + [gesture] + [texture/material] + [perspective] ending with ", isolated sound effect, no music, no speech, no background noise, dry, starts immediately". Never repeat the same sourceTag twice!
+4. SHAPE THE ARC: quiet open (bed leads first 0.4–0.8s), build actions toward hero payoff, clear hero accent, smooth ending fade.
+5. Honor explicit user cues and explicit empty arrays.
 
 Return ONLY JSON:
 {
-  "concept": "palette name + one line sound direction",
-  "palette": "Glass & Air",
+  "concept": "palette name + one line sound arc",
+  "palette": "Organic Foley",
   "scenes": [
     {
       "i": 0,
-      "ambience": "",
+      "envSlug": "forest-day",
+      "ambience": "continuous gentle forest ambience, leaves rustling in a light breeze, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless",
       "cues": [
         {
-          "layer": "foley|hard|design",
-          "anchor": "onset|peak",
+          "layer": "action",
+          "anchor": "onset",
+          "sourceTag": "wet-stone-steps",
+          "query": "three slow soft footsteps on damp forest leaves and mossy stone, close mic, isolated sound effect, no music, no speech, no background noise, dry, starts immediately",
+          "offsetSec": 0.9,
+          "durationSec": 1.1,
+          "reason": "character walks across forest floor"
+        },
+        {
+          "layer": "accent",
+          "anchor": "peak",
           "sourceTag": "silk-ribbon",
-          "query": "a silk ribbon snapped through the air left to right, soft, fast, isolated sound effect, no music, no speech, no background noise, dry, starts immediately",
-          "offsetSec": 0.1,
+          "query": "a silk ribbon snapped swiftly through the air left to right, soft fast sweep, isolated sound effect, no music, no speech, no background noise, dry, starts immediately",
+          "offsetSec": 3.8,
           "durationSec": 0.8,
-          "reason": "visible action / transition marker"
+          "reason": "scene transition into next location"
         }
       ]
     }
@@ -147,7 +158,7 @@ export async function planSceneSoundCues({ topic = '', beats = [], duration = 0,
   );
   const maxTotalCues = isTalkingHead
     ? (inferredDuration <= 8 ? 1 : inferredDuration <= 20 ? 2 : inferredDuration <= 40 ? 3 : 4)
-    : (inferredDuration <= 6 ? 2 : inferredDuration <= 12 ? 2 : inferredDuration <= 25 ? 3 : inferredDuration <= 42 ? 4 : 5);
+    : Math.max(3, Math.min(14, Math.round(inferredDuration * 0.42)));
   try {
     const sceneLines = beats
       .map((b, i) => {
@@ -161,26 +172,24 @@ export async function planSceneSoundCues({ topic = '', beats = [], duration = 0,
       .join('\n');
     const raw = await callLLM({
       systemPrompt: isTalkingHead ? TALKING_HEAD_SYSTEM_PROMPT : ANIMATION_SYSTEM_PROMPT,
-      userPrompt: `Mode: ${isTalkingHead ? 'EDITOR_TALKING_HEAD (sparse opener/transitions/ending only)' : 'ANIMATION (duration-scaled highlights + transitions)'}\nDuration: ${inferredDuration.toFixed(1)}s\nMAX TOTAL SFX CUES ACROSS ENTIRE REEL: ${maxTotalCues}\nTopic: ${topic || '(from scenes)'}\nVisual style: ${format || 'default'}\n${sceneLines}`,
-      maxTokens: isTalkingHead ? 800 : 1200,
-      timeoutMs: 14000,
+      userPrompt: `Mode: ${isTalkingHead ? 'EDITOR_TALKING_HEAD (sparse opener/transitions/ending only)' : 'ANIMATION_3_LAYER (1 environment bed per scene + 2-3 visible action sounds + 0-1 accent)'}\nDuration: ${inferredDuration.toFixed(1)}s\nMAX TOTAL SPOT SFX CUES ACROSS ENTIRE REEL: ${maxTotalCues}\nTopic: ${topic || '(from scenes)'}\nVisual style: ${format || 'default'}\n${sceneLines}`,
+      maxTokens: isTalkingHead ? 800 : 1800,
+      timeoutMs: 16000,
     });
     const text = typeof raw === 'string' ? raw : (raw?.text || JSON.stringify(raw || {}));
     const plan = parseJson ? parseJson(text) : JSON.parse(text);
     const scenes = Array.isArray(plan?.scenes) ? plan.scenes : [];
     if (!scenes.length) return { beats, concept: '' };
-    console.log(`[SFX-DIRECTOR] Plan succeeded (${isTalkingHead ? 'talkingHead-sparse' : 'animation-scaled'}, ${inferredDuration.toFixed(1)}s, cap=${maxTotalCues}): "${plan.concept || topic || 'scene sound plan'}" across ${scenes.length} scene(s)`);
+    console.log(`[SFX-DIRECTOR] Plan succeeded (${isTalkingHead ? 'talkingHead-sparse' : 'animation-3layer'}, ${inferredDuration.toFixed(1)}s, cap=${maxTotalCues}, palette="${plan.palette || 'auto'}"): "${plan.concept || topic || 'scene sound plan'}" across ${scenes.length} scene(s)`);
 
-    const cueLimitPerShot = isTalkingHead ? 1 : 2;
+    const cueLimitPerShot = isTalkingHead ? 1 : 3;
     let remainingBudget = maxTotalCues;
     const next = beats.map((b, i) => {
       // 1. Honor explicit user cues and explicit empty arrays
       if (Array.isArray(b.sfxCues)) {
         if (b.sfxCues.length === 0) {
-          // Explicit silence: preserve intentional empty array
           return { ...b, sfxCues: [] };
         }
-        // Explicit cues already provided: retain them
         return b;
       }
 
@@ -198,28 +207,37 @@ export async function planSceneSoundCues({ topic = '', beats = [], duration = 0,
           let off = typeof c.offsetSec === 'number' ? c.offsetSec : (Number(c.at) || 0) * dur;
           off = Math.min(dur - 0.08, Math.max(0, off));
           const cueDur = Number(c.durationSec || c.durationSeconds);
+          const rawLayer = String(c.layer || '').toLowerCase();
+          const normalizedLayer =
+            rawLayer === 'accent' || rawLayer === 'design'
+              ? 'accent'
+              : 'action';
           return {
             query: c.query.trim().slice(0, 220),
-            category: ['foley', 'hard', 'design'].includes(c.layer) ? c.layer : 'hard',
+            layer: normalizedLayer,
+            category: ['foley', 'hard', 'design', 'action', 'accent'].includes(rawLayer) ? rawLayer : normalizedLayer,
             anchor: c.anchor === 'peak' ? 'peak' : 'onset',
             ...(c.sourceTag ? { sourceTag: String(c.sourceTag).slice(0, 40) } : {}),
-            ...(Number.isFinite(cueDur) && cueDur > 0 ? { durationSec: Math.min(4.0, Math.max(0.25, +cueDur.toFixed(2))) } : {}),
+            ...(Number.isFinite(cueDur) && cueDur > 0 ? { durationSec: Math.min(4.0, Math.max(0.4, +cueDur.toFixed(2))) } : {}),
             reason: String(c.reason || '').slice(0, 80),
             offsetSec: +off.toFixed(2),
           };
         });
       remainingBudget = Math.max(0, remainingBudget - cues.length);
+      const envSlug = isTalkingHead ? '' : String(sc.envSlug || sc.env || '').trim().toLowerCase().slice(0, 40);
       const ambience = isTalkingHead
         ? ''
-        : (typeof sc.ambience === 'string' ? sc.ambience.trim().slice(0, 80) : '');
+        : (typeof sc.ambience === 'string' ? sc.ambience.trim().slice(0, 220) : '');
       return {
         ...b,
+        ...(envSlug ? { envSlug } : {}),
+        ...(ambience ? { bedPrompt: ambience } : {}),
+        ...(plan?.palette ? { sfxPalette: String(plan.palette).slice(0, 40) } : {}),
         sfxCues: cues,
-        // string form of `sound` is appended to the renderer's scene context
         sound: [ambience, ...cues.map((c) => c.query)].filter(Boolean).join(', ') || b.sound,
       };
     });
-    return { beats: next, concept: String(plan.concept || '') };
+    return { beats: next, concept: String(plan.concept || ''), palette: String(plan.palette || '') };
   } catch (err) {
     console.warn('[SFX-DIRECTOR] plan failed, using renderer defaults:', err?.message);
     return { beats, concept: '' };

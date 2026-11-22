@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { AudioLines, Download, Loader2, Play, Square, Volume2 } from "lucide-react";
+import { getApiUrl } from "../../../../../config/apiConfig";
 import type { ScriptDraft } from "../types";
 import {
   playSoundDesignSequence,
@@ -15,7 +16,7 @@ interface ScriptEditorSoundDesignProps {
 /**
  * Sound Design header for the Edit page: every cue below was decided from
  * the story of its scene. "Generate full track" renders the real mixed
- * SFX bed through POST /api/create-sound-effects (Earshot engine) using
+ * SFX bed through POST /api/create-sound-effects (ElevenLabs SFX v3) using
  * these exact cues; "Preview all" plays the same decisions instantly in
  * the browser so the creator can hear them while editing.
  */
@@ -52,7 +53,7 @@ export default function ScriptEditorSoundDesign({ activeDraft, cues, mutedIndexe
             : [],
         };
       });
-      const res = await fetch("/api/create-sound-effects", {
+      const res = await fetch(getApiUrl("/api/create-sound-effects"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ duration: Math.max(1, elapsed), beats, format: "scriptRoom" }),

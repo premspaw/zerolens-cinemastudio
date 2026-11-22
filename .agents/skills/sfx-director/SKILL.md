@@ -1,29 +1,40 @@
 ---
 name: sfx-director
-description: Plans and generates context-aware sound effects for talking-head videos, reels, UGC and motion-graphics edits (Pipeline B), using ElevenLabs SFX. Reads the script, the word timestamps, the cuts and the actual animation events, then decides which sounds to make, where they land, and how loud, so effects hit exactly on the animation and never fight the speaker. Covers openers/risers, transitions, whooshes, ticks, text pops, UI sounds, impacts, data/counter sounds, endings, plus a lint + align + mix tool. Use this skill whenever the user mentions sound effects, SFX, whoosh, riser, tick, pop, sting, hit, sound design, ElevenLabs sound generation, sfxPlanner, cue sheet, "sounds not matching the animation", "sound overlapping the speaker", or asks to add/improve audio for any edited video, even if they never say "skill".
+description: Plans and generates context-aware, layered sound effects for talking-head videos, reels, UGC and motion-graphics edits (Pipeline B) AND for story/environment animations up to 30 s (with or without voiceover), using ElevenLabs SFX. Reads the script, word timestamps, scene list, cuts and real animation events, then decides which sounds to make, how many layers (environment bed + action sounds + accents), where they land and how loud, so effects hit the animation, fit the place and never fight the voice. Includes a sound catalog, an environment-bed library and a lint + align + mix tool. Use whenever the user mentions sound effects, SFX, sound design, ambience, foley, layers of sound, whoosh, riser, tick, ElevenLabs sound generation, sfxPlanner, sfxDirector, cue sheet, "sounds not matching the animation", "only one sound effect", "sound lacks context", "overlapping the speaker", or asks to add or improve audio for any animation, story reel or edited video, even if they never say "skill".
 ---
 
 # SFX Director
 
-Sound design for talking-head edits. The speaker is the star; sound effects punctuate the *edit* (cuts, animations, reveals), they never decorate randomly.
+Sound design for two kinds of video. **Talking-head edits:** the speaker is the star and sound effects punctuate the *edit* (cuts, animations, reveals). **Story / environment animations:** the place and the actions carry the sound, built as a few simple layers. In both, nothing is placed randomly.
 
-**Division of labour in Pipeline B**
-- Argon Director decides what each beat *means*.
-- Motion Director decides what *moves* and when (the animation events).
-- **This skill decides what each movement *sounds* like, where it lands, and how loud.**
+**Division of labour (Pipeline B and the animation pipelines)**
+- The Director decides what each beat or scene *means*.
+- The motion / animation stage decides what *moves* and when (the events).
+- **This skill decides what each scene and movement *sounds* like, where it lands, and how loud.**
 
-## The five laws (never break these)
+## Pick the mode first
+
+| mode | video | what carries the sound | read |
+|---|---|---|---|
+| **Talking head** (`"mode":"talking-head"`, default) | a person speaks to camera, edited with cuts and motion graphics | the voice; SFX only punctuate cuts and animations | this file |
+| **Animation** (`"mode":"animation"`) | story / environment animation, up to 30 s, with or without voiceover | **three layers**: environment bed + action sounds + accents | this file for the laws, then **`references/animation-layers.md`** for the whole method |
+
+Not sure? A person on camera = talking head. Characters, places, objects moving = animation. If both (a talking head with a long animated hero scene), use talking-head mode and treat the hero scene with the animation-mode rules for its duration only.
+
+## The laws (never break these)
 
 1. **No anchor, no sound.** Every cue is tied to one real event: a cut, an animation start/peak, a text/graphic reveal, or an emphasis word. Cue time comes from the event, never from guesswork or from "it feels like a good spot".
 2. **Hit on the frame.** The *transient* of the sound (not the start of the audio file) lands on the visual hit. ElevenLabs files often begin with silence or a slow lead-in, so align by detected onset/peak (see Alignment).
 3. **The voice is protected.** Cues go in gaps, on cuts and between phrases first. If a cue must overlap speech it must be short, quiet and ducked. Risers and impacts never sit on top of speech.
 4. **Fresh, not stock.** Never prompt with bare words like "whoosh", "swoosh", "cinematic riser". Describe a physical source + gesture + texture (see references/sfx-catalog.md). One palette per video so everything sounds like one kit.
-5. **Silence is a sound.** Sparse beats busy. Target 0.15–0.35 cues per second; leave the emotional, personal and punchline moments mostly bare.
+5. **Silence is a sound.** Sparse beats busy. Talking head: 0.15–0.35 cues per second, emotional and punchline moments mostly bare.
+6. **Animation = layers, not one sound.** Every scene gets one environment **bed** underneath, 2–4 **action** sounds on visible actions, and at most 1–2 **accents** at scene changes and the hero beat. Never more than 3 sounds at once. Each layer must be clearly audible and its absence noticed; if not, cut it.
 
 ## Workflow
 
 ### Step 1. Read the inputs
-Required: word timestamps on the **final edit timeline** (after cuts/remap), cut list, motion/animation events with `tIn`/`tPeak`/`tOut`. Optional: Director beat plan (`motionIntent`, `sfx` hints), template/style, voice track.
+**Animation mode:** required = scene list with an environment per scene, animation events with times (or at least scene boundaries and the hero beat), duration (≤ 30 s). Optional = voiceover words, template style. Then follow `references/animation-layers.md` section 3 instead of Steps 2–5 and continue at Step 6.
+**Talking-head mode:** required = word timestamps on the **final edit timeline** (after cuts/remap), cut list, motion/animation events with `tIn`/`tPeak`/`tOut`. Optional: Director beat plan (`motionIntent`, `sfx` hints), template/style, voice track.
 Missing animation events? Stop and ask for them, or say the cues will be cut-and-word-anchored only. Do not invent animation times.
 
 ### Step 2. Understand the scene (write this down in 5 lines before planning)
@@ -75,24 +86,24 @@ Use the recipe in the catalog: `[source] + [gesture] + [texture] + [pitch/shape]
 Output exactly the schema in `references/pipeline-b-integration.md`. Then run:
 
 ```
-python scripts/sfx_tool.py lint cuesheet.json --words words.json --events events.json
+python scripts/sfx_tool.py lint cuesheet.json --events events.json [--words words.json]
 ```
 Fix every ERROR (retry up to 2 times), read every WARN. Only then generate audio.
 
 ### Step 8. Align + mix
 ```
-python scripts/sfx_tool.py mix cuesheet.json --voice voice.wav --clips ./clips --out sfx.wav --words words.json --preview preview.wav
+python scripts/sfx_tool.py mix cuesheet.json --clips ./clips --out sfx.wav [--voice voice.wav] [--words words.json] [--preview preview.wav]
 ```
-The tool trims each file's leading silence, anchors the detected onset/peak to `tSec`, sets level, ducks the whole SFX bus under the voice (default −14 dB, 8 ms attack, 180 ms release), keeps ≥ 1 dB headroom, and writes `sfx.report.json` with the real hit time and speech overlap per cue. Compare `hitAtSec` with `tSec` (should match to the sample) and review any `speechOverlapMs`.
+The tool trims each file's leading silence, anchors the detected onset/peak to `tSec`, sets level, loops and crossfades beds to their scene length, ducks each layer under the voice (bed 6 dB slow, action 10 dB, accent 14 dB; no ducking without a voice track), keeps ≥ 1 dB headroom, and writes `sfx.report.json` with the real hit time, speech overlap and a summary (`maxSpotOverVoiceDb`, `bedOverVoiceDb`, verdict). Compare `hitAtSec` with `tSec` (should match to the millisecond) and read any warning.
 
 ### Step 9. Self-check before returning
 - Every cue has `eventId` (or is a free opener/ending), `reason`, `anchor`, `tier`, `gainDb`.
 - No riser/impact over speech. Opener resolves before the first word.
 - No two adjacent identical sounds, no repeated whoosh source, one palette throughout.
 - At least 40 % of the video has no SFX at all.
-- Voice stays intelligible in `preview.wav` (listen or compare loudness: SFX peaks stay at least 10 dB under the voice during speech).
+- Voice stays intelligible in `preview.wav` (report: `maxSpotOverVoiceDb` ≤ −10).
 
-## Level starting points (relative to speech peaks; the final export does loudnorm to about −14 LUFS)
+## Level starting points, talking-head mode (relative to speech peaks; the final export does loudnorm to about −14 LUFS). Animation levels are in `references/animation-layers.md` section 9.
 
 | class | in a gap / on a cut | overlapping speech |
 |---|---|---|
@@ -116,6 +127,7 @@ Speech lane is about 150 Hz–4 kHz. When a cue overlaps speech prefer sounds th
 Give the palette decision, the thinned event table, and the cue list (time, event, function, prompt, level). Do not generate audio or code unless asked.
 
 ## Reference files
-- `references/sfx-catalog.md` : complete list of sound effect types by function, fresh prompt recipes per palette, banned stock phrases, variation rules. **Read before writing any prompt.**
-- `references/pipeline-b-integration.md` : cue-sheet JSON schema, sfxPlanner.js flow, ElevenLabs call, caching, failure policy, kit layout, edit-sync by eventId. **Read when wiring or reviewing code.**
-- `scripts/sfx_tool.py` : `lint` (anchoring, overlap, density, variety) and `mix` (onset/peak alignment, ducking, report). Needs python3, numpy, ffmpeg.
+- `references/animation-layers.md` : **animation mode**: the 3-layer model, scene sound sheet, 28 environment beds, action sound library, 30 s arc, levels, cue-sheet fields, template flavours. Read it before planning any animation.
+- `references/sfx-catalog.md` : complete list of sound effect types by function (openers, transitions, risers, impacts, text, UI, data, emphasis, ticks, foley, ambience, endings), fresh prompt recipes per palette, banned stock phrases, variation rules. **Read before writing any prompt.**
+- `references/pipeline-b-integration.md` : cue-sheet JSON schema, planner flow, ElevenLabs call, caching, failure policy, kit layout, edit-sync by eventId, QA gates. **Read when wiring or reviewing code.**
+- `scripts/sfx_tool.py` : `lint` (anchoring, overlap, density, variety, layer budget, scene beds) and `mix` (onset/peak alignment, looped beds, per-layer ducking, report). Needs python3, numpy, ffmpeg.

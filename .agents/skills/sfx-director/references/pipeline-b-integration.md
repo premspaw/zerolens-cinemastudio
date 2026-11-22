@@ -1,4 +1,4 @@
-# Pipeline B integration (sfxPlanner)
+# Pipeline integration (sfxPlanner): Pipeline B talking head and animation pipelines
 
 Contents: 1 Why effects drift off the animation · 2 Data flow · 3 Cue sheet schema · 4 Planner prompt · 5 ElevenLabs call · 6 Kit, cache, failure policy · 7 Align + mix · 8 Editing sync · 9 QA gates
 
@@ -41,6 +41,16 @@ Types the planner should expect: `cut`, `sceneEnter`, `sceneExit`, `textPop`, `h
 [{"w":"stop","s":0.31,"e":0.58},{"w":"scrolling","s":0.62,"e":1.20}]
 ```
 
+## 2b. Animation pipelines (story / environment animations up to 30 s)
+
+Same flow, three differences: (1) `mode:"animation"`, (2) the planner gets a **scene list with an environment per scene** and a **layer** for every cue (`bed`, `action`, `accent`), (3) the voice track is optional.
+```
+storyboard scenes + animation events manifest + (voiceover words) + template style
+   -> planner (SKILL.md + references/animation-layers.md) -> cuesheet.json (beds + actions + accents)
+   -> lint -> resolve clips (bed kit / foley kit / generate) -> mix -> sfx.wav -> mux
+```
+Wire it into `sfxDirector.js` (Edits/Motion code reels, Image Story reels, Product Ad and micro-drama clips): replace "one sound per event" with this planner, keep your 25 s per-cue timeout, 90 s job cap and skip-on-fail per cue. **Beds first**: they are cached per environment, so most of the cost and latency disappears after the first few videos. For generated code animations, require the animation to export an `events` manifest (see animation-layers.md section 10) and feed it to the planner as `events.json`.
+
 ## 3. Cue sheet schema
 
 ```json
@@ -81,6 +91,7 @@ Types the planner should expect: `cut`, `sceneEnter`, `sceneExit`, `textPop`, `h
 - Free cues (no `eventId`) are allowed only for `opener_hit`, `opener_riser`, `ending_button`, `ending_tail`.
 - `leadSec` nudges the hit relative to the visual (default 0). Keep within −0.04 to +0.04.
 - Every cue needs a one-line `reason`. If the planner can't write one, delete the cue.
+- Animation mode adds `layer` (`bed` | `action` | `accent`) to every cue; beds use `startSec`/`endSec`/`sceneId`/`loopXfadeSec` instead of `tSec`/`anchor`. Full fields and an example are in `animation-layers.md` section 10. Talking-head cues without a `layer` are treated as `accent`.
 
 Gemini/Argon `responseSchema`: make `cues` an array of objects with the fields above (`id`, `tSec`, `tier`, `category`, `anchor`, `prompt`, `durationSec`, `gainDb`, `reason` required; `eventId` required unless the category is free). Strict JSON output also covers the build-list item "strict responseSchema for EDL + beat plan".
 
@@ -136,7 +147,7 @@ python scripts/sfx_tool.py mix  cuesheet.json --voice voice.wav --clips ./clips 
 ```
 What `mix` does per cue: decode (+ optional high-pass) → find first transient (≈ −18 dB under the clip's peak) → trim silence before it → anchor `onset` or `peak` → fades (3 ms in; out only *after* the anchor so risers keep their climax) → set level to `gainDb` → place so the anchor sits on `tSec + leadSec`. If a cue would start before 0 the head is cut and the anchor is kept (the hit never moves). The bus is ducked from the voice envelope (−`duckDb` while speaking, 8 ms attack, 180 ms release), peak-limited to ≥ 1 dB headroom, and written as stereo 48 kHz 16-bit.
 
-Outputs: `sfx.wav`, `sfx.report.json` (`cues[]` with `hitAtSec`, `clipStartSec`, `clipEndSec`, `speechOverlapMs`, and a `summary` with `maxSfxOverVoiceDb` and a verdict). `hitAtSec` must equal `tSec + leadSec` to the millisecond; if not, something upstream is wrong.
+Outputs: `sfx.wav`, `sfx.report.json` (`cues[]` with `layer`, `hitAtSec`, `clipStartSec`, `clipEndSec`, `speechOverlapMs`, and a `summary` with `layers` counts, `maxSpotOverVoiceDb`, `bedOverVoiceDb` and a verdict). `--voice` and `--words` are optional; without a voice track nothing is ducked. `hitAtSec` must equal `tSec + leadSec` to the millisecond; if not, something upstream is wrong.
 
 This replaces the "SFX first-transient alignment" item on the Pipeline B build list. If you port it to JS inside sfxPlanner.js, keep the same rules (threshold 12 % of peak for onset, 20 ms smoothing for peak, fade-out after the anchor only).
 
@@ -152,9 +163,11 @@ Export: mux `voice` + `sfx.wav` in ffmpeg with the voice untouched, SFX bus alre
 
 1. Lint: zero errors.
 2. Report: every `hitAtSec` within 1 ms of `tSec + leadSec`.
-3. `summary.maxSfxOverVoiceDb` ≤ −10 (it measures level only; the lint rules handle masking policy).
+3. `summary.maxSpotOverVoiceDb` ≤ −10 and `summary.bedOverVoiceDb` between −10 and −30 (they measure level only; the lint rules handle masking policy).
 4. Density: ≤ 0.35 cues/s overall, ≤ 4 cues in any 5 s window, ≤ 3 tier-S cues.
 5. At least 40 % of the video duration has no SFX playing.
 6. If any gate fails after two repair attempts, ship the video with the cues that did pass and log which were dropped.
 
-Test it once end-to-end with a 20-second sample: 1 opener, 2 cuts, 3 text pops, 1 stat reveal, 1 ending. Listen to `preview.wav`; if the voice ever feels crowded, lower `gainDb` by 4 dB on that class before touching anything else.
+Animation mode adds: every scene covered ≥ 90 % by one bed, never more than 3 layers sounding at once (1 bed + 2 spots), ≤ 2 beds overlapping (only during a crossfade), 2–4 actions and ≤ 2 accents per scene, spot density ≤ 0.5/s, duration ≤ 30 s.
+
+Test it once end-to-end with a 20-second talking-head sample (1 opener, 2 cuts, 3 text pops, 1 stat reveal, 1 ending) and a 30-second 3-scene animation (3 beds, 6 actions, 3 accents). Listen to `preview.wav`; if the voice ever feels crowded, lower `gainDb` by 4 dB on that class before touching anything else.

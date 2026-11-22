@@ -225,18 +225,117 @@ export const SFX_PALETTES = Object.freeze({
       { sourceTag: 'anime-shimmer-end', prompt: 'a crisp wooden clapper tap followed by a bright sparkling crystal shimmer fading cleanly', anchor: 'onset', durationSec: 1.3, hpfHz: 130 },
     ],
   },
+  'Liquid & Rubber': {
+    name: 'Liquid & Rubber',
+    signature: 'playful bouncy cartoon foley, warm soft pops, dry close mic',
+    opener_hit: [
+      { sourceTag: 'rubber-band-opener', prompt: 'a thick rubber band plucked warmly with a playful rising pitch, dry close mic', anchor: 'onset', durationSec: 0.65, hpfHz: 100 },
+    ],
+    transition_whoosh: [
+      { sourceTag: 'band-flick-pass', prompt: 'a thick rubber band stretched and released swiftly past the microphone, elastic flutter', anchor: 'peak', durationSec: 0.55, hpfHz: 110 },
+      { sourceTag: 'balloon-pinch-sweep', prompt: 'a balloon releasing air in a brief playful rising hiss then pinched cleanly shut', anchor: 'peak', durationSec: 0.75, hpfHz: 120 },
+      { sourceTag: 'water-pour-sweep', prompt: 'clear water poured briskly across a curved glass bowl, bubbly bright sweep', anchor: 'peak', durationSec: 0.75, hpfHz: 120 },
+    ],
+    text_pop: [
+      { sourceTag: 'bubble-pop-liquid', prompt: 'a playful glossy water bubble popping upward in pitch, bright, no reverb tail', anchor: 'onset', durationSec: 0.5, hpfHz: 130 },
+      { sourceTag: 'cork-bloop', prompt: 'a small hollow rubber cork popping out of a bottle softly, playful dry bloop', anchor: 'onset', durationSec: 0.5, hpfHz: 110 },
+      { sourceTag: 'droplet-plink-up', prompt: 'a single cheerful water droplet plink rising cleanly in pitch, dry', anchor: 'onset', durationSec: 0.5, hpfHz: 140 },
+    ],
+    stat_reveal: [
+      { sourceTag: 'marimba-bounce-up', prompt: 'two cheerful ascending wooden marimba notes with warm playful bounce', anchor: 'onset', durationSec: 0.65, hpfHz: 110 },
+    ],
+    ui_tap: [
+      { sourceTag: 'soft-silicone-tap', prompt: 'a soft silicone button pressed and released with a tiny hollow pop, dry', anchor: 'onset', durationSec: 0.5, hpfHz: 120 },
+    ],
+    wrong_knock: [
+      { sourceTag: 'rubber-thump', prompt: 'a soft bouncy hollow rubber ball thump on wood, short dry decay', anchor: 'onset', durationSec: 0.5, hpfHz: 90 },
+    ],
+    ending_tail: [
+      { sourceTag: 'bubble-chime-end', prompt: 'a tiny playful bubble pop followed by a single warm marimba resolve note', anchor: 'onset', durationSec: 1.1, hpfHz: 120 },
+    ],
+  },
 });
+
+export const ENVIRONMENT_BEDS = Object.freeze({
+  'forest-day': 'continuous gentle forest ambience, leaves rustling in a light breeze, distant soft birdsong texture, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
+  'forest-night': 'continuous night forest ambience, steady crickets, faint wind in tall trees, deep calm stillness, steady texture, no distinct one-off sounds, outdoor night perspective, seamless',
+  'mountain-wind': 'continuous wide mountain wind ambience, thin high altitude air, vast empty distance, steady texture, no distinct one-off sounds, open outdoor perspective, seamless',
+  'snow-field': 'continuous quiet snowy landscape ambience, soft low cold wind, muffled winter stillness, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
+  'desert': 'continuous dry desert wind ambience, fine sand hiss across dunes, wide emptiness, steady texture, no distinct one-off sounds, open outdoor perspective, seamless',
+  'beach-shore': 'continuous steady ocean waves washing gently on sandy shore, soft coastal sea breeze texture, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
+  'river-stream': 'continuous clear river stream flowing steadily over smooth stones, gentle water current texture, steady texture, no distinct one-off sounds, outdoor perspective, seamless',
+  'rain-light': 'continuous soft steady rain falling on leaves and ground, calm even drizzle texture, steady texture, no distinct one-off sounds, outdoor perspective, seamless',
+  'storm': 'continuous heavy rainstorm ambience, low rolling distant thunder texture, steady gusting wind, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
+  'city-street': 'continuous busy city street ambience, distant steady traffic hum, soft indistinct crowd murmur, steady texture, no distinct one-off sounds, outdoor urban perspective, seamless',
+  'night-city': 'continuous quiet city at night ambience, far distant traffic hum, faint electric streetlamp buzz, steady texture, no distinct one-off sounds, urban night perspective, seamless',
+  'village-morning': 'continuous quiet village morning ambience, soft warm breeze, faint distant rural air, steady texture, no distinct one-off sounds, open outdoor perspective, seamless',
+  'market': 'continuous busy open market ambience, warm indistinct crowd murmur, soft far background activity, steady texture, no distinct one-off sounds, outdoor perspective, seamless',
+  'cafe': 'continuous cozy cafe room tone ambience, low warm indoor murmur, faint distant espresso air, steady texture, no distinct one-off sounds, indoor perspective, seamless',
+  'home-living': 'continuous quiet living room tone ambience, very soft indoor air stillness, warm domestic calm, steady texture, no distinct one-off sounds, close indoor perspective, seamless',
+  'kitchen': 'continuous warm kitchen room tone ambience, faint gentle stove air hum, cozy indoor stillness, steady texture, no distinct one-off sounds, indoor perspective, seamless',
+  'office': 'continuous quiet modern office room tone, soft air conditioning hush, very faint distant room air, steady texture, no distinct one-off sounds, indoor perspective, seamless',
+  'classroom': 'continuous quiet classroom room tone, soft ceiling fan air, faint indoor stillness, steady texture, no distinct one-off sounds, indoor perspective, seamless',
+  'temple-hall': 'continuous large stone temple hall ambience, soft low echoing air, deep peaceful stone room tone, steady texture, no distinct one-off sounds, large hall perspective, seamless',
+  'cave-dripping': 'continuous damp stone cavern ambience, soft low resonant cave air, subtle steady cavern hush, steady texture, no distinct one-off sounds, large cave perspective, seamless',
+  'library': 'continuous hushed wooden library room tone, soft warm quiet air, calm study stillness, steady texture, no distinct one-off sounds, indoor perspective, seamless',
+  'space-ship': 'continuous low spaceship interior hum ambience, soft steady cabin air vents, subtle calm electronic drone, steady texture, no distinct one-off sounds, enclosed cabin perspective, seamless',
+  'space-void': 'continuous deep space near-silence ambience, very faint warm low cosmic air drone, steady texture, no distinct one-off sounds, wide atmospheric perspective, seamless',
+  'underwater': 'continuous muffled underwater ambience, soft deep water pressure hum, gentle steady current texture, steady texture, no distinct one-off sounds, submerged perspective, seamless',
+  'battlefield-distant': 'continuous wide windy open field ambience, deep dramatic sweeping air, distant low rumble texture, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
+  'fantasy-glow': 'continuous soft magical air ambience, gentle ethereal shimmering wind, calm enchanted breeze texture, steady texture, no distinct one-off sounds, open fantasy perspective, seamless',
+  'sunrise-ridge': 'continuous calm dawn mountain ridge ambience, light morning breeze, faint serene open air, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
+  'sunset-calm': 'continuous warm evening air ambience, gentle golden hour breeze, soft dusk outdoor stillness, steady texture, no distinct one-off sounds, wide outdoor perspective, seamless',
+});
+
+export function inferEnvironmentBed({ envSlug = '', text = '', format = '' } = {}) {
+  const explicit = String(envSlug || '').trim().toLowerCase();
+  if (explicit && ENVIRONMENT_BEDS[explicit]) {
+    return { slug: explicit, prompt: `${ENVIRONMENT_BEDS[explicit]}, ${SFX_SAFETY_SUFFIX}` };
+  }
+  const low = `${text} ${format}`.toLowerCase();
+  let slug = 'home-living';
+  if (/underwater|submarine|coral|diving|deep sea|fish|whale/.test(low)) slug = 'underwater';
+  else if (/beach|ocean|sea|shore|wave|island|coast|surf/.test(low)) slug = 'beach-shore';
+  else if (/river|stream|creek|waterfall|lake|pond|boat|paddle/.test(low)) slug = 'river-stream';
+  else if (/storm|thunder|lightning|monsoon|hurricane|tempest/.test(low)) slug = 'storm';
+  else if (/rain|drizzle|umbrella|puddle|wet street/.test(low)) slug = 'rain-light';
+  else if (/snow|winter|glacier|ice|arctic|blizzard|frost/.test(low)) slug = 'snow-field';
+  else if (/desert|sand|dune|sahara|canyon|oasis/.test(low)) slug = 'desert';
+  else if (/cave|cavern|dungeon|underground|tunnel|mine/.test(low)) slug = 'cave-dripping';
+  else if (/temple|monastery|cathedral|shrine|palace|hall|ruins/.test(low)) slug = 'temple-hall';
+  else if (/spaceship|cockpit|starship|station|sci-fi|futuristic|cyber/.test(low)) slug = 'space-ship';
+  else if (/space|galaxy|cosmos|nebula|planet|orbit|astronaut|moon/.test(low)) slug = 'space-void';
+  else if (/magic|fantasy|wizard|fairy|enchanted|portal|dragon|crystal/.test(low)) slug = 'fantasy-glow';
+  else if (/battle|war|arena|combat|sword|samurai|ninja/.test(low)) slug = 'battlefield-distant';
+  else if (/forest|jungle|woods|tree|nature|park|garden/.test(low)) slug = /night|dark|moon|owl/.test(low) ? 'forest-night' : 'forest-day';
+  else if (/mountain|peak|cliff|summit|ridge|sky|fly|soar|cloud/.test(low)) slug = /sunrise|dawn|morning/.test(low) ? 'sunrise-ridge' : 'mountain-wind';
+  else if (/sunset|dusk|evening|twilight|golden hour/.test(low)) slug = 'sunset-calm';
+  else if (/village|farm|countryside|meadow|pasture/.test(low)) slug = 'village-morning';
+  else if (/market|bazaar|crowd|festival|shop|store/.test(low)) slug = 'market';
+  else if (/cafe|coffee|bakery|restaurant|diner/.test(low)) slug = 'cafe';
+  else if (/kitchen|cook|chef|food|recipe|pan|stove|burger|kfc/.test(low)) slug = 'kitchen';
+  else if (/library|book|study|read|notebook|archive/.test(low)) slug = 'library';
+  else if (/classroom|school|college|university|campus|lecture|student|exam/.test(low)) slug = 'classroom';
+  else if (/office|desk|laptop|startup|saas|dashboard|code|app|ui|software|workspace/.test(low)) slug = 'office';
+  else if (/city|street|traffic|car|highway|road|urban|metro|neon/.test(low)) slug = /night|neon|midnight/.test(low) ? 'night-city' : 'city-street';
+  else if (/clay|toon|paper/.test(low)) slug = 'home-living';
+
+  return { slug, prompt: `${ENVIRONMENT_BEDS[slug]}, ${SFX_SAFETY_SUFFIX}` };
+}
 
 export function pickSfxPalette({ topic = '', format = '', visualStyle = '' } = {}) {
   const combined = `${topic} ${format} ${visualStyle}`.toLowerCase();
   if (/anime|manga|shonen|sakuga/.test(combined)) return SFX_PALETTES['Anime Impact'];
+  if (/toon3d|toon|cartoon|mascot|comedy|funny|playful/.test(combined)) return SFX_PALETTES['Liquid & Rubber'];
+  if (/clay3d|clay|plasticine|stop-motion|food|travel|fitness|cook|nature|home|coffee|morning|organic/.test(combined)) {
+    return SFX_PALETTES['Organic Foley'];
+  }
   if (/motion3d|motion_3d|product|promo|kfc|sneaker|gym|launch|3d/.test(combined)) return SFX_PALETTES['Kinetic Synth'];
   if (/paper|editorial|journal|book|story|coach|vlog|image_story|imagestory|habit|mindset/.test(combined)) {
     return SFX_PALETTES['Analog Tape & Paper'];
   }
-  if (/glitch|crypto|gaming|cyber|hack|code|developer/.test(combined)) return SFX_PALETTES['Digital Glitch'];
+  if (/glitch|crypto|gaming|cyber|hack|code|developer|procedural|blackneon/.test(combined)) return SFX_PALETTES['Digital Glitch'];
   if (/drama|history|documentary|warning|cinematic|dark|fear|crime/.test(combined)) return SFX_PALETTES['Cinematic Low'];
-  if (/food|travel|fitness|cook|nature|home|coffee|morning|organic/.test(combined)) return SFX_PALETTES['Organic Foley'];
   return SFX_PALETTES['Glass & Air'];
 }
 
@@ -276,3 +375,4 @@ export function ensureFreshSfxPrompt(rawPrompt, { palette, fnKey = 'text_pop', u
     hpfHz: meta?.hpfHz || (fnKey === 'opener_hit' ? 90 : 120),
   };
 }
+

@@ -10,6 +10,7 @@ import {
   pickFreshPaletteVariant,
   ensureFreshSfxPrompt,
 } from './sfxCatalogPalettes.js';
+import { renderAnimationThreeLayerSoundtrack } from './animationSfxMixer.js';
 
 const MODEL_ID = process.env.ELEVEN_SFX_MODEL || 'eleven_text_to_sound_v3';
 export const ELEVENLABS_SFX_CACHE_DIR = path.join(process.cwd(), 'workspace', 'sfx-elevenlabs-cache');
@@ -631,6 +632,32 @@ export async function renderTimelineSoundtrackWithElevenLabs({
   }
 
   const safeDuration = Math.max(1, Number(duration) || 10);
+  const initialMode = resolveElevenLabsSoundMode(format, mode);
+
+  // Pipeline A Animation Mode: 3-layer (BED + ACTION + ACCENT) soundtrack via ElevenLabs SFX v3 + sfx_tool.py
+  if (initialMode === 'animation') {
+    try {
+      const animRes = await renderAnimationThreeLayerSoundtrack({
+        duration: safeDuration,
+        beats,
+        format,
+        topic,
+        voiceEnabled,
+        outputPath,
+        cacheDir: CACHE_DIR,
+        generateSfxClipFile,
+      });
+      if (animRes?.success && animRes.file && fs.existsSync(animRes.file)) {
+        return animRes;
+      }
+      if (animRes?.fallbackNeeded) {
+        console.warn('[ELEVENLABS-SFX] sfx_tool.py animation mix unavailable, using Node FFmpeg ElevenLabs mixer:', animRes.error || '');
+      }
+    } catch (animErr) {
+      console.warn('[ELEVENLABS-SFX] 3-layer animation mixer warning, using Node FFmpeg ElevenLabs mixer:', animErr?.message);
+    }
+  }
+
   const { mode: resolvedMode, cues } = buildElevenLabsCuePlan({
     duration: safeDuration,
     beats,
