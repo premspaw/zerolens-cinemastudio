@@ -203,7 +203,6 @@ export default function PreviewCard({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
-            signal: controller.signal,
           });
           const prepJson = await prepRes.json().catch(() => null);
           if (cancelled || !prepJson?.success || !prepJson?.renderHash) return;

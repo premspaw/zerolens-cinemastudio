@@ -2028,11 +2028,41 @@ app.get(/^\/(?!api).*/, (req, res) => {
     }
 });
 
-process.on('uncaughtException', (err) => {
-    console.error('[UNCAUGHT EXCEPTION] Kept alive:', err.message);
-});
-process.on('unhandledRejection', (reason) => {
-    console.error('[UNHANDLED REJECTION] Kept alive:', reason?.message || reason);
+// Global Express error handler — cleanly swallows client-aborted uploads/fetches
+// (e.g. browser navigation or AbortController cancelling a POST body, which triggers
+// `abortIncoming` in node:_http_server) and returns JSON instead of HTML stack traces.
+app.use((err, req, res, next) => {
+    if (!err) return next();
+    const isClientAbort =
+        err.type === 'request.aborted' ||
+        err.code === 'ECONNABORTED' ||
+        err.code === 'ECONNRESET' ||
+        err.code === 'ERR_STREAM_PREMATURE_CLOSE' ||
+        err.message === 'request aborted' ||
+        err.message === 'aborted';
+    if (isClientAbort) {
+        if (!res.headersSent && !res.writableEnded) {
+            try { res.status(499).end(); } catch (_) {}
+        }
+        return;
+    }
+    if (err.type === 'entity.too.large' || err.status === 413) {
+        if (!res.headersSent) {
+            return res.status(413).json({ success: false, error: 'Request payload is too large.' });
+        }
+        return;
+    }
+    if (err.name === 'MulterError') {
+        if (!res.headersSent) {
+            return res.status(400).json({ success: false, error: err.message || 'File upload error.' });
+        }
+        return;
+    }
+    const status = Number(err.status || err.statusCode) || 500;
+    console.error(`[EXPRESS-ERROR] ${req.method} ${req.originalUrl} (${status}):`, err.message || err);
+    if (!res.headersSent) {
+        return res.status(status).json({ success: false, error: err.message || 'Internal server error' });
+    }
 });
 
 // Helper to extract file path/key from storage URL
@@ -2132,8 +2162,9 @@ async function cleanupOldUploadedReferenceAssets() {
 }
 
 httpServer.setTimeout(900000); // 15 minutes timeout for long-running video generations
-httpServer.keepAliveTimeout = 900000;
-httpServer.headersTimeout = 905000;
+httpServer.requestTimeout = 900000;
+httpServer.keepAliveTimeout = 65000;
+httpServer.headersTimeout = 70000;
 
 httpServer.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
