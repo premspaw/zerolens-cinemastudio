@@ -40,7 +40,26 @@ export class PipelineBJobQueue {
     this._initPromise = this._initBullMQ();
   }
 
+  async _disableBullFallback(reason = '') {
+    if (!this.isBullActive && !this.redisClient && !this.bullQueue && !this.bullWorker) return;
+    this.isBullActive = false;
+    console.warn(`[PIPELINE-B-QUEUE] Disabling BullMQ/Redis and switching to local concurrency queue (${reason || 'redis unavailable'}).`);
+    const worker = this.bullWorker;
+    const queue = this.bullQueue;
+    const client = this.redisClient;
+    this.bullWorker = null;
+    this.bullQueue = null;
+    this.redisClient = null;
+    try { await worker?.close?.(); } catch (_) {}
+    try { await queue?.close?.(); } catch (_) {}
+    try { client?.disconnect?.(); } catch (_) {}
+  }
+
   async _initBullMQ() {
+    if (process.env.DISABLE_REDIS_QUEUES === '1' || process.env.PIPELINE_B_USE_REDIS === '0') {
+      console.log('[PIPELINE-B-QUEUE] Redis queues disabled by env — using in-memory concurrency queue.');
+      return;
+    }
     const redisUrl = resolveRedisUrl({ allowLocalDefault: false });
     if (!redisUrl) {
       console.log('[PIPELINE-B-QUEUE] No REDIS_URL/REDISHOST set — using in-memory concurrency queue.');
@@ -57,7 +76,11 @@ export class PipelineBJobQueue {
       const { Queue, Worker } = await import('bullmq');
       this.redisClient = await createBullRedisConnection(redisUrl);
       this.redisClient.on('error', (err) => {
-        console.warn('[PIPELINE-B-REDIS] Redis notice:', err.message);
+        const msg = err?.message || String(err);
+        console.warn('[PIPELINE-B-REDIS] Redis notice:', msg);
+        if (/max number of clients|max clients/i.test(msg)) {
+          void this._disableBullFallback(msg);
+        }
       });
 
       this.bullQueue = new Queue('pipeline-b-jobs', {
@@ -173,9 +196,18 @@ export class PipelineBJobQueue {
         );
 
         this.bullWorker.on('error', (err) => {
-          console.warn('[PIPELINE-B-WORKER] Worker notice:', err.message);
+          const msg = err?.message || String(err);
+          console.warn('[PIPELINE-B-WORKER] Worker notice:', msg);
+          if (/max number of clients|max clients/i.test(msg)) {
+            void this._disableBullFallback(msg);
+          }
         });
       }
+
+      // Release Redis connections cleanly when Cloud Run scales down or replaces a revision
+      const cleanupOnSignal = () => { void this._disableBullFallback('process shutdown'); };
+      process.once('SIGTERM', cleanupOnSignal);
+      process.once('SIGINT', cleanupOnSignal);
 
       this.isBullActive = true;
       console.log(`[PIPELINE-B-QUEUE] ✅ BullMQ + Redis active (${workerDisabled ? 'producer-only' : `concurrency: ${this.maxConcurrent}`})`);
@@ -226,16 +258,22 @@ export class PipelineBJobQueue {
     };
 
     if (this.isBullActive && this.bullQueue) {
-      if (typeof runnerFn === 'function') {
-        this._localRunnerMap.set(runId, runnerFn);
+      try {
+        if (typeof runnerFn === 'function') {
+          this._localRunnerMap.set(runId, runnerFn);
+        }
+        await this.saveState(initialJob);
+        await this.bullQueue.add(
+          'process-video',
+          { runId, videoPath, cloudVideoUrl, privateSourceKey, userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId },
+          { jobId: runId }
+        );
+        return await this.getJobStatus(runId);
+      } catch (redisErr) {
+        console.warn('[PIPELINE-B-QUEUE] Redis enqueue failed, falling back to local concurrency queue:', redisErr?.message);
+        this._localRunnerMap.delete(runId);
+        await this._disableBullFallback(redisErr?.message || 'enqueue error');
       }
-      await this.saveState(initialJob);
-      await this.bullQueue.add(
-        'process-video',
-        { runId, videoPath, cloudVideoUrl, privateSourceKey, userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId },
-        { jobId: runId }
-      );
-      return await this.getJobStatus(runId);
     }
 
     // In-memory fallback

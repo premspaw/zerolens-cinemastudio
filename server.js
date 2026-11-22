@@ -547,24 +547,57 @@ let updateJobStatus = async (jobId, state, data = null, error = null) => {
 
 let getJobStatus = async (jobId) => inMemoryJobStatus.get(jobId) || null;
 
-if (REDIS_URL && await isRedisReachable(REDIS_URL, 3000)) {
+const disableRedisQueues = process.env.DISABLE_REDIS_QUEUES === '1';
+if (!disableRedisQueues && REDIS_URL && await isRedisReachable(REDIS_URL, 3000)) {
     try {
         const { Queue, Worker } = await import('bullmq');
         const redisConn = await createBullRedisConnection(REDIS_URL);
         isRedisConnected = true;
+        let imageWorker = null;
+        let videoWorker = null;
+        const disableServerRedis = (reason) => {
+            if (!isRedisConnected) return;
+            isRedisConnected = false;
+            console.warn(`[REDIS] Disabling BullMQ queues and falling back to in-memory status (${reason}).`);
+            imageQueue = null;
+            videoQueue = null;
+            try { imageWorker?.close?.().catch(() => {}); } catch (_) {}
+            try { videoWorker?.close?.().catch(() => {}); } catch (_) {}
+            try { redisConn?.disconnect?.(); } catch (_) {}
+        };
         redisConn.on('error', (err) => {
-            console.warn('[REDIS] Error:', err.message);
+            const msg = err?.message || String(err);
+            console.warn('[REDIS] Error:', msg);
+            if (/max number of clients|max clients/i.test(msg)) {
+                disableServerRedis(msg);
+            }
         });
+        process.once('SIGTERM', () => disableServerRedis('SIGTERM'));
+        process.once('SIGINT', () => disableServerRedis('SIGINT'));
 
+        const memUpdateJobStatus = updateJobStatus;
+        const memGetJobStatus = getJobStatus;
         updateJobStatus = async (jobId, state, data = null, error = null) => {
-            const previous=await getJobStatus(jobId);
-            if(previous?.userId && data?.userId && previous.userId!==data.userId)throw new Error('Job owner mismatch');
-            const statusData = { ...previous, ...data, state, timestamp: Date.now(), error };
-            await redisConn.set(`job-status:${jobId}`, JSON.stringify(statusData), 'EX', 3600);
+            if (!isRedisConnected) return memUpdateJobStatus(jobId, state, data, error);
+            try {
+                const previous = await getJobStatus(jobId);
+                if (previous?.userId && data?.userId && previous.userId !== data.userId) throw new Error('Job owner mismatch');
+                const statusData = { ...previous, ...data, state, timestamp: Date.now(), error };
+                await redisConn.set(`job-status:${jobId}`, JSON.stringify(statusData), 'EX', 3600);
+            } catch (err) {
+                if (/max number of clients|max clients/i.test(err?.message || '')) disableServerRedis(err.message);
+                return memUpdateJobStatus(jobId, state, data, error);
+            }
         };
         getJobStatus = async (jobId) => {
-            const str = await redisConn.get(`job-status:${jobId}`);
-            return str ? JSON.parse(str) : null;
+            if (!isRedisConnected) return memGetJobStatus(jobId);
+            try {
+                const str = await redisConn.get(`job-status:${jobId}`);
+                return str ? JSON.parse(str) : memGetJobStatus(jobId);
+            } catch (err) {
+                if (/max number of clients|max clients/i.test(err?.message || '')) disableServerRedis(err.message);
+                return memGetJobStatus(jobId);
+            }
         };
 
         const queuePruningDefaults = {
@@ -576,7 +609,7 @@ if (REDIS_URL && await isRedisReachable(REDIS_URL, 3000)) {
 
         const CONCURRENCY = parseInt(process.env.QUEUE_CONCURRENCY || '5', 10);
 
-        new Worker('image-generation', async (job) => {
+        imageWorker = new Worker('image-generation', async (job) => {
             const { reqBody } = job.data;
             console.log(`[WORKER] Starting image job ${job.id} for model ${reqBody.model}`);
             await updateJobStatus(job.id, 'processing');
@@ -607,7 +640,7 @@ if (REDIS_URL && await isRedisReachable(REDIS_URL, 3000)) {
             return { url: finalUrl };
         }, { connection: redisConn, concurrency: CONCURRENCY });
 
-        new Worker('video-generation', async (job) => {
+        videoWorker = new Worker('video-generation', async (job) => {
             const { reqBody } = job.data;
             const { provider = 'veo' } = reqBody;
             console.log(`[WORKER] Starting video job ${job.id} | provider: ${provider}`);

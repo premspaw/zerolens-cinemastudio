@@ -1003,7 +1003,9 @@ export function createRenderExportRouter(ctx) {
             }
 
             if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
-            fs.copyFileSync(finalMp4Path, cachedMp4Path);
+            const tmpCachePath = `${cachedMp4Path}.${process.pid}.${Date.now()}.tmp`;
+            fs.copyFileSync(finalMp4Path, tmpCachePath);
+            fs.renameSync(tmpCachePath, cachedMp4Path);
           } finally {
             try {
               if (workDirToClean && workDirToClean.includes('zerolens-clay-a6-')) {
@@ -1090,11 +1092,13 @@ export function createRenderExportRouter(ctx) {
     }
     const filePath = path.join(STORYBANK_DIR, 'renders', `${safeHash}.mp4`);
     const downloadPath = `/api/render-video/file/${safeHash}`;
-    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
+    if (!inflightRenders.has(safeHash) && fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
+      const stCached = renderStatusCache.get(safeHash);
       const existingR2Url =
-        typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function'
+        stCached?.r2Url ||
+        (typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function'
           ? storage.getPublicUrl(`renders/${safeHash}.mp4`)
-          : null;
+          : null);
       return res.json({ success: true, renderHash: safeHash, status: 'ready', progress: 1, downloadPath, ...(existingR2Url ? { r2Url: existingR2Url } : {}) });
     }
     const st = renderStatusCache.get(safeHash);

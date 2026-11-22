@@ -62,6 +62,9 @@ if (-not $envMap.Contains("EDITS_QUEUE_CONCURRENCY")) { $envMap["EDITS_QUEUE_CON
 if (-not $envMap.Contains("PIPELINE_B_CONCURRENCY")) { $envMap["PIPELINE_B_CONCURRENCY"] = "2" }
 if (-not $envMap.Contains("RENDER_TABS")) { $envMap["RENDER_TABS"] = "2" }
 if (-not $envMap.Contains("FFMPEG_THREADS")) { $envMap["FFMPEG_THREADS"] = "4" }
+# Cloud Run uses --session-affinity + R2 persistence; disable BullMQ Redis connections by default
+# so multi-instance Cloud Run + Railway never exhaust free/starter Redis max-client limits.
+if (-not $envMap.Contains("DISABLE_REDIS_QUEUES")) { $envMap["DISABLE_REDIS_QUEUES"] = "1" }
 
 $ImageTag = "$Region-docker.pkg.dev/$ProjectId/$RepoName/${ServiceName}:latest"
 
