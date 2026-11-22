@@ -4,99 +4,99 @@ export const NOINDEX_ROUTES = new Set(['/auth', '/settings', '/assets', '/mobile
 
 export const SEO_ROUTE_META = {
   '/': {
-    title: 'ZeroLens | AI Reel Editor, Kinetic Typography, UGC Ads & Cinema Studio',
+    title: 'ZeroLens | Cinematic AI Video Studio, UGC Ads & AI Reel Editor',
     description:
-      'Create kinetic typography reels, AI talking-head edits, UGC video ads, AI cinema scenes, avatars, 4K images, remix swaps, and brand voiceovers with ZeroLens.',
+      'Create cinematic AI videos with camera controls, consistent AI characters, UGC product ads, and kinetic typography reels in one studio. Pay-as-you-go credits, no lock-in.',
     canonical: `${BASE_URL}/`,
+  },
+  '/cinematic-studio': {
+    title: 'AI Cinema Studio & Camera Controls | ZeroLens',
+    description:
+      'Direct cinematic AI videos with camera pans, dollies, lens control, lighting, and multi-shot film sequencing in ZeroLens Cinema Studio.',
+    canonical: `${BASE_URL}/cinematic-studio`,
+  },
+  '/ugc': {
+    title: 'AI UGC Video Ad Generator & Creator Ads | ZeroLens',
+    description:
+      'Turn a product link or photo into high-converting UGC video ads with AI creators, lip-synced voiceovers, hooks, and B-roll in minutes.',
+    canonical: `${BASE_URL}/ugc`,
+  },
+  '/ads-studio': {
+    title: 'AI Product Commercial & 360° Ad Studio | ZeroLens',
+    description:
+      'Create studio-grade product commercials with 360° turntable spins, macro probe-lens shots, high-speed motion, and ad voiceovers.',
+    canonical: `${BASE_URL}/ads-studio`,
+  },
+  '/ai-influencer': {
+    title: 'Consistent AI Character & Influencer Studio | ZeroLens',
+    description:
+      'Build consistent virtual AI influencers with locked face identity, custom outfits, voices, and multi-scene short-form videos.',
+    canonical: `${BASE_URL}/ai-influencer`,
   },
   '/edits': {
     title: 'AI Reel Editor & Kinetic Typography | ZeroLens',
     description:
-      'Turn raw talking-head clips and scripts into viral 9:16 reels with auto jump cuts, Hormozi-style kinetic captions, and AI sound effects.',
+      'Auto-edit talking-head videos into viral 9:16 reels with jump cuts, Hormozi-style kinetic captions, animated B-roll, and AI sound effects.',
     canonical: `${BASE_URL}/edits`,
   },
-  '/ai': {
-    title: 'AI Video & Story Director | ZeroLens',
-    description:
-      'Direct multi-scene AI videos, storyboards, and motion reels from a single prompt using ZeroLens AI Studio.',
-    canonical: `${BASE_URL}/ai`,
-  },
   '/image': {
-    title: '4K AI Image Studio & Product Photography | ZeroLens',
+    title: '4K AI Image & Editorial Product Studio | ZeroLens',
     description:
-      'Generate studio-grade 4K product photos, brand visuals, and editorial portraits with ZeroLens AI Image Studio.',
+      'Generate photorealistic 4K product photography, fashion editorials, and consistent brand visuals with ZeroLens AI Image Studio.',
     canonical: `${BASE_URL}/image`,
   },
-  '/ugc': {
-    title: 'AI UGC Video Ad Generator | ZeroLens',
-    description:
-      'Create high-converting UGC creator video ads with AI actors, scripts, voiceovers, and B-roll in minutes.',
-    canonical: `${BASE_URL}/ugc`,
-  },
   '/avatar-studio': {
-    title: 'AI Avatar Studio & Talking Avatars | ZeroLens',
+    title: 'AI Talking Avatar & Lip-Sync Studio | ZeroLens',
     description:
-      'Build lifelike talking AI avatars with lip-synced voiceovers and custom backgrounds for ads, courses, and reels.',
+      'Create lifelike talking AI avatars with studio lip-sync, natural expressions, and custom brand backgrounds for ads, courses, and reels.',
     canonical: `${BASE_URL}/avatar-studio`,
   },
-  '/cinematic-studio': {
-    title: 'AI Cinema Studio & Film Director | ZeroLens',
-    description:
-      'Direct cinematic scenes, camera moves, lighting, and multi-shot film sequences with ZeroLens AI Cinema Studio.',
-    canonical: `${BASE_URL}/cinematic-studio`,
-  },
-  '/marketing': {
-    title: 'AI Marketing & Carousel Studio | ZeroLens',
-    description:
-      'Design high-retention social media carousels, ad creatives, and campaign visuals powered by ZeroLens AI.',
-    canonical: `${BASE_URL}/marketing`,
-  },
-  '/ads-studio': {
-    title: 'AI Product Ads & Commercial Studio | ZeroLens',
-    description:
-      'Turn any product photo into a high-speed commercial video ad with 360 turntable shots, macro angles, and voiceover.',
-    canonical: `${BASE_URL}/ads-studio`,
-  },
-  '/templates': {
-    title: 'AI Video & Reel Templates | ZeroLens',
-    description:
-      'Browse ready-to-render 9:16 reel templates, paper-card explainers, claymation stories, and anime blitz formats.',
-    canonical: `${BASE_URL}/templates`,
-  },
   '/remix': {
-    title: 'AI Video & Object Remix Swap | ZeroLens',
+    title: 'AI Video Swap, Outfit & Object Remix | ZeroLens',
     description:
-      'Swap products, outfits, subjects, or backgrounds inside existing images and videos with ZeroLens Remix.',
+      'Swap products, outfits, subjects, or backgrounds inside existing images and videos while preserving lighting and motion.',
     canonical: `${BASE_URL}/remix`,
   },
-  '/ai-influencer': {
-    title: 'AI Influencer Creator Studio | ZeroLens',
+  '/ai': {
+    title: 'Multi-Model AI Video & Story Director | ZeroLens',
     description:
-      'Create consistent virtual AI influencers with custom faces, outfits, voices, and daily short-form reels.',
-    canonical: `${BASE_URL}/ai-influencer`,
+      'Generate text-to-video and image-to-video storyboards across top AI video models in one unified creative workspace.',
+    canonical: `${BASE_URL}/ai`,
   },
-  '/mcp-connection': {
-    title: 'ZeroLens MCP Integration for ChatGPT & AI Agents | ZeroLens',
+  '/marketing': {
+    title: 'AI Marketing, Carousels & Ad Creative Studio | ZeroLens',
     description:
-      'Connect ZeroLens AI Studio to ChatGPT and MCP-compatible AI agents for automated image and video generation.',
-    canonical: `${BASE_URL}/mcp-connection`,
+      'Produce scroll-stopping social carousels, campaign visuals, and multi-format ad creatives from a single brand brief.',
+    canonical: `${BASE_URL}/marketing`,
+  },
+  '/templates': {
+    title: 'Viral 9:16 AI Video & Reel Templates | ZeroLens',
+    description:
+      'Render ready-made 9:16 video templates including paper-card explainers, claymation stories, anime blitz reels, and stick-figure animations.',
+    canonical: `${BASE_URL}/templates`,
   },
   '/brand-voice': {
-    title: 'AI Brand Voice & Voice Cloning Studio | ZeroLens',
+    title: 'AI Brand Voice, Voiceover & SFX Studio | ZeroLens',
     description:
-      'Generate studio-quality narration, voiceovers, and consistent brand voices in multiple languages.',
+      'Create studio-grade voiceovers, cloned brand voices, and beat-synced sound effects in English and regional languages.',
     canonical: `${BASE_URL}/brand-voice`,
   },
   '/script-writer': {
-    title: 'AI Reel & Ad Script Writer | ZeroLens',
+    title: 'AI Viral Hook, Reel & UGC Script Writer | ZeroLens',
     description:
-      'Write high-retention hooks, short-form reel scripts, and UGC ad copy tailored to your brand.',
+      'Generate high-retention 0–2s hooks, short-form reel scripts, and UGC ad copy structured for Instagram Reels, TikTok, and Shorts.',
     canonical: `${BASE_URL}/script-writer`,
   },
-  '/pricing': {
-    title: 'Pricing & Pay-As-You-Go Credits | ZeroLens',
+  '/mcp-connection': {
+    title: 'ZeroLens MCP for ChatGPT & AI Agents | ZeroLens',
     description:
-      'Simple pay-as-you-go credit packs for AI video generation, reel editing, 4K images, and UGC ads on ZeroLens.',
+      'Connect ZeroLens to ChatGPT and MCP-compatible AI agents to automate cinematic video, UGC ad, and 4K image generation.',
+    canonical: `${BASE_URL}/mcp-connection`,
+  },
+  '/pricing': {
+    title: 'Pay-As-You-Go AI Video Credits & Pricing | ZeroLens',
+    description:
+      'Flexible pay-as-you-go credits for AI cinema, UGC ads, reel editing, and 4K images on ZeroLens—no forced monthly lock-in.',
     canonical: `${BASE_URL}/pricing`,
   },
 };

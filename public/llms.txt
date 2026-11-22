@@ -1,14 +1,36 @@
 # ZeroLens
 
-> ZeroLens is a web-based AI video creation studio for creating and editing video content, including product and UGC ads, fashion reels, food videos, real estate tours, and cinematic projects.
+> ZeroLens (https://zerolens.in) is an all-in-one web-based AI video creation studio for cinematic AI videos with camera controls, consistent AI characters & influencers, UGC product ads, 360° commercials, 4K product photography, and 9:16 kinetic typography reel editing — with pay-as-you-go credits and ChatGPT MCP integration.
 
-## Public pages
+## Core Studio Pages
 
-- [Home](https://zerolens.in/): Overview of the ZeroLens creative studio.
+- [Home](https://zerolens.in/): Overview of ZeroLens AI Video Studio, UGC Ads, Cinema Studio & AI Reel Editor.
+- [AI Cinema Studio](https://zerolens.in/cinematic-studio): Direct cinematic AI videos with camera pans, dollies, lens control, lighting, and multi-shot sequencing.
+- [AI UGC Video Ad Generator](https://zerolens.in/ugc): Turn product links or photos into high-converting UGC creator ads with lip-synced voiceovers and B-roll.
+- [AI Product Commercial & 360° Ad Studio](https://zerolens.in/ads-studio): Studio-grade product commercials with 360° turntable spins, macro probe-lens shots, and ad voiceovers.
+- [Consistent AI Character & Influencer Studio](https://zerolens.in/ai-influencer): Build consistent virtual AI influencers with locked face identity, custom outfits, and voices.
+- [AI Reel Editor & Kinetic Typography](https://zerolens.in/edits): Auto-edit talking-head videos into viral 9:16 reels with jump cuts, Hormozi-style kinetic captions, and AI sound effects.
+- [4K AI Image & Editorial Product Studio](https://zerolens.in/image): Generate photorealistic 4K product photography, fashion editorials, and brand visuals.
+- [AI Talking Avatar & Lip-Sync Studio](https://zerolens.in/avatar-studio): Create lifelike talking AI avatars with studio lip-sync and custom backgrounds.
+- [AI Video Swap, Outfit & Object Remix](https://zerolens.in/remix): Swap products, outfits, subjects, or backgrounds inside images and videos.
+- [Multi-Model AI Video & Story Director](https://zerolens.in/ai): Generate text-to-video and image-to-video storyboards across top AI video models.
+- [AI Marketing & Carousel Studio](https://zerolens.in/marketing): Produce social carousels, campaign visuals, and multi-format ad creatives.
+- [Viral 9:16 AI Video & Reel Templates](https://zerolens.in/templates): Ready-to-render 9:16 paper-card, claymation, anime blitz, and stick-figure templates.
+- [AI Brand Voice & SFX Studio](https://zerolens.in/brand-voice): Studio voiceovers, cloned brand voices, and beat-synced sound effects.
+- [AI Viral Hook & Script Writer](https://zerolens.in/script-writer): High-retention 0–2s hooks, short-form reel scripts, and UGC ad copy.
+- [ZeroLens MCP for ChatGPT & AI Agents](https://zerolens.in/mcp-connection): Connect ZeroLens to ChatGPT and MCP-compatible agents.
+- [Pay-As-You-Go Pricing & Credits](https://zerolens.in/pricing): Flexible pay-as-you-go credit packs without forced monthly lock-in.
+
+## Comparison & Industry Pages
+
+- [Higgsfield AI Alternative](https://zerolens.in/higgsfield-alternative): Side-by-side comparison of ZeroLens vs. Higgsfield AI (Cinema Studio, Consistent Characters, UGC Ads, Kinetic Reel Editor, Pay-As-You-Go Pricing).
 - [AI food videos](https://zerolens.in/food): Food, restaurant, and menu video workflow.
 - [AI fashion videos](https://zerolens.in/fashion): Fashion reels, lookbooks, and product lifestyle videos.
 - [Real estate videos](https://zerolens.in/real-estate): Property tours and real estate marketing videos.
 - [AI cinema](https://zerolens.in/cinema): Cinematic projects and filmmaking workflows.
+
+## Legal & Support
+
 - [Privacy](https://zerolens.in/privacy.html)
 - [Terms](https://zerolens.in/terms.html)
 - [Support](https://zerolens.in/support.html)

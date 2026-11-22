@@ -787,6 +787,7 @@ app.get('/real-estate', (req, res) => res.set('Cache-Control', 'no-cache, no-sto
 app.get('/fashion', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'fashion', 'index.html')));
 app.get('/food', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'food', 'index.html')));
 app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'cinema', 'index.html')));
+app.get('/higgsfield-alternative', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'higgsfield-alternative', 'index.html')));
 
 // Serve public static assets (logos, favicons, challenge verification files) directly
 app.use(express.static(path.join(__dirname, 'public'), {
