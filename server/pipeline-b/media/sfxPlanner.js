@@ -1,159 +1,102 @@
-// server/pipeline-b/media/sfxPlanner.js — AI Sound Effects Director for Pipeline B
+// server/pipeline-b/media/sfxPlanner.js — ElevenLabs SFX v3 Director for Pipeline B
+// Implements .agents/skills/sfx-director (SKILL.md + pipeline-b-integration.md + scripts/sfx_tool.py).
+// Pure ElevenLabs SFX v3 + physical-source palettes + onset/peak alignment + voice ducking (no Earshot/Openverse/synth bloops).
 // Strict ZeroLens Law: File must remain <= 600 lines.
 
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
-import { getArgonGenAIClient } from '../brain/argonDirector.js';
 import {
+  ELEVENLABS_SFX_CACHE_DIR,
   isElevenLabsSfxConfigured,
+  generateSfxClipFile,
   renderTimelineSoundtrackWithElevenLabs,
 } from '../../services/elevenLabsSfxService.js';
+import {
+  pickSfxPalette,
+  pickFreshPaletteVariant,
+  ensureFreshSfxPrompt,
+  SFX_SAFETY_SUFFIX,
+} from '../../services/sfxCatalogPalettes.js';
 
-/**
- * Synthesizes a valid minimal PCM 16-bit stereo WAV buffer
- * as a guaranteed offline fallback if Python/Earshot is unavailable.
- */
-function createFallbackPcmWav(duration = 10, cueTimes = [0.1, 3.0, 6.0]) {
-  const sampleRate = 44100;
-  const numChannels = 2;
-  const numSamples = Math.floor(sampleRate * Math.max(1, duration));
-  const dataSize = numSamples * numChannels * 2;
-  const buffer = Buffer.alloc(44 + dataSize);
+const SFX_TOOL_PATH = path.join(process.cwd(), '.agents', 'skills', 'sfx-director', 'scripts', 'sfx_tool.py');
 
-  // RIFF header
-  buffer.write('RIFF', 0);
-  buffer.writeUInt32LE(36 + dataSize, 4);
-  buffer.write('WAVE', 8);
-
-  // fmt subchunk
-  buffer.write('fmt ', 12);
-  buffer.writeUInt32LE(16, 16); // subchunk1 size
-  buffer.writeUInt16LE(1, 20); // PCM
-  buffer.writeUInt16LE(numChannels, 22);
-  buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * numChannels * 2, 28); // byte rate
-  buffer.writeUInt16LE(numChannels * 2, 32); // block align
-  buffer.writeUInt16LE(16, 34); // bits per sample
-
-  // data subchunk
-  buffer.write('data', 36);
-  buffer.writeUInt32LE(dataSize, 40);
-
-  // Generate soft, subtle procedural bloop/pop clicks at specified cue timestamps
-  const popSamples = Math.floor(sampleRate * 0.08); // 80ms gentle pop
-  cueTimes.forEach((t) => {
-    const startSample = Math.floor(t * sampleRate);
-    for (let i = 0; i < popSamples; i++) {
-      const idx = startSample + i;
-      if (idx < numSamples) {
-        const progress = i / popSamples;
-        // Pitch envelope: 420Hz dropping to 180Hz with exponential decay
-        const freq = 420 - progress * 240;
-        const env = Math.exp(-progress * 6);
-        const sampleVal = Math.sin((2 * Math.PI * freq * i) / sampleRate) * env * 0.12 * 32767;
-        const intVal = Math.max(-32768, Math.min(32767, Math.floor(sampleVal)));
-        const offset = 44 + idx * 4;
-        buffer.writeInt16LE(intVal, offset);
-        buffer.writeInt16LE(intVal, offset + 2);
-      }
-    }
-  });
-
-  return buffer;
-}
-
-/**
- * Calls ZeroLens Earshot Python DSP engine to compose and render
- * commercial-safe CC0 sound effects ducked under speaker speech.
- */
-function runEarshotPythonScript(payload, timeoutMs = 35000) {
+function runPythonSfxTool(args = [], timeoutMs = 45000) {
   return new Promise((resolve) => {
-    const scriptPath = path.join(process.cwd(), 'server', 'routes', 'earshotRenderer.py');
-    if (!fs.existsSync(scriptPath)) {
-      return resolve({ success: false, error: 'earshotRenderer.py not found' });
+    if (!fs.existsSync(SFX_TOOL_PATH)) {
+      return resolve({ ok: false, code: -1, stdout: '', stderr: 'sfx_tool.py not found' });
     }
-
     const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
-    const child = spawn(pyBin, [scriptPath], {
+    const child = spawn(pyBin, [SFX_TOOL_PATH, ...args], {
       cwd: process.cwd(),
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch {}
-      resolve({ success: false, error: 'Earshot audio render timed out' });
+      resolve({ ok: false, code: -1, stdout, stderr: 'sfx_tool.py timed out' });
     }, timeoutMs);
-
     child.stdout.on('data', (d) => { stdout += d.toString(); });
     child.stderr.on('data', (d) => { stderr += d.toString(); });
-
     child.on('error', (err) => {
       clearTimeout(timer);
-      resolve({ success: false, error: err.message });
+      resolve({ ok: false, code: -1, stdout, stderr: err.message });
     });
-
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0 && stdout.trim()) {
-        try {
-          const parsed = JSON.parse(stdout.trim());
-          resolve(parsed);
-        } catch {
-          resolve({ success: false, error: 'Invalid JSON from Earshot' });
-        }
-      } else {
-        resolve({ success: false, error: stderr || `Exit ${code}` });
-      }
+      resolve({ ok: code === 0, code, stdout, stderr });
     });
-
-    try {
-      child.stdin.write(JSON.stringify(payload));
-      child.stdin.end();
-    } catch (writeErr) {
-      clearTimeout(timer);
-      resolve({ success: false, error: writeErr.message });
-    }
   });
 }
 
-function expandArgonEventPrompt(ev, sceneText = '') {
-  if (ev?.prompt && String(ev.prompt).trim().length > 4) {
-    return String(ev.prompt).trim();
+async function runWithConcurrency(items, concurrency, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+function mapArgonTypeToFn(rawType = '', isLast = false, isFirst = false, isFullScreen = false) {
+  const t = String(rawType || '').toUpperCase();
+  if (isFirst) return { fnKey: 'opener_hit', category: 'opener_hit', tier: 'S', gainDb: -11, maxLenSec: 0.75 };
+  if (isLast || t === 'SUCCESS_CHORD' || t === 'DING') {
+    return { fnKey: 'ending_tail', category: 'ending_tail', tier: 'S', gainDb: -12, maxLenSec: 1.4 };
   }
-  const type = String(ev?.type || '').toUpperCase();
-  if (type === 'WHOOSH' || type === 'WHOOSH_IN' || type === 'TRANSITION') {
-    return 'Smooth crisp airy UI whoosh transition swish, dry studio, no music, no voices';
+  if (t === 'WHOOSH' || t === 'WHOOSH_IN' || t === 'TRANSITION' || isFullScreen) {
+    return { fnKey: 'transition_whoosh', category: 'transition_whoosh', tier: 'A', gainDb: -14, maxLenSec: 0.55 };
   }
-  if (type === 'RISER') {
-    return 'Subtle short tension riser air swell, clean modern studio, no music, no voices';
+  if (t === 'CASH_REGISTER' || t === 'STAT' || t === 'COUNTER') {
+    return { fnKey: 'stat_reveal', category: 'text_pop', tier: 'B', gainDb: -17, maxLenSec: 0.45 };
   }
-  if (type === 'SUCCESS_CHORD' || type === 'DING') {
-    return 'Clean bright glass bell chime notification ding, dry studio, no music, no voices';
+  if (t === 'KEYBOARD' || t === 'NOTIFICATION' || t === 'UI') {
+    return { fnKey: 'ui_tap', category: 'ui_tap', tier: 'B', gainDb: -19, maxLenSec: 0.25 };
   }
-  if (type === 'IMPACT') {
-    return 'Punchy muted sub thud impact accent, dry close mic, no music, no voices';
+  if (t === 'IMPACT' || t === 'WRONG' || t === 'WARNING') {
+    return { fnKey: 'wrong_knock', category: 'text_pop', tier: 'B', gainDb: -18, maxLenSec: 0.3 };
   }
-  if (type === 'CASH_REGISTER') {
-    return 'Crisp metallic coin chink cash accent, dry studio, no music, no voices';
+  return { fnKey: 'text_pop', category: 'text_pop', tier: 'B', gainDb: -18, maxLenSec: 0.3 };
+}
+
+function speechOverlapSec(words, a, b) {
+  let tot = 0;
+  for (const w of words) {
+    const s = Number(w.s) || 0;
+    const e = Number(w.e) || s;
+    tot += Math.max(0, Math.min(b, e) - Math.max(a, s));
   }
-  if (type === 'NOTIFICATION') {
-    return 'Soft modern smartphone notification tap chime, dry studio, no music, no voices';
-  }
-  if (type === 'KEYBOARD') {
-    return 'Brief subtle mechanical keyboard typing click burst, dry studio, no music, no voices';
-  }
-  if (type === 'FOLEY' && sceneText) {
-    return `Subtle realistic close foley sound for ${sceneText.slice(0, 60)}, no music, no voices`;
-  }
-  return 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices';
+  return tot;
 }
 
 /**
- * Plans and renders the complete sound effects track (sfx.wav) for Pipeline B
- * using Argon's exact sfxEvents/scenes -> ElevenLabs SFX v3 (with Earshot CC0 fallback).
+ * Plans, lints, generates (via ElevenLabs SFX v3), and aligns/mixes the complete sound
+ * effects track (sfx.wav) for Pipeline B following .agents/skills/sfx-director.
  */
 export async function generatePipelineBSoundEffects({
   runDir,
@@ -167,7 +110,20 @@ export async function generatePipelineBSoundEffects({
   const targetWavPath = path.join(runDir, 'sfx.wav');
   const safeDuration = Math.max(1, Number(duration) || 10);
 
-  // 1. Structure scene beats strictly on Argon's EDL timeline & map Argon's sfxEvents/sfxCues by timestamp
+  if (!isElevenLabsSfxConfigured()) {
+    if (typeof onLog === 'function') {
+      onLog('SFX_SKIPPED_NO_ELEVENLABS_KEY', { duration: safeDuration });
+    }
+    return {
+      success: true,
+      soundEffectsUrl: null,
+      cues: [],
+      cueCount: 0,
+      wavPath: null,
+      duration: safeDuration,
+    };
+  }
+
   const scenes = manifest?.scenes || editPlan?.scenes || [];
   const edlSegments = manifest?.edlSegments || editPlan?.edlSegments || [];
   const argonEvents = Array.isArray(manifest?.sfxEvents) && manifest.sfxEvents.length > 0
@@ -175,243 +131,336 @@ export async function generatePipelineBSoundEffects({
     : Array.isArray(editPlan?.sfxEvents)
     ? editPlan.sfxEvents
     : [];
+  const rawEditWords = Array.isArray(manifest?.editWords)
+    ? manifest.editWords
+    : Array.isArray(editPlan?.editWords)
+    ? editPlan.editWords
+    : [];
 
+  // 1. Build words.json & events.json on the FINAL edit timeline (pipeline-b-integration.md §2)
+  const wordsJson = rawEditWords
+    .filter((w) => w && Number.isFinite(Number(w.start)))
+    .map((w) => ({
+      w: String(w.word || w.text || '').trim(),
+      s: +Number(w.start).toFixed(3),
+      e: +Math.max(Number(w.start) + 0.06, Number(w.end) || Number(w.start) + 0.25).toFixed(3),
+    }))
+    .filter((w) => w.w.length > 0);
+
+  const firstWordSec = wordsJson.length > 0 ? wordsJson[0].s : 0.6;
   const segmentCount = Math.max(scenes.length, edlSegments.length);
-  const editWords = Array.isArray(manifest?.editWords) ? manifest.editWords : [];
-  const MIN_CUE_SPACING_SEC = 2.2;
-  let lastAcceptedCueTime = -999;
+  const eventsJson = [];
 
-  // Helper: nudge SFX slightly away from the middle of a stressed/long spoken word (len >= 6)
-  // so sound effects never mask key spoken words.
-  const alignCueAroundKeyWords = (absTime) => {
-    const hit = editWords.find(
-      (w) =>
-        String(w.word || '').replace(/[^a-zA-Z0-9]/g, '').length >= 6 &&
-        absTime > Number(w.start) + 0.04 &&
-        absTime < Number(w.end) - 0.04
-    );
-    if (!hit) return absTime;
-    return Math.max(0, +(Number(hit.start) - 0.03).toFixed(2));
-  };
+  for (let i = 0; i < segmentCount; i++) {
+    const sc = scenes.find((s) => Number(s?.segIdx) === i) || scenes[i] || {};
+    const edl = edlSegments[i] || {};
+    const eventId = edl.eventId || sc.eventId || `ov-${i + 1}`;
+    const tIn = +(typeof edl.editStart === 'number' ? edl.editStart : i * (safeDuration / Math.max(1, segmentCount))).toFixed(3);
+    const tOut = +(typeof edl.editEnd === 'number' ? edl.editEnd : (i + 1) * (safeDuration / Math.max(1, segmentCount))).toFixed(3);
+    const segDur = Math.max(0.25, tOut - tIn);
+    const isFullScreen = edl.layout === 'full_broll_cutaway' || edl.placement === 'fullscreen' || sc.placement === 'fullscreen';
+    const isCleanSpeaker =
+      (edl.placement === 'none' || edl.layout === 'jump_cut_only') && sc.shouldAnimate !== true && !isFullScreen;
 
-  const beats = segmentCount > 0
-    ? Array.from({ length: segmentCount }, (_, i) => {
-        const sc = scenes.find((s) => Number(s?.segIdx) === i) || scenes[i] || {};
-        const edl = edlSegments[i] || {};
-        const eventId = edl.eventId || sc.eventId || `ov-${i + 1}`;
-        const bStart = typeof edl.editStart === 'number' ? edl.editStart : i * (safeDuration / segmentCount);
-        const bEnd = typeof edl.editEnd === 'number' ? edl.editEnd : (i + 1) * (safeDuration / segmentCount);
-        const segDur = Math.max(0.25, bEnd - bStart);
-        const script = sc.subtitle || sc.spokenDialogue || sc.title || '';
-        const headline = sc.title || `Scene ${i + 1}`;
-        const visualDesc = sc.visualDesc || sc.motionIntent || edl.motionIntent || sc.metaphor || '';
-
-        // 1A. Collect explicit scene-level cues or Argon timeline sfxEvents belonging to this beat
-        let sfxCues = [];
-        if (Array.isArray(sc.sfxCues) && sc.sfxCues.length > 0) {
-          sfxCues = sc.sfxCues
-            .filter((c) => c && (c.prompt || c.query))
-            .map((c) => ({
-              eventId,
-              query: String(c.prompt || c.query).trim(),
-              category: c.category || 'design',
-              durationSec: Number(c.durationSeconds || c.durationSec) || 0.85,
-              reason: c.reason || '',
-              offsetSec: +Math.min(Math.max(0, Number(c.offsetSec) || 0), Math.max(0, segDur - 0.15)).toFixed(2),
-            }));
-        }
-
-        if (argonEvents.length > 0) {
-          const matchingEvents = argonEvents.filter((ev) => {
-            if (ev?.eventId && ev.eventId === eventId) return true;
-            if (typeof ev?.segIdx === 'number') return ev.segIdx === i;
-            const t = Number(ev?.time);
-            if (!Number.isFinite(t)) return false;
-            const isLast = i === segmentCount - 1;
-            return t >= bStart - 0.05 && (isLast ? t <= bEnd + 0.1 : t < bEnd - 0.01);
-          });
-          matchingEvents.forEach((ev) => {
-            const evTime = Number(ev.time);
-            const offset = Number.isFinite(evTime) ? Math.min(Math.max(0, evTime - bStart), Math.max(0, segDur - 0.15)) : 0.04;
-            sfxCues.push({
-              eventId,
-              query: expandArgonEventPrompt(ev, `${headline} ${visualDesc}`),
-              category: String(ev.type || 'pop').toLowerCase(),
-              durationSec: Number(ev.durationSeconds) || 0.85,
-              reason: ev.reason || '',
-              offsetSec: +offset.toFixed(2),
-            });
-          });
-        }
-
-        // 1B. If this beat has no explicit cues yet and has animation/transition/visual motion (or opener),
-        // add varied ElevenLabs transition & animation reveal cues bound to this overlay's eventId
-        if (sfxCues.length === 0) {
-          const isAnimated =
-            i === 0 ||
-            sc.shouldAnimate === true ||
-            Boolean(visualDesc && visualDesc.trim().length > 4) ||
-            (edl.placement && edl.placement !== 'none' && edl.layout !== 'jump_cut_only');
-          if (isAnimated) {
-            const isLast = i === segmentCount - 1 && segmentCount > 1;
-            if (i === 0) {
-              sfxCues.push({
-                eventId,
-                query: 'Clean crisp subtle UI pop arrival click for opening hook, dry studio, no music, no voices',
-                category: 'pop',
-                durationSec: 0.7,
-                offsetSec: 0.04,
-              });
-            } else if (isLast) {
-              sfxCues.push({
-                eventId,
-                query: 'Warm subtle glass chime resolution accent for final payoff, dry studio, no music, no voices',
-                category: 'ding',
-                durationSec: 0.9,
-                offsetSec: 0.05,
-              });
-            } else if (edl.layout === 'full_broll_cutaway' || edl.placement === 'fullscreen') {
-              sfxCues.push({
-                eventId,
-                query: 'Smooth silky airy UI whoosh cutaway transition swish, dry studio, no music, no voices',
-                category: 'whoosh',
-                durationSec: 0.75,
-                offsetSec: 0.0,
-              });
-            } else {
-              const variedReveal = i % 2 === 1
-                ? 'Crisp modern tactile glass tap pop for overlay graphic reveal, dry studio, no music, no voices'
-                : 'Soft crisp paper card slide flick with subtle pop accent, dry studio, no music, no voices';
-              sfxCues.push({
-                eventId,
-                query: variedReveal,
-                category: 'pop',
-                durationSec: 0.65,
-                offsetSec: 0.05,
-              });
-            }
-          }
-        }
-
-        // Density cap (max 1 cue per 2.2s) + key-word masking alignment
-        const filteredCues = [];
-        for (const cue of sfxCues) {
-          const rawAbs = +(bStart + (Number(cue.offsetSec) || 0)).toFixed(2);
-          const alignedAbs = alignCueAroundKeyWords(rawAbs);
-          if (alignedAbs - lastAcceptedCueTime < MIN_CUE_SPACING_SEC) continue;
-          lastAcceptedCueTime = alignedAbs;
-          filteredCues.push({
-            ...cue,
-            eventId: cue.eventId || eventId,
-            time: alignedAbs,
-            offsetSec: +Math.max(0, Math.min(segDur - 0.1, alignedAbs - bStart)).toFixed(2),
-          });
-        }
-
-        return {
-          eventId,
-          start: +bStart.toFixed(2),
-          end: +bEnd.toFixed(2),
-          headline,
-          script,
-          visualDesc,
-          sfxCues: filteredCues,
-        };
-      })
-    : [
-        {
-          start: 0.0,
-          end: safeDuration,
-          headline: 'MAIN TAKE',
-          script: topic || 'Key insight from presentation',
-          visualDesc: 'Speaker delivering insights with on-screen pop captions',
-          sfxCues: [{ query: 'Clean subtle tactile UI pop click on graphic reveal, dry studio, no music, no voices', category: 'pop', offsetSec: 0.05 }],
-        },
-      ];
-
-  if (typeof onLog === 'function') {
-    onLog('SFX_PLANNING_STARTED', { beatCount: beats.length, duration: safeDuration });
+    eventsJson.push({
+      id: eventId,
+      type: isFullScreen ? 'heroScene' : isCleanSpeaker ? 'cut' : 'textPop',
+      tIn,
+      tPeak: +(tIn + Math.min(0.18, segDur * 0.15)).toFixed(3),
+      tOut,
+      t: tIn,
+      label: String(sc.title || sc.headline || `Beat ${i + 1}`).slice(0, 60),
+    });
   }
 
-  let cuesOut = [];
+  // 2. Lock ONE cohesive palette for the entire video (sfx-catalog.md §2)
+  const palette = pickSfxPalette({
+    topic: topic || manifest?.scenes?.[0]?.title || '',
+    format: editPlan?.templateId || '',
+    visualStyle: manifest?.visualDirection?.designStyle || editPlan?.visualDirection?.designStyle || '',
+  });
+  const usedTags = new Set();
 
-  // 2A. Primary: ElevenLabs SFX v3 (when ELEVENLABS_API_KEY is configured)
-  if (isElevenLabsSfxConfigured()) {
+  // 3. Build thinned, speech-safe cuesheet following the 5 Laws (<= 0.35 cues/s, >= 40% bare, no stock words)
+  const maxCues = Math.max(2, Math.min(18, Math.floor(safeDuration * 0.22) + 1));
+  const MIN_SPACING_SEC = safeDuration > 60 ? 3.5 : 2.2;
+  let lastCueTime = -999;
+  const cues = [];
+
+  for (let i = 0; i < segmentCount && cues.length < maxCues; i++) {
+    const sc = scenes.find((s) => Number(s?.segIdx) === i) || scenes[i] || {};
+    const edl = edlSegments[i] || {};
+    const ev = eventsJson[i];
+    if (!ev) continue;
+
+    const isFirst = i === 0;
+    const isLast = i === segmentCount - 1 && segmentCount > 1;
+    const isFullScreen = edl.layout === 'full_broll_cutaway' || edl.placement === 'fullscreen' || sc.placement === 'fullscreen';
+    const isAnimated =
+      isFirst ||
+      isLast ||
+      isFullScreen ||
+      sc.shouldAnimate === true ||
+      (edl.placement && edl.placement !== 'none' && edl.layout !== 'jump_cut_only');
+
+    // Law 5: Silence is a sound — keep plain talking-head speaking cuts 100% bare
+    if (!isAnimated) continue;
+
+    const matchingArgon = argonEvents.find(
+      (a) =>
+        (a?.eventId && a.eventId === ev.id) ||
+        (typeof a?.segIdx === 'number' && a.segIdx === i)
+    );
+
+    const spec = mapArgonTypeToFn(matchingArgon?.type || '', isLast, isFirst, isFullScreen);
+    const fresh = ensureFreshSfxPrompt(matchingArgon?.prompt || sc.sfxCues?.[0]?.prompt || '', {
+      palette,
+      fnKey: spec.fnKey,
+      usedTags,
+      variantIdx: i,
+    });
+
+    // Opener law: must resolve before first word if speaker starts early
+    let tSec = fresh.anchor === 'peak' ? ev.tPeak : ev.tIn;
+    if (isFirst) {
+      tSec = firstWordSec >= 0.4 ? 0.04 : 0.0;
+    } else if (isLast && wordsJson.length > 0) {
+      const lastEnd = wordsJson[wordsJson.length - 1].e;
+      tSec = Math.min(safeDuration - 0.25, Math.max(ev.tIn, lastEnd));
+    }
+    tSec = +Math.max(0, Math.min(safeDuration - 0.2, tSec)).toFixed(3);
+
+    if (tSec - lastCueTime < MIN_SPACING_SEC && !isLast) continue;
+
+    // Speech-safety pass: lower gain & shorten duration if overlapping speech
+    const reqDur = Math.max(0.5, Math.min(2.2, +(fresh.durationSec * 1.4).toFixed(2)));
+    const ov = speechOverlapSec(wordsJson, tSec, tSec + Math.min(reqDur, spec.maxLenSec));
+    const overlapsSpeech = ov > 0.04;
+    if (overlapsSpeech && (spec.category === 'riser' || spec.category === 'impact')) {
+      continue; // Law 3: zero risers/impacts over speech
+    }
+
+    const gainDb = overlapsSpeech ? Math.min(spec.gainDb, -20) : spec.gainDb;
+    const maxLenSec = overlapsSpeech ? Math.min(spec.maxLenSec, 0.28) : spec.maxLenSec;
+    const offsetSec = +(tSec - (fresh.anchor === 'peak' ? ev.tPeak : ev.tIn)).toFixed(3);
+    const isFree = spec.category === 'opener_hit' || spec.category === 'ending_tail';
+
+    lastCueTime = tSec;
+    cues.push({
+      id: `c${String(cues.length + 1).padStart(2, '0')}`,
+      ...(isFree ? {} : { eventId: ev.id, offsetSec }),
+      tSec,
+      tier: spec.tier,
+      category: spec.category,
+      anchor: fresh.anchor,
+      sourceTag: fresh.sourceTag,
+      prompt: fresh.prompt,
+      model: process.env.ELEVEN_SFX_MODEL || 'eleven_text_to_sound_v3',
+      durationSec: reqDur,
+      promptInfluence: fresh.anchor === 'peak' ? 0.38 : 0.55,
+      gainDb,
+      hpfHz: fresh.hpfHz || 120,
+      maxLenSec,
+      fadeOutSec: 0.05,
+      leadSec: 0,
+      reason: matchingArgon?.reason || (isFirst ? 'opening hook arrival' : isLast ? 'closing payoff resolve' : `${ev.type} visual anchor on ${ev.label}`),
+    });
+  }
+
+  // Fallback anchor if short clip had zero animated beats
+  if (cues.length === 0) {
+    const picked = pickFreshPaletteVariant(palette, 'opener_hit', usedTags, 0);
+    cues.push({
+      id: 'c01',
+      tSec: 0.04,
+      tier: 'S',
+      category: 'opener_hit',
+      anchor: picked.anchor,
+      sourceTag: picked.sourceTag,
+      prompt: `${picked.prompt}, ${SFX_SAFETY_SUFFIX}`,
+      model: process.env.ELEVEN_SFX_MODEL || 'eleven_text_to_sound_v3',
+      durationSec: Math.max(0.5, +(picked.durationSec * 1.3).toFixed(2)),
+      promptInfluence: 0.55,
+      gainDb: -14,
+      hpfHz: picked.hpfHz || 110,
+      maxLenSec: 0.45,
+      fadeOutSec: 0.06,
+      leadSec: 0,
+      reason: 'clean cold-open accent before speaker hook',
+    });
+  }
+
+  if (typeof onLog === 'function') {
+    onLog('SFX_PLANNING_STARTED', {
+      palette: palette.name,
+      plannedCues: cues.length,
+      duration: safeDuration,
+      engine: 'elevenlabs-sfx-v3',
+    });
+  }
+
+  // Persist words.json, events.json, cuesheet.json into runDir
+  const wordsPath = path.join(runDir, 'sfx_words.json');
+  const eventsPath = path.join(runDir, 'sfx_events.json');
+  const cuesheetPath = path.join(runDir, 'cuesheet.json');
+  const cuesheet = {
+    fps: 30,
+    durationSec: +safeDuration.toFixed(3),
+    palette: palette.name,
+    scene: {
+      genre: editPlan?.templateId || 'talkingHead',
+      energy: editPlan?.cuttingPace === 'fast' ? 4 : editPlan?.cuttingPace === 'slow' ? 2 : 3,
+      notes: `Locked palette: ${palette.name}`,
+    },
+    duckDb: 14,
+    cues,
+  };
+  try {
+    fs.writeFileSync(wordsPath, JSON.stringify(wordsJson, null, 2), 'utf8');
+    fs.writeFileSync(eventsPath, JSON.stringify(eventsJson, null, 2), 'utf8');
+    fs.writeFileSync(cuesheetPath, JSON.stringify(cuesheet, null, 2), 'utf8');
+  } catch {}
+
+  // 4. Lint cuesheet via scripts/sfx_tool.py (drop any erroring cue before paying ElevenLabs)
+  const lintRes = await runPythonSfxTool(['lint', cuesheetPath, '--words', wordsPath, '--events', eventsPath], 15000);
+  if (!lintRes.ok && lintRes.stdout && lintRes.stdout.includes('ERROR')) {
+    const badIds = new Set(
+      lintRes.stdout
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith('ERROR'))
+        .map((l) => l.match(/ERROR\s+(c\d+):/)?.[1])
+        .filter(Boolean)
+    );
+    if (badIds.size > 0 && badIds.size < cuesheet.cues.length) {
+      cuesheet.cues = cuesheet.cues.filter((c) => !badIds.has(c.id));
+      try { fs.writeFileSync(cuesheetPath, JSON.stringify(cuesheet, null, 2), 'utf8'); } catch {}
+    }
+  }
+
+  // 5. Generate/cache every cue via ElevenLabs SFX v3 (concurrency 4)
+  const resolved = await runWithConcurrency(cuesheet.cues, 4, async (cue) => {
     try {
-      const elRes = await renderTimelineSoundtrackWithElevenLabs({
+      const { filePath, cached } = await generateSfxClipFile({
+        text: cue.prompt,
+        durationSeconds: cue.durationSec,
+        promptInfluence: cue.promptInfluence,
+        returnMeta: true,
+      });
+      return { ...cue, file: path.basename(filePath), absFile: filePath, cached };
+    } catch (err) {
+      console.warn(`[PIPELINE-B-SFX] Dropping failed ElevenLabs cue ${cue.id}:`, err?.message);
+      return null;
+    }
+  });
+
+  const readyCues = resolved.filter((c) => c && c.absFile && fs.existsSync(c.absFile));
+  if (readyCues.length === 0) {
+    if (typeof onLog === 'function') {
+      onLog('SFX_GENERATION_EMPTY', { reason: 'No ElevenLabs clips succeeded; leaving track silent per Law 5' });
+    }
+    return { success: true, soundEffectsUrl: null, cues: [], cueCount: 0, wavPath: null, duration: safeDuration };
+  }
+
+  cuesheet.cues = readyCues.map(({ absFile: _unused, cached: _c, ...rest }) => rest);
+  try { fs.writeFileSync(cuesheetPath, JSON.stringify(cuesheet, null, 2), 'utf8'); } catch {}
+
+  // 6. Align + Duck + Mix via sfx_tool.py (onset/peak alignment, -14 dB voice ducking, sfx.report.json)
+  const voiceSourcePath =
+    fs.existsSync(path.join(runDir, 'clean_video.mp4'))
+      ? path.join(runDir, 'clean_video.mp4')
+      : fs.existsSync(path.join(runDir, 'raw_16k.wav'))
+      ? path.join(runDir, 'raw_16k.wav')
+      : fs.existsSync(path.join(runDir, 'raw_video.mp4'))
+      ? path.join(runDir, 'raw_video.mp4')
+      : null;
+
+  let mixedViaTool = false;
+  if (voiceSourcePath) {
+    const mixRes = await runPythonSfxTool(
+      [
+        'mix',
+        cuesheetPath,
+        '--voice', voiceSourcePath,
+        '--clips', ELEVENLABS_SFX_CACHE_DIR,
+        '--out', targetWavPath,
+        '--words', wordsPath,
+        '--duck-db', '14',
+      ],
+      60000
+    );
+    if (mixRes.ok && fs.existsSync(targetWavPath) && fs.statSync(targetWavPath).size > 256) {
+      mixedViaTool = true;
+      console.log(`[PIPELINE-B-SFX] ✅ ElevenLabs SFX v3 + sfx_tool.py (${palette.name}) mixed ${readyCues.length} cue(s) -> ${targetWavPath}`);
+    } else {
+      console.warn('[PIPELINE-B-SFX] sfx_tool.py mix unavailable, using Node FFmpeg ElevenLabs mixer:', mixRes.stderr?.slice(0, 180));
+    }
+  }
+
+  // 7. Pure-Node ElevenLabs FFmpeg fallback ONLY if Python/NumPy is absent (never Earshot, never synth bloops)
+  if (!mixedViaTool) {
+    try {
+      const nodeBeats = readyCues.map((c, idx) => ({
+        eventId: c.eventId || `ov-${idx + 1}`,
+        start: c.tSec,
+        end: Math.min(safeDuration, c.tSec + c.durationSec),
+        sfxCues: [
+          {
+            eventId: c.eventId || `ov-${idx + 1}`,
+            prompt: c.prompt,
+            category: c.category,
+            anchor: c.anchor,
+            hpfHz: c.hpfHz,
+            durationSec: c.durationSec,
+            offsetSec: 0,
+          },
+        ],
+      }));
+      await renderTimelineSoundtrackWithElevenLabs({
         duration: safeDuration,
-        beats,
+        beats: nodeBeats,
         format: 'talkingHead',
         mode: 'talkingHead',
-        topic: topic || manifest?.scenes?.[0]?.title || 'Talking Head Story',
+        topic: topic || palette.name,
         voiceEnabled: true,
         outputPath: targetWavPath,
       });
-      if (elRes?.success && fs.existsSync(targetWavPath) && fs.statSync(targetWavPath).size >= 200) {
-        cuesOut = elRes.cues || [];
-        console.log(`[PIPELINE-B-SFX] ✅ ElevenLabs SFX v3 generated ${cuesOut.length} cue(s) -> ${targetWavPath}`);
-      } else {
-        console.warn('[PIPELINE-B-SFX] ElevenLabs SFX returned no audio, falling back to Earshot:', elRes?.error || 'unknown');
-      }
     } catch (elErr) {
-      console.warn('[PIPELINE-B-SFX] ElevenLabs SFX failed, falling back to Earshot:', elErr.message);
+      console.warn('[PIPELINE-B-SFX] Node ElevenLabs mix failed (shipping clean silence):', elErr?.message);
     }
   }
 
-  // 2B. Fallback: Call Earshot Python renderer in talkingHead mode if ElevenLabs did not write sfx.wav
-  if (!fs.existsSync(targetWavPath) || fs.statSync(targetWavPath).size < 200) {
-    const earshotRes = await runEarshotPythonScript({
-      action: 'soundtrack',
-      mode: 'talkingHead',
-      format: 'talkingHead',
-      duration: safeDuration,
-      beats,
-      topic: topic || manifest?.scenes?.[0]?.title || 'Talking Head Story',
-    });
-
-    if (earshotRes?.success && (earshotRes.url || earshotRes.file)) {
-      try {
-        if (earshotRes.url && earshotRes.url.startsWith('data:audio/wav;base64,')) {
-          const b64Data = earshotRes.url.replace(/^data:audio\/wav;base64,/, '');
-          fs.writeFileSync(targetWavPath, Buffer.from(b64Data, 'base64'));
-        } else if (earshotRes.file && fs.existsSync(earshotRes.file)) {
-          fs.copyFileSync(earshotRes.file, targetWavPath);
-        }
-        cuesOut = earshotRes.cues || [];
-      } catch (saveErr) {
-        console.warn('[PIPELINE-B-SFX] Could not write Earshot wav:', saveErr.message);
-      }
-    }
-  }
-
-  // 3. Resilient Fallback: If Earshot failed or sfx.wav is missing, write clean PCM fallback
-  if (!fs.existsSync(targetWavPath) || fs.statSync(targetWavPath).size < 100) {
-    console.log('[PIPELINE-B-SFX] Using guaranteed procedural PCM fallback');
-    const cueTimes = beats.map((b) => b.start + 0.05);
-    const fallbackBuf = createFallbackPcmWav(safeDuration, cueTimes);
-    fs.writeFileSync(targetWavPath, fallbackBuf);
-    cuesOut = cueTimes.map((t, idx) => ({
-      sound: 'pop-medium-in',
-      moment_s: +t.toFixed(2),
-      role: 'caption_pop',
-      beatIndex: idx,
-      gain_db: -18.0,
-    }));
-  }
+  const hasWav = fs.existsSync(targetWavPath) && fs.statSync(targetWavPath).size > 256;
+  const cuesOut = readyCues.map((c, idx) => ({
+    id: c.id,
+    eventId: c.eventId || `ov-${idx + 1}`,
+    sound: c.prompt,
+    moment_s: c.tSec,
+    role: c.category,
+    anchor: c.anchor,
+    palette: palette.name,
+    sourceTag: c.sourceTag,
+    gain_db: c.gainDb,
+    reason: c.reason,
+    engine: 'elevenlabs-sfx-v3',
+  }));
 
   if (typeof onLog === 'function') {
     onLog('SFX_GENERATION_COMPLETED', {
-      wavSize: fs.existsSync(targetWavPath) ? fs.statSync(targetWavPath).size : 0,
+      palette: palette.name,
+      wavSize: hasWav ? fs.statSync(targetWavPath).size : 0,
       cueCount: cuesOut.length,
+      mixedViaTool,
+      engine: 'elevenlabs-sfx-v3',
     });
   }
 
   return {
     success: true,
-    soundEffectsUrl: `/api/pipeline-b/media/${runId}/sfx`,
-    cues: cuesOut,
-    cueCount: cuesOut.length,
-    wavPath: targetWavPath,
+    soundEffectsUrl: hasWav ? `/api/pipeline-b/media/${runId}/sfx` : null,
+    cues: hasWav ? cuesOut : [],
+    cueCount: hasWav ? cuesOut.length : 0,
+    wavPath: hasWav ? targetWavPath : null,
+    palette: palette.name,
     duration: safeDuration,
   };
 }
@@ -479,9 +528,8 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
         resolve({ success: true, outputPath, mixed: true });
       } else {
         try { fs.copyFileSync(cleanPath, outputPath); } catch {}
-        resolve({ success: true, outputPath, mixed: false });
+        resolve({ success: fs.existsSync(outputPath), outputPath, mixed: false, warning: stderr.slice(-220) });
       }
     });
   });
 }
-

@@ -64,31 +64,32 @@ export async function renderOnce(key, render, { force = false, timeoutMs = 90000
   return p;
 }
 
-const ANIMATION_SYSTEM_PROMPT = `You are an AI animation sound designer (SFX Director) producing cues for ElevenLabs SFX v3.
-Core Rules (ANIMATION — Duration-Scaled Multi-Section & Transition Sound Design):
-1. Read EVERY shot's visualDesc, script, world, motionBeats, and transition alongside the overall arc.
-2. Strictly respect the duration-scaled MAX total SFX cues budget specified in the prompt (e.g., 5s-10s -> 1-2 cues max total, 15s-20s -> 3 cues max, 30s -> 4 cues max, 45s-60s -> max 5 cues total). Never emit 6-8+ cues on a short 5s or 10s reel!
-3. Choose the highest-impact timestamps (offsetSec) evenly across the scenes:
-   - Opening entrance / hero action
-   - Key visual punch / motionBeat micro-pop or foley hit
-   - Scene-to-scene TRANSITION swoosh near a major cut (offsetSec ≈ dur - 0.2, layer: "design").
-4. Carry continuous spatial ambience in "ambience" only when the physical setting clearly has environmental sound (ocean, rain, wind, forest, street, fire, space) and budget allows; otherwise "".
-5. Honor explicit user cues and explicit empty arrays.
-6. Describe concrete physical or UI sounds ending with ", no music, no voices" — never buzzwords ("energy", "hook", "brand").
+const ANIMATION_SYSTEM_PROMPT = `You are an AI animation sound designer (SFX Director) producing cues for ElevenLabs SFX v3 following the sfx-director skill.
+Core Rules (ANIMATION — Physical-Source, Palette-Locked, Duration-Scaled Sound Design):
+1. Pick ONE cohesive palette for the entire video (Glass & Air, Analog Tape & Paper, Digital Glitch, Organic Foley, Cinematic Low, Liquid & Rubber, Kinetic Synth, or Anime Impact) and repeat its signature texture words across cues.
+2. NEVER use banned stock words ("whoosh", "swoosh", "swish", "cinematic whoosh", "epic riser", "tension riser", "pop sound", "ui click", "ding", "notification sound"). Always write a PHYSICAL SOURCE + GESTURE + TEXTURE + SHAPE (e.g., "a silk ribbon snapped through the air left to right, soft, fast, rising then falling" or "a tiny soap bubble popping on glass, bright, no reverb tail") ending with ", isolated sound effect, no music, no speech, no background noise, dry, starts immediately".
+3. Never reuse the same physical source twice in one video.
+4. Strictly respect the duration-scaled MAX total SFX cues budget specified in the prompt.
+5. Choose the highest-impact timestamps (offsetSec) evenly across the scenes (opening arrival, key visual action/reveal, scene transition peak).
+6. Carry continuous spatial ambience in "ambience" ONLY when the physical setting clearly has environmental sound (ocean, rain, wind, forest, street, fire, space) and budget allows; otherwise "".
+7. Honor explicit user cues and explicit empty arrays.
 
 Return ONLY JSON:
 {
-  "concept": "one line sound design direction",
+  "concept": "palette name + one line sound direction",
+  "palette": "Glass & Air",
   "scenes": [
     {
       "i": 0,
-      "ambience": "gentle ocean waves" or "",
+      "ambience": "",
       "cues": [
         {
           "layer": "foley|hard|design",
-          "query": "concrete ElevenLabs SFX description, no music, no voices",
+          "anchor": "onset|peak",
+          "sourceTag": "silk-ribbon",
+          "query": "a silk ribbon snapped through the air left to right, soft, fast, isolated sound effect, no music, no speech, no background noise, dry, starts immediately",
           "offsetSec": 0.1,
-          "durationSec": 1.1,
+          "durationSec": 0.8,
           "reason": "visible action / transition marker"
         }
       ]
@@ -96,20 +97,18 @@ Return ONLY JSON:
   ]
 }`;
 
-const TALKING_HEAD_SYSTEM_PROMPT = `You are an AI talking-head editor sound designer (ElevenLabs SFX v3).
+const TALKING_HEAD_SYSTEM_PROMPT = `You are an AI talking-head SFX Director producing cues for ElevenLabs SFX v3 following the sfx-director skill (5 Laws).
 Core Rules (TALKING HEAD EDITOR — Context-First, Sparse, Voice-First):
-1. First understand the ENTIRE video's context (opening hook, major visual cutaways/overlays, ending CTA/payoff).
-2. DO NOT fill every shot or beat! Routine speaking shots MUST return "cues": [] (silence so the speaker breathes cleanly).
-3. Place ONLY 1 subtle clean sound at genuinely necessary structural moments (at most 3–6 total cues across the entire reel):
-   - Video opener / hook reveal (only if visual/hook)
-   - Transitions into major visual overlays or full-screen cutaways (1 crisp soft whoosh or UI pop)
-   - Ending resolution / payoff (1 soft clean chime).
-4. NEVER add ambience beds or busy minute micro-ticks over talking-head speech. Keep cues short (0.6–1.2s), dry, and voice-safe.
+1. No anchor, no sound: every cue is tied to one real visual/edit event (opener, cutaway/overlay reveal, key stat/number, or ending). Routine speaking cuts MUST return "cues": [].
+2. Protect the voice: leave at least 40% of the video bare; NEVER put risers or impacts over speech; keep cues dry, short (0.5–1.0s), and out of the vocal mid-range.
+3. Fresh, not stock: pick ONE cohesive palette (Glass & Air, Analog Tape & Paper, Digital Glitch, Organic Foley, Cinematic Low, Kinetic Synth, Anime Impact). NEVER write banned stock words ("whoosh", "swoosh", "swish", "cinematic riser", "pop sound", "ui click", "ding", "notification sound"). Always describe a physical object + gesture + texture ending with ", isolated sound effect, no music, no speech, no background noise, dry, starts immediately".
+4. Never repeat the same physical source for two transitions in one video.
 5. Honor explicit user cues and explicit empty arrays.
 
 Return ONLY JSON:
 {
-  "concept": "sparse context-led sound direction",
+  "concept": "palette name + sparse context-led direction",
+  "palette": "Glass & Air",
   "scenes": [
     {
       "i": 0,
@@ -117,9 +116,11 @@ Return ONLY JSON:
       "cues": [
         {
           "layer": "design|foley",
-          "query": "short dry studio UI/transition sound, no music, no voices",
+          "anchor": "onset|peak",
+          "sourceTag": "glass-bubble",
+          "query": "a tiny soap bubble popping on glass, bright, no reverb tail, isolated sound effect, no music, no speech, no background noise, dry, starts immediately",
           "offsetSec": 0.0,
-          "durationSec": 0.8,
+          "durationSec": 0.55,
           "reason": "why this structural moment needs a single sound"
         }
       ]
@@ -198,8 +199,10 @@ export async function planSceneSoundCues({ topic = '', beats = [], duration = 0,
           off = Math.min(dur - 0.08, Math.max(0, off));
           const cueDur = Number(c.durationSec || c.durationSeconds);
           return {
-            query: c.query.trim().slice(0, 140),
+            query: c.query.trim().slice(0, 220),
             category: ['foley', 'hard', 'design'].includes(c.layer) ? c.layer : 'hard',
+            anchor: c.anchor === 'peak' ? 'peak' : 'onset',
+            ...(c.sourceTag ? { sourceTag: String(c.sourceTag).slice(0, 40) } : {}),
             ...(Number.isFinite(cueDur) && cueDur > 0 ? { durationSec: Math.min(4.0, Math.max(0.25, +cueDur.toFixed(2))) } : {}),
             reason: String(c.reason || '').slice(0, 80),
             offsetSec: +off.toFixed(2),

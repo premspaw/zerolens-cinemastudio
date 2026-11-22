@@ -4,9 +4,16 @@ import os from 'os';
 import crypto from 'crypto';
 import { spawn } from 'child_process';
 import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js';
+import {
+  SFX_SAFETY_SUFFIX,
+  pickSfxPalette,
+  pickFreshPaletteVariant,
+  ensureFreshSfxPrompt,
+} from './sfxCatalogPalettes.js';
 
-const MODEL_ID = 'eleven_text_to_sound_v3';
-const CACHE_DIR = path.join(process.cwd(), 'workspace', 'sfx-elevenlabs-cache');
+const MODEL_ID = process.env.ELEVEN_SFX_MODEL || 'eleven_text_to_sound_v3';
+export const ELEVENLABS_SFX_CACHE_DIR = path.join(process.cwd(), 'workspace', 'sfx-elevenlabs-cache');
+const CACHE_DIR = ELEVENLABS_SFX_CACHE_DIR;
 const TALKING_HEAD_FORMATS = new Set([
   'studioedit',
   'scriptroom',
@@ -74,6 +81,7 @@ export async function detectCachedTransientOffsetSec(audioPath) {
   });
 
   let offsetSec = 0;
+  let peakSec = 0;
   if (pcmBuf && pcmBuf.length >= 160) {
     const sampleCount = Math.floor(pcmBuf.length / 2);
     let peak = 0;
@@ -81,7 +89,8 @@ export async function detectCachedTransientOffsetSec(audioPath) {
       const v = Math.abs(pcmBuf.readInt16LE(i * 2));
       if (v > peak) peak = v;
     }
-    const threshold = Math.max(1200, peak * 0.18);
+    // sfx-director rule: onset at 12% of peak (~-18 dB), peak via 20ms smoothed window
+    const threshold = Math.max(900, peak * 0.12);
     const win = 80; // 5 ms at 16 kHz
     for (let i = 0; i + win <= sampleCount; i += win) {
       let winMax = 0;
@@ -94,41 +103,69 @@ export async function detectCachedTransientOffsetSec(audioPath) {
         break;
       }
     }
+    const smoothWin = 320; // 20 ms at 16 kHz
+    let bestEnv = 0;
+    let bestIdx = 0;
+    for (let i = 0; i + smoothWin <= sampleCount; i += 80) {
+      let sum = 0;
+      for (let j = 0; j < smoothWin; j++) sum += Math.abs(pcmBuf.readInt16LE((i + j) * 2));
+      if (sum > bestEnv) {
+        bestEnv = sum;
+        bestIdx = i + Math.floor(smoothWin / 2);
+      }
+    }
+    peakSec = Math.max(offsetSec, Math.min(1.5, +(bestIdx / 16000).toFixed(3)));
   }
   try {
-    fs.writeFileSync(sidecarPath, JSON.stringify({ size: stat.size, mtimeMs: stat.mtimeMs, offsetSec }), 'utf8');
+    fs.writeFileSync(sidecarPath, JSON.stringify({ size: stat.size, mtimeMs: stat.mtimeMs, offsetSec, peakSec }), 'utf8');
   } catch {}
   return offsetSec;
 }
 
+export async function detectClipAnchors(audioPath) {
+  const onsetSec = await detectCachedTransientOffsetSec(audioPath);
+  try {
+    const sidecar = JSON.parse(fs.readFileSync(`${audioPath}.transient.json`, 'utf8'));
+    const peakSec = Number.isFinite(sidecar?.peakSec) ? Number(sidecar.peakSec) : onsetSec;
+    return { onsetSec, peakSec };
+  } catch {
+    return { onsetSec, peakSec: onsetSec };
+  }
+}
+
 /**
- * Normalizes a sound prompt so ElevenLabs produces clean SFX without music or speech.
+ * Normalizes a sound prompt per sfx-director skill so ElevenLabs SFX v3 produces
+ * dry, isolated physical sounds with zero music or speech.
  */
 function normalizeSfxPrompt(rawText) {
   const cleaned = String(rawText || '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 260);
-  if (!cleaned) return 'Subtle clean UI transition pop, dry studio, no music, no voices';
+  if (!cleaned) {
+    return `a tiny soap bubble popping on glass, bright, glassy, no reverb tail, ${SFX_SAFETY_SUFFIX}`;
+  }
   const lower = cleaned.toLowerCase();
-  if (lower.includes('no music') || lower.includes('no voices') || lower.includes('no vocals')) {
+  if (lower.includes('no music') && (lower.includes('no speech') || lower.includes('no voices'))) {
     return cleaned;
   }
-  return `${cleaned}, clean isolated sound effect, no music, no voices`;
+  return `${cleaned}, ${SFX_SAFETY_SUFFIX}`;
 }
 
 /**
  * Generates or loads a cached MP3 sound effect buffer using ElevenLabs SFX v3.
+ * Uses direct REST API (mp3_44100_128), omits deprecated v2 `loop` on v3,
+ * and retries once with `promptInfluence + 0.15` on transient error or tiny clip.
  */
 export async function generateSfxClipFile({
   text,
-  durationSeconds = 1.2,
-  promptInfluence = 0.65,
+  durationSeconds = 1.0,
+  promptInfluence = 0.5,
   loop = false,
   returnMeta = false,
 }) {
-  const client = getElevenLabsClient();
-  if (!client) {
+  const apiKey = String(process.env.ELEVENLABS_API_KEY || '').trim();
+  if (!apiKey) {
     throw new Error('ELEVENLABS_API_KEY is not configured');
   }
 
@@ -136,8 +173,9 @@ export async function generateSfxClipFile({
   const clampedDuration =
     typeof durationSeconds === 'number' && Number.isFinite(durationSeconds)
       ? Math.min(22, Math.max(0.5, Number(durationSeconds.toFixed(2))))
-      : undefined;
-  const clampedInfluence = Math.min(1, Math.max(0, Number(promptInfluence) || 0.6));
+      : 1.0;
+  const clampedInfluence = Math.min(1, Math.max(0.1, Number(promptInfluence) || 0.5));
+  const isV2 = /_v2\b/i.test(MODEL_ID);
 
   const hash = crypto
     .createHash('sha1')
@@ -145,9 +183,9 @@ export async function generateSfxClipFile({
       JSON.stringify({
         m: MODEL_ID,
         t: normalizedPrompt,
-        d: clampedDuration ?? 'auto',
+        d: clampedDuration,
         p: clampedInfluence,
-        l: Boolean(loop),
+        ...(isV2 ? { l: Boolean(loop) } : {}),
       })
     )
     .digest('hex')
@@ -159,51 +197,54 @@ export async function generateSfxClipFile({
     return returnMeta ? { filePath: cachePath, cached: true } : cachePath;
   }
 
-  const mp3Buf = await new Promise((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(`ElevenLabs SFX timed out after 25s for: ${normalizedPrompt.slice(0, 60)}`));
-    }, 25000);
-    (async () => {
-      try {
-        const audioStream = await client.textToSoundEffects.convert({
-          text: normalizedPrompt,
-          modelId: MODEL_ID,
-          ...(clampedDuration !== undefined ? { durationSeconds: clampedDuration } : {}),
-          promptInfluence: clampedInfluence,
-          loop: Boolean(loop),
-        });
-        const chunks = [];
-        for await (const chunk of audioStream) {
-          if (settled) break;
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        }
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(Buffer.concat(chunks));
-        }
-      } catch (err) {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          reject(err);
-        }
-      }
-    })();
-  });
-  if (!mp3Buf.length || mp3Buf.length < 128) {
-    throw new Error(`ElevenLabs returned empty SFX buffer for prompt: ${normalizedPrompt}`);
+  const fetchOnce = async (influenceVal) => {
+    const body = {
+      text: normalizedPrompt,
+      model_id: MODEL_ID,
+      duration_seconds: clampedDuration,
+      prompt_influence: Math.min(1, Math.max(0.1, Number(influenceVal.toFixed(2)))),
+      ...(isV2 && loop ? { loop: true } : {}),
+    };
+    const res = await fetch('https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128', {
+      method: 'POST',
+      headers: {
+        'xi-api-key': apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`ElevenLabs SFX HTTP ${res.status}: ${errTxt.slice(0, 180)}`);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length < 256) {
+      throw new Error('ElevenLabs returned empty SFX buffer');
+    }
+    return buf;
+  };
+
+  let mp3Buf = null;
+  try {
+    mp3Buf = await fetchOnce(clampedInfluence);
+  } catch (firstErr) {
+    // Per sfx-director failure policy: retry once with promptInfluence + 0.15
+    try {
+      mp3Buf = await fetchOnce(Math.min(0.95, clampedInfluence + 0.15));
+    } catch {
+      throw firstErr;
+    }
   }
+
   fs.writeFileSync(cachePath, mp3Buf);
   return returnMeta ? { filePath: cachePath, cached: false } : cachePath;
 }
 
 /**
- * Duration-scaled maximum SFX shots per reel to avoid expensive multi-cue spikes on short clips:
- * 5s -> 1-2, 10s -> 2, 15s-20s -> 3, 30s -> 4, 45s-60s+ -> max 5 shots.
+ * Duration-scaled maximum SFX shots per reel (stays well within sfx-director's <= 0.35 cues/s law):
+ * Talking-head scales smoothly up to 3-minute (180s) videos while keeping >= 40% bare speech.
  */
 export function getMaxSfxShotsForDuration(durationSec, isTalkingHead = false) {
   const dur = Math.max(1, Number(durationSec) || 10);
@@ -211,13 +252,14 @@ export function getMaxSfxShotsForDuration(durationSec, isTalkingHead = false) {
     if (dur <= 8) return 1;
     if (dur <= 20) return 2;
     if (dur <= 40) return 3;
-    return 4;
+    if (dur <= 65) return 4;
+    return Math.min(16, Math.max(5, Math.floor(dur / 12)));
   }
   if (dur <= 6) return 2;
   if (dur <= 12) return 2;
   if (dur <= 25) return 3;
   if (dur <= 42) return 4;
-  return 5;
+  return Math.min(10, Math.max(5, Math.floor(dur / 10)));
 }
 
 /**
@@ -231,30 +273,27 @@ export function resolveElevenLabsSoundMode(format = '', mode = '') {
   return TALKING_HEAD_FORMATS.has(rawFmt) ? 'talkingHead' : 'animation';
 }
 
-function inferTalkingHeadPrompt(beat, idx) {
+function inferTalkingHeadPrompt(beat, idx, palette, usedTags) {
   const spoken = `${beat?.headline || ''} ${beat?.script || ''} ${beat?.visualDesc || ''}`.toLowerCase();
-  if (idx === 0 && !spoken.trim()) {
-    return { text: 'Clean soft modern UI pop arrival, subtle studio click, no music, no voices', durationSeconds: 0.7, role: 'hook_pop' };
+  let fnKey = idx === 0 ? 'opener_hit' : 'text_pop';
+  if (/money|price|salary|revenue|\$|₹|cost|profit|\d+%|\b\d+\b|growth|double|percent|chart|stat|metric/.test(spoken)) {
+    fnKey = 'stat_reveal';
+  } else if (/phone|message|dm|notify|alert|email|ai|code|app|software|typing|screen/.test(spoken)) {
+    fnKey = 'ui_tap';
+  } else if (/mistake|wrong|never|stop|fail|warning/.test(spoken)) {
+    fnKey = 'wrong_knock';
+  } else if (idx > 0 && /cutaway|fullscreen|transition|switch|flip|scene/.test(spoken)) {
+    fnKey = 'transition_whoosh';
   }
-  if (/money|price|salary|revenue|\$|₹|cost|profit/.test(spoken)) {
-    return { text: 'Crisp subtle coin chink and soft modern UI pop, dry studio, no music, no voices', durationSeconds: 0.85, role: 'money' };
-  }
-  if (/\d+%|\b\d+\b|growth|double|percent|chart|stat|metric/.test(spoken)) {
-    return { text: 'Fast soft digital counter tick blip, subtle UI click, dry, no music, no voices', durationSeconds: 0.8, role: 'count' };
-  }
-  if (/phone|message|dm|notify|alert|email/.test(spoken)) {
-    return { text: 'Soft clean smartphone notification tap, gentle chime, dry studio, no music, no voices', durationSeconds: 0.85, role: 'notification' };
-  }
-  if (/ai|code|app|software|typing|screen/.test(spoken)) {
-    return { text: 'Brief subtle mechanical keyboard tap burst, dry close mic, no music, no voices', durationSeconds: 0.9, role: 'tech' };
-  }
-  if (/mistake|wrong|never|stop|fail|warning/.test(spoken)) {
-    return { text: 'Low muted woody thud tap, subtle dry accent, no music, no voices', durationSeconds: 0.75, role: 'warning' };
-  }
-  if (idx > 0) {
-    return { text: 'Soft airy UI whoosh transition swish, subtle clean studio air, no music, no voices', durationSeconds: 0.7, role: 'transition' };
-  }
-  return { text: 'Clean subtle tactile pop click for caption reveal, dry studio, no music, no voices', durationSeconds: 0.65, role: 'caption_pop' };
+  const picked = pickFreshPaletteVariant(palette, fnKey, usedTags, idx);
+  return {
+    text: `${picked.prompt}, ${SFX_SAFETY_SUFFIX}`,
+    durationSeconds: picked.durationSec,
+    role: fnKey,
+    anchor: picked.anchor,
+    hpfHz: picked.hpfHz,
+    sourceTag: picked.sourceTag,
+  };
 }
 
 function inferAnimationEnvironmentPrompt(topic = '', beats = []) {
@@ -349,9 +388,12 @@ export function buildElevenLabsCuePlan({
   const list = Array.isArray(beats) ? beats : [];
   const planned = [];
 
+  const palette = pickSfxPalette({ topic, format });
+  const usedTags = new Set();
+
   if (resolvedMode === 'talkingHead') {
-    // EDITOR / TALKING HEAD: Context-first & intentionally sparse (opener/cutaways/ending only).
-    // Never spam minute ticks or fill every speaking cut with sound effects.
+    // EDITOR / TALKING HEAD: Context-first & intentionally sparse (sfx-director 5 Laws).
+    // One locked palette per video, unique physical sources, zero banned stock phrases.
     let lastTime = -2;
     let lastPrompt = '';
     const maxCues = getMaxSfxShotsForDuration(safeDuration, true);
@@ -367,19 +409,38 @@ export function buildElevenLabsCuePlan({
       const explicitList = Array.isArray(b?.sfxCues) ? b.sfxCues.filter((c) => c && (c.query || c.prompt)).slice(0, 1) : [];
 
       if (explicitList.length === 0) {
-        // Without explicit cues, only accent structural boundaries (first beat, key last beat, or long gaps)
         const isFirstOrLast = i === 0 || i === list.length - 1;
         if (hasExplicitAny || (!isFirstOrLast && i % 2 !== 0)) continue;
       }
 
-      const spec = explicitList.length > 0
-        ? {
-            text: String(explicitList[0].query || explicitList[0].prompt).trim(),
-            durationSeconds: Number(explicitList[0].durationSec || explicitList[0].durationSeconds) || 0.85,
-            role: explicitList[0].category || 'talking_head_cue',
-            offsetSec: typeof explicitList[0].offsetSec === 'number' ? explicitList[0].offsetSec : 0.04,
-          }
-        : { ...inferTalkingHeadPrompt(b, i), offsetSec: 0.04 };
+      const rawExp = explicitList[0];
+      const spec = rawExp
+        ? (() => {
+            const cat = String(rawExp.category || 'text_pop').toLowerCase();
+            const fnKey = /whoosh|transition/.test(cat)
+              ? 'transition_whoosh'
+              : /opener|hit/.test(cat)
+              ? 'opener_hit'
+              : /end|ding|resolve/.test(cat)
+              ? 'ending_tail'
+              : /stat|count|money/.test(cat)
+              ? 'stat_reveal'
+              : /ui|tap|click/.test(cat)
+              ? 'ui_tap'
+              : 'text_pop';
+            const fresh = ensureFreshSfxPrompt(rawExp.query || rawExp.prompt, { palette, fnKey, usedTags, variantIdx: i });
+            return {
+              text: fresh.prompt,
+              durationSeconds: Number(rawExp.durationSec || rawExp.durationSeconds) || fresh.durationSec,
+              role: cat,
+              anchor: rawExp.anchor || fresh.anchor,
+              hpfHz: Number(rawExp.hpfHz) || fresh.hpfHz,
+              sourceTag: rawExp.sourceTag || fresh.sourceTag,
+              eventId: rawExp.eventId || b?.eventId,
+              offsetSec: typeof rawExp.offsetSec === 'number' ? rawExp.offsetSec : 0.04,
+            };
+          })()
+        : { ...inferTalkingHeadPrompt(b, i, palette, usedTags), offsetSec: 0.04, eventId: b?.eventId };
 
       const clampedOffset = Math.min(Math.max(0, spec.offsetSec || 0), Math.max(0, beatDur - 0.12));
       const at = Math.max(0, Math.min(safeDuration - 0.3, Number((bStart + clampedOffset).toFixed(2))));
@@ -388,18 +449,24 @@ export function buildElevenLabsCuePlan({
 
       lastTime = at;
       lastPrompt = spec.text;
+      const isWhoosh = spec.anchor === 'peak' || /whoosh|transition/.test(String(spec.role || ''));
       planned.push({
         prompt: spec.text,
         moment_s: at,
-        durationSeconds: Math.max(0.5, Math.min(spec.durationSeconds, Math.max(0.5, safeDuration - at))),
-        promptInfluence: 0.72,
+        durationSeconds: Math.max(0.5, Math.min(spec.durationSeconds * 1.4, Math.max(0.5, safeDuration - at))),
+        promptInfluence: isWhoosh ? 0.38 : 0.55,
         loop: false,
-        gainDb: -7.5,
+        gainDb: isWhoosh ? -14.0 : -16.5,
+        anchor: spec.anchor || 'onset',
+        hpfHz: spec.hpfHz || 120,
+        sourceTag: spec.sourceTag || '',
+        eventId: spec.eventId || b?.eventId || `ov-${i + 1}`,
         role: spec.role,
         beatIndex: i,
+        palette: palette.name,
       });
     }
-    return { mode: resolvedMode, cues: planned };
+    return { mode: resolvedMode, palette: palette.name, cues: planned };
   }
 
   // ANIMATION MODE: Duration-scaled multi-section + transition SFX (never 8 cues on short 5s-10s reels)
@@ -489,13 +556,16 @@ export function buildElevenLabsCuePlan({
         const mbAt = Math.max(0, Math.min(safeDuration - 0.25, Number((bStart + mbOff).toFixed(2))));
         if (lastFgTime < 0 || Math.abs(mbAt - lastFgTime) >= 0.45) {
           lastFgTime = mbAt;
+          const microPick = pickFreshPaletteVariant(palette, 'ui_tap', usedTags, i + 11);
           planned.push({
-            prompt: 'Subtle crisp tactile micro-tick pop for motion reveal, dry studio, no music, no voices',
+            prompt: `${microPick.prompt}, ${SFX_SAFETY_SUFFIX}`,
             moment_s: mbAt,
             durationSeconds: 0.5,
-            trimSeconds: 0.3,
-            promptInfluence: 0.72,
+            trimSeconds: 0.28,
+            promptInfluence: 0.55,
             loop: false,
+            anchor: 'onset',
+            hpfHz: microPick.hpfHz || 140,
             gainDb: voiceEnabled ? -21.5 : -13.5,
             role: 'minute_beat',
             beatIndex: i,
@@ -509,13 +579,16 @@ export function buildElevenLabsCuePlan({
       const transAt = Math.max(0, Math.min(safeDuration - 0.25, Number((bEnd - 0.18).toFixed(2))));
       if (lastFgTime < 0 || Math.abs(transAt - lastFgTime) >= 0.5) {
         lastFgTime = transAt;
+        const transPick = pickFreshPaletteVariant(palette, 'transition_whoosh', usedTags, i);
         planned.push({
-          prompt: 'Clean silky fast air swoosh scene transition swish, dry studio, no music, no voices',
+          prompt: `${transPick.prompt}, ${SFX_SAFETY_SUFFIX}`,
           moment_s: transAt,
-          durationSeconds: 0.5,
-          trimSeconds: 0.42,
-          promptInfluence: 0.68,
+          durationSeconds: Math.max(0.6, transPick.durationSec || 0.75),
+          trimSeconds: 0.55,
+          promptInfluence: 0.38,
           loop: false,
+          anchor: 'peak',
+          hpfHz: transPick.hpfHz || 120,
           gainDb: voiceEnabled ? -19.5 : -11.5,
           role: 'transition',
           beatIndex: i,
@@ -571,7 +644,7 @@ export async function renderTimelineSoundtrackWithElevenLabs({
     return { success: false, error: 'No ElevenLabs SFX cues planned for timeline' };
   }
 
-  const rawClips = await runWithConcurrency(cues, 3, async (cue) => {
+  const rawClips = await runWithConcurrency(cues, 4, async (cue) => {
     try {
       const { filePath, cached } = await generateSfxClipFile({
         text: cue.prompt,
@@ -580,7 +653,8 @@ export async function renderTimelineSoundtrackWithElevenLabs({
         loop: cue.loop,
         returnMeta: true,
       });
-      const transientOffsetSec = cue.role === 'ambience' ? 0 : await detectCachedTransientOffsetSec(filePath);
+      const anchors = cue.role === 'ambience' ? { onsetSec: 0, peakSec: 0 } : await detectClipAnchors(filePath);
+      const transientOffsetSec = cue.anchor === 'peak' ? anchors.peakSec : anchors.onsetSec;
       return { ...cue, filePath, cached, transientOffsetSec };
     } catch (cueErr) {
       console.warn(`[ELEVENLABS-SFX] Skipping failed/timed-out cue "${cue.prompt?.slice(0, 48)}":`, cueErr?.message);
@@ -621,17 +695,18 @@ export async function renderTimelineSoundtrackWithElevenLabs({
       ffArgs.push('-i', clip.filePath);
     }
 
-    // Place each cue at hitTime minus its cached first-transient offset, clamped >= 0
+    // Place each cue at hitTime minus its onset/peak anchor offset; keep speech lane clean via HPF
     const alignedMomentSec = Math.max(0, (Number(clip.moment_s) || 0) - (Number(clip.transientOffsetSec) || 0));
     const delayMs = Math.max(0, Math.round(alignedMomentSec * 1000));
     const fadeOutStart = Math.max(0.2, safeDuration - 0.6).toFixed(2);
+    const hpfPipe = clip.hpfHz && clip.hpfHz >= 40 ? `,highpass=f=${Math.round(clip.hpfHz)}` : '';
     const trimPipe = clip.trimSeconds
       ? `,atrim=0:${clip.trimSeconds.toFixed(2)},afade=t=out:st=${Math.max(0.05, clip.trimSeconds - 0.08).toFixed(2)}:d=0.08`
       : '';
     const chain =
       clip.role === 'ambience'
         ? `[${inputIdx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=0:${safeDuration.toFixed(3)},afade=t=in:st=0:d=0.45,afade=t=out:st=${fadeOutStart}:d=0.55,volume=${clip.gainDb}dB[c${idx}]`
-        : `[${inputIdx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo${trimPipe},volume=${clip.gainDb}dB,adelay=${delayMs}|${delayMs}[c${idx}]`;
+        : `[${inputIdx}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo${hpfPipe}${trimPipe},volume=${clip.gainDb}dB,adelay=${delayMs}|${delayMs}[c${idx}]`;
 
     filterParts.push(chain);
     mixInputs.push(`[c${idx}]`);

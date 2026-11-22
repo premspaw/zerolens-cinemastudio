@@ -457,22 +457,15 @@ export function createSfxAudioRouter(ctx) {
               if (elRes?.success && elRes.file && fs.existsSync(elRes.file)) {
                 rawResult = elRes;
               } else {
-                console.warn('[ELEVENLABS-SFX] Returned no audio file, falling back to Earshot:', elRes?.error || 'unknown');
+                console.warn('[ELEVENLABS-SFX] Returned no audio file:', elRes?.error || 'unknown');
+                return { success: true, url: null, cues: [], engine: 'elevenlabs-sfx-v3', preset: 'silent-fallback' };
               }
             } catch (elErr) {
-              console.warn('[ELEVENLABS-SFX] Generation failed, falling back to Earshot:', elErr?.message);
+              console.warn('[ELEVENLABS-SFX] Generation failed:', elErr?.message);
+              return { success: true, url: null, cues: [], engine: 'elevenlabs-sfx-v3', preset: 'silent-fallback' };
             }
-          }
-          if (!rawResult) {
-            rawResult = await runEarshotPython({
-              action: 'soundtrack',
-              duration,
-              beats: plannedBeats,
-              format,
-              mode: req.body?.mode || undefined,
-              topic: sfxTopic,
-              voiceEnabled,
-            });
+          } else {
+            return { success: false, error: 'ELEVENLABS_API_KEY is not configured' };
           }
           if (!rawResult?.success || (!rawResult.file && !rawResult.url)) {
             return rawResult;
@@ -521,15 +514,17 @@ export function createSfxAudioRouter(ctx) {
         },
         { force: forceSfx }
       );
-      if (earshotRes && earshotRes.success && earshotRes.url) {
-        console.log(`[EARSHOT-SFX] Rendered ${earshotRes.cues?.length || 0} cues (${earshotRes.preset} palette, ${duration}s) via ${earshotRes.engine}${earshotRes.cached ? ' [cached]' : ''}`);
+      if (earshotRes && earshotRes.success) {
+        if (earshotRes.url) {
+          console.log(`[ELEVENLABS-SFX] Rendered ${earshotRes.cues?.length || 0} cues (${earshotRes.preset} palette, ${duration}s) via ${earshotRes.engine}${earshotRes.cached ? ' [cached]' : ''}`);
+        }
         return res.json({
           success: true,
           data: {
-            url: earshotRes.url,
+            url: earshotRes.url || null,
             count: earshotRes.cues?.length || 0,
             cues: earshotRes.cues || [],
-            engine: earshotRes.engine,
+            engine: earshotRes.engine || 'elevenlabs-sfx-v3',
             preset: earshotRes.preset,
             mode: earshotRes.mode,
             usage: earshotRes.usage || null,
@@ -537,30 +532,7 @@ export function createSfxAudioRouter(ctx) {
           },
         });
       }
-      console.warn('[EARSHOT-SFX] Falling back to JS WAV synth:', earshotRes?.error);
-
-      // 2. Fallback: Built-in Node.js WAV synth
-      const cues = planSfxCues(beats, duration);
-      if (!cues.length) return res.json({ success: true, data: { url: null, count: 0, cues: [] } });
-
-      renderSfxWav(cues, duration, wavPath);
-      const m4aFilename = `${id}.m4a`;
-      const m4aPath = path.join(sfxDir, m4aFilename);
-      const transcoded = await new Promise((resolve) => {
-        const proc = spawn('ffmpeg', ['-y', '-i', wavPath, '-c:a', 'aac', '-b:a', '128k', '-f', 'mp4', m4aPath]);
-        const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch (_) {} resolve(false); }, 25000);
-        proc.on('error', () => { clearTimeout(timer); resolve(false); });
-        proc.on('close', (code) => { clearTimeout(timer); resolve(code === 0 && fs.existsSync(m4aPath) && fs.statSync(m4aPath).size > 0); });
-      });
-      if (transcoded && fs.existsSync(m4aPath)) {
-        await persistSfxToR2(m4aPath, m4aFilename, 'audio/mp4');
-        return res.json({ success: true, data: { url: `/api/sfx/${m4aFilename}`, count: cues.length, cues } });
-      }
-      const wavFilename = `${id}.wav`;
-      const wavOut = path.join(sfxDir, wavFilename);
-      fs.copyFileSync(wavPath, wavOut);
-      await persistSfxToR2(wavOut, wavFilename, 'audio/wav');
-      return res.json({ success: true, data: { url: `/api/sfx/${wavFilename}`, count: cues.length, cues } });
+      return res.json({ success: true, data: { url: null, count: 0, cues: [], engine: 'elevenlabs-sfx-v3' } });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     } finally {

@@ -1,152 +1,121 @@
 ---
 name: sfx-director
-description: Understand a scene, then design and create its sound effects. Reads a video, script, image or prompt, builds a Scene Sheet and a layered cue sheet (ambience, foley, hard effects, designed/emotional sound), then produces the sounds as AI-generator prompts (ElevenLabs SFX, Veo / Seedance / Kling audio blocks), procedural synthesized WAVs, or library search terms, and mixes them onto the timeline or the video. Use whenever the user mentions sound effects, SFX, foley, ambience, room tone, sound design, "add sound to this scene/video/reel", cue sheet, whoosh/impact/riser, audio prompts for an AI video model, "what would this scene sound like", or wants a silent AI-generated clip to feel real, even if they never say "skill" or "sound design".
+description: Plans and generates context-aware sound effects for talking-head videos, reels, UGC and motion-graphics edits (Pipeline B), using ElevenLabs SFX. Reads the script, the word timestamps, the cuts and the actual animation events, then decides which sounds to make, where they land, and how loud, so effects hit exactly on the animation and never fight the speaker. Covers openers/risers, transitions, whooshes, ticks, text pops, UI sounds, impacts, data/counter sounds, endings, plus a lint + align + mix tool. Use this skill whenever the user mentions sound effects, SFX, whoosh, riser, tick, pop, sting, hit, sound design, ElevenLabs sound generation, sfxPlanner, cue sheet, "sounds not matching the animation", "sound overlapping the speaker", or asks to add/improve audio for any edited video, even if they never say "skill".
 ---
 
-# SFX Director: scene to sound
+# SFX Director
 
-Sound design is four decisions made in order. Skipping the first one is the most common reason SFX feel generic.
+Sound design for talking-head edits. The speaker is the star; sound effects punctuate the *edit* (cuts, animations, reveals), they never decorate randomly.
 
-1. **Read the scene**: what is physically here, what moves, how close is the camera, how should it feel.
-2. **Plan the layers**: what the audience should hear, and when. Fewer, better-placed sounds beat a wall of noise.
-3. **Create each sound**: AI prompt, synthesis, or library, whichever fits the cue.
-4. **Place and mix**: sync to picture, set levels and space, leave room for voice and music.
+**Division of labour in Pipeline B**
+- Argon Director decides what each beat *means*.
+- Motion Director decides what *moves* and when (the animation events).
+- **This skill decides what each movement *sounds* like, where it lands, and how loud.**
 
-Always deliver in this order unless the user asks for only one part (for example "just give me the prompts").
+## The five laws (never break these)
 
----
+1. **No anchor, no sound.** Every cue is tied to one real event: a cut, an animation start/peak, a text/graphic reveal, or an emphasis word. Cue time comes from the event, never from guesswork or from "it feels like a good spot".
+2. **Hit on the frame.** The *transient* of the sound (not the start of the audio file) lands on the visual hit. ElevenLabs files often begin with silence or a slow lead-in, so align by detected onset/peak (see Alignment).
+3. **The voice is protected.** Cues go in gaps, on cuts and between phrases first. If a cue must overlap speech it must be short, quiet and ducked. Risers and impacts never sit on top of speech.
+4. **Fresh, not stock.** Never prompt with bare words like "whoosh", "swoosh", "cinematic riser". Describe a physical source + gesture + texture (see references/sfx-catalog.md). One palette per video so everything sounds like one kit.
+5. **Silence is a sound.** Sparse beats busy. Target 0.15–0.35 cues per second; leave the emotional, personal and punchline moments mostly bare.
 
-## Phase 1: Read the scene (Scene Sheet)
+## Workflow
 
-**If a video is provided**: run `python scripts/probe_scene.py <video> --frames 10`. It prints duration, fps, cuts and whether audio already exists, and writes frames. View several frames. Never design for a scene you have not looked at.
-**If only text/script/prompt**: extract the same facts from the words, and state your assumptions in one line.
+### Step 1. Read the inputs
+Required: word timestamps on the **final edit timeline** (after cuts/remap), cut list, motion/animation events with `tIn`/`tPeak`/`tOut`. Optional: Director beat plan (`motionIntent`, `sfx` hints), template/style, voice track.
+Missing animation events? Stop and ask for them, or say the cues will be cut-and-word-anchored only. Do not invent animation times.
 
-Fill this sheet (keep each line short; details in `references/scene-reading.md`):
+### Step 2. Understand the scene (write this down in 5 lines before planning)
+- **Genre**: educational / motivational / storytelling / product / finance-news / humour / lifestyle / anime-style.
+- **Energy 1–5** and **pace** (words per minute, average gap length).
+- **Emotional arc**: hook → build → turn → payoff → CTA. Mark the turn and the payoff.
+- **Hook window**: first 3 seconds. Decide the opener (Step 4).
+- **Palette**: pick ONE from the catalog (Glass & Air, Analog Tape & Paper, Digital Glitch, Organic Foley, Cinematic Low, Liquid & Rubber, Kinetic Synth, Anime Impact). Lock it.
 
-| Field | What to capture |
-|---|---|
-| Length / cuts | seconds, shot changes (sound can bridge cuts) |
-| Space | indoor / outdoor, room size, hard or soft surfaces (decides reverb and echo) |
-| Time and weather | night, dawn, rain, wind, season (decides the ambience bed) |
-| Place and culture | city, village, temple, metro, forest; region-specific sounds make a scene believable |
-| Actors and actions | who moves, what they touch, what makes noise |
-| Surfaces and materials | gravel, wood, cloth, metal, water, stone |
-| Camera perspective | POV, wide, close, macro (decides distance and level of every sound) |
-| Emotion and genre | tension, warmth, comedy, awe, dread; the feeling beats the realism |
-| Beat timeline | timestamp + visible event, e.g. `0:03.2 door opens` |
-| Voice and music | present? Reserve space for them |
-| Silence | where should it go quiet on purpose |
+### Step 3. Build the event inventory
+List every candidate event with time and importance:
 
-Then write the **one-line sound concept**: "Quiet, wind-swept, close-miked footsteps; everything else far away until the reveal." This sentence guides every later choice.
+| tier | meaning | examples |
+|---|---|---|
+| **S** signature (max 3 per video) | opener, the single biggest reveal, the ending | cold-open hit, hero 3D scene, logo/CTA end |
+| **A** structural | scene/topic change | cuts between sections, big wipes |
+| **B** element | meaningful on-screen thing appears | headline pop, icon, stat, chart, highlight |
+| **C** micro | tiny rhythmic detail | list ticks, counter digits, caption emphasis |
 
-### Five questions that give you 90% of the answer
-1. **Where are we?** (space and reverb) 2. **When is it?** (time, weather) 3. **What moves or touches something?** (foley and hard effects) 4. **How close is the camera?** (level, brightness, reverb) 5. **How should the audience feel?** (what to exaggerate, what to hide)
+Then **thin it**: drop most C events, merge fast sequences (5 bullets = one stepping tick pattern, not 5 whooshes), skip any event that lands inside a fast stretch of speech unless it is tier S/A.
 
----
+### Step 4. Choose sounds by function and meaning
+Look up the function in `references/sfx-catalog.md`. Rules of thumb:
+- Choose by **what the viewer should feel**, then by object. A number reveal feels like *precision* (tick/lock), a contrast feels like *flip* (reverse tick/swap), a warning feels like *dry low thump*, a payoff feels like *bright resolve*.
+- **Opener**: if the first word starts at ≥ 0.8 s, a short riser that resolves just before the first word is fine. If the speaker starts sooner (typical after silence trimming), use a **hit with a fast decay** or a very short inhale-swell that *ends* before the first word; never run a riser under speech.
+- **Transitions**: sound travels *into* the cut, peaks on the cut frame. Match direction to motion (left swipe → pan or pitch moves the same way).
+- **Repeated functions** need ≥ 3 variants and never the same file twice in a row; step pitch for lists (+2 semitones per item).
+- **Sources**: do not reuse the same physical source (e.g. "silk ribbon") twice in one video for whooshes.
+- **Meaning-bearing words** (numbers, "but", "never", "stop", the answer) get at most a tier C/B tick *in the micro-gap right before* the word or a stat sting from the graphic, not a sound on top of the vowel.
+- Personal, vulnerable or serious lines: no hits, no whooshes. Air, a single soft sound, or nothing.
 
-## Phase 2: Plan the layers
+### Step 5. Place every cue (speech-safety pass)
+Compute speech windows from the words (pad 40 ms). For each cue:
+1. Put it on the event time (`tSec`). Anchor type: `onset` for ticks/pops/clicks, `peak` for whooshes/hits/risers (the climax lands on the event).
+2. If the sound window overlaps speech:
+   - tier S/A: shift the *event audio* by at most 1 frame, otherwise accept ducking but keep it under 350 ms and move the body into the nearest gap if the animation allows a lead-in;
+   - tier B/C: shorten (`maxLenSec` ≤ 0.35), lower `gainDb` (−18 to −24), or delete.
+3. Risers, impacts, braams, drops: **zero overlap** with speech beyond 15 % of their length. Choose a different function if the gap is too short.
+4. Check the 5-second density window (≤ 4 cues) and the whole-video rate (≤ 0.35 cues/s).
 
-Build every scene from these layers, bottom to top. Not every scene needs all five.
+### Step 6. Write prompts for ElevenLabs
+Use the recipe in the catalog: `[source] + [gesture] + [texture] + [pitch/shape] + [space]` plus the safety suffix `isolated sound effect, no music, no voice, no background noise, dry, starts immediately`.
+- Model: `eleven_text_to_sound_v3` (SFX v3). v2 is deprecated; make the model id configurable. `loop` is only a v2 parameter, so make beds by generating once and looping in ffmpeg.
+- `duration_seconds`: request about **1.5× the length you need** (min 0.5 per the API reference), then trim. Ticks 0.5, text pops 0.5–0.8, whooshes 1.0–1.6, risers 1.5–3, impacts 1.5–2.5, ending tails 2–3.
+- `prompt_influence`: 0.5–0.6 for functional sounds you want repeatable (ticks, pops), 0.3–0.4 for textured whooshes and risers.
+- Cost is per second of requested duration, so **cache by hash(prompt, duration, model, influence)** and build a reusable *kit* per palette (3–6 variants per function). Generate bespoke sounds only for tier S moments.
 
-1. **Ambience bed**: continuous room tone or outdoor air. Never leave a scene in dead silence unless that is the point. Loops, quiet, wide.
-2. **Spot ambience / details**: sparse random events that make the bed feel alive (distant crow, passing bike, temple bell far away, dripping tap).
-3. **Foley**: sounds of bodies and small props synced to action: steps, cloth, hands, cups, keys, paper. Sync-critical.
-4. **Hard effects**: sounds of things: doors, engines, impacts, machines, weapons, splashes. Sync-critical, usually louder.
-5. **Designed / emotional**: whooshes, risers, hits, drones, heartbeats, shimmer, stingers, transitions. They tell the audience how to feel and often replace realism.
+### Step 7. Emit the cue sheet (JSON) and lint it
+Output exactly the schema in `references/pipeline-b-integration.md`. Then run:
 
-### Rules that keep it professional
-- **Sync-critical first.** Anything with a visible contact or motion edge lands on that frame (impacts exactly on frame; whooshes start 3 to 6 frames before the visual peak).
-- **Distance = level + dullness + wetness.** Far sounds are quieter, lose high frequencies (low-pass 3 to 6 kHz) and have more reverb.
-- **Size = pitch and length.** Big, heavy things are low and ring longer; small, light things are high and short.
-- **Max 3 to 4 foreground sounds at once.** The ear cannot follow more; the rest must sit in the background.
-- **Contrast makes impact.** A hit lands harder after 1 to 2 seconds of lowered ambience (a "suck-out").
-- **Stylised worlds follow their own rules.** Painterly or anime scenes, clay animation and mythological shots can be slightly exaggerated and musical; photoreal scenes need restraint and true surface sounds.
-- **Leave frequency room for voice** (1 to 4 kHz) and for music (see `references/mixing-guide.md`).
-
-### Output: the cue sheet
-Always present a table, then (if the user wants audio) the JSON version for the mixer:
-
-| ID | Layer | Start | Length | Sound description | Level (dB) | Pan | Source |
-|---|---|---|---|---|---|---|---|
-| A1 | Ambience | 0.0 | full | Night air, faint crickets, distant traffic hush | -28 | wide | AI / synth |
-| F1 | Foley | 1.2 | 4.0 | Slow footsteps on gravel, one person, close | -14 | -0.2 | synth / AI |
-| H1 | Hard | 7.4 | 2.5 | Heavy wooden door slam, big hall tail | -6 | 0 | AI |
-| D1 | Design | 4.4 | 3.0 | Rising tension riser into the hit | -18 | 0 | synth |
-
-Level guide: ambience -30 to -24, details -28 to -18, foley -18 to -10, hard effects -10 to -4, hero hits -8 to -3 (all relative to a final peak ceiling of -1 dBFS). Full guidance in `references/mixing-guide.md`.
-
-JSON format and a working example: `assets/example_cue_sheet.json`.
-
----
-
-## Phase 3: Create the sounds
-
-Choose per cue. Mix methods freely in one scene.
-
-### A. AI sound-effect generators (best for specific, realistic, hero sounds)
-Write one prompt per cue with this formula (templates and 40+ examples in `references/generator-prompts.md`):
-
-`[sound source] + [action / material] + [space / environment] + [distance / perspective] + [duration / character]`
-
-Example: `Heavy teak wooden temple door slamming shut, large stone hall, long dark echo tail, close perspective, single hit, 2 seconds, no music, no voices.`
-
-Keep one sound per prompt. Ask for ambience and loops separately from one-shots. Always add "no music, no voices" unless wanted.
-
-### B. AI video models with built-in audio (Veo, Seedance, Kling, Omni)
-Add an **AUDIO** block to the video prompt in addition to the visual description: ambience, 2 to 4 key foley/hard sounds in time order, and what must stay silent. Format and cautions in `references/generator-prompts.md`. Treat generated audio as a draft: it often misses sync, so plan to replace or layer.
-
-### C. Procedural synthesis (offline, instant, good for generic and designed sounds)
-```bash
-python scripts/synth_sfx.py --list
-python scripts/synth_sfx.py whoosh --dur 1.2 --out whoosh.wav
-python scripts/synth_sfx.py footsteps --surface gravel --steps 6 --freq 100 --out steps.wav
-python scripts/synth_sfx.py impact --dur 2.5 --reverb 0.4 --intensity 0.9 --out hit.wav
 ```
-Available: whoosh, impact, boom, riser, drone, rumble, wind, rain, fire, heartbeat, bell, drip, click, pop, sparkle, glitch, footsteps, boing, zap, room. Use `--seed` for variations. Synth is strongest for whooshes, risers, hits, drones, heartbeats, wind/rain/fire beds, UI and magic sounds. For specific real objects, animals, voices and crowds prefer A or D.
-
-### D. Library search (when authenticity matters)
-Give the user precise search terms and a licence reminder (CC0 / commercial use). Terms and sources in `references/generator-prompts.md`.
-
----
-
-## Phase 4: Place and mix
-
-1. Put every chosen sound into the cue sheet JSON (`synth` for generated-by-script, `file` for downloaded or AI-generated audio).
-2. Run the mixer:
-```bash
-python scripts/mix_cue_sheet.py cues.json --out mix.wav                         # audio only
-python scripts/mix_cue_sheet.py cues.json --out mix.wav --loudnorm -14 \
-       --video scene.mp4 --mux scene_with_sfx.mp4                                # final video
-python scripts/mix_cue_sheet.py cues.json --video scene.mp4 --mux out.mp4 --keep-original 0.5   # keep the clip's own audio underneath
+python scripts/sfx_tool.py lint cuesheet.json --words words.json --events events.json
 ```
-The mixer handles start times, trimming, looping with crossfades, fades, pan, low/high-pass (to push sounds away), speed/pitch, ducking under dialogue or music, a peak ceiling, and optional loudness normalisation.
-3. Listen-check using the checklist below. If you cannot listen, review numbers: the level contour should rise into the hit and drop after it; nothing should clip; ambience should never fully disappear.
+Fix every ERROR (retry up to 2 times), read every WARN. Only then generate audio.
 
-### Quality checklist
-- Every visible contact or motion has a sound, or silence is intentional.
-- Every sound matches the space (an indoor clap in an echoing hall needs echo).
-- Ambience is continuous and quieter than everything else; cuts do not reset it.
-- No two sounds fight in the same frequency range at the same level.
-- Impacts land on the frame; whooshes lead them.
-- There is at least one moment of contrast (quiet before loud).
-- Repeated sounds (steps, door knocks) vary slightly; use different seeds or takes.
-- Final peak at or below -1 dBFS; social-media delivery around -14 LUFS.
+### Step 8. Align + mix
+```
+python scripts/sfx_tool.py mix cuesheet.json --voice voice.wav --clips ./clips --out sfx.wav --words words.json --preview preview.wav
+```
+The tool trims each file's leading silence, anchors the detected onset/peak to `tSec`, sets level, ducks the whole SFX bus under the voice (default −14 dB, 8 ms attack, 180 ms release), keeps ≥ 1 dB headroom, and writes `sfx.report.json` with the real hit time and speech overlap per cue. Compare `hitAtSec` with `tSec` (should match to the sample) and review any `speechOverlapMs`.
 
----
+### Step 9. Self-check before returning
+- Every cue has `eventId` (or is a free opener/ending), `reason`, `anchor`, `tier`, `gainDb`.
+- No riser/impact over speech. Opener resolves before the first word.
+- No two adjacent identical sounds, no repeated whoosh source, one palette throughout.
+- At least 40 % of the video has no SFX at all.
+- Voice stays intelligible in `preview.wav` (listen or compare loudness: SFX peaks stay at least 10 dB under the voice during speech).
 
-## Response format when the user just asks "give me sound effects for this scene"
+## Level starting points (relative to speech peaks; the final export does loudnorm to about −14 LUFS)
 
-1. **Scene Sheet** (compact table) and the one-line sound concept.
-2. **Cue sheet table** with layers and timestamps.
-3. **Prompts**: one ready-to-paste prompt per AI-generated cue, plus an AUDIO block for the video model if relevant.
-4. **Synth commands / JSON** for the cues that can be generated offline.
-5. **Mix notes**: levels, ducking, delivery loudness. Offer to render a mixed WAV or mux it onto the video.
+| class | in a gap / on a cut | overlapping speech |
+|---|---|---|
+| tier S hit / opener | −8 to −12 dB | not allowed (move) |
+| transition whoosh | −12 to −16 dB | −20 dB, ≤ 350 ms |
+| text pop / UI tap | −16 to −20 dB | −22 to −26 dB, ≤ 250 ms |
+| tick / micro | −18 to −24 dB | −24 dB, ≤ 150 ms |
+| riser | −14 to −18 dB | not allowed |
+| ambience bed (B-roll/hero only) | −30 dB | −34 dB |
 
-If the scene is unclear, state your assumptions and deliver anyway; the user can correct a draft faster than they can answer questions.
+Speech lane is about 150 Hz–4 kHz. When a cue overlaps speech prefer sounds that live below 120 Hz (soft thud) or above 5 kHz (glass tick, sparkle, air) and avoid mid-range noise, which masks consonants. High-pass non-impact cues at 100–150 Hz (`hpfHz` in the cue).
 
-## Reference files (read when needed)
-- `references/scene-reading.md`: Scene Sheet in depth, how pictures turn into sound decisions, sync and perspective rules.
-- `references/sound-vocabulary.md`: descriptor words, location layer checklists (including Indian locations), foley surfaces.
-- `references/generator-prompts.md`: ElevenLabs / AI SFX prompt templates, video-model AUDIO blocks, library search terms.
-- `references/genre-recipes.md`: horror, devotional, comedy, action, sci-fi, anime and painterly, clay, ad/UGC, documentary.
-- `references/mixing-guide.md`: levels, EQ regions, reverb, ducking, panning, loudness targets, delivery.
+## Alignment rules (the fix for "effects don't match the animation")
+- Use the **same event timeline the renderer uses** (timeline.json / the motion plan after remap), not the Director's rough beat time.
+- Align by **transient**: ticks, pops, clicks → first transient on the event frame. Whooshes → loudest point on the cut frame (body leads in, tail trails out). Risers → climax on the hit/reveal frame. Impacts → onset on the hit frame.
+- Whoosh for an element moving in: peak at the settle frame minus about 2 frames, and optionally a soft tick at the settle itself.
+- Never shift a hit later than 2 frames or earlier than 1 frame from the visual; if it doesn't fit, move the *cue family*, not the timing.
+- When the user moves an animation in the preview, recompute cue time from `eventId + offsetSec`, never store absolute times only.
+
+## When the user only wants a list or a quick plan
+Give the palette decision, the thinned event table, and the cue list (time, event, function, prompt, level). Do not generate audio or code unless asked.
+
+## Reference files
+- `references/sfx-catalog.md` : complete list of sound effect types by function, fresh prompt recipes per palette, banned stock phrases, variation rules. **Read before writing any prompt.**
+- `references/pipeline-b-integration.md` : cue-sheet JSON schema, sfxPlanner.js flow, ElevenLabs call, caching, failure policy, kit layout, edit-sync by eventId. **Read when wiring or reviewing code.**
+- `scripts/sfx_tool.py` : `lint` (anchoring, overlap, density, variety) and `mix` (onset/peak alignment, ducking, report). Needs python3, numpy, ffmpeg.
