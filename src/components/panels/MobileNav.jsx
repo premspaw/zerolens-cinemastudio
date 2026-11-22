@@ -101,7 +101,7 @@ export function MobileNav({ activeTab, setActiveTab }) {
               <div
                 className={cn(
                   'p-1 rounded-xl transition-all duration-200 relative',
-                  isActive ? cn('bg-white/5', item.color) : 'text-white/45 group-hover:text-white'
+                  isActive ? cn('bg-white/5', item.color) : 'text-white/75 group-hover:text-white'
                 )}
                 style={isActive ? { boxShadow: `0 0 20px ${item.glow}` } : {}}
               >
@@ -116,7 +116,7 @@ export function MobileNav({ activeTab, setActiveTab }) {
               <span
                 className={cn(
                   'text-[8.5px] font-black uppercase tracking-tight transition-all duration-200 whitespace-nowrap',
-                  isActive ? 'text-white' : 'text-white/45 group-hover:text-white/70'
+                  isActive ? 'text-white' : 'text-white/75 group-hover:text-white'
                 )}
               >
                 {item.label}

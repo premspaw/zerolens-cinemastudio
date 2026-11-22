@@ -791,9 +791,12 @@ app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, m
 app.use(express.static(path.join(__dirname, 'public'), {
     redirect: false,
     maxAge: '1h',
-    setHeaders: (res) => {
+    setHeaders: (res, filePath) => {
         res.set('Access-Control-Allow-Origin', '*');
         res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+        if (/[\\/]media[\\/]/.test(filePath)) {
+            res.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+        }
     }
 }));
 

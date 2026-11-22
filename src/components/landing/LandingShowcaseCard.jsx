@@ -12,6 +12,7 @@ export default function LandingShowcaseCard({
   onPlay,
   playbackGroup = 'landing-gallery',
   previewPaused = false,
+  priority = false,
   className = '',
   aspectClass = 'aspect-[9/14]',
 }) {
@@ -89,7 +90,9 @@ export default function LandingShowcaseCard({
         <img
           src={poster}
           alt={item?.name || 'Studio reel preview'}
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : undefined}
+          decoding={priority ? 'sync' : 'async'}
           className="absolute inset-0 h-full w-full object-cover"
         />
       ) : (

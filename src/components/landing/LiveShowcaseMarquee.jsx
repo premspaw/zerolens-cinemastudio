@@ -90,6 +90,7 @@ export default function LiveShowcaseMarquee({
                 onPlay={onPlay}
                 playbackGroup="landing-hero"
                 previewPaused={previewPaused}
+                priority={idx < 2}
                 aspectClass="aspect-[9/14]"
               />
             </div>
@@ -118,6 +119,7 @@ export default function LiveShowcaseMarquee({
                 onPlay={onPlay}
                 playbackGroup="landing-hero"
                 previewPaused={previewPaused}
+                priority={idx === 0}
                 aspectClass="aspect-[9/14]"
               />
             ))}
