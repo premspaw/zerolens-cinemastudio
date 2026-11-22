@@ -9,20 +9,20 @@ export const useShorts = () => {
     const cleanShorts = Math.round((Number(userShorts) || 0) * 100) / 100
     const isUserAdmin = userProfile?.role === 'admin' || userProfile?.email === 'premspaw@gmail.com' || isAdmin
 
-    const spend = async (costKey, overrideAmount = null) => {
+    const spend = async (costKey, overrideAmount = null, idempotencyKey = null) => {
         const amount = overrideAmount !== null ? overrideAmount : SHORTS_COST[costKey]
         if (!amount) return { success: false, reason: 'unknown_cost' }
         const targetUserId = userProfile?.id || (isUserAdmin ? 'local_admin' : null)
         if (!targetUserId) return { success: false, reason: 'unauthenticated' }
 
         if (cleanShorts >= amount) {
-            return await spendShorts(targetUserId, amount, costKey)
+            return await spendShorts(targetUserId, amount, costKey, idempotencyKey)
         }
 
         // If admin with low balance, deduct available and allow generation to proceed
         if (isUserAdmin) {
             if (cleanShorts > 0) {
-                await spendShorts(targetUserId, cleanShorts, costKey)
+                await spendShorts(targetUserId, cleanShorts, costKey, idempotencyKey)
             }
             return { success: true };
         }

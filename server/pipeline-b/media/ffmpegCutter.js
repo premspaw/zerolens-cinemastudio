@@ -9,6 +9,79 @@ import path from 'path';
 const snapToFrame = (t, fps) => Math.round(t * fps) / fps;
 
 /**
+ * Ingest normalization: converts variable-frame-rate / rotated phone clips to constant 30 fps CFR
+ * with applied rotation, and extracts a 16 kHz mono PCM WAV in a single FFmpeg pass for ASR.
+ */
+export async function normalizeIngestMedia({
+  inputPath,
+  normalizedVideoPath,
+  wav16kPath,
+  hasAudio = true,
+  targetFps = 30,
+  timeoutMs = 180000,
+}) {
+  if (!fs.existsSync(inputPath)) {
+    throw new Error(`Ingest input missing: ${inputPath}`);
+  }
+  const safeFps = Math.max(24, Math.min(60, Math.round(Number(targetFps) || 30)));
+  const args = [
+    '-hide_banner',
+    '-y',
+    '-i', inputPath,
+    // Output 1: Constant 30 fps CFR video with applied rotation metadata & clean audio
+    '-map', '0:v:0',
+    ...(hasAudio ? ['-map', '0:a:0?'] : []),
+    '-vf', `fps=${safeFps},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p`,
+    '-fps_mode', 'cfr',
+    '-r', String(safeFps),
+    '-c:v', 'libx264',
+    '-preset', 'veryfast',
+    '-crf', '18',
+    '-pix_fmt', 'yuv420p',
+    ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-an']),
+    '-movflags', '+faststart',
+    normalizedVideoPath,
+  ];
+  if (hasAudio && wav16kPath) {
+    // Output 2: 16 kHz mono WAV from the original uncleaned audio for ASR (single decode!)
+    args.push(
+      '-map', '0:a:0?',
+      '-vn',
+      '-ac', '1',
+      '-ar', '16000',
+      '-c:a', 'pcm_s16le',
+      wav16kPath
+    );
+  }
+
+  return new Promise((resolve) => {
+    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      resolve({ normalized: false, videoPath: inputPath, wav16kPath: null, error: 'Ingest normalization timed out' });
+    }, timeoutMs);
+    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ normalized: false, videoPath: inputPath, wav16kPath: null, error: err.message });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const okVideo = code === 0 && fs.existsSync(normalizedVideoPath) && fs.statSync(normalizedVideoPath).size > 1024;
+      const okWav = Boolean(wav16kPath && fs.existsSync(wav16kPath) && fs.statSync(wav16kPath).size > 256);
+      resolve({
+        normalized: okVideo,
+        videoPath: okVideo ? normalizedVideoPath : inputPath,
+        wav16kPath: okWav ? wav16kPath : null,
+        fps: safeFps,
+        ...(okVideo ? {} : { error: stderr.slice(-260) }),
+      });
+    });
+  });
+}
+
+/**
  * Executes frame-accurate cuts on a source video to generate clean_video.mp4
  * following the ffmpeg-auto-editor-qa skill:
  * - CFR normalization (fps + aresample=async=1:first_pts=0) before trim/atrim
@@ -58,10 +131,24 @@ export async function buildCleanCutVideo({
     const s = sNum.toFixed(6);
     const e = eNum.toFixed(6);
     const segDur = Math.max(1 / targetFps, eNum - sNum);
-    const fadeDur = Math.min(0.02, +(segDur / 4).toFixed(4));
+    const fadeDur = Math.min(0.02, Math.max(0.01, +(segDur / 4).toFixed(4)));
     const fadeOutStart = Math.max(0, +(segDur - fadeDur).toFixed(4));
 
-    filterLines.push(`[v_in${idx}]trim=start=${s}:end=${e},setpts=PTS-STARTPTS[v${idx}];`);
+    // Alternate subtle 100% / ~110% punch-in zoom across jump cuts to mask visual jumps
+    // BEFORE framingAnalyzer inspects the cut video (so face boxes & safe zones match the framed video!)
+    const rawZoom = Number(seg.zoom);
+    const zoomFactor =
+      Number.isFinite(rawZoom) && rawZoom >= 1.0 && rawZoom <= 1.25
+        ? rawZoom
+        : idx % 2 === 1
+        ? 1.10
+        : 1.0;
+    const zoomFilter =
+      zoomFactor > 1.01
+        ? `,crop=trunc(iw/${zoomFactor.toFixed(3)}/2)*2:trunc(ih/${zoomFactor.toFixed(3)}/2)*2:(iw-ow)/2:(ih-oh)*0.38,scale=iw*${zoomFactor.toFixed(3)}:ih*${zoomFactor.toFixed(3)}:flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1`
+        : '';
+
+    filterLines.push(`[v_in${idx}]trim=start=${s}:end=${e},setpts=PTS-STARTPTS${zoomFilter}[v${idx}];`);
     if (hasAudio) {
       filterLines.push(
         `[a_in${idx}]atrim=start=${s}:end=${e},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=${fadeDur},afade=t=out:st=${fadeOutStart}:d=${fadeDur}[a${idx}];`
@@ -75,7 +162,11 @@ export async function buildCleanCutVideo({
   const aCount = hasAudio ? 1 : 0;
   if (hasAudio) {
     filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=${aCount}[outv][a_cat];`);
-    filterLines.push(`[a_cat]loudnorm=I=-14:TP=-1.0:LRA=11[outa]`);
+    // Studio voice polish AFTER cutting (ASR already ran on raw audio):
+    // 80 Hz high-pass rumble removal -> light FFT denoise -> gentle 2.5:1 speech compression -> -14 LUFS loudnorm
+    filterLines.push(
+      `[a_cat]highpass=f=80,afftdn=nf=-25:nr=10,acompressor=threshold=-18dB:ratio=2.5:attack=15:release=180:makeup=2,loudnorm=I=-14:TP=-1.5:LRA=11[outa]`
+    );
   } else {
     filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=0[outv]`);
   }

@@ -71,11 +71,23 @@ export const VISUAL_DESIGN_STYLES = Object.freeze([
 
 export const EDIT_MANIFEST_JSON_SCHEMA = {
   type: 'object',
-  required: ['totalDuration', 'edlSegments', 'scenes', 'captions', 'sfxEvents'],
+  required: ['totalDuration', 'edlSegments', 'scenes', 'sfxEvents'],
   properties: {
     totalDuration: {
       type: 'number',
       description: 'Total edited duration in seconds including any appended finale.',
+    },
+    titleCard: {
+      type: 'object',
+      description: 'Standalone opening title card element (separate from Caption Studio captions).',
+      properties: {
+        enabled: { type: 'boolean' },
+        text: { type: 'string' },
+        subtitle: { type: 'string' },
+        start: { type: 'number' },
+        end: { type: 'number' },
+        accentColor: { type: 'string' },
+      },
     },
     visualDirection: {
       type: 'object',

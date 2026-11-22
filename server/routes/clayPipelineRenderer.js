@@ -651,7 +651,7 @@ function scheduleBrowserIdleClose() {
   if (typeof _browserIdleTimer.unref === 'function') _browserIdleTimer.unref();
 }
 
-async function getSharedRenderBrowser() {
+export async function getSharedRenderBrowser() {
   clearBrowserIdleTimer();
   if (_sharedRenderBrowser && _sharedRenderBrowser.isConnected()) {
     return _sharedRenderBrowser;
@@ -664,7 +664,7 @@ async function getSharedRenderBrowser() {
   return _sharedRenderBrowser;
 }
 
-async function fetchCdnCached(url) {
+export async function fetchCdnCached(url) {
   if (_cdnAssetCache.has(url)) return _cdnAssetCache.get(url);
   const promise = (async () => {
     const res = await fetch(url, { signal: AbortSignal.timeout(15000) });

@@ -185,11 +185,29 @@ export function createCreditService(deps = {}) {
       const brandVoice = profile?.brand_voice || {};
       const fractionalShorts = Number(brandVoice.fractional_shorts || 0);
       const currentBalance = (profile?.shorts_balance ?? 0) + fractionalShorts;
+
+      // Idempotency guard keyed by jobId / idempotencyKey so a refund can never fire twice
+      const refundKey = String(meta?.idempotencyKey || meta?.jobId || '').trim();
+      const prevCreditOps = brandVoice.credit_ops && typeof brandVoice.credit_ops === 'object' ? brandVoice.credit_ops : {};
+      const prevRefunds = Array.isArray(prevCreditOps.refunds) ? prevCreditOps.refunds : [];
+      if (refundKey && prevRefunds.includes(refundKey)) {
+        console.log(`[creditService.refundCredits] Deduplicated repeat refund for key=${refundKey}`);
+        return { refunded: false, deduplicated: true, newBalance: currentBalance };
+      }
+
       const { safeTotal, intPart, fractPart } = computeBalanceParts(currentBalance + numericAmount);
 
       const updatedBrandVoice = {
         ...brandVoice,
-        fractional_shorts: fractPart
+        fractional_shorts: fractPart,
+        ...(refundKey
+          ? {
+              credit_ops: {
+                ...prevCreditOps,
+                refunds: [...prevRefunds.slice(-59), refundKey],
+              },
+            }
+          : {}),
       };
 
       const isFreeTier = (!profile?.tier || profile.tier === 'FREE' || profile.tier === 'free') && !isProfileAdmin(profile);
@@ -281,6 +299,15 @@ export function createCreditService(deps = {}) {
       const fractionalShorts = Number(brandVoice.fractional_shorts || 0);
       let currentBalance = (profile?.shorts_balance ?? 0) + fractionalShorts;
 
+      // Idempotency guard keyed by idempotencyKey / jobId so double-taps or retries can never charge twice
+      const spendKey = String(userMeta?.idempotencyKey || userMeta?.jobId || '').trim();
+      const prevCreditOps = brandVoice.credit_ops && typeof brandVoice.credit_ops === 'object' ? brandVoice.credit_ops : {};
+      const prevSpends = Array.isArray(prevCreditOps.spends) ? prevCreditOps.spends : [];
+      if (spendKey && prevSpends.includes(spendKey)) {
+        console.log(`[consumeCredits] Deduplicated repeat spend for key=${spendKey} (user ${userId})`);
+        return { success: true, deduplicated: true, newBalance: currentBalance };
+      }
+
       if (currentBalance < numericCost) {
         if (isAdminUser) {
           currentBalance = Math.max(15000, numericCost);
@@ -329,6 +356,12 @@ export function createCreditService(deps = {}) {
 
       const { safeTotal, intPart, fractPart } = computeBalanceParts(currentBalance - numericCost);
       updatedBrandVoice.fractional_shorts = fractPart;
+      if (spendKey) {
+        updatedBrandVoice.credit_ops = {
+          ...prevCreditOps,
+          spends: [...prevSpends.slice(-59), spendKey],
+        };
+      }
 
       const { error: updateErr } = await client
         .from('profiles')

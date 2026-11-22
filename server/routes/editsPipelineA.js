@@ -72,6 +72,7 @@ import { extractJsonObject, extractCodeBlock, extractResponseOutputText, parseDa
 
 export { extractJsonObject, extractCodeBlock, extractResponseOutputText, parseDataUri };
 import { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError, sparkVisualDensityError } from './edits/spark/sparkCodeContract.js';
+import { compileCheckSparkTsx, smokeTestSparkReel } from './edits/spark/sparkCodeValidator.js';
 
 export { stripTechnicalHudFromSparkCode, sparkCodeContractError, repairSparkCodeSyntax, sparkCodeSyntaxError, sparkVisualDensityError };
 import { runPipelineAQA } from './edits/spark/pipelineQA.js';
@@ -1189,12 +1190,22 @@ ${beats.length >= 5 || durationNum >= 25 ? `5. **COMPACT MODULAR ARCHITECTURE (C
       }
     }
 
-    // Quick syntax repair if code was returned with minor syntax issues
+    // Quick syntax repair + fast esbuild TSX compile check (<15ms)
     if (candidateCode) {
       const repaired = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(candidateCode));
-      if (repaired && !sparkCodeSyntaxError(repaired)) {
-        candidateCode = repaired;
-        lastSyntaxErr = null;
+      const contractErr = sparkCodeSyntaxError(repaired);
+      if (repaired && !contractErr) {
+        const esb = await compileCheckSparkTsx(repaired);
+        req.editsJob?.recordStage?.('esbuildCompileMs', esb.durationMs);
+        if (esb.ok) {
+          candidateCode = repaired;
+          lastSyntaxErr = null;
+        } else {
+          candidateCode = repaired;
+          lastSyntaxErr = esb.error;
+        }
+      } else if (contractErr) {
+        lastSyntaxErr = contractErr;
       }
     }
 
@@ -1248,7 +1259,12 @@ ${candidateCode.slice(0, 24000)}`;
               outputText: repairRes.text || '',
             })
         );
-        const repairErr = sparkCodeSyntaxError(repairedCandidate);
+        let repairErr = sparkCodeSyntaxError(repairedCandidate);
+        if (repairedCandidate && !repairErr) {
+          const esbRepair = await compileCheckSparkTsx(repairedCandidate);
+          req.editsJob?.recordStage?.('esbuildCompileMs', esbRepair.durationMs);
+          if (!esbRepair.ok) repairErr = esbRepair.error;
+        }
         if (repairedCandidate && !repairErr) {
           candidateCode = repairedCandidate;
           modelUsed = `${repairRes.modelUsed} (syntax-repair)`;
@@ -1294,7 +1310,12 @@ Keep helpers clean and modular (~350–700 lines total) so the file finishes cle
               outputText: rescueRes.text || '',
             })
         );
-        const rescueErr = sparkCodeSyntaxError(rescueCandidate);
+        let rescueErr = sparkCodeSyntaxError(rescueCandidate);
+        if (rescueCandidate && !rescueErr) {
+          const esbRescue = await compileCheckSparkTsx(rescueCandidate);
+          req.editsJob?.recordStage?.('esbuildCompileMs', esbRescue.durationMs);
+          if (!esbRescue.ok) rescueErr = esbRescue.error;
+        }
         if (rescueCandidate && !rescueErr) {
           candidateCode = rescueCandidate;
           modelUsed = `${rescueRes.modelUsed} (hydrogen-rescue)`;
@@ -1323,6 +1344,114 @@ Keep helpers clean and modular (~350–700 lines total) so the file finishes cle
     }
 
     candidateCode = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(candidateCode));
+
+    // Pre-"ready" Headless Smoke Gate (~0.8s): verify runtime mount, window.THREE (for 3D),
+    // zero uncaught exceptions, and non-blank pixels. On failure, feed the exact runtime error
+    // back to the coder for ONE targeted repair pass before returning.
+    const requireThreeSmoke =
+      Boolean(needsThreeJsContract) ||
+      resolvedFormat === 'motion3d' ||
+      resolvedFormat === 'toon3d' ||
+      String(activeCustomStyle?.renderEngine || '').toLowerCase() === 'threejs';
+    req.editsJob?.setProgress?.('verify', `Verifying ${resolvedFormat} animation frame...`);
+    const smoke1 = await smokeTestSparkReel({
+      sparkCode: candidateCode,
+      duration: durationNum,
+      requireThree: requireThreeSmoke,
+      aspectRatio: storyboard?.aspectRatio || '9:16',
+    });
+    req.editsJob?.recordStage?.('smokeTestMs', smoke1.durationMs);
+
+    if (!smoke1.ok) {
+      console.warn(`[/api/code] Headless smoke gate failed (${smoke1.error}) — running 1 targeted runtime-repair pass...`);
+      req.editsJob?.setProgress?.('repair', `Fixing runtime issue in ${resolvedFormat} animation...`);
+      try {
+        const smokeRepairStart = Date.now();
+        const smokeFixRes = await callUnifiedDirectorLLM({
+          deps,
+          role: 'coder',
+          engine: resolvedEngine,
+          modelOverride: model || null,
+          allowEngineOverride: explicitEngineOverride,
+          systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+          userPrompt: `${userCodePrompt}
+
+RUNTIME SMOKE TEST FAILED BEFORE RENDER:
+"${smoke1.error}"
+${smoke1.consoleErrors?.length ? `CONSOLE ERRORS:\n${smoke1.consoleErrors.slice(0, 4).join('\n')}` : ''}
+
+MANDATORY FIX:
+- Fix the exact runtime/render error above so the component mounts cleanly at t=0..${durationNum}s with visible non-blank visuals.
+- ${requireThreeSmoke ? 'Use window.THREE directly (guard against undefined, create WebGLRenderer with preserveDrawingBuffer:true, and render on every currentTime update).' : 'Render crisp full-bleed SVG/Canvas visuals visible immediately at t=0.25s..1.0s.'}
+- Return ONLY the complete, syntactically valid TSX starting with \`import React from 'react';\`.
+
+PREVIOUS CODE:
+${candidateCode.slice(0, 24000)}`,
+          reasoningEffort: 'low',
+          maxOutputTokens: 65536,
+          temperature: 0.2,
+          preferGemini: true,
+          enableContextCache: true,
+          timeoutMs: 360000,
+        });
+        req.editsJob?.recordStage?.('smokeRepairMs', Date.now() - smokeRepairStart, {
+          model: smokeFixRes.modelUsed,
+          promptTokens: smokeFixRes.usage?.promptTokens,
+          completionTokens: smokeFixRes.usage?.completionTokens,
+        });
+        const fixedCandidate = repairSparkCodeSyntax(stripTechnicalHudFromSparkCode(extractCodeBlock(smokeFixRes.text)));
+        totalTokenUsage = addTokenUsage(
+          totalTokenUsage,
+          smokeFixRes.usage ||
+            buildTokenUsage({
+              systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
+              userPrompt: userCodePrompt,
+              outputText: smokeFixRes.text || '',
+            })
+        );
+        const esbFixed = await compileCheckSparkTsx(fixedCandidate);
+        if (fixedCandidate && !sparkCodeSyntaxError(fixedCandidate) && esbFixed.ok) {
+          const smoke2 = await smokeTestSparkReel({
+            sparkCode: fixedCandidate,
+            duration: durationNum,
+            requireThree: requireThreeSmoke,
+            aspectRatio: storyboard?.aspectRatio || '9:16',
+          });
+          req.editsJob?.recordStage?.('smokeTestMs', smoke2.durationMs);
+          if (smoke2.ok) {
+            candidateCode = fixedCandidate;
+            modelUsed = `${smokeFixRes.modelUsed} (smoke-repaired)`;
+          } else {
+            console.error(`[/api/code] Second smoke check still failed: ${smoke2.error}`);
+            return res.status(500).json({
+              success: false,
+              error: `Animation failed runtime check after repair: ${smoke2.error}`,
+              details: { smokeError: smoke2.error, modelUsed },
+            });
+          }
+        } else {
+          const errStr = esbFixed.error || sparkCodeSyntaxError(fixedCandidate) || smoke1.error;
+          return res.status(500).json({
+            success: false,
+            error: `Animation repair failed verification: ${errStr}`,
+            details: { smokeError: errStr, modelUsed },
+          });
+        }
+      } catch (smokeFixErr) {
+        console.error('[/api/code] Runtime smoke-repair pass errored:', smokeFixErr?.message);
+        return res.status(500).json({
+          success: false,
+          error: `Animation failed runtime smoke test (${smoke1.error}) and could not be repaired.`,
+          details: { smokeError: smoke1.error, modelUsed },
+        });
+      }
+    }
+
+    req.editsJob?.recordStage?.('codegenTotalMs', Date.now() - (req.editsJob?.createdAt || Date.now()), {
+      model: modelUsed,
+      promptTokens: totalTokenUsage?.promptTokens,
+      completionTokens: totalTokenUsage?.completionTokens,
+    });
 
     const normalizedSb = validateWonderStoryboard(
       { title: storyboard?.title || topic, cast: storyboard?.cast, beats },

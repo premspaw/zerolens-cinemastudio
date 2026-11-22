@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { probeMediaExact } from './media/mediaProbe.js';
 import { analyzeVideoWithArgon } from './brain/argonDirector.js';
-import { buildCleanCutVideo } from './media/ffmpegCutter.js';
+import { buildCleanCutVideo, normalizeIngestMedia } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
 import { generateHydrogenVisualOverlay, CODER_MODEL, HYDROGEN_MODEL } from './media/motionDirector.js';
 import { generatePipelineBSoundEffects } from './media/sfxPlanner.js';
@@ -14,6 +14,8 @@ import { recordCortexRun } from '../cortex/cortexBrain.js';
 import {
   transcribeWords,
   formatWordsForPrompt,
+  detectRetakeCandidates,
+  validateEdlConstraints,
   snapEdlToWords,
   remapWordsToEdit,
   buildCaptionSegments,
@@ -45,28 +47,62 @@ export async function executePipelineBRun({
     logEntries.push({ timestamp: new Date().toISOString(), event, meta });
   };
 
-  // Stage 1: Probe Media Metadata
-  onProgress('MEDIA_PROBING', 15);
+  // Stage 0: Ingest Probe, Server-Side Length Cap & CFR 30 fps + 16 kHz WAV Normalization
+  onProgress('ANALYZING_MEDIA', 15);
   logEvent('MEDIA_PROBE_STARTED', { videoPath, cloudVideoUrl });
-  const probe = await probeMediaExact(videoPath);
-  logEvent('MEDIA_PROBED', probe);
+  const initialProbe = await probeMediaExact(videoPath);
+  const maxDurationSec = Number(process.env.PIPELINE_B_MAX_DURATION_SEC) || 180;
+  if (Number.isFinite(initialProbe?.duration) && initialProbe.duration > maxDurationSec + 0.5) {
+    throw new Error(`Video duration (${initialProbe.duration.toFixed(1)}s) exceeds server limit (${maxDurationSec}s).`);
+  }
 
-  // Stage 1b: Real word-level ASR (Wonder contract — captions/cuts come from real words)
-  onProgress('TRANSCRIBING', 25);
-  const asr = await transcribeWords({ videoPath, runDir, onLog: (ev, meta) => logEvent(ev, meta) });
+  const normalizedVideoPath = path.join(runDir, 'normalized_cfr.mp4');
+  const rawWav16kPath = path.join(runDir, 'raw_16k.wav');
+  const ingest = await normalizeIngestMedia({
+    inputPath: videoPath,
+    normalizedVideoPath,
+    wav16kPath: rawWav16kPath,
+    hasAudio: initialProbe?.hasAudio !== false,
+    targetFps: 30,
+  });
+  const workingVideoPath = ingest.videoPath || videoPath;
+  logEvent('INGEST_NORMALIZED', {
+    normalized: ingest.normalized,
+    fps: ingest.fps || 30,
+    hasWav16k: Boolean(ingest.wav16kPath),
+    ...(ingest.error ? { error: ingest.error } : {}),
+  });
+
+  // Stage 1: Parallel Normalized Media Probe + Original-Audio Word-Level ASR (Deepgram primary w/ fillers, Whisper fallback)
+  onProgress('ANALYZING_MEDIA', 25);
+  const [probe, asr] = await Promise.all([
+    ingest.normalized ? probeMediaExact(workingVideoPath) : Promise.resolve(initialProbe),
+    transcribeWords({
+      videoPath: workingVideoPath,
+      preExtractedWavPath: ingest.wav16kPath,
+      runDir,
+      onLog: (ev, meta) => logEvent(ev, meta),
+    }),
+  ]);
+  logEvent('MEDIA_PROBED', probe);
   const rawWords = asr.words || [];
+  const retakeCandidates = detectRetakeCandidates(rawWords);
+  if (retakeCandidates.length > 0) {
+    logEvent('RETAKE_CANDIDATES_DETECTED', { count: retakeCandidates.length });
+  }
 
   // Stage 2: Video Analysis & EDL Planning (VIDEO_DIRECTOR_MODEL = gemini-4-neon -> PRIMARY_MODEL = gemini-4-hydrogen)
   const resolvedDirectorModel = modelOverride || (String(engine || '').toLowerCase() === 'hydrogen' ? (process.env.PRIMARY_MODEL || 'gemini-4-hydrogen') : (process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon'));
   onProgress('ARGON_ANALYZING', 40);
-  logEvent('ARGON_DISPATCHED', { model: resolvedDirectorModel, engine: engine || 'default', rawDuration: probe.duration, cloudVideoUrl, asrWords: rawWords.length });
+  logEvent('ARGON_DISPATCHED', { model: resolvedDirectorModel, engine: engine || 'default', rawDuration: probe.duration, cloudVideoUrl, asrWords: rawWords.length, retakeCandidates: retakeCandidates.length });
   const manifest = await analyzeVideoWithArgon({
-    videoPath,
+    videoPath: workingVideoPath,
     cloudVideoUrl,
     userScript,
     rawDuration: probe.duration,
     wordTranscript: rawWords.length ? formatWordsForPrompt(rawWords) : '',
     rawWords,
+    retakeCandidates,
     cuttingPace,
     templateId,
     engine,
@@ -74,7 +110,7 @@ export async function executePipelineBRun({
     onLog: (ev, meta) => logEvent(ev, meta),
   });
 
-  // Stage 2b: Snap Argon's cuts to real word edges, rebuild captions from REAL words
+  // Stage 2b: Tighten pauses (preserving 120–200ms rhythm), snap to word boundaries, validate no overlaps & removal cap
   if (rawWords.length) {
     const cuttableNow = (manifest.edlSegments || []).filter(
       (s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart
@@ -89,6 +125,9 @@ export async function executePipelineBRun({
     }
     manifest.edlSegments = tightenEdlInternalPausesAndFillers(manifest.edlSegments, rawWords, probe.duration, cuttingPace);
     manifest.edlSegments = snapEdlToWords(manifest.edlSegments, rawWords, probe.duration);
+    manifest.edlSegments = validateEdlConstraints(manifest.edlSegments, rawWords, probe.duration, {
+      hasExplicitScript: Boolean(String(userScript || '').trim()),
+    });
     const fps = Number(probe?.fps) || 30;
     const editWords = remapWordsToEdit(rawWords, manifest.edlSegments, fps);
     manifest.editWords = editWords;
@@ -98,16 +137,26 @@ export async function executePipelineBRun({
     const last = manifest.edlSegments.filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION').pop();
     if (last) manifest.totalDuration = +Math.max(last.editEnd, ...manifest.edlSegments.map((s) => s.editEnd || 0)).toFixed(3);
     logEvent('CAPTIONS_ALIGNED_TO_REAL_WORDS', { rawWords: rawWords.length, keptWords: editWords.length, phrases: manifest.captions.length, fps });
+  } else {
+    manifest.edlSegments = validateEdlConstraints(manifest.edlSegments || [], [], probe.duration);
   }
 
-  // Attach or re-align SFX cues to final snapped Beat EDL at intentional visual entrances & transitions
+  // Stamp stable overlay eventIds onto scenes and bind SFX events directly to each overlay eventId
+  (manifest.scenes || []).forEach((sc, idx) => {
+    const seg = manifest.edlSegments?.[Number.isFinite(sc?.segIdx) ? sc.segIdx : idx] || manifest.edlSegments?.[idx];
+    if (seg) sc.eventId = seg.eventId || `ov-${idx + 1}`;
+  });
+
+  // Attach or re-align SFX cues to final snapped Beat EDL & bind every cue to its overlay eventId
   if (!Array.isArray(manifest.sfxEvents) || manifest.sfxEvents.length === 0) {
     const sfxEvents = [];
     (manifest.edlSegments || []).forEach((seg, i) => {
       const t = seg.editStart;
+      const eventId = seg.eventId || `ov-${i + 1}`;
       const isAnimated = seg.placement !== 'none' && seg.layout !== 'jump_cut_only';
       if (seg.layout === 'APPENDED_FULL_ANIMATION') {
         sfxEvents.push({
+          eventId,
           time: Math.max(0, +(t - 0.5).toFixed(2)),
           segIdx: i,
           type: 'RISER',
@@ -116,6 +165,7 @@ export async function executePipelineBRun({
           intensity: 0.85,
         });
         sfxEvents.push({
+          eventId,
           time: +t.toFixed(2),
           segIdx: i,
           type: 'SUCCESS_CHORD',
@@ -126,6 +176,7 @@ export async function executePipelineBRun({
       } else {
         if (i > 0 && (isAnimated || seg.layout === 'full_broll_cutaway')) {
           sfxEvents.push({
+            eventId,
             time: +t.toFixed(2),
             segIdx: i,
             type: 'WHOOSH',
@@ -136,6 +187,7 @@ export async function executePipelineBRun({
         }
         if (isAnimated || i === 0) {
           sfxEvents.push({
+            eventId,
             time: +(t + 0.05).toFixed(2),
             segIdx: i,
             type: 'POP',
@@ -148,17 +200,18 @@ export async function executePipelineBRun({
     });
     manifest.sfxEvents = sfxEvents;
   } else {
-    manifest.sfxEvents = manifest.sfxEvents.map((ev) => {
+    manifest.sfxEvents = manifest.sfxEvents.map((ev, evIdx) => {
       if (typeof ev?.segIdx === 'number' && manifest.edlSegments?.[ev.segIdx]) {
         const seg = manifest.edlSegments[ev.segIdx];
         const minT = Number(seg.editStart) || 0;
         const maxT = Math.max(minT, (Number(seg.editEnd) || minT) - 0.12);
         return {
           ...ev,
+          eventId: ev.eventId || seg.eventId || `ov-${ev.segIdx + 1}`,
           time: +Math.min(maxT, Math.max(minT, Number(ev.time) || minT)).toFixed(2),
         };
       }
-      return ev;
+      return { ...ev, eventId: ev.eventId || `ov-${evIdx + 1}` };
     });
   }
 
@@ -166,13 +219,13 @@ export async function executePipelineBRun({
   onProgress('CUTTING_CLEAN_VIDEO', 75);
   const cleanVideoPath = path.join(runDir, 'clean_video.mp4');
   const cutResult = await buildCleanCutVideo({
-    rawVideoPath: videoPath,
+    rawVideoPath: workingVideoPath,
     edlSegments: manifest.edlSegments,
     outputPath: cleanVideoPath,
     onProgress,
     rawDuration: probe.duration,
     hasAudio: probe.hasAudio,
-    fps: Number(probe?.fps) || 30,
+    fps: 30,
   });
   logEvent('CLEAN_VIDEO_CUT', {
     cleanVideoPath,
@@ -201,37 +254,41 @@ export async function executePipelineBRun({
     qaReport,
   });
 
-  // Stage 6: AI Motion Graphics Generation (CODER_MODEL = gemini-4-neon, or explicit UI engine override)
+  // Emit early CLEAN_CUT_READY so preview can show the polished cut while overlays & SFX generate in parallel
+  onProgress('CLEAN_CUT_READY', 86, { cleanVideoUrl: `/api/pipeline-b/media/${runId}/clean` });
+
+  // Stage 6 & Stage 7 IN PARALLEL:
+  // - Motion Overlays analyze framing on the ALREADY-CUT & PUNCHED-IN clean_video.mp4
+  // - SFX plans from the beat plan & overlay eventIds simultaneously (saves 15–30s!)
   const resolvedCoderModel = modelOverride || (String(engine || '').toLowerCase() === 'hydrogen' ? HYDROGEN_MODEL : CODER_MODEL);
-  onProgress('GENERATING_MOTION_GRAPHICS', 92);
-  let motionCode = '';
-  try {
-    motionCode = await generateHydrogenVisualOverlay({
-      manifest,
-      editPlan,
-      cleanVideoPath,
-      duration: probe.duration,
-      runId,
-      modelName: resolvedCoderModel,
-      engine,
-      onLog: (ev, meta) => logEvent(ev, meta),
-    });
-    logEvent('MOTION_OVERLAY_GENERATED', { length: motionCode.length, model: resolvedCoderModel, engine: engine || 'default' });
-  } catch (motionErr) {
-    console.warn('[PIPELINE-B] Motion overlay error:', motionErr.message);
-    logEvent('MOTION_OVERLAY_FAILED', { error: motionErr.message, model: resolvedCoderModel, engine: engine || 'default' });
-  }
+  onProgress('GENERATING_MOTION_AND_SFX', 92);
 
-  if (motionCode) {
+  const motionPromise = (async () => {
     try {
-      fs.writeFileSync(path.join(runDir, 'TalkingHeadReel.tsx'), motionCode, 'utf8');
-    } catch {}
-  }
+      const code = await generateHydrogenVisualOverlay({
+        manifest,
+        editPlan,
+        cleanVideoPath,
+        duration: probe.duration,
+        runId,
+        modelName: resolvedCoderModel,
+        engine,
+        onLog: (ev, meta) => logEvent(ev, meta),
+      });
+      logEvent('MOTION_OVERLAY_GENERATED', { length: code.length, model: resolvedCoderModel, engine: engine || 'default' });
+      return code;
+    } catch (motionErr) {
+      console.warn('[PIPELINE-B] Motion overlay error:', motionErr.message);
+      logEvent('MOTION_OVERLAY_FAILED', { error: motionErr.message, model: resolvedCoderModel, engine: engine || 'default' });
+      return '';
+    }
+  })();
 
-  // Stage 7: AI Sound Effects Generation (ElevenLabs SFX v3 + Earshot CC0 fallback)
-  let soundEffectsTrack = null;
-  if (soundEffectsEnabled) {
-    onProgress('GENERATING_SOUND_EFFECTS', 96);
+  const sfxPromise = (async () => {
+    if (!soundEffectsEnabled) {
+      logEvent('SFX_SKIPPED_BY_TOGGLE', { soundEffectsEnabled: false });
+      return null;
+    }
     const editedTimelineDuration = Number(editPlan?.cleanDuration || manifest?.totalDuration || probe.duration) || 10;
     try {
       const sfxResult = await generatePipelineBSoundEffects({
@@ -244,19 +301,26 @@ export async function executePipelineBRun({
         onLog: (ev, meta) => logEvent(ev, meta),
       });
       if (sfxResult?.success) {
-        soundEffectsTrack = {
+        logEvent('SFX_GENERATION_SUCCESS', { cueCount: sfxResult.cueCount });
+        return {
           url: sfxResult.soundEffectsUrl,
           cues: sfxResult.cues || [],
           count: sfxResult.cueCount || 0,
         };
-        logEvent('SFX_GENERATION_SUCCESS', { cueCount: sfxResult.cueCount });
       }
     } catch (sfxErr) {
       console.warn('[PIPELINE-B] SFX generation error:', sfxErr.message);
       logEvent('SFX_GENERATION_FAILED', { error: sfxErr.message });
     }
-  } else {
-    logEvent('SFX_SKIPPED_BY_TOGGLE', { soundEffectsEnabled: false });
+    return null;
+  })();
+
+  const [motionCode, soundEffectsTrack] = await Promise.all([motionPromise, sfxPromise]);
+
+  if (motionCode) {
+    try {
+      fs.writeFileSync(path.join(runDir, 'TalkingHeadReel.tsx'), motionCode, 'utf8');
+    } catch {}
   }
 
   // Stage 8: Final Packaging, Token Accounting & +50% Margin Shorts Calculation
@@ -360,18 +424,121 @@ export async function executePipelineBRun({
   if (resolvedSfxUrl) editPlan.soundEffectsUrl = resolvedSfxUrl;
   if (ownerUserId) editPlan.ownerUserId = ownerUserId;
 
+  const skippedOverlays = logEntries
+    .filter((l) => l.event === 'HERO_BEAT_SKIPPED')
+    .map((l) => ({ scene: l.meta?.scene, eventId: l.meta?.eventId, headline: l.meta?.headline }));
+  editPlan.executionAudit.skippedOverlays = skippedOverlays;
+
+  // Export words.json with word timestamps remapped to the edited timeline for Caption Studio
+  // (lets Caption Studio import exact synced words without re-transcribing)
+  const editedWordsList = Array.isArray(editPlan?.editWords) && editPlan.editWords.length > 0
+    ? editPlan.editWords
+    : Array.isArray(manifest?.editWords)
+    ? manifest.editWords
+    : [];
+  const wordsDoc = {
+    version: 1,
+    runId,
+    fps: 30,
+    duration: Number(editPlan?.cleanDuration || manifest?.totalDuration || probe?.duration) || 10,
+    source: asr?.source || 'deepgram',
+    words: editedWordsList.map((w) => ({
+      word: String(w.word || w.text || '').trim(),
+      start: Number(w.start) || 0,
+      end: Number(w.end) || 0,
+    })).filter((w) => w.word),
+    phrases: Array.isArray(editPlan?.editedTranscript) ? editPlan.editedTranscript : [],
+    updatedAt: new Date().toISOString(),
+  };
+  const wordsPath = path.join(runDir, 'words.json');
+  try {
+    fs.writeFileSync(wordsPath, JSON.stringify(wordsDoc, null, 2), 'utf8');
+  } catch (_) {}
+  if (typeof uploadToCloud === 'function' && fs.existsSync(wordsPath)) {
+    uploadToCloud(fs.readFileSync(wordsPath), `pipeline-b/${runId}/words.json`, 'application/json').catch(() => {});
+  }
+  editPlan.wordsUrl = `/api/pipeline-b/media/${runId}/words`;
+
+  // Standalone title card element (kept separate from Caption Studio captions; no burned-in captions by default)
+  const firstScene = manifest?.scenes?.[0] || editPlan?.visualSegments?.[0] || {};
+  const titleCard = manifest?.titleCard && typeof manifest.titleCard === 'object'
+    ? {
+        enabled: manifest.titleCard.enabled !== false,
+        text: String(manifest.titleCard.text || firstScene.title || editPlan.title || '').trim(),
+        subtitle: String(manifest.titleCard.subtitle || firstScene.badgeText || '').trim(),
+        start: Number.isFinite(Number(manifest.titleCard.start)) ? Number(manifest.titleCard.start) : 0,
+        end: Number.isFinite(Number(manifest.titleCard.end)) ? Number(manifest.titleCard.end) : Math.min(2.4, wordsDoc.duration),
+        accentColor: manifest.titleCard.accentColor || firstScene.accentColor || '#00F5D4',
+      }
+    : {
+        enabled: Boolean(firstScene.title),
+        text: String(firstScene.title || editPlan.title || '').trim(),
+        subtitle: String(firstScene.badgeText || '').trim(),
+        start: 0,
+        end: Math.min(2.4, wordsDoc.duration),
+        accentColor: firstScene.accentColor || '#00F5D4',
+      };
+  editPlan.titleCard = titleCard;
+
+  // Single Source of Truth timeline.json shared by Preview and Export
+  // (No caption edits in timeline schema — Caption Studio owns captions via words.json)
+  const timelineDoc = {
+    version: 1,
+    runId,
+    fps: 30,
+    resolution: { width: 1080, height: 1920 },
+    duration: wordsDoc.duration,
+    burnCaptionsDefault: false,
+    captionSafeZoneY: { start: 1460, end: 1920 },
+    cleanVideoUrl: resolvedCleanUrl,
+    soundEffectsUrl: resolvedSfxUrl || null,
+    wordsUrl: `/api/pipeline-b/media/${runId}/words`,
+    titleCard,
+    edl: manifest.edlSegments || [],
+    overlays: (editPlan.visualSegments || []).map((seg, idx) => ({
+      eventId: seg.eventId || manifest.edlSegments?.[idx]?.eventId || `ov-${idx + 1}`,
+      start: seg.start,
+      end: seg.end,
+      placement: seg.placement || 'none',
+      layout: seg.layout || 'jump_cut_only',
+      enabled: !seg.skipped && seg.placement !== 'none',
+      skipped: Boolean(seg.skipped),
+    })),
+    sfxCues: (soundEffectsTrack?.cues || manifest.sfxEvents || []).map((c, idx) => ({
+      id: `sfx-${idx + 1}`,
+      eventId: c.eventId || `ov-${(Number(c.segIdx ?? c.beatIndex) || idx) + 1}`,
+      time: Number(c.time ?? c.moment_s) || 0,
+      transientOffsetSec: Number(c.transientOffsetSec) || 0,
+      kind: c.kind || c.type || c.role || 'pop',
+      description: c.description || c.prompt || c.sound || '',
+      enabled: true,
+    })),
+    skippedOverlays,
+    audit: editPlan.executionAudit,
+    updatedAt: new Date().toISOString(),
+  };
+  const timelinePath = path.join(runDir, 'timeline.json');
+  try {
+    fs.writeFileSync(timelinePath, JSON.stringify(timelineDoc, null, 2), 'utf8');
+  } catch (_) {}
+  if (typeof uploadToCloud === 'function' && fs.existsSync(timelinePath)) {
+    uploadToCloud(fs.readFileSync(timelinePath), `pipeline-b/${runId}/timeline.json`, 'application/json').catch(() => {});
+  }
+  editPlan.timeline = timelineDoc;
+  editPlan.timelineUrl = `/api/pipeline-b/media/${runId}/timeline`;
+
   // Fire-and-forget ZeroLens Cortex capture for Pipeline B video editing runs
   void recordCortexRun({
     pipeline: 'pipeline-b',
     runId,
-    templateId: String(stylePreset || 'talking-head-auto-edit'),
+    templateId: String(templateId || 'talking-head-auto-edit'),
     language: String(asr?.language || 'en'),
-    durationSec: Number(editPlan?.duration || probe?.duration) || 0,
+    durationSec: Number(editPlan?.cleanDuration || probe?.duration) || 0,
     contentSource: 'video_edit',
     styleSource: 'preset',
     audioRole: 'voice',
     modelUsed: String(manifest?.modelUsed || resolvedDirectorModel || 'gemini-4-neon'),
-    inputSummary: String(userPrompt || '').slice(0, 600),
+    inputSummary: String(userScript || '').slice(0, 600),
     outputSnapshot: {
       keepSegments: Array.isArray(manifest?.keepSegments) ? manifest.keepSegments : [],
       visualOverlaysCount: Array.isArray(manifest?.visualOverlays) ? manifest.visualOverlays.length : 0,
@@ -694,11 +861,29 @@ export async function exportPipelineBFinalVideo({ runId, captionOverrides = null
   const cleanPath = path.join(runDir, 'clean_video.mp4');
   const sfxPath = path.join(runDir, 'sfx.wav');
   const finalPath = path.join(runDir, 'final.mp4');
+  const timelinePath = path.join(runDir, 'timeline.json');
 
-  if (!captionOverrides && fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
+  // Only reuse cached final.mp4 if no caption burn overrides AND timeline.json hasn't been modified since final.mp4
+  let timelineNewerThanFinal = false;
+  if (fs.existsSync(finalPath) && fs.existsSync(timelinePath)) {
+    try {
+      const tlStat = fs.statSync(timelinePath);
+      const finStat = fs.statSync(finalPath);
+      const tlObj = JSON.parse(fs.readFileSync(timelinePath, 'utf8'));
+      timelineNewerThanFinal = Boolean(tlObj?.sfxDirty) || tlStat.mtimeMs > finStat.mtimeMs + 50;
+    } catch {}
+  }
+
+  if (!captionOverrides && !timelineNewerThanFinal && fs.existsSync(finalPath) && fs.statSync(finalPath).size > 1000) {
     const existingProbe = await probeMediaExact(finalPath).catch(() => null);
     if (existingProbe?.width === 1080 && existingProbe?.height === 1920 && existingProbe?.hasAudio) {
-      return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };
+      return {
+        runId,
+        finalVideoPath: finalPath,
+        downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1`,
+        wordsUrl: `/api/pipeline-b/media/${runId}/words`,
+        timelineUrl: `/api/pipeline-b/media/${runId}/timeline`,
+      };
     }
   }
 
@@ -721,6 +906,12 @@ export async function exportPipelineBFinalVideo({ runId, captionOverrides = null
     throw new Error('Clean cut video is missing for this run.');
   }
 
-  return { runId, finalVideoPath: finalPath, downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1` };
+  return {
+    runId,
+    finalVideoPath: finalPath,
+    downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1`,
+    wordsUrl: `/api/pipeline-b/media/${runId}/words`,
+    timelineUrl: `/api/pipeline-b/media/${runId}/timeline`,
+  };
 }
 

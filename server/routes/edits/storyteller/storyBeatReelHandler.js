@@ -438,11 +438,12 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       fs.writeFileSync(path.join(projectDir, 'word_timestamps.json'), JSON.stringify(wordTimestamps, null, 2), 'utf-8');
     }
 
-    // 4. Parallel Nano Banana Lite 1:1 image generation (rate-limit-safe batches of 3 + per-image timeout)
-    const BATCH_SIZE = 3;
+    // 4. Parallel Nano Banana Lite 1:1 image generation (batches of 4 + per-image 55s timeout; no artificial inter-batch sleep unless retrying)
+    const BATCH_SIZE = 4;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const frameResults = new Array(sb.beats.length).fill(null);
     let generatedImageCount = 0;
+    const imgStageStart = Date.now();
 
     // Add estimated audio transcription / alignment tokens (~32 tok/sec input + transcript output)
     if (measuredDuration > 0) {
@@ -500,10 +501,11 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       const batchEnd = Math.min(sb.beats.length, i + slice.length);
       reportProgress('illustrating', `Illustrating scenes ${i + 1}–${batchEnd} of ${sb.beats.length} (Nano Banana Lite)...`);
       await Promise.all(slice.map((beat, offset) => generateOneBeatFrame(beat, i + offset)));
-      if (i + BATCH_SIZE < sb.beats.length) {
-        await sleep(700);
-      }
     }
+    req.editsJob?.recordStage?.('nanoBananaImagesMs', Date.now() - imgStageStart, {
+      model: 'gemini-3.1-flash-lite-image',
+      totalTokens: generatedImageCount * 1290,
+    });
 
     const firstValidFrame = frameResults.find((r) => r?.destPath && fs.existsSync(r.destPath));
     if (!firstValidFrame) {
@@ -523,6 +525,7 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
     }
 
     // 5. Render final 1080x1920 MP4 via render_story_reel.py
+    const renderStageStart = Date.now();
     reportProgress('rendering', 'Rendering 1080×1920 video with camera motion, captions & audio...');
     const pyBin = resolvePythonBin();
     const scriptPath = path.join(
@@ -537,6 +540,7 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       timeout: 300000,
       maxBuffer: 20 * 1024 * 1024,
     });
+    req.editsJob?.recordStage?.('ffmpegRenderMs', Date.now() - renderStageStart);
 
     const finalMp4Path = path.join(projectDir, 'final_reel.mp4');
     if (!fs.existsSync(finalMp4Path)) {

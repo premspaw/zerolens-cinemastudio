@@ -29,7 +29,7 @@ export async function extractSpeechAudio(videoPath, outPath) {
   return outPath;
 }
 
-async function transcribeWithDeepgram(buf, apiKey, onLog) {
+async function transcribeWithDeepgram(buf, apiKey, onLog, contentType = 'audio/mpeg') {
   const model = process.env.DEEPGRAM_MODEL || 'nova-3';
   const qs = new URLSearchParams({
     model,
@@ -39,10 +39,10 @@ async function transcribeWithDeepgram(buf, apiKey, onLog) {
     utterances: 'true',
   });
   if (process.env.DEEPGRAM_LANGUAGE) qs.set('language', process.env.DEEPGRAM_LANGUAGE);
-  onLog('ASR_STARTED', { provider: 'deepgram', model, bytes: buf.length });
+  onLog('ASR_STARTED', { provider: 'deepgram', model, bytes: buf.length, contentType });
   const res = await fetch(`https://api.deepgram.com/v1/listen?${qs.toString()}`, {
     method: 'POST',
-    headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'audio/mpeg' },
+    headers: { Authorization: `Token ${apiKey}`, 'Content-Type': contentType },
     body: buf,
     signal: AbortSignal.timeout(180000),
   });
@@ -65,10 +65,11 @@ async function transcribeWithDeepgram(buf, apiKey, onLog) {
   return { words, text: alt.transcript || words.map((w) => w.word).join(' '), source: 'deepgram' };
 }
 
-async function transcribeWithWhisper(buf, apiKey, onLog) {
+async function transcribeWithWhisper(buf, apiKey, onLog, contentType = 'audio/mpeg') {
   const model = process.env.PIPELINE_B_ASR_MODEL || 'whisper-1';
+  const ext = contentType === 'audio/wav' ? 'wav' : 'mp3';
   const form = new FormData();
-  form.append('file', new Blob([buf], { type: 'audio/mpeg' }), 'speech.mp3');
+  form.append('file', new Blob([buf], { type: contentType }), `speech.${ext}`);
   form.append('model', model);
   form.append('response_format', 'verbose_json');
   form.append('timestamp_granularities[]', 'word');
@@ -76,7 +77,7 @@ async function transcribeWithWhisper(buf, apiKey, onLog) {
   // A prompt with disfluencies keeps Whisper from silently "cleaning" retakes/fillers.
   form.append('prompt', 'Umm, so, uh... I mean, like, the the video. Okay, let me, let me say that again.');
 
-  onLog('ASR_STARTED', { provider: 'whisper', model, bytes: buf.length });
+  onLog('ASR_STARTED', { provider: 'whisper', model, bytes: buf.length, contentType });
   const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}` },
@@ -110,36 +111,48 @@ async function transcribeWithWhisper(buf, apiKey, onLog) {
 /**
  * Transcribes the RAW video with word-level timestamps.
  * Primary: Deepgram Nova-3 (`DEEPGRAM_API_KEY`). Fallback: OpenAI Whisper (`OPENAI_API_KEY`).
- * Returns { words: [{word,start,end}], text, source }.
+ * Uses preExtractedWavPath (16 kHz mono WAV from ingest) when available to avoid double FFmpeg decoding.
  */
-export async function transcribeWords({ videoPath, runDir, onLog = () => {} }) {
+export async function transcribeWords({ videoPath, preExtractedWavPath = null, runDir, onLog = () => {} }) {
   const deepgramKey = process.env.DEEPGRAM_API_KEY;
   const openAiKey = process.env.OPENAI_API_KEY;
   if (!deepgramKey && !openAiKey) {
     onLog('ASR_UNCONFIGURED', { reason: 'DEEPGRAM_API_KEY and OPENAI_API_KEY missing' });
     return { words: [], text: '', source: 'none' };
   }
-  const audioPath = path.join(runDir || path.dirname(videoPath), `asr_${Date.now()}.mp3`);
+  const usePreExtractedWav = Boolean(
+    preExtractedWavPath &&
+    fs.existsSync(preExtractedWavPath) &&
+    fs.statSync(preExtractedWavPath).size > 256 &&
+    fs.statSync(preExtractedWavPath).size <= 24 * 1024 * 1024
+  );
+  const tempAudioPath = usePreExtractedWav ? null : path.join(runDir || path.dirname(videoPath), `asr_${Date.now()}.mp3`);
+  const audioPath = usePreExtractedWav ? preExtractedWavPath : tempAudioPath;
+  const contentType = usePreExtractedWav ? 'audio/wav' : 'audio/mpeg';
   try {
-    await extractSpeechAudio(videoPath, audioPath);
+    if (!usePreExtractedWav) {
+      await extractSpeechAudio(videoPath, audioPath);
+    }
     const buf = fs.readFileSync(audioPath);
 
     if (deepgramKey) {
       try {
-        return await transcribeWithDeepgram(buf, deepgramKey, onLog);
+        return await transcribeWithDeepgram(buf, deepgramKey, onLog, contentType);
       } catch (dgErr) {
         onLog('ASR_PRIMARY_FAILED', { provider: 'deepgram', error: dgErr.message });
         console.warn('[WORD-ASR] Deepgram primary failed:', dgErr.message);
         if (!openAiKey) throw dgErr;
       }
     }
-    return await transcribeWithWhisper(buf, openAiKey, onLog);
+    return await transcribeWithWhisper(buf, openAiKey, onLog, contentType);
   } catch (err) {
     onLog('ASR_FAILED', { error: err.message });
     console.warn('[WORD-ASR] transcription failed:', err.message);
     return { words: [], text: '', source: 'failed' };
   } finally {
-    try { fs.unlinkSync(audioPath); } catch {}
+    if (tempAudioPath) {
+      try { fs.unlinkSync(tempAudioPath); } catch {}
+    }
   }
 }
 
@@ -358,14 +371,150 @@ function filterFillerAndStutterWords(words = []) {
 }
 
 /**
- * Splits Argon EDL segments internally where Whisper detects real pauses >= pace threshold,
- * isolated fillers, or immediate false-start repeats so "Fast" mode leaves no dead air or stumbles.
+ * Deterministic retake detector: groups words into pause/punctuation-bounded utterances
+ * and flags adjacent or near-adjacent utterances with high lexical overlap (Jaccard >= 0.45
+ * or identical 3-word opening prefix) so the AI director receives explicit retake candidates.
+ */
+export function detectRetakeCandidates(words = []) {
+  if (!Array.isArray(words) || words.length < 6) return [];
+  const utterances = [];
+  let cur = [];
+  const flush = () => {
+    if (!cur.length) return;
+    const tokens = cur.map((w) => cleanLex(w)).filter(Boolean);
+    if (tokens.length >= 2) {
+      utterances.push({
+        start: cur[0].start,
+        end: cur[cur.length - 1].end,
+        text: cur.map((w) => w.word).join(' '),
+        tokens,
+      });
+    }
+    cur = [];
+  };
+  for (const w of words) {
+    const prev = cur[cur.length - 1];
+    if (prev && (w.start - prev.end >= 0.35 || /[.!?]$/.test(prev.word))) {
+      flush();
+    }
+    cur.push(w);
+  }
+  flush();
+
+  const candidates = [];
+  for (let i = 0; i < utterances.length; i++) {
+    const a = utterances[i];
+    const setA = new Set(a.tokens);
+    for (let j = i + 1; j <= Math.min(utterances.length - 1, i + 2); j++) {
+      const b = utterances[j];
+      const setB = new Set(b.tokens);
+      let overlap = 0;
+      for (const tok of setA) if (setB.has(tok)) overlap += 1;
+      const union = setA.size + setB.size - overlap;
+      const jaccard = union > 0 ? overlap / union : 0;
+      const prefixMatch =
+        a.tokens.length >= 3 &&
+        b.tokens.length >= 3 &&
+        a.tokens[0] === b.tokens[0] &&
+        a.tokens[1] === b.tokens[1] &&
+        a.tokens[2] === b.tokens[2];
+      if (jaccard >= 0.45 || prefixMatch) {
+        candidates.push({
+          earlierStart: +a.start.toFixed(2),
+          earlierEnd: +a.end.toFixed(2),
+          earlierText: a.text.slice(0, 120),
+          retakeStart: +b.start.toFixed(2),
+          retakeEnd: +b.end.toFixed(2),
+          retakeText: b.text.slice(0, 120),
+          similarity: +jaccard.toFixed(2),
+        });
+        break;
+      }
+    }
+  }
+  return candidates;
+}
+
+/**
+ * Validates final EDL segments: guarantees non-overlapping monotonic cuts and caps
+ * accidental over-deletion so at least 35% of real spoken words survive (unless user gave a tiny script).
+ */
+export function validateEdlConstraints(edlSegments = [], words = [], rawDuration = 30, { hasExplicitScript = false } = {}) {
+  if (!Array.isArray(edlSegments) || !edlSegments.length) return edlSegments;
+  const safeDur = Math.max(0.5, Number(rawDuration) || 30);
+  const cuttable = edlSegments
+    .filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart)
+    .sort((a, b) => a.rawStart - b.rawStart);
+  const tail = edlSegments.filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
+
+  // Remove overlaps and enforce monotonic bounds
+  const nonOverlapping = [];
+  for (const seg of cuttable) {
+    const prev = nonOverlapping[nonOverlapping.length - 1];
+    const start = Math.max(0, prev ? Math.max(seg.rawStart, prev.rawEnd) : seg.rawStart);
+    const end = Math.min(safeDur, seg.rawEnd);
+    if (end - start < 0.14) continue;
+    nonOverlapping.push({ ...seg, rawStart: +start.toFixed(3), rawEnd: +end.toFixed(3) });
+  }
+
+  // Speech-removal safety cap: if >65% of spoken words would be deleted without an explicit short script,
+  // rebuild conservatively from real words so the speaker isn't gutted.
+  let baseSegments = nonOverlapping;
+  if (!hasExplicitScript && Array.isArray(words) && words.length >= 10) {
+    const keptWords = words.filter((w) => {
+      const mid = (w.start + w.end) / 2;
+      return nonOverlapping.some((s) => mid >= s.rawStart && mid <= s.rawEnd);
+    });
+    if (keptWords.length < Math.ceil(words.length * 0.35)) {
+      const safeWordEdl = buildWordDrivenCutEdl(words, safeDur, YAPPING_ZOOM_CYCLE, 'normal');
+      if (safeWordEdl.length > 0) {
+        baseSegments = safeWordEdl;
+      }
+    }
+  }
+
+  // Recompute contiguous editStart/editEnd + bind stable overlay eventIds
+  let cursor = 0;
+  const finalized = baseSegments.map((seg, idx) => {
+    const dur = Math.max(0.14, seg.rawEnd - seg.rawStart);
+    const editStart = +cursor.toFixed(3);
+    const editEnd = +(cursor + dur).toFixed(3);
+    cursor = editEnd;
+    return {
+      ...seg,
+      idx,
+      eventId: seg.eventId || `ov-${idx + 1}`,
+      editStart,
+      editEnd,
+    };
+  });
+  const finalizedTail = tail.map((seg, tIdx) => {
+    const dur = Math.max(1.0, (Number(seg.editEnd) - Number(seg.editStart)) || 2.5);
+    const editStart = +cursor.toFixed(3);
+    const editEnd = +(cursor + dur).toFixed(3);
+    cursor = editEnd;
+    return {
+      ...seg,
+      idx: finalized.length + tIdx,
+      eventId: seg.eventId || `ov-${finalized.length + tIdx + 1}`,
+      editStart,
+      editEnd,
+    };
+  });
+  return [...finalized, ...finalizedTail];
+}
+
+/**
+ * Splits Argon EDL segments internally where ASR detects real pauses >= pace threshold,
+ * isolated fillers, or immediate false-start repeats. Keeps ~120–180ms natural breathing
+ * cadence around cuts (pad = 0.06–0.09s per side) so speech rhythm survives.
  */
 export function tightenEdlInternalPausesAndFillers(edlSegments = [], words = [], rawDuration = 30, cuttingPace = 'normal') {
   if (!Array.isArray(edlSegments) || !edlSegments.length || !Array.isArray(words) || !words.length) return edlSegments;
   const safeDur = Math.max(0.5, Number(rawDuration) || 30);
-  const gapLimit = cuttingPace === 'fast' ? 0.22 : cuttingPace === 'slow' ? 0.65 : 0.36;
-  const pad = cuttingPace === 'fast' ? 0.02 : cuttingPace === 'slow' ? 0.08 : 0.04;
+  const gapLimit = cuttingPace === 'fast' ? 0.28 : cuttingPace === 'slow' ? 0.65 : 0.42;
+  // Preserve 120–200ms natural breathing rhythm across tightened cuts instead of hard-chopping
+  const pad = cuttingPace === 'fast' ? 0.06 : cuttingPace === 'slow' ? 0.10 : 0.08;
   const cuttable = edlSegments.filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart);
   const tail = edlSegments.filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
   const out = [];

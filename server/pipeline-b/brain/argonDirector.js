@@ -263,6 +263,7 @@ export async function analyzeVideoWithArgon({
   rawDuration = 30,
   wordTranscript = '',
   rawWords = [],
+  retakeCandidates = [],
   cuttingPace = 'normal',
   templateId = 'storyExplainer',
   engine = '',
@@ -421,6 +422,10 @@ REAL WORD-LEVEL TRANSCRIPT (ASR on the raw audio — this is the ground truth of
 ${wordTranscript}
 """
 ` : ''}
+${Array.isArray(retakeCandidates) && retakeCandidates.length > 0 ? `
+DETERMINISTIC RETAKE CANDIDATES DETECTED (lexical similarity between adjacent takes — prefer keeping the LATER complete take and cutting the earlier aborted attempt):
+${retakeCandidates.slice(0, 12).map((c, i) => `${i + 1}. EARLIER [${c.earlierStart}s-${c.earlierEnd}s]: "${c.earlierText}" -> RETAKE [${c.retakeStart}s-${c.retakeEnd}s]: "${c.retakeText}" (similarity=${c.similarity})`).join('\n')}
+` : ''}
 INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
 1. Read the transcript sentence by sentence and understand the TRUE TOPIC & TONE (never force a technical/HUD style onto non-technical subjects).
 2. Set top-level "visualDirection" (domain, designStyle, paletteMood, primaryAccent, secondaryAccent, editingRhythmNote) to fit the topic (and honor TEMPLATE PREFERENCE if explicit like paperCard or clay3d).
@@ -466,6 +471,7 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
           ...(isThinking ? { thinkingConfig: { thinkingLevel: 'medium' } } : {}),
           responseMimeType: 'application/json',
           responseSchema: EDIT_MANIFEST_JSON_SCHEMA,
+          maxOutputTokens: 8192,
         };
 
         let responseText = '';
@@ -481,12 +487,13 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
             throw new Error(`Empty text from schema call (finishReason=${rawResponse?.candidates?.[0]?.finishReason || 'unknown'})`);
           }
         } catch (schemaErr) {
-          if (/RESOURCE_EXHAUSTED|429/i.test(schemaErr.message)) {
+          const isRateLimit = /RESOURCE_EXHAUSTED|429/i.test(schemaErr.message);
+          if (isRateLimit) {
             onLog('RATE_LIMIT_BACKOFF_WAIT', { model: modelName, delayMs: 2500 });
             await new Promise((r) => setTimeout(r, 2500));
           }
-          // If responseSchema or thinkingConfig produced empty/rejected output, retry with standard JSON response
-          onLog('SCHEMA_ATTEMPT_FALLBACK', { model: modelName, error: schemaErr.message });
+          const keepSchema = isRateLimit || !/schema|INVALID_ARGUMENT|400/i.test(schemaErr.message);
+          onLog('SCHEMA_ATTEMPT_FALLBACK', { model: modelName, keepSchema, error: schemaErr.message });
           rawResponse = await client.models.generateContent({
             model: modelName,
             contents,
@@ -494,6 +501,8 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
               systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
               ...(isThinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
               responseMimeType: 'application/json',
+              ...(keepSchema ? { responseSchema: EDIT_MANIFEST_JSON_SCHEMA } : {}),
+              maxOutputTokens: 8192,
             },
           });
           responseText = extractGeminiJsonText(rawResponse);

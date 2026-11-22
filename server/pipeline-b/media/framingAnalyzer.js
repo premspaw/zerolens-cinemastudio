@@ -43,6 +43,17 @@ export async function extractThreeBeatSampleFrames(videoPath, start, end) {
 }
 
 /**
+ * Fixed bottom no-go band reserved for Caption Studio text overlays (1080x1920 canvas).
+ * Pipeline B overlays must never intrude into y >= 1460 so Caption Studio can add captions cleanly later.
+ */
+export const CAPTION_STUDIO_NO_GO_BAND = Object.freeze({
+  x: 0,
+  y: 1460,
+  width: 1080,
+  height: 460,
+});
+
+/**
  * Standard calibrated framing fallback for 9:16 vertical talking-head reels.
  */
 export const DEFAULT_SPEAKER_FRAMING = Object.freeze({
@@ -53,6 +64,81 @@ export const DEFAULT_SPEAKER_FRAMING = Object.freeze({
   allowedPlacements: ['above_head', 'below_chin', 'fullscreen', 'shoulder_right', 'shoulder_left'],
   speakerFraming: 'medium_shot',
 });
+
+/**
+ * Derives a conservative speaker face bounding box on the 1080x1920 stage from framing coordinates.
+ */
+export function getFaceBoxFromFraming(framing = DEFAULT_SPEAKER_FRAMING, padPx = 28) {
+  const headTopY = Number(framing?.headTopY) || DEFAULT_SPEAKER_FRAMING.headTopY;
+  const chinY = Number(framing?.chinY) || DEFAULT_SPEAKER_FRAMING.chinY;
+  const faceCenterX = Number(framing?.faceCenterX) || DEFAULT_SPEAKER_FRAMING.faceCenterX;
+  const faceH = Math.max(220, chinY - headTopY);
+  const halfW = Math.max(150, Math.round(faceH * 0.42));
+  const x = Math.max(0, Math.round(faceCenterX - halfW - padPx));
+  const y = Math.max(0, Math.round(headTopY - padPx));
+  const right = Math.min(1080, Math.round(faceCenterX + halfW + padPx));
+  const bottom = Math.min(1920, Math.round(chinY + padPx));
+  return { x, y, width: Math.max(100, right - x), height: Math.max(140, bottom - y) };
+}
+
+/**
+ * Computes the union bounding box across multiple face boxes (covers speaker head movement across a beat window).
+ */
+export function computeFaceUnionBox(boxes = []) {
+  const valid = (Array.isArray(boxes) ? boxes : []).filter(
+    (b) => b && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.width) && Number.isFinite(b.height)
+  );
+  if (!valid.length) return getFaceBoxFromFraming(DEFAULT_SPEAKER_FRAMING, 48);
+  const minX = Math.min(...valid.map((b) => b.x));
+  const minY = Math.min(...valid.map((b) => b.y));
+  const maxR = Math.max(...valid.map((b) => b.x + b.width));
+  const maxB = Math.max(...valid.map((b) => b.y + b.height));
+  return {
+    x: Math.max(0, Math.round(minX)),
+    y: Math.max(0, Math.round(minY)),
+    width: Math.min(1080, Math.round(maxR - minX)),
+    height: Math.min(1920, Math.round(maxB - minY)),
+  };
+}
+
+/**
+ * Samples the face track across [start, end] on the already-framed clean video and returns the union box.
+ * Uses 3 sampled frames when AI vision is available, otherwise pads the primary framing box for natural head sway.
+ */
+export async function analyzeFaceTrackUnionForWindow({
+  cleanVideoPath,
+  start = 0,
+  end = 3,
+  baseFraming = DEFAULT_SPEAKER_FRAMING,
+  onLog = () => {},
+} = {}) {
+  const baseBox = getFaceBoxFromFraming(baseFraming, 48);
+  if (!cleanVideoPath || process.env.PIPELINE_B_OFFLINE_TEST === '1' || (end - start) < 0.8) {
+    return baseBox;
+  }
+  try {
+    const sampleFrames = await extractThreeBeatSampleFrames(cleanVideoPath, start, end);
+    if (!sampleFrames.length) return baseBox;
+    // Analyze up to 2 edge frames (start + end) in parallel with the base mid-frame to capture head movement
+    const edgeFrames = sampleFrames.length >= 3 ? [sampleFrames[0], sampleFrames[2]] : [sampleFrames[0]];
+    const analyses = await Promise.all(
+      edgeFrames.map((frame) =>
+        analyzeSpeakerFraming({ referenceFrame: frame, duration: end - start, onLog: () => {} }).catch(() => null)
+      )
+    );
+    const boxes = [baseBox];
+    for (const a of analyses) {
+      if (a && Number.isFinite(a.headTopY) && Number.isFinite(a.chinY)) {
+        boxes.push(getFaceBoxFromFraming(a, 24));
+      }
+    }
+    const union = computeFaceUnionBox(boxes);
+    onLog('FACE_TRACK_UNION_COMPUTED', { start, end, samples: boxes.length, union });
+    return union;
+  } catch {
+    return baseBox;
+  }
+}
 
 /**
  * Generates calibrated 1080x1920 safe boxes based on speaker head & chin coordinates.
@@ -66,7 +152,8 @@ export function buildFramingSafeBoxes({
   const z = Math.max(1.0, Math.min(1.25, Number(zoom) || 1.0));
   const marginX = 56;
   const clampX = (x, w) => Math.max(marginX, Math.min(1080 - w - marginX, Math.round(x)));
-  const clampY = (y, h) => Math.max(100, Math.min(1920 - h - 380, Math.round(y)));
+  // Reserve y >= CAPTION_STUDIO_NO_GO_BAND.y (1460) strictly for Caption Studio
+  const clampY = (y, h) => Math.max(100, Math.min(CAPTION_STUDIO_NO_GO_BAND.y - h - 20, Math.round(y)));
 
   // Above Head Box: sits cleanly in negative space above speaker's hair
   const aboveHeadW = 480;

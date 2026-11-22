@@ -21,6 +21,7 @@ import { buildPipelineATemplateCode } from '../spark/templateFallback.js';
 import { EDITS_PIPELINES, getEditsPipeline } from '../pipelineRegistry.js';
 import { scanAllZAnimatorSkills, loadZAnimatorMemory, trainZAnimatorMemory } from '../../zAnimatorBrain.js';
 import { handleStoryBeatReel } from '../storyteller/storyBeatReelHandler.js';
+import { validateUploadedMediaBeforeJob } from '../shared/media.js';
 import { streamFileWithRange } from './renderExportRouter.js';
 
 export function createSparkCodeRouter(ctx) {
@@ -615,6 +616,8 @@ ${motionVars}${clayVars}  return (
   });
 
   router.post('/audio-story', upload.any(), async (req, res) => {
+    const check = await validateUploadedMediaBeforeJob(req);
+    if (!check.ok) return res.status(check.status || 400).json({ success: false, error: check.error });
     if (isAsyncJobRequest(req)) {
       return runAsyncEditsJob(req, res, 'audio-story', (jobReq, jobRes) =>
         handleAudioStory(jobReq, jobRes, deps)
@@ -667,6 +670,8 @@ ${motionVars}${clayVars}  return (
   // Image Storyteller 2 — Universal Visual Storyteller workflow (exactly 5
   // Nano Banana 2 Lite frames, story-driven timing, per-scene camera moves).
   router.post('/audio-story-2', upload.any(), async (req, res) => {
+    const check = await validateUploadedMediaBeforeJob(req);
+    if (!check.ok) return res.status(check.status || 400).json({ success: false, error: check.error });
     req.imageStoryteller2 = true;
     if (isAsyncJobRequest(req)) {
       return runAsyncEditsJob(req, res, 'audio-story-2', (jobReq, jobRes) =>
@@ -676,9 +681,11 @@ ${motionVars}${clayVars}  return (
     return handleAudioStory(req, res, deps);
   });
 
-  // Story-Beat Illustrated Reel Template (story-beat-reel-template):
-  // Hydrogen (Brain 1) -> TTS + Word Sync -> Nano Banana Lite (1:1 frames) -> FFmpeg render_story_reel.py
+  // Image Story (story-beat-reel-template):
+  // Gemini 4 Neon -> TTS + Word Sync -> Nano Banana Lite (1:1 frames) -> FFmpeg render_story_reel.py
   router.post('/story-beat-reel', upload.any(), async (req, res) => {
+    const check = await validateUploadedMediaBeforeJob(req);
+    if (!check.ok) return res.status(check.status || 400).json({ success: false, error: check.error });
     if (isAsyncJobRequest(req)) {
       return runAsyncEditsJob(req, res, 'story-beat-reel', (jobReq, jobRes) =>
         handleStoryBeatReel(jobReq, jobRes, deps)

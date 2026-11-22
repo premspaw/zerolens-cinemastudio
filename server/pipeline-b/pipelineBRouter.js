@@ -10,6 +10,7 @@ import { Readable } from 'stream';
 import { globalPipelineBQueue, stagePrivateRecording } from './queue/jobQueue.js';
 import { executePipelineBRun, exportPipelineBFinalVideo } from './pipelineBOrchestrator.js';
 import { buildCleanCutVideo } from './media/ffmpegCutter.js';
+import { probeMediaExact } from './media/mediaProbe.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
 import { generateHydrogenVisualOverlay } from './media/motionDirector.js';
 import { generatePipelineBSoundEffects } from './media/sfxPlanner.js';
@@ -17,9 +18,12 @@ import { callArgonSearchTool } from './brain/argonDirector.js';
 import { buildCaptionSegments } from './media/wordTranscriber.js';
 import { isAsyncJobRequest, runAsyncJob, getAsyncJob } from '../routes/edits/shared/asyncJobs.js';
 
+const MAX_PIPELINE_B_BYTES = Number(process.env.PIPELINE_B_MAX_BYTES) || 150 * 1024 * 1024;
+const MAX_PIPELINE_B_DURATION_SEC = Number(process.env.PIPELINE_B_MAX_DURATION_SEC) || 180;
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 150 * 1024 * 1024 }, // 150MB limit
+  limits: { fileSize: MAX_PIPELINE_B_BYTES },
 });
 
 export default function createPipelineBRouter(deps = {}) {
@@ -71,7 +75,7 @@ export default function createPipelineBRouter(deps = {}) {
   router.use((req, res, next) => {
     res.set({
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': '*',
     });
     if (req.method === 'OPTIONS') {
@@ -180,6 +184,12 @@ export default function createPipelineBRouter(deps = {}) {
       if (phoneSession) {
         if (!storage?.downloadPrivateR2ToFile) return res.status(503).json({ error: 'Private storage is unavailable.' });
       } else if (req.file?.buffer) {
+        if (req.file.buffer.length > MAX_PIPELINE_B_BYTES) {
+          return res.status(413).json({
+            success: false,
+            error: `Video exceeds maximum size of ${Math.round(MAX_PIPELINE_B_BYTES / (1024 * 1024))} MB.`,
+          });
+        }
         fs.writeFileSync(rawVideoPath, req.file.buffer);
       } else if (
         sourceR2Key.startsWith('zeroedits/uploads/') &&
@@ -188,6 +198,33 @@ export default function createPipelineBRouter(deps = {}) {
         await storage.downloadPrivateR2ToFile(sourceR2Key, rawVideoPath);
       } else {
         return res.status(400).json({ success: false, error: 'No video file or valid upload key supplied' });
+      }
+
+      // Server-side ingest cap: enforce size & exact ffprobe duration BEFORE R2 upload or job enqueue
+      if (!phoneSession && fs.existsSync(rawVideoPath)) {
+        const sizeBytes = fs.statSync(rawVideoPath).size;
+        if (sizeBytes > MAX_PIPELINE_B_BYTES) {
+          try { fs.rmSync(runFolder, { recursive: true, force: true }); } catch {}
+          return res.status(413).json({
+            success: false,
+            error: `Video (${(sizeBytes / (1024 * 1024)).toFixed(1)} MB) exceeds max allowed size (${Math.round(MAX_PIPELINE_B_BYTES / (1024 * 1024))} MB).`,
+          });
+        }
+        const ingestProbe = await probeMediaExact(rawVideoPath).catch(() => null);
+        if (!ingestProbe || !Number.isFinite(ingestProbe.duration) || ingestProbe.duration <= 0) {
+          try { fs.rmSync(runFolder, { recursive: true, force: true }); } catch {}
+          return res.status(400).json({
+            success: false,
+            error: 'Uploaded file is not a valid readable video.',
+          });
+        }
+        if (ingestProbe.duration > MAX_PIPELINE_B_DURATION_SEC + 0.5) {
+          try { fs.rmSync(runFolder, { recursive: true, force: true }); } catch {}
+          return res.status(413).json({
+            success: false,
+            error: `Video is ${ingestProbe.duration.toFixed(1)}s long (server cap: ${MAX_PIPELINE_B_DURATION_SEC}s). Please trim before uploading.`,
+          });
+        }
       }
 
       // Remote CDN upload (Cloudflare R2 or Google Cloud Storage)
@@ -275,6 +312,13 @@ export default function createPipelineBRouter(deps = {}) {
         state?.status === 'completed' ||
         state?.currentStage === 'PREVIEW_READY';
       if (!isDone) {
+        const cleanReadyOnDisk =
+          fs.existsSync(path.join(runFolder, 'clean_video.mp4')) &&
+          fs.statSync(path.join(runFolder, 'clean_video.mp4')).size > 1024;
+        const earlyCleanUrl =
+          cleanReadyOnDisk || state?.currentStage === 'CLEAN_CUT_READY' || status.currentStage === 'CLEAN_CUT_READY'
+            ? `/api/pipeline-b/media/${runId}/clean`
+            : undefined;
         return res.json({
           success: true,
           runId,
@@ -282,12 +326,14 @@ export default function createPipelineBRouter(deps = {}) {
           currentStage: state?.currentStage || status.currentStage,
           progress: status.progress,
           queuePosition: status.queuePosition,
+          ...(earlyCleanUrl ? { cleanVideoUrl: earlyCleanUrl, cleanCutReady: true } : {}),
           error: status.error || state?.error || undefined,
           state: {
             runId,
             status: state?.status || status.status,
             currentStage: state?.currentStage || status.currentStage,
             progress: state?.progress ?? status.progress,
+            ...(earlyCleanUrl ? { cleanVideoUrl: earlyCleanUrl, cleanCutReady: true } : {}),
             error: state?.error || undefined,
           },
         });
@@ -298,6 +344,8 @@ export default function createPipelineBRouter(deps = {}) {
       return res.json({
         success: true, runId, ...status, motionCode: resolvedMotion, sparkCode: resolvedSpark,
         cleanVideoUrl: resolvedCleanUrl, soundEffectsTrack, soundEffectsUrl: resolvedSfxUrl,
+        wordsUrl: `/api/pipeline-b/media/${runId}/words`,
+        timelineUrl: `/api/pipeline-b/media/${runId}/timeline`,
         tokenUsage: state?.tokenUsage || state?.editPlan?.tokenUsage || undefined,
         costBreakdown: state?.costBreakdown || state?.editPlan?.costBreakdown || undefined,
         shortsCharged: state?.shortsCharged ?? state?.costBreakdown?.shortsDeducted ?? undefined,
@@ -368,6 +416,82 @@ export default function createPipelineBRouter(deps = {}) {
           targetPath = sfxP;
           contentType = 'audio/wav';
         }
+      } else if (type === 'timeline') {
+        const tlP = path.join(runFolder, 'timeline.json');
+        if (fs.existsSync(tlP)) {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          return res.send(fs.readFileSync(tlP, 'utf8'));
+        }
+        // Fallback to state.json or R2 timeline.json after container restart
+        const stFile = path.join(runFolder, 'state.json');
+        let st = fs.existsSync(stFile) ? JSON.parse(fs.readFileSync(stFile, 'utf8')) : null;
+        if (!st) {
+          const jobStatus = await globalPipelineBQueue.getJobStatus(runId).catch(() => null);
+          st = jobStatus?.state || jobStatus?.result || null;
+        }
+        const embeddedTimeline = st?.timeline || st?.editPlan?.timeline;
+        if (embeddedTimeline) {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          return res.json(embeddedTimeline);
+        }
+        try {
+          const storage = await import('../../services/storageService.js');
+          if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+            const tlUrl = storage.getPublicUrl(`pipeline-b/${runId}/timeline.json`);
+            if (tlUrl) {
+              const up = await fetch(tlUrl);
+              if (up.ok) {
+                res.setHeader('Content-Type', 'application/json');
+                res.setHeader('Cache-Control', 'no-store');
+                return res.send(await up.text());
+              }
+            }
+          }
+        } catch (_) {}
+        return res.status(404).json({ error: 'Timeline not found' });
+      } else if (type === 'words') {
+        const wP = path.join(runFolder, 'words.json');
+        if (fs.existsSync(wP)) {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          return res.send(fs.readFileSync(wP, 'utf8'));
+        }
+        const stFile = path.join(runFolder, 'state.json');
+        let st = fs.existsSync(stFile) ? JSON.parse(fs.readFileSync(stFile, 'utf8')) : null;
+        if (!st) {
+          const jobStatus = await globalPipelineBQueue.getJobStatus(runId).catch(() => null);
+          st = jobStatus?.state || jobStatus?.result || null;
+        }
+        const editWords = st?.editPlan?.editWords || st?.manifest?.editWords;
+        if (Array.isArray(editWords) && editWords.length > 0) {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          return res.json({
+            version: 1,
+            runId,
+            fps: 30,
+            duration: Number(st?.editPlan?.cleanDuration || st?.manifest?.totalDuration || 10),
+            words: editWords,
+            phrases: st?.editPlan?.editedTranscript || [],
+          });
+        }
+        try {
+          const storage = await import('../../services/storageService.js');
+          if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+            const wUrl = storage.getPublicUrl(`pipeline-b/${runId}/words.json`);
+            if (wUrl) {
+              const up = await fetch(wUrl);
+              if (up.ok) {
+                res.setHeader('Content-Type', 'application/json');
+                res.setHeader('Cache-Control', 'no-store');
+                return res.send(await up.text());
+              }
+            }
+          }
+        } catch (_) {}
+        return res.status(404).json({ error: 'words.json not found' });
       } else {
         const customP = path.join(runFolder, `${type}.mp4`);
         if (fs.existsSync(customP)) targetPath = customP;
@@ -770,6 +894,121 @@ export default function createPipelineBRouter(deps = {}) {
   });
 
   /**
+   * PATCH /api/pipeline-b/timeline/:runId
+   * Persists preview edits (overlays, sfxCues, titleCard) back to timeline.json so export matches preview 1:1.
+   * When an overlay moves in time, any SFX cues bound to its eventId automatically shift by the same delta.
+   * Note: Caption edits are intentionally excluded — Caption Studio owns captions via words.json.
+   */
+  router.patch('/timeline/:runId', async (req, res) => {
+    try {
+      const { runId } = req.params;
+      const runFolder = path.join(runsRoot, runId);
+      const timelinePath = path.join(runFolder, 'timeline.json');
+      const statePath = path.join(runFolder, 'state.json');
+
+      let state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : null;
+      const access = await assertRunAccess(req, runFolder, state);
+      if (!access.allowed) {
+        return res.status(403).json({ success: false, error: 'Forbidden: this video belongs to another user.' });
+      }
+      if (!fs.existsSync(timelinePath) && !state?.editPlan?.timeline) {
+        return res.status(404).json({ success: false, error: `timeline.json not found for ${runId}` });
+      }
+
+      const current = fs.existsSync(timelinePath)
+        ? JSON.parse(fs.readFileSync(timelinePath, 'utf8'))
+        : { ...state.editPlan.timeline };
+
+      const { overlays, sfxCues, titleCard } = req.body || {};
+      let sfxDirty = Boolean(current.sfxDirty);
+
+      if (Array.isArray(overlays)) {
+        // Track time shifts per eventId so bound SFX cues move with their overlay automatically
+        const prevByEvent = new Map((current.overlays || []).map((ov) => [ov.eventId, ov]));
+        const shiftByEvent = new Map();
+        const disabledEvents = new Set();
+        current.overlays = overlays.map((ov, idx) => {
+          const eventId = String(ov.eventId || `ov-${idx + 1}`);
+          const prev = prevByEvent.get(eventId);
+          const nextStart = Math.max(0, Number(ov.start) || 0);
+          const nextEnd = Math.max(nextStart, Number(ov.end) || nextStart);
+          if (prev && Number.isFinite(Number(prev.start))) {
+            const delta = +(nextStart - Number(prev.start)).toFixed(3);
+            if (Math.abs(delta) >= 0.01) shiftByEvent.set(eventId, delta);
+          }
+          if (ov.enabled === false || ov.skipped === true || ov.deleted === true) {
+            disabledEvents.add(eventId);
+          }
+          return {
+            ...(prev || {}),
+            ...ov,
+            eventId,
+            start: nextStart,
+            end: nextEnd,
+          };
+        });
+        if (!Array.isArray(sfxCues) && (shiftByEvent.size > 0 || disabledEvents.size > 0) && Array.isArray(current.sfxCues)) {
+          current.sfxCues = current.sfxCues.map((cue) => {
+            const delta = shiftByEvent.get(cue.eventId) || 0;
+            const disabled = disabledEvents.has(cue.eventId);
+            if (delta !== 0 || disabled) sfxDirty = true;
+            return {
+              ...cue,
+              time: Math.max(0, +((Number(cue.time) || 0) + delta).toFixed(3)),
+              ...(disabled ? { enabled: false } : {}),
+            };
+          });
+        }
+      }
+
+      if (Array.isArray(sfxCues)) {
+        current.sfxCues = sfxCues.map((c, idx) => ({
+          id: c.id || `sfx-${idx + 1}`,
+          eventId: c.eventId || `ov-${idx + 1}`,
+          time: Math.max(0, Number(c.time) || 0),
+          transientOffsetSec: Number(c.transientOffsetSec) || 0,
+          kind: c.kind || c.type || 'pop',
+          description: c.description || c.prompt || '',
+          enabled: c.enabled !== false && c.deleted !== true,
+        }));
+        sfxDirty = true;
+      }
+
+      if (titleCard && typeof titleCard === 'object') {
+        current.titleCard = {
+          ...(current.titleCard || {}),
+          enabled: titleCard.enabled !== false,
+          text: String(titleCard.text ?? current.titleCard?.text ?? '').trim(),
+          subtitle: String(titleCard.subtitle ?? current.titleCard?.subtitle ?? '').trim(),
+          start: Math.max(0, Number(titleCard.start ?? current.titleCard?.start ?? 0)),
+          end: Math.max(0, Number(titleCard.end ?? current.titleCard?.end ?? 2.4)),
+          accentColor: titleCard.accentColor || current.titleCard?.accentColor || '#00F5D4',
+        };
+      }
+
+      current.sfxDirty = sfxDirty;
+      current.updatedAt = new Date().toISOString();
+      if (!fs.existsSync(runFolder)) fs.mkdirSync(runFolder, { recursive: true });
+      fs.writeFileSync(timelinePath, JSON.stringify(current, null, 2), 'utf8');
+
+      if (state) {
+        if (!state.editPlan) state.editPlan = {};
+        state.editPlan.timeline = current;
+        if (current.titleCard) state.editPlan.titleCard = current.titleCard;
+        state.updatedAt = current.updatedAt;
+        try { fs.writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf8'); } catch {}
+      }
+      if (typeof storage?.uploadToGCS === 'function') {
+        storage.uploadToGCS(Buffer.from(JSON.stringify(current, null, 2), 'utf8'), `pipeline-b/${runId}/timeline.json`, 'application/json').catch(() => {});
+      }
+
+      return res.json({ success: true, runId, timeline: current });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  /**
    * POST /api/pipeline-b/export
    */
   const handleExportPipelineB = async (req, res) => {
@@ -777,6 +1016,7 @@ export default function createPipelineBRouter(deps = {}) {
       const {
         runId,
         userId,
+        burnCaptions,
         captionStyleId,
         captionSizeScale,
         captionYPercent,
@@ -790,10 +1030,11 @@ export default function createPipelineBRouter(deps = {}) {
         return res.status(403).json({ success: false, error: 'Forbidden: this video belongs to another user.' });
       }
 
-      const captionOverrides =
-        words || captionStyleId || accentColor || captionSizeScale !== undefined || captionYPercent !== undefined || hideCaptions !== undefined
-          ? { captionStyleId, accentColor, captionSizeScale, captionYPercent, hideCaptions, words }
-          : null;
+      // Pipeline B default: NO burned-in captions (Caption Studio uses words.json).
+      // Only burn captions when caller explicitly requests burnCaptions: true.
+      const captionOverrides = burnCaptions === true
+        ? { burnCaptions: true, captionStyleId, accentColor, captionSizeScale, captionYPercent, hideCaptions, words }
+        : null;
       const exported = await exportPipelineBFinalVideo({ runId, captionOverrides });
 
       // Deduct Shorts credits if user passed
@@ -804,7 +1045,13 @@ export default function createPipelineBRouter(deps = {}) {
         } catch (_) {}
       }
 
-      return res.json({ success: true, runId, downloadUrl: exported.downloadUrl });
+      return res.json({
+        success: true,
+        runId,
+        downloadUrl: exported.downloadUrl,
+        wordsUrl: exported.wordsUrl || `/api/pipeline-b/media/${runId}/words`,
+        timelineUrl: exported.timelineUrl || `/api/pipeline-b/media/${runId}/timeline`,
+      });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }

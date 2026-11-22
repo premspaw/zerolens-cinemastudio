@@ -7,7 +7,88 @@ import path from 'path';
 import { spawn } from 'child_process';
 import { buildSparkRenderHtml } from '../../routes/edits/spark/sparkHtmlBuilder.js';
 import { probeMediaExact } from './mediaProbe.js';
-import { mixVideoWithSfx } from './sfxPlanner.js';
+import { mixVideoWithSfx, generatePipelineBSoundEffects } from './sfxPlanner.js';
+import { withPlaywrightSlot } from './playwrightQueue.js';
+
+/**
+ * Pass-1 EBU R128 loudnorm measurement for two-pass linear normalization (prevents dynamic pumping on short clips).
+ */
+export function measureTwoPassLoudnormFilter({ cleanPath, sfxPath = '', hasAudio = true, audioPreChain = '' }) {
+  return new Promise((resolve) => {
+    if (!hasAudio || !cleanPath || !fs.existsSync(cleanPath)) return resolve('');
+    const hasSfx = Boolean(sfxPath && fs.existsSync(sfxPath) && fs.statSync(sfxPath).size > 256);
+    const args = ['-hide_banner', '-y', '-i', cleanPath];
+    if (hasSfx) args.push('-i', sfxPath);
+    if (hasSfx && audioPreChain) {
+      // Measure the exact pre-normalized voice+SFX mix
+      args.push(
+        '-filter_complex', `${audioPreChain},loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json[meas]`,
+        '-map', '[meas]', '-f', 'null', '-'
+      );
+    } else {
+      args.push('-vn', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-');
+    }
+
+    const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch {} resolve(''); }, 45000);
+    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    proc.on('error', () => { clearTimeout(timer); resolve(''); });
+    proc.on('close', () => {
+      clearTimeout(timer);
+      const match = stderr.match(/\{\s*"input_i"[\s\S]*?\}/);
+      if (!match) return resolve('');
+      try {
+        const m = JSON.parse(match[0]);
+        const i = Number(m.input_i);
+        const lra = Number(m.input_lra);
+        const tp = Number(m.input_tp);
+        const thresh = Number(m.input_thresh);
+        const offset = Number(m.target_offset);
+        if (![i, lra, tp, thresh, offset].every(Number.isFinite) || i <= -65) {
+          return resolve('');
+        }
+        resolve(
+          `loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=${i.toFixed(2)}:measured_LRA=${lra.toFixed(2)}:measured_TP=${tp.toFixed(2)}:measured_thresh=${thresh.toFixed(2)}:offset=${offset.toFixed(2)}:linear=true`
+        );
+      } catch {
+        resolve('');
+      }
+    });
+  });
+}
+
+/**
+ * Applies saved preview edits from timeline.json onto MasterReel TSX BEAT_SCENES before rendering,
+ * so moved/hidden overlays in preview match the exported MP4 1:1.
+ */
+function applyTimelineOverlayEditsToTsx(sparkCode, timelineDoc) {
+  if (!sparkCode || !timelineDoc || !Array.isArray(timelineDoc.overlays) || !timelineDoc.overlays.length) {
+    return sparkCode;
+  }
+  const byIdx = new Map();
+  timelineDoc.overlays.forEach((ov, idx) => {
+    byIdx.set(idx, ov);
+    if (ov?.eventId) byIdx.set(String(ov.eventId), ov);
+  });
+  let sceneCursor = 0;
+  return sparkCode.replace(
+    /(\{\s*(?:eventId:\s*['"]([^'"]+)['"]\s*,\s*)?start:\s*)([\d.]+)(\s*,\s*end:\s*)([\d.]+)([^}]*?\})/g,
+    (full, pStart, prefixEventId, oldStart, pEnd, oldEnd, rest) => {
+      const idx = sceneCursor++;
+      const restEventMatch = rest.match(/eventId:\s*['"]([^'"]+)['"]/);
+      const eventId = prefixEventId || restEventMatch?.[1] || `ov-${idx + 1}`;
+      const ov = byIdx.get(eventId) || byIdx.get(idx);
+      if (!ov) return full;
+      if (ov.skipped === true || ov.enabled === false || ov.deleted === true) {
+        return `${pStart}0${pEnd}0${rest}`;
+      }
+      const nextStart = Number.isFinite(Number(ov.start)) ? Number(ov.start) : Number(oldStart);
+      const nextEnd = Number.isFinite(Number(ov.end)) ? Math.max(nextStart, Number(ov.end)) : Number(oldEnd);
+      return `${pStart}${nextStart}${pEnd}${nextEnd}${rest}`;
+    }
+  );
+}
 
 function formatAssTime(seconds) {
   const safe = Math.max(0, Number(seconds) || 0);
@@ -51,7 +132,9 @@ function resolveAssStylePreset(styleId = '', accentHex = '') {
 }
 
 export function buildAssFromStateOrOverrides({ state, captionOverrides }) {
-  if (captionOverrides?.hideCaptions === true) return '';
+  // Pipeline B default: NO burned-in captions — Caption Studio renders captions cleanly from words.json.
+  // Only burn ASS captions if explicitly requested via captionOverrides.burnCaptions === true.
+  if (captionOverrides?.burnCaptions !== true || captionOverrides?.hideCaptions === true) return '';
   const rawWords = Array.isArray(captionOverrides?.words) && captionOverrides.words.length > 0
     ? captionOverrides.words
     : (Array.isArray(state?.editPlan?.editWords) && state.editPlan.editWords.length > 0
@@ -143,12 +226,50 @@ export async function compositeHydrogenFinalMp4({
   const masterPath = path.join(runDir, 'MasterReel.tsx');
   const reelPath = path.join(runDir, 'TalkingHeadReel.tsx');
   const statePath = path.join(runDir, 'state.json');
+  const timelinePath = path.join(runDir, 'timeline.json');
 
   let stateObj = null;
   if (fs.existsSync(statePath)) {
     try {
       stateObj = JSON.parse(fs.readFileSync(statePath, 'utf8'));
     } catch {}
+  }
+
+  let timelineDoc = null;
+  if (fs.existsSync(timelinePath)) {
+    try {
+      timelineDoc = JSON.parse(fs.readFileSync(timelinePath, 'utf8'));
+    } catch {}
+  }
+
+  // If preview edits modified SFX cues in timeline.json, rebuild sfx.wav before exporting
+  if (timelineDoc?.sfxDirty && Array.isArray(timelineDoc.sfxCues)) {
+    try {
+      const rebuiltManifest = {
+        ...(stateObj?.manifest || {}),
+        sfxEvents: timelineDoc.sfxCues
+          .filter((c) => c && c.deleted !== true && c.enabled !== false)
+          .map((c) => ({
+            eventId: c.eventId,
+            time: Number(c.time) || 0,
+            type: String(c.kind || c.type || 'POP').toUpperCase(),
+            prompt: c.description || c.prompt || '',
+            durationSeconds: Number(c.durationSeconds) || 0.85,
+          })),
+      };
+      await generatePipelineBSoundEffects({
+        runDir,
+        manifest: rebuiltManifest,
+        editPlan: stateObj?.editPlan || null,
+        duration: Number(timelineDoc.duration || stateObj?.editPlan?.cleanDuration || 10),
+        runId: timelineDoc.runId || stateObj?.runId || path.basename(runDir),
+        topic: stateObj?.manifest?.scenes?.[0]?.title || stateObj?.editPlan?.title || '',
+      });
+      timelineDoc.sfxDirty = false;
+      fs.writeFileSync(timelinePath, JSON.stringify(timelineDoc, null, 2), 'utf8');
+    } catch (sfxRebuildErr) {
+      console.warn('[OVERLAY-COMPOSITOR] Timeline SFX rebuild warning:', sfxRebuildErr.message);
+    }
   }
 
   let sparkCode = '';
@@ -159,6 +280,7 @@ export async function compositeHydrogenFinalMp4({
   } else if (stateObj) {
     sparkCode = stateObj.sparkCode || stateObj.motionCode || stateObj.editPlan?.sparkCode || stateObj.editPlan?.motionCode || '';
   }
+  sparkCode = applyTimelineOverlayEditsToTsx(sparkCode, timelineDoc);
 
   const assContent = buildAssFromStateOrOverrides({ state: stateObj, captionOverrides });
   const absCleanPath = path.resolve(cleanPath);
@@ -194,123 +316,149 @@ export async function compositeHydrogenFinalMp4({
   } catch {}
 
   const duration = Math.max(0.5, Number(probe.duration) || 15);
-  const fps = Math.max(24, Math.min(30, Math.round(Number(probe.fps) || 30)));
+  const fps = 30; // Strict constant 30 fps export
   const totalFrames = Math.max(1, Math.round(duration * fps));
   const overlayHtmlPath = path.join(workDir, 'overlay.html');
 
-  let browser = null;
-  try {
-    const pw = await import('playwright');
-    const chromium = pw?.chromium || pw?.default?.chromium;
-    if (!chromium) throw new Error('Playwright Chromium unavailable');
+  const hasSfx = Boolean(absSfxPath && fs.existsSync(absSfxPath) && fs.statSync(absSfxPath).size > 256);
+  // Pre-measure two-pass linear loudnorm (-14 LUFS) before opening Playwright so short clips never pump
+  const sfxMeasurePreChain =
+    '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0';
+  const loudnormPass2 = probe.hasAudio
+    ? await measureTwoPassLoudnormFilter({
+        cleanPath: absCleanPath,
+        sfxPath: hasSfx ? absSfxPath : '',
+        hasAudio: probe.hasAudio,
+        audioPreChain: hasSfx ? sfxMeasurePreChain : '',
+      })
+    : '';
 
-    const isRawHtml = /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(sparkCode);
-    const html = isRawHtml
-      ? sparkCode
-          .replace(/<body([^>]*)>/i, '<body$1 style="background:transparent!important;">')
-          .replace('window.ready = true;', 'window.ready = true; globalThis.__SPARK_READY__ = true;')
-      : buildSparkRenderHtml({
-          sparkCode,
-          duration,
-          fps,
-          background: 'transparent',
-          ink: '#FFFFFF',
-        }).replace(
-          'background: transparent;',
-          'background: transparent !important; background-color: transparent !important;'
-        );
-    fs.writeFileSync(overlayHtmlPath, html, 'utf8');
+  return await withPlaywrightSlot(async () => {
+    let browser = null;
+    try {
+      const pw = await import('playwright');
+      const chromium = pw?.chromium || pw?.default?.chromium;
+      if (!chromium) throw new Error('Playwright Chromium unavailable');
 
-    const ffArgs = [
-      '-y',
-      '-i', absCleanPath,
-      '-f', 'image2pipe',
-      '-vcodec', 'png',
-      '-framerate', String(fps),
-      '-i', '-',
-    ];
+      const isRawHtml = /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(sparkCode);
+      const html = isRawHtml
+        ? sparkCode
+            .replace(/<body([^>]*)>/i, '<body$1 style="background:transparent!important;">')
+            .replace('window.ready = true;', 'window.ready = true; globalThis.__SPARK_READY__ = true;')
+        : buildSparkRenderHtml({
+            sparkCode,
+            duration,
+            fps,
+            background: 'transparent',
+            ink: '#FFFFFF',
+          }).replace(
+            'background: transparent;',
+            'background: transparent !important; background-color: transparent !important;'
+          );
+      fs.writeFileSync(overlayHtmlPath, html, 'utf8');
 
-    const hasSfx = Boolean(absSfxPath && fs.existsSync(absSfxPath) && fs.statSync(absSfxPath).size > 256);
-    if (hasSfx) {
-      ffArgs.push('-i', absSfxPath);
-    }
+      const ffArgs = [
+        '-y',
+        '-i', absCleanPath,
+        '-f', 'image2pipe',
+        '-vcodec', 'png',
+        '-framerate', String(fps),
+        '-i', '-',
+      ];
 
-    const filterGraphs = [
-      '[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920[basev]',
-      hasAss
-        ? '[basev][1:v]overlay=0:0:shortest=1,ass=captions.ass,format=yuv420p[outv]'
-        : '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
-    ];
-    if (hasSfx && probe.hasAudio) {
-      filterGraphs.push(
-        '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]'
-      );
-    }
-
-    ffArgs.push(
-      '-filter_complex', filterGraphs.join(';'),
-      '-map', '[outv]',
-      ...(hasSfx && probe.hasAudio ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k'] : (probe.hasAudio ? ['-map', '0:a', '-c:a', 'aac', '-b:a', '192k'] : [])),
-      '-c:v', 'libx264',
-      '-profile:v', 'high',
-      '-preset', 'fast',
-      '-crf', '18',
-      '-pix_fmt', 'yuv420p',
-      '-movflags', '+faststart',
-      absOutputPath
-    );
-
-    const ffProc = spawn('ffmpeg', ffArgs, { cwd: workDir });
-    ffProc.stdin.on('error', () => {});
-    let ffStderr = '';
-    ffProc.stderr.on('data', (d) => { ffStderr += d.toString(); });
-    const ffDone = new Promise((resolve, reject) => {
-      ffProc.on('close', (code) => {
-        if (code === 0 && fs.existsSync(outputPath)) resolve(outputPath);
-        else reject(new Error(`Overlay FFmpeg failed (${code}): ${ffStderr.slice(-300)}`));
-      });
-      ffProc.on('error', reject);
-    });
-
-    browser = await chromium.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'],
-    });
-    const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-    const urlQuery = isRawHtml ? '?alpha=1&render=1' : '';
-    await page.goto(`file:///${overlayHtmlPath.replace(/\\/g, '/')}${urlQuery}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
-    await page.waitForFunction(() => globalThis.__SPARK_READY__ === true || globalThis.ready === true || Boolean(globalThis.__SPARK_ERROR__), { timeout: 15000 });
-
-    const sparkErr = await page.evaluate(() => globalThis.__SPARK_ERROR__ || '');
-    if (sparkErr) throw new Error(`MasterReel overlay error: ${sparkErr}`);
-
-    for (let f = 0; f < totalFrames; f++) {
-      const t = +(f / fps).toFixed(4);
-      await page.evaluate((sec) => {
-        if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
-      }, t);
-      const pngBuf = await page.screenshot({ type: 'png', omitBackground: true });
-      if (!ffProc.stdin.write(pngBuf)) {
-        await new Promise((res) => ffProc.stdin.once('drain', res));
+      if (hasSfx) {
+        ffArgs.push('-i', absSfxPath);
       }
+
+      const filterGraphs = [
+        `[0:v]fps=${fps},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1[basev]`,
+        hasAss
+          ? '[basev][1:v]overlay=0:0:shortest=1,ass=captions.ass,format=yuv420p[outv]'
+          : '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
+      ];
+      const normTail = loudnormPass2 ? `,${loudnormPass2},alimiter=limit=0.95` : ',alimiter=limit=0.95';
+      if (hasSfx && probe.hasAudio) {
+        filterGraphs.push(
+          `[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0${normTail}[outa]`
+        );
+      } else if (probe.hasAudio && loudnormPass2) {
+        filterGraphs.push(`[0:a]aresample=async=1:first_pts=0,${loudnormPass2},alimiter=limit=0.95[outa]`);
+      }
+
+      const mapAudioArgs =
+        probe.hasAudio && (hasSfx || loudnormPass2)
+          ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000']
+          : probe.hasAudio
+          ? ['-map', '0:a', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000']
+          : [];
+
+      ffArgs.push(
+        '-filter_complex', filterGraphs.join(';'),
+        '-map', '[outv]',
+        ...mapAudioArgs,
+        '-fps_mode', 'cfr',
+        '-r', String(fps),
+        '-c:v', 'libx264',
+        '-profile:v', 'high',
+        '-preset', 'fast',
+        '-crf', '18',
+        '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart',
+        absOutputPath
+      );
+
+      const ffProc = spawn('ffmpeg', ffArgs, { cwd: workDir });
+      ffProc.stdin.on('error', () => {});
+      let ffStderr = '';
+      ffProc.stderr.on('data', (d) => { ffStderr += d.toString(); });
+      const ffDone = new Promise((resolve, reject) => {
+        ffProc.on('close', (code) => {
+          if (code === 0 && fs.existsSync(outputPath)) resolve(outputPath);
+          else reject(new Error(`Overlay FFmpeg failed (${code}): ${ffStderr.slice(-300)}`));
+        });
+        ffProc.on('error', reject);
+      });
+
+      browser = await chromium.launch({
+        headless: true,
+        args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'],
+      });
+      const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+      const urlQuery = isRawHtml ? '?alpha=1&render=1' : '';
+      await page.goto(`file:///${overlayHtmlPath.replace(/\\/g, '/')}${urlQuery}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForFunction(() => globalThis.__SPARK_READY__ === true || globalThis.ready === true || Boolean(globalThis.__SPARK_ERROR__), { timeout: 15000 });
+
+      const sparkErr = await page.evaluate(() => globalThis.__SPARK_ERROR__ || '');
+      if (sparkErr) throw new Error(`MasterReel overlay error: ${sparkErr}`);
+
+      for (let f = 0; f < totalFrames; f++) {
+        const t = +(f / fps).toFixed(4);
+        await page.evaluate((sec) => {
+          if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
+        }, t);
+        const pngBuf = await page.screenshot({ type: 'png', omitBackground: true });
+        if (!ffProc.stdin.write(pngBuf)) {
+          await new Promise((res) => ffProc.stdin.once('drain', res));
+        }
+      }
+      ffProc.stdin.end();
+      await ffDone;
+      return outputPath;
+    } catch (err) {
+      console.warn('[OVERLAY-COMPOSITOR] Falling back to 9:16 SFX mix:', err.message);
+      const mixRes = await mixVideoWithSfx({
+        cleanPath: absCleanPath,
+        sfxPath: absSfxPath,
+        outputPath: absOutputPath,
+        assPath: hasAss ? assPath : null,
+      });
+      if (!mixRes?.success) {
+        throw new Error(mixRes?.error || err.message || 'Failed to bundle final MP4.');
+      }
+      return outputPath;
+    } finally {
+      if (browser) await browser.close().catch(() => {});
+      try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
     }
-    ffProc.stdin.end();
-    await ffDone;
-    return outputPath;
-  } catch (err) {
-    console.warn('[OVERLAY-COMPOSITOR] Falling back to 9:16 SFX + Captions mix:', err.message);
-    const mixRes = await mixVideoWithSfx({
-      cleanPath: absCleanPath,
-      sfxPath: absSfxPath,
-      outputPath: absOutputPath,
-      assPath: hasAss ? assPath : null,
-    });
-    if (!mixRes?.success) {
-      throw new Error(mixRes?.error || err.message || 'Failed to bundle final MP4.');
-    }
-    return outputPath;
-  } finally {
-    if (browser) await browser.close().catch(() => {});
-    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
-  }
+  });
 }

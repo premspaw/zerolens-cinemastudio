@@ -60,7 +60,9 @@ export default function createRouter(deps) {
     router.post('/credits/spend', async (req, res) => {
         try {
             const user = await requireAuth(req);
-            const { amount, reason } = req.body;
+            const { amount, reason, idempotencyKey, jobId } = req.body;
+            const resolvedIdempotencyKey =
+                String(idempotencyKey || jobId || req.headers['x-idempotency-key'] || '').trim() || undefined;
 
             if (!amount || typeof amount !== 'number' || amount <= 0) {
                 return res.status(400).json({ error: 'Invalid amount. Must be a positive number.' });
@@ -87,7 +89,8 @@ export default function createRouter(deps) {
             const result = await consumeCreditsFn(user.id, amount, reason, {
                 email: user.email,
                 full_name: user.user_metadata?.full_name || user.user_metadata?.name || '',
-                claimable: true
+                claimable: true,
+                ...(resolvedIdempotencyKey ? { idempotencyKey: resolvedIdempotencyKey } : {})
             });
 
             if (!existingProfile && user.email) {

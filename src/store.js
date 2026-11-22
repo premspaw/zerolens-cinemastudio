@@ -1268,7 +1268,7 @@ export const useAppStore = create((set, get) => ({
     // ✅ S3 FIX: Credits are mutated SERVER-SIDE via /api/credits/* endpoints.
     // The server verifies the JWT/session, checks balance, deducts/refunds, and writes the audit log.
     // The frontend store does an optimistic UI update and syncs with server-confirmed balance.
-    spendShorts: async (userId, amount, reason) => {
+    spendShorts: async (userId, amount, reason, idempotencyKey = null) => {
         const current = get().userShorts;
         const newOptimistic = roundShorts(Math.max(0, current - amount));
 
@@ -1285,9 +1285,14 @@ export const useAppStore = create((set, get) => ({
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
+                    'Authorization': `Bearer ${token}`,
+                    ...(idempotencyKey ? { 'x-idempotency-key': String(idempotencyKey) } : {})
                 },
-                body: JSON.stringify({ amount, reason })
+                body: JSON.stringify({
+                    amount,
+                    reason,
+                    ...(idempotencyKey ? { idempotencyKey: String(idempotencyKey) } : {})
+                })
             });
 
             const data = await response.json();

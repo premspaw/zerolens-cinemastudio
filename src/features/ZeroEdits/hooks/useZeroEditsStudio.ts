@@ -2143,7 +2143,8 @@ export function useZeroEditsStudio() {
         return;
       }
 
-      const spendResult = await (spend as any)("zeroedits_script_gen", reelShorts);
+      const generationChargeKey = `zgen-${botMsgId}`;
+      const spendResult = await (spend as any)("zeroedits_script_gen", reelShorts, generationChargeKey);
       if (!spendResult?.success) {
         notifyCredits({
           type: "error",
@@ -2186,8 +2187,8 @@ export function useZeroEditsStudio() {
         }
       }
 
-      // 1. Resolve template: if activeFormat === "auto" (no template selected), call /api/ai-decide
-      //    and preserve any customStyle so user-described brand-new styles are honored 100%.
+      // 1. Resolve template + kick off audio transcription IN PARALLEL when audio is uploaded in Auto mode
+      //    (saves 4–8 seconds per audio-upload generation by overlapping /api/ai-decide & /api/transcribe-audio).
       const isNoTemplateSelected = activeFormat === "auto";
       let effectiveFormat: FormatType = activeFormat;
       let aiDecisionNote = "";
@@ -2197,6 +2198,29 @@ export function useZeroEditsStudio() {
       let aiIsCustomStyle = false;
       let decidedProceduralStyle = "auto";
       let decidedImageStoryStyle = "auto";
+
+      const earlyTranscribePromise =
+        isNoTemplateSelected && audioFile && audioVoiceoverUrl
+          ? (() => {
+              const tForm = new FormData();
+              tForm.append("audio", audioFile);
+              return fetchGenerationWithPolling(
+                "/api/transcribe-audio",
+                {
+                  method: "POST",
+                  headers: userId ? { "x-user-id": userId } : {},
+                  body: tForm,
+                },
+                "Audio Transcription",
+                "/api/edits/jobs",
+                ({ progressText }) => {
+                  if (progressText) setGeneratingStep(progressText);
+                }
+              )
+                .then((data) => ({ ok: true as const, data }))
+                .catch((err) => ({ ok: false as const, err }));
+            })()
+          : null;
 
       if (isNoTemplateSelected) {
         try {
@@ -2544,21 +2568,28 @@ export function useZeroEditsStudio() {
           let probedDur = audioVoiceoverDuration || 0;
           setGeneratingStep("Listening to & transcribing your uploaded audio...");
           try {
-            const tForm = new FormData();
-            tForm.append("audio", audioFile);
-            const tJson = await fetchGenerationWithPolling(
-              "/api/transcribe-audio",
-              {
-                method: "POST",
-                headers: userId ? { "x-user-id": userId } : {},
-                body: tForm,
-              },
-              "Audio Transcription",
-              "/api/edits/jobs",
-              ({ progressText }) => {
-                if (progressText) setGeneratingStep(progressText);
-              }
-            );
+            let tJson: any;
+            if (earlyTranscribePromise) {
+              const earlyRes = await earlyTranscribePromise;
+              if (!earlyRes.ok) throw earlyRes.err;
+              tJson = earlyRes.data;
+            } else {
+              const tForm = new FormData();
+              tForm.append("audio", audioFile);
+              tJson = await fetchGenerationWithPolling(
+                "/api/transcribe-audio",
+                {
+                  method: "POST",
+                  headers: userId ? { "x-user-id": userId } : {},
+                  body: tForm,
+                },
+                "Audio Transcription",
+                "/api/edits/jobs",
+                ({ progressText }) => {
+                  if (progressText) setGeneratingStep(progressText);
+                }
+              );
+            }
             if (tJson?.transcript) {
               uploadedTranscript = tJson.englishSummary
                 ? `${tJson.transcript}\n\n[Meaning: ${tJson.englishSummary}]`
@@ -3133,6 +3164,7 @@ export function useZeroEditsStudio() {
           let consecutiveErrors = 0;
           let consecutiveNotFound = 0;
           let pollInFlight = false;
+          let earlyCleanDispatched = false;
           pollTimer = setInterval(async () => {
             if (pollInFlight) return;
             pollInFlight = true;
@@ -3192,6 +3224,19 @@ export function useZeroEditsStudio() {
                   setGeneratingStep("Frame-accurate cutting clean video & removing stumbles...");
                 } else if (curStage === "QA_AUDITING") {
                   setGeneratingStep("Auditing 1:1 timeline duration & QA gates...");
+                } else if (curStage === "CLEAN_CUT_READY" || curStage === "GENERATING_MOTION_AND_SFX") {
+                  setGeneratingStep(
+                    statusData?.cleanCutReady
+                      ? "Clean cut ready — generating motion overlays & SFX in parallel..."
+                      : "Generating motion overlays & sound effects in parallel..."
+                  );
+                  if (statusData?.cleanVideoUrl && !earlyCleanDispatched) {
+                    earlyCleanDispatched = true;
+                    const earlyUrl = statusData.cleanVideoUrl.startsWith("/api/")
+                      ? getApiUrl(statusData.cleanVideoUrl)
+                      : statusData.cleanVideoUrl;
+                    updateMessage(botMsgId, { videoUrl: earlyUrl });
+                  }
                 } else if (curStage === "EDIT_PLANNED" || st?.status === "paused") {
                   if (st?.editPlan || st?.manifest) {
                     if (pollTimer) clearInterval(pollTimer);

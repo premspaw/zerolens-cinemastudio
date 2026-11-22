@@ -995,6 +995,40 @@ export function useTalkingHeadStudio({
             : null
         );
         if (effectiveRunId) {
+          // Sync preview overlay/SFX edits back to timeline.json before export (no caption edits — Caption Studio owns captions)
+          const editedSfxList =
+            (editPlan as any)?.timeline?.sfxCues ||
+            (editPlan as any)?.soundEffectsTrack?.cues;
+          const editedOverlays = Array.isArray(activeScenes) && activeScenes.length > 0
+            ? activeScenes.map((sc: any, idx: number) => ({
+                eventId: sc.eventId || `ov-${idx + 1}`,
+                start: Number(sc.start) || 0,
+                end: Number(sc.end) || 0,
+                enabled: sc.enabled !== false && sc.skipped !== true,
+                skipped: Boolean(sc.skipped),
+              }))
+            : undefined;
+          if (editedOverlays || (Array.isArray(editedSfxList) && editedSfxList.length > 0)) {
+            await fetch(getApiUrl(`/api/pipeline-b/timeline/${effectiveRunId}`), {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                ...(editedOverlays ? { overlays: editedOverlays } : {}),
+                ...(Array.isArray(editedSfxList) && editedSfxList.length > 0
+                  ? {
+                      sfxCues: editedSfxList.map((c: any, idx: number) => ({
+                        id: c.id || `sfx-${idx + 1}`,
+                        eventId: c.eventId || `ov-${(Number(c.beatIndex ?? c.segIdx) || idx) + 1}`,
+                        time: Number(c.time ?? c.moment_s) || 0,
+                        kind: c.kind || c.role || "pop",
+                        description: c.description || c.sound || "",
+                        enabled: c.enabled !== false,
+                      })),
+                    }
+                  : {}),
+              }),
+            }).catch(() => {});
+          }
           await fetchGenerationWithPolling(
             "/api/pipeline-b/export",
             {
@@ -1002,12 +1036,9 @@ export function useTalkingHeadStudio({
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 runId: effectiveRunId,
-                captionStyleId,
-                accentColor: palette?.accent,
-                captionSizeScale,
-                captionYPercent,
-                hideCaptions,
-                words: effectiveWords,
+                // Pipeline B default: NO burned-in captions; Caption Studio imports words.json directly
+                burnCaptions: false,
+                hideCaptions: true,
               }),
             },
             "Zee Editor Export",

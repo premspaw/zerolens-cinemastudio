@@ -36,13 +36,14 @@ function serializeEditsJob(job) {
     httpStatus: job.httpStatus,
     result: job.result,
     error: job.error,
-    timings: job.timings || undefined,
+    timings: job.timings && Object.keys(job.timings).length ? job.timings : undefined,
+    costByModel: job.costByModel && Object.keys(job.costByModel).length ? job.costByModel : undefined,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
   };
 }
 
-function persistEditsJob(job) {
+async function persistEditsJob(job, { awaitR2 = false } = {}) {
   if (!job || !isSafeJobId(job.jobId)) return;
   const serialized = serializeEditsJob(job);
   const raw = JSON.stringify(serialized);
@@ -52,9 +53,14 @@ function persistEditsJob(job) {
   } catch (_) {}
   const st = activeJobStorage;
   if (st && typeof st.writeToR2 === 'function') {
-    // Only write to R2 if payload fits reasonably (< 25 MB)
     if (raw.length < 25 * 1024 * 1024) {
-      st.writeToR2(`edits-jobs/${job.jobId}.json`, raw, 'application/json').catch(() => {});
+      const writePromise = st.writeToR2(`edits-jobs/${job.jobId}.json`, raw, 'application/json').catch(() => {});
+      if (awaitR2) {
+        await Promise.race([
+          writePromise,
+          new Promise((resolve) => setTimeout(resolve, 5000)),
+        ]);
+      }
     }
   }
 }
@@ -63,6 +69,31 @@ async function loadEditsJob(jobId) {
   if (!isSafeJobId(jobId)) return null;
   const inMem = EDITS_ASYNC_JOBS.get(jobId);
   if (inMem) return inMem;
+
+  // Multi-instance source of truth: check R2 first when configured, with local disk as cache/fallback.
+  const st = activeJobStorage;
+  if (st && typeof st.readFromR2 === 'function') {
+    try {
+      const raw = await Promise.race([
+        st.readFromR2(`edits-jobs/${jobId}.json`),
+        new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+      ]);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.jobId === jobId) {
+          if (parsed.status !== 'running') {
+            EDITS_ASYNC_JOBS.set(jobId, parsed);
+          }
+          try {
+            if (!fs.existsSync(EDITS_JOBS_DIR)) fs.mkdirSync(EDITS_JOBS_DIR, { recursive: true });
+            fs.writeFileSync(editsJobDiskPath(jobId), raw, 'utf8');
+          } catch (_) {}
+          return parsed;
+        }
+      }
+    } catch (_) {}
+  }
+
   try {
     const diskFile = editsJobDiskPath(jobId);
     if (fs.existsSync(diskFile)) {
@@ -75,21 +106,7 @@ async function loadEditsJob(jobId) {
       }
     }
   } catch (_) {}
-  const st = activeJobStorage;
-  if (st && typeof st.readFromR2 === 'function') {
-    try {
-      const raw = await st.readFromR2(`edits-jobs/${jobId}.json`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.jobId === jobId) {
-          if (parsed.status !== 'running') {
-            EDITS_ASYNC_JOBS.set(jobId, parsed);
-          }
-          return parsed;
-        }
-      }
-    } catch (_) {}
-  }
+
   return null;
 }
 
@@ -124,17 +141,39 @@ function runAsyncEditsJob(req, res, stage, handler) {
     httpStatus: 200,
     result: null,
     error: null,
+    timings: {},
+    costByModel: {},
     createdAt: now,
     updatedAt: now,
     setProgress(nextStage, nextText) {
       if (nextStage) this.stage = nextStage;
       if (typeof nextText === 'string') this.progressText = nextText;
       this.updatedAt = Date.now();
-      persistEditsJob(this);
+      void persistEditsJob(this);
+    },
+    recordStage(stageName, durationMs, meta = {}) {
+      if (!stageName) return;
+      const ms = Math.max(0, Math.round(Number(durationMs) || 0));
+      this.timings[stageName] = (this.timings[stageName] || 0) + ms;
+      const modelKey = String(meta?.model || '').trim();
+      if (modelKey) {
+        const prev = this.costByModel[modelKey] || { calls: 0, ms: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+        const pTok = Number(meta.promptTokens) || 0;
+        const cTok = Number(meta.completionTokens) || 0;
+        const tTok = Number(meta.totalTokens) || (pTok + cTok);
+        this.costByModel[modelKey] = {
+          calls: prev.calls + 1,
+          ms: prev.ms + ms,
+          promptTokens: prev.promptTokens + pTok,
+          completionTokens: prev.completionTokens + cTok,
+          totalTokens: prev.totalTokens + tTok,
+        };
+      }
+      this.updatedAt = Date.now();
     },
   };
   EDITS_ASYNC_JOBS.set(jobId, job);
-  persistEditsJob(job);
+  void persistEditsJob(job);
 
   // Attach job handle to req so downstream handlers can publish live progress
   req.editsJob = job;
@@ -143,7 +182,7 @@ function runAsyncEditsJob(req, res, stage, handler) {
   const heartbeat = setInterval(() => {
     if (job.status === 'running') {
       job.updatedAt = Date.now();
-      persistEditsJob(job);
+      void persistEditsJob(job);
     } else {
       clearInterval(heartbeat);
     }
@@ -164,12 +203,23 @@ function runAsyncEditsJob(req, res, stage, handler) {
       settled = true;
       clearInterval(heartbeat);
       this.headersSent = true;
+      const totalMs = Date.now() - job.createdAt;
+      job.timings.totalMs = totalMs;
       job.httpStatus = this.statusCode || 200;
+      if (payload && typeof payload === 'object' && payload.data && typeof payload.data === 'object') {
+        payload.data.timings = { ...(payload.data.timings || {}), ...job.timings };
+        if (Object.keys(job.costByModel).length) {
+          payload.data.costByModel = { ...(payload.data.costByModel || {}), ...job.costByModel };
+        }
+      }
       job.result = payload;
       job.status = job.httpStatus >= 400 || payload?.success === false ? 'failed' : 'completed';
       job.error = job.status === 'failed' ? payload?.error || `${stage} failed (HTTP ${job.httpStatus})` : null;
       job.updatedAt = Date.now();
-      persistEditsJob(job);
+      console.log(
+        `[EDITS-JOB] ${stage} (${jobId.slice(0, 8)}) ${job.status} in ${(totalMs / 1000).toFixed(1)}s | timings=${JSON.stringify(job.timings)}${Object.keys(job.costByModel).length ? ` | models=${JSON.stringify(job.costByModel)}` : ''}`
+      );
+      void persistEditsJob(job, { awaitR2: true });
       return this;
     },
     send(payload) {
@@ -183,12 +233,13 @@ function runAsyncEditsJob(req, res, stage, handler) {
       if (settled) return;
       settled = true;
       clearInterval(heartbeat);
+      job.timings.totalMs = Date.now() - job.createdAt;
       job.httpStatus = 500;
       job.status = 'failed';
       job.error = err?.message || `${stage} failed`;
       job.result = { success: false, error: job.error };
       job.updatedAt = Date.now();
-      persistEditsJob(job);
+      void persistEditsJob(job, { awaitR2: true });
     });
 
   return res.status(202).json({

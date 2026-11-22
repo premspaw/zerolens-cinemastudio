@@ -177,10 +177,28 @@ export async function generatePipelineBSoundEffects({
     : [];
 
   const segmentCount = Math.max(scenes.length, edlSegments.length);
+  const editWords = Array.isArray(manifest?.editWords) ? manifest.editWords : [];
+  const MIN_CUE_SPACING_SEC = 2.2;
+  let lastAcceptedCueTime = -999;
+
+  // Helper: nudge SFX slightly away from the middle of a stressed/long spoken word (len >= 6)
+  // so sound effects never mask key spoken words.
+  const alignCueAroundKeyWords = (absTime) => {
+    const hit = editWords.find(
+      (w) =>
+        String(w.word || '').replace(/[^a-zA-Z0-9]/g, '').length >= 6 &&
+        absTime > Number(w.start) + 0.04 &&
+        absTime < Number(w.end) - 0.04
+    );
+    if (!hit) return absTime;
+    return Math.max(0, +(Number(hit.start) - 0.03).toFixed(2));
+  };
+
   const beats = segmentCount > 0
     ? Array.from({ length: segmentCount }, (_, i) => {
         const sc = scenes.find((s) => Number(s?.segIdx) === i) || scenes[i] || {};
         const edl = edlSegments[i] || {};
+        const eventId = edl.eventId || sc.eventId || `ov-${i + 1}`;
         const bStart = typeof edl.editStart === 'number' ? edl.editStart : i * (safeDuration / segmentCount);
         const bEnd = typeof edl.editEnd === 'number' ? edl.editEnd : (i + 1) * (safeDuration / segmentCount);
         const segDur = Math.max(0.25, bEnd - bStart);
@@ -194,6 +212,7 @@ export async function generatePipelineBSoundEffects({
           sfxCues = sc.sfxCues
             .filter((c) => c && (c.prompt || c.query))
             .map((c) => ({
+              eventId,
               query: String(c.prompt || c.query).trim(),
               category: c.category || 'design',
               durationSec: Number(c.durationSeconds || c.durationSec) || 0.85,
@@ -204,6 +223,7 @@ export async function generatePipelineBSoundEffects({
 
         if (argonEvents.length > 0) {
           const matchingEvents = argonEvents.filter((ev) => {
+            if (ev?.eventId && ev.eventId === eventId) return true;
             if (typeof ev?.segIdx === 'number') return ev.segIdx === i;
             const t = Number(ev?.time);
             if (!Number.isFinite(t)) return false;
@@ -214,6 +234,7 @@ export async function generatePipelineBSoundEffects({
             const evTime = Number(ev.time);
             const offset = Number.isFinite(evTime) ? Math.min(Math.max(0, evTime - bStart), Math.max(0, segDur - 0.15)) : 0.04;
             sfxCues.push({
+              eventId,
               query: expandArgonEventPrompt(ev, `${headline} ${visualDesc}`),
               category: String(ev.type || 'pop').toLowerCase(),
               durationSec: Number(ev.durationSeconds) || 0.85,
@@ -224,7 +245,7 @@ export async function generatePipelineBSoundEffects({
         }
 
         // 1B. If this beat has no explicit cues yet and has animation/transition/visual motion (or opener),
-        // add varied ElevenLabs transition & animation reveal cues so beats never collide on duplicate text
+        // add varied ElevenLabs transition & animation reveal cues bound to this overlay's eventId
         if (sfxCues.length === 0) {
           const isAnimated =
             i === 0 ||
@@ -235,6 +256,7 @@ export async function generatePipelineBSoundEffects({
             const isLast = i === segmentCount - 1 && segmentCount > 1;
             if (i === 0) {
               sfxCues.push({
+                eventId,
                 query: 'Clean crisp subtle UI pop arrival click for opening hook, dry studio, no music, no voices',
                 category: 'pop',
                 durationSec: 0.7,
@@ -242,6 +264,7 @@ export async function generatePipelineBSoundEffects({
               });
             } else if (isLast) {
               sfxCues.push({
+                eventId,
                 query: 'Warm subtle glass chime resolution accent for final payoff, dry studio, no music, no voices',
                 category: 'ding',
                 durationSec: 0.9,
@@ -249,6 +272,7 @@ export async function generatePipelineBSoundEffects({
               });
             } else if (edl.layout === 'full_broll_cutaway' || edl.placement === 'fullscreen') {
               sfxCues.push({
+                eventId,
                 query: 'Smooth silky airy UI whoosh cutaway transition swish, dry studio, no music, no voices',
                 category: 'whoosh',
                 durationSec: 0.75,
@@ -259,6 +283,7 @@ export async function generatePipelineBSoundEffects({
                 ? 'Crisp modern tactile glass tap pop for overlay graphic reveal, dry studio, no music, no voices'
                 : 'Soft crisp paper card slide flick with subtle pop accent, dry studio, no music, no voices';
               sfxCues.push({
+                eventId,
                 query: variedReveal,
                 category: 'pop',
                 durationSec: 0.65,
@@ -268,13 +293,29 @@ export async function generatePipelineBSoundEffects({
           }
         }
 
+        // Density cap (max 1 cue per 2.2s) + key-word masking alignment
+        const filteredCues = [];
+        for (const cue of sfxCues) {
+          const rawAbs = +(bStart + (Number(cue.offsetSec) || 0)).toFixed(2);
+          const alignedAbs = alignCueAroundKeyWords(rawAbs);
+          if (alignedAbs - lastAcceptedCueTime < MIN_CUE_SPACING_SEC) continue;
+          lastAcceptedCueTime = alignedAbs;
+          filteredCues.push({
+            ...cue,
+            eventId: cue.eventId || eventId,
+            time: alignedAbs,
+            offsetSec: +Math.max(0, Math.min(segDur - 0.1, alignedAbs - bStart)).toFixed(2),
+          });
+        }
+
         return {
+          eventId,
           start: +bStart.toFixed(2),
           end: +bEnd.toFixed(2),
           headline,
           script,
           visualDesc,
-          sfxCues,
+          sfxCues: filteredCues,
         };
       })
     : [
@@ -391,10 +432,10 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
     const hasAss = Boolean(assPath && fs.existsSync(assPath));
     const assBase = hasAss ? path.basename(assPath) : '';
     const videoFilter = hasAss
-      ? `[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,ass=${assBase},format=yuv420p[vout]`
-      : '[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p[vout]';
+      ? `[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,ass=${assBase},format=yuv420p[vout]`
+      : '[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p[vout]';
     const filterComplex = hasSfx
-      ? `${videoFilter};[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
+      ? `${videoFilter};[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
       : videoFilter;
 
     const args = [
@@ -404,6 +445,8 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
       '-filter_complex', filterComplex,
       '-map', '[vout]',
       ...(hasSfx ? ['-map', '[aout]'] : ['-map', '0:a?']),
+      '-fps_mode', 'cfr',
+      '-r', '30',
       '-c:v', 'libx264',
       '-profile:v', 'high',
       '-preset', 'fast',
@@ -411,6 +454,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
       '-b:a', '192k',
+      '-ar', '48000',
       '-movflags', '+faststart',
       absOutputPath,
     ];

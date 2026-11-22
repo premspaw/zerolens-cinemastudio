@@ -8,10 +8,18 @@ import {
   createPipelineBCoderToolHandlers,
 } from '../../routes/edits/spark/neonTools.js';
 import { generateCraftSvgSceneCode, deriveMicroCalloutData } from './svgSceneLibrary.js';
-import { validateSceneCode, smokeTestSceneMath, checkBoundingBoxCompliance } from './motionCodeGate.js';
+import {
+  validateSceneCode,
+  compileCheckSceneTsx,
+  smokeTestSceneMath,
+  checkBoundingBoxCompliance,
+  runMultiFrameCollisionGate,
+} from './motionCodeGate.js';
 import { computeHeroHash, getCachedHeroScene, saveCachedHeroScene } from './heroCache.js';
 import {
   analyzeSpeakerFraming,
+  analyzeFaceTrackUnionForWindow,
+  CAPTION_STUDIO_NO_GO_BAND,
   resolveScenePlacement,
   extractSpeakerReferenceFrame,
   extractThreeBeatSampleFrames,
@@ -32,7 +40,8 @@ export function computePostZoomSafeBox(idx = 0, zoom = 1.0, width = 1080, height
   const z = Math.max(1.0, Math.min(1.25, Number(zoom) || 1.0));
   const marginX = 56;
   const clampX = (x, w) => Math.max(marginX, Math.min(width - w - marginX, Math.round(x)));
-  const clampY = (y, h) => Math.max(100, Math.min(height - h - 380, Math.round(y)));
+  // Reserve fixed bottom band y >= CAPTION_STUDIO_NO_GO_BAND.y (1460) for Caption Studio
+  const clampY = (y, h) => Math.max(100, Math.min(Math.min(height, CAPTION_STUDIO_NO_GO_BAND.y) - h - 20, Math.round(y)));
 
   if (zone === 'above-head' || zone === 'above_head') {
     return { x: clampX((width - 480) / 2, 480), y: clampY(z > 1.12 ? 110 : 140, 310), width: 480, height: 310, zone: 'above-head' };
@@ -123,6 +132,7 @@ export async function invokeHydrogenSceneCoder({
   sc,
   referenceFrame = null,
   safeBox = null,
+  faceUnionBox = null,
   onLog = () => {},
 }) {
   const normalizedEngine = String(engine || '').trim().toLowerCase();
@@ -233,6 +243,13 @@ export async function invokeHydrogenSceneCoder({
         continue;
       }
 
+      const compileCheck = await compileCheckSceneTsx(src);
+      if (!compileCheck.valid) {
+        lastValidationErr = compileCheck.error;
+        onLog('HERO_GATE_SYNTAX_FAILED', { scene: sc.scene, attempt: tryNo, error: compileCheck.error, model: modelName });
+        continue;
+      }
+
       const mathCheck = smokeTestSceneMath(src, dur);
       if (!mathCheck.valid) {
         lastValidationErr = mathCheck.error;
@@ -244,6 +261,21 @@ export async function invokeHydrogenSceneCoder({
       if (!boundCheck.valid) {
         lastValidationErr = boundCheck.error;
         onLog('HERO_GATE_BOUNDS_FAILED', { scene: sc.scene, attempt: tryNo, error: boundCheck.error, model: modelName });
+        continue;
+      }
+
+      const collisionCheck = await runMultiFrameCollisionGate({
+        code: src,
+        sceneNumber: sc.scene,
+        duration: dur,
+        safeBox: box,
+        faceUnionBox,
+        captionNoGoY: CAPTION_STUDIO_NO_GO_BAND.y,
+        local: !isFullScreen,
+      });
+      if (!collisionCheck.valid) {
+        lastValidationErr = collisionCheck.error;
+        onLog('HERO_GATE_BOUNDS_FAILED', { scene: sc.scene, attempt: tryNo, error: collisionCheck.error, model: modelName });
         continue;
       }
 
@@ -292,7 +324,8 @@ export function generateModularReelBundle({
     const code = resolvedCodes[i] || '';
     const isNoop = /\breturn\s+null\s*;/.test(code) && !/<svg|<div/.test(code);
     const effectiveTier = isNoop ? 'tier1_rhythm' : (sc.tier || 'tier1_rhythm');
-    return `  { start: ${sc.start}, end: ${sc.end}, tier: '${effectiveTier}', local: ${sc.local ? 'true' : 'false'}, box: { x: ${b.x}, y: ${b.y}, w: ${b.width}, h: ${b.height} }, C: Scene${sc.scene} }`;
+    const eventId = sc.eventId || `ov-${sc.scene || i + 1}`;
+    return `  { eventId: '${eventId}', start: ${sc.start}, end: ${sc.end}, tier: '${effectiveTier}', local: ${sc.local ? 'true' : 'false'}, box: { x: ${b.x}, y: ${b.y}, w: ${b.width}, h: ${b.height} }, C: Scene${sc.scene} }`;
   }).join(',\n');
 
   const masterReelTsx = [
@@ -550,6 +583,16 @@ export async function generateHydrogenVisualOverlay({
           return;
         }
 
+        const faceUnionBox = sc.local !== false
+          ? await analyzeFaceTrackUnionForWindow({
+              cleanVideoPath,
+              start: sc.start,
+              end: sc.end,
+              baseFraming: framing,
+              onLog,
+            })
+          : null;
+
         const heroCode = await invokeHydrogenSceneCoder({
           client: coderClient,
           modelName: resolvedCoderModel,
@@ -557,6 +600,7 @@ export async function generateHydrogenVisualOverlay({
           sc,
           referenceFrame,
           safeBox: sc.safeBox,
+          faceUnionBox,
           onLog,
         });
 
@@ -565,10 +609,13 @@ export async function generateHydrogenVisualOverlay({
           if (!coderClient) saveCachedHeroScene(hash, heroCode);
           generatedCodes[idx] = heroCode;
         } else {
-          sc.fallbackUsed = true;
+          // Honest failure: do NOT substitute canned animation for a failed Tier-3 hero overlay.
+          // Skip the overlay cleanly and record it in the job audit.
+          sc.skipped = true;
           sc.heroFailed = true;
-          onLog('HERO_BEAT_TIER2_FALLBACK', { scene: sc.scene, headline: sc.headline });
-          generatedCodes[idx] = generateTier2ComponentCode({ ...sc, allowTextOnlyFallback: false }, idx, sc.safeBox);
+          sc.shouldAnimate = false;
+          onLog('HERO_BEAT_SKIPPED', { scene: sc.scene, eventId: sc.eventId || `ov-${sc.scene}`, headline: sc.headline });
+          generatedCodes[idx] = `function Scene${sc.scene}({ t, p }) { return null; }`;
         }
       });
     } catch (aiErr) {
@@ -576,10 +623,12 @@ export async function generateHydrogenVisualOverlay({
     }
   }
 
-  // Fill any remaining nulls cleanly with Tier 2 SVG fallbacks
+  // Keep any skipped/empty scene slots cleanly silent (never inject surprise canned cards)
   scenes.forEach((sc, i) => {
     if (!generatedCodes[i]) {
-      generatedCodes[i] = generateTier2ComponentCode({ ...sc, allowTextOnlyFallback: false }, i, sc.safeBox);
+      generatedCodes[i] = sc.tier === 'tier2_callout'
+        ? generateTier2ComponentCode({ ...sc, allowTextOnlyFallback: false }, i, sc.safeBox)
+        : `function Scene${sc.scene}({ t, p }) { return null; }`;
     }
   });
 

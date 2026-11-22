@@ -41,6 +41,67 @@ export function getElevenLabsClient() {
 }
 
 /**
+ * Detects an SFX file's first audible transient (onset) ONCE and caches it in `<filePath>.transient.json`.
+ * Lets cues align their actual sonic hit (not leading silence) to the visual frame.
+ */
+export async function detectCachedTransientOffsetSec(audioPath) {
+  if (!audioPath || !fs.existsSync(audioPath)) return 0;
+  const sidecarPath = `${audioPath}.transient.json`;
+  let stat = null;
+  try { stat = fs.statSync(audioPath); } catch { return 0; }
+  try {
+    if (fs.existsSync(sidecarPath)) {
+      const cached = JSON.parse(fs.readFileSync(sidecarPath, 'utf8'));
+      if (cached && cached.size === stat.size && Math.abs((cached.mtimeMs || 0) - stat.mtimeMs) < 5 && Number.isFinite(cached.offsetSec)) {
+        return Math.max(0, Math.min(0.8, Number(cached.offsetSec)));
+      }
+    }
+  } catch {}
+
+  const pcmBuf = await new Promise((resolve) => {
+    const proc = spawn('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-i', audioPath,
+      '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1',
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks = [];
+    const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch {} resolve(null); }, 8000);
+    proc.stdout.on('data', (c) => chunks.push(c));
+    proc.on('error', () => { clearTimeout(timer); resolve(null); });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 && chunks.length ? Buffer.concat(chunks) : null);
+    });
+  });
+
+  let offsetSec = 0;
+  if (pcmBuf && pcmBuf.length >= 160) {
+    const sampleCount = Math.floor(pcmBuf.length / 2);
+    let peak = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      const v = Math.abs(pcmBuf.readInt16LE(i * 2));
+      if (v > peak) peak = v;
+    }
+    const threshold = Math.max(1200, peak * 0.18);
+    const win = 80; // 5 ms at 16 kHz
+    for (let i = 0; i + win <= sampleCount; i += win) {
+      let winMax = 0;
+      for (let j = 0; j < win; j++) {
+        const v = Math.abs(pcmBuf.readInt16LE((i + j) * 2));
+        if (v > winMax) winMax = v;
+      }
+      if (winMax >= threshold) {
+        offsetSec = Math.max(0, Math.min(0.8, +(i / 16000).toFixed(3)));
+        break;
+      }
+    }
+  }
+  try {
+    fs.writeFileSync(sidecarPath, JSON.stringify({ size: stat.size, mtimeMs: stat.mtimeMs, offsetSec }), 'utf8');
+  } catch {}
+  return offsetSec;
+}
+
+/**
  * Normalizes a sound prompt so ElevenLabs produces clean SFX without music or speech.
  */
 function normalizeSfxPrompt(rawText) {
@@ -519,7 +580,8 @@ export async function renderTimelineSoundtrackWithElevenLabs({
         loop: cue.loop,
         returnMeta: true,
       });
-      return { ...cue, filePath, cached };
+      const transientOffsetSec = cue.role === 'ambience' ? 0 : await detectCachedTransientOffsetSec(filePath);
+      return { ...cue, filePath, cached, transientOffsetSec };
     } catch (cueErr) {
       console.warn(`[ELEVENLABS-SFX] Skipping failed/timed-out cue "${cue.prompt?.slice(0, 48)}":`, cueErr?.message);
       return null;
@@ -559,7 +621,9 @@ export async function renderTimelineSoundtrackWithElevenLabs({
       ffArgs.push('-i', clip.filePath);
     }
 
-    const delayMs = Math.max(0, Math.round(clip.moment_s * 1000));
+    // Place each cue at hitTime minus its cached first-transient offset, clamped >= 0
+    const alignedMomentSec = Math.max(0, (Number(clip.moment_s) || 0) - (Number(clip.transientOffsetSec) || 0));
+    const delayMs = Math.max(0, Math.round(alignedMomentSec * 1000));
     const fadeOutStart = Math.max(0.2, safeDuration - 0.6).toFixed(2);
     const trimPipe = clip.trimSeconds
       ? `,atrim=0:${clip.trimSeconds.toFixed(2)},afade=t=out:st=${Math.max(0.05, clip.trimSeconds - 0.08).toFixed(2)}:d=0.08`
@@ -615,8 +679,11 @@ export async function renderTimelineSoundtrackWithElevenLabs({
     cues: resolvedClips.map((c) => ({
       sound: c.prompt,
       moment_s: c.moment_s,
+      aligned_s: +Math.max(0, (Number(c.moment_s) || 0) - (Number(c.transientOffsetSec) || 0)).toFixed(3),
+      transientOffsetSec: Number(c.transientOffsetSec) || 0,
       role: c.role,
       beatIndex: c.beatIndex,
+      eventId: c.eventId || `ov-${(Number(c.beatIndex) || 0) + 1}`,
       gain_db: c.gainDb,
       engine: MODEL_ID,
     })),

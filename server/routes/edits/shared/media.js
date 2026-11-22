@@ -4,6 +4,7 @@
 // Template-free; Storyteller, Procedural, voiceover and transcribe use it.
 // ─────────────────────────────────────────────────────────────────────────────
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -523,4 +524,55 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
     console.warn('[transcribeAudioBuffer Gemini] fallback:', err?.message);
   }
   return { transcript: '', words: [], segments: [], englishSummary: '' };
+}
+
+/**
+ * Synchronous pre-202 server-side upload validator (size + ffprobe duration).
+ * Rejects >25 MB or >30.5s audio/video files BEFORE spawning an async job so
+ * oversized uploads fail in <200ms with HTTP 400 and never waste job slots.
+ */
+export async function validateUploadedMediaBeforeJob(
+  req,
+  { maxBytes = 25 * 1024 * 1024, maxDurationSec = 30.5 } = {}
+) {
+  let mediaFile = req.file || null;
+  if (!mediaFile && Array.isArray(req.files)) {
+    mediaFile = req.files.find((f) => f && (f.fieldname === 'audio' || f.fieldname === 'video')) || null;
+  } else if (!mediaFile && req.files && typeof req.files === 'object') {
+    const candidate = req.files.audio || req.files.video;
+    mediaFile = Array.isArray(candidate) ? candidate[0] : candidate || null;
+  }
+  if (!mediaFile?.buffer) return { ok: true, durationSec: 0 };
+
+  if (mediaFile.buffer.length > maxBytes) {
+    const maxMb = Math.round(maxBytes / (1024 * 1024));
+    return {
+      ok: false,
+      status: 400,
+      error: `Uploaded file is ${(mediaFile.buffer.length / (1024 * 1024)).toFixed(1)} MB — Z Animator max limit is ${maxMb} MB.`,
+    };
+  }
+
+  let tmpFile = null;
+  try {
+    const ext = path.extname(mediaFile.originalname || '.bin') || '.bin';
+    tmpFile = path.join(os.tmpdir(), `zl-precheck-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${ext}`);
+    fs.writeFileSync(tmpFile, mediaFile.buffer);
+    const dur = await probeMediaDurationSec(tmpFile);
+    if (Number.isFinite(dur) && dur > maxDurationSec) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Uploaded audio/video is ${Math.round(dur)}s — Z Animator max limit is 30s. Please trim to 30s or less.`,
+      };
+    }
+    return { ok: true, durationSec: dur || 0 };
+  } catch (_) {
+    // If ffprobe couldn't parse exotic container, downstream handler will inspect/extract it
+    return { ok: true, durationSec: 0 };
+  } finally {
+    if (tmpFile) {
+      try { fs.rmSync(tmpFile, { force: true }); } catch (_) {}
+    }
+  }
 }

@@ -4,6 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import { handleTranscribeAudio } from '../../editsPipelineA.js';
+import { validateUploadedMediaBeforeJob } from '../shared/media.js';
 import { streamFileWithRange } from './renderExportRouter.js';
 
 export function createReelsLibraryRouter(ctx) {
@@ -689,6 +690,8 @@ export function createReelsLibraryRouter(ctx) {
   // 12. Audio Transcription & Webhooks
   // ──────────────────────────────────────────────────────────────────────────
   router.post(['/script-brain/transcribe', '/transcribe-audio'], upload.single('audio'), async (req, res) => {
+    const check = await validateUploadedMediaBeforeJob(req);
+    if (!check.ok) return res.status(check.status || 400).json({ success: false, error: check.error });
     if (isAsyncJobRequest(req)) {
       return runAsyncEditsJob(req, res, 'transcribe', (jobReq, jobRes) =>
         handleTranscribeAudio(jobReq, jobRes, deps)
