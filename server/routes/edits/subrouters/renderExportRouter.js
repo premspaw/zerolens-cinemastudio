@@ -928,7 +928,10 @@ export function createRenderExportRouter(ctx) {
                     const startMs = Math.max(0, Math.round((Number(item.start) || 0) * 1000));
                     const isSfx = item.kind === 'sfx';
                     const gain = isSfx ? (normalizedAudioTracks.length > 0 ? 0.22 : 0.75) : 1.0;
-                    filters.push(`[${i + 1}:a]adelay=${startMs}|${startMs},volume=${gain}[a${i}]`);
+                    // Normalize mono/stereo & arbitrary mobile sample rates (e.g. iPhone .m4a / 16kHz wav) to 48kHz stereo before adelay/sidechaincompress
+                    filters.push(
+                      `[${i + 1}:a]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,adelay=${startMs}|${startMs},volume=${gain}[a${i}]`
+                    );
                     (isSfx ? sfxLabels : voiceLabels).push(`[a${i}]`);
                   });
 
@@ -1222,19 +1225,43 @@ export function createRenderExportRouter(ctx) {
       const finalName = safeName.toLowerCase().endsWith('.mp4') ? safeName : `${safeName}.mp4`;
 
       const filePath = path.join(STORYBANK_DIR, 'renders', `${safeHash}.mp4`);
+      res.setHeader('Access-Control-Allow-Origin', '*');
       if (!fs.existsSync(filePath)) {
-        // Fallback to R2 CDN if local render cache was cleared/restarted
+        // Fallback to R2 CDN if local render cache was cleared or served by a different Cloud Run instance
         if (typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.getPublicUrl === 'function') {
           const r2Url = storage.getPublicUrl(`renders/${safeHash}.mp4`);
           if (r2Url) {
-            const r2Resp = await fetch(r2Url);
-            if (r2Resp.ok && r2Resp.body) {
+            const reqHeaders = req.headers.range ? { Range: req.headers.range } : undefined;
+            const r2Resp = await fetch(r2Url, {
+              method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+              ...(reqHeaders ? { headers: reqHeaders } : {}),
+            });
+            if (r2Resp.ok || r2Resp.status === 206) {
+              res.status(r2Resp.status === 206 ? 206 : 200);
               res.setHeader('Content-Type', 'video/mp4');
+              res.setHeader('Accept-Ranges', 'bytes');
+              res.setHeader('Cache-Control', 'private, max-age=3600');
               res.setHeader('Content-Disposition', `attachment; filename="${finalName}"`);
               const cl = r2Resp.headers.get('content-length');
+              const cr = r2Resp.headers.get('content-range');
               if (cl) res.setHeader('Content-Length', cl);
-              const { Readable } = await import('stream');
-              return Readable.fromWeb(r2Resp.body).pipe(res);
+              if (cr) res.setHeader('Content-Range', cr);
+              if (req.method === 'HEAD') return res.end();
+              if (r2Resp.body) {
+                const { Readable } = await import('stream');
+                // node-fetch returns a Node Readable (has .pipe); native fetch returns Web ReadableStream
+                const nodeStream = typeof r2Resp.body.pipe === 'function'
+                  ? r2Resp.body
+                  : Readable.fromWeb(r2Resp.body);
+                nodeStream.on('error', () => {
+                  if (!res.headersSent) res.status(502).end();
+                  else res.destroy();
+                });
+                req.on('close', () => {
+                  if (typeof nodeStream.destroy === 'function') nodeStream.destroy();
+                });
+                return nodeStream.pipe(res);
+              }
             }
           }
         }

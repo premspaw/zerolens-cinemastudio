@@ -523,13 +523,19 @@ export const useVideoExportState = ({
           .replace(/^_|_$/g, "") || "SparkReel";
         const fileName = `${cleanName}_${Math.round(totalDuration)}s_Reel.mp4`;
 
-        const finalizeDownloadedMp4 = (blob: Blob, serverDownloadPath?: string | null) => {
-          if (reuseExport && blob.size) previousExport.current = { body: renderBody, blob };
+        const finalizeDownloadedMp4 = (blob: Blob | null, serverDownloadPath?: string | null) => {
+          if (reuseExport && blob && blob.size) previousExport.current = { body: renderBody, blob };
           const directServerUrl = serverDownloadPath
-            ? getApiUrl(`${serverDownloadPath}?filename=${encodeURIComponent(fileName)}`)
+            ? (serverDownloadPath.startsWith("http")
+                ? serverDownloadPath
+                : getApiUrl(`${serverDownloadPath}${serverDownloadPath.includes("?") ? "&" : "?"}filename=${encodeURIComponent(fileName)}`))
             : null;
-          const url = isMobileBrowser && directServerUrl ? directServerUrl : URL.createObjectURL(blob);
-          setDownloadUrl(url);
+          const url = (isMobileBrowser && directServerUrl) || (!blob && directServerUrl)
+            ? directServerUrl
+            : blob
+            ? URL.createObjectURL(blob)
+            : "";
+          setDownloadUrl(url || null);
           setExportedBlob(blob);
           setExportedFilename(fileName);
           setExportFormat("mp4");
@@ -538,8 +544,8 @@ export const useVideoExportState = ({
           setProgress(100);
           renderedOk = true;
 
-          // Desktop auto-downloads; mobile keeps the rendered Blob ready for 1-tap Save to Gallery
-          if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
+          // Desktop auto-downloads; mobile keeps the rendered Blob / direct URL ready for 1-tap Save to Gallery
+          if (url && !isMobileBrowser && !getMobilePlatformInfo().isMobile) {
             const a = document.createElement("a");
             a.href = url;
             a.download = fileName;
@@ -673,18 +679,49 @@ export const useVideoExportState = ({
               }
 
               setProgress(96);
-              const fileRes = await fetch(
+              const fileCandidates = [
                 getApiUrl(`${dlPath}?filename=${encodeURIComponent(fileName)}`),
-                { method: "GET", cache: "no-store", signal: abortController.signal }
-              );
-              if (!fileRes.ok || isInvalidMediaResponse(fileRes)) {
-                throw new Error(`Could not download rendered MP4 (HTTP ${fileRes.status}).`);
+                ...(finalR2Url ? [finalR2Url] : []),
+              ];
+              let downloadedBlob: Blob | null = null;
+              let lastFileErr = "";
+              for (let attempt = 0; attempt < 3 && !downloadedBlob; attempt++) {
+                if (attempt > 0) {
+                  await new Promise((r) => setTimeout(r, 1200 * attempt));
+                }
+                for (const candUrl of fileCandidates) {
+                  if (abortController.signal.aborted) throw new Error("Export cancelled.");
+                  try {
+                    const fileRes = await fetch(candUrl, {
+                      method: "GET",
+                      cache: "no-store",
+                      signal: abortController.signal,
+                    });
+                    if (!fileRes.ok || isInvalidMediaResponse(fileRes)) {
+                      lastFileErr = `HTTP ${fileRes.status}`;
+                      continue;
+                    }
+                    const b = await fileRes.blob();
+                    if (b && b.size >= 4096) {
+                      downloadedBlob = b;
+                      break;
+                    }
+                    lastFileErr = "Empty MP4 response";
+                  } catch (fetchErr: any) {
+                    if (abortController.signal.aborted) throw new Error("Export cancelled.");
+                    lastFileErr = fetchErr?.message || "Network load failed";
+                  }
+                }
               }
-              const blob = await fileRes.blob();
-              if (blob.size < 4096) {
-                throw new Error("Server returned an empty or incomplete MP4 file.");
+
+              if (downloadedBlob) {
+                finalizeDownloadedMp4(downloadedBlob, dlPath || finalR2Url);
+              } else if (isMobileBrowser && (finalR2Url || dlPath)) {
+                // Mobile Safari/Chrome fallback: hand off the direct ready MP4 URL so user can Save to Files / Gallery
+                finalizeDownloadedMp4(null, finalR2Url || dlPath);
+              } else {
+                throw new Error(`Could not download rendered MP4 (${lastFileErr || "network error"}).`);
               }
-              finalizeDownloadedMp4(blob, dlPath);
             }
           } catch (prepErr: any) {
             if (asyncHandled || abortController.signal.aborted) {

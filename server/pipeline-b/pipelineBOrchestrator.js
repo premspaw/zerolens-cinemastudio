@@ -891,6 +891,27 @@ export async function exportPipelineBFinalVideo({ runId, captionOverrides = null
     try { fs.copyFileSync(rawPath, cleanPath); } catch {}
   }
 
+  // Multi-instance Cloud Run resilience: if export hits a container without local disk files, hydrate from R2
+  if (!fs.existsSync(cleanPath)) {
+    try {
+      const storage = await import('../../services/storageService.js');
+      if (storage?.isR2Configured?.() && typeof storage?.getPublicUrl === 'function') {
+        if (!fs.existsSync(runDir)) fs.mkdirSync(runDir, { recursive: true });
+        const pullFromR2 = async (key, dest) => {
+          const url = storage.getPublicUrl(key);
+          if (!url) return false;
+          const resp = await fetch(url, { signal: AbortSignal.timeout(45000) }).catch(() => null);
+          if (!resp?.ok) return false;
+          fs.writeFileSync(dest, Buffer.from(await resp.arrayBuffer()));
+          return fs.existsSync(dest) && fs.statSync(dest).size > 256;
+        };
+        await pullFromR2(`pipeline-b/${runId}/clean_video.mp4`, cleanPath);
+        if (!fs.existsSync(sfxPath)) await pullFromR2(`pipeline-b/${runId}/sfx.wav`, sfxPath);
+        if (!fs.existsSync(timelinePath)) await pullFromR2(`pipeline-b/${runId}/timeline.json`, timelinePath);
+      }
+    } catch (_) {}
+  }
+
   if (fs.existsSync(cleanPath)) {
     await compositeHydrogenFinalMp4({
       runDir,
@@ -906,9 +927,34 @@ export async function exportPipelineBFinalVideo({ runId, captionOverrides = null
     throw new Error('Clean cut video is missing for this run.');
   }
 
+  // Persist final.mp4 to R2 so downloads work reliably across multi-instance Cloud Run containers
+  let finalR2Url = null;
+  try {
+    const storage = await import('../../services/storageService.js');
+    if (storage?.isR2Configured?.() && typeof storage?.uploadToGCS === 'function') {
+      finalR2Url = await storage.uploadToGCS(
+        fs.readFileSync(finalPath),
+        `pipeline-b/${runId}/final.mp4`,
+        'video/mp4'
+      ).catch(() => null);
+      if (finalR2Url) {
+        const statePath = path.join(runDir, 'state.json');
+        if (fs.existsSync(statePath)) {
+          try {
+            const st = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+            st.finalVideoUrl = finalR2Url;
+            st.updatedAt = new Date().toISOString();
+            fs.writeFileSync(statePath, JSON.stringify(st, null, 2), 'utf8');
+          } catch {}
+        }
+      }
+    }
+  } catch (_) {}
+
   return {
     runId,
     finalVideoPath: finalPath,
+    ...(finalR2Url ? { r2Url: finalR2Url } : {}),
     downloadUrl: `/api/pipeline-b/media/${runId}/final?download=1`,
     wordsUrl: `/api/pipeline-b/media/${runId}/words`,
     timelineUrl: `/api/pipeline-b/media/${runId}/timeline`,

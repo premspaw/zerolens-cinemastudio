@@ -765,10 +765,11 @@ export async function renderClayReelToMp4({
   ffProc.stdin?.on('error', () => {});
   ffProc.stderr.on('data', (d) => { ffStderr += d.toString(); });
   const ffDone = new Promise((resolve, reject) => {
+    const ffTimeoutMs = Math.max(240000, Math.round(duration * 10000));
     const ffTimer = setTimeout(() => {
       try { ffProc.kill('SIGKILL'); } catch (_) {}
-      reject(new Error('FFmpeg render timed out after 4 minutes'));
-    }, 240000);
+      reject(new Error(`FFmpeg render timed out after ${Math.round(ffTimeoutMs / 1000)}s`));
+    }, ffTimeoutMs);
     ffProc.on('close', (code) => {
       clearTimeout(ffTimer);
       if (code === 0 && fs.existsSync(outMp4Path) && fs.statSync(outMp4Path).size > 0) {
@@ -853,10 +854,10 @@ export async function renderClayReelToMp4({
 
     if (typeof onProgress === 'function') onProgress(0.05);
     const pages = await Promise.all(Array.from({ length: workerCount }, () => setupPage()));
-    const chunkSize = Math.ceil(totalFrames / workerCount);
     let completedFrames = 0;
     let nextWriteIdx = 0;
     let flushPromise = Promise.resolve();
+    const maxBufferAhead = Math.max(8, workerCount * 4);
 
     const flushReadyFrames = () => {
       flushPromise = flushPromise.then(async () => {
@@ -872,17 +873,23 @@ export async function renderClayReelToMp4({
       return flushPromise;
     };
 
+    // Round-robin interleaved capture across tabs: keeps <= 8 JPEG frames in RAM
+    // (prevents OOM/stalls at ~74% on 30s+ renders) and streams continuously to FFmpeg.
     await Promise.all(
       pages.map(async (p, wIdx) => {
-        const start = wIdx * chunkSize;
-        const end = Math.min(totalFrames, start + chunkSize);
         let cdp = null;
         try {
           cdp = await context.newCDPSession(p);
         } catch (_) {
           cdp = null;
         }
-        for (let i = start; i < end; i++) {
+        for (let i = wIdx; i < totalFrames; i += workerCount) {
+          // Mild backpressure so faster tabs never run far ahead of FFmpeg stdin
+          let waitSpins = 0;
+          while (i - nextWriteIdx > maxBufferAhead && waitSpins < 200) {
+            await new Promise((r) => setTimeout(r, 15));
+            waitSpins++;
+          }
           const t = +(i / fps).toFixed(4);
           await p.evaluate(async (timeSec) => {
             /* global window, requestAnimationFrame */
