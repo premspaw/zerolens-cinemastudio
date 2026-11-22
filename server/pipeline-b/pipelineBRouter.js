@@ -256,17 +256,22 @@ export default function createPipelineBRouter(deps = {}) {
       }
 
       // Remote CDN upload (Cloudflare R2 or Google Cloud Storage)
+      // Note: both phoneSession and /api/r2 keys (zeroedits/uploads/...) live in REELS_PRIVATE_R2_BUCKET,
+      // so we store them as privateSourceKey for cross-instance self-healing rather than fabricating a public CDN URL.
+      const isPrivateBucketKey = Boolean(phoneSession || sourceR2Key.startsWith('zeroedits/uploads/'));
       let publicUrl = '';
-      if (sourceR2Key && !phoneSession) {
+      if (sourceR2Key && !isPrivateBucketKey) {
         publicUrl = `https://cdn.zerolens.in/${sourceR2Key}`;
       } else if (req.file && fs.existsSync(rawVideoPath)) {
         try {
-          if (typeof storage?.uploadToR2 === 'function' && storage?.isR2Configured?.()) {
-            publicUrl = await storage.uploadToR2(fs.createReadStream(rawVideoPath), `pipeline-b/${runId}/raw_video.mp4`, 'video/mp4');
+          if (typeof storage?.uploadFileToR2 === 'function' && storage?.isR2Configured?.()) {
+            publicUrl = await storage.uploadFileToR2(rawVideoPath, `pipeline-b/${runId}/raw_video.mp4`, 'video/mp4');
           } else if (typeof storage?.uploadToGCS === 'function') {
             publicUrl = await storage.uploadToGCS(fs.readFileSync(rawVideoPath), `pipeline-b/${runId}/raw_video.mp4`, 'video/mp4');
           }
-        } catch (_) {}
+        } catch (upErr) {
+          console.warn(`[PIPELINE-B-ROUTER] Raw video R2 backup skipped for ${runId}:`, upErr?.message || upErr);
+        }
       }
 
       const userScript = String(req.body?.script || req.body?.userScript || '').trim();
@@ -286,12 +291,16 @@ export default function createPipelineBRouter(deps = {}) {
 
       // Enqueue the job immediately into our BullMQ / concurrency controller
       const uploadToCloud = typeof storage?.uploadToGCS === 'function' ? storage.uploadToGCS.bind(storage) : null;
+      const uploadFileToR2 =
+        storage?.isR2Configured?.() && typeof storage?.uploadFileToR2 === 'function'
+          ? storage.uploadFileToR2.bind(storage)
+          : null;
       const queueStatus = await globalPipelineBQueue.enqueueJob({
-        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, privateSourceKey: phoneSession ? sourceR2Key : '', userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId,
+        runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, privateSourceKey: isPrivateBucketKey ? sourceR2Key : '', userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId,
         runnerFn: async (onProgress) => {
           if (phoneSession) await stagePrivateRecording(sourceR2Key, rawVideoPath, storage.downloadPrivateR2ToFile);
           return executePipelineBRun({
-            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId, onProgress, uploadToCloud,
+            runId, videoPath: rawVideoPath, cloudVideoUrl: publicUrl, userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId, onProgress, uploadToCloud, uploadFileToR2,
           });
         },
       });
@@ -318,8 +327,8 @@ export default function createPipelineBRouter(deps = {}) {
     const resolvedSfxUrl = sfxExists || rawSfx
       ? `/api/pipeline-b/media/${runId}/sfx`
       : undefined;
-    const rawClean = state?.cleanVideoUrl || state?.editPlan?.cleanVideoUrl;
-    const resolvedCleanUrl = rawClean && (/^https?:\/\//i.test(rawClean) || cleanExists)
+    const rawClean = state?.cleanVideoUrl || state?.cloudCleanUrl || state?.editPlan?.cleanVideoUrl;
+    const resolvedCleanUrl = rawClean && (/^https?:\/\//i.test(rawClean) || rawClean.startsWith('/api/pipeline-b/media/') || cleanExists)
       ? rawClean
       : (cleanExists ? `/api/pipeline-b/media/${runId}/clean` : undefined);
     const rawTrack = state?.soundEffectsTrack || state?.editPlan?.soundEffectsTrack;
@@ -331,6 +340,9 @@ export default function createPipelineBRouter(deps = {}) {
    * GET /api/pipeline-b/status/:runId
    */
   router.get('/status/:runId', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     try {
       const { runId } = req.params;
       const runFolder = path.join(runsRoot, runId);
@@ -351,8 +363,14 @@ export default function createPipelineBRouter(deps = {}) {
         const cleanReadyOnDisk =
           fs.existsSync(path.join(runFolder, 'clean_video.mp4')) &&
           fs.statSync(path.join(runFolder, 'clean_video.mp4')).size > 1024;
+        const cleanReadyInCloud = Boolean(
+          status.cloudCleanUrl || state?.cloudCleanUrl || /^https?:\/\//i.test(status.cleanVideoUrl || state?.cleanVideoUrl || '')
+        );
         const earlyCleanUrl =
-          cleanReadyOnDisk || state?.currentStage === 'CLEAN_CUT_READY' || status.currentStage === 'CLEAN_CUT_READY'
+          cleanReadyOnDisk ||
+          cleanReadyInCloud ||
+          state?.currentStage === 'CLEAN_CUT_READY' ||
+          status.currentStage === 'CLEAN_CUT_READY'
             ? `/api/pipeline-b/media/${runId}/clean`
             : undefined;
         return res.json({
@@ -551,8 +569,8 @@ export default function createPipelineBRouter(deps = {}) {
         : type === 'raw'
         ? st?.cloudVideoUrl
         : type === 'final'
-        ? st?.finalVideoUrl || st?.cleanVideoUrl || st?.videoUrl || st?.cloudVideoUrl
-        : (st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl || st?.cloudVideoUrl);
+        ? st?.finalVideoUrl || st?.cloudCleanUrl || st?.cleanVideoUrl || st?.videoUrl || st?.cloudVideoUrl
+        : (st?.cloudCleanUrl || st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl || st?.cloudVideoUrl);
       const wantDownload = req.query.download === '1' || req.query.download === 'true';
       const proxyUpstreamDownload = async (upstreamUrl) => {
         const reqHeaders = req.headers.range ? { Range: req.headers.range } : undefined;
@@ -623,9 +641,22 @@ export default function createPipelineBRouter(deps = {}) {
             const proxied = await proxyUpstreamDownload(candidateUrl).catch(() => false);
             if (proxied) return;
           }
+          // Last-resort fallback for private-bucket uploads (phoneSession or /api/r2) before clean_video.mp4 lands
+          if (!isSfx && st?.privateSourceKey && typeof storage?.createPrivateR2ReadUrl === 'function') {
+            const signedUrl = await storage.createPrivateR2ReadUrl({
+              key: st.privateSourceKey,
+              contentType: 'video/mp4',
+              expiresIn: 300,
+            }).catch(() => '');
+            if (signedUrl) {
+              const proxied = await proxyUpstreamDownload(signedUrl).catch(() => false);
+              if (proxied) return;
+            }
+          }
         }
       } catch (_) {}
 
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(404).json({ success: false, error: `Media (${type}) not ready yet or not found for run ${runId}` });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });

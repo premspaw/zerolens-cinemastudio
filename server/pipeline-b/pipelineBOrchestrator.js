@@ -38,9 +38,30 @@ export async function executePipelineBRun({
   ownerUserId = '',
   onProgress = () => {},
   uploadToCloud = null,
+  uploadFileToR2 = null,
 }) {
   const runDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs', runId);
   if (!fs.existsSync(runDir)) fs.mkdirSync(runDir, { recursive: true });
+
+  // Streaming-first cloud upload helper (O(1) RAM for 3-minute MP4s, guaranteed ContentLength on R2)
+  const uploadLocalFileToCloud = async (filePath, key, mime) => {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    if (typeof uploadFileToR2 === 'function') {
+      const url = await uploadFileToR2(filePath, key, mime).catch(() => null);
+      if (url) return url;
+    }
+    try {
+      const storage = await import('../../services/storageService.js');
+      if (storage?.isR2Configured?.() && typeof storage?.uploadFileToR2 === 'function') {
+        const url = await storage.uploadFileToR2(filePath, key, mime).catch(() => null);
+        if (url) return url;
+      }
+    } catch (_) {}
+    if (typeof uploadToCloud === 'function') {
+      return uploadToCloud(fs.readFileSync(filePath), key, mime).catch(() => null);
+    }
+    return null;
+  };
 
   const logEntries = [];
   const logEvent = (event, meta = {}) => {
@@ -255,8 +276,22 @@ export async function executePipelineBRun({
     qaReport,
   });
 
+  // Upload clean_video.mp4 to Cloudflare R2 BEFORE emitting CLEAN_CUT_READY so /api/pipeline-b/media/:runId/clean
+  // NEVER returns 404 across Cloud Run multi-instance switches or revision rollouts.
+  const earlyCleanCloudUrl = await uploadLocalFileToCloud(
+    cleanVideoPath,
+    `pipeline-b/${runId}/clean_video.mp4`,
+    'video/mp4'
+  );
+  if (earlyCleanCloudUrl) {
+    logEvent('CLEAN_VIDEO_PERSISTED_R2', { url: earlyCleanCloudUrl });
+  }
+
   // Emit early CLEAN_CUT_READY so preview can show the polished cut while overlays & SFX generate in parallel
-  onProgress('CLEAN_CUT_READY', 86, { cleanVideoUrl: `/api/pipeline-b/media/${runId}/clean` });
+  onProgress('CLEAN_CUT_READY', 86, {
+    cleanVideoUrl: `/api/pipeline-b/media/${runId}/clean`,
+    ...(earlyCleanCloudUrl ? { cloudCleanUrl: earlyCleanCloudUrl } : {}),
+  });
 
   // Stage 6 & Stage 7 IN PARALLEL:
   // - Motion Overlays analyze framing on the ALREADY-CUT & PUNCHED-IN clean_video.mp4
@@ -405,21 +440,26 @@ export async function executePipelineBRun({
 
   const sfxPath = path.join(runDir, 'sfx.wav');
   const sfxExists = fs.existsSync(sfxPath);
-  let resolvedCleanUrl = `/api/pipeline-b/media/${runId}/clean`;
+  let resolvedCleanUrl = earlyCleanCloudUrl || `/api/pipeline-b/media/${runId}/clean`;
   const resolvedSfxUrl = sfxExists ? `/api/pipeline-b/media/${runId}/sfx` : soundEffectsTrack?.url;
+  let cloudCleanUrl = earlyCleanCloudUrl || '';
   let cloudSfxUrl = '';
 
-  if (typeof uploadToCloud === 'function') {
-    const up = async (file, key, mime) => (fs.existsSync(file) ? uploadToCloud(fs.readFileSync(file), key, mime).catch(() => null) : null);
-    const [cleanCloud, sfxCloud] = await Promise.all([
-      up(cleanVideoPath, `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
-      sfxExists ? up(sfxPath, `pipeline-b/${runId}/sfx.wav`, 'audio/wav') : null,
-    ]);
-    if (cleanCloud) resolvedCleanUrl = cleanCloud;
-    if (sfxCloud) {
-      cloudSfxUrl = sfxCloud;
-      if (soundEffectsTrack) soundEffectsTrack.url = `/api/pipeline-b/media/${runId}/sfx`;
-    }
+  const [cleanCloud, sfxCloud] = await Promise.all([
+    earlyCleanCloudUrl
+      ? Promise.resolve(earlyCleanCloudUrl)
+      : uploadLocalFileToCloud(cleanVideoPath, `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
+    sfxExists
+      ? uploadLocalFileToCloud(sfxPath, `pipeline-b/${runId}/sfx.wav`, 'audio/wav')
+      : Promise.resolve(null),
+  ]);
+  if (cleanCloud) {
+    cloudCleanUrl = cleanCloud;
+    resolvedCleanUrl = cleanCloud;
+  }
+  if (sfxCloud) {
+    cloudSfxUrl = sfxCloud;
+    if (soundEffectsTrack) soundEffectsTrack.url = `/api/pipeline-b/media/${runId}/sfx`;
   }
   editPlan.cleanVideoUrl = resolvedCleanUrl;
   if (resolvedSfxUrl) editPlan.soundEffectsUrl = resolvedSfxUrl;
@@ -570,6 +610,7 @@ export async function executePipelineBRun({
     runId, status: 'completed', currentStage: 'PREVIEW_READY', progress: 100,
     ...(ownerUserId ? { ownerUserId } : {}),
     rawVideoPath: videoPath, cleanVideoPath, cleanVideoUrl: resolvedCleanUrl, videoUrl: resolvedCleanUrl,
+    ...(cloudCleanUrl ? { cloudCleanUrl } : {}),
     soundEffectsEnabled: Boolean(soundEffectsEnabled),
     ...(resolvedSfxUrl ? { soundEffectsUrl: resolvedSfxUrl } : {}),
     ...(cloudSfxUrl ? { cloudSfxUrl } : {}),
@@ -580,7 +621,11 @@ export async function executePipelineBRun({
   };
 
   fs.writeFileSync(path.join(runDir, 'state.json'), JSON.stringify(finalState, null, 2), 'utf8');
-  onProgress('PREVIEW_READY', 100, { cleanVideoUrl: finalState.cleanVideoUrl, soundEffectsUrl: finalState.soundEffectsUrl });
+  onProgress('PREVIEW_READY', 100, {
+    cleanVideoUrl: finalState.cleanVideoUrl,
+    ...(cloudCleanUrl ? { cloudCleanUrl } : {}),
+    soundEffectsUrl: finalState.soundEffectsUrl,
+  });
 
   return finalState;
 }

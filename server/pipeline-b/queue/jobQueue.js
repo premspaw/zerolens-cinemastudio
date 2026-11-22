@@ -6,8 +6,17 @@
 
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
+import { pipeline as streamPipeline } from 'stream/promises';
 import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from '../../lib/redisConfig.js';
 import { executePipelineBRun } from '../pipelineBOrchestrator.js';
+import {
+  INSTANCE_ID,
+  persistJobStateToR2,
+  readJobStateFromR2,
+  isRemoteJobInterruptedOrStale,
+  hasRecoverableSource,
+} from './r2JobState.js';
 
 export async function stagePrivateRecording(key, file, download) {
   const temp = file + '.partial';
@@ -25,6 +34,7 @@ export class PipelineBJobQueue {
     this.activeJobs = new Map(); // runId -> JobContext (in-memory fallback)
     this.waitingQueue = [];      // Array of JobContext (in-memory fallback)
     this.completedJobs = new Map(); // runId -> JobSummary
+    this._resumingRuns = new Set(); // guards against duplicate cross-instance auto-resume
     this.runsDir = path.join(process.cwd(), 'workspace', 'pipeline-b', 'runs');
 
     if (!fs.existsSync(this.runsDir)) {
@@ -37,7 +47,26 @@ export class PipelineBJobQueue {
     this.isBullActive = false;
     this._localRunnerMap = new Map(); // runId -> runnerFn (for custom runners in same process)
 
+    const markInterruptedOnShutdown = () => {
+      void this._markInFlightJobsInterrupted();
+    };
+    process.once('SIGTERM', markInterruptedOnShutdown);
+    process.once('SIGINT', markInterruptedOnShutdown);
+
     this._initPromise = this._initBullMQ();
+  }
+
+  async _markInFlightJobsInterrupted() {
+    const inFlight = [...this.activeJobs.values(), ...this.waitingQueue];
+    if (inFlight.length === 0) return;
+    console.warn(`[PIPELINE-B-QUEUE] Shutdown signal received — marking ${inFlight.length} in-flight job(s) INTERRUPTED in R2 for seamless resume.`);
+    await Promise.allSettled(
+      inFlight.map((job) => {
+        job.status = 'INTERRUPTED';
+        job.currentStage = 'RESUMING_ON_NEW_SERVER';
+        return this.saveState(job, { awaitR2: true });
+      })
+    );
   }
 
   async _disableBullFallback(reason = '') {
@@ -240,6 +269,7 @@ export class PipelineBJobQueue {
       runId,
       videoPath,
       cloudVideoUrl,
+      privateSourceKey: privateSourceKey || '',
       userScript,
       templateId,
       cuttingPace,
@@ -247,6 +277,7 @@ export class PipelineBJobQueue {
       modelOverride,
       soundEffectsEnabled,
       ownerUserId: ownerUserId || undefined,
+      resumeAttempt: 0,
       status: 'QUEUED',
       currentStage: 'WAITING_IN_QUEUE',
       progress: 5,
@@ -262,7 +293,7 @@ export class PipelineBJobQueue {
         if (typeof runnerFn === 'function') {
           this._localRunnerMap.set(runId, runnerFn);
         }
-        await this.saveState(initialJob);
+        await this.saveState(initialJob, { awaitR2: true });
         await this.bullQueue.add(
           'process-video',
           { runId, videoPath, cloudVideoUrl, privateSourceKey, userScript, templateId, cuttingPace, engine, modelOverride, soundEffectsEnabled, ownerUserId },
@@ -276,10 +307,10 @@ export class PipelineBJobQueue {
       }
     }
 
-    // In-memory fallback
+    // In-memory fallback (with durable R2 state mirror for cross-instance Cloud Run resilience)
     const job = { ...initialJob, runnerFn };
     this.waitingQueue.push(job);
-    await this.saveState(job);
+    await this.saveState(job, { awaitR2: true });
     this.processNext();
     return await this.getJobStatus(runId);
   }
@@ -300,7 +331,14 @@ export class PipelineBJobQueue {
     job.currentStage = 'ANALYSIS_STARTED';
     job.startedAt = new Date().toISOString();
     job.progress = 10;
-    await this.saveState(job);
+    await this.saveState(job, { awaitR2: true });
+
+    const heartbeatTimer = setInterval(() => {
+      if (job.status === 'PROCESSING') {
+        void this.saveState(job);
+      }
+    }, 15_000);
+    heartbeatTimer.unref?.();
 
     try {
       console.log(`[JOB-QUEUE] Starting Run ${job.runId} (${this.activeJobs.size}/${this.maxConcurrent} active)`);
@@ -308,6 +346,8 @@ export class PipelineBJobQueue {
         job.currentStage = stage;
         job.progress = progress;
         job.extra = { ...job.extra, ...extra };
+        if (extra?.cleanVideoUrl) job.cleanVideoUrl = extra.cleanVideoUrl;
+        if (extra?.cloudCleanUrl) job.cloudCleanUrl = extra.cloudCleanUrl;
         void this.saveState(job);
       };
       const result = typeof job.runnerFn === 'function'
@@ -343,8 +383,9 @@ export class PipelineBJobQueue {
       job.completedAt = new Date().toISOString();
       this.completedJobs.set(job.runId, job);
     } finally {
+      clearInterval(heartbeatTimer);
       this.activeJobs.delete(job.runId);
-      await this.saveState(job);
+      await this.saveState(job, { awaitR2: true });
       setImmediate(() => this.processNext());
     }
   }
@@ -353,24 +394,114 @@ export class PipelineBJobQueue {
     if (!runId || !result) return;
     try {
       const storage = await import('../../../services/storageService.js');
-      if (typeof storage?.uploadToGCS !== 'function') return;
       const runFolder = path.join(this.runsDir, runId);
-      const up = async (f, k, m) => (fs.existsSync(f) ? storage.uploadToGCS(fs.readFileSync(f), k, m).catch(() => null) : null);
+      const up = async (f, k, m) => {
+        if (!fs.existsSync(f)) return null;
+        if (storage?.isR2Configured?.() && typeof storage?.uploadFileToR2 === 'function') {
+          return storage.uploadFileToR2(f, k, m).catch(() => null);
+        }
+        if (typeof storage?.uploadToGCS === 'function') {
+          return storage.uploadToGCS(fs.readFileSync(f), k, m).catch(() => null);
+        }
+        return null;
+      };
       const [cleanCloud, sfxCloud] = await Promise.all([
         up(path.join(runFolder, 'clean_video.mp4'), `pipeline-b/${runId}/clean_video.mp4`, 'video/mp4'),
         up(path.join(runFolder, 'sfx.wav'), `pipeline-b/${runId}/sfx.wav`, 'audio/wav'),
       ]);
       if (cleanCloud) {
         result.cleanVideoUrl = cleanCloud;
+        result.cloudCleanUrl = cleanCloud;
         result.videoUrl = cleanCloud;
         if (result.editPlan) result.editPlan.cleanVideoUrl = cleanCloud;
       }
       if (sfxCloud) {
-        result.soundEffectsUrl = sfxCloud;
-        if (result.soundEffectsTrack) result.soundEffectsTrack.url = sfxCloud;
-        if (result.editPlan) result.editPlan.soundEffectsUrl = sfxCloud;
+        result.cloudSfxUrl = sfxCloud;
+        result.soundEffectsUrl = `/api/pipeline-b/media/${runId}/sfx`;
+        if (result.soundEffectsTrack) result.soundEffectsTrack.url = `/api/pipeline-b/media/${runId}/sfx`;
+        if (result.editPlan) result.editPlan.soundEffectsUrl = `/api/pipeline-b/media/${runId}/sfx`;
       }
     } catch (_) {}
+  }
+
+  async _resumeRemoteJob(remoteState) {
+    const runId = remoteState?.runId;
+    if (!runId || this._resumingRuns.has(runId) || this.activeJobs.has(runId)) return;
+    if (this.waitingQueue.some((j) => j.runId === runId)) return;
+
+    this._resumingRuns.add(runId);
+    const nextAttempt = (Number(remoteState.resumeAttempt) || 0) + 1;
+    console.warn(`[PIPELINE-B-QUEUE] ♻️ Auto-resuming interrupted/stale run ${runId} on ${INSTANCE_ID} (attempt ${nextAttempt})`);
+
+    const runFolder = path.join(this.runsDir, runId);
+    if (!fs.existsSync(runFolder)) fs.mkdirSync(runFolder, { recursive: true });
+    const rawVideoPath = path.join(runFolder, 'raw_video.mp4');
+
+    const resumedJob = {
+      runId,
+      videoPath: rawVideoPath,
+      cloudVideoUrl: remoteState.cloudVideoUrl || '',
+      privateSourceKey: remoteState.privateSourceKey || '',
+      userScript: remoteState.userScript || '',
+      templateId: remoteState.templateId || 'storyExplainer',
+      cuttingPace: remoteState.cuttingPace || 'normal',
+      engine: remoteState.engine || '',
+      modelOverride: remoteState.modelOverride || '',
+      soundEffectsEnabled: remoteState.soundEffectsEnabled !== false,
+      ownerUserId: remoteState.ownerUserId || undefined,
+      resumeAttempt: nextAttempt,
+      status: 'PROCESSING',
+      currentStage: 'RESUMING_ON_NEW_SERVER',
+      progress: Math.max(10, Number(remoteState.progress) || 10),
+      createdAt: remoteState.createdAt || new Date().toISOString(),
+      startedAt: new Date().toISOString(),
+      completedAt: null,
+      error: null,
+      result: null,
+      runnerFn: async (onProgress) => {
+        const storage = await import('../../../services/storageService.js');
+        if (!fs.existsSync(rawVideoPath) || fs.statSync(rawVideoPath).size < 1024) {
+          if (remoteState.privateSourceKey && typeof storage?.downloadPrivateR2ToFile === 'function') {
+            await stagePrivateRecording(remoteState.privateSourceKey, rawVideoPath, storage.downloadPrivateR2ToFile);
+          } else if (remoteState.cloudVideoUrl && /^https?:\/\//i.test(remoteState.cloudVideoUrl)) {
+            const dl = await fetch(remoteState.cloudVideoUrl);
+            if (!dl.ok || !dl.body) throw new Error(`Could not re-download source video from R2 (HTTP ${dl.status})`);
+            const nodeStream = typeof dl.body.pipe === 'function' ? dl.body : Readable.fromWeb(dl.body);
+            await streamPipeline(nodeStream, fs.createWriteStream(rawVideoPath));
+          } else {
+            throw new Error('Source recording is unavailable for automatic resume.');
+          }
+        }
+        const uploadToCloud = typeof storage?.uploadToGCS === 'function' ? storage.uploadToGCS.bind(storage) : null;
+        const uploadFileToR2 =
+          storage?.isR2Configured?.() && typeof storage?.uploadFileToR2 === 'function'
+            ? storage.uploadFileToR2.bind(storage)
+            : null;
+        return executePipelineBRun({
+          runId,
+          videoPath: rawVideoPath,
+          cloudVideoUrl: remoteState.cloudVideoUrl || '',
+          userScript: remoteState.userScript || '',
+          templateId: remoteState.templateId || 'storyExplainer',
+          cuttingPace: remoteState.cuttingPace || 'normal',
+          engine: remoteState.engine || '',
+          modelOverride: remoteState.modelOverride || '',
+          soundEffectsEnabled: remoteState.soundEffectsEnabled !== false,
+          ownerUserId: remoteState.ownerUserId || '',
+          onProgress,
+          uploadToCloud,
+          uploadFileToR2,
+        });
+      },
+    };
+
+    try {
+      this.waitingQueue.push(resumedJob);
+      await this.saveState(resumedJob, { awaitR2: true });
+      this.processNext();
+    } finally {
+      setTimeout(() => this._resumingRuns.delete(runId), 5000).unref?.();
+    }
   }
 
   /**
@@ -379,6 +510,8 @@ export class PipelineBJobQueue {
   async getJobStatus(runId) {
     if (this.activeJobs.has(runId)) {
       const job = this.activeJobs.get(runId);
+      const cleanVideoUrl = job.cleanVideoUrl || job.extra?.cleanVideoUrl;
+      const cloudCleanUrl = job.cloudCleanUrl || job.extra?.cloudCleanUrl;
       return {
         runId,
         status: job.status,
@@ -386,7 +519,20 @@ export class PipelineBJobQueue {
         progress: job.progress,
         isActive: true,
         queuePosition: 0,
+        ...(cleanVideoUrl ? { cleanVideoUrl } : {}),
+        ...(cloudCleanUrl ? { cloudCleanUrl } : {}),
         result: job.result,
+        state: {
+          runId,
+          status: job.status === 'COMPLETED' ? 'completed' : 'processing',
+          currentStage: job.currentStage,
+          progress: job.progress,
+          ownerUserId: job.ownerUserId,
+          ...(cleanVideoUrl ? { cleanVideoUrl } : {}),
+          ...(cloudCleanUrl ? { cloudCleanUrl } : {}),
+          ...(job.privateSourceKey ? { privateSourceKey: job.privateSourceKey } : {}),
+          ...(job.cloudVideoUrl ? { cloudVideoUrl: job.cloudVideoUrl } : {}),
+        },
       };
     }
 
@@ -440,14 +586,22 @@ export class PipelineBJobQueue {
 
     const waitIdx = this.waitingQueue.findIndex((j) => j.runId === runId);
     if (waitIdx !== -1) {
+      const queued = this.waitingQueue[waitIdx];
       return {
         runId,
         status: 'QUEUED',
-        currentStage: 'WAITING_IN_QUEUE',
-        progress: 5,
+        currentStage: queued?.currentStage || 'WAITING_IN_QUEUE',
+        progress: queued?.progress || 5,
         isActive: false,
         queuePosition: waitIdx + 1,
         estimatedWaitSec: (waitIdx + 1) * 12,
+        state: {
+          runId,
+          status: 'queued',
+          currentStage: queued?.currentStage || 'WAITING_IN_QUEUE',
+          progress: queued?.progress || 5,
+          ownerUserId: queued?.ownerUserId,
+        },
       };
     }
 
@@ -464,7 +618,7 @@ export class PipelineBJobQueue {
       };
     }
 
-    // Fallback: Read state.json from disk
+    // Fallback 1: Read state.json from local disk
     const diskState = this.readStateFromDisk(runId);
     if (diskState) {
       const innerResult = diskState.result || (diskState.editPlan?.editPlan ? diskState.editPlan : null);
@@ -478,7 +632,62 @@ export class PipelineBJobQueue {
         runId,
         status: diskState.status || 'COMPLETED',
         currentStage: diskState.currentStage || 'PREVIEW_READY',
-        progress: diskState.progress || 100,
+        progress: diskState.progress ?? 100,
+        error: diskState.error || null,
+        cleanVideoUrl: resolvedState.cleanVideoUrl,
+        cloudCleanUrl: resolvedState.cloudCleanUrl,
+        result: innerResult || resolvedState,
+        state: resolvedState,
+      };
+    }
+
+    // Fallback 2: Hydrate strongly-consistent job_state.json from Cloudflare R2
+    // Handles Cloud Run multi-instance scaling, container restarts, and revision rollouts.
+    const remoteState = await readJobStateFromR2(runId);
+    if (remoteState) {
+      if (isRemoteJobInterruptedOrStale(remoteState)) {
+        if (hasRecoverableSource(remoteState) && (Number(remoteState.resumeAttempt) || 0) < 2) {
+          void this._resumeRemoteJob(remoteState);
+          return {
+            runId,
+            status: 'PROCESSING',
+            currentStage: 'RESUMING_ON_NEW_SERVER',
+            progress: Math.max(10, Number(remoteState.progress) || 10),
+            resumed: true,
+            ...(remoteState.cleanVideoUrl ? { cleanVideoUrl: remoteState.cleanVideoUrl } : {}),
+            state: {
+              ...remoteState,
+              status: 'processing',
+              currentStage: 'RESUMING_ON_NEW_SERVER',
+              progress: Math.max(10, Number(remoteState.progress) || 10),
+            },
+          };
+        }
+        return {
+          runId,
+          status: 'FAILED',
+          currentStage: 'FAILED',
+          progress: Number(remoteState.progress) || 0,
+          error: 'Server updated while editing your video. Please retry (your credits were refunded).',
+          state: remoteState,
+        };
+      }
+
+      const innerResult = remoteState.result || (remoteState.editPlan?.editPlan ? remoteState.editPlan : null);
+      const resolvedEditPlan = innerResult?.editPlan || remoteState.editPlan || remoteState.manifest || null;
+      const resolvedState = {
+        ...remoteState,
+        ...(innerResult || {}),
+        ...(resolvedEditPlan ? { editPlan: resolvedEditPlan } : {}),
+      };
+      return {
+        runId,
+        status: remoteState.status || 'PROCESSING',
+        currentStage: remoteState.currentStage || 'PROCESSING',
+        progress: remoteState.progress ?? 10,
+        error: remoteState.error || null,
+        ...(resolvedState.cleanVideoUrl ? { cleanVideoUrl: resolvedState.cleanVideoUrl } : {}),
+        ...(resolvedState.cloudCleanUrl ? { cloudCleanUrl: resolvedState.cloudCleanUrl } : {}),
         result: innerResult || resolvedState,
         state: resolvedState,
       };
@@ -521,19 +730,30 @@ export class PipelineBJobQueue {
   }
 
   /**
-   * Saves state to disk and Redis (if connected).
+   * Saves state to disk, Redis (if connected), and Cloudflare R2 (for multi-instance Cloud Run resilience).
    */
-  async saveState(job) {
+  async saveState(job, { awaitR2 = false } = {}) {
     const resObj = job.result && typeof job.result === 'object' ? job.result : null;
     const payload = {
       runId: job.runId,
+      instanceId: INSTANCE_ID,
       status: job.status,
       currentStage: job.currentStage,
       progress: job.progress,
       userScript: job.userScript,
       templateId: job.templateId,
+      cuttingPace: job.cuttingPace,
+      engine: job.engine,
+      modelOverride: job.modelOverride,
+      soundEffectsEnabled: job.soundEffectsEnabled,
+      ownerUserId: job.ownerUserId || resObj?.ownerUserId || resObj?.editPlan?.ownerUserId,
+      cloudVideoUrl: job.cloudVideoUrl || resObj?.cloudVideoUrl || '',
+      privateSourceKey: job.privateSourceKey || '',
+      resumeAttempt: Number(job.resumeAttempt) || 0,
       error: job.error,
-      cleanVideoUrl: resObj?.cleanVideoUrl,
+      cleanVideoUrl: resObj?.cleanVideoUrl || job.cleanVideoUrl || job.extra?.cleanVideoUrl,
+      cloudCleanUrl: resObj?.cloudCleanUrl || job.cloudCleanUrl || job.extra?.cloudCleanUrl,
+      cloudSfxUrl: resObj?.cloudSfxUrl,
       soundEffectsUrl: resObj?.soundEffectsUrl,
       soundEffectsTrack: resObj?.soundEffectsTrack,
       motionCode: resObj?.motionCode,
@@ -544,6 +764,7 @@ export class PipelineBJobQueue {
       manifest: resObj?.manifest,
       editPlan: resObj?.editPlan || resObj,
       result: resObj,
+      createdAt: job.createdAt,
       updatedAt: new Date().toISOString(),
     };
 
@@ -559,6 +780,11 @@ export class PipelineBJobQueue {
       fs.writeFileSync(path.join(runFolder, 'state.json'), JSON.stringify(payload, null, 2), 'utf8');
     } catch (err) {
       console.warn(`[JOB-QUEUE] Could not persist state for ${job.runId}:`, err.message);
+    }
+
+    const r2Write = persistJobStateToR2(job.runId, payload);
+    if (awaitR2) {
+      await r2Write;
     }
   }
 

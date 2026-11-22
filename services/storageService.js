@@ -291,13 +291,14 @@ export const uploadToR2 = async (data, fileName, contentType = 'application/octe
     if (!r2Client) throw Object.assign(new Error('Cloudflare R2 is not configured.'), { status: 503 });
     const buffer = await toBuffer(data);
     const isVideo = contentType.startsWith('video/');
+    const contentLength = Buffer.isBuffer(buffer) ? buffer.length : undefined;
     try {
         await r2Client.send(new PutObjectCommand({
             Bucket: R2_BUCKET,
             Key: fileName,
             Body: buffer,
             ContentType: contentType,
-            ContentLength: buffer.length,
+            ...(Number.isFinite(contentLength) ? { ContentLength: contentLength } : {}),
             CacheControl: 'public, max-age=31536000',
             ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
         }));
@@ -306,6 +307,40 @@ export const uploadToR2 = async (data, fileName, contentType = 'application/octe
         throw error;
     }
     return toPublicUrl(fileName, R2_BUCKET);
+};
+
+/**
+ * Stream a local file directly to Cloudflare R2 with exact ContentLength (O(1) RAM, safe for 500MB videos).
+ */
+export const uploadFileToR2 = async (filePath, fileName, contentType = 'application/octet-stream') => {
+    if (!r2Client) throw Object.assign(new Error('Cloudflare R2 is not configured.'), { status: 503 });
+    if (!filePath || !fs.existsSync(filePath)) {
+        throw Object.assign(new Error(`Local file not found for R2 upload: ${filePath}`), { status: 404 });
+    }
+    const fileSize = fs.statSync(filePath).size;
+    const isVideo = contentType.startsWith('video/');
+    let lastError = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            const stream = fs.createReadStream(filePath);
+            await r2Client.send(new PutObjectCommand({
+                Bucket: R2_BUCKET,
+                Key: fileName,
+                Body: stream,
+                ContentType: contentType,
+                ContentLength: fileSize,
+                CacheControl: 'public, max-age=31536000',
+                ...(isVideo ? { Metadata: { 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' } } : {}),
+            }));
+            return toPublicUrl(fileName, R2_BUCKET);
+        } catch (error) {
+            lastError = error;
+            console.warn(`[R2] Stream upload attempt ${attempt} failed for ${fileName}:`, error?.message || error);
+            if (attempt < 2) await new Promise((r) => setTimeout(r, 400));
+        }
+    }
+    if (lastError) lastError.status ||= 503;
+    throw lastError || new Error('R2 file upload failed');
 };
 
 /**
@@ -331,7 +366,7 @@ export const readFromR2 = async (fileName) => {
 /**
  * Upload a JSON/text file to R2.
  */
-export const writeToR2 = async (fileName, content, contentType = 'application/json') => {
+export const writeToR2 = async (fileName, content, contentType = 'application/json', cacheControl = 'no-store') => {
     if (!r2Client) throw Object.assign(new Error('R2 not configured'), { status: 503 });
     const body = Buffer.from(content, 'utf-8');
     await r2Client.send(new PutObjectCommand({
@@ -340,6 +375,7 @@ export const writeToR2 = async (fileName, content, contentType = 'application/js
         Body:          body,
         ContentType:   contentType,
         ContentLength: body.length,
+        CacheControl:  cacheControl,
     }));
 };
 

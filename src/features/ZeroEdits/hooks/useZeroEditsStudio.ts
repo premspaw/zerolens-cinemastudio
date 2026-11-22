@@ -3190,6 +3190,7 @@ export function useZeroEditsStudio() {
             pollInFlight = true;
             try {
               const statusRes = await fetch(getApiUrl(`/api/pipeline-b/status/${runId}`), {
+                cache: "no-store",
                 headers: effectiveUserId ? { "x-user-id": effectiveUserId } : undefined,
               });
               if (!statusRes.ok) {
@@ -3236,7 +3237,9 @@ export function useZeroEditsStudio() {
                 setGeneratingStep(pos ? `Queued (#${pos} in line)...` : "Queued for processing...");
               } else {
                 activePollAttempts++;
-                if (curStage === "MEDIA_PROBING") {
+                if (curStage === "RESUMING_ON_NEW_SERVER") {
+                  setGeneratingStep("Server updated — seamlessly resuming your video edit...");
+                } else if (curStage === "MEDIA_PROBING") {
                   setGeneratingStep("Checking media metadata & audio tracks...");
                 } else if (curStage === "ARGON_ANALYZING") {
                   setGeneratingStep("Gemini 4 Argon: Analyzing speech boundaries & story structure...");
@@ -3457,6 +3460,8 @@ export function useZeroEditsStudio() {
         updateMessage(botMsgId, {
           generationStatus: "error",
           generationError: err.message,
+          videoUrl: undefined,
+          finalDownloadUrl: undefined,
           text: `❌ Pipeline B error: ${err.message}`,
         });
       } finally {
