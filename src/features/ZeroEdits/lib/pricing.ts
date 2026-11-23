@@ -4,8 +4,8 @@
 export const USD_TO_INR = 96;
 
 /** Fallback Shorts for a reel with no recorded charge (legacy reels). */
-export const SHORTS_PER_REEL = 2;
-export const SHORTS_PER_SCENE_RECREATE = 1; // zeroedits_scene_regen
+export const SHORTS_PER_REEL = 3;
+export const SHORTS_PER_SCENE_RECREATE = 1.2; // zeroedits_scene_regen (+20% extra margin)
 
 // Gemini 4 Argon, global endpoint, through 2026-11-30 (from Google). From 2026-12-01: $4.00 / $20.00.
 const ARGON_NEW_PRICE = Date.now() >= Date.parse("2026-12-01T00:00:00Z");
@@ -111,9 +111,9 @@ export function estimateReelCost(message: {
 }
 
 // Shorts pricing (1 Short is about Rs 1, same convention as shortsConfig.js)
-/** Margin over wholesale AI cost (+50% margin). */
-export const SHORTS_MARGIN = 1.5;
-export const MIN_REEL_SHORTS = 2;
+/** Margin over wholesale AI cost (+70% margin = +50% base + 20% extra for Z Animator & Z Editor). */
+export const SHORTS_MARGIN = 1.7;
+export const MIN_REEL_SHORTS = 3;
 
 /** USD / 1M tokens by engine id (spark = free Meta engine). */
 const ENGINE_RATES: Record<string, { input: number; output: number }> = {

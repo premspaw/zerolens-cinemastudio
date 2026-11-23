@@ -20,7 +20,7 @@ import {
   extractAudioOnlyFromFile,
 } from '../shared/media.js';
 import { buildTokenUsage, addTokenUsage } from '../shared/tokenUsage.js';
-import { calculateVertexShortsCost } from '../../../lib/vertexTokenPricing.js';
+import { calculateVertexShortsCost, Z_STUDIO_MARGIN_MULTIPLIER } from '../../../lib/vertexTokenPricing.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -581,6 +581,7 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       inputTokens: totalTokenUsage?.promptTokens || 0,
       outputTokens: totalTokenUsage?.completionTokens || 0,
       ttsSeconds: finalDuration,
+      marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
       minShorts: Math.max(2, generatedImageCount),
     });
 

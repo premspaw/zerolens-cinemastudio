@@ -85,7 +85,7 @@ import { renderServerSideStoryMp4 } from './edits/storyteller/storytellerRender.
 
 export { renderServerSideStoryMp4 };
 import { estimateTokensFromText, buildTokenUsage, addTokenUsage } from './edits/shared/tokenUsage.js';
-import { calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
+import { calculateVertexShortsCost, Z_STUDIO_MARGIN_MULTIPLIER } from '../lib/vertexTokenPricing.js';
 
 export { estimateTokensFromText, buildTokenUsage, addTokenUsage };
 import {
@@ -786,6 +786,7 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
       model: llmResult.modelUsed || process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
       inputTokens: tokenUsage?.promptTokens || 0,
       outputTokens: tokenUsage?.completionTokens || 0,
+      marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
       minShorts: 1,
     });
     const generationLogId = await logGenerationLog(deps, {
@@ -1595,6 +1596,7 @@ Ensure every beat dispatches a distinct visual composition. Return ONLY the comp
       model: modelUsed || process.env.CODER_MODEL || 'gemini-4-neon',
       inputTokens: totalTokenUsage?.promptTokens || 0,
       outputTokens: totalTokenUsage?.completionTokens || 0,
+      marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
       minShorts: 1,
     });
 
@@ -2215,6 +2217,7 @@ Return JSON with:
       inputTokens: storyTokenUsage.promptTokens,
       outputTokens: storyTokenUsage.completionTokens,
       ttsSeconds: finalDuration,
+      marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
       minShorts: Math.max(2, completedScenes.length),
     });
 

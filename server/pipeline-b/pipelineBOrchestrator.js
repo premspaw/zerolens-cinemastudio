@@ -22,7 +22,7 @@ import {
   buildWordDrivenCutEdl,
   tightenEdlInternalPausesAndFillers,
 } from './media/wordTranscriber.js';
-import { mergeTokenUsages, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
+import { mergeTokenUsages, calculateVertexShortsCost, Z_STUDIO_MARGIN_MULTIPLIER } from '../lib/vertexTokenPricing.js';
 import { buildVisualSegmentsFromManifest } from './brain/visualSegmentPlanner.js';
 
 export async function executePipelineBRun({
@@ -359,7 +359,7 @@ export async function executePipelineBRun({
     } catch {}
   }
 
-  // Stage 8: Final Packaging, Token Accounting & +50% Margin Shorts Calculation
+  // Stage 8: Final Packaging, Token Accounting & +70% Margin Shorts Calculation (+50% base + 20% extra for Z Editor)
   const hydrogenTokenEntries = logEntries.filter((l) => l.event === 'HYDROGEN_TOKEN_USAGE').map((l) => l.meta);
   const tokenUsage = mergeTokenUsages([manifest?.tokenUsage, ...hydrogenTokenEntries]);
   const costBreakdown = calculateVertexShortsCost({
@@ -369,6 +369,7 @@ export async function executePipelineBRun({
     asrSeconds: Number(probe?.duration) || 0,
     asrProvider: asr?.source === 'whisper' ? 'whisper' : 'deepgram',
     infraSeconds: Number(probe?.duration) || 0,
+    marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
     minShorts: 2,
   });
 

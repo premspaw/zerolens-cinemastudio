@@ -29,6 +29,7 @@ import { calcReelShorts } from "../lib/pricing";
 import { spliceSparkCodeBeats } from "../utils/spliceSparkCodeBeats";
 import { useAppStore } from "../../../store";
 import { getApiUrl } from "../../../config/apiConfig";
+import { SHORTS_COST } from "../../../config/shortsConfig";
 import { canShareVideoFiles, getMobilePlatformInfo } from "../utils/mobileGallerySave";
 import type { CreditNotificationState } from "../components/StudioCreditNotification";
 
@@ -2992,10 +2993,11 @@ export function useZeroEditsStudio() {
         return;
       }
 
+      const autoEditShortsCost = SHORTS_COST.zeroedits_story_render;
       if (!canAfford("zeroedits_story_render")) {
         notifyCredits({
           type: "error",
-          amount: 5,
+          amount: autoEditShortsCost,
           reason: "Insufficient Shorts for Auto-Edit",
           message: "Please top up Shorts",
         });
@@ -3004,7 +3006,7 @@ export function useZeroEditsStudio() {
           {
             id: `bot-${Date.now()}`,
             role: "assistant",
-            text: "⚠️ Insufficient Shorts credits (5⚡ required for Auto-Edit). Please top up Shorts to continue.",
+            text: `⚠️ Insufficient Shorts credits (${autoEditShortsCost}⚡ required for Auto-Edit). Please top up Shorts to continue.`,
             generationStatus: "error",
           },
         ]);
@@ -3017,7 +3019,7 @@ export function useZeroEditsStudio() {
         autoEditInFlight.current = false;
         notifyCredits({
           type: "error",
-          amount: 5,
+          amount: autoEditShortsCost,
           reason: "Could not deduct Shorts",
           message: "Sign in or top up balance",
         });
@@ -3034,7 +3036,7 @@ export function useZeroEditsStudio() {
       }
       notifyCredits({
         type: "spent",
-        amount: 5,
+        amount: autoEditShortsCost,
         reason: "Auto-Edit studio render",
       });
 
