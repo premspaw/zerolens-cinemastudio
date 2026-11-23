@@ -224,6 +224,9 @@ export const SEO_ROUTE_META = {
 
 const EXTRA_SITEMAP_URLS = [
   { loc: `${BASE_URL}/higgsfield-alternative`, priority: '0.9', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/ai-video-generator-india`, priority: '0.9', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/ai-reel-editor`, priority: '0.9', changefreq: 'weekly' },
+  { loc: `${BASE_URL}/ecommerce-product-ads`, priority: '0.9', changefreq: 'weekly' },
   { loc: `${BASE_URL}/food`, priority: '0.8', changefreq: 'weekly' },
   { loc: `${BASE_URL}/fashion`, priority: '0.8', changefreq: 'weekly' },
   { loc: `${BASE_URL}/real-estate`, priority: '0.8', changefreq: 'weekly' },
@@ -266,6 +269,9 @@ function buildSsrFallbackHtml(routePath, meta) {
     `<a href="/ai-influencer" style="color:#c8f135">AI Influencer</a>` +
     `<a href="/pricing" style="color:#c8f135">Pricing</a>` +
     `<a href="/higgsfield-alternative" style="color:#c8f135">Higgsfield Alternative</a>` +
+    `<a href="/ai-video-generator-india" style="color:#c8f135">AI Video Generator India</a>` +
+    `<a href="/ai-reel-editor" style="color:#c8f135">AI Reel Editor Guide</a>` +
+    `<a href="/ecommerce-product-ads" style="color:#c8f135">Ecommerce Product Ads</a>` +
     `</nav>` +
     `</main>`
   );

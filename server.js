@@ -801,6 +801,16 @@ app.get('/sitemap.xml', (req, res) => {
     return res.send(generateDynamicSitemapXml());
 });
 
+// IndexNow ownership verification key file (Option 1: root /{key}.txt)
+const INDEXNOW_KEY = (process.env.INDEXNOW_KEY || '7f4e9b2c1a8d60e53b9f1c4d2e8a706b').trim();
+if (/^[a-zA-Z0-9-]{8,128}$/.test(INDEXNOW_KEY)) {
+    app.get(`/${INDEXNOW_KEY}.txt`, (req, res) => {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.send(INDEXNOW_KEY);
+    });
+}
+
 // Serve the static, crawlable industry pages before the generic static middleware
 // so their slash and non-slash forms share the canonical page response.
 app.get('/real-estate', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'real-estate', 'index.html')));
@@ -808,6 +818,9 @@ app.get('/fashion', (req, res) => res.set('Cache-Control', 'no-cache, no-store, 
 app.get('/food', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'food', 'index.html')));
 app.get('/cinema', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'cinema', 'index.html')));
 app.get('/higgsfield-alternative', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'higgsfield-alternative', 'index.html')));
+app.get('/ai-video-generator-india', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ai-video-generator-india', 'index.html')));
+app.get('/ai-reel-editor', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ai-reel-editor', 'index.html')));
+app.get('/ecommerce-product-ads', (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile(path.join(__dirname, 'public', 'ecommerce-product-ads', 'index.html')));
 
 // Serve public static assets (logos, favicons, challenge verification files) directly
 app.use(express.static(path.join(__dirname, 'public'), {

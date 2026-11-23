@@ -32,6 +32,7 @@ dist-ssr
 *.txt
 !public/robots.txt
 !public/llms.txt
+!public/7f4e9b2c1a8d60e53b9f1c4d2e8a706b.txt
 *.log
 
 # Generated assets

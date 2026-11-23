@@ -24,6 +24,9 @@
 ## Comparison & Industry Pages
 
 - [Higgsfield AI Alternative](https://zerolens.in/higgsfield-alternative): Side-by-side comparison of ZeroLens vs. Higgsfield AI (Cinema Studio, Consistent Characters, UGC Ads, Kinetic Reel Editor, Pay-As-You-Go Pricing).
+- [AI Video Generator India](https://zerolens.in/ai-video-generator-india): Pay-as-you-go AI video studio built for Indian creators, D2C brands, and regional language reels.
+- [AI Reel Editor Guide](https://zerolens.in/ai-reel-editor): Automatic jump cuts, Hormozi-style kinetic captions, animated B-roll, and 9:16 MP4 export for Reels, Shorts & TikTok.
+- [AI Ecommerce Product Ads](https://zerolens.in/ecommerce-product-ads): 5-beat 360° turntable commercials and UGC product ads for Shopify, Amazon, Flipkart, and Meta Ads.
 - [AI food videos](https://zerolens.in/food): Food, restaurant, and menu video workflow.
 - [AI fashion videos](https://zerolens.in/fashion): Fashion reels, lookbooks, and product lifestyle videos.
 - [Real estate videos](https://zerolens.in/real-estate): Property tours and real estate marketing videos.
