@@ -27,11 +27,12 @@ export default function YourVoiceHeader({
   shorts,
   studioMode,
   setStudioMode,
+  ttsEngine,
   clonedVoicesCount = 0,
   elevenLabsConfigured = true,
 }) {
   return (
-    <header className="shrink-0 border-b border-white/[0.08] bg-[#0C0C0E] z-20 font-['Poppins',sans-serif]">
+    <header className="shrink-0 w-full max-w-full overflow-x-hidden border-b border-white/[0.08] bg-[#0C0C0E] z-20 font-['Poppins',sans-serif]">
       {/* Top Bar */}
       <div className="min-h-12 sm:h-14 px-3 py-1.5 sm:px-6 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -45,7 +46,7 @@ export default function YourVoiceHeader({
                 Voice Studio
               </h1>
               <span className="hidden sm:inline-flex text-[8px] font-black uppercase tracking-widest bg-[#D5FF40]/15 text-[#D5FF40] px-2 py-0.5 rounded-full border border-[#D5FF40]/30">
-                ElevenLabs
+                {studioMode === 'tts' && ttsEngine === 'gemini' ? 'Google TTS' : 'ElevenLabs'}
               </span>
             </div>
             <p className="text-[10px] text-[#C0C2B8] truncate hidden sm:block">

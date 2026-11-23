@@ -114,8 +114,8 @@ export default function YourVoiceFeed({
   textareaRef
 }) {
   return (
-    <main className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 sm:px-6 md:px-8 py-6 space-y-6 font-['Poppins',sans-serif]">
-      <div className="max-w-4xl mx-auto w-full space-y-6">
+    <main className="flex-1 min-h-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-y-contain custom-scrollbar px-2.5 sm:px-6 md:px-8 py-4 sm:py-6 space-y-5 font-['Poppins',sans-serif]">
+      <div className="max-w-4xl mx-auto w-full min-w-0 space-y-5">
         
         {/* Welcome Screen / Empty State */}
         {history.length === 0 && !loadingHistory && (

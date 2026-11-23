@@ -383,10 +383,53 @@ export function useYourVoiceStudio() {
         return;
       }
 
-      // 2. ElevenLabs Text-to-Speech (default & only TTS engine)
-      const activeVoice = currentElevenVoiceObj;
-      const langObj = LANGUAGES.find(l => l.value === selectedLanguage);
-      const resp = await fetch(getApiUrl('/api/elevenlabs/tts'), {
+      // 2. ElevenLabs Text-to-Speech
+      if (ttsEngine === 'elevenlabs') {
+        const activeVoice = currentElevenVoiceObj;
+        const langObj = LANGUAGES.find(l => l.value === selectedLanguage);
+        const resp = await fetch(getApiUrl('/api/elevenlabs/tts'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            prompt: prompt.trim(),
+            voiceId: activeVoice?.voice_id || selectedElevenVoiceId,
+            voiceName: activeVoice?.name || 'ElevenLabs Voice',
+            modelId: elevenModelId,
+            stability: elevenStability,
+            similarityBoost: elevenSimilarity,
+            style: elevenStyle,
+            useSpeakerBoost: elevenSpeakerBoost,
+            speed: elevenSpeed,
+            language: selectedLanguage,
+            languageCode: langObj?.code || '',
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'ElevenLabs TTS failed.');
+
+        if (typeof data.newBalance === 'number') {
+          useAppStore.setState({ userShorts: data.newBalance });
+        }
+        setPrompt('');
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+        appendAndPlay(
+          {
+            ...data,
+            id: data.id || `el_tts_${Date.now()}`,
+            url: data.url,
+            provider: 'elevenlabs',
+            mode: 'tts',
+          },
+          `Voice generated!${chargedMsg}`
+        );
+        return;
+      }
+
+      // 3. Google TTS (Vertex AI Gemini TTS)
+      const resp = await fetch(getApiUrl('/api/generate-voice'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -394,36 +437,49 @@ export function useYourVoiceStudio() {
         },
         body: JSON.stringify({
           prompt: prompt.trim(),
-          voiceId: activeVoice?.voice_id || selectedElevenVoiceId,
-          voiceName: activeVoice?.name || 'ElevenLabs Voice',
-          modelId: elevenModelId,
-          stability: elevenStability,
-          similarityBoost: elevenSimilarity,
-          style: elevenStyle,
-          useSpeakerBoost: elevenSpeakerBoost,
-          speed: elevenSpeed,
+          voiceName,
+          model,
+          style: selectedStyle,
+          pace: selectedPace,
+          accent: selectedAccent,
           language: selectedLanguage,
-          languageCode: langObj?.code || '',
+          userId: userProfile?.id,
         }),
       });
+
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'ElevenLabs TTS failed.');
+      if (!resp.ok) {
+        throw new Error(data.error || 'Failed to generate Google TTS speech.');
+      }
 
       if (typeof data.newBalance === 'number') {
         useAppStore.setState({ userShorts: data.newBalance });
       }
-      setPrompt('');
-      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
-      appendAndPlay(
-        {
-          ...data,
-          id: data.id || `el_tts_${Date.now()}`,
-          url: data.url,
-          provider: 'elevenlabs',
+      if (data.url) {
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+        const newItem = {
+          id: data.id || `tts_${Date.now()}`,
+          provider: 'gemini',
           mode: 'tts',
-        },
-        `Voice generated!${chargedMsg}`
-      );
+          prompt: prompt.trim(),
+          voiceName,
+          model,
+          style: selectedStyle,
+          pace: selectedPace,
+          accent: selectedAccent,
+          language: selectedLanguage,
+          format: '24kHz PCM WAV',
+          url: data.url,
+          timestamp: Date.now(),
+          creditsCharged: data.creditsCharged,
+          tokens: data.tokens,
+          pricing: data.pricing,
+        };
+        setPrompt('');
+        appendAndPlay(newItem, `Google TTS generated!${chargedMsg}`);
+      } else {
+        throw new Error('No audio URL returned.');
+      }
     } catch (err) {
       console.error('[Voice Generation Error]:', err);
       if (showToast) showToast(`Generation failed: ${err.message}`, 'error');

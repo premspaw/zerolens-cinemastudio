@@ -13,7 +13,7 @@ export default function YourVoice() {
   const isAudioToolMode = studio.studioMode === 'voice-changer' || studio.studioMode === 'audio-isolation';
 
   return (
-    <div className="h-full w-full flex flex-col bg-[#0C0C0E] text-white select-none overflow-hidden relative font-['Poppins',sans-serif]">
+    <div className="h-full w-full max-w-full flex flex-col bg-[#0C0C0E] text-white select-none overflow-hidden overscroll-none relative font-['Poppins',sans-serif]">
       {/* Top Header Bar + Studio Mode Switcher */}
       <YourVoiceHeader
         setIsSettingsOpen={studio.setIsSettingsOpen}
