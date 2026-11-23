@@ -410,7 +410,9 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
       }
 
       const inputFiles = [];
-      const res = videoResolution === '1080p' ? '1920x1080' : '1280x720';
+      // Cap FFmpeg.wasm fallback at 720p (1080p x 30s can exceed browser WASM memory) and match server 30fps / 48kHz / setsar=1 parity
+      const isPortrait = ctxRef.current.aspectRatio !== '16:9';
+      const res = isPortrait ? '720x1280' : '1280x720';
       const [width, height] = res.split('x');
 
       for (let i = 0; i < itemsToProcess.length; i++) {
@@ -422,17 +424,16 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
         await ffmpeg.writeFile(inputName, fileData);
 
         if (item.type === 'video') {
-          // Trim and normalize video
+          // Trim and normalize video to match server pipeline parity (fps=30, setsar=1, yuv420p, 48kHz stereo)
           await ffmpeg.exec([
             '-ss', item.start.toString(),
             '-to', item.end.toString(),
             '-i', inputName,
-            '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
-            '-r', '30',
+            '-vf', `fps=30,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`,
             '-c:v', 'libx264',
             '-preset', 'ultrafast',
             '-c:a', 'aac',
-            '-ar', '44100',
+            '-ar', '48000',
             '-ac', '2',
             outputName
           ]);
@@ -446,11 +447,11 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
             '-i', `color=c=black:s=${res}:r=30`,
             '-i', inputName,
             '-t', duration.toString(),
-            '-vf', 'format=yuv420p',
+            '-vf', 'setsar=1,format=yuv420p',
             '-c:v', 'libx264',
             '-preset', 'ultrafast',
             '-c:a', 'aac',
-            '-ar', '44100',
+            '-ar', '48000',
             '-ac', '2',
             '-shortest',
             outputName
@@ -459,15 +460,10 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
         inputFiles.push(outputName);
       }
 
-      // Merge command with crossfades
+      // Merge command with matched 0.12s xfade + acrossfade (zero A/V sync drift)
       if (inputFiles.length === 1) {
         await ffmpeg.exec(['-i', inputFiles[0], '-c', 'copy', 'final.mp4']);
       } else {
-        // For multiple files, we'll use xfade. 
-        // This is complex for many files, so we'll use a simpler approach: 
-        // Sequential crossfades or just a clean concat if it's too many.
-        // Let's try a sequential approach for up to 10 clips, otherwise fallback to concat.
-        
         if (!useCrossfade) {
           const videoInputs = inputFiles.map((_, i) => `[${i}:v:0][${i}:a:0]`).join('');
           await ffmpeg.exec([
@@ -478,16 +474,17 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
             '-c:v', 'libx264',
             '-preset', 'ultrafast',
             '-c:a', 'aac',
+            '-ar', '48000',
+            '-ac', '2',
             'final.mp4'
           ]);
         } else if (inputFiles.length <= 10) {
           let filterComplex = '';
           let lastOutput = '[0:v]';
           let lastAudio = '[0:a]';
-          const transitionDuration = 0.5; // 0.5s crossfade
+          const transitionDuration = 0.12; // Matched 120ms video+audio crossfade (zero lip-sync slip)
           let accumulatedOffset = 0;
 
-          // We need to know durations of each processed clip
           const durations = itemsToProcess.map(item => item.end - item.start);
 
           for (let i = 0; i < inputFiles.length - 1; i++) {
@@ -498,14 +495,14 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
             
             accumulatedOffset += durations[i] - transitionDuration;
             
-            filterComplex += `${lastOutput}${nextInput}xfade=transition=fade:duration=${transitionDuration}:offset=${accumulatedOffset}[${outputName}];`;
-            filterComplex += `${lastAudio}${nextAudio}acrossfade=d=${transitionDuration}[${audioOutputName}];`;
+            filterComplex += `${lastOutput}${nextInput}xfade=transition=fade:duration=${transitionDuration}:offset=${accumulatedOffset.toFixed(3)}[${outputName}];`;
+            filterComplex += `${lastAudio}${nextAudio}acrossfade=d=${transitionDuration}:c1=tri:c2=tri[${audioOutputName}];`;
             
             lastOutput = `[${outputName}]`;
             lastAudio = `[${audioOutputName}]`;
           }
 
-          const inputs = inputFiles.flatMap((f, i) => ['-i', f]);
+          const inputs = inputFiles.flatMap((f) => ['-i', f]);
           await ffmpeg.exec([
             ...inputs,
             '-filter_complex', filterComplex.slice(0, -1),
@@ -514,6 +511,8 @@ export function createUGCAdminAndTimelineActions(ctxRef: React.MutableRefObject<
             '-c:v', 'libx264',
             '-preset', 'ultrafast',
             '-c:a', 'aac',
+            '-ar', '48000',
+            '-ac', '2',
             'final.mp4'
           ]);
         } else {

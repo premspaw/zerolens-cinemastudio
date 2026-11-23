@@ -14,6 +14,63 @@ const __dirname = path.dirname(__filename);
 // Set ffmpeg path
 ffmpeg.setFfmpegPath(ffmpegStatic);
 
+function probeClipDurationSec(filePath, fallbackSec = 15) {
+    return new Promise((resolve) => {
+        ffmpeg.ffprobe(filePath, (err, meta) => {
+            if (err) return resolve(fallbackSec);
+            const dur = Number(meta?.format?.duration);
+            if (Number.isFinite(dur) && dur > 0.5) return resolve(dur);
+            const streamDur = Number(meta?.streams?.find((s) => Number(s.duration) > 0.5)?.duration);
+            resolve(Number.isFinite(streamDur) && streamDur > 0.5 ? streamDur : fallbackSec);
+        });
+    });
+}
+
+/**
+ * Two-pass EBU R128 loudness normalization (I=-14 LUFS, linear=true, resampled to 48kHz)
+ * run ONCE on the joined master output with -c:v copy so speech never pumps and seams never jump.
+ */
+async function applyTwoPassLinearLoudnorm(inputPath, outputPath) {
+    let stderrLog = '';
+    await new Promise((resolve, reject) => {
+        ffmpeg(inputPath)
+            .audioFilters('loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json')
+            .outputOptions(['-vn', '-f', 'null'])
+            .output(process.platform === 'win32' ? 'NUL' : '/dev/null')
+            .on('stderr', (line) => { stderrLog += `${line}\n`; })
+            .on('error', reject)
+            .on('end', resolve)
+            .run();
+    });
+
+    const jsonMatch = stderrLog.match(/\{[\s\S]*?"input_i"[\s\S]*?\}/);
+    let measured = null;
+    if (jsonMatch) {
+        try { measured = JSON.parse(jsonMatch[0]); } catch { measured = null; }
+    }
+
+    const loudnormPass2 = measured && Number.isFinite(Number(measured.input_i))
+        ? `loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=${measured.input_i}:measured_TP=${measured.input_tp}:measured_LRA=${measured.input_lra}:measured_thresh=${measured.input_thresh}:offset=${measured.target_offset}:linear=true,aresample=48000`
+        : 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
+
+    await new Promise((resolve, reject) => {
+        ffmpeg(inputPath)
+            .outputOptions([
+                '-c:v', 'copy',
+                '-af', loudnormPass2,
+                '-c:a', 'aac',
+                '-b:a', '192k',
+                '-ar', '48000',
+                '-ac', '2',
+                '-movflags', '+faststart',
+            ])
+            .on('error', reject)
+            .on('end', resolve)
+            .output(outputPath)
+            .run();
+    });
+}
+
 /**
  * Master Ad Compiler:
  * 1. Generates TTS Voiceover from script.
@@ -102,7 +159,17 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         if (progressCallback) progressCallback(3, 5, 'Assembling cinematic timeline...');
 
         // 3. FFmpeg Processing
+        const joinedRawPath = path.resolve(tempDir, 'joined_raw_ad.mp4');
         const finalOutputPath = path.resolve(tempDir, 'final_ugc_ad.mp4');
+        const probedClipDurations = await Promise.all(
+            videoPaths.map((vp, idx) => {
+                const trim = sceneTrims[idx];
+                if (trim && Number(trim.end) > Number(trim.start)) {
+                    return Promise.resolve(Number(trim.end) - Number(trim.start));
+                }
+                return probeClipDurationSec(vp, 15);
+            })
+        );
         let resolvedMusicPath = bgMusicPath && fs.existsSync(bgMusicPath) ? bgMusicPath : '';
         if (!resolvedMusicPath && storageOptions?.bgMusicUrl && /^https:\/\//i.test(storageOptions.bgMusicUrl)) {
             const musicTarget = path.resolve(tempDir, 'post_mix_music.mp3');
@@ -156,9 +223,9 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             const is1080p = String(storageOptions?.resolution || '720p').toLowerCase() === '1080p';
             const targetW = isLandscape ? (is1080p ? 1920 : 1280) : (is1080p ? 1080 : 720);
             const targetH = isLandscape ? (is1080p ? 1080 : 720) : (is1080p ? 1920 : 1280);
-            const scalePadFilter = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p`;
-            const audioNormFilter = 'aformat=sample_rates=48000:channel_layouts=stereo';
-            const loudnormFilter = 'loudnorm=I=-14:TP=-1.5:LRA=11';
+            const scalePadFilter = `fps=30,scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`;
+            const audioNormFilter = 'aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo';
+            const XFADE_SEC = 0.12;
             const filters = [];
             if (nativeAudio) {
                 const videoLabels = [];
@@ -180,22 +247,26 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     }
                 });
 
-                // Video concat
-                filters.push(`${videoLabels.join('')} concat=n=${videoPaths.length}:v=1:a=0 [v_out]`);
-
-                // Audio join with 120ms crossfade between clips to eliminate audible room-tone steps
-                let joinedNativeLabel = audioLabels[0];
-                if (audioLabels.length > 1) {
-                    let prevLabel = audioLabels[0];
-                    for (let i = 1; i < audioLabels.length; i += 1) {
-                        const nextOut = i === audioLabels.length - 1 ? '[a_native]' : `[a_xf_${i}]`;
-                        filters.push(`${prevLabel}${audioLabels[i]} acrossfade=d=0.12:c1=tri:c2=tri ${nextOut}`);
-                        prevLabel = nextOut;
+                // Matched video xfade + audio acrossfade (both overlap by exact 0.12s -> ZERO A/V lip-sync drift!)
+                let joinedNativeLabel = '[a_native]';
+                if (videoLabels.length > 1) {
+                    let prevV = videoLabels[0];
+                    let prevA = audioLabels[0];
+                    let cumulativeDur = probedClipDurations[0];
+                    for (let i = 1; i < videoLabels.length; i += 1) {
+                        const isLast = i === videoLabels.length - 1;
+                        const nextV = isLast ? '[v_out]' : `[v_xf_${i}]`;
+                        const nextA = isLast ? '[a_native]' : `[a_xf_${i}]`;
+                        const offset = Math.max(0.1, +(cumulativeDur - XFADE_SEC).toFixed(3));
+                        filters.push(`${prevV}${videoLabels[i]} xfade=transition=fade:duration=${XFADE_SEC}:offset=${offset} ${nextV}`);
+                        filters.push(`${prevA}${audioLabels[i]} acrossfade=d=${XFADE_SEC}:c1=tri:c2=tri ${nextA}`);
+                        cumulativeDur = offset + probedClipDurations[i];
+                        prevV = nextV;
+                        prevA = nextA;
                     }
-                    joinedNativeLabel = '[a_native]';
                 } else {
+                    filters.push(`${videoLabels[0]} copy [v_out]`);
                     filters.push(`${audioLabels[0]} acopy [a_native]`);
-                    joinedNativeLabel = '[a_native]';
                 }
 
                 if (hasMusic || hasExternalVoiceTrack) {
@@ -231,9 +302,9 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                         filters.push(`[a_music_raw][a_native_sc] sidechaincompress=threshold=0.03:ratio=6:attack=40:release=300 [a_music_ducked]`);
                         mixInputs.push('[a_native_main]', '[a_music_ducked]');
                     }
-                    filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0,${loudnormFilter} [a_out]`);
+                    filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0 [a_out]`);
                 } else {
-                    filters.push(`${joinedNativeLabel} ${loudnormFilter} [a_out]`);
+                    filters.push(`${joinedNativeLabel} acopy [a_out]`);
                 }
             } else {
                 const voiceIdx = videoPaths.length;
@@ -258,7 +329,7 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     filters.push(`[${soundEffectsIdx}:a] ${audioNormFilter},volume=0.42 [sfx_low]`);
                     mixInputs.push('[sfx_low]');
                 }
-                filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0,${loudnormFilter} [a_out]`);
+                filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0 [a_out]`);
             }
 
             command
@@ -268,9 +339,11 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                 .outputOptions([
                     '-c:v', 'libx264',
                     '-preset', 'medium',
-                    '-crf', '20',
+                    '-crf', '18',
                     '-c:a', 'aac',
                     '-b:a', '192k',
+                    '-ar', '48000',
+                    '-ac', '2',
                     '-pix_fmt', 'yuv420p',
                     '-movflags', '+faststart',
                     ...(Number.isFinite(Number(targetDuration)) && Number(targetDuration) > 0
@@ -283,12 +356,21 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     reject(err);
                 })
                 .on('end', () => {
-                    console.log('[FFMPEG] Render complete');
+                    console.log('[FFMPEG] Join render complete');
                     resolve();
                 })
-                .output(finalOutputPath)
+                .output(joinedRawPath)
                 .run();
         });
+
+        // Two-pass linear loudnorm (-14 LUFS + aresample=48000) run ONCE on the joined master audio
+        try {
+            if (progressCallback) progressCallback(3, 5, 'Applying two-pass linear loudness normalization (-14 LUFS)...');
+            await applyTwoPassLinearLoudnorm(joinedRawPath, finalOutputPath);
+        } catch (lnErr) {
+            console.warn('[FFMPEG] Two-pass loudnorm skipped; using joined master:', lnErr?.message || lnErr);
+            fs.copyFileSync(joinedRawPath, finalOutputPath);
+        }
 
         if (progressCallback) progressCallback(4, 5, 'Vaulting final asset...');
 

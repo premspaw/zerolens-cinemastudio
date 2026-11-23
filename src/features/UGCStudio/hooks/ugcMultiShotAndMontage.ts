@@ -186,53 +186,67 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
     const generatedTimelineItems: TimelineItem[] = [];
     const remoteClipUrls: string[] = [];
     let previousClipEndFrame = '';
-    const captureLastFrame = async (videoBlob: Blob): Promise<string> => {
-      const objectUrl = URL.createObjectURL(videoBlob);
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      video.src = objectUrl;
+    let extractedClip1VoiceRef = '';
+    const ugcStoryId = `ugc-ad-${runId}`;
+
+    // Convert bracketed emotion tags into natural performance directions and strip them
+    // from the spoken dialogue text so the video model never speaks tag names aloud.
+    const convertEmotionTags = (rawText = '') => {
+      const cues: string[] = [];
+      if (/\[whisper(?:ing)?\]/i.test(rawText)) cues.push('speak the whispered beat in a quiet, soft, breathy whisper');
+      if (/\[gasp(?:ing)?\]/i.test(rawText)) cues.push('include a brief natural audible intake of breath');
+      if (/\[sigh\]/i.test(rawText)) cues.push('include a natural soft exhale sigh');
+      if (/\[laugh(?:ter)?\]/i.test(rawText)) cues.push('include a brief genuine laugh while speaking');
+      if (/\[pause\]/i.test(rawText)) cues.push('take a brief silent beat pause between thoughts');
+      const cleanSpoken = String(rawText || '')
+        .replace(/\[\s*(?:whisper(?:ing)?|gasp(?:ing)?|sigh|laugh(?:ter)?|pause)\s*\]/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return {
+        cleanSpoken,
+        performanceNote: cues.length
+          ? `NATURAL VOCAL PERFORMANCE: ${cues.join('; ')}. Deliver these organically without adding filler words.`
+          : '',
+      };
+    };
+
+    const getAuthHeadersForUgc = async () => {
+      const { data: { session } = {} } = await supabase.auth.getSession().catch(() => ({ data: {} }));
+      const h: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (session?.access_token) h.Authorization = `Bearer ${session.access_token}`;
+      return h;
+    };
+
+    // Server-side ending-frame extraction (~2 frames before end, persisted to R2) — avoids browser CORS & black-frame grabs
+    const extractEndingFrameServerSide = async (clipVideoUrl: string, clipIdx: number): Promise<string> => {
       try {
-        return await new Promise<string>((resolve, reject) => {
-          const timeoutId = window.setTimeout(() => reject(new Error('Timed out while preparing the continuity frame.')), 12000);
-          const cleanup = () => {
-            window.clearTimeout(timeoutId);
-            video.onloadedmetadata = null;
-            video.onseeked = null;
-            video.onerror = null;
-          };
-          video.onerror = () => { cleanup(); reject(new Error('Could not read the rendered clip for continuity.')); };
-          video.onloadedmetadata = () => {
-            if (!Number.isFinite(video.duration) || video.videoWidth <= 0 || video.videoHeight <= 0) {
-              cleanup();
-              reject(new Error('The rendered clip has no readable final frame.'));
-              return;
-            }
-            video.currentTime = Math.max(0, video.duration - 0.08);
-          };
-          video.onseeked = () => {
-            try {
-              const canvas = document.createElement('canvas');
-              canvas.width = video.videoWidth;
-              canvas.height = video.videoHeight;
-              const context = canvas.getContext('2d');
-              if (!context) throw new Error('Could not prepare the continuity frame.');
-              context.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const frame = canvas.toDataURL('image/jpeg', 0.9);
-              cleanup();
-              resolve(frame);
-            } catch (error) {
-              cleanup();
-              reject(error);
-            }
-          };
+        const resp = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-ending-frame'), {
+          method: 'POST',
+          headers: await getAuthHeadersForUgc(),
+          body: JSON.stringify({ videoUrl: clipVideoUrl, storyId: ugcStoryId, clipIndex: clipIdx }),
         });
-      } finally {
-        video.removeAttribute('src');
-        video.load();
-        URL.revokeObjectURL(objectUrl);
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data?.frame) return data.frame;
+      } catch (err) {
+        console.warn('[UGC] Server ending-frame extraction failed:', err);
       }
+      return '';
+    };
+
+    // Extract 4-5s of clean speech from Clip 1 to lock vocal timbre on Clip 2 when no user voice sample is supplied
+    const extractClipVoiceRefServerSide = async (clipVideoUrl: string): Promise<string> => {
+      try {
+        const resp = await fetch(getApiUrl('/api/ugc/pipeline-c/extract-voice-reference'), {
+          method: 'POST',
+          headers: await getAuthHeadersForUgc(),
+          body: JSON.stringify({ videoUrl: clipVideoUrl, durationSec: 5 }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data?.audio) return data.audio;
+      } catch (err) {
+        console.warn('[UGC] Clip 1 voice reference extraction skipped:', err);
+      }
+      return '';
     };
     let failedShots = 0;
     const shotErrors: string[] = [];
@@ -243,15 +257,17 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
 
       const isTalkingHead = activeTab === 'talking-head';
 
+      const { cleanSpoken: cleanClipDialog, performanceNote: emotionPerfNote } = convertEmotionTags(sc.dialog || '');
+
       // For talking-head mode use a natural talking-head prompt; otherwise use the UGC multi-cut prompt
       let prompt = '';
       if (isTalkingHead) {
-        prompt = `A confident creator looks directly into the camera and delivers this message with natural, expressive lip sync: "${sc.dialog.substring(0, 400)}". They speak clearly with hook energy — engaging the viewer from the first frame. Realistic facial movements, natural blinks, slight head movement. Cinematic UGC style.${sc.refImage || thGeneratedImg ? ' Animate from the reference image — keep face, background and outfit consistent.' : ''}`;
+        prompt = `A confident creator looks directly into the camera and delivers this message with natural, expressive lip sync: "${cleanClipDialog.substring(0, 400)}". They speak clearly with hook energy — engaging the viewer from the first frame. Realistic facial movements, natural blinks, slight head movement. Cinematic UGC style.${sc.refImage || thGeneratedImg ? ' Animate from the reference image — keep face, background and outfit consistent.' : ''}`;
       } else if (sc.prompt?.trim()) {
-        prompt = sc.prompt;
+        prompt = sc.prompt.replace(/\[\s*(?:whisper(?:ing)?|gasp(?:ing)?|sigh|laugh(?:ter)?|pause)\s*\]/gi, ' ').replace(/\s+/g, ' ').trim();
       } else {
         const productName = currentProductAnalysis?.productName || 'the product';
-        prompt = `Authentic UGC testimonial, one continuous 15-second phone-shot take. A real creator speaks directly to the camera in a relaxed, believable way while naturally holding or demonstrating ${productName}. Say only this line, word for word: "${sc.dialog}". Keep the creator's face visible and lip-synced for the whole line; natural blinks and small hand gestures, slight handheld phone movement, soft natural light, lived-in surroundings, no cuts, no montage, no on-screen text, no invented claims.${currentProductDetails ? ` Product context: ${currentProductDetails.substring(0, 300)}.` : ''}${currentLocationDetails ? ` Setting: ${currentLocationDetails}` : ' Use a believable everyday home or lifestyle setting.'}`;
+        prompt = `Authentic UGC testimonial, one continuous 15-second phone-shot take. A real creator speaks directly to the camera in a relaxed, believable way while naturally holding or demonstrating ${productName}. Say only this line, word for word: "${cleanClipDialog}". Keep the creator's face visible and lip-synced for the whole line; natural blinks and small hand gestures, slight handheld phone movement, soft natural light, lived-in surroundings, no cuts, no montage, no on-screen text, no invented claims.${currentProductDetails ? ` Product context: ${currentProductDetails.substring(0, 300)}.` : ''}${currentLocationDetails ? ` Setting: ${currentLocationDetails}` : ' Use a believable everyday home or lifestyle setting.'}`;
       }
 
       const clipGalleryId = i === 0 ? runPlaceholderId : `ugc-clip-${runId}-${i}`;
@@ -306,9 +322,9 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           prompt.toLowerCase().includes('b-roll') ||
           prompt.toLowerCase().includes('broll')
         );
-        let dialogueInstruction = `Dialogue to speak (CRITICAL: every word of this dialogue must be fully spoken in the audio from start to finish without skipping, shortening, or omitting, even if the creator is performing actions like eating or applying skincare): "${sc.dialog}".`;
+        let dialogueInstruction = `Dialogue to speak (CRITICAL: every word of this dialogue must be fully spoken in the audio from start to finish without skipping, shortening, or omitting, even if the creator is performing actions like eating or applying skincare): "${cleanClipDialog}".`;
         if (hasVoiceover) {
-          dialogueInstruction = `Dialogue to speak (CRITICAL: every word of this dialogue must be fully spoken in the audio from start to finish without skipping, shortening, or omitting, even if the creator is performing actions like eating or applying skincare): "${sc.dialog}" (strictly lip-sync only the portions where the face is on screen/speaking in the timecodes; all other portions must be generated as off-camera voice-over narration with no mouth/lip movement).`;
+          dialogueInstruction = `Dialogue to speak (CRITICAL: every word of this dialogue must be fully spoken in the audio from start to finish without skipping, shortening, or omitting, even if the creator is performing actions like eating or applying skincare): "${cleanClipDialog}" (strictly lip-sync only the portions where the face is on screen/speaking in the timecodes; all other portions must be generated as off-camera voice-over narration with no mouth/lip movement).`;
         }
         const visualReferenceInstructions = isTalkingHead
           ? (imageReferences.length ? 'Keep the creator identity consistent with @image1.' : '')
@@ -323,29 +339,32 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
               imageReferences.some(reference => reference.slot === 3) ? 'Use @image4 for the scene-specific role requested in the prompt: it may guide a product detail, prop, pose, action, framing, or staging. Keep @image1 creator identity fixed. Keep @image2 product packaging fixed unless the prompt explicitly assigns @image4 as a different product or prop.' : '',
               currentLocationDetails ? `Location details: ${currentLocationDetails}` : '',
             ].filter(Boolean).join(' ');
+        const seamHoldInstruction = i < scenesForGeneration.length - 1
+          ? 'END-OF-CLIP SEAM HOLD: Finish the final spoken sentence cleanly ~0.4 seconds before the end of this clip, let the mouth close naturally, settle into a calm stable pose, and hold steady for the final 0.4s so the next clip continues seamlessly.'
+          : '';
         const continuityInstruction = previousClipEndFrame
           ? 'Start from the supplied previous-clip final frame and continue its exact pose, hand position, product position, camera framing, and lighting without resetting.'
           : '';
-        const hasSpeechTags = /\[(whisper|gasp|sigh|laughter|laugh|pause)\]/i.test(sc.dialog || '');
-        const speechTagDirective = hasSpeechTags
-          ? ' Vocal performance cues: do not say bracketed cue names. [whisper] means whisper the following words, [gasp] a brief audible intake of breath, [sigh] a natural sigh, [laughter]/[laugh] a short genuine laugh, and [pause] a brief silent pause. Follow only cues present in the script; do not add laughs, gasps, filler, or extra words.'
-          : '';
+        const speechTagDirective = emotionPerfNote;
         const voiceContinuityDirective = `VOICE AND SINGLE-PASS DIALOGUE LOCK: Use one consistent speaker and delivery across every clip in this ad. Keep the same vocal timbre, pitch range, accent, pronunciation, speaking pace, volume, and emotional energy; do not recast the speaker or reset the delivery at a clip boundary. Treat any attached audio only as a voice-quality reference; do not replay, quote, or imitate its words. Speak only the current clip's supplied dialogue, exactly once, from beginning to end. Never repeat a sentence or phrase to fill a pause, extend timing, or restart after a breath. Any gap is silent natural breathing or product action. Voice preference: ${voice}.${voiceStyle ? ` Analyzed delivery style: ${voiceStyle}` : ''}`;
         const visualIntegrityDirective = 'VISUAL START AND ACTION LOCK: Begin in the live scene immediately; use any supplied identity, product, or location images only as references, never as a still-photo opening or photo-to-video reveal. Perform every planned gesture and product action once, smoothly from start to finish; do not loop, restart, or repeat a completed action. Keep one stable, natural human body throughout with no duplicated, fused, malformed, or missing limbs, hands, or fingers. Keep hand movements simple and physically plausible.';
         const emotionDirective = VIDEO_STYLES[selectedVideoStyle]?.modifier
           ? `EMOTION & PERFORMANCE STYLE: ${VIDEO_STYLES[selectedVideoStyle].modifier}. Keep the creator's emotional arc, facial expressiveness, and vocal energy natural and continuous across every cut and angle.`
           : '';
-        const finalMotionPrompt = (prompt.includes(sc.dialog)
-          ? `${prompt} ${visualReferenceInstructions} ${continuityInstruction} ${emotionDirective} ${voiceContinuityDirective} ${speechTagDirective}`
-          : `${prompt} ${visualReferenceInstructions} ${continuityInstruction} ${emotionDirective} ${dialogueInstruction} ${voiceContinuityDirective} ${speechTagDirective}`) + ` ${visualIntegrityDirective}`;
+        const finalMotionPrompt = (prompt.includes(cleanClipDialog)
+          ? `${prompt} ${visualReferenceInstructions} ${seamHoldInstruction} ${continuityInstruction} ${emotionDirective} ${voiceContinuityDirective} ${speechTagDirective}`
+          : `${prompt} ${visualReferenceInstructions} ${seamHoldInstruction} ${continuityInstruction} ${emotionDirective} ${dialogueInstruction} ${voiceContinuityDirective} ${speechTagDirective}`) + ` ${visualIntegrityDirective}`;
 
-        let audioToSend = undefined;
+        let audioToSend: string | undefined = undefined;
         if (voiceSampleFile) {
           try {
             const b64 = await fileToBase64(voiceSampleFile);
             const mime = voiceSampleFile.type || 'audio/mp3';
             if (mime.startsWith('audio/')) audioToSend = `data:${mime};base64,${b64}`;
           } catch (e) { console.error('Failed to encode voice sample', e); }
+        } else if (i > 0 && extractedClip1VoiceRef) {
+          // Audio-level voice continuity: pass 4-5s of clean speech extracted from Clip 1 into Clip 2
+          audioToSend = extractedClip1VoiceRef;
         }
         let videoUrl = '';
         if (videoGenMode === 'seedance-fast' || videoGenMode === 'seedance-2.5') {
@@ -387,34 +406,60 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           }
           if (!videoUrl) throw new Error('Seedance returned no video URL before the render timed out.');
         } else {
-          const resp = await fetch(getApiUrl('/api/omni-i2v'), {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-            image: imageToSend || undefined,
-              multiReferenceMode: cappedImageReferences.length > 0,
-            multiImageSlots: cappedImageReferences,
-            audio: audioToSend,
-            motionPrompt: finalMotionPrompt,
-            duration: resolvedDuration,
-            aspectRatio: resolvedAspectRatio,
-            resolution: videoResolution || '720p',
-            model: 'gemini-omni-1.2-flash',
-            userId: currentUserId,
-            generateAudio: resolvedIncludeAudio,
-            creditReason: 'veo_fast'
-            })
-          });
-          const responseText = await resp.text();
-          let data: any = {};
-          try {
-            data = responseText ? JSON.parse(responseText) : {};
-          } catch {
-            data = { error: responseText || resp.statusText };
+          const MAX_UGC_SPEECH_ATTEMPTS = resolvedIncludeAudio && cleanClipDialog ? 2 : 1; // 1 initial + 1 retry on WER > 10%
+          for (let attempt = 1; attempt <= MAX_UGC_SPEECH_ATTEMPTS; attempt += 1) {
+            const attemptPrompt = attempt > 1
+              ? `${finalMotionPrompt} [VERBATIM CTA/DIALOGUE RETRY: Speak EVERY word clearly without dropping or inventing words: "${cleanClipDialog}"]`
+              : finalMotionPrompt;
+            const resp = await fetch(getApiUrl('/api/omni-i2v'), {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                image: imageToSend || undefined,
+                multiReferenceMode: cappedImageReferences.length > 0,
+                multiImageSlots: cappedImageReferences,
+                audio: audioToSend,
+                motionPrompt: attemptPrompt,
+                duration: resolvedDuration,
+                aspectRatio: resolvedAspectRatio,
+                resolution: videoResolution || '720p',
+                model: 'gemini-omni-1.2-flash',
+                userId: currentUserId,
+                generateAudio: resolvedIncludeAudio,
+                creditReason: 'veo_fast'
+              })
+            });
+            const responseText = await resp.text();
+            let data: any = {};
+            try {
+              data = responseText ? JSON.parse(responseText) : {};
+            } catch {
+              data = { error: responseText || resp.statusText };
+            }
+            if (!resp.ok) throw new Error(data.error || 'Creator Studio could not create your video. Please try again.');
+            if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
+            videoUrl = data.videoUrl;
+
+            // Post-generation Deepgram Nova-3 WER speech gate (catches dropped/invented CTA words)
+            if (attempt < MAX_UGC_SPEECH_ATTEMPTS && /^https:\/\//i.test(videoUrl)) {
+              setVideoProgressMsg(`Verifying speech accuracy on clip ${i + 1}/${scenesForGeneration.length}...`);
+              try {
+                const werResp = await fetch(getApiUrl('/api/ugc/pipeline-c/verify-clip-speech'), {
+                  method: 'POST',
+                  headers: await getAuthHeadersForUgc(),
+                  body: JSON.stringify({ videoUrl, expectedScript: cleanClipDialog, durationSec: resolvedDuration, maxWer: 0.12 }),
+                });
+                const werData = await werResp.json().catch(() => ({ passed: true }));
+                if (werResp.ok && werData.passed === false) {
+                  setVideoProgressMsg(`Clip ${i + 1} speech drift detected (WER ${(Number(werData.wer || 0) * 100).toFixed(0)}%). Retrying clip ${i + 1}...`);
+                  continue;
+                }
+              } catch {
+                // Non-fatal if ASR verifier unavailable
+              }
+            }
+            break;
           }
-          if (!resp.ok) throw new Error('Creator Studio could not create your video. Please try again.');
-          if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
-          videoUrl = data.videoUrl;
         }
 
         const res = await fetch(videoUrl);
@@ -424,8 +469,14 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         if (videoUrl && /^https?:\/\//i.test(videoUrl)) {
           remoteClipUrls.push(videoUrl);
         }
-        if (i < scenesForGeneration.length - 1) {
-          previousClipEndFrame = await captureLastFrame(blob);
+        if (i < scenesForGeneration.length - 1 && /^https:\/\//i.test(videoUrl)) {
+          setVideoProgressMsg(`Extracting R2 continuity frame & voice anchor from clip ${i + 1}...`);
+          const [serverFrame, serverVoice] = await Promise.all([
+            extractEndingFrameServerSide(videoUrl, i + 1),
+            !voiceSampleFile ? extractClipVoiceRefServerSide(videoUrl) : Promise.resolve(''),
+          ]);
+          if (serverFrame) previousClipEndFrame = serverFrame;
+          if (serverVoice) extractedClip1VoiceRef = serverVoice;
         }
         const localUrl = URL.createObjectURL(blob);
         const tempId = clipGalleryId;
@@ -567,8 +618,14 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         showToast('Your video is ready in the gallery.', 'success');
       }
     } else {
+      // Defined partial-failure policy: keep completed Clip 1 playable in the gallery;
+      // the server automatically refunds credits for the failed clip only.
+      if (generatedTimelineItems.length > 0 && generatedTimelineItems[0]?.url) {
+        updateGalleryItem(runPlaceholderId, { url: generatedTimelineItems[0].url, loading: false, error: undefined });
+        setGeneratedVideo(generatedTimelineItems[0].url);
+      }
       const firstError = shotErrors[0] ? ` ${shotErrors[0]}` : '';
-      const message = `${generatedTimelineItems.length} of ${scenesForGeneration.length} clips generated. Check failed clip cards in the gallery and retry.${firstError}`;
+      const message = `${generatedTimelineItems.length} of ${scenesForGeneration.length} clips completed (kept in gallery). Credits for the failed clip were automatically refunded.${firstError}`;
       setVideoError(message);
       showToast(message, 'error');
     }

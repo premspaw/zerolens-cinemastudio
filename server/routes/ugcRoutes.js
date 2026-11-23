@@ -2457,13 +2457,15 @@ Return ONLY valid JSON.`
             inputPath = path.join(os.tmpdir(), `pipeline-c-voice-${suffix}.mp4`);
             outputPath = path.join(os.tmpdir(), `pipeline-c-voice-${suffix}.mp3`);
             await fs.promises.writeFile(inputPath, buffer);
+            const clipSec = Math.max(3, Math.min(10, Number(req.body?.durationSec) || 5));
             await new Promise((resolve, reject) => ffmpeg(inputPath)
                 .noVideo()
+                .audioFilters('silenceremove=start_periods=1:start_silence=0.15:start_threshold=-40dB')
                 .audioCodec('libmp3lame')
                 .audioChannels(1)
                 .audioFrequency(24000)
                 .audioBitrate('64k')
-                .duration(10)
+                .duration(clipSec)
                 .output(outputPath)
                 .on('end', resolve)
                 .on('error', reject)
