@@ -54,14 +54,19 @@ export default function StudioSoundDesignPanel({
 }: StudioSoundDesignPanelProps) {
   const [overrides, setOverrides] = useState<Record<number, SceneSoundKind>>({});
   const [muted, setMuted] = useState<Set<number>>(new Set());
-  const [rendering, setRendering] = useState(false);
+  const [generatingBeatIndex, setGeneratingBeatIndex] = useState<number | null>(null);
+  const [cueAudioUrls, setCueAudioUrls] = useState<Record<number, string>>({});
   const [error, setError] = useState("");
-  const renderSeqRef = useRef(0);
   const renderAbortRef = useRef<AbortController | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     return () => {
       try { renderAbortRef.current?.abort(); } catch {}
+      try {
+        previewAudioRef.current?.pause();
+        previewAudioRef.current = null;
+      } catch {}
     };
   }, []);
 
@@ -75,53 +80,53 @@ export default function StudioSoundDesignPanel({
   }, [beats, overrides]);
 
   const activeCues = cues.filter((c) => !muted.has(c.beatIndex));
-  const totalSec = beats.reduce((m, b) => Math.max(m, typeof b.end === "number" ? b.end : 0), 0);
 
-  const renderFullTrack = async (
-    overrideMap: Record<number, SceneSoundKind> = overrides,
-    mutedSet: Set<number> = muted
-  ) => {
-    const seq = ++renderSeqRef.current;
+  const playCuePreview = (cue: StudioSoundCue) => {
+    const generatedUrl = cueAudioUrls[cue.beatIndex];
+    if (generatedUrl) {
+      try {
+        previewAudioRef.current?.pause();
+        const audio = new Audio(generatedUrl);
+        previewAudioRef.current = audio;
+        void audio.play().catch(() => playSceneSound(cue.kind, cue.intensity));
+        return;
+      } catch {}
+    }
+    playSceneSound(cue.kind, cue.intensity);
+  };
+
+  const renderSingleCue = async (cue: StudioSoundCue) => {
+    if (generatingBeatIndex !== null) return;
     try { renderAbortRef.current?.abort(); } catch {}
     const controller = new AbortController();
     renderAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 95000);
-    setRendering(true);
+    const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+    setGeneratingBeatIndex(cue.beatIndex);
     setError("");
     try {
-      const rebuiltCues = planStudioSoundDesign(beats)
-        .map((cue) => {
-          const ov = overrideMap[cue.beatIndex];
-          return ov && ov !== cue.kind
-            ? { ...cue, kind: ov, label: SOUND_LABELS[ov], description: `${SOUND_LABELS[ov]} — scene ${cue.beatIndex + 1} (creator swapped)` }
-            : cue;
-        })
-        .filter((c) => !mutedSet.has(c.beatIndex));
-
-      const hasManualAdjustments = Object.keys(overrideMap).length > 0 || mutedSet.size > 0;
-      const payloadBeats = beats.map((beat, i) => {
-        const cue = rebuiltCues.find((c) => c.beatIndex === i);
-        const existingSoundId = !overrideMap[i] ? cue?.soundId || (beat.sfxCues?.[0] as any)?.soundId : undefined;
-        if (!hasManualAdjustments && !cue) {
-          const { sfxCues: _ignored, ...rest } = beat || {};
-          return { ...rest, sound: beat.sound || "" };
-        }
-        return {
-          ...beat,
-          sound: cue?.description || beat.sound || "",
-          sfxCues: cue
-            ? [
-                {
-                  soundId: existingSoundId,
-                  query: cue.description || cue.label,
-                  category: cue.kind,
-                  reason: cue.reason,
-                  offsetSec: cue.offsetSec,
-                },
-              ]
-            : [],
-        };
-      });
+      const beat = beats[cue.beatIndex] || {};
+      const rawDur = typeof beat.end === "number" && typeof beat.start === "number"
+        ? beat.end - beat.start
+        : 3;
+      const cueDuration = Math.max(1.5, Math.min(6, Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 3));
+      const existingSoundId = !overrides[cue.beatIndex]
+        ? cue.soundId || (beat.sfxCues?.[0] as any)?.soundId
+        : undefined;
+      const singleBeat = {
+        ...beat,
+        start: 0,
+        end: cueDuration,
+        sound: cue.description || beat.sound || cue.label,
+        sfxCues: [
+          {
+            soundId: existingSoundId,
+            query: cue.description || cue.label,
+            category: cue.kind,
+            reason: cue.reason,
+            offsetSec: 0,
+          },
+        ],
+      };
       const resolvedMode = isPipelineB ? "talkingHead" : "animation";
       const resolvedFormat = isPipelineB ? "talkingHead" : (format || "paperCard");
       const res = await fetch(getApiUrl("/api/create-sound-effects"), {
@@ -129,43 +134,39 @@ export default function StudioSoundDesignPanel({
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          duration: Math.max(1, totalSec || beats.length * 3),
-          beats: payloadBeats,
+          duration: cueDuration,
+          beats: [singleBeat],
           format: resolvedFormat,
           mode: resolvedMode,
           topic,
           voiceEnabled: Boolean(isPipelineB || voiceEnabled),
-          plan: !hasManualAdjustments,
+          plan: false,
           force: true,
         }),
       });
       const json = await res.json().catch(() => null);
-      if (seq !== renderSeqRef.current) return;
-      if (!res.ok || !json?.success) throw new Error(json?.error || "Sound track render failed.");
-      if (!json.data?.url) throw new Error("No sounds were needed for this story.");
+      if (!res.ok || !json?.success) throw new Error(json?.error || "Sound effect generation failed.");
+      if (!json.data?.url) throw new Error("Could not generate a sound for this cue.");
       const rawUrl = String(json.data.url);
       const bustUrl = rawUrl.includes("?") ? `${rawUrl}&t=${Date.now()}` : `${rawUrl}?t=${Date.now()}`;
-      const resolvedUrl = bustUrl.startsWith("/api/")
-        ? getApiUrl(bustUrl)
-        : bustUrl;
-      onSoundTrackGenerated?.({
-        url: resolvedUrl,
-        count: json.data.count ?? json.data.cues?.length ?? rebuiltCues.length,
-        cues: json.data.cues || [],
-      });
+      const resolvedUrl = bustUrl.startsWith("/api/") ? getApiUrl(bustUrl) : bustUrl;
+      setCueAudioUrls((prev) => ({ ...prev, [cue.beatIndex]: resolvedUrl }));
+      try {
+        previewAudioRef.current?.pause();
+        const audio = new Audio(resolvedUrl);
+        previewAudioRef.current = audio;
+        void audio.play().catch(() => {});
+      } catch {}
     } catch (err: any) {
-      if (seq !== renderSeqRef.current) return;
       const isTimeout = err?.name === "AbortError";
       setError(
         isTimeout
-          ? "Sound track took too long — tap Generate Sound Track to retry."
-          : err?.message || "Could not render — preview each sound with ▶ instead."
+          ? "Sound effect timed out — tap the cue button to retry."
+          : err?.message || "Could not generate this sound effect."
       );
     } finally {
       window.clearTimeout(timeoutId);
-      if (seq === renderSeqRef.current) {
-        setRendering(false);
-      }
+      setGeneratingBeatIndex(null);
     }
   };
 
@@ -220,6 +221,9 @@ export default function StudioSoundDesignPanel({
           {cues.map((cue) => {
             const isMuted = muted.has(cue.beatIndex);
             const isActive = cue.beatIndex === activeBeat;
+            const isGeneratingThis = generatingBeatIndex === cue.beatIndex;
+            const isAnotherGenerating = generatingBeatIndex !== null && !isGeneratingThis;
+            const cueUrl = cueAudioUrls[cue.beatIndex];
             return (
               <div
                 key={cue.beatIndex}
@@ -241,10 +245,12 @@ export default function StudioSoundDesignPanel({
                 <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
-                    title="Preview sound"
-                    aria-label="Preview sound"
-                    onClick={() => playSceneSound(cue.kind, cue.intensity)}
-                    className="grid size-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] transition hover:border-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                    title={cueUrl ? "Play generated sound effect" : "Preview sound"}
+                    aria-label={cueUrl ? "Play generated sound effect" : "Preview sound"}
+                    onClick={() => playCuePreview(cue)}
+                    className={`grid size-7 place-items-center rounded-lg border bg-[#0A0B0E] transition hover:border-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer ${
+                      cueUrl ? "border-[#00FF87]/60" : "border-[#2A2E3D]"
+                    }`}
                   >
                     <Icon3DPlay className="size-3.5" />
                   </button>
@@ -256,8 +262,13 @@ export default function StudioSoundDesignPanel({
                       const next = nextSoundKind(cue.kind, cue.beatIndex);
                       const nextOverrides = { ...overrides, [cue.beatIndex]: next };
                       setOverrides(nextOverrides);
+                      setCueAudioUrls((prev) => {
+                        if (!prev[cue.beatIndex]) return prev;
+                        const copy = { ...prev };
+                        delete copy[cue.beatIndex];
+                        return copy;
+                      });
                       playSceneSound(next, cue.intensity);
-                      void renderFullTrack(nextOverrides, muted);
                     }}
                     className="grid size-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] transition hover:border-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
                   >
@@ -272,12 +283,39 @@ export default function StudioSoundDesignPanel({
                       if (nextMuted.has(cue.beatIndex)) nextMuted.delete(cue.beatIndex);
                       else nextMuted.add(cue.beatIndex);
                       setMuted(nextMuted);
-                      void renderFullTrack(overrides, nextMuted);
                     }}
                     className="grid size-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] transition hover:border-[#FF3B5C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
                   >
                     <Icon3DMute className="size-3.5" />
                   </button>
+                  {!isMuted && (
+                    cueUrl ? (
+                      <a
+                        href={cueUrl}
+                        download={`sfx-scene-${String(cue.beatIndex + 1).padStart(2, "0")}.m4a`}
+                        title="Download sound effect"
+                        aria-label="Download sound effect"
+                        className="grid size-7 place-items-center rounded-lg border border-[#00FF87]/50 bg-[#0A0B0E] transition hover:border-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                      >
+                        <Icon3DDownload className="size-3.5" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        title={isAnotherGenerating ? "Generating another sound effect..." : "Generate this sound effect"}
+                        aria-label="Generate this sound effect"
+                        disabled={generatingBeatIndex !== null}
+                        onClick={() => void renderSingleCue(cue)}
+                        className="grid size-7 place-items-center rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] transition hover:border-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
+                      >
+                        {isGeneratingThis ? (
+                          <Loader2 size={13} className="animate-spin text-[#D5FF40]" />
+                        ) : (
+                          <Icon3DSoundWave className="size-3.5" />
+                        )}
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
             );
@@ -285,25 +323,10 @@ export default function StudioSoundDesignPanel({
         </div>
       )}
 
-      {/* Full track */}
-      {beats.length > 0 && (
+      {/* Error + existing track download (if already rendered) */}
+      {beats.length > 0 && (error || soundEffectsTrack?.url) && (
         <div className="mt-2.5">
-          <button
-            type="button"
-            onClick={() => void renderFullTrack()}
-            disabled={rendering || !beats.length}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#C0EC2B] px-3 py-2 text-[11.5px] font-bold text-[#0A0B0E] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40 cursor-pointer"
-          >
-            {rendering ? <Loader2 size={13} className="animate-spin" /> : <Icon3DSoundWave className="size-3.5" />}
-            <span>
-              {rendering
-                ? "Rendering Sound Track"
-                : soundEffectsTrack?.url
-                  ? "Rebuild Sound Track"
-                  : "Generate Sound Track"}
-            </span>
-          </button>
-          {error && <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[9.5px] text-red-300">{error}</p>}
+          {error && <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[9.5px] text-red-300">{error}</p>}
           {soundEffectsTrack?.url && (() => {
             const rawTrackUrl = String(soundEffectsTrack.url);
             const cdnMatch = rawTrackUrl.match(/\/pipeline-b\/([^/?#]+)\/sfx\.wav/i);
