@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
   ChevronDown,
+  Clock,
+  Flame,
   Gift,
   Lock,
+  Minus,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -15,14 +18,63 @@ import { useAppStore } from '../../store';
 import { useShorts } from '../../hooks/useShorts';
 import { openRazorpayCheckout } from '../../utils/paymentCheckout';
 
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+const PROMO_TIMER_KEY = 'zerolens_pricing_promo_end_v1';
+
+function getOrResetThreeDayEnd() {
+  try {
+    const saved = Number(localStorage.getItem(PROMO_TIMER_KEY));
+    if (Number.isFinite(saved) && saved > Date.now() + 1000) {
+      return saved;
+    }
+    const nextEnd = Date.now() + THREE_DAYS_MS;
+    localStorage.setItem(PROMO_TIMER_KEY, String(nextEnd));
+    return nextEnd;
+  } catch {
+    return Date.now() + THREE_DAYS_MS;
+  }
+}
+
+function useThreeDayCountdown() {
+  const [endAt, setEndAt] = useState(() => getOrResetThreeDayEnd());
+  const [remainingMs, setRemainingMs] = useState(() => Math.max(0, getOrResetThreeDayEnd() - Date.now()));
+
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      let target = endAt;
+      if (now >= target) {
+        target = now + THREE_DAYS_MS;
+        try {
+          localStorage.setItem(PROMO_TIMER_KEY, String(target));
+        } catch {}
+        setEndAt(target);
+      }
+      setRemainingMs(Math.max(0, target - now));
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [endAt]);
+
+  const totalSec = Math.floor(remainingMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+
+  return { days: pad(days), hours: pad(hours), minutes: pad(minutes), seconds: pad(seconds) };
+}
+
 const CORE_PACKS = [
   {
     id: 'pack_starter',
     name: 'Starter',
-    tagline: 'Quick start for testing campaigns and reels.',
+    tagline: 'Quick start for testing reels, scripts, and AI photos.',
     price: 299,
-    originalPrice: 399,
-    discount: '25% Off',
+    originalPrice: 500,
+    discount: '40% Off',
     credits: 300,
     bonus: null,
     validity: '3 Months Validity',
@@ -35,16 +87,15 @@ const CORE_PACKS = [
       { value: '300+', label: 'AI Photos' },
     ],
     highlights: [
-      'Full access to AI Reel Editor, UGC & Product Studio',
-      'Remix Studio & AI Object Swap included',
-      'Flare 2.6, Sunburst 2.6 & Seedance video modes',
-      '2 concurrent studio jobs',
+      'AI Reel Editor & automatic short edits',
+      'Instagram script writing & teleprompter',
+      'Gemini Omni Flash & 4K AI Photo Studio',
+      '1 concurrent studio job',
     ],
     allFeatures: [
-      'Preloaded 9:16 templates & UGC script builder',
-      'Storyboard & multi-angle shots in one click',
+      'Preloaded 9:16 viral templates',
+      'Instagram reel edits & karaoke captions',
       'Standard text-to-speech voiceovers',
-      'Standard motion control presets',
       'Standard support',
     ],
   },
@@ -67,15 +118,14 @@ const CORE_PACKS = [
       { value: '1,000+', label: 'AI Photos' },
     ],
     highlights: [
-      'Everything in Starter with 6-month credit validity',
-      'Full Remix Engine, Object Swap & 4K photo editing',
-      'Commercial ads & realistic UGC scene renders',
-      '3 concurrent studio jobs',
+      'Everything in Starter with 6-month validity',
+      'Seedance 2.5 Keyframe & Motion Control',
+      'UGC Video Ads & AI Marketing Product Shoots',
+      '2 concurrent studio jobs',
     ],
     allFeatures: [
-      'Flare 2.6 & Sunburst 2.6 studio image generation',
-      'Seedance & Veo video rendering',
-      'Preloaded viral templates ready to customize',
+      'Flare 2.6, Sunburst 2.6 & NB2 photo generation',
+      'Preloaded viral templates ready to recreate',
       'Reference board for consistent styling',
       'Priority email support',
     ],
@@ -83,7 +133,7 @@ const CORE_PACKS = [
   {
     id: 'pack_studio',
     name: 'Studio Master',
-    tagline: 'Most popular pack for growing creators and visual brands.',
+    tagline: 'Most popular pack — every AI video, 3D, influencer & remix tool unlocked.',
     price: 2499,
     originalPrice: 3499,
     discount: '29% Off',
@@ -99,16 +149,16 @@ const CORE_PACKS = [
       { value: '2,600+', label: 'AI Photos' },
     ],
     highlights: [
-      'Unlimited Nano Banana Lite images for 7 days',
-      'Premium TTS voices & 3 consistent characters',
-      'Cinema reference board & commercial ads creator',
-      '4 concurrent studio jobs + priority support',
+      'All AI Video, 3D Animator & Influencer tools unlocked',
+      'Remix Studio (Genjutsu), Object Swap & Motion Control',
+      'Seedance 2.5 Keyframe, Omni Flash & Voice Cloning',
+      '3 concurrent studio jobs + priority support',
     ],
     allFeatures: [
-      '2,500 base + 100 bonus Shorts valid for 1 full year',
-      'Influencer Seedance video & marketing product shoots',
-      'Full Remix Studio & AI Object Swap',
-      'Standard motion control & presets',
+      'Unlimited Nano Banana Lite images for 7 days',
+      '3D motion, clay & anime reel animator',
+      'Commercial ads, UGC stitch & AI marketing studio',
+      'Instagram reel edits, scripts & sound FX',
       'Priority support',
     ],
   },
@@ -134,16 +184,16 @@ const SCALE_PACKS = [
       { value: '5,500+', label: 'AI Photos' },
     ],
     highlights: [
-      'Unlimited Nano Banana Lite images for 7 days',
+      'Every Studio Master feature included',
       'Voice cloning, custom TTS & brand voices',
-      '10 consistent characters + advanced motion control',
-      '8 concurrent jobs & 24/7 dedicated support',
+      'Consistent AI influencers & advanced motion control',
+      '4 concurrent studio jobs + dedicated support',
     ],
     allFeatures: [
-      '5,000 base + 500 bonus Shorts valid for 1 full year',
-      'Director Seedance & full Cinema Studio modes',
+      'Director Seedance 2.5 & full Cinema Studio modes',
       'Multi-scene UGC compilations & bulk commercial renders',
-      'Full Remix Studio & Object Swap',
+      'Full Remix Studio & AI Object Swap',
+      '3D Animator & Marketing Studio suite',
       'Collaborative storyboards & all camera angles',
     ],
   },
@@ -166,18 +216,89 @@ const SCALE_PACKS = [
       { value: '11,000+', label: 'AI Photos' },
     ],
     highlights: [
-      'Unlimited Nano Banana Lite images for 7 days',
-      'Unlimited consistent characters & custom voice cloning',
+      'Every AI Video, 3D & Commercial tool unlocked',
+      'Unlimited consistent characters & voice cloning',
       'Full AI Agent Team collaboration & 4K production',
-      '16 concurrent jobs & multi-node sync renders',
+      '4 concurrent studio jobs (Priority Queue)',
     ],
     allFeatures: [
-      '10,000 base + 1,000 bonus Shorts valid for 1 full year',
       'Agency Remix Engine & full Object Replacement',
       'Enterprise UGC autopilot & bulk turnarounds',
       'Full motion control & emotion syncing',
+      '3D Animator, Script Room & Marketing Studio',
       'Dedicated 24/7 agency support',
     ],
+  },
+];
+
+const ALL_COMPARE_PLANS = [
+  { id: 'pack_starter', label: 'Starter', price: '₹299' },
+  { id: 'pack_creator', label: 'Creator Pro', price: '₹999' },
+  { id: 'pack_studio', label: 'Studio Master', price: '₹2,499', popular: true },
+  { id: 'pack_director', label: 'Director', price: '₹4,999' },
+  { id: 'pack_agency', label: 'Agency Max', price: '₹9,999' },
+];
+
+const FEATURE_COMPARISON_ROWS = [
+  {
+    name: 'Gemini Omni Flash Video & Multi-Ref',
+    tiers: [true, true, true, true, true],
+  },
+  {
+    name: 'Seedance 2.5 Pro & Keyframe Video',
+    tiers: [false, true, true, true, true],
+  },
+  {
+    name: 'Motion Control & Camera Choreography',
+    tiers: [false, true, true, true, true],
+  },
+  {
+    name: 'AI Influencer & Consistent Characters',
+    tiers: [false, false, true, true, true],
+  },
+  {
+    name: 'Viral Auto Short Edits (Z Editor)',
+    tiers: [true, true, true, true, true],
+  },
+  {
+    name: 'Instagram Reel Edits & Karaoke Captions',
+    tiers: [true, true, true, true, true],
+  },
+  {
+    name: 'Instagram Script Writing & Teleprompter',
+    tiers: [true, true, true, true, true],
+  },
+  {
+    name: '3D Motion, Clay & Anime Animator (Z Animator)',
+    tiers: [false, false, true, true, true],
+  },
+  {
+    name: 'AI Marketing & Commercial Product Ads',
+    tiers: [false, true, true, true, true],
+  },
+  {
+    name: 'UGC Video Ads & 30s Multi-Angle Stitch',
+    tiers: [false, true, true, true, true],
+  },
+  {
+    name: 'Remix Studio (Genjutsu Motion Transfer)',
+    tiers: [false, false, true, true, true],
+  },
+  {
+    name: 'AI Object Swap Studio',
+    tiers: [false, false, true, true, true],
+  },
+  {
+    name: '4K AI Photo Studio (Flare 2.6, Sunburst 2.6, NB2)',
+    tiers: [true, true, true, true, true],
+  },
+  {
+    name: 'Voice Cloning, Custom TTS & Sound FX',
+    tiers: [false, false, true, true, true],
+  },
+  {
+    name: 'Concurrent Jobs',
+    tiers: ['1', '2', '3', '4', '4'],
   },
 ];
 
@@ -228,8 +349,10 @@ export default function PricingPage() {
   const userProfile = useAppStore((state) => state.userProfile);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
   const { shorts } = useShorts();
+  const countdown = useThreeDayCountdown();
 
   const [expandedCards, setExpandedCards] = useState({});
+  const [showCompareTable, setShowCompareTable] = useState(false);
   const [openFaq, setOpenFaq] = useState(0);
 
   const isSignedIn = Boolean(userProfile?.id && userProfile.id !== 'local_admin');
@@ -253,11 +376,41 @@ export default function PricingPage() {
       className="h-full w-full overflow-y-auto overflow-x-hidden bg-[#07080B] text-[#F5F6F8] custom-scrollbar"
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
     >
-      <div className="mx-auto w-full max-w-[1680px] px-4 pt-5 pb-24 sm:px-6 md:px-8 md:pt-8 md:pb-16 xl:px-12">
+      <div className="mx-auto w-full max-w-[1680px] px-4 pt-4 pb-24 sm:px-6 md:px-8 md:pt-6 md:pb-16 xl:px-12">
+        {/* Compact 3-Day Rolling Offer Countdown Banner */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#D5FF40]/35 bg-gradient-to-r from-[#1A2112] via-[#121C1B] to-[#111926] px-4 py-2.5 shadow-[0_0_24px_rgba(213,255,64,0.12)]">
+          <div className="flex items-center gap-2 text-xs sm:text-[13px] font-semibold text-white">
+            <span className="inline-flex size-6 items-center justify-center rounded-lg bg-gradient-to-br from-[#D5FF40] to-[#00FF87] text-[#08090C] shrink-0">
+              <Clock className="size-3.5" />
+            </span>
+            <span>
+              <span className="font-extrabold text-[#D5FF40]">3-Day Launch Offer</span>
+              <span className="text-[#C7CDD9]"> · Starter at ₹299 (was ₹500) + Bonus Shorts</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold tabular-nums">
+            <span className="text-[10px] uppercase tracking-wider text-[#9FA5B5] mr-1">Ends in</span>
+            {[
+              { val: countdown.days, unit: 'd' },
+              { val: countdown.hours, unit: 'h' },
+              { val: countdown.minutes, unit: 'm' },
+              { val: countdown.seconds, unit: 's' },
+            ].map((slot) => (
+              <span
+                key={slot.unit}
+                className="inline-flex items-baseline gap-0.5 rounded-lg border border-[#D5FF40]/35 bg-gradient-to-b from-[#202916] to-[#10141A] px-2 py-1 text-[#D5FF40]"
+              >
+                <span>{slot.val}</span>
+                <span className="text-[9px] text-[#00FF87]">{slot.unit}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
         {/* Page Header */}
         <header className="flex flex-col gap-4 border-b border-white/[0.08] pb-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/25 bg-[#121611] px-3 py-1">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/25 bg-gradient-to-r from-[#182111] to-[#10181A] px-3 py-1">
               <Zap className="size-3.5 fill-current text-[#D5FF40]" />
               <span className="font-mono text-[11px] font-semibold text-[#D5FF40]">
                 One-Time Packs · Zero Auto-Renew
@@ -290,7 +443,7 @@ export default function PricingPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('auth')}
-                  className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#D5FF40] px-3.5 py-1.5 text-xs font-bold text-[#08090C] transition-colors duration-150 hover:bg-[#C4F02E] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                  className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#D5FF40] via-[#9CFF57] to-[#00FF87] px-3.5 py-1.5 text-xs font-extrabold text-[#08090C] shadow-[0_0_16px_rgba(213,255,64,0.28)] transition-all duration-150 hover:brightness-110 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
                 >
                   <span>Sign In</span>
                   <ArrowRight className="size-3.5" />
@@ -311,21 +464,22 @@ export default function PricingPage() {
                   className={cn(
                     'flex flex-col justify-between rounded-2xl border p-5 sm:p-6',
                     pack.popular
-                      ? 'border-[#D5FF40]/45 bg-[#121611]'
+                      ? 'border-[#D5FF40]/60 bg-gradient-to-b from-[#172112] via-[#121614] to-[#0E1117] shadow-[0_0_32px_rgba(213,255,64,0.12)]'
                       : 'border-white/[0.09] bg-[#11131A]'
                   )}
                 >
                   <div>
-                    {/* Top Row: Name + Discount/Recommended Badge */}
+                    {/* Top Row: Name + Most Popular / Discount Badge */}
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-lg font-bold text-white">{pack.name}</h2>
                       <div className="flex items-center gap-1.5">
                         {pack.popular && (
-                          <span className="rounded-full bg-[#D5FF40] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#08090C]">
-                            Recommended
+                          <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#D5FF40] via-[#9CFF57] to-[#00FF87] px-2.5 py-0.5 font-mono text-[10px] font-extrabold uppercase text-[#08090C] shadow-[0_0_14px_rgba(213,255,64,0.35)]">
+                            <Flame className="size-3 fill-current" />
+                            Most Popular
                           </span>
                         )}
-                        <span className="rounded-full border border-[#00FF87]/30 bg-[#00FF87]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#00FF87]">
+                        <span className="rounded-full border border-[#00FF87]/35 bg-[#00FF87]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#00FF87]">
                           {pack.discount}
                         </span>
                       </div>
@@ -341,7 +495,7 @@ export default function PricingPage() {
                         <span className="text-3xl font-extrabold text-white tabular-nums sm:text-4xl">
                           ₹{pack.price.toLocaleString('en-IN')}
                         </span>
-                        <span className="font-mono text-sm text-[#787E90] line-through tabular-nums">
+                        <span className="font-mono text-sm text-[#858B9E] line-through tabular-nums">
                           ₹{pack.originalPrice.toLocaleString('en-IN')}
                         </span>
                         <span className="text-xs font-medium text-[#8E94A6]">
@@ -364,7 +518,7 @@ export default function PricingPage() {
                       </div>
                     </div>
 
-                    {/* Unified Compact Production Estimate Strip (No Stacked Nested Boxes) */}
+                    {/* Unified Compact Production Estimate Strip */}
                     <div className="mt-4">
                       <p className="mb-2 font-mono text-[10px] font-semibold uppercase text-[#8E94A6]">
                         Estimated Output
@@ -405,15 +559,15 @@ export default function PricingPage() {
                     </button>
                   </div>
 
-                  {/* Action CTA */}
+                  {/* Action CTA — Bright Gradient */}
                   <button
                     type="button"
                     onClick={() => handleCheckout(pack)}
                     className={cn(
-                      'mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition-transform duration-150 ease-out active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
+                      'mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold transition-all duration-150 ease-out active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]',
                       pack.popular
-                        ? 'bg-[#D5FF40] text-[#08090C] hover:bg-[#C4F02E]'
-                        : 'border border-white/15 bg-[#181C26] text-white hover:border-[#D5FF40]/50 hover:bg-[#1F2432]'
+                        ? 'bg-gradient-to-r from-[#D5FF40] via-[#8EFF62] to-[#00FF87] text-[#08090C] shadow-[0_0_24px_rgba(213,255,64,0.35)] hover:brightness-110'
+                        : 'border border-[#D5FF40]/45 bg-gradient-to-r from-[#D5FF40]/20 via-[#00FF87]/15 to-[#38BDF8]/20 text-white hover:from-[#D5FF40] hover:via-[#9CFF57] hover:to-[#00FF87] hover:text-[#08090C] hover:border-transparent hover:shadow-[0_0_18px_rgba(213,255,64,0.28)]'
                     )}
                   >
                     <span>{pack.cta}</span>
@@ -524,7 +678,7 @@ export default function PricingPage() {
                   <button
                     type="button"
                     onClick={() => handleCheckout(pack)}
-                    className="mt-5 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#181C26] px-5 py-3 text-sm font-bold text-white transition-colors duration-150 hover:border-[#D5FF40]/50 hover:bg-[#1F2432] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                    className="mt-5 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#D5FF40]/45 bg-gradient-to-r from-[#D5FF40]/20 via-[#00FF87]/15 to-[#38BDF8]/20 px-5 py-3 text-sm font-extrabold text-white transition-all duration-150 hover:from-[#D5FF40] hover:via-[#9CFF57] hover:to-[#00FF87] hover:text-[#08090C] hover:border-transparent hover:shadow-[0_0_18px_rgba(213,255,64,0.28)] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
                   >
                     <span>{pack.cta}</span>
                     <ArrowRight className="size-4" />
@@ -532,6 +686,107 @@ export default function PricingPage() {
                 </div>
               );
             })}
+          </div>
+        </section>
+
+        {/* Complete Feature Comparison Dropdown (Tick-Mark Matrix) */}
+        <section aria-label="Full feature comparison" className="mt-8">
+          <div className="overflow-hidden rounded-2xl border border-[#D5FF40]/25 bg-[#10131B]">
+            <button
+              type="button"
+              onClick={() => setShowCompareTable((prev) => !prev)}
+              aria-expanded={showCompareTable}
+              className="flex w-full items-center justify-between gap-4 bg-gradient-to-r from-[#161C14] via-[#121620] to-[#111722] px-5 py-4 text-left transition-colors hover:brightness-110 cursor-pointer"
+            >
+              <div>
+                <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#D5FF40]">
+                  <Sparkles className="size-3.5" />
+                  <span>Full Studio Feature Breakdown</span>
+                </div>
+                <h2 className="mt-0.5 text-base font-extrabold text-white sm:text-lg">
+                  Compare All {FEATURE_COMPARISON_ROWS.length} AI Video, 3D &amp; Editing Features Across Plans
+                </h2>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D5FF40] via-[#9CFF57] to-[#00FF87] px-3.5 py-2 text-xs font-extrabold text-[#08090C] shrink-0">
+                <span>{showCompareTable ? 'Hide' : 'Compare'}</span>
+                <ChevronDown
+                  className={cn(
+                    'size-4 transition-transform duration-200',
+                    showCompareTable && 'rotate-180'
+                  )}
+                />
+              </span>
+            </button>
+
+            {showCompareTable && (
+              <div className="overflow-x-auto border-t border-white/[0.08]">
+                <table className="w-full min-w-[680px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-white/[0.08] bg-[#0B0D13]">
+                      <th className="px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-[#9FA5B5]">
+                        AI Studio Feature
+                      </th>
+                      {ALL_COMPARE_PLANS.map((plan) => (
+                        <th
+                          key={plan.id}
+                          className={cn(
+                            'px-3 py-3.5 text-center',
+                            plan.popular && 'bg-[#D5FF40]/[0.06]'
+                          )}
+                        >
+                          <div className="flex flex-col items-center">
+                            <span
+                              className={cn(
+                                'text-xs font-extrabold',
+                                plan.popular ? 'text-[#D5FF40]' : 'text-white'
+                              )}
+                            >
+                              {plan.label}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#8E94A6]">
+                              {plan.price}
+                            </span>
+                          </div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {FEATURE_COMPARISON_ROWS.map((row) => (
+                      <tr key={row.name} className="hover:bg-white/[0.02] transition-colors">
+                        <td className="px-5 py-3 text-xs font-medium text-[#DCE0EA] sm:text-[13px]">
+                          {row.name}
+                        </td>
+                        {row.tiers.map((val, idx) => {
+                          const isPopularCol = ALL_COMPARE_PLANS[idx]?.popular;
+                          return (
+                            <td
+                              key={`${row.name}-${idx}`}
+                              className={cn(
+                                'px-3 py-3 text-center',
+                                isPopularCol && 'bg-[#D5FF40]/[0.04]'
+                              )}
+                            >
+                              {val === true ? (
+                                <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#00FF87]/15 text-[#00FF87]">
+                                  <Check className="size-3.5 stroke-[2.75]" />
+                                </span>
+                              ) : val === false ? (
+                                <Minus className="mx-auto size-3.5 text-[#4B5163]" />
+                              ) : (
+                                <span className="inline-flex items-center justify-center rounded-md border border-[#D5FF40]/30 bg-[#D5FF40]/10 px-2 py-0.5 font-mono text-xs font-extrabold text-[#D5FF40] tabular-nums">
+                                  {val}
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </section>
 
