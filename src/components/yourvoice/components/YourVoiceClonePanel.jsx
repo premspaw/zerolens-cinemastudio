@@ -23,7 +23,7 @@ export default function YourVoiceClonePanel({
   elevenLabsConfigured,
   handleCloneVoice,
   handleDeleteClone,
-  useClonedVoiceInTts,
+  selectClonedVoiceForTts,
   refreshElevenLabsVoices,
   loadingElevenVoices,
 }) {
@@ -471,7 +471,7 @@ export default function YourVoiceClonePanel({
                     <div className="flex items-center gap-2 pt-2 border-t border-white/5">
                       <button
                         type="button"
-                        onClick={() => useClonedVoiceInTts(v)}
+                        onClick={() => selectClonedVoiceForTts(v)}
                         className="flex-1 py-2 px-3 rounded-xl bg-[#D5FF40]/15 hover:bg-[#D5FF40] text-[#D5FF40] hover:text-black font-black text-[10.5px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                       >
                         <Play className="w-3 h-3 fill-current" />

@@ -37,7 +37,7 @@ export default function YourVoice() {
           elevenLabsConfigured={studio.elevenLabsConfigured}
           handleCloneVoice={studio.handleCloneVoice}
           handleDeleteClone={studio.handleDeleteClone}
-          useClonedVoiceInTts={studio.useClonedVoiceInTts}
+          selectClonedVoiceForTts={studio.selectClonedVoiceForTts}
           refreshElevenLabsVoices={studio.refreshElevenLabsVoices}
           loadingElevenVoices={studio.loadingElevenVoices}
         />

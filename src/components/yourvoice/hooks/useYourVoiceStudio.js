@@ -511,7 +511,7 @@ export function useYourVoiceStudio() {
     }
   };
 
-  const useClonedVoiceInTts = (voice) => {
+  const selectClonedVoiceForTts = (voice) => {
     setSelectedElevenVoiceId(voice.voice_id);
     setTtsEngine('elevenlabs');
     setStudioMode('tts');
@@ -793,8 +793,8 @@ export function useYourVoiceStudio() {
       document.body.appendChild(a);
       a.click();
       setTimeout(() => {
-        try { document.body.removeChild(a); } catch {}
-        try { URL.revokeObjectURL(blobUrl); } catch {}
+        try { document.body.removeChild(a); } catch { /* ignore cleanup */ }
+        try { URL.revokeObjectURL(blobUrl); } catch { /* ignore cleanup */ }
       }, 5000);
       if (showToast) showToast(`Saved ${ext.toUpperCase()} to your device!`, 'success');
     } catch (err) {
@@ -908,7 +908,7 @@ export function useYourVoiceStudio() {
     handleGenerate,
     handleCloneVoice,
     handleDeleteClone,
-    useClonedVoiceInTts,
+    selectClonedVoiceForTts,
     handleVoiceChanger,
     handleAudioIsolation,
     playPreview,
