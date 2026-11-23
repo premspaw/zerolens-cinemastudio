@@ -53,6 +53,8 @@ export default function YourVoice() {
           handleSeek={studio.handleSeek}
           handleReuseSettings={studio.handleReuseSettings}
           copyToClipboard={studio.copyToClipboard}
+          handleDownloadAudio={studio.handleDownloadAudio}
+          downloadingId={studio.downloadingId}
           handleDeleteHistoryItem={studio.handleDeleteHistoryItem}
           generating={studio.generating}
           voiceName={studio.activeVoiceDisplayName}

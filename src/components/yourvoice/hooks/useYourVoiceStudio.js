@@ -15,9 +15,10 @@ export function useYourVoiceStudio() {
     refreshShorts();
   }, [refreshShorts]);
 
-  // Studio mode & TTS engine
+  // Studio mode & TTS engine (ElevenLabs only)
   const [studioMode, setStudioMode] = useState('tts'); // 'tts' | 'clone' | 'voice-changer' | 'sfx' | 'audio-isolation'
-  const [ttsEngine, setTtsEngine] = useState('gemini'); // 'gemini' | 'elevenlabs'
+  const [ttsEngine, setTtsEngine] = useState('elevenlabs');
+  const [downloadingId, setDownloadingId] = useState(null);
 
   // Prompt & Gemini TTS synthesis config state
   const [prompt, setPrompt] = useState('');
@@ -364,7 +365,11 @@ export function useYourVoiceStudio() {
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || 'Sound effect generation failed.');
 
+        if (typeof data.newBalance === 'number') {
+          useAppStore.setState({ userShorts: data.newBalance });
+        }
         setPrompt('');
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
         appendAndPlay(
           {
             ...data,
@@ -373,99 +378,52 @@ export function useYourVoiceStudio() {
             provider: 'elevenlabs',
             mode: 'sfx',
           },
-          'Sound effect generated with ElevenLabs!'
+          `Sound effect generated!${chargedMsg}`
         );
         return;
       }
 
-      // 2. ElevenLabs Text-to-Speech mode
-      if (ttsEngine === 'elevenlabs') {
-        const activeVoice = currentElevenVoiceObj;
-        const langObj = LANGUAGES.find(l => l.value === selectedLanguage);
-        const resp = await fetch(getApiUrl('/api/elevenlabs/tts'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            prompt: prompt.trim(),
-            voiceId: activeVoice?.voice_id || selectedElevenVoiceId,
-            voiceName: activeVoice?.name || 'ElevenLabs Voice',
-            modelId: elevenModelId,
-            stability: elevenStability,
-            similarityBoost: elevenSimilarity,
-            style: elevenStyle,
-            useSpeakerBoost: elevenSpeakerBoost,
-            speed: elevenSpeed,
-            language: selectedLanguage,
-            languageCode: langObj?.code || '',
-          }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || 'ElevenLabs TTS failed.');
-
-        setPrompt('');
-        appendAndPlay(
-          {
-            ...data,
-            id: data.id || `el_tts_${Date.now()}`,
-            url: data.url,
-            provider: 'elevenlabs',
-            mode: 'tts',
-          },
-          'Voice speech synthesized with ElevenLabs!'
-        );
-        return;
-      }
-
-      // 3. Gemini TTS (Vertex AI)
-      const resp = await fetch(getApiUrl('/api/generate-voice'), {
+      // 2. ElevenLabs Text-to-Speech (default & only TTS engine)
+      const activeVoice = currentElevenVoiceObj;
+      const langObj = LANGUAGES.find(l => l.value === selectedLanguage);
+      const resp = await fetch(getApiUrl('/api/elevenlabs/tts'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`
+          Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({
           prompt: prompt.trim(),
-          voiceName,
-          model,
-          style: selectedStyle,
-          pace: selectedPace,
-          accent: selectedAccent,
+          voiceId: activeVoice?.voice_id || selectedElevenVoiceId,
+          voiceName: activeVoice?.name || 'ElevenLabs Voice',
+          modelId: elevenModelId,
+          stability: elevenStability,
+          similarityBoost: elevenSimilarity,
+          style: elevenStyle,
+          useSpeakerBoost: elevenSpeakerBoost,
+          speed: elevenSpeed,
           language: selectedLanguage,
-          userId: userProfile?.id
-        })
+          languageCode: langObj?.code || '',
+        }),
       });
-
       const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Failed to generate voice.');
-      }
+      if (!resp.ok) throw new Error(data.error || 'ElevenLabs TTS failed.');
 
-      if (data.url) {
-        const newItem = {
-          id: data.id || `tts_${Date.now()}`,
-          provider: 'gemini',
-          mode: 'tts',
-          prompt: prompt.trim(),
-          voiceName,
-          model,
-          style: selectedStyle,
-          pace: selectedPace,
-          accent: selectedAccent,
-          language: selectedLanguage,
-          format: '24kHz PCM WAV',
-          url: data.url,
-          timestamp: Date.now(),
-          tokens: data.tokens,
-          pricing: data.pricing
-        };
-        setPrompt('');
-        appendAndPlay(newItem, 'Voice speech synthesized successfully!');
-      } else {
-        throw new Error('No audio URL returned.');
+      if (typeof data.newBalance === 'number') {
+        useAppStore.setState({ userShorts: data.newBalance });
       }
+      setPrompt('');
+      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+      appendAndPlay(
+        {
+          ...data,
+          id: data.id || `el_tts_${Date.now()}`,
+          url: data.url,
+          provider: 'elevenlabs',
+          mode: 'tts',
+        },
+        `Voice generated!${chargedMsg}`
+      );
     } catch (err) {
       console.error('[Voice Generation Error]:', err);
       if (showToast) showToast(`Generation failed: ${err.message}`, 'error');
@@ -511,10 +469,14 @@ export function useYourVoiceStudio() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Voice cloning failed.');
 
+      if (typeof data.newBalance === 'number') {
+        useAppStore.setState({ userShorts: data.newBalance });
+      }
       if (data.voice) {
         setClonedVoices(prev => [data.voice, ...prev]);
         setSelectedElevenVoiceId(data.voice.voice_id);
-        if (showToast) showToast(`Voice "${data.voice.name}" cloned! Ready to use in ElevenLabs TTS.`, 'success');
+        const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
+        if (showToast) showToast(`Voice "${data.voice.name}" cloned!${chargedMsg}`, 'success');
       }
       return data.voice;
     } catch (err) {
@@ -593,9 +555,13 @@ export function useYourVoiceStudio() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Voice conversion failed.');
 
+      if (typeof data.newBalance === 'number') {
+        useAppStore.setState({ userShorts: data.newBalance });
+      }
+      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
       appendAndPlay(
         { ...data, id: data.id || `el_sts_${Date.now()}`, provider: 'elevenlabs', mode: 'voice-changer' },
-        `Speech transformed to ${activeVoice?.name || 'target voice'}!`
+        `Speech transformed to ${activeVoice?.name || 'target voice'}!${chargedMsg}`
       );
     } catch (err) {
       console.error('[Voice Changer Error]:', err);
@@ -633,9 +599,13 @@ export function useYourVoiceStudio() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Voice isolation failed.');
 
+      if (typeof data.newBalance === 'number') {
+        useAppStore.setState({ userShorts: data.newBalance });
+      }
+      const chargedMsg = data.creditsCharged ? ` (${data.creditsCharged}⚡ Shorts deducted)` : '';
       appendAndPlay(
         { ...data, id: data.id || `el_iso_${Date.now()}`, provider: 'elevenlabs', mode: 'audio-isolation' },
-        'Background noise removed! Clean vocals ready.'
+        `Background noise removed!${chargedMsg}`
       );
     } catch (err) {
       console.error('[Audio Isolation Error]:', err);
@@ -777,6 +747,64 @@ export function useYourVoiceStudio() {
     if (showToast) showToast('Audio link copied to clipboard!', 'success');
   };
 
+  // Same-page audio download (never opens a new tab; uses native mobile share/save sheet on iOS/Android)
+  const handleDownloadAudio = async (item) => {
+    if (!item?.url) return;
+    const isMp3 = item.provider === 'elevenlabs' || item.url.toLowerCase().includes('.mp3');
+    const ext = isMp3 ? 'mp3' : 'wav';
+    const mime = isMp3 ? 'audio/mpeg' : 'audio/wav';
+    const safeBase = (item.voiceName || 'voice').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32);
+    const filename = `${safeBase}_${item.id || Date.now()}.${ext}`;
+
+    setDownloadingId(item.id);
+    try {
+      let resp = null;
+      try {
+        resp = await fetch(item.url, { cache: 'no-store' });
+        if (!resp.ok) resp = null;
+      } catch {
+        resp = null;
+      }
+      if (!resp) {
+        resp = await fetch(getApiUrl(`/api/proxy-image?url=${encodeURIComponent(item.url)}&cors=1`), { cache: 'no-store' });
+      }
+      if (!resp.ok) throw new Error(`Download failed (HTTP ${resp.status})`);
+
+      const blob = await resp.blob();
+      const file = new File([blob], filename, { type: mime });
+      const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+      const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(ua);
+
+      if (isMobile && typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        try {
+          await navigator.share({ files: [file], title: filename });
+          if (showToast) showToast('Saved / shared to your device!', 'success');
+          return;
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') return;
+        }
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try { document.body.removeChild(a); } catch {}
+        try { URL.revokeObjectURL(blobUrl); } catch {}
+      }, 5000);
+      if (showToast) showToast(`Saved ${ext.toUpperCase()} to your device!`, 'success');
+    } catch (err) {
+      console.error('[Audio Download Error]:', err);
+      if (showToast) showToast(`Download failed: ${err.message}`, 'error');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   // Filtered Gemini voice list
   const filteredVoices = VOICES.filter(v => {
     const matchesGender = genderFilter === 'all' || genderFilter === 'Cloned' || v.gender === genderFilter;
@@ -890,6 +918,8 @@ export function useYourVoiceStudio() {
     handleDeleteHistoryItem,
     handleReuseSettings,
     copyToClipboard,
+    handleDownloadAudio,
+    downloadingId,
     currentVoiceObj,
     activeVoiceDisplayName,
     filteredVoices,

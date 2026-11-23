@@ -138,27 +138,9 @@ export default function YourVoiceSettingsModal({
                 </button>
               </div>
 
-              {/* Engine Switcher inside Modal */}
-              <div className="flex items-center bg-black/60 p-0.5 rounded-xl border border-white/10 text-[10px] font-bold my-1.5">
-                {TTS_ENGINES.map((eng) => (
-                  <button
-                    key={eng.id}
-                    type="button"
-                    onClick={() => {
-                      setTtsEngine(eng.id);
-                      setGenderFilter('all');
-                    }}
-                    className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                      ttsEngine === eng.id
-                        ? eng.id === 'elevenlabs'
-                          ? 'bg-purple-500 text-white font-black'
-                          : 'bg-[#D5FF40] text-black font-black'
-                        : 'text-[#C0C2B8] hover:text-white'
-                    }`}
-                  >
-                    {eng.label}
-                  </button>
-                ))}
+              {/* Engine Badge inside Modal */}
+              <div className="flex items-center bg-purple-500/15 border border-purple-400/30 px-2.5 py-1 rounded-xl text-[10px] font-black text-purple-300 my-1.5">
+                ElevenLabs Pro
               </div>
             </div>
 

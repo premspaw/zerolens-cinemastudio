@@ -102,6 +102,8 @@ export default function YourVoiceFeed({
   handleSeek,
   handleReuseSettings,
   copyToClipboard,
+  handleDownloadAudio,
+  downloadingId,
   handleDeleteHistoryItem,
   generating,
   voiceName,
@@ -128,10 +130,10 @@ export default function YourVoiceFeed({
 
             <div className="space-y-2 max-w-lg mx-auto">
               <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white">
-                Studio Voice Synthesis
+                ElevenLabs Voice Studio
               </h2>
               <p className="text-xs sm:text-sm text-[#C0C2B8] leading-relaxed">
-                Type your script in the chat bar below. Choose between female and male voices, customize the language and delivery style, and add performance directions like <span className="text-[#D5FF40] font-mono font-bold">[whispers]</span> or <span className="text-[#D5FF40] font-mono font-bold">[excitedly]</span>.
+                Type your script below to generate ultra-realistic speech with ElevenLabs voices, clone your own voice, transform recordings, create sound effects, or isolate clean vocals.
               </p>
             </div>
 
@@ -257,26 +259,21 @@ export default function YourVoiceFeed({
                       </span>
                     </div>
                     
-                    {(item.creditsCharged || item.pricing) && (
-                      <div className="text-[9px] font-mono text-[#C0C2B8]/70 flex items-center gap-1.5">
-                        <Sparkles className="w-3 h-3 text-[#D5FF40]" />
-                        {typeof item.creditsCharged === 'number' && (
-                          <span className="text-[#D5FF40] font-bold">{item.creditsCharged}⚡</span>
-                        )}
-                        {item.pricing?.totalOurCostUSD !== undefined && (
-                          <>
-                            <span>•</span>
-                            <span>${item.pricing.totalOurCostUSD?.toFixed(4)}</span>
-                          </>
-                        )}
-                        {item.tokens && (
-                          <>
-                            <span>•</span>
-                            <span>{item.tokens?.input || 0} in / {item.tokens?.output || 0} out</span>
-                          </>
-                        )}
-                      </div>
-                    )}
+                    {(() => {
+                      const deductedShorts =
+                        typeof item.creditsCharged === 'number'
+                          ? item.creditsCharged
+                          : item.pricing?.totalOurCostUSD !== undefined
+                          ? Math.max(0.5, Math.ceil(item.pricing.totalOurCostUSD * 96 * 10) / 10)
+                          : null;
+                      if (deductedShorts === null) return null;
+                      return (
+                        <div className="text-[9.5px] font-mono text-[#D5FF40] bg-[#D5FF40]/10 border border-[#D5FF40]/25 px-2 py-0.5 rounded-full flex items-center gap-1">
+                          <Sparkles className="w-2.5 h-2.5 text-[#D5FF40]" />
+                          <span className="font-bold">{deductedShorts}⚡ Shorts deducted</span>
+                        </div>
+                      );
+                    })()}
                     {!item.pricing && item.model && (
                       <div className="text-[9px] font-mono text-[#C0C2B8]/60">
                         {item.model}
@@ -342,17 +339,20 @@ export default function YourVoiceFeed({
                         <span>Copy link</span>
                       </button>
 
-                      <a
-                        href={item.url}
-                        download={`voice_${(item.voiceName || 'audio').replace(/\s+/g, '_')}_${item.id}.${ext}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer text-[10px]"
-                        title={`Download ${ext.toUpperCase()} audio`}
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadAudio(item)}
+                        disabled={downloadingId === item.id}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#D5FF40]/15 hover:bg-[#D5FF40] text-[#D5FF40] hover:text-black font-bold transition-colors cursor-pointer text-[10px] disabled:opacity-50"
+                        title={`Save ${ext.toUpperCase()} directly to your device (stays on this page)`}
                       >
-                        <Download className="w-3 h-3" />
-                        <span>Download {ext.toUpperCase()}</span>
-                      </a>
+                        {downloadingId === item.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Download className="w-3 h-3" />
+                        )}
+                        <span>{downloadingId === item.id ? 'Saving...' : `Save ${ext.toUpperCase()}`}</span>
+                      </button>
 
                       <button
                         onClick={() => handleReuseSettings(item)}

@@ -117,19 +117,19 @@ export const SAMPLE_TAGS = [
 export const QUICK_PROMPTS = [
   {
     title: 'Cinematic Voiceover',
-    text: 'In a world beyond tomorrow, [whispers] silence is the only sound that echoes forever.'
+    text: 'In a world beyond tomorrow, silence is the only sound that echoes forever.'
   },
   {
     title: 'Product Launch Announcement',
-    text: 'Welcome to Sandbox AI Studio! [excitedly] Today we are unveiling the next evolution in generative media.'
+    text: 'Welcome to ZeroLens AI Studio! Today we are unveiling the next evolution in generative media.'
   },
   {
     title: 'Narrator Tale',
-    text: 'The traveller reached the crossroad at dusk. [sighs] Neither road promised safe return.'
+    text: 'The traveller reached the crossroad at dusk. Neither road promised a safe return.'
   },
   {
-    title: 'Playful Commentary',
-    text: 'Did they actually think that would go unnoticed? [laughs] Let us see how they explain this one.'
+    title: 'Creator Hook',
+    text: 'Stop scrolling! Here are three AI tricks that will save you ten hours every single week.'
   }
 ];
 
