@@ -140,7 +140,7 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
     ? `object_swap_${resolution}`
     : `remix_motion_transfer_${resolution}`;
 
-  const ratePerSec = resolution === '480p' ? 36 : resolution === '1080p' ? 90 : 63;
+  const ratePerSec = resolution === '480p' ? 32 : resolution === '1080p' ? 82 : 57;
   const effectiveDuration = Math.max(1, Math.round(videoDuration || 5));
 
   // Authoritative per-job flat credit cost from SHORTS_COST (matching backend remixRoutes.js)

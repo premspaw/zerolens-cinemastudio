@@ -3,7 +3,7 @@
 > **Official Routing & Margin Policy**:
 > 1. **Seedance (Text-to-Video & Image-to-Video)**: Defaulted to **KIE API** pricing as standard. KIE offers identical high-fidelity ByteDance generation at wholesale cost with standard margins.
 > 2. **Genjutsu Motion Transfer & Object Swap (Remix Studio)**: Exclusively routed to **Higgsfield AI (Xfield)** because Genjutsu models are proprietary to Higgsfield and unavailable on KIE API.
-> 3. **Platform Margin for Genjutsu**: Set to **15% Platform Margin Hike** ($Wholesale \times 1.15$).
+> 3. **Platform Margin for Genjutsu**: Set to **5% Platform Margin Hike** ($Wholesale \times 1.05$).
 > 4. **Exchange Baseline**: Converted at standard rate of **1 USD = ₹96 INR** (1 Short/Credit = ₹1 INR).
 > 5. **720p Interpolation Policy**: Since Higgsfield provides explicit wholesale rates only for **480p SD (Bottom)** and **1080p FHD (Top)**, the **720p HD rate is calculated as the exact middle average** between 480p and 1080p across all workflows.
 
@@ -17,33 +17,33 @@
 | **Seedance 2.0 / 2.5 HD** | **KIE API** | 720p | Mid (Native) | $0.2050 / s | Standard | $0.2870 / s | ₹27.55 / s | **30 ⚡/s** |
 | **Seedance 2.0 / 2.5 FHD**| **KIE API** | 1080p | Top | $0.5100 / s | Standard | $0.7140 / s | ₹68.54 / s | **70 ⚡/s** |
 | **Seedance 2.0 4K** | **KIE API** | 4K | Ultra | $1.0400 / s | Standard | $1.4560 / s | ₹139.78 / s | **140 ⚡/s** |
-| **Genjutsu Motion Transfer** | **Higgsfield (Xfield)** | 480p SD | **Bottom** | $0.3175 / s | **15%** | **$0.3651 / s** | **₹35.05 / s** | **36 ⚡/s** |
-| **Genjutsu Motion Transfer** | **Higgsfield (Xfield)** | 720p HD | **Exact Middle** | **$0.5668 / s** | **15%** | **$0.6518 / s** | **₹62.57 / s** | **63 ⚡/s** |
-| **Genjutsu Motion Transfer** | **Higgsfield (Xfield)** | 1080p Pro| **Top** | $0.8160 / s | **15%** | **$0.9384 / s** | **₹90.09 / s** | **90 ⚡/s** |
-| **Genjutsu Object Swap** | **Higgsfield (Xfield)** | 480p SD | **Bottom** | $0.3175 / s | **15%** | **$0.3651 / s** | **₹35.05 / s** | **36 ⚡/s** |
-| **Genjutsu Object Swap** | **Higgsfield (Xfield)** | 720p HD | **Exact Middle** | **$0.5668 / s** | **15%** | **$0.6518 / s** | **₹62.57 / s** | **63 ⚡/s** |
-| **Genjutsu Object Swap** | **Higgsfield (Xfield)** | 1080p Pro| **Top** | $0.8160 / s | **15%** | **$0.9384 / s** | **₹90.09 / s** | **90 ⚡/s** |
+| **Genjutsu Motion Transfer** | **Higgsfield (Xfield)** | 480p SD | **Bottom** | $0.3175 / s | **5%** | **$0.3334 / s** | **₹32.00 / s** | **32 ⚡/s** |
+| **Genjutsu Motion Transfer** | **Higgsfield (Xfield)** | 720p HD | **Exact Middle** | **$0.5668 / s** | **5%** | **$0.5951 / s** | **₹57.13 / s** | **57 ⚡/s** |
+| **Genjutsu Motion Transfer** | **Higgsfield (Xfield)** | 1080p Pro| **Top** | $0.8160 / s | **5%** | **$0.8568 / s** | **₹82.25 / s** | **82 ⚡/s** |
+| **Genjutsu Object Swap** | **Higgsfield (Xfield)** | 480p SD | **Bottom** | $0.3175 / s | **5%** | **$0.3334 / s** | **₹32.00 / s** | **32 ⚡/s** |
+| **Genjutsu Object Swap** | **Higgsfield (Xfield)** | 720p HD | **Exact Middle** | **$0.5668 / s** | **5%** | **$0.5951 / s** | **₹57.13 / s** | **57 ⚡/s** |
+| **Genjutsu Object Swap** | **Higgsfield (Xfield)** | 1080p Pro| **Top** | $0.8160 / s | **5%** | **$0.8568 / s** | **₹82.25 / s** | **82 ⚡/s** |
 | **Motion Control Easy** | **Gemini Omni Flash** | 720p / 1080p | Fixed Clip | ~$0.06 – $0.08 / s | Standard | Fixed 10s Clip | ₹55 – ₹88 / 10s | **55 – 88 ⚡ / 10s** |
 
 ---
 
-## 🎭 2. Genjutsu Remix Studio Breakdown (Higgsfield Exclusive · 15% Margin @ ₹96)
+## 🎭 2. Genjutsu Remix Studio Breakdown (Higgsfield Exclusive · 5% Margin @ ₹96)
 
 Genjutsu is used exclusively for **Motion Transfer** (extracting movement from video onto character images) and **Object Swap** (replacing props and items in footage).
 
-* **480p SD (Bottom)**: Raw wholesale is **$0.3175 / s** ($6.35 per 20s generation). Client rate is **36 ⚡/s** (₹35.05/s).
-* **1080p FHD (Top)**: Raw wholesale is **$0.8160 / s**. Client rate is **90 ⚡/s** (₹90.09/s).
-* **720p HD (Exact Middle)**: Average of 480p and 1080p wholesale is **$0.5668 / s**. Client rate is **63 ⚡/s** (₹62.57/s).
+* **480p SD (Bottom)**: Raw wholesale is **$0.3175 / s** ($6.35 per 20s generation). Client rate is **32 ⚡/s** (₹32.00/s).
+* **1080p FHD (Top)**: Raw wholesale is **$0.8160 / s**. Client rate is **82 ⚡/s** (₹82.25/s).
+* **720p HD (Exact Middle)**: Average of 480p and 1080p wholesale is **$0.5668 / s**. Client rate is **57 ⚡/s** (₹57.13/s).
 
 ### Clip Pricing (1 Short = ₹1 INR)
 
-| Quality Tier | Calculation Basis | Higgsfield Raw (USD/s) | +15% Client Rate (USD/s) | Rate in INR/s (@ ₹96) | Shorts/Sec | 5s Clip | 10s Clip | 20s Clip | 30s Sequence |
+| Quality Tier | Calculation Basis | Higgsfield Raw (USD/s) | +5% Client Rate (USD/s) | Rate in INR/s (@ ₹96) | Shorts/Sec | 5s Clip | 10s Clip | 20s Clip | 30s Sequence |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **480p SD (Fast Preview)** | **Bottom Tier** | $0.3175 / s | **$0.3651 / s** | ₹35.05 / s | **36 ⚡/s** | 180 ⚡ (₹180) | 360 ⚡ (₹360) | **720 ⚡ (₹720)** | 1,080 ⚡ (₹1,080) |
-| **720p HD (Standard)** | **Exact Middle** | **$0.5668 / s** | **$0.6518 / s** | **₹62.57 / s** | **63 ⚡/s** | 315 ⚡ (₹315) | 630 ⚡ (₹630) | **1,260 ⚡ (₹1,260)** | 1,890 ⚡ (₹1,890) |
-| **1080p FHD (Pro Master)** | **Top Tier** | $0.8160 / s | **$0.9384 / s** | ₹90.09 / s | **90 ⚡/s** | 450 ⚡ (₹450) | 900 ⚡ (₹900) | **1,800 ⚡ (₹1,800)** | 2,700 ⚡ (₹2,700) |
+| **480p SD (Fast Preview)** | **Bottom Tier** | $0.3175 / s | **$0.3334 / s** | ₹32.00 / s | **32 ⚡/s** | 160 ⚡ (₹160) | 320 ⚡ (₹320) | **640 ⚡ (₹640)** | 960 ⚡ (₹960) |
+| **720p HD (Standard)** | **Exact Middle** | **$0.5668 / s** | **$0.5951 / s** | **₹57.13 / s** | **57 ⚡/s** | 285 ⚡ (₹285) | 570 ⚡ (₹570) | **1,140 ⚡ (₹1,140)** | 1,710 ⚡ (₹1,710) |
+| **1080p FHD (Pro Master)** | **Top Tier** | $0.8160 / s | **$0.8568 / s** | ₹82.25 / s | **82 ⚡/s** | 410 ⚡ (₹410) | 820 ⚡ (₹820) | **1,640 ⚡ (₹1,640)** | 2,460 ⚡ (₹2,460) |
 
-> 📌 **Loss Prevention Check**: For a 20-second 480p generation costing $6.35 USD (₹609.60), ZeroLens charges **720 Shorts (₹720 INR)**, completely eliminating negative margins and securing a clean 15% platform profit.
+> 📌 **Loss Prevention Check**: For a 20-second 480p generation costing $6.35 USD (₹609.60), ZeroLens charges **640 Shorts (₹640 INR)**, keeping a clean +5% margin with zero loss.
 
 ---
 

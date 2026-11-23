@@ -67,15 +67,15 @@ export const SHORTS_COST = {
     // AI Refinement
     refine_prompt: 1,
 
-    // Remix Studio (Higgsfield Genjutsu Motion Transfer - 15% margin over wholesale @ ₹96/USD, 720p exact middle)
-    remix_motion_transfer_480p: 36,
-    remix_motion_transfer_720p: 63,
-    remix_motion_transfer_1080p: 90,
+    // Remix Studio (Higgsfield Genjutsu Motion Transfer - 5% margin over wholesale @ ₹96/USD, 720p exact middle)
+    remix_motion_transfer_480p: 32,
+    remix_motion_transfer_720p: 57,
+    remix_motion_transfer_1080p: 82,
 
-    // Object Swap Studio (Higgsfield Genjutsu Object Swap - 15% margin over wholesale @ ₹96/USD, 720p exact middle)
-    object_swap_480p: 36,
-    object_swap_720p: 63,
-    object_swap_1080p: 90,
+    // Object Swap Studio (Higgsfield Genjutsu Object Swap - 5% margin over wholesale @ ₹96/USD, 720p exact middle)
+    object_swap_480p: 32,
+    object_swap_720p: 57,
+    object_swap_1080p: 82,
 
     // AI Influencer (Higgsfield AI Influencer - $0.05 wholesale + 30% margin = ₹6 / 6 Shorts)
     ai_influencer: 6,

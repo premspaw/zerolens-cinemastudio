@@ -26,9 +26,9 @@ import {
 import { cn } from '../../../lib/utils';
 
 const RESOLUTION_OPTIONS = [
-  { value: '480p', badge: '480p', title: 'SD · Fast', rate: '36/s' },
-  { value: '720p', badge: '720p', title: 'HD · Standard', rate: '63/s' },
-  { value: '1080p', badge: '1080p', title: 'Full HD · Pro', rate: '90/s' },
+  { value: '480p', badge: '480p', title: 'SD · Fast', rate: '32/s' },
+  { value: '720p', badge: '720p', title: 'HD · Standard', rate: '57/s' },
+  { value: '1080p', badge: '1080p', title: 'Full HD · Pro', rate: '82/s' },
 ];
 
 function ResolutionPicker({ resolution, setResolution }) {

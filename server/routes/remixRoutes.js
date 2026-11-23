@@ -116,9 +116,9 @@ export default function createRouter(deps) {
         const validResolutions = ['480p', '720p', '1080p'];
         const chosenResolution = validResolutions.includes(resolution) ? resolution : '720p';
 
-        // Credit key mapping
+        // Credit key mapping (+5% margin over Higgsfield wholesale @ ₹96/USD)
         const creditKey = `remix_motion_transfer_${chosenResolution}`;
-        const motionCost = ({ '480p': 36, '720p': 63, '1080p': 90 })[chosenResolution];
+        const motionCost = ({ '480p': 32, '720p': 57, '1080p': 82 })[chosenResolution];
         let creditsCharged = 0;
 
         try {
@@ -348,9 +348,9 @@ export default function createRouter(deps) {
         const validResolutions = ['480p', '720p', '1080p'];
         const chosenResolution = validResolutions.includes(resolution) ? resolution : '720p';
 
-        // Credit key mapping
+        // Credit key mapping (+5% margin over Higgsfield wholesale @ ₹96/USD)
         const creditKey = `object_swap_${chosenResolution}`;
-        const swapCost = ({ '480p': 36, '720p': 63, '1080p': 90 })[chosenResolution];
+        const swapCost = ({ '480p': 32, '720p': 57, '1080p': 82 })[chosenResolution];
         let creditsCharged = 0;
 
         try {

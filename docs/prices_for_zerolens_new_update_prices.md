@@ -16,12 +16,12 @@
 
 | Category / Model | Quality Tier | Tier Basis | Raw Wholesale (USD/s) | Wholesale (INR/s @ ₹96) | Client Rate (+15% USD/s) | Client Rate (+15% INR/s) | Shorts / Second (⚡/s) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Genjutsu Motion Remix** | 480p SD | **Bottom** | **$0.3175** | ₹30.48 | $0.3651 | ₹35.05 | **36 ⚡/s** |
-| **Genjutsu Motion Remix** | 720p HD | **Exact Middle** | **$0.5668** | ₹54.41 | $0.6518 | ₹62.57 | **63 ⚡/s** |
-| **Genjutsu Motion Remix** | 1080p FHD | **Top** | **$0.8160** | ₹78.34 | $0.9384 | ₹90.09 | **90 ⚡/s** |
-| **Genjutsu Object Swap** | 480p SD | **Bottom** | **$0.3175** | ₹30.48 | $0.3651 | ₹35.05 | **36 ⚡/s** |
-| **Genjutsu Object Swap** | 720p HD | **Exact Middle** | **$0.5668** | ₹54.41 | $0.6518 | ₹62.57 | **63 ⚡/s** |
-| **Genjutsu Object Swap** | 1080p FHD | **Top** | **$0.8160** | ₹78.34 | $0.9384 | ₹90.09 | **90 ⚡/s** |
+| **Genjutsu Motion Remix** | 480p SD | **Bottom** | **$0.3175** | ₹30.48 | $0.3334 (+5%) | ₹32.00 | **32 ⚡/s** |
+| **Genjutsu Motion Remix** | 720p HD | **Exact Middle** | **$0.5668** | ₹54.41 | $0.5951 (+5%) | ₹57.13 | **57 ⚡/s** |
+| **Genjutsu Motion Remix** | 1080p FHD | **Top** | **$0.8160** | ₹78.34 | $0.8568 (+5%) | ₹82.25 | **82 ⚡/s** |
+| **Genjutsu Object Swap** | 480p SD | **Bottom** | **$0.3175** | ₹30.48 | $0.3334 (+5%) | ₹32.00 | **32 ⚡/s** |
+| **Genjutsu Object Swap** | 720p HD | **Exact Middle** | **$0.5668** | ₹54.41 | $0.5951 (+5%) | ₹57.13 | **57 ⚡/s** |
+| **Genjutsu Object Swap** | 1080p FHD | **Top** | **$0.8160** | ₹78.34 | $0.8568 (+5%) | ₹82.25 | **82 ⚡/s** |
 | **Seedance 2.5 (Standard T2V / I2V)** | 480p SD | **Bottom** | **$0.1440** | ₹13.82 | $0.1656 | ₹15.90 | **16 ⚡/s** |
 | **Seedance 2.5 (Standard T2V / I2V)** | 720p HD | **Exact Middle** | **$0.4701** | ₹45.13 | $0.5406 | ₹51.90 | **52 ⚡/s** |
 | **Seedance 2.5 (Standard T2V / I2V)** | 1080p FHD | **Top** | **$0.7961** | ₹76.43 | $0.9155 | ₹87.89 | **88 ⚡/s** |
@@ -37,13 +37,13 @@
 ## 🎬 2. Total Clip Cost by Generation Length (Standard Durations)
 
 ### A. Genjutsu Motion Remix & Object Swap (Higgsfield)
-*15% Platform Margin applied over $0.3175 – $0.8160/sec @ ₹96*
+*5% Platform Margin applied over $0.3175 – $0.8160/sec @ ₹96*
 
 | Quality Tier | Calculation Basis | Rate (⚡/s) | 5s Clip | 10s Clip | 20s Clip | 30s Sequence |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **480p SD (Fast Preview)** | **Bottom** | **36 ⚡/s** | **180 ⚡** (₹180) | **360 ⚡** (₹360) | **720 ⚡** (₹720) | **1,080 ⚡** (₹1,080) |
-| **720p HD (Standard)** | **Exact Middle** | **63 ⚡/s** | **315 ⚡** (₹315) | **630 ⚡** (₹630) | **1,260 ⚡** (₹1,260) | **1,890 ⚡** (₹1,890) |
-| **1080p FHD (Pro Master)** | **Top** | **90 ⚡/s** | **450 ⚡** (₹450) | **900 ⚡** (₹900) | **1,800 ⚡** (₹1,800) | **2,700 ⚡** (₹2,700) |
+| **480p SD (Fast Preview)** | **Bottom** | **32 ⚡/s** | **160 ⚡** (₹160) | **320 ⚡** (₹320) | **640 ⚡** (₹640) | **960 ⚡** (₹960) |
+| **720p HD (Standard)** | **Exact Middle** | **57 ⚡/s** | **285 ⚡** (₹285) | **570 ⚡** (₹570) | **1,140 ⚡** (₹1,140) | **1,710 ⚡** (₹1,710) |
+| **1080p FHD (Pro Master)** | **Top** | **82 ⚡/s** | **410 ⚡** (₹410) | **820 ⚡** (₹820) | **1,640 ⚡** (₹1,640) | **2,460 ⚡** (₹2,460) |
 
 ---
 
@@ -106,10 +106,10 @@
 
 1. **Remix Studio & Object Swap Studio**:
    - Strictly routed to **Higgsfield AI (Xfield)** via `HF_CREDENTIALS`.
-   - Rates:
-     - 480p SD: **36 ⚡/s** (Bottom)
-     - 720p HD: **63 ⚡/s** (Exact Middle)
-     - 1080p FHD: **90 ⚡/s** (Top)
+   - Rates (+5% margin):
+     - 480p SD: **32 ⚡/s** (Bottom)
+     - 720p HD: **57 ⚡/s** (Exact Middle)
+     - 1080p FHD: **82 ⚡/s** (Top)
 
 2. **Seedance 2.5 Pro (Flagship Quality & 30s Video)**:
    - Officially available on **Higgsfield AI** (`bytedance/seedance-2.5/*`).
