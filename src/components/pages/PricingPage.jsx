@@ -155,7 +155,7 @@ const CORE_PACKS = [
       '3 concurrent studio jobs + priority support',
     ],
     allFeatures: [
-      'Unlimited Nano Banana Lite images for 7 days',
+      'Unlimited Nano Banana Lite images for 3 days',
       '3D motion, clay & anime reel animator',
       'Commercial ads, UGC stitch & AI marketing studio',
       'Instagram reel edits, scripts & sound FX',
@@ -591,7 +591,7 @@ export default function PricingPage() {
               </h2>
             </div>
             <span className="text-xs text-[#8E94A6]">
-              Includes 1-year validity &amp; 7 days unlimited Nano Banana Lite
+              Includes 1-year validity &amp; 3 days unlimited Nano Banana Lite
             </span>
           </div>
 

@@ -203,7 +203,7 @@ export default function createRouter(deps) {
                     priceAmount = 2499;
                     planName = 'Studio Master';
                     validityDays = 365;
-                    unlimitedLiteDays = 7;
+                    unlimitedLiteDays = 3;
                     break;
                 case 'director':
                 case 'enterprise-bulk':
@@ -217,7 +217,7 @@ export default function createRouter(deps) {
                     priceAmount = 4999;
                     planName = 'Enterprise Bulk';
                     validityDays = 365;
-                    unlimitedLiteDays = 7;
+                    unlimitedLiteDays = 3;
                     break;
                 case 'enterprise':
                 case 'business':
@@ -233,7 +233,7 @@ export default function createRouter(deps) {
                     priceAmount = 9999;
                     planName = 'Agency Max';
                     validityDays = 365;
-                    unlimitedLiteDays = 7;
+                    unlimitedLiteDays = 3;
                     break;
                 default:
                     return res.status(400).json({ error: "Invalid plan ID" });
