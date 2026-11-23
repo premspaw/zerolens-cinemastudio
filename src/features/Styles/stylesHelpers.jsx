@@ -27,7 +27,32 @@ export const setActiveWorkspaceStorageKey = (nextKey) => { activeWorkspaceStorag
 export const TEMPLATE_SELECTION_KEY = 'zerolens.pipeline-c.selected-template.v1';
 export const AUTO_MODE_KEY = 'zerolens.pipeline-c.auto-mode.v1';
 export const AGENT_MODE_KEY = 'zerolens.pipeline-c.agent-mode.v1';
+export const VOICE_MODE_KEY = 'zerolens.pipeline-c.voice-mode.v1';
 export const FILTERS = ['All assets', 'Images', 'Videos', 'Audio'];
+export const buildClientClipIdempotencyKey = (storyId = 'story', clipIndex = 1, promptText = '') => {
+  const safeStory = String(storyId || 'story').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  let hash = 2166136261;
+  const input = String(promptText || '');
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${safeStory}:clip${Number(clipIndex) || 1}:${(hash >>> 0).toString(16).padStart(8, '0')}`;
+};
+export const rewordPromptForSafetyClient = (rawPrompt = '') => String(rawPrompt || '')
+  .replace(/\b(?:blood|bloody|bleeding|gore|gory)\b/gi, 'intense dramatic shadow and crimson mood lighting')
+  .replace(/\b(?:stab|stabbing|stabbed|slash|slashing|murder|murdered|kill|killing|killed|suicide|self[- ]harm)\b/gi, 'tense dramatic confrontation')
+  .replace(/\b(?:gun|guns|pistol|rifle|shotgun|shoot|shooting|bullet|bullets|weapon|weapons|knife|knives|blade)\b/gi, 'threatening silhouette prop')
+  .replace(/\b(?:naked|nude|nudity|explicit|erotic|sexual)\b/gi, 'tasteful cinematic silhouette')
+  .replace(/\b(?:dead body|corpse|choking|strangle|torture|abuse|assault)\b/gi, 'overwhelming emotional crisis')
+  .replace(/\b(?:terrorist|bomb|explosion|explode|exploding)\b/gi, 'sudden blinding flash of light and shockwave');
+export const normalizeTemplateId = (templateId) => {
+  if (templateId === null || templateId === undefined) return null;
+  const raw = String(templateId).trim();
+  if (!raw || /^(none|null|custom|no[-_ ]?template)$/i.test(raw)) return null;
+  return raw;
+};
+export const isCustomTemplate = (templateId) => normalizeTemplateId(templateId) === null;
 export const isLiveActionTemplate = (templateId) => templateId === 'microDrama' || templateId === 'productAd';
 export const computeStoryVoiceSeed = (storyId = '', voiceId = 'GEMINI-KORE') => {
   const input = `${storyId || 'story'}:${voiceId || 'GEMINI-KORE'}`;
@@ -87,10 +112,15 @@ export const userFacingStoryError = (message) => /r2|cloudflare|bucket|s3|endpoi
   ? 'Could not save or open this story. Check your connection and retry.'
   : message || 'Could not save or open this story. Please retry.';
 export const TEMPLATES = [
+  { id: null, name: 'No Template', subtitle: 'Custom prompt, style & script', icon: <Icon3DScript className="w-4 h-4" />, settings: {} },
   { id: 'zack3d', name: 'Zack D 3D', subtitle: 'Curiosity-led 3D explainer', icon: <Icon3DSparkles className="w-4 h-4" />, settings: { storyForm: 'visual question, cause and effect, result', visualStyle: 'expressive stylized 3D, tactile clay/plastic, warm key light, contrasting rim light, macro depth of field', continuity: 'stable character proportions, materials, props, lighting and miniature world' } },
   { id: 'microDrama', name: 'Micro Drama', subtitle: 'Character-driven short story', icon: <Icon3DClapper className="w-4 h-4" />, settings: { storyForm: 'character want, behavior-driven obstacle, rising stakes, turning point, visible consequence', visualStyle: 'grounded photoreal cinematic performance, natural human skin tone and fine skin texture, motivated photographic lighting, no glossy or airbrushed look', performance: 'specific facial expression, gaze, posture and gesture matched to each dialogue line; restrained natural acting and evolving reactions', continuity: 'stable face, anatomy, hands, wardrobe, props, location geography, lighting and screen direction; no morphing, flicker, duplicate limbs or unmotivated cuts' } },
   { id: 'productAd', name: 'Product Ad', subtitle: 'Character-led cinematic product spot', icon: <Icon3DFlame className="w-4 h-4" />, settings: { storyForm: 'audience-relevant question or pain-point hook, character-led product use, visible benefit or demonstration, truthful payoff, concise brand/offer/CTA when supplied', visualStyle: 'cinematic photoreal product commercial with natural human skin tone and texture, tactile product detail, motivated photographic lighting, premium but believable finish', performance: 'characters behave naturally in a specific use situation; dialogue is conversational, benefit-led and never an invented testimonial', camera: 'cinematic vertical commercial coverage with product reveal, motivated over-the-shoulder or POV use, tactile product inserts, human reaction shots and composed hero shot', continuity: 'preserve exact product shape, packaging, label, colors, logo, character identity, wardrobe, location and product handling across every shot' } },
 ];
+export const getTemplateById = (templateId) => {
+  const normalized = normalizeTemplateId(templateId);
+  return TEMPLATES.find((item) => item.id === normalized) || TEMPLATES[0];
+};
 
 export const beatDurationsFor = (seconds) => {
   const total = Math.max(3, Math.min(60, Number(seconds) || 10));

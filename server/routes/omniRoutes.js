@@ -1413,17 +1413,30 @@ export default function createRouter(deps) {
             }
 
             let msg = error.message || 'Video generation failed';
+            let errorCode = 'GENERATION_FAILED';
+            let statusCode = 500;
             const isParamOrConfigError = msg.includes('Unknown parameter') || msg.includes('safety_settings');
+            const isSafetyBlock = !isParamOrConfigError && (msg.includes('Responsible AI') || msg.includes('violates Google') || msg.includes('prominent individuals') || msg.includes('prohibited_content') || msg.includes('prohibited content') || msg.includes('content_blocked') || msg.includes('safety violations') || msg.includes('harmful content') || msg.includes('reputational harms') || msg.includes('photorealistic individuals'));
             if (msg.includes('speech edits')) {
                 msg = `Google's video edit model currently cannot edit audio/speech tracks. The audio track has been automatically stripped. Please try again.${refundApplied ? ' Your credits have been refunded.' : ''}`;
-            } else if (!isParamOrConfigError && (msg.includes('Responsible AI') || msg.includes('violates Google') || msg.includes('prominent individuals') || msg.includes('prohibited_content') || msg.includes('prohibited content') || msg.includes('content_blocked') || msg.includes('safety violations') || msg.includes('harmful content') || msg.includes('reputational harms') || msg.includes('photorealistic individuals'))) {
-                msg = `Google's Responsible AI policy blocked this generation (detected recognizable persons or prohibited content). Please use a different reference image/video or adjust your prompt and try again.${refundApplied ? ' Your credits have been refunded.' : ''}`;
+            } else if (isSafetyBlock) {
+                errorCode = 'SAFETY_BLOCK';
+                statusCode = 422;
+                msg = `Google's Responsible AI policy blocked this generation (detected recognizable persons or prohibited content).${refundApplied ? ' Your credits have been automatically refunded.' : ''}`;
             } else if (msg.includes('prepayment credits are depleted')) {
+                errorCode = 'QUOTA_DEPLETED';
                 msg = `Google AI Studio API key prepayment credits are depleted. Please add credits at https://ai.studio/projects or wait for Vertex AI quota to reset.${refundApplied ? ' Credits refunded.' : ''}`;
             } else if (msg.includes('429') || msg.includes('Quota exceeded')) {
+                errorCode = 'RATE_LIMITED';
+                statusCode = 429;
                 msg = `Omni Flash generation quota temporarily exceeded (1 request/min). Please wait 60 seconds and try again.${refundApplied ? ' Credits refunded.' : ''}`;
             }
-            return res.status(500).json({ error: msg });
+            return res.status(statusCode).json({
+                error: msg,
+                errorCode,
+                refunded: refundApplied,
+                retryableWithReword: isSafetyBlock,
+            });
         }
     };
 

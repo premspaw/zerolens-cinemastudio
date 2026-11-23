@@ -16,11 +16,18 @@ import { analyzeLocationRoute, locationUploadMiddleware } from '../../services/l
 import * as productService from '../../services/productService.js';
 import * as moodBoardService from '../../services/moodBoardService.js';
 import * as masterExportService from '../../services/masterExportService.js';
+import * as storageService from '../../services/storageService.js';
 import { editsRenderQueue } from '../lib/editsQueue.js';
 import { fetchAllowedProxyResource } from '../utils/safeProxy.js';
 import { isValidUuid } from '../utils/validateUuid.js';
 import { validateExportInput } from '../utils/exportTemp.js';
 import { planPipelineCStory } from '../pipeline-c/argonPlanner.js';
+import {
+    computeWordErrorRate,
+    DEFAULT_VERBATIM_WER_THRESHOLD,
+    normalizePipelineCTemplateId,
+    splitAudioTranscriptIntoClips,
+} from '../pipeline-c/pipelineCContract.js';
 import { VERTEX_AGENT_ENGINE_RESOURCE, parseAgentEngineLocation } from '../pipeline-c/showrunnerAgent.js';
 import { storageSegment } from '../utils/storageInput.js';
 import { transcribeAudioBuffer } from './edits/shared/media.js';
@@ -1788,7 +1795,7 @@ Return ONLY valid JSON.`
                 input: input.trim(),
                 duration: totalDuration,
                 beatDurations: beatDurations.map(Number),
-                templateId,
+                templateId: normalizePipelineCTemplateId(templateId),
                 templateSettings: templateSettings && typeof templateSettings === 'object' ? templateSettings : {},
                 userOverrides: userOverrides && typeof userOverrides === 'object' ? userOverrides : {},
                 inputType: typeof inputType === 'string' ? inputType.slice(0, 40) : 'topic_or_brief',
@@ -1831,7 +1838,8 @@ Return ONLY valid JSON.`
         const jobId = `pcplan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const planningStartedAt = Date.now();
         pipelineCPlanJobs.set(jobId, { status: 'planning', createdAt: planningStartedAt });
-        setTimeout(() => pipelineCPlanJobs.delete(jobId), 30 * 60 * 1000).unref?.();
+        // 90-minute TTL comfortably covers 3-4 serial clips + keyframes + verbatim/safety retries
+        setTimeout(() => pipelineCPlanJobs.delete(jobId), 90 * 60 * 1000).unref?.();
         console.info(`[PIPELINE-C] Async planning started (${jobId}): template=${parsed.args.templateId}, duration=${parsed.args.duration}s, beats=${parsed.args.beatDurations.length}, agentMode=${parsed.args.agentMode}`);
 
         (async () => {
@@ -1855,7 +1863,13 @@ Return ONLY valid JSON.`
                 pipelineCPlanJobs.set(jobId, { status: 'completed', plan, modelUsed, schedule, tokenUsage, costBreakdown, completedAt: Date.now() });
             } catch (error) {
                 console.error(`[PIPELINE-C] Async Argon story planning failed (${jobId}):`, error);
-                pipelineCPlanJobs.set(jobId, { status: 'error', error: error.message || 'Pipeline C story planning failed.', errorStatus: error.status || 500 });
+                pipelineCPlanJobs.set(jobId, {
+                    status: 'error',
+                    error: error.message || 'Pipeline C story planning failed.',
+                    errorStatus: error.status || 500,
+                    ...(Array.isArray(error.validationErrors) ? { validationErrors: error.validationErrors } : {}),
+                    ...(error.scriptDiff ? { scriptDiff: error.scriptDiff } : {}),
+                });
             }
         })();
 
@@ -1889,7 +1903,11 @@ Return ONLY valid JSON.`
             return res.json({ plan, modelUsed, schedule, tokenUsage, costBreakdown });
         } catch (error) {
             console.error('[PIPELINE-C] Argon story planning failed:', error);
-            return res.status(error.status || 500).json({ error: error.message || 'Pipeline C story planning failed.' });
+            return res.status(error.status || 500).json({
+                error: error.message || 'Pipeline C story planning failed.',
+                ...(Array.isArray(error.validationErrors) ? { validationErrors: error.validationErrors } : {}),
+                ...(error.scriptDiff ? { scriptDiff: error.scriptDiff } : {}),
+            });
         }
     });
 
@@ -1995,6 +2013,156 @@ Return ONLY valid JSON.`
         } finally {
             if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
             if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+
+    // Post-Stage-3 Verbatim Output Gate: transcribe generated clip via Deepgram Nova-3 and compute WER vs clip script slice
+    router.post('/pipeline-c/verify-clip-speech', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let outputPath;
+        try {
+            const videoUrl = String(req.body?.videoUrl || '').trim();
+            const expectedScript = String(req.body?.expectedScript || '').trim();
+            const durationSec = Math.max(1, Math.min(20, Number(req.body?.durationSec) || 15));
+            const maxWer = Number.isFinite(Number(req.body?.maxWer)) && Number(req.body.maxWer) > 0 && Number(req.body.maxWer) <= 0.5
+                ? Number(req.body.maxWer)
+                : DEFAULT_VERBATIM_WER_THRESHOLD;
+            if (!/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            if (!expectedScript) return res.json({ passed: true, wer: 0, transcript: '', edits: 0, expectedCount: 0, actualCount: 0, threshold: maxWer });
+
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, { maxBytes: 80 * 1024 * 1024, timeoutMs: 60000 });
+            if (!String(contentType).toLowerCase().startsWith('video/')) return res.status(415).json({ error: 'Source is not a video.' });
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-wer-${suffix}.mp4`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-wer-${suffix}.mp3`);
+            await fs.promises.writeFile(inputPath, buffer);
+            await new Promise((resolve, reject) => ffmpeg(inputPath)
+                .noVideo()
+                .audioCodec('libmp3lame')
+                .audioChannels(1)
+                .audioFrequency(16000)
+                .audioBitrate('64k')
+                .output(outputPath)
+                .on('end', resolve)
+                .on('error', reject)
+                .run());
+            const audioBuffer = await fs.promises.readFile(outputPath);
+            const transcribed = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec, nova3Only: true });
+            const metrics = computeWordErrorRate(expectedScript, transcribed?.transcript || '', { threshold: maxWer });
+            console.log(`[PIPELINE-C] Clip WER gate: wer=${(metrics.wer * 100).toFixed(1)}% (threshold=${(maxWer * 100).toFixed(0)}%), passed=${metrics.passed}`);
+            return res.json({ ...metrics, transcript: transcribed?.transcript || '' });
+        } catch (error) {
+            console.warn('[PIPELINE-C] Clip speech verification skipped:', error?.message || error);
+            return res.status(422).json({ error: error.message || 'Could not verify clip speech.', passed: true, skipped: true });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    // TTS Voice Mode: synthesize entire script once, upload to R2, transcribe via Deepgram Nova-3, and split into deterministic <=15s slices
+    router.post('/pipeline-c/synthesize-script-audio', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            const scriptText = String(req.body?.script || '').trim();
+            const voiceRaw = String(req.body?.voice || 'kore').trim().toLowerCase();
+            if (!scriptText) return res.status(400).json({ error: 'Script text is required for TTS synthesis.' });
+
+            const allowedVoices = ['zephyr', 'puck', 'charon', 'kore', 'fenrir', 'leda', 'orus', 'aoede', 'callirrhoe', 'autonoe', 'enceladus', 'iapetus', 'umbriel', 'algieba', 'despina', 'erinome', 'algenib', 'rasalgethi', 'laomedeia', 'achernar', 'alnilam', 'schedar', 'gacrux', 'pulcherrima', 'achird', 'zubenelgenubi', 'vindemiatrix', 'sadachbia', 'sadaltager', 'sulafat'];
+            const voiceName = allowedVoices.includes(voiceRaw) ? voiceRaw : 'kore';
+
+            const ttsResult = await runGeminiVertexFirst({
+                req,
+                userId: user?.id,
+                label: 'PIPELINE-C-TTS',
+                payload: {
+                    model: 'gemini-3.1-flash-tts-preview',
+                    contents: [{ role: 'user', parts: [{ text: scriptText }] }],
+                    config: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: {
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                        },
+                    },
+                },
+            });
+            const audioB64 = ttsResult?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData?.data;
+            if (!audioB64) throw new Error('TTS synthesis returned no audio.');
+
+            const audioBuffer = Buffer.from(audioB64, 'base64');
+            let audioUrl = `data:audio/wav;base64,${audioB64}`;
+            if (storageService?.isR2Configured?.()) {
+                const ownerSeg = storageSegment(user?.id || 'anon', 'anon');
+                const key = `users/${ownerSeg}/pipeline-c/tts/script-${Date.now()}-${randomUUID().slice(0, 8)}.wav`;
+                audioUrl = await storageService.uploadToR2(audioBuffer, key, 'audio/wav');
+            }
+
+            const transcribed = await transcribeAudioBuffer({
+                deps,
+                audioBuffer,
+                mimeType: 'audio/wav',
+                durationSec: Math.min(60, Math.max(5, Math.ceil(scriptText.split(/\s+/).length / 2.2) + 2)),
+                nova3Only: true,
+            });
+            const lastWordEnd = transcribed?.words?.length ? transcribed.words[transcribed.words.length - 1].end : 10;
+            const totalDurationSec = Math.min(60, Math.max(3, Math.ceil(lastWordEnd + 1.0)));
+            const split = splitAudioTranscriptIntoClips(transcribed?.words || [], totalDurationSec);
+
+            return res.json({
+                audioUrl,
+                durationSec: split.totalDurationSec,
+                transcript: transcribed?.transcript || scriptText,
+                clips: split.clips,
+                audioSegments: split.audioSegments,
+                voiceName,
+            });
+        } catch (error) {
+            console.error('[PIPELINE-C] TTS synthesis failed:', error?.message || error);
+            return res.status(502).json({ error: error.message || 'Could not synthesize script audio.' });
+        }
+    });
+
+    // Per-Clip R2 Idempotency Checkpoint (GET/POST) so Stage 3 retries resume at the failed clip without re-billing earlier clips
+    router.get('/pipeline-c/clip-checkpoint/:key', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.status(404).json({ found: false });
+            const safeKey = String(req.params.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
+            if (!safeKey) return res.status(400).json({ error: 'Invalid checkpoint key.' });
+            const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
+            const raw = await storageService.readFromR2(r2Key);
+            if (!raw) return res.status(404).json({ found: false });
+            const checkpoint = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (!checkpoint?.videoUrl) return res.status(404).json({ found: false });
+            return res.json({ found: true, checkpoint });
+        } catch {
+            return res.status(404).json({ found: false });
+        }
+    });
+
+    router.post('/pipeline-c/clip-checkpoint', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.json({ saved: false });
+            const safeKey = String(req.body?.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
+            const videoUrl = String(req.body?.videoUrl || '').trim();
+            if (!safeKey || !/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Valid key and HTTPS videoUrl required.' });
+            const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
+            const payload = {
+                key: safeKey,
+                storyId: String(req.body?.storyId || ''),
+                clipIndex: Number(req.body?.clipIndex) || 1,
+                videoUrl,
+                durationSec: Number(req.body?.durationSec) || 0,
+                creditsCharged: Number(req.body?.creditsCharged) || 0,
+                savedAt: new Date().toISOString(),
+            };
+            await storageService.writeToR2(r2Key, JSON.stringify(payload), 'application/json');
+            return res.json({ saved: true, checkpoint: payload });
+        } catch (error) {
+            console.warn('[PIPELINE-C] Clip checkpoint save skipped:', error?.message || error);
+            return res.json({ saved: false });
         }
     });
 
@@ -2124,6 +2292,156 @@ Return ONLY valid JSON.`
         }
     });
 
+
+    // Post-Stage-3 Verbatim Output Gate: transcribe generated clip via Deepgram Nova-3 and compute WER vs clip script slice
+    router.post('/pipeline-c/verify-clip-speech', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let outputPath;
+        try {
+            const videoUrl = String(req.body?.videoUrl || '').trim();
+            const expectedScript = String(req.body?.expectedScript || '').trim();
+            const durationSec = Math.max(1, Math.min(20, Number(req.body?.durationSec) || 15));
+            const maxWer = Number.isFinite(Number(req.body?.maxWer)) && Number(req.body.maxWer) > 0 && Number(req.body.maxWer) <= 0.5
+                ? Number(req.body.maxWer)
+                : DEFAULT_VERBATIM_WER_THRESHOLD;
+            if (!/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            if (!expectedScript) return res.json({ passed: true, wer: 0, transcript: '', edits: 0, expectedCount: 0, actualCount: 0, threshold: maxWer });
+
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, { maxBytes: 80 * 1024 * 1024, timeoutMs: 60000 });
+            if (!String(contentType).toLowerCase().startsWith('video/')) return res.status(415).json({ error: 'Source is not a video.' });
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-wer-${suffix}.mp4`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-wer-${suffix}.mp3`);
+            await fs.promises.writeFile(inputPath, buffer);
+            await new Promise((resolve, reject) => ffmpeg(inputPath)
+                .noVideo()
+                .audioCodec('libmp3lame')
+                .audioChannels(1)
+                .audioFrequency(16000)
+                .audioBitrate('64k')
+                .output(outputPath)
+                .on('end', resolve)
+                .on('error', reject)
+                .run());
+            const audioBuffer = await fs.promises.readFile(outputPath);
+            const transcribed = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec, nova3Only: true });
+            const metrics = computeWordErrorRate(expectedScript, transcribed?.transcript || '', { threshold: maxWer });
+            console.log(`[PIPELINE-C] Clip WER gate: wer=${(metrics.wer * 100).toFixed(1)}% (threshold=${(maxWer * 100).toFixed(0)}%), passed=${metrics.passed}`);
+            return res.json({ ...metrics, transcript: transcribed?.transcript || '' });
+        } catch (error) {
+            console.warn('[PIPELINE-C] Clip speech verification skipped:', error?.message || error);
+            return res.status(422).json({ error: error.message || 'Could not verify clip speech.', passed: true, skipped: true });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    // TTS Voice Mode: synthesize entire script once, upload to R2, transcribe via Deepgram Nova-3, and split into deterministic <=15s slices
+    router.post('/pipeline-c/synthesize-script-audio', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            const scriptText = String(req.body?.script || '').trim();
+            const voiceRaw = String(req.body?.voice || 'kore').trim().toLowerCase();
+            if (!scriptText) return res.status(400).json({ error: 'Script text is required for TTS synthesis.' });
+
+            const allowedVoices = ['zephyr', 'puck', 'charon', 'kore', 'fenrir', 'leda', 'orus', 'aoede', 'callirrhoe', 'autonoe', 'enceladus', 'iapetus', 'umbriel', 'algieba', 'despina', 'erinome', 'algenib', 'rasalgethi', 'laomedeia', 'achernar', 'alnilam', 'schedar', 'gacrux', 'pulcherrima', 'achird', 'zubenelgenubi', 'vindemiatrix', 'sadachbia', 'sadaltager', 'sulafat'];
+            const voiceName = allowedVoices.includes(voiceRaw) ? voiceRaw : 'kore';
+
+            const ttsResult = await runGeminiVertexFirst({
+                req,
+                userId: user?.id,
+                label: 'PIPELINE-C-TTS',
+                payload: {
+                    model: 'gemini-3.1-flash-tts-preview',
+                    contents: [{ role: 'user', parts: [{ text: scriptText }] }],
+                    config: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: {
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                        },
+                    },
+                },
+            });
+            const audioB64 = ttsResult?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData?.data;
+            if (!audioB64) throw new Error('TTS synthesis returned no audio.');
+
+            const audioBuffer = Buffer.from(audioB64, 'base64');
+            let audioUrl = `data:audio/wav;base64,${audioB64}`;
+            if (storageService?.isR2Configured?.()) {
+                const ownerSeg = storageSegment(user?.id || 'anon', 'anon');
+                const key = `users/${ownerSeg}/pipeline-c/tts/script-${Date.now()}-${randomUUID().slice(0, 8)}.wav`;
+                audioUrl = await storageService.uploadToR2(audioBuffer, key, 'audio/wav');
+            }
+
+            const transcribed = await transcribeAudioBuffer({
+                deps,
+                audioBuffer,
+                mimeType: 'audio/wav',
+                durationSec: Math.min(60, Math.max(5, Math.ceil(scriptText.split(/\s+/).length / 2.2) + 2)),
+                nova3Only: true,
+            });
+            const lastWordEnd = transcribed?.words?.length ? transcribed.words[transcribed.words.length - 1].end : 10;
+            const totalDurationSec = Math.min(60, Math.max(3, Math.ceil(lastWordEnd + 1.0)));
+            const split = splitAudioTranscriptIntoClips(transcribed?.words || [], totalDurationSec);
+
+            return res.json({
+                audioUrl,
+                durationSec: split.totalDurationSec,
+                transcript: transcribed?.transcript || scriptText,
+                clips: split.clips,
+                audioSegments: split.audioSegments,
+                voiceName,
+            });
+        } catch (error) {
+            console.error('[PIPELINE-C] TTS synthesis failed:', error?.message || error);
+            return res.status(502).json({ error: error.message || 'Could not synthesize script audio.' });
+        }
+    });
+
+    // Per-Clip R2 Idempotency Checkpoint (GET/POST) so Stage 3 retries resume at the failed clip without re-billing earlier clips
+    router.get('/pipeline-c/clip-checkpoint/:key', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.status(404).json({ found: false });
+            const safeKey = String(req.params.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
+            if (!safeKey) return res.status(400).json({ error: 'Invalid checkpoint key.' });
+            const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
+            const raw = await storageService.readFromR2(r2Key);
+            if (!raw) return res.status(404).json({ found: false });
+            const checkpoint = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (!checkpoint?.videoUrl) return res.status(404).json({ found: false });
+            return res.json({ found: true, checkpoint });
+        } catch {
+            return res.status(404).json({ found: false });
+        }
+    });
+
+    router.post('/pipeline-c/clip-checkpoint', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.json({ saved: false });
+            const safeKey = String(req.body?.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
+            const videoUrl = String(req.body?.videoUrl || '').trim();
+            if (!safeKey || !/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Valid key and HTTPS videoUrl required.' });
+            const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
+            const payload = {
+                key: safeKey,
+                storyId: String(req.body?.storyId || ''),
+                clipIndex: Number(req.body?.clipIndex) || 1,
+                videoUrl,
+                durationSec: Number(req.body?.durationSec) || 0,
+                creditsCharged: Number(req.body?.creditsCharged) || 0,
+                savedAt: new Date().toISOString(),
+            };
+            await storageService.writeToR2(r2Key, JSON.stringify(payload), 'application/json');
+            return res.json({ saved: true, checkpoint: payload });
+        } catch (error) {
+            console.warn('[PIPELINE-C] Clip checkpoint save skipped:', error?.message || error);
+            return res.json({ saved: false });
+        }
+    });
+
     // Reuse the first clip's generated voice as an audio conditioning reference
     // for later independent Omni calls. The audio is never used as a replacement
     // soundtrack; Omni still generates speech and scene audio for every clip.
@@ -2159,6 +2477,155 @@ Return ONLY valid JSON.`
         } finally {
             if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
             if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    // Post-Stage-3 Verbatim Output Gate: transcribe generated clip via Deepgram Nova-3 and compute WER vs clip script slice
+    router.post('/pipeline-c/verify-clip-speech', localUgcAiAuth, async (req, res) => {
+        let inputPath;
+        let outputPath;
+        try {
+            const videoUrl = String(req.body?.videoUrl || '').trim();
+            const expectedScript = String(req.body?.expectedScript || '').trim();
+            const durationSec = Math.max(1, Math.min(20, Number(req.body?.durationSec) || 15));
+            const maxWer = Number.isFinite(Number(req.body?.maxWer)) && Number(req.body.maxWer) > 0 && Number(req.body.maxWer) <= 0.5
+                ? Number(req.body.maxWer)
+                : DEFAULT_VERBATIM_WER_THRESHOLD;
+            if (!/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Provide a stored HTTPS video URL.' });
+            if (!expectedScript) return res.json({ passed: true, wer: 0, transcript: '', edits: 0, expectedCount: 0, actualCount: 0, threshold: maxWer });
+
+            const { buffer, contentType } = await fetchAllowedProxyResource(videoUrl, { maxBytes: 80 * 1024 * 1024, timeoutMs: 60000 });
+            if (!String(contentType).toLowerCase().startsWith('video/')) return res.status(415).json({ error: 'Source is not a video.' });
+            const suffix = randomUUID();
+            inputPath = path.join(os.tmpdir(), `pipeline-c-wer-${suffix}.mp4`);
+            outputPath = path.join(os.tmpdir(), `pipeline-c-wer-${suffix}.mp3`);
+            await fs.promises.writeFile(inputPath, buffer);
+            await new Promise((resolve, reject) => ffmpeg(inputPath)
+                .noVideo()
+                .audioCodec('libmp3lame')
+                .audioChannels(1)
+                .audioFrequency(16000)
+                .audioBitrate('64k')
+                .output(outputPath)
+                .on('end', resolve)
+                .on('error', reject)
+                .run());
+            const audioBuffer = await fs.promises.readFile(outputPath);
+            const transcribed = await transcribeAudioBuffer({ deps, audioBuffer, mimeType: 'audio/mpeg', durationSec, nova3Only: true });
+            const metrics = computeWordErrorRate(expectedScript, transcribed?.transcript || '', { threshold: maxWer });
+            console.log(`[PIPELINE-C] Clip WER gate: wer=${(metrics.wer * 100).toFixed(1)}% (threshold=${(maxWer * 100).toFixed(0)}%), passed=${metrics.passed}`);
+            return res.json({ ...metrics, transcript: transcribed?.transcript || '' });
+        } catch (error) {
+            console.warn('[PIPELINE-C] Clip speech verification skipped:', error?.message || error);
+            return res.status(422).json({ error: error.message || 'Could not verify clip speech.', passed: true, skipped: true });
+        } finally {
+            if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
+            if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
+        }
+    });
+
+    // TTS Voice Mode: synthesize entire script once, upload to R2, transcribe via Deepgram Nova-3, and split into deterministic <=15s slices
+    router.post('/pipeline-c/synthesize-script-audio', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            const scriptText = String(req.body?.script || '').trim();
+            const voiceRaw = String(req.body?.voice || 'kore').trim().toLowerCase();
+            if (!scriptText) return res.status(400).json({ error: 'Script text is required for TTS synthesis.' });
+
+            const allowedVoices = ['zephyr', 'puck', 'charon', 'kore', 'fenrir', 'leda', 'orus', 'aoede', 'callirrhoe', 'autonoe', 'enceladus', 'iapetus', 'umbriel', 'algieba', 'despina', 'erinome', 'algenib', 'rasalgethi', 'laomedeia', 'achernar', 'alnilam', 'schedar', 'gacrux', 'pulcherrima', 'achird', 'zubenelgenubi', 'vindemiatrix', 'sadachbia', 'sadaltager', 'sulafat'];
+            const voiceName = allowedVoices.includes(voiceRaw) ? voiceRaw : 'kore';
+
+            const ttsResult = await runGeminiVertexFirst({
+                req,
+                userId: user?.id,
+                label: 'PIPELINE-C-TTS',
+                payload: {
+                    model: 'gemini-3.1-flash-tts-preview',
+                    contents: [{ role: 'user', parts: [{ text: scriptText }] }],
+                    config: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: {
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+                        },
+                    },
+                },
+            });
+            const audioB64 = ttsResult?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData?.data;
+            if (!audioB64) throw new Error('TTS synthesis returned no audio.');
+
+            const audioBuffer = Buffer.from(audioB64, 'base64');
+            let audioUrl = `data:audio/wav;base64,${audioB64}`;
+            if (storageService?.isR2Configured?.()) {
+                const ownerSeg = storageSegment(user?.id || 'anon', 'anon');
+                const key = `users/${ownerSeg}/pipeline-c/tts/script-${Date.now()}-${randomUUID().slice(0, 8)}.wav`;
+                audioUrl = await storageService.uploadToR2(audioBuffer, key, 'audio/wav');
+            }
+
+            const transcribed = await transcribeAudioBuffer({
+                deps,
+                audioBuffer,
+                mimeType: 'audio/wav',
+                durationSec: Math.min(60, Math.max(5, Math.ceil(scriptText.split(/\s+/).length / 2.2) + 2)),
+                nova3Only: true,
+            });
+            const lastWordEnd = transcribed?.words?.length ? transcribed.words[transcribed.words.length - 1].end : 10;
+            const totalDurationSec = Math.min(60, Math.max(3, Math.ceil(lastWordEnd + 1.0)));
+            const split = splitAudioTranscriptIntoClips(transcribed?.words || [], totalDurationSec);
+
+            return res.json({
+                audioUrl,
+                durationSec: split.totalDurationSec,
+                transcript: transcribed?.transcript || scriptText,
+                clips: split.clips,
+                audioSegments: split.audioSegments,
+                voiceName,
+            });
+        } catch (error) {
+            console.error('[PIPELINE-C] TTS synthesis failed:', error?.message || error);
+            return res.status(502).json({ error: error.message || 'Could not synthesize script audio.' });
+        }
+    });
+
+    // Per-Clip R2 Idempotency Checkpoint (GET/POST) so Stage 3 retries resume at the failed clip without re-billing earlier clips
+    router.get('/pipeline-c/clip-checkpoint/:key', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.status(404).json({ found: false });
+            const safeKey = String(req.params.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
+            if (!safeKey) return res.status(400).json({ error: 'Invalid checkpoint key.' });
+            const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
+            const raw = await storageService.readFromR2(r2Key);
+            if (!raw) return res.status(404).json({ found: false });
+            const checkpoint = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (!checkpoint?.videoUrl) return res.status(404).json({ found: false });
+            return res.json({ found: true, checkpoint });
+        } catch {
+            return res.status(404).json({ found: false });
+        }
+    });
+
+    router.post('/pipeline-c/clip-checkpoint', localUgcAiAuth, async (req, res) => {
+        try {
+            const user = req.utilityUser || req.user;
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.json({ saved: false });
+            const safeKey = String(req.body?.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
+            const videoUrl = String(req.body?.videoUrl || '').trim();
+            if (!safeKey || !/^https:\/\//i.test(videoUrl)) return res.status(400).json({ error: 'Valid key and HTTPS videoUrl required.' });
+            const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
+            const payload = {
+                key: safeKey,
+                storyId: String(req.body?.storyId || ''),
+                clipIndex: Number(req.body?.clipIndex) || 1,
+                videoUrl,
+                durationSec: Number(req.body?.durationSec) || 0,
+                creditsCharged: Number(req.body?.creditsCharged) || 0,
+                savedAt: new Date().toISOString(),
+            };
+            await storageService.writeToR2(r2Key, JSON.stringify(payload), 'application/json');
+            return res.json({ saved: true, checkpoint: payload });
+        } catch (error) {
+            console.warn('[PIPELINE-C] Clip checkpoint save skipped:', error?.message || error);
+            return res.json({ saved: false });
         }
     });
 

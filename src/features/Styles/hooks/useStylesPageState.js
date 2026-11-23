@@ -9,7 +9,10 @@ import {
   TEMPLATE_SELECTION_KEY,
   AUTO_MODE_KEY,
   AGENT_MODE_KEY,
+  VOICE_MODE_KEY,
   TEMPLATES,
+  normalizeTemplateId,
+  getTemplateById,
   userFacingStoryError,
   fileAsDataUrl,
   waitForExport,
@@ -33,7 +36,12 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     refreshShorts();
   }, [refreshShorts]);
   const [workspace, setWorkspace] = useState({});
-  const [selectedTemplate, setSelectedTemplate] = useState(() => localStorage.getItem(TEMPLATE_SELECTION_KEY) || workspace.templateId || 'zack3d');
+  const [selectedTemplate, setSelectedTemplate] = useState(() => {
+    const stored = localStorage.getItem(TEMPLATE_SELECTION_KEY);
+    if (stored !== null) return normalizeTemplateId(stored);
+    if (workspace.templateId !== undefined) return normalizeTemplateId(workspace.templateId);
+    return null;
+  });
   const [agentMode, setAgentMode] = useState(() => localStorage.getItem(AGENT_MODE_KEY) !== 'false');
   const [autoMode, setAutoMode] = useState(() => localStorage.getItem(AGENT_MODE_KEY) === 'false' && localStorage.getItem(AUTO_MODE_KEY) !== 'false');
   const [filter, setFilter] = useState('All assets');
@@ -66,6 +74,15 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const [z3dEngine, setZ3dEngine] = useState('gemini');
   const [z3dVoice, setZ3dVoice] = useState('GEMINI-KORE');
   const [z3dVoiceEnabled, setZ3dVoiceEnabled] = useState(true);
+  const [voiceMode, setVoiceModeState] = useState(() => {
+    const stored = localStorage.getItem(VOICE_MODE_KEY);
+    return stored === 'tts' ? 'tts' : 'native';
+  });
+  const setVoiceMode = useCallback((nextMode) => {
+    const normalized = nextMode === 'tts' ? 'tts' : 'native';
+    setVoiceModeState(normalized);
+    localStorage.setItem(VOICE_MODE_KEY, normalized);
+  }, []);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
   const [previewDuration, setPreviewDuration] = useState(0);
@@ -400,7 +417,12 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       if (restored?.activeStoryId) localStorage.setItem(storageKey, JSON.stringify(restored));
       else localStorage.removeItem(storageKey);
       setWorkspace(restored || {});
-      setSelectedTemplate(restored?.templateId || localStorage.getItem(TEMPLATE_SELECTION_KEY) || 'zack3d');
+      if (restored && restored.templateId !== undefined) {
+        setSelectedTemplate(normalizeTemplateId(restored.templateId));
+      } else {
+        const storedTpl = localStorage.getItem(TEMPLATE_SELECTION_KEY);
+        setSelectedTemplate(storedTpl !== null ? normalizeTemplateId(storedTpl) : null);
+      }
       if (restored?.totalDuration) setDuration(`${restored.totalDuration} sec`);
       if (restored?.resolution) setVideoResolution(restored.resolution);
       if (restored?.aspectRatio) setVideoAspectRatio(restored.aspectRatio);
@@ -621,9 +643,10 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   }, [updateWorkspace]);
 
   const chooseTemplate = (templateId) => {
-    setSelectedTemplate(templateId);
-    setManualReferenceKind(templateId === 'productAd' ? 'product' : 'character');
-    localStorage.setItem(TEMPLATE_SELECTION_KEY, templateId);
+    const normalized = normalizeTemplateId(templateId);
+    setSelectedTemplate(normalized);
+    setManualReferenceKind(normalized === 'productAd' ? 'product' : 'character');
+    localStorage.setItem(TEMPLATE_SELECTION_KEY, normalized === null ? 'none' : normalized);
   };
 
   const sceneEditFor = (beat) => {
@@ -905,8 +928,9 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       lastSavedProjectRef.current = '';
       lastFailedProjectRef.current = '';
       setWorkspace(restored);
-      setSelectedTemplate(restored.templateId || 'zack3d');
-      localStorage.setItem(TEMPLATE_SELECTION_KEY, restored.templateId || 'zack3d');
+      const restoredTpl = restored.templateId !== undefined ? normalizeTemplateId(restored.templateId) : null;
+      setSelectedTemplate(restoredTpl);
+      localStorage.setItem(TEMPLATE_SELECTION_KEY, restoredTpl === null ? 'none' : restoredTpl);
       if (restored.totalDuration) setDuration(`${restored.totalDuration} sec`);
       if (restored.voice) setZ3dVoice(restored.voice);
       setZ3dVoiceEnabled(restored.voiceEnabled === true);
@@ -1290,7 +1314,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   } = productionActionsRef.current;
 
   productionCtxRef.current = {
-    workspace, selectedTemplate, autoMode, agentMode, duration, setDuration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+    workspace, selectedTemplate, autoMode, agentMode, duration, setDuration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, voiceMode, setVoiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
   };
   runProductionRef.current = runProduction;
 
@@ -1315,7 +1339,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     soundEffectsEnabled, setSoundEffectsEnabled, boardTab, setBoardTab, recreatingBeatId, pendingRecreateBeat, setPendingRecreateBeat,
     recreateInstructions, setRecreateInstructions, manualReferenceKind, setManualReferenceKind,
     manualReferenceTarget, setManualReferenceTarget, error, setError, activePopover, setActivePopover,
-    z3dEngine, setZ3dEngine, z3dVoice, setZ3dVoice, z3dVoiceEnabled, setZ3dVoiceEnabled,
+    z3dEngine, setZ3dEngine, z3dVoice, setZ3dVoice, z3dVoiceEnabled, setZ3dVoiceEnabled, voiceMode, setVoiceMode,
     isPreviewPlaying, setIsPreviewPlaying, previewTime, setPreviewTime, previewDuration, setPreviewDuration,
     previewMuted, setPreviewMuted, showCCStudio, setShowCCStudio,
     savedStories, savedStoriesLoading, savedStoriesError, savedStoriesMenuOpen, setSavedStoriesMenuOpen,

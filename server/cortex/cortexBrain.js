@@ -26,6 +26,7 @@ const CORTEX_ROOT = path.resolve(process.cwd(), 'server', 'data', 'cortex');
 const MAX_WINNING_PATTERNS = 30;
 const MAX_ANTI_SLOP_RULES = 25;
 const WINNER_SCORE_THRESHOLD = 70;
+export const DPO_RETENTION_DAYS = Math.max(1, Number(process.env.CORTEX_DPO_RETENTION_DAYS || 30));
 
 const playbookCache = new Map();
 const runIndexCache = new Map(); // runId -> { pipeline, relPath, record }
@@ -366,15 +367,55 @@ export async function recordCortexPreferencePair({
   rejected = null,
   chosen = null,
   reason = '',
+  contentSource = 'brief',
+  isUserUpload = false,
+  userOptedInTraining = false,
+  retentionDays = DPO_RETENTION_DAYS,
 } = {}) {
   const pipeline = normalizePipelineName(rawPipeline);
   if (!rejected || !chosen) return null;
+
+  // Exclude user-uploaded scripts/audio/assets from DPO training datasets by default unless explicitly opted in
+  const containsUserUpload = Boolean(isUserUpload) || contentSource === 'script' || contentSource === 'audio';
+  const allowUploadTraining = Boolean(userOptedInTraining) || process.env.CORTEX_ALLOW_UPLOAD_TRAINING === 'true';
+  if (containsUserUpload && !allowUploadTraining) {
+    // Still capture anonymized anti-slop rule in playbook without storing the user's uploaded script/audio
+    const playbook = await loadCortexPlaybook(pipeline);
+    if (reason) addAntiSlopRule(playbook, reason, { templateId });
+    await saveCortexPlaybook(pipeline, playbook);
+    return { pipeline, recorded: false, excludedReason: 'user_upload_opt_out' };
+  }
+
+  const now = Date.now();
+  const expiresAt = new Date(now + Math.max(1, Number(retentionDays) || DPO_RETENTION_DAYS) * 86_400_000).toISOString();
+
+  // Prune expired DPO entries before appending
+  const dpoFile = path.join(pipelineDir(pipeline), 'datasets', 'dpo.jsonl');
+  try {
+    if (fs.existsSync(dpoFile)) {
+      const lines = (await fs.promises.readFile(dpoFile, 'utf8')).split(/\r?\n/).filter(Boolean);
+      const retained = lines.filter((line) => {
+        try {
+          const parsed = JSON.parse(line);
+          return !parsed.expiresAt || Date.parse(parsed.expiresAt) > now;
+        } catch {
+          return false;
+        }
+      });
+      if (retained.length !== lines.length) {
+        await fs.promises.writeFile(dpoFile, retained.length ? `${retained.join('\n')}\n` : '', 'utf8');
+      }
+    }
+  } catch {
+    // Ignore pruning read errors
+  }
 
   await appendJsonlDataset(pipeline, 'dpo', {
     runId: String(runId || `dpo-${Date.now()}`).slice(0, 80),
     pipeline,
     templateId,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(now).toISOString(),
+    expiresAt,
     prompt: String(prompt || '').slice(0, 2000),
     rejected: typeof rejected === 'string' ? rejected.slice(0, 12000) : rejected,
     chosen: typeof chosen === 'string' ? chosen.slice(0, 12000) : chosen,
@@ -385,7 +426,7 @@ export async function recordCortexPreferencePair({
   playbook.stats.dpoPairs += 1;
   if (reason) addAntiSlopRule(playbook, reason, { templateId });
   await saveCortexPlaybook(pipeline, playbook);
-  return { pipeline, recorded: true };
+  return { pipeline, recorded: true, expiresAt };
 }
 
 /**

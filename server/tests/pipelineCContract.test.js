@@ -3,16 +3,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  buildBalancedClipSchedule,
+  buildClipIdempotencyKey,
   classifyPipelineCInput,
   compileClipPromptFromPlan,
+  computeWordErrorRate,
+  deterministicRepairPipelineCPlan,
   diffVerbatimScriptWords,
   enforceClipReferenceBudget,
   estimateLanguageSpeakingDuration,
   formatStyleBibleVerbatim,
   getLanguageSpeakingPace,
+  lintPromptForSafety,
+  normalizePipelineCTemplateId,
+  parseUserTimestampsFromText,
+  resolvePipelineCInputMatrix,
   splitAudioTranscriptIntoClips,
   validatePipelineCPlan,
 } from '../pipeline-c/pipelineCContract.js';
+import { getPipelineCArgonSystemPrompt } from '../pipeline-c/argonPlanner.js';
+import { recordCortexPreferencePair } from '../cortex/cortexBrain.js';
 
 const promptsPath = path.resolve(process.cwd(), 'server/pipeline-c/prompts.json');
 const promptsJson = JSON.parse(fs.readFileSync(promptsPath, 'utf8'));
@@ -245,4 +255,189 @@ test('validatePipelineCPlan catches verbatim script mismatch, >4 refs, voice-aud
   const clip2Prompt = compileClipPromptFromPlan({ clip: { ...fixedPlan.clips[0], clipIndex: 2 }, clipBeats: fixedPlan.beats, plan: fixedPlan, totalClips: 2 });
   assert.equal(clip1Prompt.startsWith(styleBlock), true);
   assert.equal(clip2Prompt.startsWith(styleBlock), true);
+});
+
+test('templateId null (No Template / Custom) normalizes cleanly, avoids preset leakage, and parses optional user timestamps', () => {
+  assert.equal(normalizePipelineCTemplateId(null), null);
+  assert.equal(normalizePipelineCTemplateId(undefined), null);
+  assert.equal(normalizePipelineCTemplateId(''), null);
+  assert.equal(normalizePipelineCTemplateId('none'), null);
+  assert.equal(normalizePipelineCTemplateId('zack3d'), 'zack3d');
+
+  // Null template system prompt has zero template addendum leakage
+  const nullPrompt = getPipelineCArgonSystemPrompt(null);
+  assert.doesNotMatch(nullPrompt, /ZACK D 3D/i);
+  assert.doesNotMatch(nullPrompt, /MICRO DRAMA/i);
+  assert.doesNotMatch(nullPrompt, /PRODUCT AD/i);
+  assert.match(nullPrompt, /TIMESTAMPS & PACING CONTROL/);
+
+  // Null template + attached script + prompt style classifies as script + text style (not preset)
+  const scriptPlusPrompt = classifyPipelineCInput({
+    input: 'MAYA: Turn off the engine right now.',
+    inputType: 'verbatim_script',
+    templateId: null,
+    styleText: 'Cyberpunk anime style, 0-3s wide shot of neon rain, 3-7s close up on Maya',
+  });
+  assert.equal(scriptPlusPrompt.templateId, null);
+  assert.equal(scriptPlusPrompt.contentSource, 'script');
+  assert.equal(scriptPlusPrompt.styleSource, 'text');
+
+  // Null template with no styleText classifies as styleSource: 'none'
+  const pureCustom = classifyPipelineCInput({
+    input: 'A lone astronaut discovers a glowing coral reef on Europa',
+    templateId: null,
+  });
+  assert.equal(pureCustom.templateId, null);
+  assert.equal(pureCustom.styleSource, 'none');
+
+  // Explicit timestamps parsed when present
+  const withTimestamps = parseUserTimestampsFromText(
+    '0-3s: Wide establishing shot of rainy Tokyo alley\n[0:03 - 0:08] Slow push-in on detective\n8s-15s Hero reveal under neon sign'
+  );
+  assert.equal(withTimestamps.hasExplicitTimestamps, true);
+  assert.equal(withTimestamps.cues.length, 3);
+  assert.equal(withTimestamps.cues[0].startSec, 0);
+  assert.equal(withTimestamps.cues[0].endSec, 3);
+  assert.equal(withTimestamps.cues[1].startSec, 3);
+  assert.equal(withTimestamps.cues[1].endSec, 8);
+  assert.equal(withTimestamps.maxEndSec, 15);
+
+  // No timestamps -> hasExplicitTimestamps is false (planner judges pacing autonomously)
+  const withoutTimestamps = parseUserTimestampsFromText('Make a moody 16mm film noir short about a lost key.');
+  assert.equal(withoutTimestamps.hasExplicitTimestamps, false);
+  assert.equal(withoutTimestamps.cues.length, 0);
+});
+
+test('36-combination legal input-combination matrix (contentSource[3] x styleSource[4] x audio.role[3])', () => {
+  const contentSources = ['brief', 'script', 'audio'];
+  const styleSources = ['none', 'preset', 'text', 'reference_images'];
+  const audioRoles = ['none', 'voice', 'music'];
+  let checked = 0;
+
+  for (const contentSource of contentSources) {
+    for (const styleSource of styleSources) {
+      for (const audioRole of audioRoles) {
+        checked += 1;
+        const res = resolvePipelineCInputMatrix({
+          input: 'MAYA: Do not open that door.',
+          contentSource,
+          styleSource,
+          styleText: styleSource === 'text' ? '16mm tungsten noir' : '',
+          templateId: styleSource === 'preset' ? 'microDrama' : null,
+          audio: {
+            role: audioRole,
+            url: audioRole === 'none' ? null : 'https://cdn.zerolens.in/sample.mp3',
+          },
+          references: styleSource === 'reference_images' ? [{ kind: 'style', url: 'https://cdn.zerolens.in/ref.png' }] : [],
+        });
+
+        if (contentSource === 'audio' && audioRole !== 'voice') {
+          // Illegal: contentSource=audio without voice audio -> rejected
+          assert.equal(res.valid, false);
+          assert.equal(res.resolution, 'rejected');
+        } else if (audioRole === 'voice' && contentSource !== 'audio') {
+          // Conflict: script/brief + voice audio -> coerced to audio (Deepgram transcript wins)
+          assert.equal(res.valid, true);
+          assert.equal(res.resolution, 'coerced');
+          assert.equal(res.contentSource, 'audio');
+          assert.equal(res.coercions.length > 0, true);
+        } else {
+          // Legal combination -> valid
+          assert.equal(res.valid, true);
+          assert.equal(res.resolution, 'valid');
+          assert.equal(res.contentSource, contentSource);
+          assert.equal(res.styleSource, styleSource);
+        }
+      }
+    }
+  }
+  assert.equal(checked, 36);
+
+  // Unknown templateId is NOT silently swallowed to null (preserved for strict validation + warning logged)
+  assert.equal(normalizePipelineCTemplateId('unknownTemplateXYZ', { warnOnUnknown: false }), 'unknownTemplateXYZ');
+});
+
+test('WER gate, balanced clip splitting (31s -> 11/10/10), cue-boundary snapping, template ref priority, safety lint, and DPO opt-out', async () => {
+  // 1. WER gate (<= 10% pass, > 10% fail)
+  const exact = computeWordErrorRate('Open the vault before midnight arrives.', 'Open the vault before midnight arrives.');
+  assert.equal(exact.passed, true);
+  assert.equal(exact.wer, 0);
+  const drifted = computeWordErrorRate('Open the vault before midnight arrives right now today please.', 'Close the door after noon leaves.');
+  assert.equal(drifted.passed, false);
+  assert.equal(drifted.wer > 0.10, true);
+
+  // 2. Balanced clip splitting: 31s -> 11 / 10 / 10 (NOT greedy 15 / 15 / 1)
+  const balanced31 = buildBalancedClipSchedule(31);
+  assert.deepEqual(balanced31.clips.map((c) => c.durationSec), [11, 10, 10]);
+
+  // Cue spanning boundary (0:12-0:18 on a 24s video where balanced boundary is 12s or 15s) snaps cleanly
+  const snapped = buildBalancedClipSchedule(26, {
+    userTimestampCues: [{ startSec: 12, endSec: 18 }],
+  });
+  assert.equal(snapped.clips.length, 2);
+  assert.equal(snapped.clips[0].durationSec, 12);
+  assert.equal(snapped.clips[1].durationSec, 14);
+
+  // 3. Template-aware ref priority: productAd puts product BEFORE continuation; microDrama puts character FIRST
+  const refPlan = {
+    references: [
+      { referenceId: 'loc-1', kind: 'location' },
+      { referenceId: 'char-1', kind: 'character' },
+      { referenceId: 'prod-1', kind: 'product' },
+      { referenceId: 'cont-1', kind: 'continuation' },
+      { referenceId: 'style-1', kind: 'style' },
+    ],
+  };
+  const adRefs = enforceClipReferenceBudget({ referenceIds: ['loc-1', 'char-1', 'prod-1', 'cont-1', 'style-1'] }, refPlan, 4, { templateId: 'productAd' });
+  assert.deepEqual(adRefs, ['prod-1', 'cont-1', 'char-1', 'loc-1']);
+
+  const dramaRefs = enforceClipReferenceBudget({ referenceIds: ['loc-1', 'char-1', 'prod-1', 'cont-1', 'style-1'] }, refPlan, 4, { templateId: 'microDrama' });
+  assert.deepEqual(dramaRefs, ['char-1', 'cont-1', 'prod-1', 'loc-1']);
+
+  // 4. Deterministic last-resort repair rescales beat durations & trims >4 refs
+  const brokenPlan = {
+    audioBible: { roomTone: 'hum', ambienceBed: 'rain', musicPolicy: 'upbeat pop' },
+    references: refPlan.references,
+    clips: [{ clipIndex: 1, startSec: 0, durationSec: 10, referenceIds: ['loc-1', 'char-1', 'prod-1', 'cont-1', 'style-1'] }],
+    beats: [
+      { beatId: 1, clipIndex: 1, startSec: 0, endSec: 3 },
+      { beatId: 2, clipIndex: 1, startSec: 3, endSec: 6 }, // sums to 6s instead of 10s
+    ],
+  };
+  const repaired = deterministicRepairPipelineCPlan(brokenPlan, {
+    schedule: { clips: [{ clipIndex: 1, startSec: 0, durationSec: 10 }] },
+    templateId: 'productAd',
+    audio: { role: 'music' },
+  });
+  assert.equal(repaired.clips[0].referenceIds.length, 4);
+  assert.equal(repaired.beats[1].endSec, 10);
+  assert.match(repaired.audioBible.musicPolicy, /no generated music/i);
+
+  // 5. Idempotency key is deterministic
+  const k1 = buildClipIdempotencyKey('story-1', 2, 'prompt A');
+  const k2 = buildClipIdempotencyKey('story-1', 2, 'prompt A');
+  const k3 = buildClipIdempotencyKey('story-1', 2, 'prompt B');
+  assert.equal(k1, k2);
+  assert.notEqual(k1, k3);
+
+  // 6. Safety pre-flight lint rewrites trigger words to emotion-only phrasing
+  const linted = lintPromptForSafety('He draws a gun with bloody hands during the murder scene.');
+  assert.equal(linted.modified, true);
+  assert.doesNotMatch(linted.prompt, /\b(?:gun|bloody|murder)\b/i);
+
+  // 7. DPO excludes user uploads by default when userOptedInTraining is false
+  const dpoRes = await recordCortexPreferencePair({
+    pipeline: 'pipeline-c',
+    runId: 'test-opt-out',
+    templateId: 'custom',
+    prompt: 'Secret user script',
+    rejected: { a: 1 },
+    chosen: { a: 2 },
+    reason: 'test',
+    contentSource: 'script',
+    isUserUpload: true,
+    userOptedInTraining: false,
+  });
+  assert.equal(dpoRes.recorded, false);
+  assert.equal(dpoRes.excludedReason, 'user_upload_opt_out');
 });

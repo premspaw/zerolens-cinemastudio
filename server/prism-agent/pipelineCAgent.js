@@ -94,7 +94,11 @@ export async function runPrismPipelineCAgent({
   brainTransport = null,
   maxRepairPasses = 2,
 } = {}) {
-  const safeTemplate = PIPELINE_C_TEMPLATES[templateId] ? templateId : 'microDrama';
+  const safeTemplate = templateId === null || templateId === '' || templateId === 'none'
+    ? null
+    : PIPELINE_C_TEMPLATES[templateId]
+      ? templateId
+      : 'microDrama';
   const adBrief = safeTemplate === 'productAd'
     ? normalizeProductAdBrief({ input: prompt, duration: targetDurationSec, aspectRatio })
     : null;

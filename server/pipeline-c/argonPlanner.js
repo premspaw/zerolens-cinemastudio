@@ -5,12 +5,16 @@ import { getArgonGenAIClient } from '../pipeline-b/brain/argonDirector.js';
 import { createRequire } from 'node:module';
 import { normalizeProductAdBrief, validateProductAdPlan } from './productAdContract.js';
 import {
+  buildBalancedClipSchedule,
   classifyPipelineCInput,
   compileClipPromptFromPlan,
+  deterministicRepairPipelineCPlan,
   enforceClipReferenceBudget,
   estimateLanguageSpeakingDuration,
   extractStyleBibleFromReferences,
   getLanguageSpeakingPace,
+  normalizePipelineCTemplateId,
+  parseUserTimestampsFromText,
   splitAudioTranscriptIntoClips,
   validatePipelineCPlan,
 } from './pipelineCContract.js';
@@ -50,12 +54,25 @@ export const PIPELINE_C_TEMPLATES = Object.freeze({
   productAd: Object.freeze({ id: 'productAd', name: 'Product Ad', style: PIPELINE_C_PROMPTS.templates.productAd.style, settings: PIPELINE_C_PROMPTS.templates.productAd.settings, skill: '.agents/skills/product-ad-commercial-director/SKILL.md' }),
 });
 
+export const PIPELINE_C_NULL_TEMPLATE = Object.freeze({
+  id: null,
+  name: 'No Template (Custom)',
+  style: '',
+  settings: Object.freeze({}),
+});
+
 export const PIPELINE_C_ARGON_SYSTEM_PROMPT = PIPELINE_C_PROMPTS.baseSystemPrompt.join('\n\n');
-export const getPipelineCArgonSystemPrompt = (templateId) => [
-  ...PIPELINE_C_PROMPTS.baseSystemPrompt,
-  ...(PIPELINE_C_PROMPTS.templates[templateId]?.systemPrompt || []),
-  ...(templateId === 'productAd' && PRODUCT_AD_SKILL_PROMPT ? [PRODUCT_AD_SKILL_PROMPT] : []),
-].join('\n\n');
+export const getPipelineCArgonSystemPrompt = (templateId) => {
+  const normalized = normalizePipelineCTemplateId(templateId);
+  if (!normalized) {
+    return PIPELINE_C_PROMPTS.baseSystemPrompt.join('\n\n');
+  }
+  return [
+    ...PIPELINE_C_PROMPTS.baseSystemPrompt,
+    ...(PIPELINE_C_PROMPTS.templates[normalized]?.systemPrompt || []),
+    ...(normalized === 'productAd' && PRODUCT_AD_SKILL_PROMPT ? [PRODUCT_AD_SKILL_PROMPT] : []),
+  ].join('\n\n');
+};
 
 const parseJson = (text) => {
   const cleaned = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
@@ -241,9 +258,12 @@ function spokenTextToTimedLines(text, timedBeats) {
   return result;
 }
 
-export async function planPipelineCStory({ input, duration, beatDurations, templateId, templateSettings, userOverrides = {}, inputType = 'topic_or_brief', contentSource, styleSource, styleText = '', audio = null, voiceReferenceUrl = null, language = 'en', aspectRatio = '9:16', references = [], voice, voiceEnabled, soundEffectsEnabled, agentMode = false, onAgentProgress = null, deps = {} }) {
-  const template = PIPELINE_C_TEMPLATES[templateId];
-  if (!template) throw fail(`Unknown Pipeline C template ID: ${templateId || '(missing)'}`, 400);
+export async function planPipelineCStory({ input, duration, beatDurations, templateId = null, templateSettings, userOverrides = {}, inputType = 'topic_or_brief', contentSource, styleSource, styleText = '', audio = null, voiceReferenceUrl = null, language = 'en', aspectRatio = '9:16', references = [], voice, voiceEnabled, soundEffectsEnabled, agentMode = false, onAgentProgress = null, deps = {} }) {
+  const normalizedTemplateId = normalizePipelineCTemplateId(templateId);
+  if (normalizedTemplateId !== null && !PIPELINE_C_TEMPLATES[normalizedTemplateId]) {
+    throw fail(`Unknown Pipeline C template ID: ${normalizedTemplateId}`, 400);
+  }
+  const template = normalizedTemplateId ? PIPELINE_C_TEMPLATES[normalizedTemplateId] : PIPELINE_C_NULL_TEMPLATE;
 
   // Step 1: Classify input into the 3 orthogonal axes (contentSource, styleSource, audio.role)
   const classified = classifyPipelineCInput({
@@ -252,19 +272,30 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     contentSource,
     styleSource,
     styleText,
-    templateId,
+    templateId: normalizedTemplateId,
+    voiceMode: userOverrides?.voiceMode,
     userOverrides,
     references,
     audio,
     voiceReferenceUrl,
   });
+  if (!classified.valid) {
+    throw fail(classified.reason || 'Invalid Pipeline C input combination.', 400);
+  }
+  if (classified.coercions?.length) {
+    console.info('[PIPELINE-C] Input matrix coercion applied:', classified.coercions.join(' | '));
+  }
   const languagePace = getLanguageSpeakingPace(language);
   const scriptTimingEstimate = classified.contentSource === 'script'
     ? estimateLanguageSpeakingDuration(input, language)
     : null;
+  const userTimestampCues = parseUserTimestampsFromText(
+    [classified.styleText, userOverrides?.directionPrompt, input].filter(Boolean).join('\n'),
+    Math.max(60, Number(duration) || 60)
+  );
 
   // Product Ad inputs are normalized before any creative model receives them.
-  const adBrief = templateId === 'productAd'
+  const adBrief = normalizedTemplateId === 'productAd'
     ? normalizeProductAdBrief({ input, duration, aspectRatio, language, references, userOverrides })
     : null;
   const vertexLocation = process.env.PIPELINE_C_VERTEX_LOCATION || 'global';
@@ -285,7 +316,10 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     ? classified.audio.segments
     : [];
   let effectiveDuration = Number(duration);
-  let schedule = buildClipSchedule(effectiveDuration, beatDurations.map(Number));
+  let schedule = buildBalancedClipSchedule(effectiveDuration, {
+    userTimestampCues: userTimestampCues.cues,
+    beatDurations: beatDurations.map(Number),
+  });
 
   if (classified.audio.role === 'voice' && !audioSegments.length && classified.audio.url) {
     try {
@@ -377,11 +411,13 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   let agentBrief = null;
   let knowledgeUsage = null;
   const agentTrace = [];
-  const subAgentDisplayName = templateId === 'microDrama'
+  const subAgentDisplayName = normalizedTemplateId === 'microDrama'
     ? 'Micro Drama Agent'
-    : templateId === 'productAd'
+    : normalizedTemplateId === 'productAd'
       ? 'Product Ad Agent'
-      : 'Zack D 3D Agent';
+      : normalizedTemplateId === 'zack3d'
+        ? 'Zack D 3D Agent'
+        : 'Custom Creative Director Agent';
   if (agentMode) {
     onAgentProgress?.({
       activeAgent: 'ZeroLens AI Showrunner',
@@ -390,9 +426,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     });
     const knowledgeResult = await gatherAgentProductKnowledge({
       client,
-      input,
+      input: classified.styleText && classified.styleText !== input ? `${classified.styleText}\n\n${input}` : input,
       resolvedRefParts,
-      templateId,
+      templateId: normalizedTemplateId,
       duration: effectiveDuration,
       aspectRatio,
       language,
@@ -421,12 +457,12 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     });
   }
   const baseSystemInstruction = agentMode
-    ? buildAgentSystemPrompt(templateId, getPipelineCArgonSystemPrompt(templateId), agentBrief)
-    : getPipelineCArgonSystemPrompt(templateId);
+    ? buildAgentSystemPrompt(normalizedTemplateId, getPipelineCArgonSystemPrompt(normalizedTemplateId), agentBrief)
+    : getPipelineCArgonSystemPrompt(normalizedTemplateId);
   const cortexGuidance = !agentMode
     ? await getCortexGuidance({
         pipeline: 'pipeline-c',
-        templateId,
+        templateId: normalizedTemplateId || 'custom',
         language,
         durationSec: effectiveDuration,
       }).catch(() => ({ text: '', patternsCount: 0, rulesCount: 0 }))
@@ -443,12 +479,13 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     styleSource: classified.styleSource,
     ...(classified.styleText ? { styleText: classified.styleText } : {}),
     ...(extractedStyleBible ? { extractedStyleBible } : {}),
+    ...(userTimestampCues.hasExplicitTimestamps ? { userTimestampCues: userTimestampCues.cues } : {}),
     audio: {
       role: classified.audio.role,
       ...(classified.audio.durationSec ? { durationSec: classified.audio.durationSec } : {}),
       ...(audioSegments.length ? { segments: audioSegments.map(({ clipIndex, startSec, endSec, durationSec, transcript }) => ({ clipIndex, startSec, endSec, durationSec, transcript })) } : {}),
     },
-    template: { ...template, settings: templateSettings || template.settings || {} },
+    template: normalizedTemplateId ? { ...template, settings: templateSettings || template.settings || {} } : { id: null, name: 'No Template (Custom)', style: '', settings: {} },
     ...(adBrief ? { adBrief } : { userOverrides, userInput: input }),
     inputType,
     language,
@@ -459,7 +496,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     clipSchedule: schedule.clips,
     referenceBudgetMax: 4,
     dynamicBeatPacing: true,
-    beatDurationRule: 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.',
+    beatDurationRule: userTimestampCues.hasExplicitTimestamps
+      ? 'Explicit userTimestampCues were provided by the user. Honor the user\'s timestamp windows and scene transitions faithfully across the beats (splitting only at 15s clip boundaries when required) so beats are contiguous and sum exactly to clip.durationSec.'
+      : 'Dynamically decide variable beat durations between 1s and 4s (1s, 2s, 3s, or 4s MAX — NEVER exceed 4 seconds per beat) inside each 15s clip based on story pacing and dramatic cuts—do NOT force every beat to be 3 seconds. Every beat must be 1s–4s, fit wholly inside its clip, and be contiguous so beats in each clip sum exactly to clip.durationSec.',
     suggestedBaselineBeats: schedule.beats,
     references,
     attachedVisualInspectionCount: resolvedRefParts.length,
@@ -513,7 +552,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
             ...(agentMode ? { httpOptions: { headers: AGENT_STUDIO_EXPORT_HEADERS } } : {}),
             ...(useStrictSchema && isThinking ? { thinkingConfig: { thinkingLevel } } : {}),
             ...(useJsonMime ? { responseMimeType: 'application/json' } : {}),
-            ...(useStrictSchema ? { responseSchema: templateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
+            ...(useStrictSchema ? { responseSchema: normalizedTemplateId === 'productAd' ? PRODUCT_AD_PLAN_SCHEMA : PIPELINE_C_PLAN_SCHEMA } : {}),
             maxOutputTokens: 12000,
           },
         });
@@ -643,6 +682,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     }
   }
   plan.status = 'ready';
+  plan.templateId = normalizedTemplateId;
   plan.characters = Array.isArray(plan.characters) ? plan.characters : [];
   plan.locations = Array.isArray(plan.locations) && plan.locations.length
     ? plan.locations
@@ -651,7 +691,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   plan.references = Array.isArray(plan.references) ? plan.references : [];
   plan.hookSuggestions = Array.isArray(plan.hookSuggestions) ? plan.hookSuggestions : [];
 
-  if (templateId === 'productAd' && !plan.props.length) {
+  if (normalizedTemplateId === 'productAd' && !plan.props.length) {
     plan.props.push({
       propId: 'product-hero',
       name: adBrief?.product?.name || 'Hero Product',
@@ -884,9 +924,12 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const locationIds = new Set((plan.locations || []).map((location) => location.locationId));
   const fallbackLocationId = plan.locations[0]?.locationId;
 
-  // Enforce hard max-4 reference budget per clip in priority order
+  // Enforce hard max-4 reference budget per clip in strict template-aware priority order
   plan.clips.forEach((clip) => {
-    clip.referenceIds = enforceClipReferenceBudget(clip, plan, 4);
+    clip.referenceIds = enforceClipReferenceBudget(clip, plan, 4, {
+      templateId: normalizedTemplateId,
+      agentMode: Boolean(agentMode),
+    });
   });
 
   plan.beats.forEach((beat, index) => {
@@ -976,9 +1019,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   }
   const allLines = plan.beats.flatMap((beat) => beat.spokenLines);
   // Only apply template opening hook delivery arcs for briefs (never override user's supplied script or voice audio)
-  if (classified.contentSource === 'brief' && !isExternalVoice && (templateId === 'zack3d' || templateId === 'productAd') && voiceEnabled !== false && allLines.length) {
+  if (classified.contentSource === 'brief' && !isExternalVoice && (normalizedTemplateId === 'zack3d' || normalizedTemplateId === 'productAd') && voiceEnabled !== false && allLines.length) {
     const originalHookDirection = String(allLines[0].delivery || '');
-    const hookDirection = templateId === 'productAd'
+    const hookDirection = normalizedTemplateId === 'productAd'
       ? 'PRODUCT AD HOOK: begin immediately with natural curiosity or recognition of the supplied customer need; emphasize the product-relevant question without sounding like an announcer or making an unsupported claim.'
       : 'OPENING HOOK: begin immediately, with an alert, curious, confident energy lift; punch the key word, use a slight pitch rise for a question, and leave a short pause at the end. Do not shout or sound like an announcer. Preserve the line\'s natural emotion.';
     allLines[0].delivery = `${hookDirection} ${originalHookDirection}`.trim();
@@ -999,8 +1042,8 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     plan.voiceover = '';
   }
 
-  // Final post-normalization code validation report + deterministic per-clip prompt compilation
-  const finalValidation = validatePipelineCPlan(plan, {
+  // Final post-normalization code validation report + deterministic last-resort repair before giving up
+  let finalValidation = validatePipelineCPlan(plan, {
     contentSource: classified.contentSource,
     styleSource: classified.styleSource,
     audio: classified.audio,
@@ -1008,10 +1051,43 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     schedule,
     voiceEnabled: !isExternalVoice && voiceEnabled !== false,
   });
+  if (!finalValidation.ok) {
+    // Deterministic last resort: rescale beat durations, trim refs by priority, lock audio continuity
+    const repaired = deterministicRepairPipelineCPlan(plan, {
+      schedule,
+      templateId: normalizedTemplateId,
+      agentMode: Boolean(agentMode),
+      audio: classified.audio,
+      voiceEnabled: !isExternalVoice && voiceEnabled !== false,
+    });
+    plan.clips = repaired.clips;
+    plan.beats = repaired.beats;
+    plan.audioBible = repaired.audioBible;
+    finalValidation = validatePipelineCPlan(plan, {
+      contentSource: classified.contentSource,
+      styleSource: classified.styleSource,
+      audio: classified.audio,
+      input,
+      schedule,
+      voiceEnabled: !isExternalVoice && voiceEnabled !== false,
+    });
+  }
+  if (!finalValidation.ok) {
+    // No silent fallback: fail explicitly with the structured validator diff so credits are not charged/refunded
+    const validationErr = fail(
+      `Story plan failed hard contract validation after repair: ${finalValidation.errors.join(' | ')}`,
+      422
+    );
+    validationErr.validationErrors = finalValidation.errors;
+    validationErr.scriptDiff = finalValidation.scriptDiff || null;
+    throw validationErr;
+  }
   plan.inputClassification = {
     contentSource: classified.contentSource,
     styleSource: classified.styleSource,
     audioRole: classified.audio.role,
+    voiceMode: classified.voiceMode,
+    ...(classified.coercions?.length ? { coercions: classified.coercions } : {}),
     ...(isExternalVoice ? { asrProvider: 'deepgram-nova-3' } : {}),
     languagePace,
   };
@@ -1034,7 +1110,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     }),
   }));
 
-  if (templateId === 'productAd') {
+  if (normalizedTemplateId === 'productAd') {
     try {
       validateProductAdPlan(plan, adBrief, { voiceEnabled: !isExternalVoice && voiceEnabled !== false });
     } catch (adValErr) {
@@ -1096,7 +1172,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
         clip,
         clipBeats: plan.beats.filter((beat) => Number(beat.clipIndex) === Number(clip.clipIndex)),
         plan,
-        templateId,
+        templateId: normalizedTemplateId,
         topic: input,
         agentBrief,
       }),
@@ -1134,7 +1210,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   void recordCortexRun({
     pipeline: 'pipeline-c',
     runId: cortexRunId,
-    templateId,
+    templateId: normalizedTemplateId || 'custom',
     language,
     durationSec: effectiveDuration,
     contentSource: classified.contentSource,
@@ -1167,11 +1243,14 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     void recordCortexPreferencePair({
       pipeline: 'pipeline-c',
       runId: cortexRunId,
-      templateId,
+      templateId: normalizedTemplateId || 'custom',
       prompt: String(input || '').slice(0, 1200),
       rejected: rejectedDraftForDpo,
       chosen: plan,
       reason: validationRetryReasons.join(' | '),
+      contentSource: classified.contentSource,
+      isUserUpload: classified.contentSource === 'script' || classified.contentSource === 'audio' || references.length > 0,
+      userOptedInTraining: Boolean(userOverrides?.trainingOptIn),
     }).catch(() => {});
   }
 

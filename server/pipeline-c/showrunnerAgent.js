@@ -487,7 +487,7 @@ export async function gatherAgentProductKnowledge({
   client,
   input,
   resolvedRefParts = [],
-  templateId = 'productAd',
+  templateId = null,
   duration = 15,
   aspectRatio = '9:16',
   language = 'en',
@@ -502,17 +502,20 @@ export async function gatherAgentProductKnowledge({
     ? (await Promise.all(urlsInPrompt.map((u) => fetchSafePublicUrlContext(u)))).filter(Boolean)
     : [];
 
+  const templateLabel = templateId || 'none (custom — follow user prompt style & direction)';
   const wantsStylized3D = /\b(3d|clay|claymation|pixar|zack\s*d|cartoon|anime|animation|explainer)\b/i.test(rawInput)
     || (templateId === 'zack3d' && !resolvedRefParts.length && !/\b(ad|commercial|product|brand|bottle|serum|shoe|watch|cream|drink|perfume|skincare|shop|buy)\b/i.test(rawInput));
-  const defaultVisualStyleDirection = wantsStylized3D
-    ? 'Expressive stylized 3D commercial animation with tactile materials, sculpted key and rim lighting, and cinematic macro depth of field.'
-    : 'Cinematic photoreal commercial advertisement tailored to the product/brand, with sculpted commercial lighting, natural human skin texture, and exact product fidelity.';
+  const defaultVisualStyleDirection = !templateId
+    ? 'Derive visual style, lighting, lens, color grade, and cinematography 100% from the user\'s prompt and attached references without imposing any preset template.'
+    : wantsStylized3D
+      ? 'Expressive stylized 3D commercial animation with tactile materials, sculpted key and rim lighting, and cinematic macro depth of field.'
+      : 'Cinematic photoreal commercial advertisement tailored to the product/brand, with sculpted commercial lighting, natural human skin texture, and exact product fidelity.';
 
   const fallbackBrief = {
     productSummary: resolvedRefParts.length
       ? `Uploaded visual reference(s) (${resolvedRefParts.length}) + user brief: ${rawInput.slice(0, 500)}`
       : rawInput.slice(0, 500),
-    brandIdentity: `Template: ${templateId}, Aspect Ratio: ${aspectRatio}, Language: ${language}`,
+    brandIdentity: `Template: ${templateLabel}, Aspect Ratio: ${aspectRatio}, Language: ${language}`,
     storyFramework: `${framework.tierLabel} — ${framework.structure}`,
     visualStyleDirection: defaultVisualStyleDirection,
     continuityRules: 'Preserve exact product shape, colors, logo/label placement, canonical character appearance, wardrobe, lighting temperature, and spatial continuity across every 15s Omni Flash 1.2 segment.',
@@ -706,7 +709,7 @@ export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agen
       '',
       agentBrief.deployedAgentOutput,
       '',
-      `PHASE 2 JSON STRUCTURING RULES — You MUST faithfully preserve the live deployed Google Cloud Agent's routed pipeline, creative direction, story beats, spoken lines, visual style, and Omni Flash 1.2 prompt directives above. Do NOT override its creative choices with older template defaults. Format its direction into strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId}):\n${baseTemplatePrompt}`,
+      `PHASE 2 JSON STRUCTURING RULES — You MUST faithfully preserve the live deployed Google Cloud Agent's routed pipeline, creative direction, story beats, spoken lines, visual style, and Omni Flash 1.2 prompt directives above. Do NOT override its creative choices with older template defaults. Format its direction into strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId || 'custom / no template'}):\n${baseTemplatePrompt}`,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -727,7 +730,7 @@ export function buildAgentSystemPrompt(templateId, baseTemplatePrompt = '', agen
     ZEROLENS_CREATIVE_DIRECTOR_INSTRUCTION,
     briefSection,
     ZERO_LENS_AI_SHOWRUNNER_INSTRUCTION,
-    `PHASE 2 EXECUTION RULES — Follow the Creative Director storytelling framework and the Showrunner's visualStyleDirection above as your primary creative authority. Output strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId}):\n${baseTemplatePrompt}`,
+    `PHASE 2 EXECUTION RULES — Follow the Creative Director storytelling framework and the Showrunner's visualStyleDirection above as your primary creative authority. Output strict JSON matching the Pipeline C schema and exact clip/beat schedule below (for ${templateId || 'custom / no template'}):\n${baseTemplatePrompt}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -770,15 +773,18 @@ export function formatOmniFlash12Prompt({
 
   const envDetails = locations.length
     ? locations.map((l) => `${l.locationId}: ${l.description}`).join('; ')
-    : plan.locationBible || `Coherent ${templateId} commercial environment with consistent color temperature and background depth.`;
+    : plan.locationBible || `Coherent ${templateId || 'custom'} environment with consistent color temperature and background depth.`;
 
   const openingState = clip?.openingState || beats[0]?.openingState || 'Clean opening composition matched to previous segment end or hero keyframe.';
   const endingState = clip?.endingState || beats[beats.length - 1]?.endingState || 'Clear terminal pose and composition ready for seamless stitching.';
+  const styleDesc = plan.styleBible?.look
+    ? `${plan.styleBible.look}; ${plan.styleBible.lensRange || ''}; ${plan.styleBible.lighting || ''}; ${plan.styleBible.colorGrade || ''}`
+    : `Cinematic shallow depth of field, motivated key and rim lighting, consistent color temperature (${templateId || 'custom'})`;
 
   return [
     '[SHOT & CINEMATOGRAPHY]',
-    `- Shot & Camera: ${cameras.join(' -> ') || 'Cinematic commercial framing with smooth motivated push-in or subtle orbital tracking; avoid erratic multi-cut moves.'}`,
-    `- Lens & Lighting: Cinematic shallow depth of field, motivated commercial key and rim lighting, consistent color temperature (${templateId}).`,
+    `- Shot & Camera: ${cameras.join(' -> ') || 'Cinematic framing with smooth motivated push-in or subtle orbital tracking; avoid erratic multi-cut moves.'}`,
+    `- Lens & Lighting: ${styleDesc}.`,
     '',
     '[SUBJECT & PRODUCT FIDELITY]',
     `- Character(s): ${charDetails}`,

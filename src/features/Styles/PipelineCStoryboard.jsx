@@ -73,14 +73,14 @@ export default function PipelineCStoryboard({
   onOpenStory,
 }) {
   const [showSavedToast, setShowSavedToast] = useState(false);
-  const currentTemplateId = workspace.templateId || selectedTemplate;
+  const currentTemplateId = workspace.templateId !== undefined ? workspace.templateId : selectedTemplate;
   const adStrategy = currentTemplateId === 'productAd' ? workspace.plan?.adStrategy : null;
   const adConcepts = currentTemplateId === 'productAd' && Array.isArray(workspace.plan?.adConcepts) ? workspace.plan.adConcepts : [];
   const adEvaluation = currentTemplateId === 'productAd' ? workspace.plan?.adEvaluation : null;
   const agentTrace = Array.isArray(workspace.agentTrace) ? workspace.agentTrace : [];
   const agentClips = Array.isArray(workspace.plan?.clips) ? workspace.plan.clips.filter((clip) => Boolean(clip?.omniFlashPrompt)) : [];
   const showAgentBrain = Boolean(workspace.agentMode || workspace.agentBrief || agentTrace.length > 0 || agentClips.length > 0);
-  const activeTemplate = workspace.templateName || (currentTemplateId === 'microDrama' ? 'Micro Drama' : currentTemplateId === 'productAd' ? 'Product Ad' : 'Zack D 3D');
+  const activeTemplate = workspace.templateName || (currentTemplateId === 'microDrama' ? 'Micro Drama' : currentTemplateId === 'productAd' ? 'Product Ad' : currentTemplateId === 'zack3d' ? 'Zack D 3D' : 'No Template');
   const locations = Array.isArray(workspace.plan?.locations) && workspace.plan.locations.length
     ? workspace.plan.locations
     : [{ locationId: 'location-1', name: 'Primary location', description: workspace.locationBible || 'Describe this location’s layout, materials, lighting, and defining landmarks.' }];
@@ -341,7 +341,9 @@ export default function PipelineCStoryboard({
               ? 'Micro Drama Agent'
               : currentTemplateId === 'productAd'
                 ? 'Product Ad Agent'
-                : 'Zack D 3D Agent';
+                : currentTemplateId === 'zack3d'
+                  ? 'Zack D 3D Agent'
+                  : 'Custom Director Agent';
             const cleanAgentName = (rawName) => {
               const s = String(rawName || '').trim();
               if (/showrunner/i.test(s)) return 'ZeroLens AI Showrunner';

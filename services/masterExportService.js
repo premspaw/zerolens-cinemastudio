@@ -107,7 +107,8 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         if (!resolvedMusicPath && storageOptions?.bgMusicUrl && /^https:\/\//i.test(storageOptions.bgMusicUrl)) {
             const musicTarget = path.resolve(tempDir, 'post_mix_music.mp3');
             try {
-                await downloadFile(storageOptions.bgMusicUrl, musicTarget);
+                const { buffer } = await fetchAllowedProxyResource(storageOptions.bgMusicUrl, { maxBytes: 50 * 1024 * 1024 });
+                fs.writeFileSync(musicTarget, buffer);
                 if (fs.existsSync(musicTarget) && fs.statSync(musicTarget).size > 0) resolvedMusicPath = musicTarget;
             } catch (musicErr) {
                 console.warn('[EXPORT] Could not fetch bgMusicUrl for post-mix:', musicErr?.message || musicErr);
@@ -117,7 +118,8 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
         if (storageOptions?.voiceTrackUrl && /^https:\/\//i.test(storageOptions.voiceTrackUrl)) {
             const voiceTarget = path.resolve(tempDir, 'post_mix_voice.mp3');
             try {
-                await downloadFile(storageOptions.voiceTrackUrl, voiceTarget);
+                const { buffer } = await fetchAllowedProxyResource(storageOptions.voiceTrackUrl, { maxBytes: 50 * 1024 * 1024 });
+                fs.writeFileSync(voiceTarget, buffer);
                 if (fs.existsSync(voiceTarget) && fs.statSync(voiceTarget).size > 0) resolvedVoiceTrackPath = voiceTarget;
             } catch (voiceErr) {
                 console.warn('[EXPORT] Could not fetch voiceTrackUrl for post-mix:', voiceErr?.message || voiceErr);
@@ -156,43 +158,82 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             const targetH = isLandscape ? (is1080p ? 1080 : 720) : (is1080p ? 1920 : 1280);
             const scalePadFilter = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p`;
             const audioNormFilter = 'aformat=sample_rates=48000:channel_layouts=stereo';
+            const loudnormFilter = 'loudnorm=I=-14:TP=-1.5:LRA=11';
             const filters = [];
             if (nativeAudio) {
-                const videoAndAudioInputs = videoPaths.map((_, i) => {
+                const videoLabels = [];
+                const audioLabels = [];
+                videoPaths.forEach((_, i) => {
                     const trim = sceneTrims[i];
                     if (!trim) {
                         filters.push(`[${i}:v]${scalePadFilter}[v_norm_${i}]`);
                         filters.push(`[${i}:a]${audioNormFilter}[a_norm_${i}]`);
-                        return `[v_norm_${i}][a_norm_${i}]`;
-                    }
-                    const start = Number(trim.start).toFixed(3);
-                    const end = Number(trim.end).toFixed(3);
-                    filters.push(`[${i}:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS,${scalePadFilter}[v_trim_${i}]`);
-                    filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}[a_trim_${i}]`);
-                    return `[v_trim_${i}][a_trim_${i}]`;
-                }).join('');
-                if (hasMusic || hasExternalVoiceTrack) {
-                    filters.push(`${videoAndAudioInputs} concat=n=${videoPaths.length}:v=1:a=1 [v_out][a_native]`);
-                    const mixInputs = [];
-                    let nextIdx = videoPaths.length;
-                    if (hasExternalVoiceTrack) {
-                        filters.push(`[a_native] volume=0.35 [a_bed]`);
-                        mixInputs.push('[a_bed]');
+                        videoLabels.push(`[v_norm_${i}]`);
+                        audioLabels.push(`[a_norm_${i}]`);
                     } else {
-                        mixInputs.push('[a_native]');
+                        const start = Number(trim.start).toFixed(3);
+                        const end = Number(trim.end).toFixed(3);
+                        filters.push(`[${i}:v]trim=start=${start}:end=${end},setpts=PTS-STARTPTS,${scalePadFilter}[v_trim_${i}]`);
+                        filters.push(`[${i}:a]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,${audioNormFilter}[a_trim_${i}]`);
+                        videoLabels.push(`[v_trim_${i}]`);
+                        audioLabels.push(`[a_trim_${i}]`);
                     }
+                });
+
+                // Video concat
+                filters.push(`${videoLabels.join('')} concat=n=${videoPaths.length}:v=1:a=0 [v_out]`);
+
+                // Audio join with 120ms crossfade between clips to eliminate audible room-tone steps
+                let joinedNativeLabel = audioLabels[0];
+                if (audioLabels.length > 1) {
+                    let prevLabel = audioLabels[0];
+                    for (let i = 1; i < audioLabels.length; i += 1) {
+                        const nextOut = i === audioLabels.length - 1 ? '[a_native]' : `[a_xf_${i}]`;
+                        filters.push(`${prevLabel}${audioLabels[i]} acrossfade=d=0.12:c1=tri:c2=tri ${nextOut}`);
+                        prevLabel = nextOut;
+                    }
+                    joinedNativeLabel = '[a_native]';
+                } else {
+                    filters.push(`${audioLabels[0]} acopy [a_native]`);
+                    joinedNativeLabel = '[a_native]';
+                }
+
+                if (hasMusic || hasExternalVoiceTrack) {
+                    let nextIdx = videoPaths.length;
+                    let musicInputIdx = -1;
+                    let voiceInputIdx = -1;
                     if (hasMusic) {
-                        filters.push(`[${nextIdx}:a] ${audioNormFilter},volume=0.16 [a_music]`);
-                        mixInputs.push('[a_music]');
+                        musicInputIdx = nextIdx;
                         nextIdx += 1;
                     }
                     if (hasExternalVoiceTrack) {
-                        filters.push(`[${nextIdx}:a] ${audioNormFilter},volume=1.0 [a_voice]`);
-                        mixInputs.push('[a_voice]');
+                        voiceInputIdx = nextIdx;
+                        nextIdx += 1;
                     }
-                    filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0 [a_out]`);
+
+                    const mixInputs = [];
+                    if (hasExternalVoiceTrack) {
+                        filters.push(`${joinedNativeLabel} volume=0.30 [a_bed]`);
+                        mixInputs.push('[a_bed]');
+                        if (hasMusic) {
+                            filters.push(`[${voiceInputIdx}:a] ${audioNormFilter},asplit=2[a_voice_main][a_voice_sc]`);
+                            filters.push(`[${musicInputIdx}:a] ${audioNormFilter},volume=0.22[a_music_raw]`);
+                            filters.push(`[a_music_raw][a_voice_sc] sidechaincompress=threshold=0.03:ratio=6:attack=40:release=300 [a_music_ducked]`);
+                            mixInputs.push('[a_voice_main]', '[a_music_ducked]');
+                        } else {
+                            filters.push(`[${voiceInputIdx}:a] ${audioNormFilter},volume=1.0 [a_voice_main]`);
+                            mixInputs.push('[a_voice_main]');
+                        }
+                    } else if (hasMusic) {
+                        // Duck music dynamically under native Omni speech
+                        filters.push(`${joinedNativeLabel} asplit=2[a_native_main][a_native_sc]`);
+                        filters.push(`[${musicInputIdx}:a] ${audioNormFilter},volume=0.22[a_music_raw]`);
+                        filters.push(`[a_music_raw][a_native_sc] sidechaincompress=threshold=0.03:ratio=6:attack=40:release=300 [a_music_ducked]`);
+                        mixInputs.push('[a_native_main]', '[a_music_ducked]');
+                    }
+                    filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0,${loudnormFilter} [a_out]`);
                 } else {
-                    filters.push(`${videoAndAudioInputs} concat=n=${videoPaths.length}:v=1:a=1 [v_out][a_out]`);
+                    filters.push(`${joinedNativeLabel} ${loudnormFilter} [a_out]`);
                 }
             } else {
                 const voiceIdx = videoPaths.length;
@@ -203,17 +244,21 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
                     return `[v_norm_${i}]`;
                 }).join('');
                 filters.push(`${normalizedVInputs} concat=n=${videoPaths.length}:v=1:a=0 [v_out]`);
-                filters.push(`[${voiceIdx}:a] volume=1.0 [voice_main]`);
-                const mixInputs = ['[voice_main]'];
+                const mixInputs = [];
                 if (hasMusic) {
-                    filters.push(`[${musicIdx}:a] volume=0.10 [bg_low]`);
-                    mixInputs.push('[bg_low]');
+                    filters.push(`[${voiceIdx}:a] ${audioNormFilter},asplit=2[voice_main][voice_sc]`);
+                    filters.push(`[${musicIdx}:a] ${audioNormFilter},volume=0.18[bg_raw]`);
+                    filters.push(`[bg_raw][voice_sc] sidechaincompress=threshold=0.03:ratio=6:attack=40:release=300 [bg_ducked]`);
+                    mixInputs.push('[voice_main]', '[bg_ducked]');
+                } else {
+                    filters.push(`[${voiceIdx}:a] ${audioNormFilter},volume=1.0 [voice_main]`);
+                    mixInputs.push('[voice_main]');
                 }
                 if (soundEffectsPath) {
-                    filters.push(`[${soundEffectsIdx}:a] volume=0.42 [sfx_low]`);
+                    filters.push(`[${soundEffectsIdx}:a] ${audioNormFilter},volume=0.42 [sfx_low]`);
                     mixInputs.push('[sfx_low]');
                 }
-                filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0 [a_out]`);
+                filters.push(`${mixInputs.join('')} amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0,${loudnormFilter} [a_out]`);
             }
 
             command

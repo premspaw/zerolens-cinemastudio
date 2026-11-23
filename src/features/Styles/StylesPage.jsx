@@ -16,7 +16,9 @@ import PipelineCStoryboard from './PipelineCStoryboard';
 import {
   FILTERS,
   TEMPLATES,
+  getTemplateById,
   estimateScriptDurationSec,
+  beatDurationsFor,
   userFacingAssetBadge,
   formatClock,
   formatSavedStoryDate,
@@ -35,7 +37,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     soundEffectsEnabled, setSoundEffectsEnabled, boardTab, setBoardTab, recreatingBeatId, pendingRecreateBeat, setPendingRecreateBeat,
     recreateInstructions, setRecreateInstructions, manualReferenceKind, setManualReferenceKind,
     manualReferenceTarget, setManualReferenceTarget, error, setError, activePopover, setActivePopover,
-    z3dEngine, setZ3dEngine, z3dVoice, setZ3dVoice, z3dVoiceEnabled, setZ3dVoiceEnabled,
+    z3dEngine, setZ3dEngine, z3dVoice, setZ3dVoice, z3dVoiceEnabled, setZ3dVoiceEnabled, voiceMode, setVoiceMode,
     isPreviewPlaying, setIsPreviewPlaying, previewTime, setPreviewTime, previewDuration, setPreviewDuration,
     previewMuted, setPreviewMuted, showCCStudio, setShowCCStudio,
     savedStories, savedStoriesLoading, savedStoriesError, savedStoriesMenuOpen, setSavedStoriesMenuOpen,
@@ -237,7 +239,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
         <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-white/[.08] px-4"><div><div className="text-[11px] font-semibold">Assets</div><div className="mt-0.5 text-[9px] text-white/35">Your saved story assets</div></div><div className="flex items-center gap-2"><span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-bold text-[#d2ff58]" title="Available Shorts Credits">{shorts}⚡</span><label className={`grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-white/55 hover:text-white ${isUploadingReference ? 'cursor-wait opacity-50' : 'cursor-pointer'}`} title={isUploadingReference ? 'Saving reference...' : 'Upload asset'}><ImagePlus size={14}/><input type="file" accept="image/*,audio/*" multiple className="hidden" disabled={isUploadingReference} onChange={addReference}/></label></div></div>
         <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/[.06] px-3 py-2">{FILTERS.map((item) => <button key={item} onClick={() => setFilter(item)} className={`shrink-0 rounded-lg px-2 py-1.5 text-[8px] ${filter === item ? 'bg-white/[.09] text-white' : 'text-white/35 hover:text-white/70'}`}>{item}{item === 'All assets' && <span className="ml-1 text-white/35">{galleryAssets.length}</span>}</button>)}</div>
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">{visibleAssets.length ? <div className="grid grid-cols-2 gap-2">{visibleAssets.map((asset) => <button key={asset.id} onClick={() => setSelected(asset)} className="group overflow-hidden rounded-xl border border-white/[.08] bg-[#151619] text-left hover:border-white/20"><div className="relative aspect-[4/5] overflow-hidden bg-black">{asset.kind === 'Videos' ? <video src={asset.url} className="h-full w-full object-cover" muted/> : asset.kind === 'Audio' ? <div className="flex h-full items-center justify-center"><Icon3DSoundWave className="w-7 h-7"/></div> : <img src={asset.url} alt={asset.title} className="h-full w-full object-cover"/>}<span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-1 text-[6px] font-bold text-white/80">{userFacingAssetBadge(asset.badge)}</span></div><div className="truncate px-2 py-1.5 text-[8px] text-white/65">{asset.title}</div></button>)}</div> : <div className="grid h-full min-h-[120px] place-items-center rounded-xl border border-dashed border-white/[.09] text-center text-[9px] text-white/35">Your images, scenes, and audio will appear here.</div>}</div>
-        <div className="shrink-0 border-t border-white/[.07] px-3 py-3"><div className="mb-2 text-[8px] uppercase tracking-[.16em] text-white/35">Choose a video template</div><div className="space-y-1.5">{TEMPLATES.map((template) => { const active = selectedTemplate === template.id; return <button key={template.id} type="button" aria-pressed={active} onClick={() => chooseTemplate(template.id)} className={`flex w-full items-center gap-2 rounded-xl border p-2.5 text-left transition ${active ? 'border-[#d2ff58]/50 bg-[#d2ff58]/[.08] text-white shadow-[inset_2px_0_0_#d2ff58]' : 'border-white/[.08] bg-white/[.02] text-white/55 hover:border-white/20 hover:text-white/80'}`}><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${active ? 'bg-[#d2ff58]/15 text-[#d2ff58]' : 'bg-white/[.05] text-white/45'}`}>{template.icon}</span><span className="min-w-0 flex-1"><span className="block text-[9px] font-semibold">{template.name}</span><span className="mt-0.5 block text-[7px] text-white/35">{template.subtitle}</span></span>{active && <Check size={13} className="shrink-0 text-[#d2ff58]"/>}</button>; })}</div><div className="mt-2 text-[7px] text-white/30">Template switches story structure, image prompts, motion and native audio direction.</div></div>
+        <div className="shrink-0 border-t border-white/[.07] px-3 py-3"><div className="mb-2 text-[8px] uppercase tracking-[.16em] text-white/35">Choose a video template</div><div className="space-y-1.5">{TEMPLATES.map((template) => { const active = selectedTemplate === template.id; return <button key={template.id ?? 'none'} type="button" aria-pressed={active} onClick={() => chooseTemplate(template.id)} className={`flex w-full items-center gap-2 rounded-xl border p-2.5 text-left transition ${active ? 'border-[#d2ff58]/50 bg-[#d2ff58]/[.08] text-white shadow-[inset_2px_0_0_#d2ff58]' : 'border-white/[.08] bg-white/[.02] text-white/55 hover:border-white/20 hover:text-white/80'}`}><span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${active ? 'bg-[#d2ff58]/15 text-[#d2ff58]' : 'bg-white/[.05] text-white/45'}`}>{template.icon}</span><span className="min-w-0 flex-1"><span className="block text-[9px] font-semibold">{template.name}</span><span className="mt-0.5 block text-[7px] text-white/35">{template.subtitle}</span></span>{active && <Check size={13} className="shrink-0 text-[#d2ff58]"/>}</button>; })}</div><div className="mt-2 text-[7px] text-white/30">Pick a preset template or choose No Template to define your own style, script &amp; timestamps in the prompt.</div></div>
       </aside>
 
       {/* MOBILE ONLY (< lg): Tab 2 — Video + Download + History Drop-up */}
@@ -560,7 +562,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   </div>
                   <h2 className="mt-0.5 text-sm sm:text-base font-semibold truncate">Bring your own script</h2>
                   <p className="mt-0.5 hidden sm:block text-[9px] text-white/45">
-                    {TEMPLATES.find((item) => item.id === selectedTemplate)?.name} · Auto-timed {manualScriptText.trim() ? `(~${estimateScriptDurationSec(manualScriptText)}s from words + tail buffer)` : 'from your script word count'}
+                    {getTemplateById(selectedTemplate).name} · Auto-timed {manualScriptText.trim() ? `(~${estimateScriptDurationSec(manualScriptText)}s from words + tail buffer)` : 'from your script word count'}
                   </p>
                 </div>
                 <button
@@ -624,16 +626,30 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 {error && <div role="alert" className="shrink-0 rounded-lg border border-rose-300/20 bg-rose-300/[.06] px-3 py-2 text-[10px] text-rose-100/80">{error}</div>}
               </div>
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/[.08] px-3.5 py-2.5 sm:px-5 sm:py-3 pb-[calc(10px+env(safe-area-inset-bottom,0px))] sm:pb-3">
-                <span className="hidden sm:inline text-[8px] text-white/40">No images or video are generated until you review the extracted plan and continue.</span>
-                <button
-                  type="button"
-                  disabled={busy || !manualScriptText.trim()}
-                  onClick={startManualScriptPlan}
-                  className="ml-auto flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-[11px] sm:text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                >
-                  <Icon3DScript className="w-3.5 h-3.5" />
-                  Analyze script &amp; plan
-                </button>
+                <span className="hidden sm:inline text-[8px] text-white/40">Attach to pair with your style &amp; timestamp prompt, or analyze directly.</span>
+                <div className="ml-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || !manualScriptText.trim()}
+                    onClick={() => {
+                      setManualScriptOpen(false);
+                      window.setTimeout(() => chatTextareaRef.current?.focus(), 60);
+                    }}
+                    className="flex h-10 items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3.5 text-[11px] sm:text-[9px] font-bold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    <Check size={13} />
+                    Attach &amp; write prompt
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !manualScriptText.trim()}
+                    onClick={startManualScriptPlan}
+                    className="flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-[11px] sm:text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    <Icon3DScript className="w-3.5 h-3.5" />
+                    Analyze script &amp; plan
+                  </button>
+                </div>
               </div>
             </section>
           ) : manualDraft && !busy && workspace.status !== 'error' && workspace.status !== 'interrupted' ? <section className="mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.09] bg-[#101114]/95 shadow-2xl">
@@ -715,10 +731,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 className="h-8 px-2 rounded-lg border border-white/[0.1] bg-[#14161D] text-white text-[11px] font-semibold leading-none inline-flex items-center gap-1 cursor-pointer hover:border-[#d2ff58]/40 transition-colors"
               >
                 <span className="text-[#d2ff58] shrink-0">
-                  {TEMPLATES.find((item) => item.id === selectedTemplate)?.icon}
+                  {getTemplateById(selectedTemplate).icon}
                 </span>
                 <span className="truncate max-w-[84px] sm:max-w-[125px]">
-                  {TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D'}
+                  {getTemplateById(selectedTemplate).name}
                 </span>
                 <ChevronDown
                   size={11}
@@ -740,7 +756,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                       const active = selectedTemplate === template.id;
                       return (
                         <button
-                          key={template.id}
+                          key={template.id ?? 'none'}
                           type="button"
                           role="option"
                           aria-selected={active}
@@ -769,6 +785,19 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             </div>
 
             <div className="flex items-center justify-end gap-1">
+              <button
+                type="button"
+                disabled={busy}
+                title={voiceMode === 'tts' ? 'Voice Mode: Single-synthesis TTS (deterministic voice & timing across clips). Click for Native Omni speech.' : 'Voice Mode: Native Omni speech (expressive, per-clip). Click for Single-synthesis TTS.'}
+                onClick={() => setVoiceMode(voiceMode === 'tts' ? 'native' : 'tts')}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[9px] font-bold transition cursor-pointer disabled:opacity-40 ${
+                  voiceMode === 'tts'
+                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:border-emerald-400/70'
+                    : 'border-white/15 bg-[#14161D] text-white/75 hover:border-white/30 hover:text-white'
+                }`}
+              >
+                <span>{voiceMode === 'tts' ? 'Voice: TTS' : 'Voice: Native'}</span>
+              </button>
               <button
                 type="button"
                 disabled={busy}
@@ -956,6 +985,19 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
           <div className="hidden lg:flex flex-wrap items-center justify-end gap-2 px-3 pb-2 pt-1">
             <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                title={voiceMode === 'tts' ? 'Voice Mode: Single-synthesis TTS (deterministic voice & timing across clips). Click for Native Omni speech.' : 'Voice Mode: Native Omni speech (expressive, per-clip). Click for Single-synthesis TTS.'}
+                onClick={() => setVoiceMode(voiceMode === 'tts' ? 'native' : 'tts')}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[9px] font-bold transition cursor-pointer disabled:opacity-40 ${
+                  voiceMode === 'tts'
+                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:border-emerald-400/70'
+                    : 'border-white/15 bg-[#14161D] text-white/75 hover:border-white/30 hover:text-white'
+                }`}
+              >
+                <span>{voiceMode === 'tts' ? 'Voice: TTS' : 'Voice: Native'}</span>
+              </button>
               <button
                 type="button"
                 disabled={busy}
@@ -1184,31 +1226,59 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             stackedToolbar
             hideScriptPill
             inputAccessory={
-              agentMode || selectedTemplate === 'productAd' || productPhotoUrl ? (
-                productPhotoUrl ? (
-                  <div className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#D5FF40]/55 bg-[#1B2410] pl-1.5 pr-1.5">
-                    <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-5 w-5 rounded-md object-cover border border-white/20" />
-                    <span className="max-w-[68px] truncate text-[10px] font-bold text-[#D5FF40]">
-                      {productPhotoName || 'Product'}
-                    </span>
-                    <button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#0A0B0E] text-white/80 hover:bg-rose-500 hover:text-white transition cursor-pointer">
-                      <X size={9} />
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => productPhotoInputRef.current?.click()}
-                    title="Upload product or reference photo for AI Showrunner Agent analysis"
-                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-[#10241D] px-2.5 text-[10px] font-bold leading-none text-emerald-200 transition hover:border-[#D5FF40]/75 hover:bg-[#153328] cursor-pointer"
-                  >
-                    <Plus className="h-3 w-3 text-[#D5FF40] shrink-0" />
-                    <span>{selectedTemplate === 'productAd' ? 'Product' : 'Image'}</span>
-                  </button>
-                )
+              (manualScriptText.trim() || agentMode || selectedTemplate === 'productAd' || selectedTemplate === null || productPhotoUrl) ? (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {manualScriptText.trim() && (
+                    <div className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-amber-400/55 bg-amber-500/15 pl-2 pr-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setManualScriptOpen(true)}
+                        title="Edit attached script"
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 hover:text-amber-100 cursor-pointer"
+                      >
+                        <Icon3DScript className="h-3 w-3 shrink-0" />
+                        <span className="max-w-[92px] truncate">
+                          {manualScriptFileName || `Script ~${estimateScriptDurationSec(manualScriptText)}s`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setManualScriptText(''); setManualScriptFileName(''); }}
+                        title="Remove attached script"
+                        aria-label="Remove attached script"
+                        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#0A0B0E] text-white/80 hover:bg-rose-500 hover:text-white transition cursor-pointer"
+                      >
+                        <X size={9} />
+                      </button>
+                    </div>
+                  )}
+                  {(agentMode || selectedTemplate === 'productAd' || selectedTemplate === null || productPhotoUrl) && (
+                    productPhotoUrl ? (
+                      <div className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#D5FF40]/55 bg-[#1B2410] pl-1.5 pr-1.5">
+                        <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-5 w-5 rounded-md object-cover border border-white/20" />
+                        <span className="max-w-[68px] truncate text-[10px] font-bold text-[#D5FF40]">
+                          {productPhotoName || 'Product'}
+                        </span>
+                        <button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#0A0B0E] text-white/80 hover:bg-rose-500 hover:text-white transition cursor-pointer">
+                          <X size={9} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => productPhotoInputRef.current?.click()}
+                        title="Upload product or style reference image"
+                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-[#10241D] px-2.5 text-[10px] font-bold leading-none text-emerald-200 transition hover:border-[#D5FF40]/75 hover:bg-[#153328] cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3 text-[#D5FF40] shrink-0" />
+                        <span>{selectedTemplate === 'productAd' ? 'Product' : 'Image'}</span>
+                      </button>
+                    )
+                  )}
+                </div>
               ) : null
             }
-            inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : agentMode ? 'Agent Mode ON: Upload a product image, paste a brand URL, or describe your ad/story — Showrunner Agent handles everything...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
+            inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : manualScriptText.trim() ? 'Script attached — describe the visual style, mood, camera look, and optional timestamps (e.g. 0-3s...)...' : selectedTemplate === null ? 'No template selected — describe your story, visual style, and optional timestamps (e.g. 0-3s wide shot...)...' : agentMode ? 'Agent Mode ON: Upload a product image, paste a brand URL, or describe your ad/story — Showrunner Agent handles everything...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
             hideModeSwitch
             hideTimingPill
             hideFormatPill
@@ -1226,7 +1296,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             setEngine={setZ3dEngine}
             format="clay3d"
             setFormat={() => {}}
-            currentFormat={{label:TEMPLATES.find((item) => item.id === selectedTemplate)?.name || 'Zack D 3D',shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : 'Z3D',swatch:"#D2FF58"}}
+            currentFormat={{label:getTemplateById(selectedTemplate).name,shortLabel:selectedTemplate === 'microDrama' ? 'DRAMA' : selectedTemplate === 'productAd' ? 'AD' : selectedTemplate === 'zack3d' ? 'Z3D' : 'CUSTOM',swatch:"#D2FF58"}}
             timing="auto"
             setTiming={() => {}}
             voice={z3dVoice}
@@ -1341,7 +1411,63 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             input={embedded ? z3dInput : prompt}
             setInput={embedded ? setZ3dInput : setPrompt}
             textareaRef={chatTextareaRef}
-            handleSend={() => { const rawText = (embedded ? z3dInput : prompt).trim(); const topic = rawText || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : ''); if (!topic || busyRef.current) return; const attachedPhoto = productPhotoFile; if (embedded) setZ3dInput(""); else setPrompt(""); if (attachedPhoto) clearProductPhoto(); runProduction(topic, {topic,templateId:selectedTemplate,voice:z3dVoice,voiceEnabled:z3dVoiceEnabled,voiceoverFile:z3dVoiceoverFile,productPhotoFile:attachedPhoto,resolution:videoResolution,aspectRatio:videoAspectRatio,soundEffectsEnabled,agentMode}); }}
+            handleSend={() => {
+              const rawText = (embedded ? z3dInput : prompt).trim();
+              const attachedScript = manualScriptText.trim();
+              const topic = rawText || (attachedScript ? (manualScriptFileName.replace(/\.(txt|md|fountain)$/i, '').replace(/[_-]+/g, ' ').trim() || 'User supplied script') : '') || (productPhotoFile ? 'Analyze the attached product photo and create a high-craft crazy commercial ad showcasing this product.' : '');
+              if (!topic || busyRef.current) return;
+              const attachedPhoto = productPhotoFile;
+              if (embedded) setZ3dInput(""); else setPrompt("");
+              if (attachedPhoto) clearProductPhoto();
+              if (attachedScript) {
+                const scriptDuration = estimateScriptDurationSec(attachedScript);
+                const selectedSec = parseInt(duration, 10) || scriptDuration;
+                const resolvedDuration = Math.max(scriptDuration, Math.min(60, selectedSec));
+                setDuration(`${resolvedDuration} sec`);
+                runProduction(topic, {
+                  topic,
+                  plannerInput: attachedScript,
+                  inputType: 'verbatim_script',
+                  contentSource: 'script',
+                  styleSource: rawText ? 'text' : undefined,
+                  styleText: rawText,
+                  totalDuration: resolvedDuration,
+                  durations: beatDurationsFor(resolvedDuration),
+                  templateId: selectedTemplate,
+                  voice: z3dVoice,
+                  voiceEnabled: z3dVoiceEnabled,
+                  voiceMode,
+                  voiceoverFile: z3dVoiceoverFile,
+                  productPhotoFile: attachedPhoto,
+                  resolution: videoResolution,
+                  aspectRatio: videoAspectRatio,
+                  soundEffectsEnabled,
+                  agentMode,
+                  userOverrides: {
+                    sourceTopic: topic,
+                    directionPrompt: rawText,
+                    style: rawText,
+                    userApprovedScript: true,
+                    source: 'script_plus_prompt',
+                  },
+                });
+                return;
+              }
+              runProduction(topic, {
+                topic,
+                templateId: selectedTemplate,
+                ...(selectedTemplate === null ? { styleSource: rawText ? 'text' : 'none', styleText: rawText, userOverrides: { directionPrompt: rawText } } : {}),
+                voice: z3dVoice,
+                voiceEnabled: z3dVoiceEnabled,
+                voiceMode,
+                voiceoverFile: z3dVoiceoverFile,
+                productPhotoFile: attachedPhoto,
+                resolution: videoResolution,
+                aspectRatio: videoAspectRatio,
+                soundEffectsEnabled,
+                agentMode,
+              });
+            }}
             isGenerating={busy}
             isGeneratingCode={false}
             generatingStep={workspace.stageMessage||"Ready"}

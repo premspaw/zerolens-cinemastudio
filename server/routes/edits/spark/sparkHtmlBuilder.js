@@ -10,6 +10,7 @@ export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, 
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Montserrat:ital,wght@0,700;0,800;0,900;1,900&family=Poppins:wght@800;900&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script>window.react = window.React;</script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/framer-motion@11.11.17/dist/framer-motion.js"></script>
   <script src="https://unpkg.com/lucide-react@0.468.0/dist/umd/lucide-react.min.js"></script>
@@ -171,7 +172,7 @@ export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, 
       if (name === 'react') return window.React;
       if (name === 'react-dom' || name === 'react-dom/client') return window.ReactDOM;
       if (name === 'framer-motion' || name === 'motion' || name === 'motion/react') return window.Motion || window.FramerMotion;
-      if (name === 'lucide-react') return window.LucideReact;
+      if (name === 'lucide-react') return window.LucideReact || window.lucideReact || {};
       if (name === 'three') return window.THREE;
       if (name === './clay-kit' || name === 'clay-kit' || name.indexOf('clay-kit') !== -1) return window.ClayKit;
       return {};

@@ -103,3 +103,4 @@ export function hasRecoverableSource(remoteState) {
   if (remoteState.cloudVideoUrl && /^https?:\/\//i.test(remoteState.cloudVideoUrl)) return true;
   return false;
 }
+

@@ -1,8 +1,258 @@
 // ZeroLens Pipeline C — Input Classifier, Pause-Aware Audio Segmenter,
 // Code Validator (with Verbatim Script Diff & 4-Ref Budget), and Deterministic Clip Prompt Compiler.
 
+import crypto from 'node:crypto';
+
 export const MAX_CLIP_DURATION_SEC = 15;
 export const MAX_REFS_PER_CLIP = 4;
+export const KNOWN_PIPELINE_C_TEMPLATES = Object.freeze(['zack3d', 'microDrama', 'productAd']);
+export const DEFAULT_VERBATIM_WER_THRESHOLD = 0.10;
+export const MAX_VERBATIM_CLIP_RETRIES = 2;
+
+/**
+ * Normalizes a Pipeline C templateId.
+ * Returns null when no preset template is selected (null, undefined, '', 'none', 'null', 'custom').
+ * Logs a warning if an unknown non-empty templateId is passed so frontend/backend enum drift is visible.
+ */
+export function normalizePipelineCTemplateId(templateId, { warnOnUnknown = true } = {}) {
+  if (templateId === null || templateId === undefined) return null;
+  const raw = String(templateId).trim();
+  if (!raw || /^(none|null|custom|no[-_ ]?template)$/i.test(raw)) return null;
+  if (!KNOWN_PIPELINE_C_TEMPLATES.includes(raw)) {
+    if (warnOnUnknown) {
+      console.warn(`[PIPELINE-C] Unknown templateId "${raw}" detected (possible frontend/backend enum drift). Known templates: ${KNOWN_PIPELINE_C_TEMPLATES.join(', ')}`);
+    }
+    return raw;
+  }
+  return raw;
+}
+
+/**
+ * Deterministic per-clip idempotency key for R2 checkpointing and per-clip resume.
+ */
+export function buildClipIdempotencyKey(projectId = 'story', clipIndex = 1, compiledPrompt = '') {
+  const safeProj = String(projectId || 'story').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  const hash = crypto.createHash('sha256').update(String(compiledPrompt || '')).digest('hex').slice(0, 12);
+  return `${safeProj}:clip${Number(clipIndex) || 1}:${hash}`;
+}
+
+/**
+ * Word Error Rate (Levenshtein edit distance over normalized word tokens)
+ * used for post-generation verbatim speech verification via Deepgram Nova-3.
+ */
+export function computeWordErrorRate(expectedText = '', actualText = '', { threshold = DEFAULT_VERBATIM_WER_THRESHOLD } = {}) {
+  const expected = normalizeWordTokens(extractSpokenScriptText(expectedText) || expectedText);
+  const actual = normalizeWordTokens(actualText);
+  if (expected.length === 0) {
+    return { wer: 0, edits: 0, expectedCount: 0, actualCount: actual.length, threshold, passed: true };
+  }
+  const m = expected.length;
+  const n = actual.length;
+  let prev = new Array(n + 1);
+  let curr = new Array(n + 1);
+  for (let j = 0; j <= n; j += 1) prev[j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = expected[i - 1] === actual[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+  const edits = prev[n];
+  const wer = +(edits / m).toFixed(4);
+  return {
+    wer,
+    edits,
+    expectedCount: m,
+    actualCount: n,
+    threshold,
+    passed: wer <= threshold,
+  };
+}
+
+const SAFETY_REWRITE_RULES = [
+  [/\b(?:blood|bloody|bleeding|gore|gory)\b/gi, 'intense dramatic shadow and crimson mood lighting'],
+  [/\b(?:stab|stabbing|stabbed|slash|slashing|murder|murdered|kill|killing|killed|suicide|self[- ]harm)\b/gi, 'tense dramatic confrontation'],
+  [/\b(?:gun|guns|pistol|rifle|shotgun|shoot|shooting|bullet|bullets|weapon|weapons|knife|knives|blade)\b/gi, 'threatening silhouette prop'],
+  [/\b(?:naked|nude|nudity|explicit|erotic|sexual)\b/gi, 'tasteful cinematic silhouette'],
+  [/\b(?:dead body|corpse|choking|strangle|torture|abuse|assault)\b/gi, 'overwhelming emotional crisis'],
+  [/\b(?:terrorist|bomb|explosion|explode|exploding)\b/gi, 'sudden blinding flash of light and shockwave'],
+];
+
+/**
+ * Pre-flight safety lint: rewrites common provider safety trigger words toward
+ * emotion-only cinematic phrasing before sending prompts to Omni Flash 1.2.
+ */
+export function lintPromptForSafety(rawPrompt = '') {
+  let prompt = String(rawPrompt || '');
+  const rewrites = [];
+  for (const [pattern, replacement] of SAFETY_REWRITE_RULES) {
+    const matches = prompt.match(pattern);
+    if (matches && matches.length) {
+      rewrites.push({ matched: [...new Set(matches.map((m) => m.toLowerCase()))], replacement });
+      prompt = prompt.replace(pattern, replacement);
+    }
+  }
+  return { prompt, rewrites, modified: rewrites.length > 0 };
+}
+
+/**
+ * Splits a total duration into balanced <=15s clips (e.g. 31s -> 11/10/10 instead of 15/15/1)
+ * and shifts clip boundaries onto userTimestampCues boundaries whenever a cue would otherwise
+ * span across a clip boundary.
+ */
+export function buildBalancedClipSchedule(durationSec = 15, { userTimestampCues = [], beatDurations = [], maxClipSec = MAX_CLIP_DURATION_SEC, minClipSec = 3 } = {}) {
+  const total = Math.max(minClipSec, Math.min(60, Math.round(Number(durationSec) || 15)));
+  const clipCount = Math.max(1, Math.ceil(total / maxClipSec));
+
+  // Start with evenly balanced clip lengths (e.g., 31s -> [11, 10, 10])
+  const baseLen = Math.floor(total / clipCount);
+  const rem = total % clipCount;
+  const clipLengths = Array.from({ length: clipCount }, (_, i) => baseLen + (i < rem ? 1 : 0));
+
+  // Convert to cumulative boundaries [b1, b2, ...]
+  const boundaries = [];
+  let acc = 0;
+  for (let i = 0; i < clipLengths.length - 1; i += 1) {
+    acc += clipLengths[i];
+    boundaries.push(acc);
+  }
+
+  // If userTimestampCues are present, avoid splitting inside a cue; snap boundary to cue start or end if legal
+  const cues = Array.isArray(userTimestampCues) ? userTimestampCues : [];
+  if (cues.length > 0 && boundaries.length > 0) {
+    for (let i = 0; i < boundaries.length; i += 1) {
+      const b = boundaries[i];
+      const prevBound = i === 0 ? 0 : boundaries[i - 1];
+      const nextBound = i === boundaries.length - 1 ? total : boundaries[i + 1];
+      const spanningCue = cues.find((c) => c.startSec < b - 0.05 && c.endSec > b + 0.05);
+      if (spanningCue) {
+        const candidates = [Math.round(spanningCue.startSec), Math.round(spanningCue.endSec)]
+          .filter((cand) => cand - prevBound >= minClipSec && cand - prevBound <= maxClipSec && nextBound - cand >= minClipSec && nextBound - cand <= maxClipSec);
+        if (candidates.length) {
+          candidates.sort((a, bCand) => Math.abs(a - b) - Math.abs(bCand - b));
+          boundaries[i] = candidates[0];
+        }
+      }
+    }
+  }
+
+  const clips = [];
+  let prev = 0;
+  for (let i = 0; i <= boundaries.length; i += 1) {
+    const end = i < boundaries.length ? boundaries[i] : total;
+    clips.push({ clipIndex: i + 1, startSec: prev, durationSec: +(end - prev).toFixed(3) });
+    prev = end;
+  }
+
+  // Map baseline beats cleanly inside clip boundaries (never crossing a clip boundary)
+  const beats = [];
+  let runningBeatId = 1;
+  const useProvidedBeats = Array.isArray(beatDurations) && beatDurations.length > 0
+    && Math.abs(beatDurations.reduce((s, d) => s + Number(d || 0), 0) - total) <= 0.1;
+
+  if (useProvidedBeats && cues.length === 0) {
+    let globalStart = 0;
+    for (let idx = 0; idx < beatDurations.length; idx += 1) {
+      const dur = Number(beatDurations[idx]);
+      const globalEnd = globalStart + dur;
+      let cursor = globalStart;
+      while (cursor < globalEnd - 0.001) {
+        const clip = clips.find((c) => cursor >= c.startSec - 0.001 && cursor < c.startSec + c.durationSec - 0.001) || clips[clips.length - 1];
+        const end = Math.min(globalEnd, clip.startSec + clip.durationSec);
+        beats.push({
+          beatId: runningBeatId++,
+          clipIndex: clip.clipIndex,
+          globalStartSec: +cursor.toFixed(3),
+          globalEndSec: +end.toFixed(3),
+          startSec: +(cursor - clip.startSec).toFixed(3),
+          endSec: +(end - clip.startSec).toFixed(3),
+        });
+        cursor = end;
+      }
+      globalStart = globalEnd;
+    }
+  } else {
+    for (const clip of clips) {
+      const count = Math.max(1, Math.ceil(clip.durationSec / 4));
+      const bBase = Math.floor(clip.durationSec / count);
+      const bRem = Math.round(clip.durationSec) - bBase * count;
+      let localStart = 0;
+      for (let j = 0; j < count; j += 1) {
+        const dur = j === count - 1 ? +(clip.durationSec - localStart).toFixed(3) : bBase + (j < bRem ? 1 : 0);
+        beats.push({
+          beatId: runningBeatId++,
+          clipIndex: clip.clipIndex,
+          globalStartSec: +(clip.startSec + localStart).toFixed(3),
+          globalEndSec: +(clip.startSec + localStart + dur).toFixed(3),
+          startSec: +localStart.toFixed(3),
+          endSec: +(localStart + dur).toFixed(3),
+        });
+        localStart += dur;
+      }
+    }
+  }
+
+  return { clips, beats, totalDuration: total };
+}
+
+/**
+ * Parses explicit user-supplied timestamp cues from a prompt or script, e.g.:
+ *   "0-3s: Wide shot of neon rain"
+ *   "[0:03 - 0:08] Close up on character"
+ *   "8s-15s Hero reveal"
+ * If no explicit timestamps are present, returns { hasExplicitTimestamps: false, cues: [], maxEndSec: 0 }.
+ */
+export function parseUserTimestampsFromText(rawText = '', maxDurationSec = 60) {
+  const text = String(rawText || '');
+  if (!text.trim()) return { hasExplicitTimestamps: false, cues: [], maxEndSec: 0 };
+
+  const toSeconds = (minStr, secStr) => {
+    const mins = minStr ? Number(minStr) : 0;
+    const secs = Number(secStr);
+    if (!Number.isFinite(mins) || !Number.isFinite(secs)) return NaN;
+    return +(mins * 60 + secs).toFixed(2);
+  };
+
+  // Match patterns like "0-3s", "0:00-0:04", "[3s - 7s]", "0.0s to 3.5s", "00:05–00:10"
+  const rangeRegex = /(?:\[\s*)?(?:(\d{1,2}):)?(\d{1,2}(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?\s*(?:-|–|—|to)\s*(?:(\d{1,2}):)?(\d{1,2}(?:\.\d+)?)\s*(?:s|sec|secs|seconds?)?(?:\s*\])?/gi;
+  const cues = [];
+  const lines = text.split(/\r?\n/);
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    rangeRegex.lastIndex = 0;
+    let match;
+    while ((match = rangeRegex.exec(trimmed)) !== null) {
+      const hasTimeUnitOrColon = Boolean(match[1] || match[3] || /(?:s|sec|secs|seconds?)/i.test(match[0]) || trimmed.startsWith('['));
+      if (!hasTimeUnitOrColon) continue;
+      const startSec = toSeconds(match[1], match[2]);
+      const endSec = toSeconds(match[3], match[4]);
+      if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec || startSec < 0 || endSec > maxDurationSec + 0.5) {
+        continue;
+      }
+      const after = trimmed.slice(match.index + match[0].length).replace(/^[\s:–—-]+/, '').trim();
+      const before = trimmed.slice(0, match.index).replace(/[\s:–—-]+$/, '').trim();
+      cues.push({
+        startSec,
+        endSec,
+        durationSec: +(endSec - startSec).toFixed(2),
+        rawLabel: match[0].trim(),
+        description: (after || before || '').slice(0, 400),
+      });
+    }
+  }
+
+  cues.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+  const maxEndSec = cues.length ? Math.max(...cues.map((c) => c.endSec)) : 0;
+  return {
+    hasExplicitTimestamps: cues.length > 0,
+    cues,
+    maxEndSec,
+  };
+}
 
 export const STYLE_BIBLE_FIELDS = Object.freeze([
   'look',
@@ -96,18 +346,28 @@ export function estimateLanguageSpeakingDuration(rawText = '', language = 'en') 
  *   - styleSource:   'none' | 'preset' | 'text' | 'reference_images'
  *   - audio:         { role: 'voice' | 'music' | 'none', url, durationSec, segments, transcript }
  */
-export function classifyPipelineCInput({
+/**
+ * Evaluates the legal-combination matrix over the 3 orthogonal axes:
+ *   contentSource ('brief' | 'script' | 'audio') ×
+ *   styleSource   ('none' | 'preset' | 'text' | 'reference_images') ×
+ *   audio.role    ('none' | 'voice' | 'music')
+ *
+ * Returns { valid, resolution: 'valid' | 'coerced' | 'rejected', coercions[], reason, ...classified }.
+ */
+export function resolvePipelineCInputMatrix({
   input = '',
   inputType = 'topic_or_brief',
   contentSource: explicitContentSource,
   styleSource: explicitStyleSource,
   styleText = '',
-  templateId = 'zack3d',
+  templateId = null,
+  voiceMode: explicitVoiceMode,
   userOverrides = {},
   references = [],
   audio = null,
   voiceReferenceUrl = null,
 } = {}) {
+  const normalizedTemplateId = normalizePipelineCTemplateId(templateId);
   const safeAudio = audio && typeof audio === 'object' ? audio : {};
   const rawRole = String(safeAudio.role || (voiceReferenceUrl ? 'voice' : 'none')).trim().toLowerCase();
   const audioRole = ['voice', 'music', 'none'].includes(rawRole) ? rawRole : 'none';
@@ -120,6 +380,7 @@ export function classifyPipelineCInput({
     transcript: String(safeAudio.transcript || '').trim(),
   };
 
+  const coercions = [];
   let contentSource = String(explicitContentSource || '').trim().toLowerCase();
   if (!['brief', 'script', 'audio'].includes(contentSource)) {
     if (normalizedAudio.role === 'voice' && (normalizedAudio.url || normalizedAudio.segments.length > 0)) {
@@ -131,6 +392,29 @@ export function classifyPipelineCInput({
     }
   }
 
+  // Reject impossible audio contentSource when no voice audio is actually supplied
+  if (contentSource === 'audio' && normalizedAudio.role !== 'voice') {
+    return {
+      valid: false,
+      resolution: 'rejected',
+      reason: `contentSource "audio" requires audio.role "voice" (got "${normalizedAudio.role}").`,
+      coercions,
+      templateId: normalizedTemplateId,
+      contentSource,
+      styleSource: explicitStyleSource || 'none',
+      styleText: String(styleText || '').trim(),
+      audio: normalizedAudio,
+      voiceMode: 'native',
+    };
+  }
+
+  // Precedence rule: when voice audio is present alongside script or brief, voice audio is authoritative
+  // and its Deepgram transcript becomes the verbatim script source of truth.
+  if (normalizedAudio.role === 'voice' && contentSource !== 'audio') {
+    coercions.push(`contentSource "${contentSource}" coerced to "audio": supplied voice audio takes precedence and its Deepgram transcript becomes the authoritative verbatim script.`);
+    contentSource = 'audio';
+  }
+
   const hasStyleRefImages = Array.isArray(references) && references.some((ref) => {
     const kind = String(ref?.kind || ref?.referenceType || '').toLowerCase();
     return kind === 'style' || kind === 'mood' || kind === 'look';
@@ -140,6 +424,7 @@ export function classifyPipelineCInput({
     userOverrides?.style ||
     userOverrides?.visualStyle ||
     userOverrides?.styleNotes ||
+    userOverrides?.directionPrompt ||
     ''
   ).trim();
 
@@ -149,19 +434,38 @@ export function classifyPipelineCInput({
       styleSource = 'reference_images';
     } else if (explicitStyleNotes) {
       styleSource = 'text';
-    } else if (templateId && ['zack3d', 'microDrama', 'productAd'].includes(templateId)) {
+    } else if (normalizedTemplateId && KNOWN_PIPELINE_C_TEMPLATES.includes(normalizedTemplateId)) {
       styleSource = 'preset';
     } else {
       styleSource = 'none';
     }
+  } else if (styleSource === 'preset' && (!normalizedTemplateId || !KNOWN_PIPELINE_C_TEMPLATES.includes(normalizedTemplateId))) {
+    const nextStyle = explicitStyleNotes ? 'text' : 'none';
+    coercions.push(`styleSource "preset" coerced to "${nextStyle}" because no preset template is selected.`);
+    styleSource = nextStyle;
   }
 
+  const rawVoiceMode = String(explicitVoiceMode || '').trim().toLowerCase();
+  const voiceMode = ['native', 'tts'].includes(rawVoiceMode)
+    ? rawVoiceMode
+    : (normalizedTemplateId === 'productAd' && contentSource === 'script' ? 'tts' : 'native');
+
   return {
+    valid: true,
+    resolution: coercions.length > 0 ? 'coerced' : 'valid',
+    reason: '',
+    coercions,
+    templateId: normalizedTemplateId,
     contentSource,
     styleSource,
     styleText: explicitStyleNotes,
     audio: normalizedAudio,
+    voiceMode,
   };
+}
+
+export function classifyPipelineCInput(params = {}) {
+  return resolvePipelineCInputMatrix(params);
 }
 
 /**
@@ -353,13 +657,12 @@ export async function extractStyleBibleFromReferences({
 }
 
 /**
- * Enforces the hard max-4 referenceIds budget per clip in strict priority order:
- *   1. continuation / last-frame anchor
- *   2. product / hero prop reference
- *   3. character sheet(s)
- *   4. location sheet / style frame
+ * Enforces the hard max-4 referenceIds budget per clip in strict template-aware priority order:
+ *   - productAd:          1. product/hero prop -> 2. continuation/ending frame -> 3. character sheet(s) -> 4. location/style
+ *   - microDrama / Agent: 1. character sheet(s) (guaranteed slot since keyframes are skipped) -> 2. continuation/ending frame -> 3. product/prop -> 4. location/style
+ *   - default / custom:   1. continuation/ending frame -> 2. product/hero prop -> 3. character sheet(s) -> 4. location/style
  */
-export function enforceClipReferenceBudget(clip, plan, maxRefs = MAX_REFS_PER_CLIP) {
+export function enforceClipReferenceBudget(clip, plan, maxRefs = MAX_REFS_PER_CLIP, { templateId = null, agentMode = false } = {}) {
   const refIndex = new Map();
   (plan?.references || []).forEach((r) => {
     if (r?.referenceId) refIndex.set(String(r.referenceId), String(r.kind || '').toLowerCase());
@@ -374,19 +677,111 @@ export function enforceClipReferenceBudget(clip, plan, maxRefs = MAX_REFS_PER_CL
     if (l?.locationId && !refIndex.has(String(l.locationId))) refIndex.set(String(l.locationId), 'location');
   });
 
+  const isProductAd = templateId === 'productAd';
+  const skipsKeyframes = Boolean(agentMode) || templateId === 'microDrama';
+
   const priorityFor = (refId) => {
     const id = String(refId || '').toLowerCase();
     const kind = refIndex.get(String(refId)) || '';
-    if (kind === 'continuation' || kind === 'last_frame' || /continuation|last[-_]?frame|handoff/.test(id)) return 1;
-    if (kind === 'prop' || kind === 'product' || /product|prop/.test(id)) return 2;
-    if (kind === 'character' || /character|cast/.test(id)) return 3;
-    if (kind === 'location' || kind === 'style' || /location|style/.test(id)) return 4;
+    const isCont = kind === 'continuation' || kind === 'last_frame' || /continuation|last[-_]?frame|handoff/.test(id);
+    const isProd = kind === 'prop' || kind === 'product' || /product|prop/.test(id);
+    const isChar = kind === 'character' || /character|cast/.test(id);
+    const isLocOrStyle = kind === 'location' || kind === 'style' || /location|style/.test(id);
+
+    if (isProductAd) {
+      if (isProd) return 1;
+      if (isCont) return 2;
+      if (isChar) return 3;
+      if (isLocOrStyle) return 4;
+      return 5;
+    }
+    if (skipsKeyframes) {
+      if (isChar) return 1;
+      if (isCont) return 2;
+      if (isProd) return 3;
+      if (isLocOrStyle) return 4;
+      return 5;
+    }
+    if (isCont) return 1;
+    if (isProd) return 2;
+    if (isChar) return 3;
+    if (isLocOrStyle) return 4;
     return 5;
   };
 
   const uniqueDeclared = [...new Set((clip?.referenceIds || []).map(String).filter((id) => refIndex.has(id)))];
   uniqueDeclared.sort((a, b) => priorityFor(a) - priorityFor(b));
   return uniqueDeclared.slice(0, maxRefs);
+}
+
+/**
+ * Deterministic last-resort repair before failing a plan:
+ *   1. Trims each clip's referenceIds to <= 4 in strict template-aware priority order.
+ *   2. Rescales beat durations inside each clip to sum strictly to clip.durationSec.
+ *   3. Enforces voice-audio / speech-off spokenLines=[] and musicPolicy lock.
+ *   4. Locks clip[i].openingAudio === clip[i-1].endingAudio.
+ */
+export function deterministicRepairPipelineCPlan(plan, {
+  schedule = null,
+  templateId = null,
+  agentMode = false,
+  audio = { role: 'none' },
+  voiceEnabled = true,
+} = {}) {
+  if (!plan || typeof plan !== 'object') return plan;
+  const repaired = {
+    ...plan,
+    clips: Array.isArray(plan.clips) ? plan.clips.map((c) => ({ ...c })) : [],
+    beats: Array.isArray(plan.beats) ? plan.beats.map((b) => ({ ...b })) : [],
+  };
+
+  if (repaired.audioBible && audio?.role === 'music' && !/no.*music|post|none|disable/i.test(String(repaired.audioBible.musicPolicy || ''))) {
+    repaired.audioBible = {
+      ...repaired.audioBible,
+      musicPolicy: 'No generated music; user music track mixed once in post over the stitched video.',
+    };
+  }
+
+  // 1. Trim referenceIds & cap clip durationSec <= 15s
+  repaired.clips.forEach((clip, idx) => {
+    if (schedule?.clips?.[idx]?.durationSec) {
+      clip.durationSec = Math.min(MAX_CLIP_DURATION_SEC, Number(schedule.clips[idx].durationSec));
+      clip.startSec = Number(schedule.clips[idx].startSec) || 0;
+    } else if (Number(clip.durationSec) > MAX_CLIP_DURATION_SEC) {
+      clip.durationSec = MAX_CLIP_DURATION_SEC;
+    }
+    clip.referenceIds = enforceClipReferenceBudget(clip, repaired, MAX_REFS_PER_CLIP, { templateId, agentMode });
+    if (idx > 0 && repaired.clips[idx - 1]?.endingAudio) {
+      clip.openingAudio = repaired.clips[idx - 1].endingAudio;
+    }
+  });
+
+  // 2. Rescale beat durations inside each clip to sum strictly to clip.durationSec
+  for (const clip of repaired.clips) {
+    const clipBeats = repaired.beats.filter((b) => Number(b.clipIndex) === Number(clip.clipIndex));
+    if (!clipBeats.length) continue;
+    const targetDur = Math.max(1, Number(clip.durationSec) || 10);
+    const rawSpans = clipBeats.map((b) => Math.max(0.5, (Number(b.endSec) - Number(b.startSec)) || 2));
+    const rawSum = rawSpans.reduce((s, d) => s + d, 0);
+    let cursor = 0;
+    clipBeats.forEach((beat, j) => {
+      const span = j === clipBeats.length - 1
+        ? +(targetDur - cursor).toFixed(3)
+        : +Math.max(0.5, (rawSpans[j] / rawSum) * targetDur).toFixed(3);
+      beat.startSec = +cursor.toFixed(3);
+      beat.endSec = +Math.min(targetDur, cursor + span).toFixed(3);
+      beat.globalStartSec = +(Number(clip.startSec || 0) + beat.startSec).toFixed(3);
+      beat.globalEndSec = +(Number(clip.startSec || 0) + beat.endSec).toFixed(3);
+      cursor = beat.endSec;
+    });
+  }
+
+  // 3. Enforce external voice or voice-off lock
+  if (audio?.role === 'voice' || voiceEnabled === false) {
+    repaired.beats.forEach((b) => { b.spokenLines = []; });
+  }
+
+  return repaired;
 }
 
 /**
@@ -630,7 +1025,7 @@ export function compileClipPromptFromPlan({
     return `[${start}-${end}s] ${beat.label || `Beat ${beat.beatId}`}: ${beat.visual} | Camera: ${beat.camera}${speech ? ` | Speech: ${speech}` : ''}${beat.ambience ? ` | Ambience: ${beat.ambience}` : ''}${sfx ? ` | ${sfx}` : ''}`;
   });
 
-  return [
+  const rawCompiled = [
     styleBlock,
     audioBlock,
     castBlock ? `[CAST LOCK]\n${castBlock}` : '',
@@ -640,4 +1035,7 @@ export function compileClipPromptFromPlan({
     '[TIMED BEATS]',
     ...beatLines,
   ].filter(Boolean).join('\n\n');
+
+  // Pre-flight safety lint rewrites trigger words toward safe emotion-only phrasing
+  return lintPromptForSafety(rawCompiled).prompt;
 }
