@@ -808,7 +808,17 @@ export function RemixControlsSidebar({ studio }) {
           </div>
 
           {/* Fixed Bottom Generate Action (Pinned, always visible) */}
-          <div className="p-3 border-t border-white/10 bg-[#0d0f14] shrink-0 sticky bottom-0 z-20 shadow-2xl">
+          <div className="p-3 border-t border-white/10 bg-[#0d0f14] shrink-0 sticky bottom-0 z-20 shadow-2xl space-y-1.5">
+            {!isInfluencerMode && (
+              <div className="flex items-center justify-between px-1 text-[10px] font-mono text-zinc-400">
+                <span>
+                  {videoPreview ? `Video length: ${effectiveDuration}s (max 30s)` : `Est. ${effectiveDuration}s · upload video for exact total`}
+                </span>
+                <span className="text-[#D4FF00] font-bold">
+                  {effectiveDuration}s × {resolution === '480p' ? 32 : resolution === '1080p' ? 82 : 57}⚡/s = {costAmount}⚡
+                </span>
+              </div>
+            )}
             <button
               onClick={handleStartGeneration}
               disabled={isGenerating}
@@ -827,7 +837,7 @@ export function RemixControlsSidebar({ studio }) {
                 <>
                   <Lightning size={16} weight="fill" />
                   <span>
-                    Generate • {isInfluencerMode ? '6 Shorts (2K Sheet)' : `${costAmount} Shorts (${resolution})`}
+                    Generate • {isInfluencerMode ? '6 Shorts (2K Sheet)' : `${costAmount} Shorts (${effectiveDuration}s · ${resolution})`}
                   </span>
                 </>
               )}

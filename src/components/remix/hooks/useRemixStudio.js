@@ -140,11 +140,13 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
     ? `object_swap_${resolution}`
     : `remix_motion_transfer_${resolution}`;
 
-  const ratePerSec = resolution === '480p' ? 32 : resolution === '1080p' ? 82 : 57;
-  const effectiveDuration = Math.max(1, Math.round(videoDuration || 5));
+  const ratePerSec = isInfluencerMode
+    ? (SHORTS_COST.ai_influencer ?? 6)
+    : (SHORTS_COST[costKey] ?? (resolution === '480p' ? 32 : resolution === '1080p' ? 82 : 57));
+  const effectiveDuration = Math.min(30, Math.max(1, Math.round(videoDuration || 5)));
 
-  // Authoritative per-job flat credit cost from SHORTS_COST (matching backend remixRoutes.js)
-  const costAmount = SHORTS_COST[costKey] ?? (isInfluencerMode ? 6 : ratePerSec);
+  // Authoritative per-job total credit cost = per-second rate × uploaded/template video duration (1–30s)
+  const costAmount = isInfluencerMode ? ratePerSec : ratePerSec * effectiveDuration;
 
   // Persistent History Load on Mount + Database Sync
   useEffect(() => {
@@ -426,7 +428,12 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
       try {
         const blobUrl = URL.createObjectURL(file);
         probeVideoDuration(blobUrl).then(dur => {
-          if (dur > 0) setVideoDuration(dur);
+          if (dur > 0) {
+            if (dur > 30.5) {
+              setErrorMessage(`Uploaded video is ${Math.round(dur)}s — max supported length is 30 seconds. Pricing is capped at 30s; please trim to 30s or less.`);
+            }
+            setVideoDuration(Math.min(30, Math.max(1, Math.round(dur))));
+          }
           URL.revokeObjectURL(blobUrl);
         });
       } catch (_err) {
@@ -857,7 +864,7 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
     }
 
     if (!canAfford(costKey, costAmount)) {
-      setErrorMessage(`Insufficient Shorts balance. You need ${costAmount} Shorts for ${resolution} ${isSwapMode ? 'Object Swap' : 'Motion Remix'}.`);
+      setErrorMessage(`Insufficient Shorts balance. You need ${costAmount} Shorts (${effectiveDuration}s × ${ratePerSec}⚡/s at ${resolution}) for ${isSwapMode ? 'Object Swap' : 'Motion Remix'}.`);
       return;
     }
 
@@ -904,6 +911,7 @@ export function useRemixStudio({ initialMode = 'motion-transfer' } = {}) {
           image_urls: referenceImages.map(img => img.url),
           referenceImages: referenceImages.map(img => ({ tag: img.tag, token: img.token, url: img.url })),
           resolution,
+          duration_seconds: effectiveDuration,
           userId: userProfile?.id
         })
       });

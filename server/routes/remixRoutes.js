@@ -116,9 +116,11 @@ export default function createRouter(deps) {
         const validResolutions = ['480p', '720p', '1080p'];
         const chosenResolution = validResolutions.includes(resolution) ? resolution : '720p';
 
-        // Credit key mapping (+5% margin over Higgsfield wholesale @ ₹96/USD)
+        // Credit key mapping (+5% margin over Higgsfield wholesale @ ₹96/USD, billed per second up to 30s)
         const creditKey = `remix_motion_transfer_${chosenResolution}`;
-        const motionCost = ({ '480p': 32, '720p': 57, '1080p': 82 })[chosenResolution];
+        const ratePerSec = ({ '480p': 32, '720p': 57, '1080p': 82 })[chosenResolution];
+        const billedDuration = Math.min(30, Math.max(1, Math.round(Number(req.body.duration_seconds ?? req.body.duration) || 5)));
+        const motionCost = ratePerSec * billedDuration;
         let creditsCharged = 0;
 
         try {
@@ -348,9 +350,11 @@ export default function createRouter(deps) {
         const validResolutions = ['480p', '720p', '1080p'];
         const chosenResolution = validResolutions.includes(resolution) ? resolution : '720p';
 
-        // Credit key mapping (+5% margin over Higgsfield wholesale @ ₹96/USD)
+        // Credit key mapping (+5% margin over Higgsfield wholesale @ ₹96/USD, billed per second up to 30s)
         const creditKey = `object_swap_${chosenResolution}`;
-        const swapCost = ({ '480p': 32, '720p': 57, '1080p': 82 })[chosenResolution];
+        const ratePerSec = ({ '480p': 32, '720p': 57, '1080p': 82 })[chosenResolution];
+        const billedDuration = Math.min(30, Math.max(1, Math.round(Number(req.body.duration_seconds ?? req.body.duration) || 5)));
+        const swapCost = ratePerSec * billedDuration;
         let creditsCharged = 0;
 
         try {
