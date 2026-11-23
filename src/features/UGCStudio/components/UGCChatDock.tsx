@@ -165,7 +165,7 @@ export function UGCChatDock() {
 
   const prepareVideoFromScript = async () => {
     if (!script.trim()) return;
-    const expectedSceneCount = Math.ceil(Math.min(60, Math.max(15, parseInt(scriptDuration, 10) || 15)) / 15);
+    const expectedSceneCount = Math.ceil(Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15)) / 15);
     if (splitScenes.length === expectedSceneCount && splitScenes.length > 0 && spokenDialog === script) {
       const isMultiRef = videoOutputMode === 'multi-ref';
       const promptsMatchMode = isMultiRef
@@ -218,7 +218,7 @@ export function UGCChatDock() {
       generatedSceneDialogues.every(Boolean) &&
       normalizeScriptWords(generatedSceneDialogues.join(' ')) === normalizeScriptWords(script);
     if (parts.length > 1) {
-      const totalDuration = Math.min(60, Math.max(15, parseInt(scriptDuration, 10) || 15));
+      const totalDuration = Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15));
       const targetSceneCount = Math.ceil(totalDuration / 15);
       const dialogueByScene: string[][] = Array.from({ length: targetSceneCount }, () => []);
       for (let i = 1; i < parts.length; i += 2) {
@@ -269,7 +269,7 @@ export function UGCChatDock() {
         .replace(/\*\*[^*]+\*\*/g, '')
         .replace(/\n{3,}/g, '\n\n')
         .trim();
-      const totalDuration = Math.min(60, Math.max(15, parseInt(scriptDuration, 10) || 15));
+      const totalDuration = Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15));
       const targetSceneCount = Math.ceil(totalDuration / 15);
       const words = cleanText.split(/\s+/).filter(Boolean);
       const wordsPerChunk = Math.max(1, Math.ceil(words.length / targetSceneCount));
@@ -400,7 +400,7 @@ export function UGCChatDock() {
                 <button type="button" onClick={() => setMultiShotPrompt(true)} aria-pressed={multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[11px] md:text-[10px] font-medium transition-colors cursor-pointer touch-manipulation ${multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Shot</button>
               </div>
 
-              <Dropdown label="" value={scriptDuration} options={['15 seconds', '30 seconds', '45 seconds', '60 seconds']} onChange={setScriptDuration} direction="up" menuWidth={145} className="min-w-[92px] md:w-[96px] shrink-0" />
+              <Dropdown label="" value={scriptDuration} options={['15 seconds', '30 seconds']} onChange={setScriptDuration} direction="up" menuWidth={145} className="min-w-[92px] md:w-[96px] shrink-0" />
               <Dropdown
                 label=""
                 value={selectedScriptTone}

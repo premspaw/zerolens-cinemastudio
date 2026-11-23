@@ -602,10 +602,10 @@ export default function VideoTab() {
           ) : (
             <>
               <span className="text-xs font-semibold text-center leading-tight">
-                {isMultiRef ? `Generate ${scriptDuration} Ad` : 'Generate 15s Clip'}
+                {`Generate ${Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15))}s Single Video`}
               </span>
               <span className="text-[11px] opacity-75 font-mono tabular-nums">
-                ({getCurrentCost(false, 15) * (isMultiRef ? (splitScenes.length > 0 ? splitScenes.length : Math.ceil(Math.min(60, Math.max(15, parseInt(scriptDuration, 10) || 15)) / 15)) : 1)} Cr)
+                ({getCurrentCost(false, 15) * (splitScenes.length > 0 ? Math.min(2, splitScenes.length) : Math.ceil(Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15)) / 15))} Cr)
               </span>
             </>
           )}

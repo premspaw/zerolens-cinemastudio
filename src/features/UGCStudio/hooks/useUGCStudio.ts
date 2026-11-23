@@ -472,7 +472,7 @@ export function useUGCStudio() {
     setVideoGenMode('omni-flash-1.2');
     setDurationSeconds('15');
     const prior = parseInt(scriptDuration) || 15;
-    setScriptDuration(String(Math.min(60, Math.max(15, Math.round(prior / 15) * 15))) + ' seconds');
+    setScriptDuration(String(Math.min(30, Math.max(15, Math.round(prior / 15) * 15))) + ' seconds');
   };
 
 
