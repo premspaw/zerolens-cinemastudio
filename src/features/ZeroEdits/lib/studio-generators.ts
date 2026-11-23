@@ -1,4 +1,5 @@
 import type { Beat } from "../types";
+import { getApiUrl } from "../../../config/apiConfig";
 
 export function generateFullReelCode(
   beats: Beat[],
@@ -230,7 +231,9 @@ export async function fetchGenerationWithPolling(
   pollBaseUrl = "/api/edits/jobs",
   onProgress?: (info: { stage?: string; progressText?: string; elapsedMs?: number }) => void
 ) {
-  const asyncUrl = url.includes("?") ? `${url}&async=1` : `${url}?async=1`;
+  const resolvedUrl = url.startsWith("http") ? url : getApiUrl(url);
+  const resolvedPollBaseUrl = pollBaseUrl.startsWith("http") ? pollBaseUrl : getApiUrl(pollBaseUrl);
+  const asyncUrl = resolvedUrl.includes("?") ? `${resolvedUrl}&async=1` : `${resolvedUrl}?async=1`;
   const headers = new Headers(init.headers || {});
   headers.set("x-async-job", "1");
 
@@ -256,14 +259,27 @@ export async function fetchGenerationWithPolling(
   };
   let jobId = savedJob;
   if (!jobId) {
-    const response = await fetch(asyncUrl, { ...init, headers });
-    const initialPayload = await response.json().catch(() => null);
+    let response = await fetch(asyncUrl, { ...init, headers });
+    let rawText = await response.text().catch(() => "");
+    let initialPayload: any = null;
+    try { initialPayload = rawText ? JSON.parse(rawText) : null; } catch { initialPayload = null; }
+
+    // Retry once automatically on transient 500/502/503/504 proxy hiccups with no JSON error body
+    if (!response.ok && !initialPayload?.error && [500, 502, 503, 504].includes(response.status)) {
+      await new Promise((r) => setTimeout(r, 1500));
+      response = await fetch(asyncUrl, { ...init, headers });
+      rawText = await response.text().catch(() => "");
+      try { initialPayload = rawText ? JSON.parse(rawText) : null; } catch { initialPayload = null; }
+    }
 
     // Synchronous fallback if an older server or proxy returned a direct result
     if (response.status !== 202 || !initialPayload?.async || !initialPayload?.jobId) {
       if (!response.ok || !initialPayload?.success) {
         if (!initialPayload?.error && response.status >= 500) {
-          throw new Error(`${stage} failed: the API server isn't responding properly (HTTP ${response.status}). Restart the server (npm run server) and check its console for a startup error, then retry.`);
+          const detail = rawText.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+          throw new Error(
+            `${stage} failed (HTTP ${response.status})${detail ? `: ${detail}` : ": the API server did not return a JSON response. Please retry."}`
+          );
         }
         throw new Error(initialPayload?.error || `${stage} request failed (HTTP ${response.status}). Please retry.`);
       }
@@ -291,7 +307,7 @@ export async function fetchGenerationWithPolling(
     let pollRes: Response;
     let pollJson: any = null;
     try {
-      pollRes = await fetch(`${pollBaseUrl}/${encodeURIComponent(jobId)}`, {
+      pollRes = await fetch(`${resolvedPollBaseUrl}/${encodeURIComponent(jobId)}`, {
         method: "GET",
         cache: "no-store",
         signal: init.signal,
