@@ -103,21 +103,29 @@ export const resolveUrl = (url, options = {}) => {
     if (!url) return '';
     if (typeof url !== 'string') return url;
     
-    // 1. Identify video for proxying
-    const isVideo = url.toLowerCase().split('?')[0].endsWith('.mp4') || 
-                    url.toLowerCase().split('?')[0].endsWith('.webm') ||
-                    url.toLowerCase().split('?')[0].endsWith('.mov');
+    // Remap legacy R2 dev domain to the public custom CDN domain
+    const normalizedUrl = url.replace(/pub-05a4fe33e706492e8d437c36f9a8aa94\.r2\.dev/g, 'cdn.zerolens.in');
 
-    // Route videos, explicit CORS/proxy requests, or cdn.zerolens.in on local dev through the backend proxy
+    // 1. Identify video for proxying
+    const isVideo = normalizedUrl.toLowerCase().split('?')[0].endsWith('.mp4') || 
+                    normalizedUrl.toLowerCase().split('?')[0].endsWith('.webm') ||
+                    normalizedUrl.toLowerCase().split('?')[0].endsWith('.mov');
+
+    // Public CDN assets (cdn.zerolens.in / *.r2.dev) support direct public streaming & Range requests.
+    // Only proxy public CDN URLs when explicitly requested (options.cors/proxy) or on localhost dev.
     const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-    const isCdn = url.includes('cdn.zerolens.in') || url.includes('.r2.dev') || url.includes('r2.cloudflarestorage.com');
+    const isCdn = normalizedUrl.includes('cdn.zerolens.in') || normalizedUrl.includes('.r2.dev') || normalizedUrl.includes('r2.cloudflarestorage.com');
 
     if (
-        (isVideo || options?.cors || options?.proxy || (isLocal && isCdn)) &&
-        url.startsWith('http') &&
-        !url.includes('/api/proxy-image')
+        (options?.cors || options?.proxy || (isLocal && isCdn) || (isVideo && !isCdn)) &&
+        normalizedUrl.startsWith('http') &&
+        !normalizedUrl.includes('/api/proxy-image')
     ) {
-        return getApiUrl(`/api/proxy-image?url=${encodeURIComponent(url)}&cors=1`);
+        return getApiUrl(`/api/proxy-image?url=${encodeURIComponent(normalizedUrl)}&cors=1`);
+    }
+
+    if (normalizedUrl !== url) {
+        return normalizedUrl;
     }
 
     // 2. Already fully qualified or data/blob

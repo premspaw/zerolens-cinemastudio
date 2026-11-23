@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, X, RefreshCw, Film, Image as ImageIcon, Plus, Cpu, Sparkles } from 'lucide-react';
-import { CATEGORIES, IMAGE_TEMPLATE_MODELS } from '../templatesConstants';
+import { Upload, X, RefreshCw, Film, Image as ImageIcon, Plus, Cpu, Sparkles, Eye, Heart } from 'lucide-react';
+import { CATEGORIES, IMAGE_TEMPLATE_MODELS, VIEW_PRESETS } from '../templatesConstants';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 
@@ -22,6 +22,10 @@ export function TemplateAdminUploadModal({
   setUploadCategory,
   uploadPrompt,
   setUploadPrompt,
+  uploadViews,
+  setUploadViews,
+  uploadLikes,
+  setUploadLikes,
   uploadDefaultModel,
   setUploadDefaultModel,
   uploadUseTemplateAsRef,
@@ -329,14 +333,14 @@ export function TemplateAdminUploadModal({
                 </div>
               </div>
 
-              {/* Universal Prompt Input */}
+              {/* Universal Prompt Input (Optional) */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] block">
-                    4. Universal {isImageMode ? 'Image' : 'Remix'} Prompt
+                    4. Universal {isImageMode ? 'Image' : 'Remix'} Prompt (Optional)
                   </label>
                   <span className="text-[9px] font-mono text-[#D5FF40]">
-                    {isImageMode ? 'Sent with user photo + refs' : 'Pre-populates in Remix box'}
+                    Leave blank to auto-recreate
                   </span>
                 </div>
                 <textarea
@@ -345,11 +349,75 @@ export function TemplateAdminUploadModal({
                   onChange={(e) => setUploadPrompt(e.target.value)}
                   placeholder={
                     isImageMode
-                      ? "Enter the prompt for this look (e.g. 'Place the person from the uploaded photo into this exact golden-hour editorial portrait style...')"
-                      : "Enter the prompt that guides the AI when a user remixes this template (e.g. 'Transform subject from Image 1 with cinematic lighting...')"
+                      ? "Optional prompt (if blank, Recreate still works automatically with this image style)"
+                      : "Optional prompt (if blank, Recreate still works automatically with this video style)"
                   }
                   className="w-full p-2.5 rounded-xl bg-black/60 border border-[#2A2E3D] text-xs text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]/60 transition-colors resize-none leading-relaxed"
                 />
+              </div>
+
+              {/* Views (K / Millions) & Likes Options */}
+              <div className="rounded-2xl bg-black/40 border border-[#2A2E3D] p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-[#C0C2B8] flex items-center gap-1.5">
+                    <Eye size={12} className="text-[#D5FF40]" />
+                    <span>Views &amp; Likes (Public Display)</span>
+                  </label>
+                  <span className="text-[9px] font-mono text-[#C0C2B8]">
+                    Blank = Auto 300K–2M+
+                  </span>
+                </div>
+
+                {/* Quick Million / K Views Presets */}
+                <div className="flex flex-wrap gap-1.5">
+                  {VIEW_PRESETS.map((preset) => {
+                    const active = String(uploadViews || '').trim().toUpperCase() === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setUploadViews?.(active ? '' : preset)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg border text-[10px] font-mono font-black uppercase transition-all cursor-pointer',
+                          active
+                            ? 'bg-[#D5FF40] text-[#0C0C0E] border-[#D5FF40]'
+                            : 'bg-black/60 border-[#2A2E3D] text-[#C0C2B8] hover:text-white hover:border-[#D5FF40]/50'
+                        )}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[9.5px] font-mono uppercase text-[#C0C2B8] flex items-center gap-1">
+                      <Eye size={10} className="text-[#D5FF40]" />
+                      <span>Custom Views</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={uploadViews || ''}
+                      onChange={(e) => setUploadViews?.(e.target.value)}
+                      placeholder="e.g. 577K, 1.5M, 3M"
+                      className="w-full px-2.5 py-1.5 rounded-xl bg-black/60 border border-[#2A2E3D] text-xs font-mono text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]/60"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9.5px] font-mono uppercase text-[#C0C2B8] flex items-center gap-1">
+                      <Heart size={10} className="text-rose-400" />
+                      <span>Custom Likes</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={uploadLikes || ''}
+                      onChange={(e) => setUploadLikes?.(e.target.value)}
+                      placeholder="Auto (10K+)"
+                      className="w-full px-2.5 py-1.5 rounded-xl bg-black/60 border border-[#2A2E3D] text-xs font-mono text-white placeholder-[#C0C2B8]/40 focus:outline-none focus:border-[#D5FF40]/60"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Default Model Selection (Image Mode Only) */}

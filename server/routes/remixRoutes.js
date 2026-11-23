@@ -976,14 +976,19 @@ export default function createRouter(deps) {
         return rawExt || (mime.startsWith('image/') ? 'png' : 'mp4');
     };
 
+    const toPublicTemplateUrl = (u) => {
+        if (!u || typeof u !== 'string') return u || null;
+        return u.trim().replace(/pub-05a4fe33e706492e8d437c36f9a8aa94\.r2\.dev/g, 'cdn.zerolens.in');
+    };
+
     const normalizeTemplateItem = (raw = {}) => {
         const meta = (typeof raw.metadata === 'object' && raw.metadata) ? raw.metadata : {};
         const merged = { ...meta, ...raw };
-        const rawVideo = merged.video_url || (merged.media_type !== 'image' ? merged.url : null) || null;
-        const rawImage = merged.image_url || merged.thumbnail_url || (merged.media_type === 'image' ? merged.url : null) || null;
+        const rawVideo = toPublicTemplateUrl(merged.video_url || (merged.media_type !== 'image' ? merged.url : null) || null);
+        const rawImage = toPublicTemplateUrl(merged.image_url || merged.thumbnail_url || (merged.media_type === 'image' ? merged.url : null) || null);
         const looksLikeImage = merged.media_type === 'image' || (!rawVideo && Boolean(rawImage)) || (typeof rawVideo === 'string' && /\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(rawVideo));
         const mediaType = looksLikeImage ? 'image' : 'video';
-        const finalImageUrl = mediaType === 'image' ? (merged.image_url || rawImage || rawVideo) : (merged.thumbnail_url || null);
+        const finalImageUrl = mediaType === 'image' ? toPublicTemplateUrl(merged.image_url || rawImage || rawVideo) : toPublicTemplateUrl(merged.thumbnail_url || null);
         const finalVideoUrl = mediaType === 'video' ? rawVideo : null;
 
         return {
@@ -992,15 +997,19 @@ export default function createRouter(deps) {
             media_type: mediaType,
             video_url: finalVideoUrl,
             image_url: finalImageUrl,
-            thumbnail_url: merged.thumbnail_url || finalImageUrl || null,
+            thumbnail_url: toPublicTemplateUrl(merged.thumbnail_url) || finalImageUrl || null,
             prompt: merged.prompt || '',
             category: merged.category || 'trending',
             aspect_ratio: merged.aspect_ratio || '9:16',
             duration: mediaType === 'video' ? (merged.duration || '5s') : null,
             default_model: merged.default_model || merged.model || (mediaType === 'image' ? 'gpt-image-2.5-sunburst' : null),
             use_template_as_reference: merged.use_template_as_reference !== false,
-            reference_images: Array.isArray(merged.reference_images) ? merged.reference_images.filter(Boolean).slice(0, 9) : [],
+            reference_images: Array.isArray(merged.reference_images) ? merged.reference_images.map(toPublicTemplateUrl).filter(Boolean).slice(0, 9) : [],
             remix_count: merged.remix_count || 1,
+            views_count: Number.isFinite(Number(merged.views_count)) && Number(merged.views_count) > 0 ? Math.round(Number(merged.views_count)) : null,
+            likes_count: Number.isFinite(Number(merged.likes_count)) && Number(merged.likes_count) > 0 ? Math.round(Number(merged.likes_count)) : null,
+            views_label: merged.views_label || null,
+            likes_label: merged.likes_label || null,
             badge: merged.badge || null,
             created_by: merged.created_by || 'admin',
             created_at: merged.created_at || new Date().toISOString()
@@ -1058,6 +1067,7 @@ export default function createRouter(deps) {
                 throw new Error('Failed to upload media to Cloudflare R2 storage');
             }
 
+            publicUrl = toPublicTemplateUrl(publicUrl);
             console.log(`[CLOUDFLARE-R2] ✅ Template media uploaded to R2 bucket: ${publicUrl}`);
             return res.json({
                 success: true,
@@ -1163,13 +1173,19 @@ export default function createRouter(deps) {
                 default_model,
                 use_template_as_reference,
                 reference_images,
+                views_count,
+                likes_count,
+                views_label,
+                likes_label,
                 created_by
             } = req.body;
 
             const resolvedMediaType = media_type === 'image' ? 'image' : 'video';
-            const primaryUrl = resolvedMediaType === 'image'
-                ? String(image_url || thumbnail_url || video_url || '').trim()
-                : String(video_url || '').trim();
+            const primaryUrl = toPublicTemplateUrl(
+                resolvedMediaType === 'image'
+                    ? String(image_url || thumbnail_url || video_url || '').trim()
+                    : String(video_url || '').trim()
+            );
 
             if (!title || !primaryUrl) {
                 return res.status(400).json({
@@ -1180,8 +1196,11 @@ export default function createRouter(deps) {
             }
 
             const cleanedRefs = Array.isArray(reference_images)
-                ? reference_images.map(r => (typeof r === 'string' ? r.trim() : r?.url?.trim())).filter(Boolean).slice(0, 9)
+                ? reference_images.map(r => toPublicTemplateUrl(typeof r === 'string' ? r.trim() : r?.url?.trim())).filter(Boolean).slice(0, 9)
                 : [];
+
+            const parsedViewsCount = Number.isFinite(Number(views_count)) && Number(views_count) > 0 ? Math.round(Number(views_count)) : null;
+            const parsedLikesCount = Number.isFinite(Number(likes_count)) && Number(likes_count) > 0 ? Math.round(Number(likes_count)) : null;
 
             const templateData = {
                 id: req.body.id || crypto.randomUUID(),
@@ -1189,7 +1208,7 @@ export default function createRouter(deps) {
                 media_type: resolvedMediaType,
                 video_url: resolvedMediaType === 'video' ? primaryUrl : null,
                 image_url: resolvedMediaType === 'image' ? primaryUrl : null,
-                thumbnail_url: thumbnail_url || (resolvedMediaType === 'image' ? primaryUrl : null),
+                thumbnail_url: toPublicTemplateUrl(thumbnail_url) || (resolvedMediaType === 'image' ? primaryUrl : null),
                 prompt: prompt || (resolvedMediaType === 'image'
                     ? 'Recreate this trending aesthetic using the uploaded person/subject photo with crisp studio lighting and realistic likeness'
                     : 'Transform subject with cinematic lighting and flawless motion transfer'),
@@ -1200,6 +1219,10 @@ export default function createRouter(deps) {
                 use_template_as_reference: resolvedMediaType === 'image' ? (use_template_as_reference !== false) : true,
                 reference_images: resolvedMediaType === 'image' ? cleanedRefs : [],
                 remix_count: 1,
+                views_count: parsedViewsCount,
+                likes_count: parsedLikesCount,
+                views_label: views_label ? String(views_label).trim() : null,
+                likes_label: likes_label ? String(likes_label).trim() : null,
                 created_by: created_by || 'admin',
                 created_at: new Date().toISOString()
             };
@@ -1208,10 +1231,14 @@ export default function createRouter(deps) {
             let savedToDb = false;
 
             if (client) {
-                // 1. Try full insert into remix_templates (works once 20261117_image_templates.sql is applied)
+                // 1. Try full insert into remix_templates (works once migrations are applied)
+                let savedRichToTable = false;
                 try {
                     const { error } = await client.from('remix_templates').insert([templateData]);
-                    if (!error) savedToDb = true;
+                    if (!error) {
+                        savedToDb = true;
+                        savedRichToTable = true;
+                    }
                 } catch (_) {}
 
                 // 2. For video templates on pre-migration schema, try legacy remix_templates column subset
@@ -1234,8 +1261,9 @@ export default function createRouter(deps) {
                     } catch (_) {}
                 }
 
-                // 3. Fallback: store full rich metadata in assets table
-                if (!savedToDb) {
+                // 3. Fallback (or rich metadata mirror when pre-migration schema dropped views/likes):
+                //    store full rich metadata in public assets table so views_count/likes_count are never lost
+                if (!savedRichToTable) {
                     try {
                         const { error } = await client.from('assets').insert([{
                             id: templateData.id,

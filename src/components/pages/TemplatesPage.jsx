@@ -57,6 +57,10 @@ export default function TemplatesPage() {
     setUploadCategory,
     uploadPrompt,
     setUploadPrompt,
+    uploadViews,
+    setUploadViews,
+    uploadLikes,
+    setUploadLikes,
     uploadVideoUrl,
     setUploadVideoUrl,
     uploadPreview,
@@ -235,6 +239,10 @@ export default function TemplatesPage() {
         setUploadCategory={setUploadCategory}
         uploadPrompt={uploadPrompt}
         setUploadPrompt={setUploadPrompt}
+        uploadViews={uploadViews}
+        setUploadViews={setUploadViews}
+        uploadLikes={uploadLikes}
+        setUploadLikes={setUploadLikes}
         uploadDefaultModel={uploadDefaultModel}
         setUploadDefaultModel={setUploadDefaultModel}
         uploadUseTemplateAsRef={uploadUseTemplateAsRef}

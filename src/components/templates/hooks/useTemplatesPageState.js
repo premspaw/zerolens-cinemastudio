@@ -5,7 +5,11 @@ import { getApiUrl } from '../../../config/apiConfig';
 import {
   SEED_TEMPLATES,
   DEFAULT_IMAGE_TEMPLATE_MODEL,
+  DEFAULT_VIDEO_TEMPLATE_PROMPT,
+  DEFAULT_IMAGE_TEMPLATE_PROMPT,
   compressImageFileToDataUrl,
+  parseCompactCount,
+  formatCompactCount,
 } from '../templatesConstants';
 
 const createTemplateUuid = () => {
@@ -178,6 +182,8 @@ export function useTemplatesPageState() {
   const [uploadFile, setUploadFile] = useState(null);
   const [uploadPreview, setUploadPreview] = useState('');
   const [uploadDuration, setUploadDuration] = useState('5s');
+  const [uploadViews, setUploadViews] = useState('');
+  const [uploadLikes, setUploadLikes] = useState('');
   const [uploadDefaultModel, setUploadDefaultModel] = useState(DEFAULT_IMAGE_TEMPLATE_MODEL);
   const [uploadUseTemplateAsRef, setUploadUseTemplateAsRef] = useState(true);
   const [uploadExtraRefs, setUploadExtraRefs] = useState([]);
@@ -230,6 +236,8 @@ export function useTemplatesPageState() {
     setUploadVideoUrl('');
     setUploadTitle('');
     setUploadPrompt('');
+    setUploadViews('');
+    setUploadLikes('');
     setUploadDefaultModel(DEFAULT_IMAGE_TEMPLATE_MODEL);
     setUploadUseTemplateAsRef(true);
     setUploadExtraRefs([]);
@@ -294,7 +302,7 @@ export function useTemplatesPageState() {
 
     setRemixInitialData({
       videoUrl: template.video_url,
-      prompt: template.prompt || '',
+      prompt: (template.prompt && template.prompt.trim()) || DEFAULT_VIDEO_TEMPLATE_PROMPT,
       templateTitle: template.title || 'Template',
       templateId: template.id,
       duration: template.duration || '5s',
@@ -504,6 +512,8 @@ export function useTemplatesPageState() {
       }
 
       setUploadStatus('Publishing template to library...');
+      const parsedViewsCount = parseCompactCount(uploadViews);
+      const parsedLikesCount = parseCompactCount(uploadLikes);
       const newTemplate = {
         id: createTemplateUuid(),
         title: uploadTitle.trim(),
@@ -514,15 +524,17 @@ export function useTemplatesPageState() {
         thumbnail_url: isImage ? finalMediaUrl : videoPosterUrl,
         prompt:
           uploadPrompt.trim() ||
-          (isImage
-            ? 'Recreate this trending aesthetic using the uploaded person photo with realistic likeness and crisp lighting'
-            : 'Transform subject with cinematic lighting and flawless motion transfer'),
+          (isImage ? DEFAULT_IMAGE_TEMPLATE_PROMPT : DEFAULT_VIDEO_TEMPLATE_PROMPT),
         aspect_ratio: '9:16',
         duration: isImage ? null : uploadDuration || '5s',
         default_model: isImage ? uploadDefaultModel : null,
         use_template_as_reference: isImage ? uploadUseTemplateAsRef : true,
         reference_images: isImage ? uploadedExtraRefUrls : [],
         remix_count: 1,
+        views_count: parsedViewsCount,
+        likes_count: parsedLikesCount,
+        views_label: parsedViewsCount ? formatCompactCount(parsedViewsCount) : null,
+        likes_label: parsedLikesCount ? formatCompactCount(parsedLikesCount) : null,
         created_by: userProfile?.email || authUser?.email || 'admin',
         created_at: new Date().toISOString(),
       };
@@ -566,6 +578,8 @@ export function useTemplatesPageState() {
 
       setUploadTitle('');
       setUploadPrompt('');
+      setUploadViews('');
+      setUploadLikes('');
       setUploadVideoUrl('');
       setUploadFile(null);
       setUploadPreview('');
@@ -676,6 +690,10 @@ export function useTemplatesPageState() {
     uploadFile,
     uploadPreview,
     uploadDuration,
+    uploadViews,
+    setUploadViews,
+    uploadLikes,
+    setUploadLikes,
     uploadDefaultModel,
     setUploadDefaultModel,
     uploadUseTemplateAsRef,

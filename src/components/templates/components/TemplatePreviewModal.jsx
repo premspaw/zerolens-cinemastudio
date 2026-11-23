@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -13,8 +13,11 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  Heart,
 } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
+import { getTemplateSocialStats } from '../templatesConstants';
 
 export function TemplatePreviewModal({
   activePreview,
@@ -37,6 +40,16 @@ export function TemplatePreviewModal({
   onUseImageTemplate,
 }) {
   const touchStartRef = useRef(null);
+  const [useProxyFallback, setUseProxyFallback] = useState(false);
+
+  useEffect(() => {
+    setUseProxyFallback(false);
+  }, [activePreview?.id]);
+
+  const socialStats = useMemo(
+    () => (activePreview ? getTemplateSocialStats(activePreview) : null),
+    [activePreview]
+  );
 
   const isImageTemplate = Boolean(
     activePreview &&
@@ -81,7 +94,10 @@ export function TemplatePreviewModal({
   }, [activePreview, navigateBy, setActivePreview]);
 
   const imagePreviewUrl = activePreview
-    ? resolveUrl(activePreview.image_url || activePreview.thumbnail_url)
+    ? resolveUrl(activePreview.image_url || activePreview.thumbnail_url, useProxyFallback ? { proxy: true } : undefined)
+    : '';
+  const videoPreviewUrl = activePreview?.video_url
+    ? resolveUrl(activePreview.video_url, useProxyFallback ? { proxy: true } : undefined)
     : '';
 
   return (
@@ -171,13 +187,19 @@ export function TemplatePreviewModal({
               ) : (
                 <>
                   <video
-                    key={activePreview.id}
+                    key={`${activePreview.id}-${useProxyFallback ? 'proxy' : 'direct'}`}
                     ref={previewVideoRef}
-                    src={resolveUrl(activePreview.video_url)}
+                    src={videoPreviewUrl}
+                    poster={resolveUrl(activePreview.thumbnail_url) || undefined}
                     autoPlay
                     loop
                     playsInline
                     muted={previewMuted}
+                    onError={() => {
+                      if (!useProxyFallback && activePreview.video_url?.startsWith('http')) {
+                        setUseProxyFallback(true);
+                      }
+                    }}
                     onPlaying={() => setPreviewIsPlaying(true)}
                     onPause={() => setPreviewIsPlaying(false)}
                     onTimeUpdate={(e) => {
@@ -345,6 +367,18 @@ export function TemplatePreviewModal({
 
             {/* Prompt & Use / Remix Action Drawer */}
             <div className="p-3.5 sm:p-4 bg-gradient-to-t from-black via-[#0C0C0E] to-transparent space-y-2.5">
+              {socialStats && (
+                <div className="flex items-center justify-between text-[11px] font-mono px-1">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-white">
+                    <Eye size={12} className="text-[#D5FF40]" />
+                    <span>{socialStats.viewsLabel} views</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-bold text-rose-400">
+                    <Heart size={12} className="fill-rose-400 text-rose-400" />
+                    <span>{socialStats.likesLabel} likes</span>
+                  </span>
+                </div>
+              )}
               {activePreview.prompt && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px] font-mono text-[#C0C2B8]">

@@ -15,6 +15,95 @@ export const CATEGORIES = [
 export const DEFAULT_IMAGE_TEMPLATE_MODEL = 'gpt-image-2.6-flare';
 export const MAX_USER_REFERENCE_IMAGES = 9;
 
+export const DEFAULT_VIDEO_TEMPLATE_PROMPT =
+  'Recreate this viral video style with cinematic lighting, crisp motion, and realistic subject preservation';
+export const DEFAULT_IMAGE_TEMPLATE_PROMPT =
+  'Recreate this trending aesthetic using the uploaded person photo with realistic likeness and crisp lighting';
+
+export const VIEW_PRESETS = ['300K', '577K', '1M', '1.5M', '2.5M', '5M', '10M'];
+
+export function formatCompactCount(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return '0';
+  if (num >= 1_000_000) {
+    const m = num / 1_000_000;
+    return `${m >= 10 ? Math.round(m) : Number(m.toFixed(1))}M`;
+  }
+  if (num >= 1_000) {
+    const k = num / 1_000;
+    return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
+  }
+  return String(Math.round(num));
+}
+
+export function parseCompactCount(input) {
+  if (typeof input === 'number' && Number.isFinite(input) && input > 0) {
+    return Math.round(input);
+  }
+  const raw = String(input || '').trim().replace(/,/g, '').toUpperCase();
+  if (!raw) return null;
+  const match = raw.match(/^(\d+(?:\.\d+)?)\s*([KMB])?$/);
+  if (!match) return null;
+  const base = parseFloat(match[1]);
+  if (!Number.isFinite(base) || base <= 0) return null;
+  const suffix = match[2];
+  if (suffix === 'B') return Math.round(base * 1_000_000_000);
+  if (suffix === 'M') return Math.round(base * 1_000_000);
+  if (suffix === 'K') return Math.round(base * 1_000);
+  return Math.round(base);
+}
+
+function hashTemplateSeed(seedStr) {
+  const str = String(seedStr || 'zerolens-template');
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+/**
+ * Returns formatted views & likes for any template.
+ * Uses uploader-specified counts if set; otherwise deterministically generates
+ * viral counts (>300K–2.4M views like 577K / 1.2M, and >=10K likes).
+ */
+export function getTemplateSocialStats(template) {
+  const seed = hashTemplateSeed(template?.id || template?.title || 'template');
+  const parsedViews =
+    parseCompactCount(template?.views_count) ||
+    parseCompactCount(template?.views_label);
+
+  let viewsCount = parsedViews;
+  if (!viewsCount) {
+    // Spread deterministically between 315K and 2.35M (includes 300K-980K and 1.1M-2.35M)
+    const bucket = seed % 10;
+    if (bucket < 6) {
+      viewsCount = 315_000 + (seed % 665_000); // 315K – 980K (e.g. 577K)
+    } else {
+      viewsCount = 1_050_000 + (seed % 1_300_000); // 1.05M – 2.35M
+    }
+  }
+
+  const parsedLikes =
+    parseCompactCount(template?.likes_count) ||
+    parseCompactCount(template?.likes_label);
+
+  let likesCount = parsedLikes;
+  if (!likesCount) {
+    // Realistic 2.8% – 6.2% like ratio, always >= 10,000 likes
+    const ratio = 0.028 + ((seed % 35) / 1000);
+    likesCount = Math.max(10_200 + (seed % 8_500), Math.round(viewsCount * ratio));
+  }
+
+  return {
+    viewsCount,
+    likesCount,
+    viewsLabel: template?.views_label || formatCompactCount(viewsCount),
+    likesLabel: template?.likes_label || formatCompactCount(likesCount),
+  };
+}
+
 export const IMAGE_TEMPLATE_MODELS = [
   {
     id: 'gpt-image-2.6-flare',

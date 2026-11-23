@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, Wand2, Zap, Sparkles, Trash2, Maximize2 } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Play, Pause, Wand2, Zap, Sparkles, Trash2, Maximize2, Eye, Heart } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
-import { getImageModelMeta } from '../templatesConstants';
+import { getImageModelMeta, getTemplateSocialStats, formatCompactCount } from '../templatesConstants';
 
 export function TemplateCard({
   template,
@@ -23,9 +23,16 @@ export function TemplateCard({
   const isInViewRef = useRef(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasMediaError, setHasMediaError] = useState(false);
+  const [useProxyFallback, setUseProxyFallback] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
   const [liveDuration, setLiveDuration] = useState(template.duration || '');
+  const [isLiked, setIsLiked] = useState(false);
+
+  const socialStats = useMemo(() => getTemplateSocialStats(template), [template]);
+  const displayLikesLabel = isLiked
+    ? formatCompactCount(socialStats.likesCount + 1)
+    : socialStats.likesLabel;
 
   const triggerCardAction = (actionFn) => {
     if (isOpening) return;
@@ -122,12 +129,14 @@ export function TemplateCard({
     }
   };
 
-  const rawVideoUrl = !isImageTemplate ? resolveUrl(template.video_url) : '';
+  const rawVideoUrl = !isImageTemplate
+    ? resolveUrl(template.video_url, useProxyFallback ? { proxy: true } : undefined)
+    : '';
   const cleanVideoUrl = rawVideoUrl
-    ? (!rawVideoUrl.includes('#') && !template.thumbnail_url ? `${rawVideoUrl}#t=0.01` : rawVideoUrl)
+    ? (!rawVideoUrl.includes('#') && !rawVideoUrl.includes('/api/proxy-image') && !template.thumbnail_url ? `${rawVideoUrl}#t=0.01` : rawVideoUrl)
     : '';
   const cleanImageUrl = isImageTemplate
-    ? resolveUrl(template.image_url || template.thumbnail_url)
+    ? resolveUrl(template.image_url || template.thumbnail_url, useProxyFallback ? { proxy: true } : undefined)
     : resolveUrl(template.thumbnail_url);
   const modelMeta = isImageTemplate ? getImageModelMeta(template.default_model) : null;
 
@@ -183,6 +192,10 @@ export function TemplateCard({
                 decoding="async"
                 onLoad={() => setIsLoaded(true)}
                 onError={() => {
+                  if (!useProxyFallback && (template.image_url || template.thumbnail_url)?.startsWith('http')) {
+                    setUseProxyFallback(true);
+                    return;
+                  }
                   setIsLoaded(true);
                   setHasMediaError(true);
                 }}
@@ -210,7 +223,7 @@ export function TemplateCard({
               />
             )}
 
-            {(isVisibleInViewport || (hasEnteredView && !cleanImageUrl)) && cleanVideoUrl && !hasMediaError && (
+            {hasEnteredView && cleanVideoUrl && !hasMediaError && (
               <video
                 ref={videoRef}
                 src={cleanVideoUrl}
@@ -222,6 +235,10 @@ export function TemplateCard({
                 onLoadedData={handleCanPlay}
                 onCanPlay={handleCanPlay}
                 onError={() => {
+                  if (!useProxyFallback && template.video_url?.startsWith('http')) {
+                    setUseProxyFallback(true);
+                    return;
+                  }
                   setIsLoaded(true);
                   setHasMediaError(true);
                 }}
@@ -332,7 +349,30 @@ export function TemplateCard({
           </div>
         </div>
 
-        {/* Action Button: Use Template / Remix */}
+        {/* Views & Likes Row */}
+        <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono text-[#C0C2B8]">
+          <span className="inline-flex items-center gap-1 font-bold text-white/90">
+            <Eye size={10} className="text-[#D5FF40]" />
+            <span>{socialStats.viewsLabel}</span>
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsLiked((prev) => !prev);
+            }}
+            className={cn(
+              'inline-flex items-center gap-1 font-bold transition-colors cursor-pointer',
+              isLiked ? 'text-rose-400' : 'text-[#C0C2B8] hover:text-rose-400'
+            )}
+            title="Like template"
+          >
+            <Heart size={10} className={isLiked ? 'fill-rose-400 text-rose-400' : ''} />
+            <span>{displayLikesLabel}</span>
+          </button>
+        </div>
+
+        {/* Action Button: Recreate / Use Template */}
         <button
           type="button"
           onClick={(e) => {
@@ -346,17 +386,17 @@ export function TemplateCard({
             });
           }}
           className="w-full py-1.5 px-2 rounded-lg bg-[#D5FF40] hover:bg-[#BEE830] text-[#0C0C0E] font-black text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1 shadow-[0_0_12px_rgba(213,255,64,0.25)] active:scale-95 transition-all cursor-pointer"
-          title={isImageTemplate ? 'Remix this image template' : 'Use this template in Remix Studio'}
+          title={isImageTemplate ? 'Recreate this image template' : 'Recreate this video template in Remix Studio'}
         >
           {isImageTemplate ? (
             <>
               <Sparkles size={11} className="text-[#0C0C0E]" />
-              <span>Use Template</span>
+              <span>Recreate</span>
             </>
           ) : (
             <>
               <Wand2 size={11} className="fill-[#0C0C0E] text-[#0C0C0E]" />
-              <span>Remix</span>
+              <span>Recreate</span>
             </>
           )}
         </button>
