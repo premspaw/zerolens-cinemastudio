@@ -35,21 +35,27 @@ if (-not (Test-Path $EnvFile)) {
   throw "Missing .env file at $EnvFile"
 }
 
-# Parse .env safely (supports quoted values and values with '=' or ',')
+# Parse .env and optional .env.local safely (supports quoted values and values with '=' or ',')
 $envMap = [ordered]@{}
-foreach ($rawLine in Get-Content $EnvFile) {
-  $line = $rawLine.Trim()
-  if (-not $line -or $line.StartsWith("#")) { continue }
-  $eqIdx = $line.IndexOf("=")
-  if ($eqIdx -lt 1) { continue }
-  $key = $line.Substring(0, $eqIdx).Trim()
-  $val = $line.Substring($eqIdx + 1).Trim()
-  if (($val.StartsWith('"') -and $val.EndsWith('"')) -or ($val.StartsWith("'") -and $val.EndsWith("'"))) {
-    if ($val.Length -ge 2) { $val = $val.Substring(1, $val.Length - 2) }
+$EnvFiles = @($EnvFile)
+$EnvLocalFile = Join-Path $RepoRoot ".env.local"
+if (Test-Path $EnvLocalFile) { $EnvFiles += $EnvLocalFile }
+
+foreach ($currentEnvFile in $EnvFiles) {
+  foreach ($rawLine in Get-Content $currentEnvFile) {
+    $line = $rawLine.Trim()
+    if (-not $line -or $line.StartsWith("#")) { continue }
+    $eqIdx = $line.IndexOf("=")
+    if ($eqIdx -lt 1) { continue }
+    $key = $line.Substring(0, $eqIdx).Trim()
+    $val = $line.Substring($eqIdx + 1).Trim()
+    if (($val.StartsWith('"') -and $val.EndsWith('"')) -or ($val.StartsWith("'") -and $val.EndsWith("'"))) {
+      if ($val.Length -ge 2) { $val = $val.Substring(1, $val.Length - 2) }
+    }
+    # Never pass Cloud Run reserved PORT or local Windows credential paths
+    if ($key -in @("PORT", "GOOGLE_APPLICATION_CREDENTIALS")) { continue }
+    $envMap[$key] = $val
   }
-  # Never pass Cloud Run reserved PORT or local Windows credential paths
-  if ($key -in @("PORT", "GOOGLE_APPLICATION_CREDENTIALS")) { continue }
-  $envMap[$key] = $val
 }
 
 # Production overrides

@@ -1,7 +1,23 @@
 import express from 'express';
+import multer from 'multer';
 import { createUtilityAuth } from '../utils/utilityAuth.js';
 import { v4 as uuidv4 } from 'uuid';
 import fetch from 'node-fetch';
+import {
+    isElevenLabsConfigured,
+    listElevenLabsVoices,
+    elevenLabsTextToSpeech,
+    elevenLabsCloneVoice,
+    elevenLabsDeleteVoice,
+    elevenLabsSpeechToSpeech,
+    elevenLabsGenerateSoundEffect,
+    elevenLabsAudioIsolation,
+} from '../services/elevenLabsVoiceService.js';
+
+const audioUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 25 * 1024 * 1024, files: 5 },
+});
 
 export default function createRouter(deps) {
     const router = express.Router();
@@ -16,7 +32,8 @@ export default function createRouter(deps) {
         supabase,
         resolveGoogleApiKey,
         getVertexToken,
-        VERTEX_PROJECT_ID
+        VERTEX_PROJECT_ID,
+        saveLocalAsset
     } = deps;
 
     // ── Google Vertex AI TTS ─────────────────────────────────────────────
@@ -195,8 +212,8 @@ export default function createRouter(deps) {
             }
 
             const estGoogleCost = (estInputTokens / 1000000) * baseInputRate + (estOutputTokens / 1000000) * baseOutputRate;
-            const estOurCostUSD = estGoogleCost * 1.30;
-            const estimatedCredits = Math.max(1, Math.ceil(estOurCostUSD * 100));
+            const estOurCostUSD = estGoogleCost * 1.05; // 5% margin
+            const estimatedCredits = Math.max(0.5, Math.ceil((estOurCostUSD * 96) * 10) / 10);
 
             // Verify credit balance & expiry BEFORE calling Google TTS
             let preCheckBalance = Infinity;
@@ -319,8 +336,8 @@ export default function createRouter(deps) {
             const googleOutputCostUSD = (candidatesTokenCount / 1000000) * outputRate;
             const totalGoogleCostUSD = googleInputCostUSD + googleOutputCostUSD;
 
-            const ourInputCostUSD = googleInputCostUSD * 1.30;
-            const ourOutputCostUSD = googleOutputCostUSD * 1.30;
+            const ourInputCostUSD = googleInputCostUSD * 1.05;
+            const ourOutputCostUSD = googleOutputCostUSD * 1.05;
             const totalOurCostUSD = ourInputCostUSD + ourOutputCostUSD;
 
             // Write detailed transaction record to user's database in R2
@@ -359,7 +376,7 @@ export default function createRouter(deps) {
                         ourInputCostUSD,
                         ourOutputCostUSD,
                         totalOurCostUSD,
-                        marginPct: 30
+                        marginPct: 5
                     }
                 };
 
@@ -369,20 +386,29 @@ export default function createRouter(deps) {
                 }
 
                 await storageService.writeToR2(dbPath, JSON.stringify(userHistory, null, 2), 'application/json');
+                if (typeof saveLocalAsset === 'function') {
+                    saveLocalAsset({
+                        name: `${voiceName} — ${prompt.slice(0, 48)}`,
+                        type: 'audio',
+                        url: publicUrl,
+                        user_id: targetUserId || 'local_user',
+                        metadata: { provider: 'gemini', mode: 'tts', voiceName, model },
+                    });
+                }
                 console.log(`[TTS DB] Successfully updated user billing records in R2: ${dbPath}`);
             } catch (dbErr) {
                 console.error('[TTS DB Error]: Failed to save history to R2:', dbErr.message);
             }
 
-            // Deduct credits after successful generation
+            // Deduct credits after successful generation (5% margin @ ₹96/USD)
             let creditsCharged = 0;
             let newBalance = null;
             if (targetUserId) {
-                const rawActualCredits = Math.max(1, Math.ceil(totalOurCostUSD * 100));
+                const rawActualCredits = Math.max(0.5, Math.ceil((totalOurCostUSD * 96) * 10) / 10);
                 const chargeAmount = (!isVoiceAdmin && Number.isFinite(preCheckBalance))
-                    ? Math.max(1, Math.min(rawActualCredits, Math.floor(preCheckBalance) || rawActualCredits))
+                    ? Math.max(0.5, Math.min(rawActualCredits, Math.floor(preCheckBalance * 10) / 10 || rawActualCredits))
                     : rawActualCredits;
-                console.log(`[TTS] Consuming ${chargeAmount} credits for user: ${targetUserId}`);
+                console.log(`[TTS] Consuming ${chargeAmount}⚡ credits (5% margin) for user: ${targetUserId}`);
                 const spendResult = await consumeCredits(targetUserId, chargeAmount, 'yourvoice_tts', { email: user?.email });
                 creditsCharged = chargeAmount;
                 if (spendResult && typeof spendResult === 'object' && typeof spendResult.newBalance === 'number') {
@@ -407,7 +433,7 @@ export default function createRouter(deps) {
                     ourInputCostUSD,
                     ourOutputCostUSD,
                     totalOurCostUSD,
-                    marginPct: 30
+                    marginPct: 5
                 }
             });
 
@@ -438,9 +464,646 @@ export default function createRouter(deps) {
             } catch (readErr) {
                 console.log(`[TTS DB] Pricing history database not found or empty for user ${targetUserId}`);
             }
-            res.json({ history: userHistory });
+            const normalizedHistory = (Array.isArray(userHistory) ? userHistory : []).map((item) => ({
+                ...item,
+                url: item.url || item.audioUrl || '',
+            }));
+            res.json({ history: normalizedHistory });
         } catch (err) {
             console.error('[TTS History Route Error]:', err.message);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── Shared helpers for ElevenLabs routes ─────────────────────────────
+    async function verifyCreditsOrFail(res, user, targetUserId, requiredCredits) {
+        let preCheckBalance = Infinity;
+        let isVoiceAdmin = false;
+        if (!targetUserId) return { ok: true, preCheckBalance, isVoiceAdmin };
+
+        if (typeof getUserCreditSummary === 'function') {
+            const summary = await getUserCreditSummary(targetUserId, { email: user?.email });
+            isVoiceAdmin = summary.isAdmin;
+            preCheckBalance = summary.balance;
+            if (summary.isExpired) {
+                res.status(402).json({ error: 'Your Shorts credits have expired. Please purchase a pack to continue.' });
+                return { ok: false };
+            }
+            if (!isVoiceAdmin && preCheckBalance < requiredCredits) {
+                res.status(402).json({ error: `Insufficient credits. Requires ~${requiredCredits}⚡, but you only have ${preCheckBalance}⚡.` });
+                return { ok: false };
+            }
+            return { ok: true, preCheckBalance, isVoiceAdmin };
+        }
+
+        const client = supabaseAdmin || supabase;
+        if (client) {
+            const { data: profile } = await client
+                .from('profiles')
+                .select('shorts_balance, brand_voice, role, email, credits_expires_at')
+                .eq('id', targetUserId)
+                .single();
+            isVoiceAdmin = profile?.role === 'admin' || profile?.email === 'premspaw@gmail.com' || user?.email === 'premspaw@gmail.com';
+            if (!isVoiceAdmin && profile?.credits_expires_at && new Date(profile.credits_expires_at) < new Date()) {
+                res.status(402).json({ error: 'Your Shorts credits have expired. Please purchase a pack to continue.' });
+                return { ok: false };
+            }
+            const fractionalShorts = profile?.brand_voice?.fractional_shorts || 0;
+            preCheckBalance = (profile?.shorts_balance ?? 0) + fractionalShorts;
+            if (!isVoiceAdmin && preCheckBalance < requiredCredits) {
+                res.status(402).json({ error: `Insufficient credits. Requires ~${requiredCredits}⚡, but you only have ${preCheckBalance}⚡.` });
+                return { ok: false };
+            }
+        }
+        return { ok: true, preCheckBalance, isVoiceAdmin };
+    }
+
+    async function appendVoiceHistory(targetUserId, record) {
+        try {
+            const dbPath = `users/${targetUserId || 'anon'}/yourvoice-pricing-history.json`;
+            let userHistory = [];
+            try {
+                const existingData = await storageService.readFromR2(dbPath);
+                if (existingData) userHistory = JSON.parse(existingData);
+            } catch {
+                // new history file
+            }
+            userHistory.unshift(record);
+            if (userHistory.length > 100) userHistory = userHistory.slice(0, 100);
+            await storageService.writeToR2(dbPath, JSON.stringify(userHistory, null, 2), 'application/json');
+            if (typeof saveLocalAsset === 'function' && record.url) {
+                saveLocalAsset({
+                    name: `${record.voiceName || 'Voice'} — ${(record.prompt || '').slice(0, 48)}`,
+                    type: 'audio',
+                    url: record.url,
+                    user_id: targetUserId || 'local_user',
+                    metadata: {
+                        provider: record.provider || 'elevenlabs',
+                        mode: record.mode || 'tts',
+                        voiceName: record.voiceName,
+                        model: record.model,
+                    },
+                });
+            }
+        } catch (dbErr) {
+            console.error('[ElevenLabs DB Error]: Failed to save history to R2:', dbErr.message);
+        }
+    }
+
+    async function readUserClones(targetUserId) {
+        const clonesPath = `users/${targetUserId || 'anon'}/elevenlabs-clones.json`;
+        try {
+            const raw = await storageService.readFromR2(clonesPath);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
+
+    async function writeUserClones(targetUserId, clones) {
+        const clonesPath = `users/${targetUserId || 'anon'}/elevenlabs-clones.json`;
+        await storageService.writeToR2(clonesPath, JSON.stringify(clones, null, 2), 'application/json');
+    }
+
+    const VOICE_MARGIN_MULTIPLIER = 1.05; // 5% margin across all Voice Studio endpoints
+    const VOICE_USD_TO_SHORTS = 96;       // ₹96/USD, 1 Short = ₹1
+    const roundTenth = (n) => Math.ceil(Math.max(0, Number(n) || 0) * 10) / 10;
+
+    function computeElevenLabsCredits({ mode, chars = 0, modelId = '', durationSeconds = null, fileBytes = 0 }) {
+        let wholesaleUSD = 0;
+        let minShorts = 0.5;
+        if (mode === 'clone') {
+            wholesaleUSD = 0.05;
+            minShorts = 5;
+        } else if (mode === 'sfx') {
+            const dur = durationSeconds !== null && durationSeconds !== '' && Number.isFinite(Number(durationSeconds))
+                ? Math.max(0.5, Math.min(22, Number(durationSeconds)))
+                : null;
+            wholesaleUSD = dur ? dur * 0.008 : 0.04;
+            minShorts = 0.5;
+        } else if (mode === 'voice-changer' || mode === 'audio-isolation') {
+            const estSec = fileBytes > 0 ? Math.max(5, Math.min(300, Math.round(fileBytes / 16000))) : 15;
+            wholesaleUSD = (estSec / 60) * 0.20;
+            minShorts = 1.5;
+        } else {
+            // TTS
+            const isFast = /flash|turbo/i.test(String(modelId || ''));
+            const ratePer1k = isFast ? 0.10 : 0.20;
+            wholesaleUSD = (Math.max(1, Number(chars) || 0) / 1000) * ratePer1k;
+            minShorts = 0.5;
+        }
+        const totalOurCostUSD = +(wholesaleUSD * VOICE_MARGIN_MULTIPLIER).toFixed(6);
+        const shorts = mode === 'clone' ? 5 : Math.max(minShorts, roundTenth(totalOurCostUSD * VOICE_USD_TO_SHORTS));
+        return {
+            shorts,
+            pricing: {
+                wholesaleUSD: +wholesaleUSD.toFixed(6),
+                totalOurCostUSD,
+                marginPct: 5,
+            },
+        };
+    }
+
+    async function chargeCredits(targetUserId, user, amount, reason, isVoiceAdmin, preCheckBalance) {
+        if (!targetUserId || !amount) return { creditsCharged: 0, newBalance: null };
+        const chargeAmount = (!isVoiceAdmin && Number.isFinite(preCheckBalance))
+            ? Math.max(0.5, Math.min(amount, Math.floor(preCheckBalance * 10) / 10 || amount))
+            : amount;
+        const spendResult = await consumeCredits(targetUserId, chargeAmount, reason, { email: user?.email });
+        const newBalance = (spendResult && typeof spendResult === 'object' && typeof spendResult.newBalance === 'number')
+            ? spendResult.newBalance
+            : null;
+        return { creditsCharged: chargeAmount, newBalance };
+    }
+
+    // ── ElevenLabs: List Premade + User's Cloned Voices ──────────────────
+    router.get('/elevenlabs/voices', async (req, res) => {
+        try {
+            let user = null;
+            try {
+                user = await requireAuth(req);
+            } catch {
+                // Allow listing premade voices even before auth finishes, clones require auth
+            }
+            const forceRefresh = req.query.refresh === '1';
+            const { configured, voices, allAccountVoices } = await listElevenLabsVoices({ forceRefresh });
+
+            let clonedVoices = [];
+            if (user?.id) {
+                const storedClones = await readUserClones(user.id);
+                const accountMap = new Map((allAccountVoices || []).map((v) => [v.voice_id, v]));
+                clonedVoices = storedClones.map((c) => {
+                    const live = accountMap.get(c.voice_id);
+                    return {
+                        ...c,
+                        category: 'cloned',
+                        preview_url: live?.preview_url || c.preview_url || '',
+                        tags: c.tags || [c.accent, c.use_case, 'Cloned'].filter(Boolean),
+                    };
+                });
+            }
+
+            res.json({
+                configured,
+                voices,
+                clonedVoices,
+            });
+        } catch (err) {
+            console.error('[ElevenLabs Voices Route Error]:', err.message);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── ElevenLabs: Text-to-Speech ───────────────────────────────────────
+    router.post('/elevenlabs/tts', async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch {
+                return res.status(401).json({ error: 'Authentication required to generate speech.' });
+            }
+
+            if (!isElevenLabsConfigured()) {
+                return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
+            }
+
+            const {
+                prompt,
+                voiceId,
+                voiceName = 'ElevenLabs Voice',
+                modelId = 'eleven_multilingual_v2',
+                stability = 0.5,
+                similarityBoost = 0.75,
+                style = 0.0,
+                useSpeakerBoost = true,
+                speed = 1.0,
+                language = 'English',
+                languageCode = '',
+            } = req.body || {};
+
+            if (!prompt || !String(prompt).trim()) {
+                return res.status(400).json({ error: 'Prompt text is required.' });
+            }
+            if (!voiceId) {
+                return res.status(400).json({ error: 'Please select an ElevenLabs voice.' });
+            }
+
+            const targetUserId = user.id;
+            const preQuote = computeElevenLabsCredits({ mode: 'tts', chars: String(prompt).trim().length, modelId });
+            const creditCheck = await verifyCreditsOrFail(res, user, targetUserId, preQuote.shorts);
+            if (!creditCheck.ok) return;
+
+            const { audioBuffer, contentType, ext, characterCost } = await elevenLabsTextToSpeech({
+                text: prompt,
+                voiceId,
+                modelId,
+                stability,
+                similarityBoost,
+                style,
+                useSpeakerBoost,
+                speed,
+                languageCode,
+            });
+
+            const finalQuote = computeElevenLabsCredits({
+                mode: 'tts',
+                chars: characterCost || String(prompt).trim().length,
+                modelId,
+            });
+
+            const uuid = uuidv4();
+            const fileName = `users/${targetUserId}/generated-voices/${uuid}.${ext}`;
+            const publicUrl = await storageService.uploadToGCS(audioBuffer, fileName, contentType);
+
+            const { creditsCharged, newBalance } = await chargeCredits(
+                targetUserId,
+                user,
+                finalQuote.shorts,
+                'yourvoice_elevenlabs_tts',
+                creditCheck.isVoiceAdmin,
+                creditCheck.preCheckBalance
+            );
+
+            const id = `el_tts_${Date.now()}`;
+            const record = {
+                id,
+                timestamp: Date.now(),
+                provider: 'elevenlabs',
+                mode: 'tts',
+                model: modelId,
+                voiceId,
+                voiceName,
+                prompt: String(prompt).trim(),
+                language,
+                format: 'MP3 44.1kHz',
+                url: publicUrl,
+                audioUrl: publicUrl,
+                voiceSettings: { stability, similarityBoost, style, useSpeakerBoost, speed },
+                characterCost,
+                creditsCharged,
+                pricing: finalQuote.pricing,
+            };
+            await appendVoiceHistory(targetUserId, record);
+
+            res.json({
+                ...record,
+                fileName,
+                ...(newBalance !== null ? { newBalance } : {}),
+            });
+        } catch (err) {
+            console.error('[ElevenLabs TTS Error]:', err.message);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── ElevenLabs: Instant Voice Clone ──────────────────────────────────
+    router.post('/elevenlabs/voice-clone', audioUpload.array('files', 5), async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch {
+                return res.status(401).json({ error: 'Authentication required to clone a voice.' });
+            }
+
+            if (!isElevenLabsConfigured()) {
+                return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
+            }
+
+            const files = req.files || [];
+            const { name, description = '', accent = '', gender = 'Neutral', useCase = 'Narration', removeBackgroundNoise = 'false' } = req.body || {};
+
+            if (!name || !String(name).trim()) {
+                return res.status(400).json({ error: 'Please provide a name for your cloned voice.' });
+            }
+            if (files.length === 0) {
+                return res.status(400).json({ error: 'Please upload or record at least one audio sample.' });
+            }
+
+            const targetUserId = user.id;
+            const cloneQuote = computeElevenLabsCredits({ mode: 'clone' });
+            const cloneCredits = cloneQuote.shorts;
+            const creditCheck = await verifyCreditsOrFail(res, user, targetUserId, cloneCredits);
+            if (!creditCheck.ok) return;
+
+            const labels = {};
+            if (accent) labels.accent = String(accent).trim();
+            if (gender && gender !== 'Neutral') labels.gender = String(gender).toLowerCase();
+            if (useCase) labels.use_case = String(useCase).trim();
+
+            const cloned = await elevenLabsCloneVoice({
+                name,
+                description,
+                files,
+                labels,
+                removeBackgroundNoise: removeBackgroundNoise === 'true' || removeBackgroundNoise === true,
+            });
+
+            const newClone = {
+                voice_id: cloned.voice_id,
+                name: String(name).trim(),
+                description: String(description || '').trim(),
+                category: 'cloned',
+                gender: gender || 'Neutral',
+                accent: accent || '',
+                use_case: useCase || 'Narration',
+                tags: [accent, useCase, 'Cloned'].filter(Boolean),
+                sampleCount: files.length,
+                createdAt: Date.now(),
+            };
+
+            const existingClones = await readUserClones(targetUserId);
+            existingClones.unshift(newClone);
+            await writeUserClones(targetUserId, existingClones);
+
+            const { creditsCharged, newBalance } = await chargeCredits(
+                targetUserId,
+                user,
+                cloneCredits,
+                'yourvoice_elevenlabs_clone',
+                creditCheck.isVoiceAdmin,
+                creditCheck.preCheckBalance
+            );
+
+            res.json({
+                voice: newClone,
+                creditsCharged,
+                ...(newBalance !== null ? { newBalance } : {}),
+            });
+        } catch (err) {
+            console.error('[ElevenLabs Voice Clone Error]:', err.message);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── ElevenLabs: Delete Cloned Voice ──────────────────────────────────
+    router.delete('/elevenlabs/voice-clone/:voiceId', async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch {
+                return res.status(401).json({ error: 'Authentication required.' });
+            }
+
+            const { voiceId } = req.params;
+            if (!voiceId) {
+                return res.status(400).json({ error: 'voiceId is required.' });
+            }
+
+            const targetUserId = user.id;
+            const existingClones = await readUserClones(targetUserId);
+            const ownsClone = existingClones.some((c) => c.voice_id === voiceId);
+            if (!ownsClone) {
+                return res.status(404).json({ error: 'Cloned voice not found in your library.' });
+            }
+
+            if (isElevenLabsConfigured()) {
+                await elevenLabsDeleteVoice(voiceId);
+            }
+
+            const remaining = existingClones.filter((c) => c.voice_id !== voiceId);
+            await writeUserClones(targetUserId, remaining);
+
+            res.json({ success: true, voiceId });
+        } catch (err) {
+            console.error('[ElevenLabs Delete Clone Error]:', err.message);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── ElevenLabs: Voice Changer (Speech-to-Speech) ─────────────────────
+    router.post('/elevenlabs/voice-changer', audioUpload.single('audio'), async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch {
+                return res.status(401).json({ error: 'Authentication required to transform speech.' });
+            }
+
+            if (!isElevenLabsConfigured()) {
+                return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
+            }
+
+            const audioFile = req.file;
+            const {
+                voiceId,
+                voiceName = 'ElevenLabs Voice',
+                modelId = 'eleven_multilingual_sts_v2',
+                stability = 0.5,
+                similarityBoost = 0.75,
+                style = 0.0,
+                useSpeakerBoost = 'true',
+                removeBackgroundNoise = 'false',
+            } = req.body || {};
+
+            if (!audioFile) {
+                return res.status(400).json({ error: 'Please upload or record source speech audio.' });
+            }
+            if (!voiceId) {
+                return res.status(400).json({ error: 'Please select a target ElevenLabs voice.' });
+            }
+
+            const targetUserId = user.id;
+            const stsQuote = computeElevenLabsCredits({ mode: 'voice-changer', fileBytes: audioFile.size || audioFile.buffer?.length || 0 });
+            const stsCredits = stsQuote.shorts;
+            const creditCheck = await verifyCreditsOrFail(res, user, targetUserId, stsCredits);
+            if (!creditCheck.ok) return;
+
+            const { audioBuffer, contentType, ext } = await elevenLabsSpeechToSpeech({
+                voiceId,
+                audioFile,
+                modelId,
+                stability,
+                similarityBoost,
+                style,
+                useSpeakerBoost: useSpeakerBoost === 'true' || useSpeakerBoost === true,
+                removeBackgroundNoise: removeBackgroundNoise === 'true' || removeBackgroundNoise === true,
+            });
+
+            const uuid = uuidv4();
+            const fileName = `users/${targetUserId}/generated-voices/${uuid}.${ext}`;
+            const publicUrl = await storageService.uploadToGCS(audioBuffer, fileName, contentType);
+
+            const { creditsCharged, newBalance } = await chargeCredits(
+                targetUserId,
+                user,
+                stsCredits,
+                'yourvoice_elevenlabs_sts',
+                creditCheck.isVoiceAdmin,
+                creditCheck.preCheckBalance
+            );
+
+            const id = `el_sts_${Date.now()}`;
+            const record = {
+                id,
+                timestamp: Date.now(),
+                provider: 'elevenlabs',
+                mode: 'voice-changer',
+                model: modelId,
+                voiceId,
+                voiceName,
+                prompt: `Voice Changer (${audioFile.originalname || 'recording'}) → ${voiceName}`,
+                format: 'MP3 44.1kHz',
+                url: publicUrl,
+                audioUrl: publicUrl,
+                creditsCharged,
+                pricing: stsQuote.pricing,
+            };
+            await appendVoiceHistory(targetUserId, record);
+
+            res.json({
+                ...record,
+                fileName,
+                ...(newBalance !== null ? { newBalance } : {}),
+            });
+        } catch (err) {
+            console.error('[ElevenLabs Voice Changer Error]:', err.message);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── ElevenLabs: Sound Effects Generator ──────────────────────────────
+    router.post('/elevenlabs/sfx', async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch {
+                return res.status(401).json({ error: 'Authentication required to generate sound effects.' });
+            }
+
+            if (!isElevenLabsConfigured()) {
+                return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
+            }
+
+            const { prompt, durationSeconds = null, promptInfluence = 0.3 } = req.body || {};
+            if (!prompt || !String(prompt).trim()) {
+                return res.status(400).json({ error: 'Please describe the sound effect to generate.' });
+            }
+
+            const targetUserId = user.id;
+            const sfxQuote = computeElevenLabsCredits({ mode: 'sfx', durationSeconds });
+            const sfxCredits = sfxQuote.shorts;
+            const creditCheck = await verifyCreditsOrFail(res, user, targetUserId, sfxCredits);
+            if (!creditCheck.ok) return;
+
+            const { audioBuffer, contentType, ext } = await elevenLabsGenerateSoundEffect({
+                text: prompt,
+                durationSeconds,
+                promptInfluence,
+            });
+
+            const uuid = uuidv4();
+            const fileName = `users/${targetUserId}/generated-voices/${uuid}.${ext}`;
+            const publicUrl = await storageService.uploadToGCS(audioBuffer, fileName, contentType);
+
+            const { creditsCharged, newBalance } = await chargeCredits(
+                targetUserId,
+                user,
+                sfxCredits,
+                'yourvoice_elevenlabs_sfx',
+                creditCheck.isVoiceAdmin,
+                creditCheck.preCheckBalance
+            );
+
+            const id = `el_sfx_${Date.now()}`;
+            const record = {
+                id,
+                timestamp: Date.now(),
+                provider: 'elevenlabs',
+                mode: 'sfx',
+                model: 'eleven_sound_generation',
+                voiceName: 'ElevenLabs SFX',
+                prompt: String(prompt).trim(),
+                durationSeconds: durationSeconds ? Number(durationSeconds) : null,
+                promptInfluence: Number(promptInfluence) || 0.3,
+                format: 'MP3 44.1kHz',
+                url: publicUrl,
+                audioUrl: publicUrl,
+                creditsCharged,
+                pricing: sfxQuote.pricing,
+            };
+            await appendVoiceHistory(targetUserId, record);
+
+            res.json({
+                ...record,
+                fileName,
+                ...(newBalance !== null ? { newBalance } : {}),
+            });
+        } catch (err) {
+            console.error('[ElevenLabs SFX Error]:', err.message);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // ── ElevenLabs: Voice Isolator (Audio Isolation) ─────────────────────
+    router.post('/elevenlabs/audio-isolation', audioUpload.single('audio'), async (req, res) => {
+        try {
+            let user;
+            try {
+                user = await requireAuth(req);
+            } catch {
+                return res.status(401).json({ error: 'Authentication required to isolate vocals.' });
+            }
+
+            if (!isElevenLabsConfigured()) {
+                return res.status(503).json({ error: 'ElevenLabs API key (ELEVENLABS_API_KEY) is not configured on the server.' });
+            }
+
+            const audioFile = req.file;
+            if (!audioFile) {
+                return res.status(400).json({ error: 'Please upload or record an audio file to clean.' });
+            }
+
+            const targetUserId = user.id;
+            const isoQuote = computeElevenLabsCredits({ mode: 'audio-isolation', fileBytes: audioFile.size || audioFile.buffer?.length || 0 });
+            const isoCredits = isoQuote.shorts;
+            const creditCheck = await verifyCreditsOrFail(res, user, targetUserId, isoCredits);
+            if (!creditCheck.ok) return;
+
+            const { audioBuffer, contentType, ext } = await elevenLabsAudioIsolation({ audioFile });
+
+            const uuid = uuidv4();
+            const fileName = `users/${targetUserId}/generated-voices/${uuid}.${ext}`;
+            const publicUrl = await storageService.uploadToGCS(audioBuffer, fileName, contentType);
+
+            const { creditsCharged, newBalance } = await chargeCredits(
+                targetUserId,
+                user,
+                isoCredits,
+                'yourvoice_elevenlabs_isolation',
+                creditCheck.isVoiceAdmin,
+                creditCheck.preCheckBalance
+            );
+
+            const id = `el_iso_${Date.now()}`;
+            const record = {
+                id,
+                timestamp: Date.now(),
+                provider: 'elevenlabs',
+                mode: 'audio-isolation',
+                model: 'eleven_audio_isolation',
+                voiceName: 'Voice Isolator',
+                prompt: `Isolated clean vocals from "${audioFile.originalname || 'recording'}"`,
+                format: 'MP3 44.1kHz',
+                url: publicUrl,
+                audioUrl: publicUrl,
+                creditsCharged,
+                pricing: isoQuote.pricing,
+            };
+            await appendVoiceHistory(targetUserId, record);
+
+            res.json({
+                ...record,
+                fileName,
+                ...(newBalance !== null ? { newBalance } : {}),
+            });
+        } catch (err) {
+            console.error('[ElevenLabs Audio Isolation Error]:', err.message);
             res.status(500).json({ error: err.message });
         }
     });

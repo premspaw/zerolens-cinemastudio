@@ -133,3 +133,39 @@ export const QUICK_PROMPTS = [
   }
 ];
 
+// ── Studio Modes & Engines ────────────────────────────────────────────────
+export const STUDIO_MODES = [
+  { id: 'tts', label: 'Text to Speech', shortLabel: 'TTS', desc: 'Gemini TTS & ElevenLabs Voices' },
+  { id: 'clone', label: 'Voice Clone', shortLabel: 'Clone', badge: 'ElevenLabs', desc: 'Instant Voice Cloning from audio sample' },
+  { id: 'voice-changer', label: 'Voice Changer', shortLabel: 'Changer', badge: 'ElevenLabs', desc: 'Speech-to-Speech voice conversion' },
+  { id: 'sfx', label: 'Sound Effects', shortLabel: 'SFX', badge: 'ElevenLabs', desc: 'Text-to-Sound Effects generator' },
+  { id: 'audio-isolation', label: 'Voice Isolator', shortLabel: 'Isolator', badge: 'ElevenLabs', desc: 'Strip background noise & music' },
+];
+
+export const TTS_ENGINES = [
+  { id: 'gemini', label: 'Gemini TTS', badge: 'Vertex AI', desc: '30 Studio Voices · Directorial Tags · 10 Languages' },
+  { id: 'elevenlabs', label: 'ElevenLabs', badge: 'Pro + Clones', desc: 'Ultra-expressive Voices · Custom Clones · Fine Controls' },
+];
+
+export const ELEVENLABS_MODELS = [
+  { id: 'eleven_multilingual_v2', label: 'Multilingual v2', badge: 'Best Quality', desc: 'Rich emotion & 29+ languages (recommended for narration & clones)' },
+  { id: 'eleven_flash_v2_5', label: 'Flash v2.5', badge: 'Ultra Fast', desc: 'Low latency, 32 languages, half cost' },
+  { id: 'eleven_turbo_v2_5', label: 'Turbo v2.5', badge: 'Balanced', desc: 'High quality & low latency across 32 languages' },
+  { id: 'eleven_v3', label: 'Eleven v3 (Alpha)', badge: 'Expressive', desc: 'Most expressive delivery with audio tags' },
+];
+
+export const ELEVENLABS_STS_MODELS = [
+  { id: 'eleven_multilingual_sts_v2', label: 'Multilingual STS v2', desc: 'Preserves emotion & timing across 29+ languages' },
+  { id: 'eleven_english_sts_v2', label: 'English STS v2', desc: 'Optimized for English speech-to-speech' },
+];
+
+export const SFX_QUICK_PROMPTS = [
+  { title: 'Cinematic Whoosh Hit', text: 'Deep cinematic bass drop with fast metallic whoosh transition' },
+  { title: 'Rain on Window', text: 'Gentle steady rain pattering against a glass window with distant soft thunder' },
+  { title: 'Sci-Fi UI Chime', text: 'Crisp futuristic holographic interface chime and subtle digital confirmation' },
+  { title: 'Camera Shutter', text: 'Sharp mechanical DSLR camera shutter click in a quiet studio' },
+];
+
+export const CLONE_USE_CASES = ['Narration', 'Conversational', 'Social Media', 'Characters', 'News', 'Podcast'];
+
+

@@ -175,8 +175,23 @@ export default function YourVoiceFeed({
         {/* Conversation Stream */}
         {history.map((item) => {
           const isThisAudioPlaying = playingId === item.id;
-          const itemVoice = VOICES.find(v => v.name === item.voiceName);
-          const genderLabel = itemVoice?.gender === 'Female' ? '♀ Female' : '♂ Male';
+          const isEleven = item.provider === 'elevenlabs';
+          const itemVoice = !isEleven ? VOICES.find(v => v.name === item.voiceName) : null;
+          const modeLabel =
+            item.mode === 'sfx'
+              ? 'ElevenLabs SFX'
+              : item.mode === 'voice-changer'
+              ? 'Voice Changer'
+              : item.mode === 'audio-isolation'
+              ? 'Voice Isolator'
+              : isEleven
+              ? 'ElevenLabs TTS'
+              : itemVoice?.gender === 'Female'
+              ? '♀ Female'
+              : '♂ Male';
+          const isMp3 = isEleven || (item.url && item.url.toLowerCase().includes('.mp3'));
+          const ext = isMp3 ? 'mp3' : 'wav';
+          const formatLabel = item.format || (isMp3 ? 'MP3 44.1kHz' : '24kHz PCM WAV');
 
           return (
             <div key={item.id} className="space-y-4">
@@ -201,7 +216,7 @@ export default function YourVoiceFeed({
                   
                   <p className="text-xs sm:text-sm text-white/90 leading-relaxed break-words whitespace-pre-wrap">
                     {/* Highlight bracket tags like [whispers] */}
-                    {item.prompt.split(/(\[[^\]]+\])/g).map((chunk, ci) => {
+                    {(item.prompt || '').split(/(\[[^\]]+\])/g).map((chunk, ci) => {
                       if (chunk.startsWith('[') && chunk.endsWith(']')) {
                         return (
                           <span key={ci} className="text-[#D5FF40] font-bold font-mono px-1 py-0.5 bg-[#D5FF40]/10 rounded border border-[#D5FF40]/20 mx-0.5">
@@ -220,7 +235,7 @@ export default function YourVoiceFeed({
                 {/* Avatar */}
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#D5FF40]/20 to-neutral-950 border border-[#D5FF40]/40 flex items-center justify-center shrink-0 shadow-md">
                   <span className="text-xs font-black text-[#D5FF40]">
-                    {item.voiceName?.substring(0, 2).toUpperCase() || 'AI'}
+                    {isEleven ? '11' : (item.voiceName?.substring(0, 2).toUpperCase() || 'AI')}
                   </span>
                 </div>
 
@@ -233,17 +248,38 @@ export default function YourVoiceFeed({
                       <span className="text-xs font-black uppercase tracking-tight text-white flex items-center gap-1.5">
                         {item.voiceName}
                       </span>
-                      <span className="text-[8px] font-black uppercase tracking-wider bg-white/5 text-[#D5FF40] px-1.5 py-0.5 rounded border border-white/10">
-                        {genderLabel}
+                      <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                        isEleven
+                          ? 'bg-purple-500/15 text-purple-300 border-purple-400/30'
+                          : 'bg-white/5 text-[#D5FF40] border-white/10'
+                      }`}>
+                        {modeLabel}
                       </span>
                     </div>
                     
-                    {item.pricing && (
+                    {(item.creditsCharged || item.pricing) && (
                       <div className="text-[9px] font-mono text-[#C0C2B8]/70 flex items-center gap-1.5">
                         <Sparkles className="w-3 h-3 text-[#D5FF40]" />
-                        <span>${item.pricing.totalOurCostUSD?.toFixed(6) || '0.000'}</span>
-                        <span>•</span>
-                        <span>{item.tokens?.input || 0} in / {item.tokens?.output || 0} out</span>
+                        {typeof item.creditsCharged === 'number' && (
+                          <span className="text-[#D5FF40] font-bold">{item.creditsCharged}⚡</span>
+                        )}
+                        {item.pricing?.totalOurCostUSD !== undefined && (
+                          <>
+                            <span>•</span>
+                            <span>${item.pricing.totalOurCostUSD?.toFixed(4)}</span>
+                          </>
+                        )}
+                        {item.tokens && (
+                          <>
+                            <span>•</span>
+                            <span>{item.tokens?.input || 0} in / {item.tokens?.output || 0} out</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {!item.pricing && item.model && (
+                      <div className="text-[9px] font-mono text-[#C0C2B8]/60">
+                        {item.model}
                       </div>
                     )}
                   </div>
@@ -262,7 +298,7 @@ export default function YourVoiceFeed({
                   {/* Generated Voice Options Badges */}
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     <div className="flex items-center gap-1 text-[8.5px] font-bold uppercase tracking-wider bg-[#D5FF40]/10 text-[#D5FF40] border border-[#D5FF40]/25 px-2 py-0.5 rounded-lg">
-                      <Mic className="w-3 h-3" /> Voice: {item.voiceName} ({itemVoice?.gender || 'Voice'})
+                      <Mic className="w-3 h-3" /> {isEleven ? 'ElevenLabs' : 'Gemini'}: {item.voiceName}
                     </div>
 
                     {item.style && item.style !== 'Default' && (
@@ -290,7 +326,7 @@ export default function YourVoiceFeed({
                     )}
 
                     <div className="text-[8.5px] font-mono text-white/30 bg-black/40 px-2 py-0.5 rounded-lg border border-white/5 ml-auto">
-                      24kHz PCM WAV
+                      {formatLabel}
                     </div>
                   </div>
 
@@ -308,14 +344,14 @@ export default function YourVoiceFeed({
 
                       <a
                         href={item.url}
-                        download={`voice_${item.voiceName}_${item.id}.wav`}
+                        download={`voice_${(item.voiceName || 'audio').replace(/\s+/g, '_')}_${item.id}.${ext}`}
                         target="_blank"
                         rel="noreferrer"
                         className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 hover:text-white transition-colors cursor-pointer text-[10px]"
-                        title="Download standard WAV audio"
+                        title={`Download ${ext.toUpperCase()} audio`}
                       >
                         <Download className="w-3 h-3" />
-                        <span>Download WAV</span>
+                        <span>Download {ext.toUpperCase()}</span>
                       </a>
 
                       <button

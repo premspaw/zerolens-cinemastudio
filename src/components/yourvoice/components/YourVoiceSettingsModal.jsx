@@ -18,7 +18,9 @@ import {
   PACES, 
   ACCENTS, 
   LANGUAGES,
-  LANGUAGE_GROUPS
+  LANGUAGE_GROUPS,
+  TTS_ENGINES,
+  ELEVENLABS_MODELS
 } from '../yourVoiceConstants';
 
 export default function YourVoiceSettingsModal({
@@ -26,6 +28,8 @@ export default function YourVoiceSettingsModal({
   setIsSettingsOpen,
   activeSettingsTab,
   setActiveSettingsTab,
+  ttsEngine,
+  setTtsEngine,
   genderFilter,
   setGenderFilter,
   femaleVoices,
@@ -33,6 +37,23 @@ export default function YourVoiceSettingsModal({
   voiceSearchQuery,
   setVoiceSearchQuery,
   filteredVoices,
+  filteredElevenVoices,
+  allElevenLabsVoices,
+  clonedVoices,
+  selectedElevenVoiceId,
+  setSelectedElevenVoiceId,
+  elevenModelId,
+  setElevenModelId,
+  elevenStability,
+  setElevenStability,
+  elevenSimilarity,
+  setElevenSimilarity,
+  elevenStyle,
+  setElevenStyle,
+  elevenSpeakerBoost,
+  setElevenSpeakerBoost,
+  elevenSpeed,
+  setElevenSpeed,
   voiceName,
   setVoiceName,
   playingPreviewId,
@@ -45,10 +66,10 @@ export default function YourVoiceSettingsModal({
   setSelectedAccent,
   selectedLanguage,
   setSelectedLanguage,
-  model,
-  setModel,
-  currentVoiceObj
+  currentVoiceObj,
+  activeVoiceDisplayName
 }) {
+  const isEleven = ttsEngine === 'elevenlabs';
   return (
     <AnimatePresence>
       {isSettingsOpen && (
@@ -90,30 +111,55 @@ export default function YourVoiceSettingsModal({
             </div>
 
             {/* Navigation Tabs inside Settings */}
-            <div className="flex items-center border-b border-white/5 px-4 sm:px-6 bg-black/40 gap-4">
-              <button
-                onClick={() => setActiveSettingsTab('voice')}
-                className={`py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
-                  activeSettingsTab === 'voice' 
-                    ? 'border-[#D5FF40] text-[#D5FF40]' 
-                    : 'border-transparent text-white/40 hover:text-white'
-                }`}
-              >
-                <Mic className="w-3.5 h-3.5" />
-                <span>Voices ({VOICES.length})</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between border-b border-white/5 px-4 sm:px-6 bg-black/40 gap-4">
+              <div className="flex items-center gap-4">
+                <button
+                  onClick={() => setActiveSettingsTab('voice')}
+                  className={`py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                    activeSettingsTab === 'voice' 
+                      ? 'border-[#D5FF40] text-[#D5FF40]' 
+                      : 'border-transparent text-white/40 hover:text-white'
+                  }`}
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>Voices ({isEleven ? (allElevenLabsVoices?.length || 0) : VOICES.length})</span>
+                </button>
 
-              <button
-                onClick={() => setActiveSettingsTab('director')}
-                className={`py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
-                  activeSettingsTab === 'director' 
-                    ? 'border-[#D5FF40] text-[#D5FF40]' 
-                    : 'border-transparent text-white/40 hover:text-white'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Director's Note</span>
-              </button>
+                <button
+                  onClick={() => setActiveSettingsTab('director')}
+                  className={`py-3 text-xs font-black uppercase tracking-wider border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                    activeSettingsTab === 'director' 
+                      ? 'border-[#D5FF40] text-[#D5FF40]' 
+                      : 'border-transparent text-white/40 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isEleven ? 'ElevenLabs Controls' : "Director's Note"}</span>
+                </button>
+              </div>
+
+              {/* Engine Switcher inside Modal */}
+              <div className="flex items-center bg-black/60 p-0.5 rounded-xl border border-white/10 text-[10px] font-bold my-1.5">
+                {TTS_ENGINES.map((eng) => (
+                  <button
+                    key={eng.id}
+                    type="button"
+                    onClick={() => {
+                      setTtsEngine(eng.id);
+                      setGenderFilter('all');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                      ttsEngine === eng.id
+                        ? eng.id === 'elevenlabs'
+                          ? 'bg-purple-500 text-white font-black'
+                          : 'bg-[#D5FF40] text-black font-black'
+                        : 'text-[#C0C2B8] hover:text-white'
+                    }`}
+                  >
+                    {eng.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Modal Body */}
@@ -139,8 +185,20 @@ export default function YourVoiceSettingsModal({
                           genderFilter === 'all' ? 'bg-[#D5FF40] text-black shadow-sm font-black' : 'text-[#C0C2B8] hover:text-white'
                         }`}
                       >
-                        All ({VOICES.length})
+                        All ({isEleven ? (allElevenLabsVoices?.length || 0) : VOICES.length})
                       </button>
+                      {isEleven && (
+                        <button
+                          type="button"
+                          onClick={() => setGenderFilter('Cloned')}
+                          className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                            genderFilter === 'Cloned' ? 'bg-[#D5FF40] text-black shadow-sm font-black' : 'text-[#C0C2B8] hover:text-white'
+                          }`}
+                        >
+                          <span>Cloned</span>
+                          <span className="text-[10px] opacity-70 font-mono">({clonedVoices?.length || 0})</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setGenderFilter('Female')}
@@ -178,74 +236,219 @@ export default function YourVoiceSettingsModal({
 
                   {/* Voices Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto custom-scrollbar pr-1">
-                    {filteredVoices.map(v => {
-                      const isSelected = v.name === voiceName;
-                      const isPreviewPlaying = playingPreviewId === v.name;
+                    {isEleven ? (
+                      (filteredElevenVoices || []).map(v => {
+                        const isSelected = v.voice_id === selectedElevenVoiceId;
+                        const isPreviewPlaying = playingPreviewId === v.voice_id;
 
-                      return (
-                        <div
-                          key={v.name}
-                          onClick={() => setVoiceName(v.name)}
-                          className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2.5 group ${
-                            isSelected 
-                              ? 'bg-[#D5FF40]/10 border-[#D5FF40] shadow-[0_0_20px_rgba(213,255,64,0.15)]' 
-                              : 'bg-white/[0.02] border-white/5 hover:border-white/20 hover:bg-white/[0.04]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 transition-colors ${
-                              isSelected ? 'bg-[#D5FF40] text-black' : 'bg-white/5 text-white/60 group-hover:text-white'
-                            }`}>
-                              {isSelected ? <Check className="w-4 h-4 stroke-[3px]" /> : v.name.substring(0, 2).toUpperCase()}
-                            </div>
-
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className={`text-xs font-black truncate ${isSelected ? 'text-[#D5FF40]' : 'text-white'}`}>
-                                  {v.name}
-                                </span>
-                                <span className={`text-[7.5px] font-mono px-1 py-0.2 rounded ${
-                                  v.gender === 'Female' ? 'bg-pink-500/10 text-pink-300' : 'bg-blue-500/10 text-blue-300'
-                                }`}>
-                                  {v.gender}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap gap-1 mt-0.5">
-                                {v.tags.map(t => (
-                                  <span key={t} className="text-[7.5px] bg-white/5 text-[#C0C2B8] px-1 py-0.2 rounded-full">
-                                    {t}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Play Preview Button */}
-                          <button
-                            type="button"
-                            onClick={(e) => playPreview(v.name, e)}
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-all ${
-                              isPreviewPlaying 
-                                ? 'bg-[#D5FF40] text-black scale-105' 
-                                : 'bg-white/5 text-white/50 hover:bg-[#D5FF40]/20 hover:text-[#D5FF40]'
+                        return (
+                          <div
+                            key={v.voice_id}
+                            onClick={() => setSelectedElevenVoiceId(v.voice_id)}
+                            className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2.5 group ${
+                              isSelected
+                                ? 'bg-[#D5FF40]/10 border-[#D5FF40] shadow-[0_0_20px_rgba(213,255,64,0.15)]'
+                                : 'bg-white/[0.02] border-white/5 hover:border-white/20 hover:bg-white/[0.04]'
                             }`}
-                            title={`Preview ${v.name}`}
                           >
-                            {isPreviewPlaying ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Play className="w-3 h-3 fill-current ml-0.5" />
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 transition-colors ${
+                                isSelected ? 'bg-[#D5FF40] text-black' : 'bg-white/5 text-white/60 group-hover:text-white'
+                              }`}>
+                                {isSelected ? <Check className="w-4 h-4 stroke-[3px]" /> : v.name.substring(0, 2).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`text-xs font-black truncate ${isSelected ? 'text-[#D5FF40]' : 'text-white'}`}>
+                                    {v.name}
+                                  </span>
+                                  {v.category === 'cloned' ? (
+                                    <span className="text-[7.5px] font-black uppercase bg-purple-500/20 text-purple-300 px-1 py-0.2 rounded">
+                                      Cloned
+                                    </span>
+                                  ) : (
+                                    <span className={`text-[7.5px] font-mono px-1 py-0.2 rounded ${
+                                      v.gender === 'Female' ? 'bg-pink-500/10 text-pink-300' : 'bg-blue-500/10 text-blue-300'
+                                    }`}>
+                                      {v.gender}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-1 mt-0.5">
+                                  {(v.tags || []).slice(0, 2).map(t => (
+                                    <span key={t} className="text-[7.5px] bg-white/5 text-[#C0C2B8] px-1 py-0.2 rounded-full">
+                                      {t}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            {v.preview_url && (
+                              <button
+                                type="button"
+                                onClick={(e) => playPreview(v, e)}
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-all ${
+                                  isPreviewPlaying
+                                    ? 'bg-[#D5FF40] text-black scale-105'
+                                    : 'bg-white/5 text-white/50 hover:bg-[#D5FF40]/20 hover:text-[#D5FF40]'
+                                }`}
+                                title={`Preview ${v.name}`}
+                              >
+                                {isPreviewPlaying ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Play className="w-3 h-3 fill-current ml-0.5" />
+                                )}
+                              </button>
                             )}
-                          </button>
-                        </div>
-                      );
-                    })}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      filteredVoices.map(v => {
+                        const isSelected = v.name === voiceName;
+                        const isPreviewPlaying = playingPreviewId === v.name;
+
+                        return (
+                          <div
+                            key={v.name}
+                            onClick={() => setVoiceName(v.name)}
+                            className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-2.5 group ${
+                              isSelected 
+                                ? 'bg-[#D5FF40]/10 border-[#D5FF40] shadow-[0_0_20px_rgba(213,255,64,0.15)]' 
+                                : 'bg-white/[0.02] border-white/5 hover:border-white/20 hover:bg-white/[0.04]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs shrink-0 transition-colors ${
+                                isSelected ? 'bg-[#D5FF40] text-black' : 'bg-white/5 text-white/60 group-hover:text-white'
+                              }`}>
+                                {isSelected ? <Check className="w-4 h-4 stroke-[3px]" /> : v.name.substring(0, 2).toUpperCase()}
+                              </div>
+
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`text-xs font-black truncate ${isSelected ? 'text-[#D5FF40]' : 'text-white'}`}>
+                                    {v.name}
+                                  </span>
+                                  <span className={`text-[7.5px] font-mono px-1 py-0.2 rounded ${
+                                    v.gender === 'Female' ? 'bg-pink-500/10 text-pink-300' : 'bg-blue-500/10 text-blue-300'
+                                  }`}>
+                                    {v.gender}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1 mt-0.5">
+                                  {v.tags.map(t => (
+                                    <span key={t} className="text-[7.5px] bg-white/5 text-[#C0C2B8] px-1 py-0.2 rounded-full">
+                                      {t}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Play Preview Button */}
+                            <button
+                              type="button"
+                              onClick={(e) => playPreview(v.name, e)}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-all ${
+                                isPreviewPlaying 
+                                  ? 'bg-[#D5FF40] text-black scale-105' 
+                                  : 'bg-white/5 text-white/50 hover:bg-[#D5FF40]/20 hover:text-[#D5FF40]'
+                              }`}
+                              title={`Preview ${v.name}`}
+                            >
+                              {isPreviewPlaying ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Play className="w-3 h-3 fill-current ml-0.5" />
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               )}
 
-              {/* TAB 2: Director's Note */}
-              {activeSettingsTab === 'director' && (
+              {/* TAB 2: Director's Note OR ElevenLabs Controls */}
+              {activeSettingsTab === 'director' && isEleven && (
+                <div className="space-y-5">
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-black uppercase tracking-wider text-white/40 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-purple-400" /> ElevenLabs Model
+                    </label>
+                    <select
+                      value={elevenModelId}
+                      onChange={(e) => setElevenModelId(e.target.value)}
+                      className="w-full bg-black/60 [color-scheme:dark] border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-[#D5FF40]/50 cursor-pointer font-bold"
+                    >
+                      {ELEVENLABS_MODELS.map((m) => (
+                        <option key={m.id} value={m.id}>{m.label} — {m.badge}</option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-[#C0C2B8]">
+                      {ELEVENLABS_MODELS.find((m) => m.id === elevenModelId)?.desc}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5 p-3.5 rounded-2xl bg-white/[0.02] border border-white/10">
+                      <div className="flex justify-between text-xs font-bold">
+                        <span className="text-white">Stability</span>
+                        <span className="font-mono text-[#D5FF40]">{Math.round(elevenStability * 100)}%</span>
+                      </div>
+                      <input type="range" min="0" max="1" step="0.05" value={elevenStability} onChange={(e) => setElevenStability(Number(e.target.value))} className="w-full accent-[#D5FF40] cursor-pointer" />
+                      <p className="text-[9.5px] text-[#C0C2B8]">Lower = more expressive & variable · Higher = steadier narration</p>
+                    </div>
+
+                    <div className="space-y-1.5 p-3.5 rounded-2xl bg-white/[0.02] border border-white/10">
+                      <div className="flex justify-between text-xs font-bold">
+                        <span className="text-white">Similarity Boost</span>
+                        <span className="font-mono text-[#D5FF40]">{Math.round(elevenSimilarity * 100)}%</span>
+                      </div>
+                      <input type="range" min="0" max="1" step="0.05" value={elevenSimilarity} onChange={(e) => setElevenSimilarity(Number(e.target.value))} className="w-full accent-[#D5FF40] cursor-pointer" />
+                      <p className="text-[9.5px] text-[#C0C2B8]">Higher keeps speech closer to the original / cloned voice</p>
+                    </div>
+
+                    <div className="space-y-1.5 p-3.5 rounded-2xl bg-white/[0.02] border border-white/10">
+                      <div className="flex justify-between text-xs font-bold">
+                        <span className="text-white">Style Exaggeration</span>
+                        <span className="font-mono text-[#D5FF40]">{Math.round(elevenStyle * 100)}%</span>
+                      </div>
+                      <input type="range" min="0" max="1" step="0.05" value={elevenStyle} onChange={(e) => setElevenStyle(Number(e.target.value))} className="w-full accent-[#D5FF40] cursor-pointer" />
+                      <p className="text-[9.5px] text-[#C0C2B8]">Amplifies vocal personality (keep 0–30% for best stability)</p>
+                    </div>
+
+                    <div className="space-y-1.5 p-3.5 rounded-2xl bg-white/[0.02] border border-white/10">
+                      <div className="flex justify-between text-xs font-bold">
+                        <span className="text-white">Speaking Speed</span>
+                        <span className="font-mono text-[#D5FF40]">{elevenSpeed.toFixed(2)}x</span>
+                      </div>
+                      <input type="range" min="0.7" max="1.2" step="0.05" value={elevenSpeed} onChange={(e) => setElevenSpeed(Number(e.target.value))} className="w-full accent-[#D5FF40] cursor-pointer" />
+                      <p className="text-[9.5px] text-[#C0C2B8]">Adjust pacing from 0.7x (slower) to 1.2x (faster)</p>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer">
+                    <div>
+                      <p className="text-xs font-bold text-white">Speaker Boost</p>
+                      <p className="text-[10px] text-[#C0C2B8]">Enhances voice clarity and similarity to the target speaker</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={elevenSpeakerBoost}
+                      onChange={(e) => setElevenSpeakerBoost(e.target.checked)}
+                      className="w-4 h-4 accent-[#D5FF40] cursor-pointer"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* TAB 2: Director's Note (Gemini TTS) */}
+              {activeSettingsTab === 'director' && !isEleven && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     
@@ -338,7 +541,7 @@ export default function YourVoiceSettingsModal({
             {/* Modal Footer */}
             <div className="px-6 py-4 border-t border-white/10 bg-zinc-950/60 flex items-center justify-between">
               <div className="text-[11px] text-[#C0C2B8]">
-                Active: <strong className="text-white">{currentVoiceObj?.gender === 'Female' ? '♀' : '♂'} {voiceName}</strong> · <strong className="text-white">{selectedStyle}</strong> · <strong className="text-white">{selectedLanguage}</strong>
+                Active: <strong className="text-white">{activeVoiceDisplayName || voiceName}</strong> · <strong className="text-white">{isEleven ? 'ElevenLabs' : selectedStyle}</strong> · <strong className="text-white">{selectedLanguage}</strong>
               </div>
 
               <button

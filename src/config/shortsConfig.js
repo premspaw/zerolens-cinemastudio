@@ -97,7 +97,85 @@ export const SHORTS_COST = {
     director_beat_eval: 0.5,
     script_brain_gen: 1,
     script_transcribe: 1,
+
+    // Your Voice Studio (Gemini TTS + ElevenLabs — strict 5% margin @ ₹96/USD)
+    voice_gemini_tts_min: 0.5,
+    voice_elevenlabs_tts_min: 0.5,
+    voice_elevenlabs_clone: 5,
+    voice_elevenlabs_sfx_auto: 4,
+    voice_elevenlabs_changer_min: 1.5,
+    voice_elevenlabs_isolator_min: 1.5,
 };
+
+export const VOICE_MARGIN_MULTIPLIER = 1.05; // 5% margin
+export const VOICE_USD_TO_SHORTS = 96; // ₹96/USD, 1 Short = ₹1
+
+const roundTenth = (n) => Math.ceil(Math.max(0, Number(n) || 0) * 10) / 10;
+
+/**
+ * Single-source-of-truth 5% margin Shorts calculator for Your Voice Studio
+ * (Gemini TTS + ElevenLabs TTS, Clone, Voice Changer, SFX, Voice Isolator).
+ */
+export function calculateVoiceShorts({
+    mode = 'tts',
+    engine = 'gemini',
+    text = '',
+    model = 'gemini-3.1-flash-tts-preview',
+    durationSeconds = null,
+    fileBytes = 0,
+} = {}) {
+    if (mode === 'clone') {
+        // $0.05 wholesale * 1.05 * 96 = 5.04 -> 5⚡
+        return SHORTS_COST.voice_elevenlabs_clone;
+    }
+
+    if (mode === 'sfx') {
+        const clean = String(text || '').trim();
+        if (!clean) return 0;
+        const dur = durationSeconds !== null && durationSeconds !== '' && Number.isFinite(Number(durationSeconds))
+            ? Math.max(0.5, Math.min(22, Number(durationSeconds)))
+            : null;
+        // Wholesale: ~$0.04 for auto, or ~$0.008/sec for explicit duration
+        const wholesaleUsd = dur ? dur * 0.008 : 0.04;
+        return Math.max(0.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
+    }
+
+    if (mode === 'voice-changer' || mode === 'audio-isolation') {
+        // Wholesale: ~$0.20/min ($0.00333/sec). Estimate duration from file bytes (~16 KB/s for 128kbps MP3)
+        const estSec = fileBytes > 0
+            ? Math.max(5, Math.min(300, Math.round(fileBytes / 16000)))
+            : 15;
+        const wholesaleUsd = (estSec / 60) * 0.20;
+        return Math.max(1.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
+    }
+
+    // TTS modes
+    const clean = String(text || '').trim();
+    if (!clean) return 0;
+
+    if (engine === 'elevenlabs') {
+        const isFast = /flash|turbo/i.test(String(model || ''));
+        // ElevenLabs wholesale: ~$0.10 / 1K chars (Flash/Turbo), ~$0.20 / 1K chars (Multilingual v2 / v3)
+        const ratePer1k = isFast ? 0.10 : 0.20;
+        const wholesaleUsd = (clean.length / 1000) * ratePer1k;
+        return Math.max(0.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
+    }
+
+    // Gemini TTS (Vertex AI)
+    const estInputTokens = Math.ceil(clean.length / 4);
+    const estOutputTokens = Math.ceil(clean.length * 1.67);
+    let baseInputRate = 1.00;
+    let baseOutputRate = 20.00;
+    if (model === 'gemini-3-flash-preview') {
+        baseInputRate = 0.50;
+        baseOutputRate = 3.00;
+    } else if (String(model || '').includes('pro')) {
+        baseInputRate = 5.00;
+        baseOutputRate = 80.00;
+    }
+    const wholesaleUsd = (estInputTokens / 1000000) * baseInputRate + (estOutputTokens / 1000000) * baseOutputRate;
+    return Math.max(0.5, roundTenth(wholesaleUsd * VOICE_MARGIN_MULTIPLIER * VOICE_USD_TO_SHORTS));
+}
 
 /**
  * Gemini Omni 1.2 Flash per-second credit rate (+30% margin @ ₹96/USD,
