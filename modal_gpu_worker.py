@@ -6,7 +6,7 @@ Cost guardrails:
   - min_containers=0      ($0 when idle — NEVER always-on)
   - scaledown_window=30   (shuts down 30s after the last render finishes)
   - max_containers=1      (hard cap: strictly 1 GPU container max)
-  - gpu="L4"              (strictly one GPU type: 24 GB VRAM + NVENC)
+  - gpu="T4"              (strictly one GPU type: 16 GB VRAM + NVENC, lowest cost & fastest availability)
 
 Deploy:
   1) pip install modal
@@ -31,7 +31,7 @@ image = modal.Image.from_dockerfile(
 
 @app.function(
     image=image,
-    gpu="L4",
+    gpu="T4",
     cpu=4.0,
     memory=16384,
     min_containers=0,
