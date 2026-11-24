@@ -408,6 +408,20 @@ export const createPrivateR2UploadUrl = async ({ key, contentType = 'application
     return getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(900, Number(expiresIn) || 900)) });
 };
 
+/** Issue a short-lived read/download URL for an object in the primary R2 CDN bucket (bypasses Cloud Run 32 MiB response cap). */
+export const createR2ReadUrl = async ({ key, contentType, downloadName, expiresIn = 1800 } = {}) => {
+    if (!r2Client || !R2_BUCKET) return null;
+    const cleanKey = String(key || '').replace(/^\/+/, '');
+    if (!cleanKey) return null;
+    const command = new GetObjectCommand({
+        Bucket: R2_BUCKET,
+        Key: cleanKey,
+        ...(contentType ? { ResponseContentType: contentType } : {}),
+        ...(downloadName ? { ResponseContentDisposition: `attachment; filename="${String(downloadName).replace(/[^\w.-]+/g, '_')}"` } : {}),
+    });
+    return getSignedUrl(r2Client, command, { expiresIn: Math.max(60, Math.min(3600, Number(expiresIn) || 1800)) });
+};
+
 /** Issue a short-lived read URL for a private original or rendered artifact. */
 export const createPrivateR2ReadUrl = async ({ key, contentType, downloadName, expiresIn = 900 } = {}) => {
     if (!r2Client || !REELS_PRIVATE_R2_BUCKET) throw Object.assign(new Error('Private Reels R2 storage is not configured'), { status: 503 });

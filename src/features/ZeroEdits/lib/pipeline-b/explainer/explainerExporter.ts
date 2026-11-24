@@ -687,13 +687,14 @@ export async function exportExactExplainerMp4(params: {
       throw new Error("No rendered video frames were generated during export.");
     }
 
-    if (!remuxResp.ok) {
-      const errJson = await remuxResp.json().catch(() => ({}));
-      throw new Error(errJson.error || `MP4 remux failed (HTTP ${remuxResp.status}).`);
+    const remuxCtype = (remuxResp.headers.get("content-type") || "").toLowerCase();
+    if (!remuxResp.ok || remuxCtype.includes("text/html") || remuxCtype.includes("application/json")) {
+      const errJson = remuxCtype.includes("application/json") ? await remuxResp.json().catch(() => ({})) : {};
+      throw new Error(errJson.error || `MP4 remux returned invalid response (HTTP ${remuxResp.status}, ${remuxCtype || "unknown"}).`);
     }
 
     const mp4ArrayBuffer = await remuxResp.arrayBuffer();
-    if (!mp4ArrayBuffer || mp4ArrayBuffer.byteLength < 1000) {
+    if (!mp4ArrayBuffer || mp4ArrayBuffer.byteLength < 4096) {
       throw new Error("Muxed MP4 buffer was empty or corrupted.");
     }
 

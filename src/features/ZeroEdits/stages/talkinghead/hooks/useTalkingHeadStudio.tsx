@@ -73,6 +73,7 @@ export function useTalkingHeadStudio({
   const [paletteChoice, setPaletteChoice] = useState<PaletteId>("auto");
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const userExplicitlyMutedRef = useRef(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState<number>(editPlan?.cleanDuration || 15);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -774,6 +775,20 @@ export function useTalkingHeadStudio({
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
+      // Unless user explicitly clicked Mute, always ensure audio is unmuted & full volume on user-initiated Play
+      if (!userExplicitlyMutedRef.current) {
+        v.muted = false;
+        v.volume = 1;
+        setIsMuted(false);
+      }
+      // Start SFX synchronously inside the user click gesture so Chrome/iOS Safari autoplay policies never block SFX
+      const sfx = soundEffectsAudioRef.current;
+      if (sfx && soundEffectsEnabled && sfxReadyRef.current) {
+        sfx.muted = v.muted;
+        sfx.volume = 1;
+        try { sfx.currentTime = v.currentTime; } catch {}
+        void sfx.play().catch(() => {});
+      }
       const playPromise = v.play();
       if (playPromise !== undefined) {
         playPromise
@@ -781,22 +796,33 @@ export function useTalkingHeadStudio({
             setIsPlaying(true);
             if (soundEffectsAudioRef.current && soundEffectsEnabled && sfxReadyRef.current) {
               soundEffectsAudioRef.current.muted = v.muted;
-              soundEffectsAudioRef.current.currentTime = v.currentTime;
-              void soundEffectsAudioRef.current.play().catch(() => {});
+              soundEffectsAudioRef.current.volume = 1;
+              if (Math.abs(soundEffectsAudioRef.current.currentTime - v.currentTime) > 0.25) {
+                try { soundEffectsAudioRef.current.currentTime = v.currentTime; } catch {}
+              }
+              if (soundEffectsAudioRef.current.paused) {
+                void soundEffectsAudioRef.current.play().catch(() => {});
+              }
             }
           })
           .catch((err) => {
-            console.warn("[VIDEO-PLAY] Unmuted playback blocked by browser, attempting muted playback:", err);
-            v.muted = true;
-            setIsMuted(true);
-            v.play()
-              .then(() => {
-                setIsPlaying(true);
-              })
-              .catch((err2) => {
-                console.error("[VIDEO-PLAY] Muted playback also failed:", err2);
-                setIsPlaying(false);
-              });
+            // Only fall back to muted playback on genuine autoplay policy NotAllowedError (never mute on AbortError/loading!)
+            if (err?.name === "NotAllowedError") {
+              console.warn("[VIDEO-PLAY] Unmuted playback blocked by browser, attempting muted playback:", err);
+              v.muted = true;
+              setIsMuted(true);
+              v.play()
+                .then(() => {
+                  setIsPlaying(true);
+                })
+                .catch((err2) => {
+                  console.error("[VIDEO-PLAY] Muted playback also failed:", err2);
+                  setIsPlaying(false);
+                });
+            } else {
+              console.warn("[VIDEO-PLAY] Play interrupted while loading:", err?.message || err);
+              setIsPlaying(false);
+            }
           });
       }
     } else {
@@ -888,6 +914,7 @@ export function useTalkingHeadStudio({
     const v = videoRef.current;
     if (!v) return;
     v.muted = !v.muted;
+    userExplicitlyMutedRef.current = v.muted;
     setIsMuted(v.muted);
     if (soundEffectsAudioRef.current) {
       soundEffectsAudioRef.current.muted = v.muted;
@@ -1043,7 +1070,7 @@ export function useTalkingHeadStudio({
               }),
             }).catch(() => {});
           }
-          await fetchGenerationWithPolling(
+          const exportResult: any = await fetchGenerationWithPolling(
             "/api/pipeline-b/export",
             {
               method: "POST",
@@ -1058,14 +1085,80 @@ export function useTalkingHeadStudio({
             "Zee Editor Export",
             "/api/pipeline-b/jobs"
           );
+          const directR2Url =
+            typeof exportResult?.r2Url === "string" && /^https?:\/\//i.test(exportResult.r2Url)
+              ? exportResult.r2Url
+              : "";
+          if (directR2Url) {
+            setDownloadProgress(95);
+          }
+
+          const candidateUrls = [
+            ...(effectiveRunId
+              ? [
+                  getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1&filename=${encodeURIComponent(filename)}&t=${Date.now()}`),
+                ]
+              : []),
+            ...(directR2Url ? [directR2Url] : []),
+            ...(activeVideoSrc
+              ? [
+                  activeVideoSrc.startsWith("/api/")
+                    ? getApiUrl(activeVideoSrc)
+                    : activeVideoSrc,
+                ]
+              : []),
+          ];
+
+          let readyUrl = "";
+          for (const cand of candidateUrls) {
+            try {
+              const probe = await fetch(cand, { method: "HEAD", cache: "no-store" });
+              const ctype = (probe.headers.get("content-type") || "").toLowerCase();
+              const clen = Number(probe.headers.get("content-length") || 0);
+              if (
+                probe.ok &&
+                !ctype.includes("text/html") &&
+                !ctype.includes("application/json") &&
+                (clen === 0 || clen >= 4096)
+              ) {
+                readyUrl = cand;
+                break;
+              }
+            } catch {}
+          }
+
+          if (!readyUrl && directR2Url) {
+            readyUrl = directR2Url;
+          }
+          if (!readyUrl) {
+            throw new Error("Exported MP4 is not ready on server.");
+          }
+          setDownloadProgress(100);
+          if (!isMobileBrowser && !getMobilePlatformInfo().isMobile) {
+            try {
+              const a = document.createElement("a");
+              a.href = readyUrl;
+              a.download = filename;
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(() => { try { document.body.removeChild(a); } catch {} }, 1000);
+            } catch {}
+          }
+          setDownloadModal({
+            isOpen: true,
+            status: "ready",
+            progress: 100,
+            stepMessage:
+              isMobileBrowser || getMobilePlatformInfo().isMobile
+                ? 'Ready! Tap "Save to Gallery" below.'
+                : "Your 1080×1920 reel is ready!",
+            directUrl: readyUrl,
+            filename,
+          });
+          return;
         }
 
         const candidateUrls = [
-          ...(effectiveRunId
-            ? [
-                getApiUrl(`/api/pipeline-b/media/${effectiveRunId}/final?download=1&filename=${encodeURIComponent(filename)}&t=${Date.now()}`),
-              ]
-            : []),
           ...(activeVideoSrc
             ? [
                 activeVideoSrc.startsWith("/api/")
@@ -1075,10 +1168,10 @@ export function useTalkingHeadStudio({
             : []),
         ];
 
-        let readyUrl = candidateUrls[0] || "";
+        let readyUrl = "";
         for (const cand of candidateUrls) {
           try {
-            const probe = await fetch(cand, { method: "HEAD" });
+            const probe = await fetch(cand, { method: "HEAD", cache: "no-store" });
             const ctype = (probe.headers.get("content-type") || "").toLowerCase();
             const clen = Number(probe.headers.get("content-length") || 0);
             if (

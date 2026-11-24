@@ -159,7 +159,7 @@ export async function buildCleanCutVideo({
       const s = sNum.toFixed(6);
       const e = eNum.toFixed(6);
       const segDur = Math.max(1 / targetFps, eNum - sNum);
-      const fadeDur = Math.min(0.02, Math.max(0.01, +(segDur / 4).toFixed(4)));
+      const fadeDur = Math.min(0.012, Math.max(0.008, +(segDur / 6).toFixed(4)));
       const fadeOutStart = Math.max(0, +(segDur - fadeDur).toFixed(4));
 
       // Alternate subtle 100% / ~110% punch-in zoom across jump cuts to mask visual jumps
@@ -220,7 +220,7 @@ export async function buildCleanCutVideo({
       ...(hasAudio ? ['-map', '[outa]'] : []),
       '-fps_mode', 'cfr',
       '-r', String(targetFps),
-      ...getH264VideoEncodeArgs({ preset: 'fast', crf: 17, profile: 'high', threads: process.env.FFMPEG_THREADS || '2' }),
+      ...getH264VideoEncodeArgs({ preset: 'fast', crf: 20, profile: 'high', threads: process.env.FFMPEG_THREADS || '2' }),
       ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : []),
       '-movflags', '+faststart',
       outputPath,

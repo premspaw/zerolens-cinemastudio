@@ -70,6 +70,7 @@ COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/server ./server
 COPY --from=builder /app/services ./services
 COPY --from=builder /app/earshot ./earshot
+COPY --from=builder /app/data/z-animator/sfx/wyzowl-sfx-kit ./data/z-animator/sfx/wyzowl-sfx-kit
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/src/services ./src/services
 COPY --from=builder /app/src/config ./src/config

@@ -110,12 +110,14 @@ export default function createPipelineBRouter(deps = {}) {
       const downloadName = path.basename(filePath) || 'ZeroLens_Edited.mp4';
       const dispHeader = isDownload ? { 'Content-Disposition': `attachment; filename="${downloadName}"` } : {};
 
+      const MAX_RANGE_CHUNK = 8 * 1024 * 1024; // Keep every HTTP/1.1 chunk well below Cloud Run's 32 MiB response ceiling
       if (range) {
         const parts = range.replace(/bytes=/, '').split('-');
         const rawStart = parseInt(parts[0], 10);
-        const rawEnd = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+        const requestedEnd = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
         const start = Number.isFinite(rawStart) ? Math.max(0, rawStart) : 0;
-        const end = Number.isFinite(rawEnd) ? Math.min(fileSize - 1, rawEnd) : fileSize - 1;
+        const cappedEnd = Math.min(fileSize - 1, start + MAX_RANGE_CHUNK - 1);
+        const end = Number.isFinite(requestedEnd) ? Math.min(cappedEnd, requestedEnd) : cappedEnd;
 
         if (start >= fileSize || end < start) {
           res.writeHead(416, {
@@ -551,7 +553,78 @@ export default function createPipelineBRouter(deps = {}) {
         if (fs.existsSync(customP)) targetPath = customP;
       }
 
-      // Serve local disk file directly when present so <video crossOrigin="anonymous"> & downloads never fail on R2 CORS
+      const isSfx = type === 'sfx' || type === 'soundeffects' || type === 'sound-effects';
+      const wantDownload = req.query.download === '1' || req.query.download === 'true';
+      const ext = isSfx ? 'wav' : 'mp4';
+      const rawReqName = String(req.query.filename || '').trim();
+      const safeReqName = rawReqName
+        ? (rawReqName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80))
+        : `ZeroLens_${runId}_${type}.${ext}`;
+      const finalFilename = safeReqName.toLowerCase().endsWith(`.${ext}`) ? safeReqName : `${safeReqName}.${ext}`;
+
+      // Cloud Run enforces a hard 32 MiB HTTP/1.1 response cap. For full downloads (?download=1) or
+      // non-Range video responses > 20 MiB, redirect straight to Cloudflare R2 (presigned with Content-Disposition
+      // when downloading) so large 1080x1920 MP4s NEVER trigger Cloud Run 500 "Response size was too large"!
+      const CLOUD_RUN_SAFE_DIRECT_BYTES = 20 * 1024 * 1024;
+      const localSize = targetPath && fs.existsSync(targetPath) ? fs.statSync(targetPath).size : 0;
+      const needsR2Redirect =
+        !isSfx &&
+        req.method !== 'HEAD' &&
+        !req.headers.range &&
+        (wantDownload || localSize > CLOUD_RUN_SAFE_DIRECT_BYTES);
+
+      if (needsR2Redirect) {
+        try {
+          const storageMod = await import('../../services/storageService.js');
+          if (storageMod?.isR2Configured?.()) {
+            const preferredKey =
+              type === 'final'
+                ? `pipeline-b/${runId}/final.mp4`
+                : type === 'clean'
+                ? `pipeline-b/${runId}/clean_video.mp4`
+                : `pipeline-b/${runId}/raw_video.mp4`;
+            // Ensure local file is persisted to R2 before redirecting
+            if (targetPath && fs.existsSync(targetPath)) {
+              const pubCheckUrl = typeof storageMod.getPublicUrl === 'function' ? storageMod.getPublicUrl(preferredKey) : '';
+              let existsOnR2 = false;
+              if (pubCheckUrl) {
+                const h = await fetch(pubCheckUrl, { method: 'HEAD', signal: AbortSignal.timeout(6000) }).catch(() => null);
+                existsOnR2 = Boolean(h?.ok);
+              }
+              if (!existsOnR2 && typeof storageMod.uploadFileToR2 === 'function') {
+                await storageMod.uploadFileToR2(targetPath, preferredKey, 'video/mp4').catch(() => null);
+              }
+            }
+            const candidateKeys =
+              type === 'final'
+                ? [`pipeline-b/${runId}/final.mp4`, `pipeline-b/${runId}/clean_video.mp4`, `pipeline-b/${runId}/raw_video.mp4`]
+                : type === 'clean'
+                ? [`pipeline-b/${runId}/clean_video.mp4`, `pipeline-b/${runId}/raw_video.mp4`]
+                : [`pipeline-b/${runId}/raw_video.mp4`];
+            for (const r2Key of candidateKeys) {
+              const pubUrl = typeof storageMod.getPublicUrl === 'function' ? storageMod.getPublicUrl(r2Key) : '';
+              if (!pubUrl) continue;
+              const h = await fetch(pubUrl, { method: 'HEAD', signal: AbortSignal.timeout(6000) }).catch(() => null);
+              if (!h?.ok) continue;
+              const redirectUrl =
+                typeof storageMod.createR2ReadUrl === 'function'
+                  ? (await storageMod.createR2ReadUrl({
+                      key: r2Key,
+                      contentType: 'video/mp4',
+                      ...(wantDownload ? { downloadName: finalFilename } : {}),
+                      expiresIn: 1800,
+                    }).catch(() => null)) || pubUrl
+                  : pubUrl;
+              res.setHeader('Cache-Control', 'no-store');
+              return res.redirect(302, redirectUrl);
+            }
+          }
+        } catch (redirErr) {
+          console.warn('[PIPELINE-B-MEDIA] R2 redirect fallback warning:', redirErr?.message);
+        }
+      }
+
+      // Serve local disk file directly when present (Range requests are capped at 8 MiB per 206 chunk)
       if (targetPath && fs.existsSync(targetPath)) {
         return streamFileWithRange(targetPath, req, res, contentType);
       }
@@ -563,7 +636,6 @@ export default function createPipelineBRouter(deps = {}) {
         const jobStatus = await globalPipelineBQueue.getJobStatus(runId).catch(() => null);
         st = jobStatus?.state || jobStatus?.result || null;
       }
-      const isSfx = type === 'sfx' || type === 'soundeffects' || type === 'sound-effects';
       const cloudUrl = isSfx
         ? st?.cloudSfxUrl || st?.soundEffectsUrl || st?.soundEffectsTrack?.url
         : type === 'raw'
@@ -571,9 +643,28 @@ export default function createPipelineBRouter(deps = {}) {
         : type === 'final'
         ? st?.finalVideoUrl || st?.cloudCleanUrl || st?.cleanVideoUrl || st?.videoUrl || st?.cloudVideoUrl
         : (st?.cloudCleanUrl || st?.cleanVideoUrl || st?.finalVideoUrl || st?.videoUrl || st?.cloudVideoUrl);
-      const wantDownload = req.query.download === '1' || req.query.download === 'true';
       const proxyUpstreamDownload = async (upstreamUrl) => {
-        const reqHeaders = req.headers.range ? { Range: req.headers.range } : undefined;
+        // For non-Range video GETs > 20 MiB, redirect straight to upstream R2 URL to avoid Cloud Run 32 MiB 500 error
+        let reqHeaders;
+        if (req.headers.range) {
+          const m = String(req.headers.range).match(/bytes=(\d+)-(\d*)/i);
+          if (m) {
+            const rStart = Number(m[1]) || 0;
+            const maxEnd = rStart + 8 * 1024 * 1024 - 1;
+            const rEnd = m[2] ? Math.min(Number(m[2]), maxEnd) : maxEnd;
+            reqHeaders = { Range: `bytes=${rStart}-${rEnd}` };
+          } else {
+            reqHeaders = { Range: req.headers.range };
+          }
+        } else if (!isSfx && req.method !== 'HEAD') {
+          const headCheck = await fetch(upstreamUrl, { method: 'HEAD', signal: AbortSignal.timeout(8000) }).catch(() => null);
+          const upSize = Number(headCheck?.headers?.get('content-length') || 0);
+          if (headCheck?.ok && (wantDownload || upSize > CLOUD_RUN_SAFE_DIRECT_BYTES)) {
+            res.setHeader('Cache-Control', 'no-store');
+            res.redirect(302, upstreamUrl);
+            return true;
+          }
+        }
         const upstream = await fetch(upstreamUrl, {
           method: req.method === 'HEAD' ? 'HEAD' : 'GET',
           ...(reqHeaders ? { headers: reqHeaders } : {}),
@@ -581,12 +672,6 @@ export default function createPipelineBRouter(deps = {}) {
         if (!upstream.ok && upstream.status !== 206) return false;
         const upstreamLen = upstream.headers.get('content-length');
         const upstreamRange = upstream.headers.get('content-range');
-        const ext = isSfx ? 'wav' : 'mp4';
-        const rawReqName = String(req.query.filename || '').trim();
-        const safeReqName = rawReqName
-          ? (rawReqName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80))
-          : `ZeroLens_${runId}_${type}.${ext}`;
-        const finalFilename = safeReqName.toLowerCase().endsWith(`.${ext}`) ? safeReqName : `${safeReqName}.${ext}`;
         const upstreamType = (upstream.headers.get('content-type') || '').toLowerCase();
         const safeContentType =
           !isSfx && (!upstreamType || upstreamType.includes('octet-stream'))

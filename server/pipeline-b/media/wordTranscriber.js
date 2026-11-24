@@ -179,7 +179,8 @@ export function formatWordsForPrompt(words, maxWords = 1400) {
  */
 export function snapEdlToWords(edlSegments, words, rawDuration) {
   if (!Array.isArray(edlSegments) || !words.length) return edlSegments;
-  const PAD = 0.025;
+  // 65ms breathing pad around word boundaries so plosives (p/t/k/s) and trailing syllables are NEVER clipped
+  const PAD = 0.065;
   const cuttable = edlSegments
     .filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart)
     .sort((x, y) => x.rawStart - y.rawStart);
@@ -187,17 +188,17 @@ export function snapEdlToWords(edlSegments, words, rawDuration) {
   const snapped = cuttable.map((s, idx) => {
     let a = s.rawStart;
     let b = s.rawEnd;
-    // If a word straddles the boundary, include it whole when mostly inside, else exclude it.
+    // If a word straddles a cut boundary, always expand to include the full word (never chop mid-word!)
     for (const w of words) {
-      if (w.start < a && w.end > a) a = (a - w.start) < (w.end - a) * 1.5 ? w.start : w.end;
-      if (w.start < b && w.end > b) b = (w.end - b) < (b - w.start) * 1.5 ? w.end : w.start;
+      if (w.start < a && w.end > a) a = (a - w.start) <= (w.end - w.start) * 0.65 ? w.start : w.end;
+      if (w.start < b && w.end > b) b = (w.end - b) <= (w.end - w.start) * 0.65 ? w.end : w.start;
     }
     const prevOrigEnd = idx > 0 ? cuttable[idx - 1].rawEnd : 0;
     const nextOrigStart = idx < cuttable.length - 1 ? cuttable[idx + 1].rawStart : rawDuration;
     const gapBefore = idx > 0 ? Math.max(0, s.rawStart - prevOrigEnd) : PAD * 4;
     const gapAfter = idx < cuttable.length - 1 ? Math.max(0, nextOrigStart - s.rawEnd) : PAD * 4;
-    const padLeft = gapBefore >= 0.08 ? Math.min(PAD, gapBefore * 0.25) : PAD;
-    const padRight = gapAfter >= 0.08 ? Math.min(PAD, gapAfter * 0.25) : PAD;
+    const padLeft = gapBefore >= 0.08 ? Math.min(PAD, gapBefore * 0.42) : PAD;
+    const padRight = gapAfter >= 0.08 ? Math.min(PAD, gapAfter * 0.42) : PAD;
     a = Math.max(0, a - padLeft);
     b = Math.min(rawDuration, b + padRight);
     return {
@@ -512,9 +513,9 @@ export function validateEdlConstraints(edlSegments = [], words = [], rawDuration
 export function tightenEdlInternalPausesAndFillers(edlSegments = [], words = [], rawDuration = 30, cuttingPace = 'normal') {
   if (!Array.isArray(edlSegments) || !edlSegments.length || !Array.isArray(words) || !words.length) return edlSegments;
   const safeDur = Math.max(0.5, Number(rawDuration) || 30);
-  const gapLimit = cuttingPace === 'fast' ? 0.28 : cuttingPace === 'slow' ? 0.65 : 0.42;
-  // Preserve 120–200ms natural breathing rhythm across tightened cuts instead of hard-chopping
-  const pad = cuttingPace === 'fast' ? 0.06 : cuttingPace === 'slow' ? 0.10 : 0.08;
+  const gapLimit = cuttingPace === 'fast' ? 0.32 : cuttingPace === 'slow' ? 0.70 : 0.46;
+  // Preserve 140–220ms natural breathing rhythm across tightened cuts so consonants & word ends never clip
+  const pad = cuttingPace === 'fast' ? 0.07 : cuttingPace === 'slow' ? 0.11 : 0.09;
   const cuttable = edlSegments.filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart);
   const tail = edlSegments.filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
   const out = [];
@@ -559,10 +560,10 @@ export function tightenEdlInternalPausesAndFillers(edlSegments = [], words = [],
 export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels = YAPPING_ZOOM_CYCLE, cuttingPace = 'normal') {
   const safeDur = Math.max(0.5, Number(rawDuration) || 30);
   const paceCfg = cuttingPace === 'fast'
-    ? { gapThreshold: 0.22, pad: 0.025, sentMin: 1.4, maxSpan: 3.2 }
+    ? { gapThreshold: 0.30, pad: 0.065, sentMin: 1.5, maxSpan: 3.4 }
     : cuttingPace === 'slow'
-      ? { gapThreshold: 0.70, pad: 0.095, sentMin: 2.4, maxSpan: 6.5 }
-      : { gapThreshold: 0.38, pad: 0.05, sentMin: 1.8, maxSpan: 4.5 };
+      ? { gapThreshold: 0.72, pad: 0.11, sentMin: 2.4, maxSpan: 6.5 }
+      : { gapThreshold: 0.45, pad: 0.085, sentMin: 1.8, maxSpan: 4.5 };
 
   const kept = filterFillerAndStutterWords(words);
 
