@@ -9,6 +9,7 @@ import { handleAudioStoryMedia, renderClayReelToMp4, buildClayReelHtml, logGener
 import { spliceSparkCodeBeats } from '../spark/spliceBeats.js';
 import { EDITS_PIPELINES } from '../pipelineRegistry.js';
 import { editsRenderQueue } from '../../../lib/editsQueue.js';
+import { getH264VideoEncodeArgs } from '../../../lib/gpuAcceleration.js';
 
 // Helper: HTTP 206 Partial Content streaming
 export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4') => {
@@ -321,11 +322,7 @@ export function createRenderExportRouter(ctx) {
         }
 
         ffArgs.push(
-          '-c:v', 'libx264',
-          '-profile:v', 'high',
-          '-preset', 'fast',
-          '-crf', '17',
-          '-pix_fmt', 'yuv420p',
+          ...getH264VideoEncodeArgs({ preset: 'fast', crf: 17, profile: 'high' }),
           '-movflags', '+faststart',
           outputPath
         );
@@ -553,7 +550,7 @@ export function createRenderExportRouter(ctx) {
       args.push(
         '-filter_complex', filters.join(';'),
         '-map', '0:v', '-map', audioMap,
-        '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p',
+        ...getH264VideoEncodeArgs({ preset: 'fast', crf: 17, profile: 'high' }),
         '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
         outputPath
       );

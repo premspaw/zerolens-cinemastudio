@@ -130,14 +130,28 @@ export function estimateReelTokens(seconds: number) {
 }
 
 /** Shorts to charge up-front for generating a reel with this engine / length / voice. */
-export function calcReelShorts(engine: string, seconds: number, voiceEnabled: boolean): number {
+export function calcReelShorts(
+  engine: string,
+  seconds: number,
+  voiceEnabled: boolean,
+  hasUploadedAudio = false
+): number {
+  const safeSeconds = Math.max(5, Math.min(180, Number(seconds) || 15));
   const rate = ENGINE_RATES[engine] || ENGINE_RATES.gemini;
-  const t = estimateReelTokens(seconds);
+  const t = estimateReelTokens(safeSeconds);
   let usd = (t.input * rate.input + t.output * rate.output) / 1_000_000;
-  if (voiceEnabled) {
+  if (voiceEnabled && !hasUploadedAudio) {
     usd +=
-      (seconds * TTS_AUDIO_TOKENS_PER_SEC * TTS_AUDIO_USD_PER_MTOK) / 1_000_000 +
-      (Math.ceil((seconds * 15) / 4) * TTS_TEXT_USD_PER_MTOK) / 1_000_000;
+      (safeSeconds * TTS_AUDIO_TOKENS_PER_SEC * TTS_AUDIO_USD_PER_MTOK) / 1_000_000 +
+      (Math.ceil((safeSeconds * 15) / 4) * TTS_TEXT_USD_PER_MTOK) / 1_000_000;
   }
-  return Math.max(MIN_REEL_SHORTS, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN));
+  if (hasUploadedAudio) {
+    // Deepgram/Whisper ASR transcription (~$0.0043/min)
+    usd += safeSeconds * (0.0043 / 60);
+  }
+  // GPU render + R2 storage compute ($0.005 base + $0.0003/sec of output video)
+  usd += 0.005 + safeSeconds * 0.0003;
+  // Scale floor by duration tier so 31-60s GPU reels always cover compute even on free LLM engines
+  const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 15) * 2);
+  return Math.max(durationMinShorts, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN));
 }

@@ -6,6 +6,12 @@ import vm from 'vm';
 import { spawn } from 'child_process';
 import ffmpegStatic from 'ffmpeg-static';
 import { buildSparkRenderHtml } from './edits/spark/sparkHtmlBuilder.js';
+import {
+  getChromiumLaunchArgs,
+  getH264VideoEncodeArgs,
+  isRemoteGpuWorkerConfigured,
+  fetchGpuWorker,
+} from '../lib/gpuAcceleration.js';
 
 const TEMPLATE_HTML_PATH = path.join(
   process.cwd(),
@@ -659,7 +665,7 @@ export async function getSharedRenderBrowser() {
   const { chromium } = await import('playwright');
   _sharedRenderBrowser = await chromium.launch({
     headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--js-flags=--max-old-space-size=512'],
+    args: getChromiumLaunchArgs({ extraArgs: ['--js-flags=--max-old-space-size=512'] }),
   });
   return _sharedRenderBrowser;
 }
@@ -701,6 +707,7 @@ export async function renderClayReelToMp4({
   duration: explicitDuration = null,
   mobileFriendly = false,
   onProgress = null,
+  skipRemoteGpu = false,
 } = {}) {
   const workDir = outDir || fs.mkdtempSync(path.join(os.tmpdir(), 'zerolens-clay-a6-'));
   const framesDir = path.join(workDir, 'frames');
@@ -721,6 +728,52 @@ export async function renderClayReelToMp4({
   const thumbIdx = Math.min(totalFrames - 1, Math.floor(totalFrames * 0.25));
   const thumbnailPath = path.join(workDir, 'thumbnail.jpg');
   const outMp4Path = path.join(workDir, 'out.mp4');
+
+  // Offload to on-demand scale-to-zero Cloud Run GPU worker when configured (automatic CPU fallback on error)
+  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured()) {
+    try {
+      if (typeof onProgress === 'function') onProgress(0.1);
+      const form = new FormData();
+      form.append('html', htmlContent);
+      form.append('width', String(width));
+      form.append('height', String(height));
+      form.append('fps', String(fps));
+      form.append('duration', String(duration));
+      form.append('mobileFriendly', mobileFriendly ? '1' : '0');
+      if (mixWavPath && fs.existsSync(mixWavPath)) {
+        form.append('mixWav', new Blob([fs.readFileSync(mixWavPath)], { type: 'audio/wav' }), 'mix.wav');
+      }
+      const gpuResp = await fetchGpuWorker('/render/z-animator', {
+        body: form,
+        timeoutMs: Math.max(240000, Math.round(duration * 10000)),
+      });
+      if (gpuResp) {
+        const mp4Buf = Buffer.from(await gpuResp.arrayBuffer());
+        if (mp4Buf.length > 1024) {
+          fs.writeFileSync(outMp4Path, mp4Buf);
+          const thumbB64 = gpuResp.headers.get('x-thumbnail-b64');
+          if (thumbB64) {
+            try { fs.writeFileSync(thumbnailPath, Buffer.from(thumbB64, 'base64')); } catch (_) {}
+          }
+          if (typeof onProgress === 'function') onProgress(1);
+          console.log(`[Z-ANIMATOR] ✅ Rendered on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
+          return {
+            outMp4Path,
+            thumbnailPath,
+            reelHtmlPath,
+            framesDir,
+            totalFrames,
+            consoleErrors: [],
+            networkRequests: [],
+            gpuAccelerated: true,
+          };
+        }
+      }
+    } catch (gpuErr) {
+      console.warn('[Z-ANIMATOR] Remote GPU worker failed, falling back to local CPU:', gpuErr.message);
+    }
+  }
+
   const ffmpegBin = process.env.REELS_FFMPEG_PATH || ffmpegStatic || 'ffmpeg';
   const ffmpegThreads = String(Math.max(1, parseInt(process.env.FFMPEG_THREADS || '2', 10)));
   const cpuCount = Math.max(1, os.cpus()?.length || 2);
@@ -735,8 +788,8 @@ export async function renderClayReelToMp4({
     '-i', '-',
   ];
   const videoEncodeArgs = mobileFriendly
-    ? ['-c:v', 'libx264', '-profile:v', 'high', '-crf', '23', '-preset', 'ultrafast', '-threads', ffmpegThreads, '-pix_fmt', 'yuv420p']
-    : ['-c:v', 'libx264', '-crf', '19', '-preset', 'ultrafast', '-threads', ffmpegThreads, '-pix_fmt', 'yuv420p'];
+    ? getH264VideoEncodeArgs({ preset: 'ultrafast', crf: 23, profile: 'high', threads: ffmpegThreads, ffmpegBin })
+    : getH264VideoEncodeArgs({ preset: 'ultrafast', crf: 19, profile: 'high', threads: ffmpegThreads, ffmpegBin });
   const audioBitrate = mobileFriendly ? '128k' : '160k';
 
   if (mixWavPath && fs.existsSync(mixWavPath)) {

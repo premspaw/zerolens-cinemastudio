@@ -528,12 +528,12 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
 
 /**
  * Synchronous pre-202 server-side upload validator (size + ffprobe duration).
- * Rejects >25 MB or >30.5s audio/video files BEFORE spawning an async job so
+ * Rejects >40 MB or >60.5s audio/video files BEFORE spawning an async job so
  * oversized uploads fail in <200ms with HTTP 400 and never waste job slots.
  */
 export async function validateUploadedMediaBeforeJob(
   req,
-  { maxBytes = 25 * 1024 * 1024, maxDurationSec = 30.5 } = {}
+  { maxBytes = 40 * 1024 * 1024, maxDurationSec = 60.5 } = {}
 ) {
   let mediaFile = req.file || null;
   if (!mediaFile && Array.isArray(req.files)) {
@@ -560,10 +560,11 @@ export async function validateUploadedMediaBeforeJob(
     fs.writeFileSync(tmpFile, mediaFile.buffer);
     const dur = await probeMediaDurationSec(tmpFile);
     if (Number.isFinite(dur) && dur > maxDurationSec) {
+      const maxSecLabel = Math.floor(maxDurationSec);
       return {
         ok: false,
         status: 400,
-        error: `Uploaded audio/video is ${Math.round(dur)}s — Z Animator max limit is 30s. Please trim to 30s or less.`,
+        error: `Uploaded audio/video is ${Math.round(dur)}s — Z Animator max limit is ${maxSecLabel}s. Please trim to ${maxSecLabel}s or less.`,
       };
     }
     return { ok: true, durationSec: dur || 0 };

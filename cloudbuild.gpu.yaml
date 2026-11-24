@@ -1,0 +1,27 @@
+# Google Cloud Build configuration for ZeroLens Scale-to-Zero NVIDIA L4 GPU Render Worker
+# Builds Dockerfile.gpu and pushes to Artifact Registry.
+# Usage:
+#   gcloud builds submit --config=cloudbuild.gpu.yaml
+
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-f'
+      - 'Dockerfile.gpu'
+      - '-t'
+      - '${_IMAGE}'
+      - '.'
+
+images:
+  - '${_IMAGE}'
+
+options:
+  machineType: 'E2_HIGHCPU_8'
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: '1800s'
+
+substitutions:
+  _IMAGE: 'us-central1-docker.pkg.dev/new-zerolens-api/zerolens-repo/zerolens-gpu-worker:latest'
+

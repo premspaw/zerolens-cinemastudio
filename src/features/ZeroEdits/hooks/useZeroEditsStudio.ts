@@ -1607,9 +1607,9 @@ export function useZeroEditsStudio() {
       /\.(mp4|mov|m4v|mkv|avi)$/i.test(file.name);
     if (!isAudio && !isVideo) return;
 
-    const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB Z Animator upload limit
+    const MAX_UPLOAD_BYTES = 40 * 1024 * 1024; // 40 MB Z Animator upload limit
     if (file.size > MAX_UPLOAD_BYTES) {
-      setAudioVoiceoverName(`${file.name.slice(0, 20)}... (Max 25 MB)`);
+      setAudioVoiceoverName(`${file.name.slice(0, 20)}... (Max 40 MB)`);
       setAudioVoiceoverDuration(null);
       setAudioVoiceoverOverLimit(true);
       audioVoiceoverFileRef.current = null;
@@ -2011,9 +2011,13 @@ export function useZeroEditsStudio() {
       autoEditTemplate?: import("../types").AutoEditTemplateId;
     }
   ) => {
-    // Shorts depend on engine + video length + voice (see PRICING.md)
-    const reelSeconds = Number(String(timing).replace("s", "")) || 15;
-    const reelShorts = calcReelShorts(engine, reelSeconds, Boolean(voiceEnabled));
+    // Shorts depend on engine + actual video/uploaded-audio length + voice (see PRICING.md)
+    const hasUploadedAudio = Boolean(audioVoiceoverFileRef.current);
+    const reelSeconds =
+      hasUploadedAudio && audioVoiceoverDuration && audioVoiceoverDuration > 0
+        ? Math.max(5, Math.min(MAX_AUDIO_STORY_DURATION_SEC, Math.ceil(audioVoiceoverDuration)))
+        : Number(String(timing).replace("s", "")) || 15;
+    const reelShorts = calcReelShorts(engine, reelSeconds, Boolean(voiceEnabled), hasUploadedAudio);
     const isSceneRecreateCmd =
       typeof (typeof overridePrompt === "string" ? overridePrompt : input) === "string" &&
       /^\s*Recreate\s+(?:scene|beat)\s+\d+/i.test(typeof overridePrompt === "string" ? overridePrompt : input);
@@ -2170,7 +2174,7 @@ export function useZeroEditsStudio() {
       notifyCredits({
         type: "spent",
         amount: reelShorts,
-        reason: `${timing} reel generation`,
+        reason: `${reelSeconds}s reel generation`,
       });
 
       // Convert optional reference image to Data URI so AI Decides & Wonder can inspect it

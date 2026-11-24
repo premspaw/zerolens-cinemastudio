@@ -1596,8 +1596,9 @@ Ensure every beat dispatches a distinct visual composition. Return ONLY the comp
       model: modelUsed || process.env.CODER_MODEL || 'gemini-4-neon',
       inputTokens: totalTokenUsage?.promptTokens || 0,
       outputTokens: totalTokenUsage?.completionTokens || 0,
+      infraSeconds: durationNum,
       marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
-      minShorts: 1,
+      minShorts: Math.max(3, Math.ceil((Number(durationNum) || 15) / 15) * 2),
     });
 
     const generationLogId = await logGenerationLog(deps, {
@@ -1776,10 +1777,10 @@ export async function handleAudioStory(req, res, deps = {}) {
     let spokenTranscript = userScript || '';
 
     if (audioFile?.buffer) {
-      if (audioFile.buffer.length > 25 * 1024 * 1024) {
+      if (audioFile.buffer.length > 40 * 1024 * 1024) {
         return res.status(400).json({
           success: false,
-          error: 'Uploaded audio/video exceeds the 25 MB Z Animator limit. Please upload a file under 25 MB (max 30s).',
+          error: 'Uploaded audio/video exceeds the 40 MB Z Animator limit. Please upload a file under 40 MB (max 60s).',
         });
       }
       req.editsJob?.setProgress?.('audio-story', 'Listening to & transcribing your uploaded audio...');
@@ -2216,9 +2217,11 @@ Return JSON with:
       model: 'gemini-4-argon',
       inputTokens: storyTokenUsage.promptTokens,
       outputTokens: storyTokenUsage.completionTokens,
-      ttsSeconds: finalDuration,
+      ttsSeconds: audioFile ? 0 : finalDuration,
+      asrSeconds: audioFile ? finalDuration : 0,
+      infraSeconds: finalDuration,
       marginMultiplier: Z_STUDIO_MARGIN_MULTIPLIER,
-      minShorts: Math.max(2, completedScenes.length),
+      minShorts: Math.max(3, completedScenes.length, Math.ceil((Number(finalDuration) || 15) / 15) * 2),
     });
 
     return res.json({
@@ -2765,10 +2768,10 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
     if (!audioFile?.buffer) {
       return res.json({ success: true, transcript: '', segments: [], duration: 0 });
     }
-    if (audioFile.buffer.length > 25 * 1024 * 1024) {
+    if (audioFile.buffer.length > 40 * 1024 * 1024) {
       return res.status(400).json({
         success: false,
-        error: 'Uploaded audio/video exceeds the 25 MB Z Animator limit. Please upload a file under 25 MB (max 30s).',
+        error: 'Uploaded audio/video exceeds the 40 MB Z Animator limit. Please upload a file under 40 MB (max 60s).',
       });
     }
     const tmpDir = path.join(process.cwd(), 'workspace', 'tmp');

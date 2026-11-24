@@ -5,6 +5,7 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { getH264VideoEncodeArgs } from '../../lib/gpuAcceleration.js';
 
 const snapToFrame = (t, fps) => Math.round(t * fps) / fps;
 
@@ -34,10 +35,7 @@ export async function normalizeIngestMedia({
     '-vf', `fps=${safeFps},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p`,
     '-fps_mode', 'cfr',
     '-r', String(safeFps),
-    '-c:v', 'libx264',
-    '-preset', 'veryfast',
-    '-crf', '18',
-    '-pix_fmt', 'yuv420p',
+    ...getH264VideoEncodeArgs({ preset: 'veryfast', crf: 18, profile: '' }),
     ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-an']),
     '-movflags', '+faststart',
     normalizedVideoPath,
@@ -186,12 +184,7 @@ export async function buildCleanCutVideo({
     ...(hasAudio ? ['-map', '[outa]'] : []),
     '-fps_mode', 'cfr',
     '-r', String(targetFps),
-    '-c:v', 'libx264',
-    '-pix_fmt', 'yuv420p',
-    '-profile:v', 'high',
-    '-preset', 'fast',
-    '-crf', '17',
-    '-threads', process.env.FFMPEG_THREADS || '2',
+    ...getH264VideoEncodeArgs({ preset: 'fast', crf: 17, profile: 'high', threads: process.env.FFMPEG_THREADS || '2' }),
     ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : []),
     '-movflags', '+faststart',
     outputPath,

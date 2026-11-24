@@ -1,0 +1,62 @@
+# Dockerfile.gpu — Scale-to-Zero Google Cloud Run NVIDIA L4 GPU Render Worker
+# Runs ONLY Z Animator & Z Editor heavy renders (Playwright Chromium GPU + FFmpeg NVENC).
+# Deploy with --min-instances=0 so idle cost is $0/month.
+
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+WORKDIR /app
+
+# Install Node.js 22, FFmpeg (with NVENC runtime support), Vulkan/EGL for GPU Chromium, and fonts
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    gnupg \
+    ffmpeg \
+    libvulkan1 \
+    mesa-vulkan-drivers \
+    libegl1 \
+    libgl1 \
+    fonts-noto-color-emoji \
+    fonts-liberation \
+    fonts-dejavu-core \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install production Node dependencies + Playwright Chromium
+COPY package*.json ./
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npm ci --omit=dev \
+    && npx playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy only the server runtime files needed for Z Animator & Z Editor rendering
+COPY server ./server
+COPY services ./services
+COPY .agents ./.agents
+
+# NVIDIA container runtime exposes encode/decode + graphics (Vulkan/EGL) capabilities
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,video,utility,graphics
+
+ENV NODE_ENV=production
+ENV GPU_RENDER_WORKER_MODE=1
+ENV USE_GPU_NVENC=1
+ENV USE_GPU_CHROMIUM=1
+ENV REELS_FFMPEG_PATH=/usr/bin/ffmpeg
+ENV REELS_FFPROBE_PATH=/usr/bin/ffprobe
+ENV PLAYWRIGHT_MAX_CONCURRENCY=2
+ENV RENDER_TABS=4
+ENV FFMPEG_THREADS=4
+ENV PORT=8080
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:${PORT}/health || exit 1
+
+CMD ["node", "server/gpuRenderWorker.js"]
+

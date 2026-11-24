@@ -195,7 +195,7 @@ export type VoiceLang =
 
 export type VideoAspectRatio = "9:16" | "16:9";
 
-export const MAX_AUDIO_STORY_DURATION_SEC = 30;
+export const MAX_AUDIO_STORY_DURATION_SEC = 60;
 
 export interface VoiceTrack {
   id: number | string;

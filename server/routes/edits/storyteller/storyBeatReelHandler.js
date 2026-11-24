@@ -71,8 +71,8 @@ STRICT RULES:
   ]
 }`;
 
-const MAX_STORY_UPLOAD_BYTES = 25 * 1024 * 1024;
-const MAX_STORY_DURATION_SEC = 30.5;
+const MAX_STORY_UPLOAD_BYTES = 40 * 1024 * 1024;
+const MAX_STORY_DURATION_SEC = 60.5;
 
 async function withTimeout(promise, ms, label) {
   let timer = null;
@@ -255,7 +255,7 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       if (measuredDuration > MAX_STORY_DURATION_SEC) {
         return res.status(400).json({
           success: false,
-          error: `Uploaded audio is ${Math.round(measuredDuration)}s — Z Animator max limit is 30s. Please trim to 30s or less.`,
+          error: `Uploaded audio is ${Math.round(measuredDuration)}s — Z Animator max limit is 60s. Please trim to 60s or less.`,
         });
       }
 

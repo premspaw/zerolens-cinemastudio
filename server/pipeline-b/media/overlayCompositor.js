@@ -9,6 +9,12 @@ import { buildSparkRenderHtml } from '../../routes/edits/spark/sparkHtmlBuilder.
 import { probeMediaExact } from './mediaProbe.js';
 import { mixVideoWithSfx, generatePipelineBSoundEffects } from './sfxPlanner.js';
 import { withPlaywrightSlot } from './playwrightQueue.js';
+import {
+  getChromiumLaunchArgs,
+  getH264VideoEncodeArgs,
+  isRemoteGpuWorkerConfigured,
+  fetchGpuWorker,
+} from '../../lib/gpuAcceleration.js';
 
 /**
  * Pass-1 EBU R128 loudnorm measurement for two-pass linear normalization (prevents dynamic pumping on short clips).
@@ -222,6 +228,7 @@ export async function compositeHydrogenFinalMp4({
   sfxPath,
   outputPath,
   captionOverrides = null,
+  skipRemoteGpu = false,
 }) {
   const masterPath = path.join(runDir, 'MasterReel.tsx');
   const reelPath = path.join(runDir, 'TalkingHeadReel.tsx');
@@ -282,7 +289,9 @@ export async function compositeHydrogenFinalMp4({
   }
   sparkCode = applyTimelineOverlayEditsToTsx(sparkCode, timelineDoc);
 
-  const assContent = buildAssFromStateOrOverrides({ state: stateObj, captionOverrides });
+  const assContent = captionOverrides?.rawAssContent
+    ? String(captionOverrides.rawAssContent)
+    : buildAssFromStateOrOverrides({ state: stateObj, captionOverrides });
   const absCleanPath = path.resolve(cleanPath);
   const absSfxPath = sfxPath ? path.resolve(sfxPath) : '';
   const absOutputPath = path.resolve(outputPath);
@@ -321,6 +330,34 @@ export async function compositeHydrogenFinalMp4({
   const overlayHtmlPath = path.join(workDir, 'overlay.html');
 
   const hasSfx = Boolean(absSfxPath && fs.existsSync(absSfxPath) && fs.statSync(absSfxPath).size > 256);
+
+  // Offload heavy Playwright + FFmpeg overlay composite to scale-to-zero Cloud Run GPU worker when configured
+  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured()) {
+    try {
+      const form = new FormData();
+      form.append('cleanVideo', new Blob([fs.readFileSync(absCleanPath)], { type: 'video/mp4' }), 'clean_video.mp4');
+      if (hasSfx) {
+        form.append('sfxAudio', new Blob([fs.readFileSync(absSfxPath)], { type: 'audio/wav' }), 'sfx.wav');
+      }
+      form.append('sparkCode', sparkCode);
+      if (hasAss) form.append('assContent', assContent);
+      const gpuResp = await fetchGpuWorker('/render/z-editor-composite', {
+        body: form,
+        timeoutMs: Math.max(300000, Math.round(duration * 10000)),
+      });
+      if (gpuResp) {
+        const mp4Buf = Buffer.from(await gpuResp.arrayBuffer());
+        if (mp4Buf.length > 1024) {
+          fs.writeFileSync(absOutputPath, mp4Buf);
+          try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+          console.log(`[OVERLAY-COMPOSITOR] ✅ Composited on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
+          return outputPath;
+        }
+      }
+    } catch (gpuErr) {
+      console.warn('[OVERLAY-COMPOSITOR] Remote GPU worker failed, falling back to local CPU:', gpuErr.message);
+    }
+  }
   // Pre-measure two-pass linear loudnorm (-14 LUFS) before opening Playwright so short clips never pump
   const sfxMeasurePreChain =
     '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0';
@@ -398,11 +435,7 @@ export async function compositeHydrogenFinalMp4({
         ...mapAudioArgs,
         '-fps_mode', 'cfr',
         '-r', String(fps),
-        '-c:v', 'libx264',
-        '-profile:v', 'high',
-        '-preset', 'fast',
-        '-crf', '18',
-        '-pix_fmt', 'yuv420p',
+        ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high' }),
         '-movflags', '+faststart',
         absOutputPath
       );
@@ -421,7 +454,7 @@ export async function compositeHydrogenFinalMp4({
 
       browser = await chromium.launch({
         headless: true,
-        args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader'],
+        args: getChromiumLaunchArgs(),
       });
       const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
       const urlQuery = isRawHtml ? '?alpha=1&render=1' : '';

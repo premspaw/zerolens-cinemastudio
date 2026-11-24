@@ -337,13 +337,13 @@ export default function StudioInputConsole({
               </div>
             )}
 
-            {/* Hard Upload Limit Warning Banner (Max 30s / 25 MB in Z Animator) */}
+            {/* Hard Upload Limit Warning Banner (Max 60s / 40 MB in Z Animator) */}
             {studioMode === "create" && audioVoiceoverOverLimit && (
               <div className="w-full px-3.5 py-1.5 bg-rose-500/15 border-b border-rose-500/35 flex items-center justify-between gap-2 text-[11px] text-rose-200">
                 <span className="font-semibold">
-                  {audioVoiceoverDuration && audioVoiceoverDuration > 30.5
-                    ? `Uploaded audio is ${Math.round(audioVoiceoverDuration)}s — Z Animator max limit is 30s. Please trim to 30s or less.`
-                    : "Uploaded file exceeds Z Animator's 25 MB / 30s limit. Please choose a smaller file."}
+                  {audioVoiceoverDuration && audioVoiceoverDuration > 60.5
+                    ? `Uploaded audio is ${Math.round(audioVoiceoverDuration)}s — Z Animator max limit is 60s. Please trim to 60s or less.`
+                    : "Uploaded file exceeds Z Animator's 40 MB / 60s limit. Please choose a smaller file."}
                 </span>
                 <button
                   type="button"
