@@ -60,9 +60,9 @@ const DIRECTOR_TEMPLATES: DirectorTemplate[] = [
     shortLabel: "Talking Head",
     hint: "Voice-synced lines with eye-line pause cues",
     defaultCue: "Eye lock on lens, natural conversational cadence",
-    demoTitle: "ZeroLens Talking-Head Hook",
+    demoTitle: "Zero Edits Reel",
     demoScript:
-      "You record yourself talking. One take, pauses, mistakes, everything.\nOur AI listens to every word and trims the dead air, frame-perfect.\nDrop it into ZeroLens and ship your reel in seconds.",
+      "Now you can just drop your raw video into Zero Edits, and our AI will edit everything for you.\n\nNo more spending hours cutting out awkward pauses, typing captions, or searching for sound effects and background music. Just hit record, talk naturally to your camera, and upload the clip.\n\nWithin seconds, Zero Edits cleans up the dead air and bad takes, then adds smooth transitions, animated captions, motion graphics, sound effects, and music—all automatically.\n\nYou just focus on what you want to say, and your Reel is ready to post.\n\nWant to try it on your next video? Comment ‘ZERO EDITS’ and I’ll send you the link.",
     suggestedPacingWpm: 140,
   },
   {
