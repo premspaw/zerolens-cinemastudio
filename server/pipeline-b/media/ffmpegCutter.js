@@ -5,7 +5,11 @@ import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { getH264VideoEncodeArgs } from '../../lib/gpuAcceleration.js';
+import {
+  fetchGpuWorker,
+  getH264VideoEncodeArgs,
+  isRemoteGpuWorkerConfigured,
+} from '../../lib/gpuAcceleration.js';
 
 const snapToFrame = (t, fps) => Math.round(t * fps) / fps;
 
@@ -117,6 +121,7 @@ export async function buildCleanCutVideo({
   fps = 30,
   width = 0,
   height = 0,
+  skipRemoteGpu = false,
 }) {
   if (!fs.existsSync(rawVideoPath)) {
     throw new Error(`Raw video does not exist at: ${rawVideoPath}`);
@@ -130,6 +135,41 @@ export async function buildCleanCutVideo({
   if (cuttableSegments.length === 0) {
     fs.copyFileSync(rawVideoPath, outputPath);
     return { outputPath, cutCount: 0, duration: 0, fallbackUsed: false };
+  }
+
+  // Offload H.264 jump-cut + zoom + studio voice polish to Modal NVIDIA NVENC GPU worker when configured
+  const rawSizeBytes = fs.statSync(rawVideoPath).size;
+  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured() && rawSizeBytes <= 250 * 1024 * 1024) {
+    try {
+      if (typeof onProgress === 'function') onProgress('CUTTING_MEDIA', 55);
+      const form = new FormData();
+      form.append('rawVideo', new Blob([fs.readFileSync(rawVideoPath)], { type: 'video/mp4' }), 'raw_video.mp4');
+      form.append('edlSegments', JSON.stringify(cuttableSegments));
+      form.append('rawDuration', String(rawDuration || 0));
+      form.append('hasAudio', hasAudio ? '1' : '0');
+      form.append('fps', String(fps || 30));
+      form.append('width', String(width || 0));
+      form.append('height', String(height || 0));
+      const gpuResp = await fetchGpuWorker('/render/z-editor-cut', {
+        method: 'POST',
+        body: form,
+        timeoutMs: 180000,
+      });
+      if (gpuResp && gpuResp.ok) {
+        const ctype = (gpuResp.headers.get('content-type') || '').toLowerCase();
+        if (!ctype.includes('text/html') && !ctype.includes('application/json')) {
+          const buf = Buffer.from(await gpuResp.arrayBuffer());
+          if (buf.length > 4096) {
+            fs.writeFileSync(outputPath, buf);
+            const ms = gpuResp.headers.get('x-render-ms') || '?';
+            console.log(`[FFMPEG-CUTTER] ✅ Offloaded ${cuttableSegments.length} cuts to Modal NVENC GPU worker (${buf.length} bytes in ${ms}ms)`);
+            return { outputPath, cutCount: cuttableSegments.length, fallbackUsed: false, renderedOnGpu: true };
+          }
+        }
+      }
+    } catch (gpuErr) {
+      console.warn('[FFMPEG-CUTTER] Modal GPU cut unavailable, falling back to local CPU:', gpuErr?.message);
+    }
   }
 
   const maxDur = typeof rawDuration === 'number' && rawDuration > 0 ? rawDuration : 9999;

@@ -11,6 +11,7 @@ import crypto from 'crypto';
 import { detectGpuCapabilities } from './lib/gpuAcceleration.js';
 import { renderClayReelToMp4 } from './routes/clayPipelineRenderer.js';
 import { compositeHydrogenFinalMp4 } from './pipeline-b/media/overlayCompositor.js';
+import { buildCleanCutVideo } from './pipeline-b/media/ffmpegCutter.js';
 
 process.env.GPU_RENDER_WORKER_MODE = '1';
 
@@ -169,6 +170,63 @@ app.post(
       if (cleanFile) try { fs.unlinkSync(cleanFile); } catch (_) {}
       if (sfxFile) try { fs.unlinkSync(sfxFile); } catch (_) {}
       return res.status(500).json({ success: false, error: err?.message || 'GPU composite failed' });
+    }
+  }
+);
+
+// ── Z Editor (Pipeline B) NVENC GPU Clean-Cut & Voice Polish Endpoint ───────
+app.post(
+  '/render/z-editor-cut',
+  verifyWorkerSecret,
+  upload.fields([{ name: 'rawVideo', maxCount: 1 }]),
+  async (req, res) => {
+    const startedAt = Date.now();
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zl-gpu-cut-'));
+    const rawFile = req.files?.rawVideo?.[0]?.path || '';
+    try {
+      if (!rawFile || !fs.existsSync(rawFile)) {
+        return res.status(400).json({ success: false, error: 'Missing rawVideo upload' });
+      }
+      const edlSegments = JSON.parse(String(req.body?.edlSegments || '[]'));
+      const rawDuration = Number(req.body?.rawDuration) || 0;
+      const hasAudio = req.body?.hasAudio !== 'false' && req.body?.hasAudio !== '0';
+      const fps = Math.max(24, Math.min(60, Number(req.body?.fps) || 30));
+      const width = Number(req.body?.width) || 0;
+      const height = Number(req.body?.height) || 0;
+      const outputPath = path.join(runDir, 'clean.mp4');
+
+      const result = await buildCleanCutVideo({
+        rawVideoPath: rawFile,
+        edlSegments,
+        outputPath,
+        rawDuration,
+        hasAudio,
+        fps,
+        width,
+        height,
+        skipRemoteGpu: true,
+      });
+      if (result?.fallbackUsed || !fs.existsSync(outputPath) || fs.statSync(outputPath).size < 1024) {
+        throw new Error(result?.stderrTail || 'GPU cut did not produce clean video');
+      }
+
+      const stat = fs.statSync(outputPath);
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Length', stat.size);
+      res.setHeader('x-render-ms', String(Date.now() - startedAt));
+      const stream = fs.createReadStream(outputPath);
+      const cleanup = () => {
+        try { fs.rmSync(runDir, { recursive: true, force: true }); } catch (_) {}
+        if (rawFile) try { fs.unlinkSync(rawFile); } catch (_) {}
+      };
+      stream.on('end', cleanup);
+      stream.on('error', cleanup);
+      return stream.pipe(res);
+    } catch (err) {
+      console.error('[GPU-WORKER] /render/z-editor-cut failed:', err);
+      try { fs.rmSync(runDir, { recursive: true, force: true }); } catch (_) {}
+      if (rawFile) try { fs.unlinkSync(rawFile); } catch (_) {}
+      return res.status(500).json({ success: false, error: err?.message || 'GPU cut failed' });
     }
   }
 );

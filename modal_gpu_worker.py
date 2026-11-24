@@ -31,7 +31,7 @@ image = modal.Image.from_dockerfile(
 
 @app.function(
     image=image,
-    gpu=["T4", "L4"],
+    gpu=["L4", "T4", "A10G"],
     cpu=4.0,
     memory=16384,
     min_containers=0,
