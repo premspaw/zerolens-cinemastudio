@@ -248,6 +248,8 @@ export async function executePipelineBRun({
     rawDuration: probe.duration,
     hasAudio: probe.hasAudio,
     fps: 30,
+    width: probe.width,
+    height: probe.height,
   });
   logEvent('CLEAN_VIDEO_CUT', {
     cleanVideoPath,

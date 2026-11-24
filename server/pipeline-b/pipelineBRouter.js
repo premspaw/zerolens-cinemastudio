@@ -783,6 +783,8 @@ export default function createPipelineBRouter(deps = {}) {
           outputPath: cleanVideoPath,
           rawDuration,
           hasAudio: state.metadata?.hasAudio !== false,
+          width: state.metadata?.width,
+          height: state.metadata?.height,
         });
 
         // Rebuild captions & surviving transcript words on the new editStart..editEnd timeline
