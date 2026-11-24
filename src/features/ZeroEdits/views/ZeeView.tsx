@@ -75,7 +75,7 @@ export default function ZeeView({
       summary:
         "Need real camera takes? Z guides your framing, eye-line, and teleprompter pacing shot by shot.",
       tab: "director",
-      action: "Open Director",
+      action: "Open Teleprompter",
       accent: "#38BDF8",
       icon: <Video size={17} />,
     },
@@ -151,7 +151,7 @@ export default function ZeeView({
         "Clone pacing and visual rhythm from reference reels",
       ],
       tab: "director",
-      cta: "Launch Live Director",
+      cta: "Launch Teleprompter",
       icon: <Film size={18} />,
     },
     {
@@ -237,7 +237,7 @@ export default function ZeeView({
                 onClick={() => onSwitchToTab("director")}
                 className="inline-flex items-center gap-2 rounded-xl border border-[#2A2E3D] bg-[#14161D] px-4 py-3 text-sm font-semibold text-white transition hover:border-[#38BDF8] hover:text-[#38BDF8] cursor-pointer"
               >
-                <Video size={16} /> Live Director
+                <Video size={16} /> Teleprompter
               </button>
 
               <button
@@ -399,7 +399,7 @@ export default function ZeeView({
             Ready to build your next video with Z?
           </p>
           <p className="mt-0.5 text-xs text-[#9EA4B8]">
-            Start with a single prompt in Video Studio, upload footage to analyze, or film with Live Director.
+            Start with a single prompt in Video Studio, upload footage to analyze, or film with Teleprompter.
           </p>
         </div>
 

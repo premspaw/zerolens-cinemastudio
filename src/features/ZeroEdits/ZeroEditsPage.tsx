@@ -35,19 +35,24 @@ export default function ZeroEditsPage() {
   const userProfile = useAppStore((s: any) => s.userProfile);
   const userShorts = useAppStore((s: any) => s.userShorts);
   const [creditsHydrated, setCreditsHydrated] = React.useState(false);
-  React.useEffect(() => {
-    if (storeIsAdmin || Number(userShorts) > 0 || userProfile?.id) {
-      setCreditsHydrated(true);
-      return undefined;
-    }
-    const t = window.setTimeout(() => setCreditsHydrated(true), 1800);
-    return () => window.clearTimeout(t);
-  }, [storeIsAdmin, userShorts, userProfile?.id]);
   const isAdmin = Boolean(
     storeIsAdmin ||
       userProfile?.role === "admin" ||
       userProfile?.email === "premspaw@gmail.com"
   );
+  React.useEffect(() => {
+    const hasLoadedBalance =
+      isAdmin ||
+      Number(userShorts) > 0 ||
+      (Boolean(userProfile?.id) &&
+        (userProfile?.shorts_balance !== undefined || userProfile?.credits !== undefined));
+    if (hasLoadedBalance) {
+      setCreditsHydrated(true);
+      return undefined;
+    }
+    const t = window.setTimeout(() => setCreditsHydrated(true), 2800);
+    return () => window.clearTimeout(t);
+  }, [isAdmin, userShorts, userProfile?.id, userProfile?.shorts_balance, userProfile?.credits]);
 
   React.useEffect(() => {
     if (!isAdmin && (studio.activeHeaderTab === "u" || studio.activeHeaderTab === "script")) {
@@ -220,15 +225,31 @@ export default function ZeroEditsPage() {
     studio.editVideoFileRef.current = videoFile;
     studio.setEditVideoName(videoFile.name);
     applySessionMetadata(fullScriptText, title, duration, preferences);
-    if (preferences?.autoStart) {
+    if (preferences?.autoStart !== false) {
+      let storedPace: string | null = null;
+      let storedTemplate: string | null = null;
+      try {
+        storedPace = sessionStorage.getItem("zeroLens.phoneTakePace");
+        storedTemplate = sessionStorage.getItem("zeroLens.phoneTakeTemplate");
+      } catch {}
+      const resolvedPace =
+        normalizeEditPace(preferences?.cuttingPace) || normalizeEditPace(storedPace) || "fast";
+      const resolvedTemplate =
+        normalizeEditTemplate(preferences?.templateId) ||
+        normalizeEditTemplate(storedTemplate) ||
+        "storyExplainer";
       const desktopKey = `desktop-phone-${Date.now()}`;
       try {
         sessionStorage.setItem("zeroLens.startPhoneEdit", desktopKey);
         sessionStorage.setItem("zeroLens.phoneTakeAutoStart", "1");
-        if (preferences.cuttingPace) sessionStorage.setItem("zeroLens.phoneTakePace", preferences.cuttingPace);
-        if (preferences.templateId) sessionStorage.setItem("zeroLens.phoneTakeTemplate", preferences.templateId);
+        sessionStorage.setItem("zeroLens.phoneTakePace", resolvedPace);
+        sessionStorage.setItem("zeroLens.phoneTakeTemplate", resolvedTemplate);
       } catch {}
-      setReadyForAutoEdit(desktopKey);
+      setPendingAutoEdit({
+        key: desktopKey,
+        cuttingPace: resolvedPace,
+        templateId: resolvedTemplate,
+      });
     }
     recordPageActivity(
       "edit",
@@ -239,7 +260,11 @@ export default function ZeroEditsPage() {
   };
   const receive = React.useRef(openRecordedTake);
   receive.current = openRecordedTake;
-  const [readyForAutoEdit, setReadyForAutoEdit] = React.useState("");
+  const [pendingAutoEdit, setPendingAutoEdit] = React.useState<{
+    key: string;
+    cuttingPace?: "fast" | "normal" | "slow";
+    templateId?: import("./types").AutoEditTemplateId;
+  } | null>(null);
   const applyMetaRef = React.useRef(applySessionMetadata);
   applyMetaRef.current = applySessionMetadata;
 
@@ -321,13 +346,18 @@ export default function ZeroEditsPage() {
         const cachedFile = new File([cached.blob], cached.fileName || "phone-take.webm", {
           type: cached.mimeType || cached.blob.type || "video/webm",
         });
-        setReadyForAutoEdit(id!);
+        const resolvedPace =
+          normalizeEditPace(urlPace) || normalizeEditPace(cached.cuttingPace) || "fast";
+        const resolvedTemplate =
+          normalizeEditTemplate(urlTemplate) ||
+          normalizeEditTemplate(cached.templateId) ||
+          "storyExplainer";
         receive.current(
           cachedFile,
           cached.script,
           cached.title || "Live Reel Take",
           cached.duration || 28,
-          { cuttingPace: cached.cuttingPace, templateId: cached.templateId, autoStart: true }
+          { cuttingPace: resolvedPace, templateId: resolvedTemplate, autoStart: true }
         );
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
@@ -355,16 +385,24 @@ export default function ZeroEditsPage() {
         .join("\n");
       const takeTitle = session?.title || "Live Reel Take";
       const takeDuration = session?.takeSeconds || 28;
+      const resolvedSessionPace =
+        normalizeEditPace(urlPace) ||
+        normalizeEditPace(session?.cuttingPace) ||
+        normalizeEditPace(sessionStorage.getItem("zeroLens.phoneTakePace")) ||
+        "fast";
+      const resolvedSessionTemplate =
+        normalizeEditTemplate(urlTemplate) ||
+        normalizeEditTemplate(session?.templateId) ||
+        normalizeEditTemplate(sessionStorage.getItem("zeroLens.phoneTakeTemplate")) ||
+        "storyExplainer";
       const sessionPrefs = {
-        cuttingPace: session?.cuttingPace,
-        templateId: session?.templateId,
+        cuttingPace: resolvedSessionPace,
+        templateId: resolvedSessionTemplate,
       };
-      if (sessionPrefs.cuttingPace) {
-        try { sessionStorage.setItem("zeroLens.phoneTakePace", sessionPrefs.cuttingPace); } catch {}
-      }
-      if (sessionPrefs.templateId) {
-        try { sessionStorage.setItem("zeroLens.phoneTakeTemplate", sessionPrefs.templateId); } catch {}
-      }
+      try {
+        sessionStorage.setItem("zeroLens.phoneTakePace", resolvedSessionPace);
+        sessionStorage.setItem("zeroLens.phoneTakeTemplate", resolvedSessionTemplate);
+      } catch {}
 
       // Sync script & studio state immediately while video streams in.
       applyMetaRef.current(scriptText, takeTitle, takeDuration, sessionPrefs);
@@ -375,10 +413,15 @@ export default function ZeroEditsPage() {
       }
 
       if (session.takeStorage === "r2") {
+        const safeFileName = session.videoFileName || "phone-take.webm";
         studio.editVideoFileRef.current = null;
-        studio.phoneSourceRef.current = { sessionId: id!, fileName: session.videoFileName };
-        studio.setEditVideoName(session.videoFileName);
-        setReadyForAutoEdit(id!);
+        studio.phoneSourceRef.current = { sessionId: id!, fileName: safeFileName };
+        studio.setEditVideoName(safeFileName);
+        setPendingAutoEdit({
+          key: id!,
+          cuttingPace: resolvedSessionPace,
+          templateId: resolvedSessionTemplate,
+        });
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
         if (window.location.search.includes("phoneTake=")) {
@@ -387,8 +430,7 @@ export default function ZeroEditsPage() {
         return;
       }
       if (cached) {
-        const file = new File([cached.blob], cached.fileName, { type: cached.mimeType });
-        setReadyForAutoEdit(id!);
+        const file = new File([cached.blob], cached.fileName || "phone-take.webm", { type: cached.mimeType || "video/webm" });
         receive.current(file, scriptText, takeTitle, takeDuration, { ...sessionPrefs, autoStart: true });
         sessionStorage.removeItem("zeroLens.phoneTake");
         void deletePhoneTakeFromCache(id!);
@@ -406,7 +448,6 @@ export default function ZeroEditsPage() {
       const file = new File([blob], session.videoFileName || "phone-take.webm", {
         type: blob.type || session.videoType || "video/webm",
       });
-      setReadyForAutoEdit(id!);
       receive.current(file, scriptText, takeTitle, takeDuration, { ...sessionPrefs, autoStart: true });
       sessionStorage.removeItem("zeroLens.phoneTake");
     }
@@ -433,32 +474,37 @@ export default function ZeroEditsPage() {
   }, []);
 
   React.useEffect(() => {
-    if (!readyForAutoEdit || studio.studioMode !== "autoEdit" || !studio.editVideoName) return;
+    if (!pendingAutoEdit || studio.studioMode !== "autoEdit" || !studio.editVideoName) return;
     if (!creditsHydrated) return;
     if (studio.isGenerating || studio.isGeneratingCode) return;
     if (!studio.editVideoFileRef.current && !studio.phoneSourceRef.current) return;
-    const startFlag = sessionStorage.getItem("zeroLens.startPhoneEdit");
-    const autoFlag = sessionStorage.getItem("zeroLens.phoneTakeAutoStart");
-    if (startFlag !== readyForAutoEdit && autoFlag !== "1") return;
 
-    const chosenPace = normalizeEditPace(sessionStorage.getItem("zeroLens.phoneTakePace"));
-    const chosenTemplate = normalizeEditTemplate(sessionStorage.getItem("zeroLens.phoneTakeTemplate"));
+    const chosenPace =
+      pendingAutoEdit.cuttingPace ||
+      normalizeEditPace(sessionStorage.getItem("zeroLens.phoneTakePace")) ||
+      "fast";
+    const chosenTemplate =
+      pendingAutoEdit.templateId ||
+      normalizeEditTemplate(sessionStorage.getItem("zeroLens.phoneTakeTemplate")) ||
+      "storyExplainer";
 
-    sessionStorage.removeItem("zeroLens.startPhoneEdit");
-    sessionStorage.removeItem("zeroLens.phoneTakeAutoStart");
-    sessionStorage.removeItem("zeroLens.phoneTakePace");
-    sessionStorage.removeItem("zeroLens.phoneTakeTemplate");
-    setReadyForAutoEdit("");
+    try {
+      sessionStorage.removeItem("zeroLens.startPhoneEdit");
+      sessionStorage.removeItem("zeroLens.phoneTakeAutoStart");
+      sessionStorage.removeItem("zeroLens.phoneTakePace");
+      sessionStorage.removeItem("zeroLens.phoneTakeTemplate");
+    } catch {}
+    setPendingAutoEdit(null);
     setPhoneError("");
 
-    if (chosenPace) studio.setCuttingPace(chosenPace);
-    if (chosenTemplate) studio.setAutoEditTemplate(chosenTemplate);
+    studio.setCuttingPace(chosenPace);
+    studio.setAutoEditTemplate(chosenTemplate);
     void studio.handleSend(undefined, undefined, {
       cuttingPace: chosenPace,
       autoEditTemplate: chosenTemplate,
     });
   }, [
-    readyForAutoEdit,
+    pendingAutoEdit,
     creditsHydrated,
     studio.studioMode,
     studio.editVideoName,
@@ -705,7 +751,7 @@ export default function ZeroEditsPage() {
                 onClick={() => studio.setActiveHeaderTab("director")}
                 className="rounded-xl bg-[#D5FF40] px-4 py-2.5 text-xs font-bold text-[#0A0B0E] transition hover:brightness-110"
               >
-                Open Director
+                Open Teleprompter
               </button>
               <button
                 type="button"

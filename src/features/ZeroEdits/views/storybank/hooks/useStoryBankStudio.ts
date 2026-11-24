@@ -759,7 +759,11 @@ export function useStoryBankStudio({
           active = false;
           clearInterval(poll);
           if (sess.takeStorage === "r2") {
-            window.location.assign("/edits?stored=1&phoneTake=" + encodeURIComponent(sessionId));
+            const pace = sess.cuttingPace || "fast";
+            const tmpl = sess.templateId || "storyExplainer";
+            window.location.assign(
+              `/edits?stored=1&phoneTake=${encodeURIComponent(sessionId)}&pace=${encodeURIComponent(pace)}&template=${encodeURIComponent(tmpl)}&autoStart=1`
+            );
             return;
           }
           const mediaRes = await fetch(

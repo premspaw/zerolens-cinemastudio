@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  ClipboardPaste,
   Copy,
   Link2,
   Loader2,
@@ -260,9 +261,59 @@ export default function DirectorView({
 
   const [simActiveIndex, setSimActiveIndex] = useState(0);
   const [isSimPlaying, setIsSimPlaying] = useState(false);
+  const [scriptFeedback, setScriptFeedback] = useState<"" | "cleared" | "pasted" | "manual">("");
 
   const handledTakeRef = useRef(false);
   const cloneUrlInputRef = useRef<HTMLInputElement | null>(null);
+  const scriptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const scriptFeedbackTimerRef = useRef<number | null>(null);
+
+  const flashScriptFeedback = (kind: "cleared" | "pasted" | "manual", ms = 1800) => {
+    setScriptFeedback(kind);
+    if (scriptFeedbackTimerRef.current) window.clearTimeout(scriptFeedbackTimerRef.current);
+    scriptFeedbackTimerRef.current = window.setTimeout(() => setScriptFeedback(""), ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (scriptFeedbackTimerRef.current) window.clearTimeout(scriptFeedbackTimerRef.current);
+    };
+  }, []);
+
+  const handleClearScript = () => {
+    setScriptText("");
+    setCustomCues({});
+    setSimActiveIndex(0);
+    setIsSimPlaying(false);
+    flashScriptFeedback("cleared", 1600);
+    window.setTimeout(() => scriptTextareaRef.current?.focus(), 20);
+  };
+
+  const handlePasteScript = async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) {
+          setScriptText(clip.trim());
+          setCustomCues({});
+          setSimActiveIndex(0);
+          setIsSimPlaying(false);
+          setScriptViewMode("text");
+          flashScriptFeedback("pasted", 1800);
+          return;
+        }
+      }
+      // Clipboard empty or API unavailable: clear/focus so user can native-paste immediately
+      setScriptViewMode("text");
+      flashScriptFeedback("manual", 2400);
+      window.setTimeout(() => scriptTextareaRef.current?.focus(), 20);
+    } catch {
+      // Mobile browser blocked clipboard-read permission: focus textarea for native paste
+      setScriptViewMode("text");
+      flashScriptFeedback("manual", 2400);
+      window.setTimeout(() => scriptTextareaRef.current?.focus(), 20);
+    }
+  };
 
   const beats = useMemo(
     () => splitScriptToBeats(scriptText, activeTemplate.defaultCue, customCues),
@@ -896,16 +947,54 @@ export default function DirectorView({
             {/* Script or Beats View (Internal Scroll Only, Zero Outer Height Growth) */}
             {scriptViewMode === "text" ? (
               <div className="flex min-h-0 flex-1 flex-col gap-1.5 pt-2">
+                {/* Quick Script Actions Bar: Always visible on mobile & desktop for 1-tap Paste & Clear */}
+                <div className="flex shrink-0 items-center justify-between gap-2">
+                  <span className="truncate font-mono text-[10px] text-[#7E828E]">
+                    {scriptFeedback === "pasted" ? (
+                      <span className="font-semibold text-[#00FF87]">Script pasted</span>
+                    ) : scriptFeedback === "cleared" ? (
+                      <span className="font-semibold text-[#D5FF40]">Cleared · ready to paste</span>
+                    ) : scriptFeedback === "manual" ? (
+                      <span className="font-semibold text-[#D5FF40]">Tap inside box &amp; paste</span>
+                    ) : (
+                      `${totalWords} words · ~${totalSec}s`
+                    )}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handlePasteScript()}
+                      aria-label="Paste script from clipboard"
+                      title="Paste copied script"
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-2.5 text-[11px] font-semibold text-[#D5FF40] transition-colors hover:bg-[#D5FF40] hover:text-[#0A0B0E] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                    >
+                      <ClipboardPaste size={12} />
+                      <span>Paste</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearScript}
+                      disabled={!scriptText.trim()}
+                      aria-label="Clear script"
+                      title="Clear script"
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 text-[11px] font-semibold text-[#C0C2B8] transition-colors hover:border-[#FF3B5C]/60 hover:bg-[#FF3B5C]/10 hover:text-[#FF3B5C] active:scale-[0.96] disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                      <span>Clear</span>
+                    </button>
+                  </div>
+                </div>
                 <textarea
+                  ref={scriptTextareaRef}
                   value={scriptText}
                   onChange={(e) => setScriptText(e.target.value)}
-                  placeholder="Write your script here. Start a new line for each sentence or camera cue."
+                  placeholder="Write or paste your script here. Start a new line for each sentence or camera cue."
                   aria-label="Full spoken script"
                   enterKeyHint="enter"
                   className="min-h-0 w-full flex-1 resize-none rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-3.5 text-base leading-relaxed text-white placeholder-[#7E828E] outline-none focus:border-[#D5FF40] md:text-[15px]"
                 />
                 <p className="shrink-0 font-mono text-[10px] text-[#7E828E]">
-                  Write naturally. Every line flows into your teleprompter automatically.
+                  Write or paste naturally. Every line flows into your teleprompter automatically.
                 </p>
               </div>
             ) : (
@@ -1274,7 +1363,7 @@ export default function DirectorView({
               <div className="rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[9px] font-bold uppercase text-[#C0C2B8]">
-                    Live Gemini 3.8 Camera Director
+                    Live Gemini 3.8 AI Teleprompter
                   </span>
                   <span className="font-mono text-[9px] text-[#00FF87]">
                     Hands-Free Voice Ready

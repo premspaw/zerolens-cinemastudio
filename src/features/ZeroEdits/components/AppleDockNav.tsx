@@ -103,7 +103,7 @@ export const DOCK_TABS: DockTabItem[] = [
   },
   {
     id: "director",
-    label: "Director",
+    label: "Prompter",
     sublabel: "Teleprompter & Shoot",
     icon: (isActive) => (
       <Icon3DClapper

@@ -100,7 +100,7 @@ const TELEPROMPTER_STYLE_OPTIONS: { id: string; label: string }[] = [
 
 export default function MobileRecordPage() {
   const [beats, setBeats] = useState<Beat[]>([]);
-  const [title, setTitle] = useState("Camera Director");
+  const [title, setTitle] = useState("Teleprompter");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -318,7 +318,7 @@ export default function MobileRecordPage() {
           setStyleBlueprint(s.styleBlueprint || null);
           if (s.referenceUrl) setReferenceUrl(s.referenceUrl);
           setBeats(s.beats || []);
-          setTitle(s.title || "Camera Director");
+          setTitle(s.title || "Teleprompter");
           setSent(!!s.hasVideo);
           if (!s.hasVideo) {
             updateSessionStatus("mobile_connected").catch(() => {});
@@ -1606,9 +1606,9 @@ export default function MobileRecordPage() {
         localStorage.setItem("zeroLens.teleprompter.pace", editPace);
         localStorage.setItem("zeroLens.teleprompter.style", editStyle);
       } catch {}
-      void savePhoneTakeToCache({ sessionId: session, blob: take, fileName, mimeType: normalizedMime,
+      await savePhoneTakeToCache({ sessionId: session, blob: take, fileName, mimeType: normalizedMime,
         script: beats.map((beat) => beat.spokenLine).join("\n"), title, duration, nonce,
-        cuttingPace: editPace, templateId: editStyle });
+        cuttingPace: editPace, templateId: editStyle }).catch(() => {});
       let privateTake = false;
       try {
         const plan = await post("prepare", { size: take.size, type: normalizedMime, nonce, duration, cuttingPace: editPace, templateId: editStyle });
@@ -1662,7 +1662,7 @@ export default function MobileRecordPage() {
           <div>
             <div className="flex items-center gap-1.5">
               <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#D5FF40]">
-                Live Director
+                Teleprompter
               </span>
               <span className="rounded-full bg-white/10 px-1.5 py-0.2 font-mono text-[8px] font-bold text-white">
                 9:16
@@ -1766,7 +1766,9 @@ export default function MobileRecordPage() {
             <button
               type="button"
               onClick={() => {
-                location.assign("/edits?phoneTake=" + encodeURIComponent(session));
+                location.assign(
+                  `/edits?phoneTake=${encodeURIComponent(session)}&pace=${encodeURIComponent(editPace)}&template=${encodeURIComponent(editStyle)}&autoStart=1`
+                );
               }}
               className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#D5FF40] py-3.5 font-mono text-xs font-black uppercase text-[#0A0B0E] shadow-lg shadow-[#D5FF40]/20 hover:bg-[#C0EC2B] transition active:scale-98 cursor-pointer"
             >
@@ -1819,7 +1821,7 @@ export default function MobileRecordPage() {
                   <Camera size={28} />
                 </span>
                 <p className="font-['Space_Grotesk'] text-base font-bold text-white mb-1">
-                  ZeroLens Director
+                  ZeroLens Teleprompter
                 </p>
                 <p className="text-xs text-zinc-400 max-w-xs mb-5">
                   Open your camera to frame your shot and record.

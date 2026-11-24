@@ -1439,7 +1439,11 @@ export function useScriptRoom({
         setMobileStatus(session.status);
         if (session.status === "completed" && session.hasVideo) {
           if (session.takeStorage === "r2") {
-            window.location.assign("/edits?stored=1&phoneTake=" + encodeURIComponent(mobileSessionId));
+            const pace = session.cuttingPace || "fast";
+            const tmpl = session.templateId || "storyExplainer";
+            window.location.assign(
+              `/edits?stored=1&phoneTake=${encodeURIComponent(mobileSessionId)}&pace=${encodeURIComponent(pace)}&template=${encodeURIComponent(tmpl)}&autoStart=1`
+            );
             return;
           }
           const mediaResponse = await fetch(
