@@ -433,7 +433,7 @@ export async function compositeHydrogenFinalMp4({
         '-filter_complex', filterGraphs.join(';'),
         '-map', '[outv]',
         ...mapAudioArgs,
-        '-fps_mode', 'cfr',
+        '-vsync', 'cfr',
         '-r', String(fps),
         ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high' }),
         '-movflags', '+faststart',

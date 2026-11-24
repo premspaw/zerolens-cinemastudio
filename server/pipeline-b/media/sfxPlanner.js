@@ -656,7 +656,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
       '-filter_complex', filterComplex,
       '-map', '[vout]',
       ...(hasSfx ? ['-map', '[aout]'] : ['-map', '0:a?']),
-      '-fps_mode', 'cfr',
+      '-vsync', 'cfr',
       '-r', '30',
       '-c:v', 'libx264',
       '-profile:v', 'high',
