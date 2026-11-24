@@ -363,7 +363,7 @@ export function generateModularReelBundle({
     '  return (',
     "    <div data-master-stage=\"1\" style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent', pointerEvents: 'none', overflow: 'hidden', opacity: beatOpacity }}>",
     '        {s.local ? (',
-    "          <div style={{ position: 'absolute', left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, overflow: 'visible' }}>",
+    "          <div style={{ position: 'absolute', left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, overflow: 'hidden', borderRadius: 16 }}>",
     '            <BeatErrorBoundary><C t={t} p={pVal} W={s.box.w} H={s.box.h} /></BeatErrorBoundary>',
     '          </div>',
     '        ) : (',

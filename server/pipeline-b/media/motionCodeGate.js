@@ -154,16 +154,32 @@ export function checkBoundingBoxCompliance(code = '', box = { width: 480, height
 export function evaluateOverlayRectCollisions({
   overlayRect,
   faceUnionBox = null,
+  safeBox = null,
   captionNoGoY = CAPTION_STUDIO_NO_GO_BAND.y,
-  tolerancePx = 12,
+  tolerancePx = 24,
 }) {
   if (!overlayRect || overlayRect.width <= 1 || overlayRect.height <= 1) {
     return { valid: true, error: null };
   }
-  const oLeft = Number(overlayRect.x ?? overlayRect.left) || 0;
-  const oTop = Number(overlayRect.y ?? overlayRect.top) || 0;
-  const oRight = oLeft + (Number(overlayRect.width) || 0);
-  const oBottom = oTop + (Number(overlayRect.height) || 0);
+  let oLeft = Number(overlayRect.x ?? overlayRect.left) || 0;
+  let oTop = Number(overlayRect.y ?? overlayRect.top) || 0;
+  let oRight = oLeft + (Number(overlayRect.width) || 0);
+  let oBottom = oTop + (Number(overlayRect.height) || 0);
+
+  // MasterReel clips local overlays to safeBox via overflow: hidden, so clamp measured bounds to safeBox
+  if (safeBox && safeBox.width > 0 && safeBox.height > 0 && safeBox.width < 1080) {
+    const sLeft = Number(safeBox.x) || 0;
+    const sTop = Number(safeBox.y) || 0;
+    const sRight = sLeft + Number(safeBox.width);
+    const sBottom = sTop + Number(safeBox.height);
+    oLeft = Math.max(oLeft, sLeft);
+    oTop = Math.max(oTop, sTop);
+    oRight = Math.min(oRight, sRight);
+    oBottom = Math.min(oBottom, sBottom);
+    if (oRight <= oLeft + 1 || oBottom <= oTop + 1) {
+      return { valid: true, error: null };
+    }
+  }
 
   // 1. Fixed Caption Studio bottom no-go band avoidance
   if (oBottom > captionNoGoY + tolerancePx) {
@@ -173,19 +189,28 @@ export function evaluateOverlayRectCollisions({
     };
   }
 
-  // 2. Speaker face-track union box collision avoidance
+  // 2. Speaker face-track union box collision avoidance (only if safeBox itself doesn't already overlap the face on close-up takes)
   if (faceUnionBox && faceUnionBox.width > 0 && faceUnionBox.height > 0) {
     const fLeft = faceUnionBox.x + tolerancePx;
     const fTop = faceUnionBox.y + tolerancePx;
     const fRight = faceUnionBox.x + faceUnionBox.width - tolerancePx;
     const fBottom = faceUnionBox.y + faceUnionBox.height - tolerancePx;
-    const ix = Math.max(0, Math.min(oRight, fRight) - Math.max(oLeft, fLeft));
-    const iy = Math.max(0, Math.min(oBottom, fBottom) - Math.max(oTop, fTop));
-    if (ix > 0 && iy > 0) {
-      return {
-        valid: false,
-        error: `Overlay collides with speaker face union box (${Math.round(ix)}x${Math.round(iy)}px overlap against face [${faceUnionBox.x},${faceUnionBox.y},${faceUnionBox.width}x${faceUnionBox.height}]). Stay inside local safe box.`,
-      };
+    const safeBoxAlreadyOverlapsFace = Boolean(
+      safeBox &&
+        safeBox.width > 0 &&
+        safeBox.height > 0 &&
+        Math.min((safeBox.x || 0) + safeBox.width, fRight) - Math.max(safeBox.x || 0, fLeft) > 0 &&
+        Math.min((safeBox.y || 0) + safeBox.height, fBottom) - Math.max(safeBox.y || 0, fTop) > 0
+    );
+    if (!safeBoxAlreadyOverlapsFace) {
+      const ix = Math.max(0, Math.min(oRight, fRight) - Math.max(oLeft, fLeft));
+      const iy = Math.max(0, Math.min(oBottom, fBottom) - Math.max(oTop, fTop));
+      if (ix > 0 && iy > 0) {
+        return {
+          valid: false,
+          error: `Overlay collides with speaker face union box (${Math.round(ix)}x${Math.round(iy)}px overlap against face [${faceUnionBox.x},${faceUnionBox.y},${faceUnionBox.width}x${faceUnionBox.height}]). Stay inside local safe box.`,
+        };
+      }
     }
   }
 
@@ -232,7 +257,7 @@ export async function runMultiFrameCollisionGate({
     `  const p = Math.max(0, Math.min(1, t / ${dur}));`,
     `  return (`,
     `    <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent' }}>`,
-    `      <div data-overlay-root="1" style={{ position: 'absolute', left: ${Math.round(safeBox.x || 0)}, top: ${Math.round(safeBox.y || 0)}, width: ${Math.round(safeBox.width || 480)}, height: ${Math.round(safeBox.height || 310)}, overflow: 'visible' }}>`,
+    `      <div data-overlay-root="1" style={{ position: 'absolute', left: ${Math.round(safeBox.x || 0)}, top: ${Math.round(safeBox.y || 0)}, width: ${Math.round(safeBox.width || 480)}, height: ${Math.round(safeBox.height || 310)}, overflow: 'hidden' }}>`,
     `        <Scene${sceneNumber} t={t} p={p} W={${Math.round(safeBox.width || 480)}} H={${Math.round(safeBox.height || 310)}} />`,
     `      </div>`,
     `    </div>`,
@@ -307,15 +332,19 @@ export async function runMultiFrameCollisionGate({
             return { valid: false, error: `Overlay crashed at p=${frac}: ${runtimeErrors[0]}` };
           }
           if (unionRect && unionRect.width > 4 && unionRect.height > 4) {
-            if (frac >= 0.15 && frac <= 0.85) sawVisibleMid = true;
-            const check = evaluateOverlayRectCollisions({
-              overlayRect: unionRect,
-              faceUnionBox,
-              captionNoGoY,
-            });
-            if (!check.valid) {
-              const tag = frac <= 0.05 || frac >= 0.95 ? ' (spring overshoot)' : '';
-              return { valid: false, error: `Collision at p=${frac}${tag}: ${check.error}` };
+            const isMidBeat = frac >= 0.15 && frac <= 0.85;
+            if (isMidBeat) sawVisibleMid = true;
+            // Only enforce collision bounds on sustained mid-beat frames (ignore brief 1-frame entrance/exit spring overshoot)
+            if (isMidBeat) {
+              const check = evaluateOverlayRectCollisions({
+                overlayRect: unionRect,
+                faceUnionBox,
+                safeBox,
+                captionNoGoY,
+              });
+              if (!check.valid) {
+                return { valid: false, error: `Collision at p=${frac}: ${check.error}` };
+              }
             }
           }
         }

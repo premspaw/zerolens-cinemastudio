@@ -174,6 +174,20 @@ export function useTalkingHeadStudio({
 
   // Always use the clean cut video as the source for the unified template + live CC canvas stage
   const activeVideoSrc = isLocalBlobSource ? rawCleanSource : (serverCleanUrl || resolvedCleanUrl || serverFinalUrl || finalVideoUrl);
+  const videoFallbackSources = useMemo(() => {
+    const rawList = isLocalBlobSource
+      ? [rawCleanSource, serverCleanUrl, resolvedCleanUrl, serverFinalUrl, finalVideoUrl]
+      : [serverCleanUrl, resolvedCleanUrl, serverFinalUrl, finalVideoUrl];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const url of rawList) {
+      if (typeof url === "string" && url.trim() && !seen.has(url.trim())) {
+        seen.add(url.trim());
+        out.push(url.trim());
+      }
+    }
+    return out;
+  }, [isLocalBlobSource, rawCleanSource, serverCleanUrl, resolvedCleanUrl, serverFinalUrl, finalVideoUrl]);
 
   const effectiveSfxUrl = soundEffectsEnabled
     ? (soundEffectsUrl ||
@@ -1533,6 +1547,7 @@ export function useTalkingHeadStudio({
     togglePlay,
     topic,
     userScenes,
+    videoFallbackSources,
     videoRef
   };
 }
