@@ -12,12 +12,13 @@ import {
   Icon3DBook,
   Icon3DClapper,
   Icon3DEditStudio,
+  Icon3DLayers,
   Icon3DShare,
   Icon3DUser,
   Icon3DZee,
 } from "./SketchDirectorIcons";
 
-export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "post";
+export type HeaderTab = "z" | "u" | "script" | "director" | "edit" | "capsule" | "post";
 
 export interface DockTabItem {
   id: HeaderTab;
@@ -129,6 +130,21 @@ export const DOCK_TABS: DockTabItem[] = [
       />
     ),
     accent: "#D5FF40",
+  },
+  {
+    id: "capsule",
+    label: "Capsule",
+    sublabel: "Motion Sandbox Lab",
+    icon: (isActive) => (
+      <Icon3DLayers
+        className={`shrink-0 transition-transform duration-200 ${
+          isActive
+            ? "size-[18px] scale-110 drop-shadow-[0_2px_6px_rgba(16,185,129,0.5)]"
+            : "size-[15px] opacity-85 group-hover:scale-105 group-hover:opacity-100"
+        }`}
+      />
+    ),
+    accent: "#00FF87",
   },
   {
     id: "post",

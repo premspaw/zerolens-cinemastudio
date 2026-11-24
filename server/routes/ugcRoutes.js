@@ -858,7 +858,8 @@ Return ONLY valid JSON.`
             const user=await requireAuth(req);
             const { script, sceneVideos, bgMusicPath, bgMusicUrl, voiceTrackUrl, nodeId, duration, voiceoverAudio, soundEffectsAudio, nativeAudio = false, sceneTrims = [], storyId, aspectRatio = '9:16', resolution = '720p' } = req.body;
             const validAspectRatio = aspectRatio === '16:9' ? '16:9' : '9:16';
-            const validResolution = String(resolution || '720p').toLowerCase() === '1080p' ? '1080p' : '720p';
+            const rawExportRes = String(resolution || '720p').toLowerCase().trim();
+            const validResolution = rawExportRes === '1080p' ? '1080p' : (rawExportRes === '360p' || rawExportRes === '320p') ? '360p' : '720p';
             validateExportInput({ script, sceneVideos, bgMusicPath, nodeId });
             if (!script || !sceneVideos || !sceneVideos.length) {
                 throw new Error("Missing script or scene videos for compilation");
@@ -1781,25 +1782,26 @@ Return ONLY valid JSON.`
             segments: Array.isArray(audio.segments) ? audio.segments.slice(0, 12) : [],
             transcript: typeof audio.transcript === 'string' ? audio.transcript.slice(0, 20_000) : '',
         } : null;
-        if (typeof input !== 'string' || (!input.trim() && !(safeAudio?.role === 'voice' && (safeAudio.url || safeAudio.segments.length))) || input.length > 100_000) {
-            return { errorStatus: 400, error: 'Enter a topic, brief, or script up to 100,000 characters.' };
+        const hasStoryboardRef = Array.isArray(references) && references.some((r) => r && (r.url || r.imageUrl));
+        if (typeof input !== 'string' || (!input.trim() && !hasStoryboardRef && !(safeAudio?.role === 'voice' && (safeAudio.url || safeAudio.segments.length))) || input.length > 100_000) {
+            return { errorStatus: 400, error: 'Enter a topic, brief, storyboard, or script up to 100,000 characters.' };
         }
         if (!Number.isFinite(totalDuration) || totalDuration < 3 || totalDuration > 60) {
             return { errorStatus: 400, error: 'Pipeline C story duration must be between 3 and 60 seconds.' };
         }
-        if (!Array.isArray(beatDurations) || beatDurations.length < 1 || beatDurations.length > 20 || beatDurations.some((item) => !Number.isFinite(Number(item)) || Number(item) < 3 || Number(item) > 15) || Math.abs(beatDurations.reduce((sum, item) => sum + Number(item), 0) - totalDuration) > 0.01) {
+        if (!Array.isArray(beatDurations) || beatDurations.length < 1 || beatDurations.length > 40 || beatDurations.some((item) => !Number.isFinite(Number(item)) || Number(item) < 1 || Number(item) > 15) || Math.abs(beatDurations.reduce((sum, item) => sum + Number(item), 0) - totalDuration) > 0.05) {
             return { errorStatus: 400, error: 'Provide valid timed beats that add up to the selected video duration.' };
         }
         return {
             args: {
-                input: input.trim(),
+                input: input.trim() || 'Analyze the uploaded storyboard/reference image(s) and create a faithful scene-by-scene storyboard plan matching the exact visual vibe, characters, locations, and products.',
                 duration: totalDuration,
                 beatDurations: beatDurations.map(Number),
                 templateId: normalizePipelineCTemplateId(templateId),
                 templateSettings: templateSettings && typeof templateSettings === 'object' ? templateSettings : {},
                 userOverrides: userOverrides && typeof userOverrides === 'object' ? userOverrides : {},
                 inputType: typeof inputType === 'string' ? inputType.slice(0, 40) : 'topic_or_brief',
-                contentSource: ['brief', 'script', 'audio'].includes(String(contentSource || '').toLowerCase()) ? String(contentSource).toLowerCase() : undefined,
+                contentSource: ['brief', 'script', 'storyboard', 'audio'].includes(String(contentSource || '').toLowerCase()) ? String(contentSource).toLowerCase() : undefined,
                 styleSource: ['none', 'preset', 'text', 'reference_images'].includes(String(styleSource || '').toLowerCase()) ? String(styleSource).toLowerCase() : undefined,
                 styleText: typeof styleText === 'string' ? styleText.slice(0, 4000) : '',
                 audio: safeAudio,

@@ -14,6 +14,7 @@ import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
+import { parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import { buildNicheHookContext } from '../constants/hookLibrary';
 import { SCRIPT_TONES } from '../constants/scriptTones';
 import { VIDEO_STYLES, SCENE_STYLES, MULTI_SHOT_PRESETS, MULTI_REF_PROMPT_SYSTEM, MULTI_REF_VOICE_DELIVERY, UGC_VIDEO_PROMPT_SYSTEM, getCameraPreset } from '../constants/videoStyles';
@@ -569,8 +570,9 @@ Return a detailed JSON with:
       }
     } else {
       // Plain text pasted by the user should still become consecutive clips.
-      const totalSeconds = parseInt(scriptDuration) || (isOmni ? 20 : 16);
-      const targetSceneCount = Math.max(1, Math.ceil(totalSeconds / sceneDuration));
+      const totalSeconds = isOmni ? parseUgcDurationSec(scriptDuration, 15) : (parseInt(scriptDuration) || 16);
+      const omniClipDurations = isOmni ? getUgcClipDurations(totalSeconds) : [];
+      const targetSceneCount = isOmni ? omniClipDurations.length : Math.max(1, Math.ceil(totalSeconds / sceneDuration));
 
       const wordCount = (value: string) => value.trim().split(/\s+/).filter(Boolean).length;
       let units = (text.match(/[^.!?]+[.!?]+(?:["')\]]*)?|[^.!?]+$/g) || [])
@@ -611,10 +613,13 @@ Return a detailed JSON with:
         return dialogue;
       });
 
+      let splitTimeCursor = 0;
       for (let i = 0; i < targetSceneCount; i++) {
         const chunk = sceneDialogues[i];
-        const startTime = newScenes.length * sceneDuration;
-        const timeStr = `${Math.floor(startTime / 60)}:${(startTime % 60).toString().padStart(2, '0')} - ${Math.floor((startTime + sceneDuration) / 60)}:${((startTime + sceneDuration) % 60).toString().padStart(2, '0')}`;
+        const segDur = isOmni ? (omniClipDurations[i] || sceneDuration) : sceneDuration;
+        const startTime = splitTimeCursor;
+        splitTimeCursor += segDur;
+        const timeStr = `${Math.floor(startTime / 60)}:${(startTime % 60).toString().padStart(2, '0')} - ${Math.floor((startTime + segDur) / 60)}:${((startTime + segDur) % 60).toString().padStart(2, '0')}`;
         newScenes.push({
           id: (newScenes.length + 1).toString(),
           text: chunk,

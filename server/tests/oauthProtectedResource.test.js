@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MCP_ISSUER, MCP_RESOURCE, getOAuthMetadata, getProtectedResourceMetadata, handleJwksGet } from '../mcp/auth/oauthHandler.js';
+import crypto from 'node:crypto';
+import {
+    MCP_ISSUER,
+    MCP_RESOURCE,
+    getOAuthMetadata,
+    getProtectedResourceMetadata,
+    handleJwksGet,
+    handleAuthorizeGet,
+    handleAuthorizePost,
+    handleTokenPost,
+    verifyAccessToken,
+} from '../mcp/auth/oauthHandler.js';
 import { protectedResourceChallengeMiddleware } from '../mcp/auth/mcpAuthMiddleware.js';
 
 test('getProtectedResourceMetadata conforms to RFC 9728 for root and /api/mcp resources', () => {
@@ -92,5 +103,141 @@ test('protectedResourceChallengeMiddleware preserves existing WWW-Authenticate h
     protectedResourceChallengeMiddleware({}, okRes, () => {});
     okRes.writeHead(200);
     assert.equal(okRes.getHeader('www-authenticate'), undefined);
+});
+
+test('OAuth supports confidential provided client without PKCE, trailing-slash resources, and padded S256', async () => {
+    const prev = {
+        ZEROLENS_MCP_SECRET: process.env.ZEROLENS_MCP_SECRET,
+        OPENAI_APP_CLIENT_ID: process.env.OPENAI_APP_CLIENT_ID,
+        OPENAI_APP_CLIENT_SECRET: process.env.OPENAI_APP_CLIENT_SECRET,
+    };
+    process.env.ZEROLENS_MCP_SECRET = 'fixture-secret-at-least-32-bytes-tests-only';
+    process.env.OPENAI_APP_CLIENT_ID = 'zerolens-chatgpt-app';
+    process.env.OPENAI_APP_CLIENT_SECRET = 'fixture-client-secret-value';
+
+    const makeRes = () => ({
+        code: 200,
+        headers: {},
+        status(n) { this.code = n; return this; },
+        setHeader(k, v) { this.headers[k.toLowerCase()] = v; },
+        json(v) { this.body = v; return this; },
+        send(v) { this.body = v; return this; },
+        redirect(v) { this.location = v; return this; },
+    });
+    const authDeps = {
+        createOAuthAuthClient: () => ({
+            auth: {
+                signInWithPassword: async () => ({
+                    data: { user: { id: 'user-1', email: 'creator@zerolens.in' } },
+                    error: null,
+                }),
+            },
+        }),
+    };
+
+    try {
+        // 1. Confidential provided client without PKCE + trailing slash resource
+        const getRes = makeRes();
+        const query = {
+            client_id: 'zerolens-chatgpt-app',
+            redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+            response_type: 'code',
+            state: 'state-123',
+            resource: `${MCP_RESOURCE}/`,
+        };
+        await handleAuthorizeGet({ query }, getRes);
+        assert.equal(getRes.code, 200);
+        const cookie = getRes.headers['set-cookie'].split(';')[0];
+        const csrf = cookie.slice(cookie.indexOf('=') + 1);
+
+        const postRes = makeRes();
+        await handleAuthorizePost({
+            headers: { cookie },
+            body: { ...query, csrf, email: 'creator@zerolens.in', password: 'secret' },
+        }, postRes, authDeps);
+        assert.equal(postRes.code, 200);
+        const code = new URL(postRes.location).searchParams.get('code');
+        assert.ok(code);
+
+        const basic = Buffer.from('zerolens-chatgpt-app:fixture-client-secret-value').toString('base64');
+        const tokenRes = makeRes();
+        await handleTokenPost({
+            headers: { authorization: `Basic ${basic}` },
+            body: {
+                grant_type: 'authorization_code',
+                code,
+                redirect_uri: query.redirect_uri,
+                resource: MCP_RESOURCE,
+            },
+        }, tokenRes);
+        assert.equal(tokenRes.code, 200);
+        assert.equal(verifyAccessToken(tokenRes.body.access_token).sub, 'user-1');
+
+        // 2. Padded S256 challenge is accepted
+        const verifier = 'v'.repeat(43);
+        const paddedChallenge = `${crypto.createHash('sha256').update(verifier).digest('base64url')}=`;
+        const pkceRes = makeRes();
+        await handleAuthorizeGet({
+            query: { ...query, code_challenge: paddedChallenge, code_challenge_method: 'S256' },
+        }, pkceRes);
+        assert.equal(pkceRes.code, 200);
+
+        // 3. Plain challenge method is still rejected
+        const plainRes = makeRes();
+        await handleAuthorizeGet({
+            query: { ...query, code_challenge: verifier, code_challenge_method: 'plain' },
+        }, plainRes);
+        assert.equal(plainRes.code, 400);
+
+        // 4. Public client (no secret) still requires PKCE
+        delete process.env.OPENAI_APP_CLIENT_SECRET;
+        const pubRes = makeRes();
+        await handleAuthorizeGet({ query }, pubRes);
+        assert.equal(pubRes.code, 400);
+
+        // 5. Legacy cached OpenAI DCR client_id (zl_<43-char>) works with OpenAI redirect + S256 PKCE, rejects attacker redirect or missing PKCE
+        const legacyId = 'zl_giXZldeaSdmDML3gIM4rW141yXCbS7ugKvB2p7tOTaM';
+        const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+        const legacyOk = makeRes();
+        await handleAuthorizeGet({
+            query: {
+                client_id: legacyId,
+                redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+                response_type: 'code',
+                code_challenge: challenge,
+                code_challenge_method: 'S256',
+                resource: MCP_RESOURCE,
+                state: 'openai_platform_oauth_relay__test',
+            },
+        }, legacyOk);
+        assert.equal(legacyOk.code, 200);
+
+        const legacyBadRedirect = makeRes();
+        await handleAuthorizeGet({
+            query: {
+                client_id: legacyId,
+                redirect_uri: 'https://attacker.invalid/cb',
+                response_type: 'code',
+                code_challenge: challenge,
+                code_challenge_method: 'S256',
+            },
+        }, legacyBadRedirect);
+        assert.equal(legacyBadRedirect.code, 400);
+
+        const legacyNoPkce = makeRes();
+        await handleAuthorizeGet({
+            query: {
+                client_id: legacyId,
+                redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+                response_type: 'code',
+            },
+        }, legacyNoPkce);
+        assert.equal(legacyNoPkce.code, 400);
+    } finally {
+        for (const [k, v] of Object.entries(prev)) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        }
+    }
 });
 

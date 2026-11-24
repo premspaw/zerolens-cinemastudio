@@ -802,6 +802,6 @@ export function formatOmniFlash12Prompt({
     `- Ending frame state: ${endingState}`,
     '',
     '[NEGATIVE CONSTRAINTS]',
-    '- No camera stutter, no morphing hands or faces, no logo distortion, no unnatural physical physics, no abrupt scene warping.',
+    '- Natural real-time speed with true 9.8 m/s² Earth gravity, planted heel-to-toe footsteps (no foot-sliding), rigid unwarped building architecture and perspective lines, and 100% invariant human skeletal anatomy, face, and five-fingered hands while walking, turning, or spinning. No camera stutter, no morphing hands or faces, no logo distortion, no floating objects, no captions, no invented music.',
   ].join('\n');
 }

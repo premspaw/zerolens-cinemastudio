@@ -18,7 +18,17 @@ export type FormatType =
   | "toon3d"
   | "motion3d"
   | "stickman"
-  | "fable_cutout_story";
+  | "fable_cutout_story"
+  | "newsroom"
+  | "vox"
+  | "appleKeynote"
+  | "kurzgesagt"
+  | "chalkboard"
+  | "logo3d"
+  | "gourmetDish"
+  | "mascot3d"
+  | "deviceMockup3d"
+  | "universalExplainer";
 
 export type TimingType = "5s" | "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
 
@@ -455,6 +465,41 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "5-layer cutout diorama storytelling with dynamic per-beat palette shifts",
     font: "Instrument Serif, Inter",
   },
+  newsroom: {
+    bg: "#F7F4EB",
+    paper: "#FFFDF9",
+    accent: "#B91C1C",
+    effect: "Clean newsroom broadsheet: off-white paper, deep red masthead & highlight pans, serif headline + sans body, linked facts & source card",
+    font: "Playfair Display, Inter",
+  },
+  vox: {
+    bg: "#F4EFE4",
+    paper: "#FFFDF8",
+    accent: "#FFE600",
+    effect: "Vox documentary editorial: archival paper grain, yellow marker sweeps, annotated maps, elbow callouts & live data charts",
+    font: "Playfair Display, JetBrains Mono",
+  },
+  appleKeynote: {
+    bg: "#000000",
+    paper: "#12141B",
+    accent: "#2997FF",
+    effect: "Apple Keynote OLED obsidian stage, titanium silicon chip reveal, glass sheen & staggered bento spec grid",
+    font: "Inter, SF Pro Display",
+  },
+  kurzgesagt: {
+    bg: "#0B1026",
+    paper: "#161E45",
+    accent: "#FFD166",
+    effect: "Kurzgesagt vibrant flat-vector cosmic skies, orbiting planets, friendly geometric mascot & energy rings",
+    font: "Plus Jakarta Sans, Montserrat",
+  },
+  chalkboard: {
+    bg: "#10151C",
+    paper: "#19222D",
+    accent: "#58C4DD",
+    effect: "3Blue1Brown slate blackboard, animated chalk axes & curves, live tangent vectors & boxed theorems",
+    font: "Playfair Display, JetBrains Mono",
+  },
 };
 
 export const FORMAT_OPTIONS: {
@@ -470,6 +515,41 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Auto",
     swatch: "linear-gradient(135deg, #D5FF40 0%, #00D9FF 100%)",
     desc: "AI decides theme & style",
+  },
+  {
+    id: "vox",
+    label: "Vox Documentary",
+    shortLabel: "Vox",
+    swatch: "linear-gradient(135deg, #F4EFE4 0%, #FFE600 52%, #181816 100%)",
+    desc: "Vox yellow sweeps, annotated maps, elbow callouts & data charts",
+  },
+  {
+    id: "appleKeynote",
+    label: "Apple Keynote",
+    shortLabel: "Apple",
+    swatch: "linear-gradient(135deg, #000000 0%, #2997FF 52%, #A855F7 100%)",
+    desc: "OLED obsidian, titanium silicon chip, glass sheen & bento specs",
+  },
+  {
+    id: "kurzgesagt",
+    label: "Kurzgesagt Science",
+    shortLabel: "Science",
+    swatch: "linear-gradient(135deg, #0B1026 0%, #00E5FF 50%, #FFD166 100%)",
+    desc: "Flat-vector cosmic skies, orbiting planets & vibrant science",
+  },
+  {
+    id: "chalkboard",
+    label: "Chalkboard Math",
+    shortLabel: "Chalkboard",
+    swatch: "linear-gradient(135deg, #10151C 0%, #58C4DD 55%, #F7D046 100%)",
+    desc: "3Blue1Brown slate blackboard, drawn curves & tangent vectors",
+  },
+  {
+    id: "newsroom",
+    label: "Newsroom Print",
+    shortLabel: "Newsroom",
+    swatch: "linear-gradient(135deg, #F7F4EB 0%, #FFFDF9 52%, #B91C1C 100%)",
+    desc: "Clean newspaper broadsheet, red accent, slow pans & crisp fact cards",
   },
   {
     id: "storyBeatReel",

@@ -52,8 +52,13 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   const [prompt, setPrompt] = useState('');
   const [z3dInput, setZ3dInput] = useState('');
   const [manualScriptOpen, setManualScriptOpen] = useState(false);
+  const [manualImportMode, setManualImportMode] = useState('storyboard');
   const [manualScriptText, setManualScriptText] = useState('');
   const [manualScriptFileName, setManualScriptFileName] = useState('');
+  const [storyboardImageFile, setStoryboardImageFile] = useState(null);
+  const [storyboardImageName, setStoryboardImageName] = useState('');
+  const [storyboardImageUrl, setStoryboardImageUrl] = useState('');
+  const storyboardImageObjectUrlRef = useRef(null);
   const [z3dVoiceoverFile, setZ3dVoiceoverFile] = useState(null);
   const [z3dVoiceoverName, setZ3dVoiceoverName] = useState(null);
   const [z3dVoiceoverUrl, setZ3dVoiceoverUrl] = useState(null);
@@ -992,8 +997,35 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
         const isAudio = file.type.startsWith('audio/');
         const current = readWorkspace();
         const referenceType = isAudio ? undefined : referenceOptions.referenceType || 'character';
-        const url = await uploadReferenceImage(file, { ...referenceOptions, storyId: current.activeStoryId, referenceType, assetRole: isAudio ? 'voice-reference' : 'reference-upload' });
-        const next = { ...current, clientUpdatedAt: Date.now(), assets: [{ id: `${Date.now()}-${Math.random()}`, storyId: current.activeStoryId || null, kind: isAudio ? 'Audio' : 'Images', title: file.name, url, badge: 'UPLOADED', assetRole: isAudio ? 'voice-reference' : 'reference-upload', ...(isAudio ? {} : { referenceType, referenceTarget: referenceOptions.referenceTarget || 'auto' }) }, ...(current.assets || [])] };
+        const referenceTarget = referenceOptions.referenceTarget || 'auto';
+        const url = await uploadReferenceImage(file, { ...referenceOptions, storyId: current.activeStoryId, referenceType, referenceTarget, assetRole: isAudio ? 'voice-reference' : 'reference-upload' });
+        const filteredAssets = !isAudio && referenceTarget !== 'auto'
+          ? (current.assets || []).filter((a) => !(a.storyId === current.activeStoryId && a.badge === 'UPLOADED' && a.referenceType === referenceType && String(a.referenceTarget) === String(referenceTarget)))
+          : (current.assets || []);
+        const next = {
+          ...current,
+          clientUpdatedAt: Date.now(),
+          assets: [
+            {
+              id: `${Date.now()}-${Math.random()}`,
+              storyId: current.activeStoryId || null,
+              kind: isAudio ? 'Audio' : 'Images',
+              title: referenceOptions.assetTitle || file.name,
+              url,
+              badge: 'UPLOADED',
+              assetRole: isAudio ? 'voice-reference' : 'reference-upload',
+              ...(isAudio
+                ? {}
+                : {
+                    referenceType,
+                    referenceTarget,
+                    ...(referenceOptions.characterId ? { characterId: referenceOptions.characterId } : {}),
+                    ...(referenceOptions.locationId ? { locationId: referenceOptions.locationId } : {}),
+                  }),
+            },
+            ...filteredAssets,
+          ],
+        };
         localStorage.setItem(getActiveWorkspaceStorageKey(), JSON.stringify(next));
         setWorkspace(next);
       }
@@ -1035,6 +1067,44 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
       setIsUploadingReference(false);
     }
   };
+
+  const clearStoryboardImage = useCallback(() => {
+    if (storyboardImageObjectUrlRef.current) {
+      URL.revokeObjectURL(storyboardImageObjectUrlRef.current);
+      storyboardImageObjectUrlRef.current = null;
+    }
+    setStoryboardImageFile(null);
+    setStoryboardImageName('');
+    setStoryboardImageUrl('');
+  }, []);
+
+  const handleStoryboardImageFile = useCallback((file) => {
+    if (!file) return;
+    if (!String(file.type || '').startsWith('image/')) {
+      setError('Upload a PNG, JPG, or WEBP storyboard image.');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setError('Storyboard image must be 15 MB or smaller.');
+      return;
+    }
+    setError('');
+    if (storyboardImageObjectUrlRef.current) {
+      URL.revokeObjectURL(storyboardImageObjectUrlRef.current);
+    }
+    const previewUrl = URL.createObjectURL(file);
+    storyboardImageObjectUrlRef.current = previewUrl;
+    setStoryboardImageFile(file);
+    setStoryboardImageName(file.name);
+    setStoryboardImageUrl(previewUrl);
+  }, []);
+
+  const removeUploadedAsset = useCallback((assetId) => {
+    if (!assetId) return;
+    const current = readWorkspace();
+    const nextAssets = (current.assets || []).filter((a) => a.id !== assetId);
+    updateWorkspace({ assets: nextAssets });
+  }, [updateWorkspace]);
 
   const clearProductPhoto = useCallback(() => {
     if (productPhotoObjectUrlRef.current) {
@@ -1306,6 +1376,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     changeAutoMode,
     changeAgentMode,
     updateManualDraftScript,
+    updateManualDraftBeat,
     applyManualHookSuggestion,
     updateManualVisualNotes,
     reviseManualDraft,
@@ -1314,11 +1385,14 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   } = productionActionsRef.current;
 
   productionCtxRef.current = {
-    workspace, selectedTemplate, autoMode, agentMode, duration, setDuration, videoResolution, videoAspectRatio, manualScriptText, manualScriptFileName, z3dVoice, z3dVoiceEnabled, voiceMode, setVoiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
+    workspace, selectedTemplate, autoMode, agentMode, duration, setDuration, videoResolution, videoAspectRatio, manualImportMode, setManualImportMode, manualScriptText, manualScriptFileName, storyboardImageFile, storyboardImageName, clearStoryboardImage, z3dVoice, z3dVoiceEnabled, voiceMode, setVoiceMode, soundEffectsEnabled, z3dEngine, z3dVoiceoverFile, productPhotoFile, recreatingBeatId, pendingRecreateBeat, recreateInstructions, recreatingCharacterId, recreatingLocationId, continuityLocked, setSelected, setBoardTab, setError, setManualScriptOpen, setManualScriptText, setManualScriptFileName, setRecreatingBeatId, setPendingRecreateBeat, setRecreateInstructions, setRecreatingCharacterId, setRecreatingLocationId, setAutoMode, setAgentMode, busyRef, productionAbortRef, stopRequestedRef, runProductionRef, updateWorkspace, getAuthHeaders, uploadReferenceImage, refreshPersistentAssets, persistProjectSnapshot, refreshSavedStories, refreshShorts, characters, setMobileAiTab,
   };
   runProductionRef.current = runProduction;
 
-  useEffect(() => () => { if (voiceoverObjectUrlRef.current) URL.revokeObjectURL(voiceoverObjectUrlRef.current); }, []);
+  useEffect(() => () => {
+    if (voiceoverObjectUrlRef.current) URL.revokeObjectURL(voiceoverObjectUrlRef.current);
+    if (storyboardImageObjectUrlRef.current) URL.revokeObjectURL(storyboardImageObjectUrlRef.current);
+  }, []);
 
   const manualDraft = workspace.manualDraft || null;
   const isManualProductAd = Boolean((manualDraft?.templateId || selectedTemplate) === 'productAd');
@@ -1333,8 +1407,10 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
   return {
     shorts, workspace, setWorkspace, selectedTemplate, autoMode, agentMode, filter, setFilter, selected, setSelected,
     duration, setDuration, videoResolution, setVideoResolution, videoAspectRatio, setVideoAspectRatio,
-    prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualScriptText, setManualScriptText,
-    manualScriptFileName, setManualScriptFileName, z3dVoiceoverFile, z3dVoiceoverName, z3dVoiceoverUrl, z3dVoiceoverDuration,
+    prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualImportMode, setManualImportMode,
+    manualScriptText, setManualScriptText, manualScriptFileName, setManualScriptFileName,
+    storyboardImageFile, storyboardImageName, storyboardImageUrl, handleStoryboardImageFile, clearStoryboardImage, removeUploadedAsset,
+    z3dVoiceoverFile, z3dVoiceoverName, z3dVoiceoverUrl, z3dVoiceoverDuration,
     z3dVoiceoverPlaying, setZ3dVoiceoverPlaying, productPhotoFile, productPhotoName, productPhotoUrl,
     soundEffectsEnabled, setSoundEffectsEnabled, boardTab, setBoardTab, recreatingBeatId, pendingRecreateBeat, setPendingRecreateBeat,
     recreateInstructions, setRecreateInstructions, manualReferenceKind, setManualReferenceKind,
@@ -1357,7 +1433,7 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
     toggleVoiceoverPreview, runProduction, handleManualScriptFile, startManualScriptPlan, resumeProduction,
     openRecreateDialog, confirmRecreateBeat, recreateBeat, recreateCharacter, recreateLocation, addStoryLocation,
     updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, changeAgentMode, updateManualDraftScript,
-    applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft, prepareManualReferences, generateManualVideo,
+    updateManualDraftBeat, applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft, prepareManualReferences, generateManualVideo,
     manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualVisualChange, manualNeedsReferenceRefresh,
     manualAction, manualActionLabel, manualUploadedReferences, mobileAiTab, setMobileAiTab, handleMobileDownload, isDownloading,
     downloadFeedback, hasReadyBurnedShare, hasBurnableCC,

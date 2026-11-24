@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Check, ChevronDown, ChevronUp, ClipboardPaste, Clock, Download, FilePlus2, Film, FolderOpen, ImageDown, ImagePlus, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
+import { Bot, Check, ChevronDown, ChevronUp, ClipboardPaste, Clock, Download, FilePlus2, Film, FolderOpen, ImageDown, ImagePlus, LayoutGrid, Loader2, Maximize2, MessageSquare, Pause, Play, Plus, RotateCcw, RotateCw, Square, Trash2, X } from 'lucide-react';
 import {
   Icon3DClapper,
   Icon3DMute,
@@ -13,6 +13,7 @@ import StudioInputConsole from '../ZeroEdits/components/StudioInputConsole';
 import CaptionLayerOverlay from '../ZeroEdits/components/CaptionLayerOverlay';
 import { TalkingHeadSubtitleDrawer } from '../ZeroEdits/stages/talkinghead/components/TalkingHeadSubtitleDrawer';
 import PipelineCStoryboard from './PipelineCStoryboard';
+import { StoryboardImportModal, StoryboardStudioReview } from './StoryboardStudioPanel';
 import {
   FILTERS,
   TEMPLATES,
@@ -31,8 +32,10 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
   const {
     shorts, workspace, selectedTemplate, autoMode, agentMode, filter, setFilter, selected, setSelected,
     duration, setDuration, videoResolution, setVideoResolution, videoAspectRatio, setVideoAspectRatio,
-    prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualScriptText, setManualScriptText,
-    manualScriptFileName, setManualScriptFileName, z3dVoiceoverFile, z3dVoiceoverName, z3dVoiceoverUrl, z3dVoiceoverDuration,
+    prompt, setPrompt, z3dInput, setZ3dInput, manualScriptOpen, setManualScriptOpen, manualImportMode, setManualImportMode,
+    manualScriptText, setManualScriptText, manualScriptFileName, setManualScriptFileName,
+    storyboardImageFile, storyboardImageName, storyboardImageUrl, handleStoryboardImageFile, clearStoryboardImage, removeUploadedAsset,
+    z3dVoiceoverFile, z3dVoiceoverName, z3dVoiceoverUrl, z3dVoiceoverDuration,
     z3dVoiceoverPlaying, setZ3dVoiceoverPlaying, productPhotoFile, productPhotoName, productPhotoUrl,
     soundEffectsEnabled, setSoundEffectsEnabled, boardTab, setBoardTab, recreatingBeatId, pendingRecreateBeat, setPendingRecreateBeat,
     recreateInstructions, setRecreateInstructions, manualReferenceKind, setManualReferenceKind,
@@ -55,8 +58,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
     toggleVoiceoverPreview, runProduction, handleManualScriptFile, startManualScriptPlan, resumeProduction,
     openRecreateDialog, confirmRecreateBeat, recreateBeat, recreateCharacter, recreateLocation, addStoryLocation,
     updateStoryLocation, toggleLocationScene, toggleReusableCharacter, changeAutoMode, changeAgentMode, updateManualDraftScript,
-    applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft,
-    manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualAction, manualActionLabel, manualUploadedReferences,
+    updateManualDraftBeat, applyManualHookSuggestion, updateManualVisualNotes, reviseManualDraft, prepareManualReferences, generateManualVideo,
+    manualDraft, isManualProductAd, manualHookSuggestions, manualScriptChanged, manualNeedsReferenceRefresh, manualAction, manualActionLabel, manualUploadedReferences,
     mobileAiTab, setMobileAiTab, handleMobileDownload, isDownloading,
     downloadFeedback, hasReadyBurnedShare, hasBurnableCC,
   } = useStylesPageState({ layoutMode });
@@ -155,9 +158,9 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
   const activeStudioMode = agentMode ? 'agent' : autoMode ? 'auto' : 'manual';
   const STUDIO_MODE_OPTIONS = [
-    { id: 'agent', label: 'Agent', desc: 'AI Showrunner autonomous pipeline' },
-    { id: 'auto', label: 'Auto', desc: 'Full template pipeline end-to-end' },
-    { id: 'manual', label: 'Manual', desc: 'Review script & sheets before video' },
+    { id: 'agent', label: 'Agent', desc: 'Autonomous AI Showrunner' },
+    { id: 'auto', label: 'Auto', desc: 'One-click prompt to video' },
+    { id: 'manual', label: 'Storyboard', desc: 'Plan board, match photos, then render' },
   ];
   const selectStudioMode = (modeId) => {
     if (modeId === 'agent') changeAgentMode(true);
@@ -546,128 +549,55 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       <main className={`${mobileAiTab === 'preview' ? 'hidden lg:flex' : 'flex'} relative min-h-0 min-w-0 flex-1 flex-col`} style={{backgroundImage:'radial-gradient(ellipse 62% 280px at 50% 100%, rgba(213,255,64,0.10), transparent 72%), linear-gradient(rgba(148,158,186,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.035) 1px, transparent 1px)',backgroundSize:'100% 280px, 20px 20px, 20px 20px'}}>
         <div className="min-h-0 flex-1 overflow-hidden p-1.5 sm:p-3">
           {manualScriptOpen && !busy ? (
-            <section
-              style={
-                mobileScriptViewport
-                  ? { top: `${mobileScriptViewport.top}px`, height: `${mobileScriptViewport.height}px` }
-                  : undefined
-              }
-              className="fixed inset-x-0 top-0 bottom-0 z-[130] lg:static lg:inset-auto lg:z-auto mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden bg-[#101114] lg:rounded-2xl lg:border lg:border-white/[.09] lg:bg-[#101114]/95 shadow-2xl"
-            >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[.08] px-3.5 py-2.5 sm:px-5 sm:py-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-[9px] sm:text-[8px] font-semibold uppercase tracking-[.18em] text-amber-300">
-                    <Icon3DScript className="w-3.5 h-3.5 shrink-0" />
-                    <span>Manual script input</span>
-                  </div>
-                  <h2 className="mt-0.5 text-sm sm:text-base font-semibold truncate">Bring your own script</h2>
-                  <p className="mt-0.5 hidden sm:block text-[9px] text-white/45">
-                    {getTemplateById(selectedTemplate).name} · Auto-timed {manualScriptText.trim() ? `(~${estimateScriptDurationSec(manualScriptText)}s from words + tail buffer)` : 'from your script word count'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setManualScriptOpen(false)}
-                  className="shrink-0 rounded-lg border border-white/15 bg-white/[.04] px-3 py-1.5 text-[11px] sm:text-[9px] font-semibold text-white/75 transition hover:border-white/30 hover:text-white cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="custom-scrollbar min-h-0 flex-1 flex flex-col gap-3 overflow-y-auto p-3.5 sm:p-5">
-                <div className="hidden sm:block shrink-0 rounded-xl border border-sky-300/10 bg-sky-300/[.04] p-3 text-[9px] leading-relaxed text-white/65">
-                  Paste the full script, including character dialogue, scene headings, and action directions, or upload a <span className="text-sky-100">.txt, .md, or .fountain</span> file. The planner will keep the dialogue in order, fit the scenes to your selected length, and identify the characters, places, and props for the selected style.
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-                  <div className="text-[10px] sm:text-[9px] text-white/50">
-                    Tips: <span className="text-white/75">MAYA: We have to leave.</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handlePasteManualScript()}
-                      className="flex h-8 sm:h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#d2ff58]/30 bg-[#d2ff58]/10 px-2.5 sm:px-3 text-[10px] sm:text-[9px] font-semibold text-[#d2ff58] transition hover:bg-[#d2ff58]/20 active:scale-95"
-                    >
-                      <ClipboardPaste size={13} />
-                      <span>Paste</span>
-                    </button>
-                    <label className="flex h-8 sm:h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-400/25 bg-sky-500/10 px-2.5 sm:px-3 text-[10px] sm:text-[9px] font-semibold text-sky-200 transition hover:bg-sky-500/20">
-                      <Icon3DUpload className="w-3.5 h-3.5" />
-                      <span>Upload</span>
-                      <input type="file" accept=".txt,.md,.fountain,text/plain,text/markdown" className="hidden" onChange={handleManualScriptFile} />
-                    </label>
-                  </div>
-                </div>
-                {manualScriptFileName && (
-                  <div className="shrink-0 text-[9px] text-white/45">
-                    Loaded: <span className="text-white/75">{manualScriptFileName}</span>
-                  </div>
-                )}
-                <label className="flex min-h-0 flex-1 flex-col">
-                  <span className="mb-1.5 block shrink-0 text-[10px] sm:text-[9px] font-semibold text-white/70">
-                    Script and dialogue <span className="font-normal text-white/40">· tap or paste below</span>
-                  </span>
-                  <textarea
-                    ref={manualScriptTextareaRef}
-                    value={manualScriptText}
-                    onChange={(event) => {
-                      setManualScriptText(event.target.value);
-                      if (manualScriptFileName) setManualScriptFileName('');
-                    }}
-                    rows={10}
-                    maxLength={60000}
-                    className="custom-scrollbar min-h-[130px] sm:min-h-[260px] w-full flex-1 resize-y rounded-xl border border-white/[.14] bg-[#090a0c] p-3 sm:p-4 font-mono text-[16px] sm:text-[12px] leading-6 text-white/90 outline-none transition focus:border-[#d2ff58]/55 select-text touch-manipulation"
-                    placeholder={'INT. KITCHEN - NIGHT\n\nMAYA: Did you hear that?\n\nA glass rolls to the edge of the counter...'}
-                  />
-                </label>
-                <div className="flex shrink-0 items-center justify-between text-[9px] sm:text-[8px] text-white/40">
-                  <span className="truncate pr-2">Dialogue stays in order during planning.</span>
-                  <span className="shrink-0">{manualScriptText.length.toLocaleString()} / 60,000</span>
-                </div>
-                {error && <div role="alert" className="shrink-0 rounded-lg border border-rose-300/20 bg-rose-300/[.06] px-3 py-2 text-[10px] text-rose-100/80">{error}</div>}
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/[.08] px-3.5 py-2.5 sm:px-5 sm:py-3 pb-[calc(10px+env(safe-area-inset-bottom,0px))] sm:pb-3">
-                <span className="hidden sm:inline text-[8px] text-white/40">Attach to pair with your style &amp; timestamp prompt, or analyze directly.</span>
-                <div className="ml-auto flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy || !manualScriptText.trim()}
-                    onClick={() => {
-                      setManualScriptOpen(false);
-                      window.setTimeout(() => chatTextareaRef.current?.focus(), 60);
-                    }}
-                    className="flex h-10 items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3.5 text-[11px] sm:text-[9px] font-bold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                  >
-                    <Check size={13} />
-                    Attach &amp; write prompt
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || !manualScriptText.trim()}
-                    onClick={startManualScriptPlan}
-                    className="flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-[11px] sm:text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                  >
-                    <Icon3DScript className="w-3.5 h-3.5" />
-                    Analyze script &amp; plan
-                  </button>
-                </div>
-              </div>
-            </section>
-          ) : manualDraft && !busy && workspace.status !== 'error' && workspace.status !== 'interrupted' ? <section className="mx-auto flex h-full w-full max-w-4xl min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[.09] bg-[#101114]/95 shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[.08] px-3 py-2 sm:px-5 sm:py-3.5"><div className="min-w-0"><div className="text-[10px] sm:text-[8px] font-semibold uppercase tracking-[.16em] text-[#d2ff58]">Script review</div><h2 className="mt-0.5 truncate text-sm sm:text-base font-semibold">{manualDraft.stage === 'references_ready' ? 'Review your cast and script' : 'Edit script before visuals'}</h2><p className="mt-0.5 truncate text-[10px] sm:text-[9px] text-white/45">{manualDraft.topic} · {manualDraft.totalDuration}s · {TEMPLATES.find((item) => item.id === manualDraft.templateId)?.name}</p></div><div className="flex shrink-0 items-center gap-1.5"><span className="hidden sm:inline-flex rounded-full border border-white/10 px-3 py-1 text-[8px] text-white/55">Manual review</span><button type="button" disabled={busy || startingNewStory} onClick={startNewStory} title="Start a new story" className="inline-flex lg:hidden h-7 items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2 text-[10px] font-semibold text-white/75 hover:text-white cursor-pointer disabled:opacity-40"><FilePlus2 size={11} /><span>New</span></button></div></div>
-            <div className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-5">
-              {manualDraft.storyArc && <div className="rounded-xl border border-sky-300/10 bg-sky-300/[.04] p-2.5 sm:p-3"><div className="text-[10px] sm:text-[8px] font-semibold uppercase tracking-wider text-sky-200/75">Story direction</div><p className="mt-1 text-xs sm:text-[10px] leading-relaxed text-white/75">{manualDraft.storyArc}</p></div>}
-              {manualDraft.inputType === 'verbatim_script' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-2.5 sm:p-3"><div className="text-[11px] sm:text-[9px] font-semibold text-white/80">Cast and world extracted from your script</div><div className="mt-2 grid gap-2.5 sm:grid-cols-3"><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Characters</div><div className="mt-1 space-y-1 text-[11px] sm:text-[9px] text-white/75">{(manualDraft.plan?.characters || []).length ? manualDraft.plan.characters.map((character) => <div key={character.characterId || character.name}>{character.name}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Locations</div><div className="mt-1 space-y-1 text-[11px] sm:text-[9px] text-white/75">{(manualDraft.plan?.locations || []).length ? manualDraft.plan.locations.map((location) => <div key={location.locationId}>{location.name || location.locationId}</div>) : <div className="text-white/35">None identified</div>}</div></div><div><div className="text-[9px] sm:text-[7px] uppercase tracking-wider text-white/40">Story props</div><div className="mt-1 space-y-1 text-[11px] sm:text-[9px] text-white/75">{(manualDraft.plan?.props || []).length ? manualDraft.plan.props.map((prop) => <div key={prop.propId}>{prop.name || prop.propId}</div>) : <div className="text-white/35">None identified</div>}</div></div></div></div>}
-              {manualHookSuggestions.length > 0 && <section className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.035] p-2.5 sm:p-3"><div className="mb-2 text-[11px] sm:text-[9px] font-semibold text-white/80">Hook suggestions <span className="font-normal text-white/45">· tap to replace opening line</span></div><div className="grid gap-1.5">{manualHookSuggestions.slice(0, 3).map((hook, index) => <button key={`${index}-${hook}`} type="button" onClick={() => applyManualHookSuggestion(hook)} className="flex items-start justify-between gap-2.5 rounded-lg border border-white/[.08] bg-black/25 px-2.5 py-2 text-left transition hover:border-[#d2ff58]/35 cursor-pointer"><span className="text-[11px] sm:text-[9px] leading-relaxed text-white/80">{hook}</span><span className="shrink-0 pt-0.5 text-[10px] sm:text-[7px] font-semibold uppercase tracking-wide text-[#d2ff58]">Use</span></button>)}</div></section>}
-              <label className="block"><span className="mb-1.5 block text-[11px] sm:text-[9px] font-semibold text-white/75">{manualDraft.inputType === 'verbatim_script' ? 'Original script and dialogue' : 'Voiceover and dialogue script'} <span className="font-normal text-white/40">· edit freely</span></span><textarea value={manualDraft.script} onChange={(event) => updateManualDraftScript(event.target.value)} rows={Math.max(6, Math.min(14, manualDraft.script.split('\n').length + 2))} className="custom-scrollbar min-h-[120px] sm:min-h-[200px] w-full resize-y rounded-xl border border-white/[.12] bg-[#090a0c] p-3 sm:p-4 text-[16px] sm:text-[12px] leading-6 text-white/90 outline-none transition focus:border-[#d2ff58]/45 select-text touch-manipulation" placeholder="Your script appears here for review." /></label>
-              <label className="block"><span className="mb-1.5 block text-[11px] sm:text-[9px] font-semibold text-white/75">Character and location notes <span className="font-normal text-white/40">· optional</span></span><textarea value={manualDraft.visualNotes || ''} onChange={(event) => updateManualVisualNotes(event.target.value)} rows={2} className="w-full resize-y rounded-xl border border-white/[.12] bg-[#090a0c] p-2.5 sm:p-3 text-[16px] sm:text-[10px] leading-relaxed text-white/85 outline-none transition focus:border-[#d2ff58]/45 select-text touch-manipulation" placeholder="Example: Use my uploaded portrait for Kera; keep the short curly hair and denim jacket." /></label>
-              <div className="rounded-xl border border-white/[.08] bg-white/[.025] p-2.5 sm:p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="text-[11px] sm:text-[9px] font-semibold text-white/80">Cast, location{isManualProductAd ? ', and product' : ''} references</div><div className="mt-0.5 text-[10px] sm:text-[8px] text-white/45">Upload reference images to lock visual continuity.</div></div><label className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#d2ff58]/25 bg-[#d2ff58]/[.07] px-3 text-[10px] sm:text-[8px] font-semibold text-[#d2ff58] hover:bg-[#d2ff58]/[.12] ${isUploadingReference ? 'cursor-wait opacity-50' : 'cursor-pointer'}`}><ImagePlus size={12}/> {isUploadingReference ? 'Saving...' : `Add ${manualReferenceKind}`}<input type="file" accept="image/*" multiple className="hidden" disabled={isUploadingReference} onChange={(event) => addReference(event, { referenceType: manualReferenceKind, referenceTarget: manualReferenceTarget })}/></label></div>
-                <div className="mt-2.5 grid grid-cols-2 gap-2"><label className="text-[10px] sm:text-[8px] text-white/50">Reference type<select value={manualReferenceKind} onChange={(event) => { setManualReferenceKind(event.target.value); setManualReferenceTarget('auto'); }} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[11px] sm:text-[9px] text-white/85 outline-none focus:border-[#d2ff58]/40"><option value="character">Character</option><option value="location">Location</option>{isManualProductAd && <option value="product">Product</option>}</select></label><label className="text-[10px] sm:text-[8px] text-white/50">Apply to<select value={manualReferenceTarget} onChange={(event) => setManualReferenceTarget(event.target.value)} className="mt-1 block w-full rounded-lg border border-white/10 bg-[#090a0c] px-2.5 py-2 text-[11px] sm:text-[9px] text-white/85 outline-none focus:border-[#d2ff58]/40"><option value="auto">{manualReferenceKind === 'character' ? 'Lead character' : manualReferenceKind === 'product' ? 'All product shots' : 'All locations'}</option>{manualReferenceKind === 'character' ? (manualDraft.plan?.characters || []).map((character) => <option key={character.characterId} value={character.characterId}>{character.name}</option>) : manualReferenceKind === 'product' ? null : (manualDraft.plan?.locations || []).map((location) => <option key={location.locationId} value={location.locationId}>{location.name || location.locationId}</option>)}</select></label></div>
-                {manualUploadedReferences.length > 0 && <div className="mt-2.5 flex flex-wrap gap-2">{manualUploadedReferences.map((asset) => <div key={asset.id} className="flex items-center gap-2 rounded-lg border border-white/[.08] bg-black/20 p-1.5"><img src={asset.url} alt={asset.title} className="h-9 w-8 rounded object-cover"/><span className="max-w-36 truncate text-[10px] sm:text-[8px] text-white/70">{asset.title}</span></div>)}</div>}
-              </div>
-              {manualDraft.stage === 'references_ready' && <div className="rounded-xl border border-[#d2ff58]/15 bg-[#d2ff58]/[.04] p-2.5 sm:p-3 text-[11px] sm:text-[9px] leading-relaxed text-white/70">Character and location sheets are ready. {manualScriptChanged ? 'Your script has changed, so rebuild the sheets to match it.' : 'Review them, then continue when you are ready.'}</div>}
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/[.08] px-3 py-2 sm:px-5 sm:py-3"><span className="hidden sm:inline text-[8px] text-white/40">Chat messages revise the script; use notes for character or location changes.</span><button type="button" disabled={busy || !manualDraft.script.trim()} onClick={manualAction} className="w-full sm:w-auto sm:ml-auto flex h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#d2ff58] to-[#b7ed48] px-4 text-xs sm:text-[9px] font-bold text-[#15180b] shadow-[0_0_20px_rgba(210,255,88,.12)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"><Icon3DPlay className="w-3.5 h-3.5"/>{manualActionLabel}</button></div>
-          </section> : <PipelineCStoryboard
+            <StoryboardImportModal
+              mode={manualImportMode}
+              setMode={setManualImportMode}
+              selectedTemplateName={getTemplateById(selectedTemplate).name}
+              textValue={manualScriptText}
+              setTextValue={setManualScriptText}
+              fileName={manualScriptFileName}
+              setFileName={setManualScriptFileName}
+              storyboardImageUrl={storyboardImageUrl}
+              storyboardImageName={storyboardImageName}
+              onSelectStoryboardImage={handleStoryboardImageFile}
+              onClearStoryboardImage={clearStoryboardImage}
+              onFileUpload={handleManualScriptFile}
+              onPaste={() => void handlePasteManualScript()}
+              onAttachToComposer={() => {
+                setManualScriptOpen(false);
+                window.setTimeout(() => chatTextareaRef.current?.focus(), 60);
+              }}
+              onAnalyzeStoryboard={(chosenMode) => startManualScriptPlan(chosenMode)}
+              onClose={() => setManualScriptOpen(false)}
+              busy={busy}
+              error={error}
+              estimatedSec={estimateScriptDurationSec(manualScriptText)}
+              mobileViewport={mobileScriptViewport}
+              textareaRef={manualScriptTextareaRef}
+            />
+          ) : manualDraft && !busy && workspace.status !== 'error' && workspace.status !== 'interrupted' ? (
+            <StoryboardStudioReview
+              manualDraft={manualDraft}
+              templates={TEMPLATES}
+              uploadedReferences={manualUploadedReferences}
+              generatedAssets={assets}
+              isUploadingReference={isUploadingReference}
+              onUploadTargetedReference={addReference}
+              onRemoveAsset={removeUploadedAsset}
+              onUpdateScript={updateManualDraftScript}
+              onUpdateBeat={updateManualDraftBeat}
+              onUpdateVisualNotes={updateManualVisualNotes}
+              onApplyHook={applyManualHookSuggestion}
+              hookSuggestions={manualHookSuggestions}
+              onNewStory={startNewStory}
+              startingNewStory={startingNewStory}
+              onPrepareKeyframes={prepareManualReferences}
+              onCreateCompleteVideo={generateManualVideo}
+              busy={busy}
+              scriptChanged={manualScriptChanged}
+              needsReferenceRefresh={manualNeedsReferenceRefresh}
+            />
+          ) : <PipelineCStoryboard
             workspace={workspace}
             storageSyncStatus={r2SyncStatus}
             storageSyncError={r2SyncError}
@@ -801,12 +731,12 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               <button
                 type="button"
                 disabled={busy}
-                title="Paste or upload your own script"
-                onClick={() => { setError(''); setManualScriptOpen(true); }}
-                className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/12 px-2 text-[10px] font-bold leading-none text-amber-200 transition hover:border-amber-400/55 hover:bg-amber-500/20 cursor-pointer disabled:opacity-40"
+                title="Import Storyboard (ChatGPT / Claude / Image) or Verbatim Script"
+                onClick={() => { setError(''); setManualImportMode('storyboard'); setManualScriptOpen(true); }}
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-[#D5FF40]/35 bg-[#D5FF40]/12 px-2 text-[10px] font-bold leading-none text-[#D5FF40] transition hover:border-[#D5FF40]/65 hover:bg-[#D5FF40]/20 cursor-pointer disabled:opacity-40"
               >
-                <Icon3DScript className="w-3 h-3 shrink-0" />
-                <span>Script</span>
+                <LayoutGrid className="size-3 shrink-0" />
+                <span>Storyboard</span>
               </button>
 
               <div className="relative shrink-0 flex items-center" data-dropup-menu="ratio">
@@ -882,7 +812,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                       Resolution
                     </div>
                     <div className="space-y-0.5">
-                      {[{ id: '720p', label: '720p HD' }, { id: '1080p', label: '1080p FHD' }].map((res) => {
+                      {[{ id: '360p', label: '360p Draft' }, { id: '720p', label: '720p HD (Default)' }, { id: '1080p', label: '1080p FHD' }].map((res) => {
                         const active = videoResolution === res.id;
                         return (
                           <button
@@ -932,7 +862,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   }`}
                 >
                   {activeStudioMode === 'agent' && <Bot size={11} className="shrink-0" />}
-                  <span>{activeStudioMode === 'agent' ? 'Agent' : activeStudioMode === 'auto' ? 'Auto' : 'Manual'}</span>
+                  {activeStudioMode === 'manual' && <LayoutGrid size={11} className="shrink-0" />}
+                  <span>{activeStudioMode === 'agent' ? 'Agent' : activeStudioMode === 'auto' ? 'Auto' : 'Storyboard'}</span>
                   <ChevronUp size={10} className={`opacity-70 transition-transform ${modeMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {modeMenuOpen && (
@@ -1001,12 +932,12 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               <button
                 type="button"
                 disabled={busy}
-                title="Paste or upload your own script"
-                onClick={() => { setError(''); setManualScriptOpen(true); }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 text-[9px] font-bold text-amber-200 transition hover:border-amber-400/55 hover:bg-amber-500/20 cursor-pointer disabled:opacity-40"
+                title="Import Storyboard (ChatGPT / Claude / Image) or Verbatim Script"
+                onClick={() => { setError(''); setManualImportMode('storyboard'); setManualScriptOpen(true); }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D5FF40]/35 bg-[#D5FF40]/10 px-2.5 text-[9.5px] font-bold text-[#D5FF40] transition hover:border-[#D5FF40]/65 hover:bg-[#D5FF40]/20 cursor-pointer disabled:opacity-40"
               >
-                <Icon3DScript className="w-3 h-3" />
-                <span>Script</span>
+                <LayoutGrid className="size-3" />
+                <span>Import Storyboard</span>
               </button>
               <div className="relative" data-dropup-menu="ratio">
                 <button
@@ -1081,7 +1012,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                       Resolution
                     </div>
                     <div className="space-y-0.5">
-                      {[{ id: '720p', label: '720p HD' }, { id: '1080p', label: '1080p FHD' }].map((res) => {
+                      {[{ id: '360p', label: '360p Draft' }, { id: '720p', label: '720p HD (Default)' }, { id: '1080p', label: '1080p FHD' }].map((res) => {
                         const active = videoResolution === res.id;
                         return (
                           <button
@@ -1168,7 +1099,8 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   }`}
                 >
                   {activeStudioMode === 'agent' && <Bot size={11} className="shrink-0" />}
-                  <span>{activeStudioMode === 'agent' ? 'Agent' : activeStudioMode === 'auto' ? 'Auto' : 'Manual'}</span>
+                  {activeStudioMode === 'manual' && <LayoutGrid size={11} className="shrink-0" />}
+                  <span>{activeStudioMode === 'agent' ? 'Agent' : activeStudioMode === 'auto' ? 'Auto' : 'Storyboard'}</span>
                   <ChevronUp size={10} className={`opacity-70 transition-transform ${modeMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {modeMenuOpen && (
@@ -1238,7 +1170,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                       >
                         <Icon3DScript className="h-3 w-3 shrink-0" />
                         <span className="max-w-[92px] truncate">
-                          {manualScriptFileName || `Script ~${estimateScriptDurationSec(manualScriptText)}s`}
+                          {manualScriptFileName || `${manualImportMode === 'script' ? 'Script' : 'Board'} ~${estimateScriptDurationSec(manualScriptText)}s`}
                         </span>
                       </button>
                       <button
@@ -1278,7 +1210,7 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                 </div>
               ) : null
             }
-            inputPlaceholder={workspace.manualDraft ? 'Ask the planner to revise the script or describe cast, product, or location changes...' : manualScriptText.trim() ? 'Script attached — describe the visual style, mood, camera look, and optional timestamps (e.g. 0-3s...)...' : selectedTemplate === null ? 'No template selected — describe your story, visual style, and optional timestamps (e.g. 0-3s wide shot...)...' : agentMode ? 'Agent Mode ON: Upload a product image, paste a brand URL, or describe your ad/story — Showrunner Agent handles everything...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
+            inputPlaceholder={workspace.manualDraft ? 'Ask AI to revise the storyboard, shots, dialogue, or visual vibe...' : manualScriptText.trim() ? `${manualImportMode === 'script' ? 'Script' : 'Storyboard'} attached, describe any extra lighting, lens, or mood notes...` : activeStudioMode === 'manual' ? 'Storyboard Mode: Upload product or character image, or describe your idea to generate a storyboard first...' : selectedTemplate === null ? 'No template selected, describe your story, visual style, and optional timestamps (e.g. 0-3s wide shot)...' : agentMode ? 'Agent Mode ON: Upload a product image, paste a brand URL, or describe your ad or story...' : selectedTemplate === 'productAd' ? 'Upload a product photo or describe your product ad...' : selectedTemplate === 'microDrama' ? 'Describe your micro drama story...' : 'Describe your Zack D 3D explainer...'}
             hideModeSwitch
             hideTimingPill
             hideFormatPill
@@ -1420,17 +1352,21 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               if (embedded) setZ3dInput(""); else setPrompt("");
               if (attachedPhoto) clearProductPhoto();
               if (attachedScript) {
+                const isScriptMode = manualImportMode === 'script';
                 const scriptDuration = estimateScriptDurationSec(attachedScript);
                 const selectedSec = parseInt(duration, 10) || scriptDuration;
                 const resolvedDuration = Math.max(scriptDuration, Math.min(60, selectedSec));
                 setDuration(`${resolvedDuration} sec`);
+                const attachedBoardImg = !isScriptMode ? storyboardImageFile : null;
+                if (attachedBoardImg) clearStoryboardImage();
                 runProduction(topic, {
                   topic,
                   plannerInput: attachedScript,
-                  inputType: 'verbatim_script',
-                  contentSource: 'script',
-                  styleSource: rawText ? 'text' : undefined,
+                  inputType: isScriptMode ? 'verbatim_script' : 'storyboard_import',
+                  contentSource: isScriptMode ? 'script' : 'storyboard',
+                  styleSource: attachedBoardImg ? 'reference_images' : rawText ? 'text' : undefined,
                   styleText: rawText,
+                  storyboardImageFile: attachedBoardImg || undefined,
                   totalDuration: resolvedDuration,
                   durations: beatDurationsFor(resolvedDuration),
                   templateId: selectedTemplate,
@@ -1442,13 +1378,14 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
                   resolution: videoResolution,
                   aspectRatio: videoAspectRatio,
                   soundEffectsEnabled,
-                  agentMode,
+                  agentMode: isScriptMode ? agentMode : false,
+                  planOnly: !isScriptMode || activeStudioMode === 'manual' ? true : undefined,
                   userOverrides: {
                     sourceTopic: topic,
                     directionPrompt: rawText,
                     style: rawText,
-                    userApprovedScript: true,
-                    source: 'script_plus_prompt',
+                    userApprovedScript: isScriptMode,
+                    source: isScriptMode ? 'script_plus_prompt' : 'imported_storyboard',
                   },
                 });
                 return;
@@ -1456,7 +1393,11 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
               runProduction(topic, {
                 topic,
                 templateId: selectedTemplate,
-                ...(selectedTemplate === null ? { styleSource: rawText ? 'text' : 'none', styleText: rawText, userOverrides: { directionPrompt: rawText } } : {}),
+                ...(selectedTemplate === null ? { styleSource: rawText ? 'text' : 'none', styleText: rawText } : {}),
+                userOverrides: {
+                  ...(selectedTemplate === null ? { directionPrompt: rawText } : {}),
+                  ...(activeStudioMode === 'manual' ? { storyboardMode: true } : {}),
+                },
                 voice: z3dVoice,
                 voiceEnabled: z3dVoiceEnabled,
                 voiceMode,

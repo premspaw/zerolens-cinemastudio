@@ -45,6 +45,27 @@ function writeR2ManifestEntry(id, r2Url) {
   } catch (_) {}
 }
 
+const TRENDING_PATH = path.join(DEMO_STORAGE_DIR, 'trending.json');
+
+function readTrendingIds() {
+  try {
+    if (fs.existsSync(TRENDING_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(TRENDING_PATH, 'utf-8'));
+      if (Array.isArray(parsed?.ids)) return new Set(parsed.ids.map(sanitizeDemoId));
+    }
+  } catch (_) {}
+  return new Set();
+}
+
+function writeTrendingIds(set) {
+  fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
+  fs.writeFileSync(
+    TRENDING_PATH,
+    JSON.stringify({ ids: Array.from(set), updatedAt: new Date().toISOString() }, null, 2),
+    'utf-8'
+  );
+}
+
 function loadSavedTemplateDemo(id) {
   const safeId = sanitizeDemoId(id);
   const candidates = [
@@ -65,6 +86,181 @@ function loadSavedTemplateDemo(id) {
 }
 
 export const TEMPLATE_HOUSE_CATALOG = [
+  {
+    id: 'universalExplainer',
+    targetFormat: 'universalExplainer',
+    label: 'Universal Explainer',
+    shortLabel: 'Explainer',
+    category: 'Editorial & Minimal',
+    tagline: 'Prompt-adaptive 15s–90s explainer cards: 3-step overview grid, live typewriter search, tilted 3D grid map, rolling counters & stamp slams.',
+    swatch: 'linear-gradient(135deg, #241E1A 0%, #E8501A 52%, #F8F6F2 100%)',
+    accent: '#E8501A',
+    demoDurationSec: 6,
+    samplePrompt: '6-second Universal Explainer breakdown: 3 steps to make high-retention D2C & checklist reels',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'THE 3-STEP SYSTEM', script: 'Clear visual frameworks turn complex ideas into instant action.' },
+      { id: 2, start: 2.0, end: 4.2, headline: 'VERIFY EVERY CHECK', script: 'Live typewriter checks, tilted grid maps & stamp slam reveals.' },
+      { id: 3, start: 4.2, end: 6.0, headline: '+84% RETENTION LIFT', script: 'Rolling proof counters built for 15s hooks to 90s deep guides.' },
+    ],
+  },
+  {
+    id: 'logo3d',
+    targetFormat: 'logo3d',
+    label: '3D Logo Reveal',
+    shortLabel: 'Logo 3D',
+    category: '3D Motion',
+    tagline: 'Beveled brushed-gold & obsidian 3D brand medallion with studio HDRI reflections, orbiting halo rings & gold dust.',
+    swatch: 'linear-gradient(135deg, #09080A 0%, #D4AF37 55%, #FEF08A 100%)',
+    accent: '#D4AF37',
+    demoDurationSec: 6,
+    samplePrompt: '6-second 3D gold metallic brand logo reveal for ZeroLens Studio',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'ZEROLENS STUDIO', script: 'Forged in brushed gold and obsidian light.' },
+      { id: 2, start: 2.0, end: 4.2, headline: 'CINEMA IDENTITY', script: '360-degree studio reflections on every bevel.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'CREATE WITHOUT LIMITS', script: 'Signature 3D brand reveal ready in seconds.' },
+    ],
+  },
+  {
+    id: 'gourmetDish',
+    targetFormat: 'gourmetDish',
+    label: '3D Dish & Cafe',
+    shortLabel: '3D Dish',
+    category: '3D Motion',
+    tagline: 'Spinning 3D ceramic bowl on walnut turntable with gourmet plated dish, rising steam, spice embers & price stamp.',
+    swatch: 'linear-gradient(135deg, #120906 0%, #EA580C 52%, #F59E0B 100%)',
+    accent: '#F59E0B',
+    demoDurationSec: 6,
+    samplePrompt: '6-second 3D restaurant promo for Royal Saffron Biryani ₹349 served piping hot',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'ROYAL SAFFRON BIRYANI', script: 'Slow-cooked aromatic spices served piping hot.' },
+      { id: 2, start: 2.0, end: 4.2, headline: 'CHEF SIGNATURE BOWL', script: 'Layered saffron grain, roasted garnish & fresh mint.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'ORDER FRESH · ₹349', script: 'Delivered hot to your doorstep in minutes.' },
+    ],
+  },
+  {
+    id: 'mascot3d',
+    targetFormat: 'mascot3d',
+    label: '3D Character Mascot',
+    shortLabel: 'Mascot 3D',
+    category: 'Character & Story',
+    tagline: 'Articulated 3D vinyl/clay chibi character on studio podium with blinking eyes, waving arms & orbiting 3D props.',
+    swatch: 'linear-gradient(135deg, #1E1B4B 0%, #38BDF8 52%, #F43F5E 100%)',
+    accent: '#38BDF8',
+    demoDurationSec: 6,
+    samplePrompt: '6-second cute 3D character mascot welcoming creators and celebrating milestones',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'SAY HELLO IN 3D!', script: 'Meet your friendly 3D mascot ready to host every reel.' },
+      { id: 2, start: 2.0, end: 4.2, headline: 'REACT TO EVERY BEAT', script: 'Blinking eyes, waving arms & orbiting 3D props.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'LEVEL UP YOUR BRAND', script: 'Turn any script into a playful 3D character story.' },
+    ],
+  },
+  {
+    id: 'deviceMockup3d',
+    targetFormat: 'deviceMockup3d',
+    label: '3D App Mockup',
+    shortLabel: 'App 3D',
+    category: '3D Motion',
+    tagline: 'Beveled brushed-titanium 3D smartphone with Dynamic Island, live animated UI screen & studio rim reflections.',
+    swatch: 'linear-gradient(135deg, #060913 0%, #38BDF8 52%, #818CF8 100%)',
+    accent: '#38BDF8',
+    demoDurationSec: 6,
+    samplePrompt: '6-second 3D titanium smartphone app launch showcasing a live AI creator dashboard',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'SHIP YOUR APP IN 3D', script: 'Beveled titanium hardware framing live interactive screens.' },
+      { id: 2, start: 2.0, end: 4.2, headline: 'REAL-TIME ANALYTICS', script: 'Animated charts and metrics glide across glossy glass.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'DOWNLOAD TODAY', script: 'Launch your mobile product with studio-grade 3D polish.' },
+    ],
+  },
+  {
+    id: 'appleKeynote',
+    targetFormat: 'appleKeynote',
+    label: 'Apple Keynote',
+    shortLabel: 'Apple',
+    category: 'Editorial & Minimal',
+    tagline: 'Cupertino OLED obsidian stage, glowing titanium silicon chip die, glass sheen & staggered bento spec grid.',
+    swatch: 'linear-gradient(135deg, #000000 0%, #2997FF 52%, #A855F7 100%)',
+    accent: '#2997FF',
+    demoDurationSec: 6,
+    samplePrompt: '6-second Apple Keynote style launch for a next-gen AI Neural Chip with 3.2x speed and 18h battery',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'BUILT FOR INTELLIGENCE', script: '2nm titanium silicon engineered from the ground up.' },
+      { id: 2, start: 2.0, end: 4.2, headline: '3.2X FASTER NEURAL CORE', script: 'All-day 18-hour battery with a 120Hz Pro Display.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'THE FUTURE IS HERE.', script: 'Precision hardware meets effortless intelligence.' },
+    ],
+  },
+  {
+    id: 'vox',
+    targetFormat: 'vox',
+    label: 'Vox Documentary (Bengaluru 6s)',
+    shortLabel: 'Vox',
+    category: 'Editorial & Minimal',
+    tagline: 'Archival newsprint, animated Vox yellow highlighter sweeps, annotated Bengaluru map, elbow callouts & live data charts.',
+    swatch: 'linear-gradient(135deg, #F4EFE4 0%, #FFE600 52%, #181816 100%)',
+    accent: '#FFE600',
+    demoDurationSec: 6,
+    samplePrompt: "6-second Vox-style documentary explainer on how Bengaluru became India's Silicon Valley",
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'BENGALURU TECH CORRIDOR', script: 'How Koramangala, Whitefield & Electronic City built a tech capital.' },
+      { id: 2, start: 2.0, end: 4.2, headline: '14,000+ ACTIVE STARTUPS', script: 'Exports surged from $1B in 1995 to $85B+ — over 40% of India IT exports.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'GARDEN CITY TO GLOBAL ENGINE', script: 'Engineering talent and bold founders turned Bengaluru into India Silicon Valley.' },
+    ],
+  },
+  {
+    id: 'kurzgesagt',
+    targetFormat: 'kurzgesagt',
+    label: 'Kurzgesagt Science',
+    shortLabel: 'Science',
+    category: 'Character & Story',
+    tagline: 'Vibrant flat-vector cosmic skies, orbiting planetary systems, crescent-shaded spheres & science explainers.',
+    swatch: 'linear-gradient(135deg, #0B1026 0%, #00E5FF 50%, #FFD166 100%)',
+    accent: '#FFD166',
+    demoDurationSec: 6,
+    samplePrompt: '6-second Kurzgesagt-style cosmic science explainer on how stars forge the atoms inside us',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'THE COSMIC ENGINE', script: 'Deep in space, giant stars fuse hydrogen into heavy elements.' },
+      { id: 2, start: 2.0, end: 4.2, headline: 'YOU ARE STARDUST', script: 'Every atom of carbon and oxygen in your body was forged in a star.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'SUPERNOVA REBIRTH', script: 'When stars explode, they seed the universe with new worlds.' },
+    ],
+  },
+  {
+    id: 'chalkboard',
+    targetFormat: 'chalkboard',
+    label: 'Chalkboard Math',
+    shortLabel: 'Chalkboard',
+    category: 'Editorial & Minimal',
+    tagline: '3Blue1Brown slate blackboard, animated chalk axes & curves, moving tangent vectors & boxed theorems.',
+    swatch: 'linear-gradient(135deg, #10151C 0%, #58C4DD 55%, #F7D046 100%)',
+    accent: '#58C4DD',
+    demoDurationSec: 6,
+    samplePrompt: '6-second 3Blue1Brown chalkboard explainer on how gradient descent finds the minimum of a curve',
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: 'THE LOSS CURVE', script: 'Every machine learning model starts high on an error landscape.' },
+      { id: 2, start: 2.0, end: 4.2, headline: 'FOLLOW THE SLOPE', script: 'Compute the tangent derivative and step downhill toward zero.' },
+      { id: 3, start: 4.2, end: 6.0, headline: 'EXACT CONVERGENCE', script: 'Small repeated gradient steps lock straight onto the global minimum.' },
+    ],
+  },
+  {
+    id: 'newsroom',
+    targetFormat: 'newsroom',
+    label: 'Newsroom Print',
+    shortLabel: 'Newsroom',
+    category: 'Editorial & Minimal',
+    tagline: 'Clean off-white newspaper broadsheet, deep red masthead & highlighter pans, serif title cards, linked key facts & source card.',
+    swatch: 'linear-gradient(135deg, #F7F4EB 0%, #FFFDF9 52%, #B91C1C 100%)',
+    accent: '#B91C1C',
+    demoDurationSec: 15,
+    samplePrompt: "30-second clean newsroom explainer of People's Daily (19 November 2026) APEC CEO Summit Shenzhen Initiative",
+    sampleBeats: [
+      { id: 1, start: 0, end: 2.0, headline: '人民日报 · 19 NOV 2026', script: 'Print edition page 07 opens with masthead and date.' },
+      { id: 2, start: 2.0, end: 4.0, headline: '二〇二六年亚太经合组织工商领导人峰会深圳倡议', script: 'Slow pan across newsprint columns highlights the headline.' },
+      { id: 3, start: 4.0, end: 6.0, headline: '2026 APEC CEO SUMMIT SHENZHEN INITIATIVE', script: 'Translated headline presented as a clean serif title card.' },
+      { id: 4, start: 6.0, end: 8.0, headline: 'CENTRAL POINT', script: 'Asia-Pacific business leaders call to turn the Asia-Pacific community vision into concrete action.' },
+      { id: 5, start: 8.0, end: 10.0, headline: '17–18 NOVEMBER · SHENZHEN', script: 'Business leaders gathered in Shenzhen under the theme Shared Prosperity, Win-Win Future.' },
+      { id: 6, start: 10.0, end: 12.0, headline: 'FOUR PRIORITY PILLARS', script: 'Openness, innovation-driven AI growth, 2015–2025 connectivity upgrade, and win-win cooperation.' },
+      { id: 7, start: 12.0, end: 13.6, headline: 'BAY AREA SUPER CONNECTOR', script: 'Shenzhen links regional rules, trade, digital payments, and green supply chains.' },
+      { id: 8, start: 13.6, end: 15.0, headline: "Source: People's Daily", script: "Source: People's Daily, 19 November 2026" },
+    ],
+  },
   {
     id: 'storyBeatReel',
     targetFormat: 'storyBeatReel',
@@ -709,6 +905,7 @@ export function createTemplateHouseRouter(ctx) {
     fs.mkdirSync(DEMO_STORAGE_DIR, { recursive: true });
     const manifest = readR2Manifest();
     const r2Discovered = await discoverR2TemplateDemos();
+    const trendingIds = readTrendingIds();
     const items = getAllCatalogItems().map((item) => {
       const mp4Path = getDemoMp4Path(item.id);
       const localReady = fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 4096;
@@ -728,6 +925,7 @@ export function createTemplateHouseRouter(ctx) {
         demoDurationSec: item.demoDurationSec,
         samplePrompt: item.samplePrompt,
         demoReady,
+        trending: trendingIds.has(cleanId),
         hasSavedHydrogenDemo: !!saved,
         r2Url,
         demoVideoUrl: `/api/template-house/${item.id}/demo.mp4`,
@@ -736,7 +934,12 @@ export function createTemplateHouseRouter(ctx) {
       };
     });
     res.set('Access-Control-Allow-Origin', '*');
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.set(
+      'Cache-Control',
+      process.env.NODE_ENV === 'production'
+        ? 'public, max-age=60, stale-while-revalidate=300'
+        : 'no-store'
+    );
     res.json({ success: true, data: { templates: items, storageDir: 'workspace/template-demos' } });
   };
 
@@ -830,7 +1033,27 @@ export function createTemplateHouseRouter(ctx) {
     return res.json({ success: true, data: { results } });
   };
 
+  const handleSetTrending = (req, res) => {
+    const item = findTemplateItem(req.params.id);
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Unknown template ID' });
+    }
+    const ids = readTrendingIds();
+    const cleanId = sanitizeDemoId(item.id);
+    const want = typeof req.body?.trending === 'boolean' ? req.body.trending : !ids.has(cleanId);
+    if (want) ids.add(cleanId);
+    else ids.delete(cleanId);
+    try {
+      writeTrendingIds(ids);
+    } catch (err) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save trending' });
+    }
+    return res.json({ success: true, data: { id: item.id, trending: want } });
+  };
+
   // Primary routes (/api/template-house*) + alias (/api/edits/template-house*)
+  router.post('/template-house/:id/trending', handleSetTrending);
+  router.post('/edits/template-house/:id/trending', handleSetTrending);
   router.get('/template-house', handleListCatalog);
   router.get('/edits/template-house', handleListCatalog);
   router.get('/template-house/:id/preview', handleGetPreviewCode);

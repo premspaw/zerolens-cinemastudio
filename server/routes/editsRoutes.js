@@ -10,6 +10,7 @@ import { createSfxAudioRouter } from './edits/subrouters/sfxAudioRouter.js';
 import { createRenderExportRouter } from './edits/subrouters/renderExportRouter.js';
 import { createRecreateSceneRouter } from './edits/subrouters/recreateSceneRouter.js';
 import { createTemplateHouseRouter } from './edits/subrouters/templateHouseRouter.js';
+import { createCapsuleMotionRouter } from './edits/subrouters/capsuleMotionRouter.js';
 
 export default function createEditsRouter(deps = {}) {
   const router = express.Router();
@@ -25,6 +26,7 @@ export default function createEditsRouter(deps = {}) {
   router.use('/pipeline-b', createPipelineBRouter(deps));
   router.use(createRecreateSceneRouter(ctx));
   router.use(createTemplateHouseRouter(ctx));
+  router.use(createCapsuleMotionRouter(deps));
 
   return router;
 }

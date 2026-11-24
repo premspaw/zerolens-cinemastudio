@@ -60,7 +60,7 @@ export default function StudioMobileDrawer({
         {/* Mobile Navigation Tabs */}
         <div
           className={`grid gap-1 p-1 mb-4 rounded-2xl bg-[#0A0B0E] border border-[#2A2E3D] shrink-0 ${
-            isAdmin ? "grid-cols-7" : "grid-cols-5"
+            isAdmin ? "grid-cols-4" : "grid-cols-3"
           }`}
         >
           {visibleTabs.map((tab) => (

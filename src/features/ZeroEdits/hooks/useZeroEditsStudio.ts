@@ -383,6 +383,7 @@ export function useZeroEditsStudio() {
           targetTab === "script" ||
           targetTab === "director" ||
           targetTab === "edit" ||
+          targetTab === "capsule" ||
           targetTab === "post")
       ) {
         setActiveHeaderTab(targetTab);
@@ -1662,14 +1663,16 @@ export function useZeroEditsStudio() {
 
   const handleReferenceImageFile = (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) return;
-    const MAX_REF_IMG_BYTES = 10 * 1024 * 1024; // 10 MB reference image limit
-    if (file.size > MAX_REF_IMG_BYTES) {
+    const isImg = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+    const isVid = file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name);
+    if (!isImg && !isVid) return;
+    const maxBytes = isVid ? 80 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > maxBytes) {
       notifyCredits({
         type: "error",
         amount: 0,
-        reason: "Reference image too large",
-        message: "Max 10 MB allowed for reference images",
+        reason: isVid ? "Reference video too large" : "Reference image too large",
+        message: isVid ? "Max 80 MB allowed for reference videos" : "Max 10 MB allowed for reference images",
       });
       return;
     }
@@ -2011,13 +2014,25 @@ export function useZeroEditsStudio() {
       autoEditTemplate?: import("../types").AutoEditTemplateId;
     }
   ) => {
-    // Shorts depend on engine + actual video/uploaded-audio length + voice (see PRICING.md)
+    // Shorts depend on engine + actual video/uploaded-audio length + voice + optional style ref (see PRICING.md)
     const hasUploadedAudio = Boolean(audioVoiceoverFileRef.current);
+    const stagedRefFile = referenceImageFileRef.current;
+    const styleReferenceKind: "image" | "video" | false = stagedRefFile
+      ? stagedRefFile.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(stagedRefFile.name)
+        ? "video"
+        : "image"
+      : false;
     const reelSeconds =
       hasUploadedAudio && audioVoiceoverDuration && audioVoiceoverDuration > 0
         ? Math.max(5, Math.min(MAX_AUDIO_STORY_DURATION_SEC, Math.ceil(audioVoiceoverDuration)))
         : Number(String(timing).replace("s", "")) || 15;
-    const reelShorts = calcReelShorts(engine, reelSeconds, Boolean(voiceEnabled), hasUploadedAudio);
+    const reelShorts = calcReelShorts(
+      engine,
+      reelSeconds,
+      Boolean(voiceEnabled),
+      hasUploadedAudio,
+      styleReferenceKind
+    );
     const isSceneRecreateCmd =
       typeof (typeof overridePrompt === "string" ? overridePrompt : input) === "string" &&
       /^\s*Recreate\s+(?:scene|beat)\s+\d+/i.test(typeof overridePrompt === "string" ? overridePrompt : input);
@@ -2177,9 +2192,13 @@ export function useZeroEditsStudio() {
         reason: `${reelSeconds}s reel generation`,
       });
 
-      // Convert optional reference image to Data URI so AI Decides & Wonder can inspect it
+      // Convert optional reference IMAGE to Data URI (videos are sent directly to CapsuleMotion Style Cloner)
+      const isRefVideoFile = Boolean(
+        refImgFile &&
+          (refImgFile.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(refImgFile.name))
+      );
       let refImageDataUri: string | null = null;
-      if (refImgFile) {
+      if (refImgFile && !isRefVideoFile) {
         try {
           refImageDataUri = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -2201,6 +2220,7 @@ export function useZeroEditsStudio() {
       let aiReferenceAnalysis = "";
       let aiCustomStyle: any = null;
       let aiIsCustomStyle = false;
+      let clonedReferenceFrames: string[] = [];
       let decidedProceduralStyle = "auto";
       let decidedImageStoryStyle = "auto";
 
@@ -2227,7 +2247,52 @@ export function useZeroEditsStudio() {
             })()
           : null;
 
-      if (isNoTemplateSelected) {
+      if (isNoTemplateSelected && refImgFile) {
+        try {
+          setGeneratingStep(
+            isRefVideoFile
+              ? "CapsuleMotion: Cloning style & pacing from your reference video..."
+              : "Extracting visual style blueprint from your reference image..."
+          );
+          const cloneForm = new FormData();
+          cloneForm.append("media", refImgFile);
+          cloneForm.append("prompt", userNote || customScript);
+          const cloneRes = await fetch(getApiUrl("/api/capsule-motion/clone-style"), {
+            method: "POST",
+            headers: userId ? { "x-user-id": userId } : {},
+            body: cloneForm,
+          });
+          const cloneData = await cloneRes.json().catch(() => null);
+          if (cloneRes.ok && cloneData?.success && cloneData?.customStyle) {
+            aiCustomStyle = cloneData.customStyle;
+            aiIsCustomStyle = true;
+            if (Array.isArray(cloneData.keyframeDataUris) && cloneData.keyframeDataUris.length > 0) {
+              clonedReferenceFrames = cloneData.keyframeDataUris.slice(0, 4);
+            }
+            aiReferenceAnalysis = String(cloneData.referenceAnalysis || cloneData.customStyle.artDirection || "");
+            aiVisualDirection = [
+              cloneData.customStyle.artDirection,
+              cloneData.customStyle.motionPhysics,
+              Array.isArray(cloneData.customStyle.shotGrammar) && cloneData.customStyle.shotGrammar.length
+                ? `Cloned Shot Sequence: ${cloneData.customStyle.shotGrammar.join(" -> ")}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            aiDecisionNote = `Cloned ${isRefVideoFile ? `video style (${cloneData.keyframesAnalyzed || 6} CapsuleMotion keyframes)` : "image style"}: ${cloneData.customStyle.name}`;
+            effectiveFormat =
+              cloneData.customStyle.renderEngine === "threejs"
+                ? "motion3d"
+                : cloneData.customStyle.decorativePolicy === "none"
+                ? "newsroom"
+                : "paperCard";
+          }
+        } catch (cloneErr) {
+          console.warn("[CapsuleMotion Style Cloner] fallback to AI Decides:", cloneErr);
+        }
+      }
+
+      if (isNoTemplateSelected && !aiCustomStyle) {
         try {
           const decideRes = await fetch("/api/ai-decide", {
             method: "POST",
@@ -2681,6 +2746,7 @@ export function useZeroEditsStudio() {
               soundEffectsEnabled: Boolean(soundEffectsEnabled),
               chainSilentAnimation: !soundEffectsEnabled && !voiceEnabled && !audioFile,
               referenceImage: refImageDataUri,
+              referenceFrames: clonedReferenceFrames.length > 0 ? clonedReferenceFrames : undefined,
               aiVisualDirection: aiVisualDirection || undefined,
               aiReferenceAnalysis: aiReferenceAnalysis || undefined,
               aspectRatio,
@@ -2893,6 +2959,7 @@ export function useZeroEditsStudio() {
                   theme: json.data.theme,
                   topic: effectiveTopic,
                   referenceImage: refImageDataUri || undefined,
+                  referenceFrames: clonedReferenceFrames.length > 0 ? clonedReferenceFrames : undefined,
                 }),
               },
               "Zee",

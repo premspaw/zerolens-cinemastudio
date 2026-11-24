@@ -128,7 +128,7 @@ export function useTemplatesPageState() {
 
   const [authUser, setAuthUser] = useState(null);
   const [activeMediaTab, setActiveMediaTabState] = useState('video'); // 'video' | 'image'
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState('trending');
   const [searchQuery, setSearchQuery] = useState('');
   const [templates, setTemplates] = useState(() => {
     try {
@@ -208,7 +208,7 @@ export function useTemplatesPageState() {
 
   const setActiveMediaTab = (tab) => {
     setActiveMediaTabState(tab === 'image' ? 'image' : 'video');
-    setSelectedCategory('all');
+    setSelectedCategory('trending');
     setDisplayLimit(8);
   };
 
@@ -338,8 +338,15 @@ export function useTemplatesPageState() {
 
   // Filter templates within active tab
   const filteredTemplates = useMemo(() => {
+    const query = searchQuery.trim();
+    // Trending is the home shelf (admin picks via category "trending"). Until something is
+    // marked trending, show everything so the page is never blank. Search always spans all.
+    const hasTrending = scopedTemplates.some((item) => item.category === 'trending');
     return scopedTemplates.filter((item) => {
-      const matchesCat = selectedCategory === 'all' || item.category === selectedCategory;
+      const matchesCat =
+        Boolean(query) ||
+        (selectedCategory === 'trending' && !hasTrending) ||
+        item.category === selectedCategory;
       const matchesSearch =
         !searchQuery.trim() ||
         item.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -566,7 +573,7 @@ export function useTemplatesPageState() {
 
       setTemplates((prev) => [savedTemplate, ...prev.filter((item) => item?.id !== savedTemplate.id)]);
       setActiveMediaTabState(isImage ? 'image' : 'video');
-      setSelectedCategory('all');
+      setSelectedCategory(savedTemplate?.category || 'trending');
       setSearchQuery('');
 
       if (showToast) {

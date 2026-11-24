@@ -365,8 +365,9 @@ export default function createRouter(deps) {
             const targetUserId = user.id;
 
             const validDuration = Number(duration) >= 3 && Number(duration) <= 15 ? Number(duration) : 8;
-            const rawRes = (resolution || '720p').toLowerCase();
-            const validResolution = ['360p', '720p', '1080p', '4k'].includes(rawRes) ? rawRes : '720p';
+            const rawRes = String(resolution || '720p').toLowerCase().trim();
+            const normalizedRes = rawRes === '320p' ? '360p' : rawRes;
+            const validResolution = ['360p', '720p', '1080p', '4k'].includes(normalizedRes) ? normalizedRes : '720p';
             console.log(`[OMNI-I2V] Resolution: ${validResolution} (requested: ${resolution}) | Duration: ${validDuration}s | Audio: ${!!generateAudio}`);
             const hasAnyVideo = !!(
                 req.body.video ||
@@ -976,7 +977,7 @@ export default function createRouter(deps) {
                 delivery: token ? "inline" : "uri"
             };
             if (req.body.resolution) {
-                responseFormat.resolution = req.body.resolution;
+                responseFormat.resolution = validResolution;
             }
 
             if (finalTaskType !== 'edit' && finalTaskType !== 'extend') {

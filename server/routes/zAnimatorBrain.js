@@ -33,6 +33,16 @@ const ANIMATION_RELEVANT_SKILL_IDS = new Set([
   'hyperframes-registry',
   'clay-reel-director',
   'universal-reel-skill',
+  'vox-editorial-motion',
+  'apple-keynote-motion',
+  'kurzgesagt-science-motion',
+  'chalkboard-explainer-motion',
+  'threejs-motion-craft',
+  'logo-3d-reveal-motion',
+  'gourmet-dish-3d-motion',
+  'mascot-3d-character-motion',
+  'device-mockup-3d-motion',
+  'universal-explainer-motion',
   'kinetic-typography-pop',
   'anime-blitz-director',
   'paper-cut-shadowbox',
@@ -110,6 +120,11 @@ function ensureZAnimatorDirs() {
         toon3d: 'Toon 3D Story Director cel-shaded 3D world: single root 1080x1920 full-bleed SVG, 3-step cel-shading gradient ramps (lit -> mid -> shadow) with top-left specular highlights, unified #1B1330 dark violet ink outlines, 3 distant parallax mountain/horizon ridges, varied 3D camera moves per beat (parallax_truck, dolly, orbit, crane, track), bespoke articulated characters/vehicles/creatures for any user prompt, unobstructed center stage, and zero unnecessary blocking captions.',
         motion3d: 'Z8 Prompt-Adaptive 3D Motion (Argon Technician + Nitrogen Coder): dynamically classifies every prompt into PHYSICAL_3D_PRODUCT (Three.js 3D mesh + 2D kinetic poster + sunburst glare + particles), KINETIC_RETAIL_POSTER (color-inverting kinetic typography + speed stripes + rotated stamps), EDITORIAL_LUXURY (medical/clinic/luxury PBR metallic & caustic gold glare), or SAAS_SPATIAL_UI (gl3d.js supersampled 3D glass UI panels + sheen sweep). Supports ?alpha=1 transparent overlays and 60fps 1x preview / 12x export shutter blur.',
         stickman: 'DEMIC Stickman 2D contrast world: warm parchment gradient (#E4DFD3 -> #C8C1B2), horizontal #161614 ground line at 71% with grass tufts, crisp articulated stick-figure rigs (#FFFFFF heads, #161614 ink limbs, crimson #D93829 dress/highlights), hatched earthy props (#C86D44 / #6E9942), split comparison counters or << REWIND sequence, and typewriter moral header.',
+        newsroom: 'Newsroom Print Broadsheet (#F7F4EB off-white newsprint, #FFFDF9 crisp cards, #B91C1C deep crimson accent, #171614 carbon ink): authoritative serif headlines + clean sans-serif body, full-bleed printed newspaper masthead & date, slow camera pan to red-highlighted original headline, translated title card + one-sentence central point, numbered/iconic fact cards connected in sequence by clean SVG arrows, closing source+date card, and ZERO decorative clutter/particles.',
+        vox: 'Vox Documentary Editorial (#F4EFE4 archival paper + grain + grid, #FFE600 animated yellow marker highlighter sweeps, #181816 charcoal ink, #D93829 signal red, #1F6E6C map teal): multi-plane editorial collages, annotated topographic/city maps with animated dashed routes & pulsing pins, elbow callout leader lines, live animated data-journalism bar/line charts with tabular counters, angled press clippings with masking tape, and serif + monospace typography.',
+        appleKeynote: 'Apple Cupertino Keynote (#000000 OLED obsidian, #12141B titanium bento cards, #2997FF -> #A855F7 -> #FF375F spectrum glow): glowing silicon chip die with animated circuit traces, diagonal glass sheen sweeps, staggered bento spec grids with giant tabular counters, and silky cubic eases.',
+        kurzgesagt: 'Kurzgesagt Flat-Vector Science (#0B1026 deep cosmic indigo, #FFD166 solar gold, #00E5FF cyan, #FF5E7E coral, #2EE59D mint): twinkling deterministic starfields, orbiting crescent-shaded planets & atoms, friendly geometric flat-vector science mascots, and expanding cosmic energy waves.',
+        chalkboard: 'Chalkboard Math / 3Blue1Brown (#10151C slate blackboard, #58C4DD cyan, #F7D046 gold, #FC6255 coral, #83C167 green): animated strokeDashoffset coordinate axes & parametric curves, live moving tangent/vector arrows with dashed projections, and boxed chalk theorem callouts.',
       },
       assetMemory: [],
       generationCount: 0,
@@ -446,6 +461,53 @@ export function buildZAnimatorPromptContext({
         if (idLower === 'toon3d-story-director') score += 100;
         if (/toon3d|toon\s*3d|cel[\s-]*shaded|3d\s*story|clay[\s-]*toon/.test(idLower + ' ' + textLower)) score += 25;
       }
+      if (format === 'vox') {
+        if (idLower === 'vox-editorial-motion') score += 100;
+      }
+      if (format === 'newsroom') {
+        if (idLower === 'vox-editorial-motion') score += 45;
+      }
+      if (format === 'appleKeynote') {
+        if (idLower === 'apple-keynote-motion') score += 100;
+        if (idLower === 'threejs-motion-craft') score += 92;
+      }
+      if (format === 'kurzgesagt') {
+        if (idLower === 'kurzgesagt-science-motion') score += 100;
+      }
+      if (format === 'chalkboard') {
+        if (idLower === 'chalkboard-explainer-motion') score += 100;
+      }
+      if (format === 'logo3d') {
+        if (idLower === 'logo-3d-reveal-motion') score += 100;
+        if (idLower === 'threejs-motion-craft') score += 92;
+      }
+      if (format === 'gourmetDish') {
+        if (idLower === 'gourmet-dish-3d-motion') score += 100;
+        if (idLower === 'threejs-motion-craft') score += 92;
+      }
+      if (format === 'mascot3d') {
+        if (idLower === 'mascot-3d-character-motion') score += 100;
+        if (idLower === 'threejs-motion-craft') score += 92;
+      }
+      if (format === 'deviceMockup3d') {
+        if (idLower === 'device-mockup-3d-motion') score += 100;
+        if (idLower === 'threejs-motion-craft') score += 92;
+      }
+      if (format === 'universalExplainer') {
+        if (idLower === 'universal-explainer-motion') score += 100;
+      }
+      if (format === 'motion3d') {
+        if (idLower === 'z8-motion-design') score += 100;
+        if (idLower === 'threejs-motion-craft') score += 92;
+      }
+      if (
+        idLower === 'threejs-motion-craft' &&
+        (format === 'glass' ||
+          format === 'blackNeon' ||
+          /\b(three\.?js|webgl|3d|silicon|titanium|hardware|turntable|chip|iphone|macbook|metallic|product\s+spin|orbit)\b/.test(lowerPrompt))
+      ) {
+        score += 88;
+      }
       if (format === 'blackNeon' && /motion-as-code|motion-graphics|ui-ux|neon/.test(idLower + ' ' + textLower)) score += 25;
 
       // Custom user-added skills in data/z-animator/skills get automatic priority boost!
@@ -493,6 +555,10 @@ export function buildZAnimatorPromptContext({
           excerpt += `\n--- KIT (required toolkit) ---\n${s.summary.slice(kitStart, kitStart + 2200)}`;
         }
         return `• **PRIMARY SKILL: ${s.name} (\`${s.id}\`)** — follow this director skill closely:\n${excerpt}`;
+      }
+      if (idx === 1 && s.id === 'threejs-motion-craft') {
+        const threeExcerpt = s.summary.split('\n').slice(0, 95).join('\n').slice(0, 3800);
+        return `• **CO-DIRECTOR 3D ENGINE SKILL: ${s.name} (\`${s.id}\`)** — use this deterministic Three.js PBR contract:\n${threeExcerpt}`;
       }
       return `• **Skill: ${s.name} (\`${s.id}\`)**: ${s.description.slice(0, 220)}\n  Key Rules: ${s.summary
         .split('\n')

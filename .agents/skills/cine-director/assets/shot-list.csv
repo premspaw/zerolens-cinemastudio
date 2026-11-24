@@ -1,0 +1,3 @@
+shot_id,scene,story_beat,subject_action,size,angle,lens,movement,lighting,duration_s,model,mode,references,dialogue,audio,start_frame,end_frame,continuity_notes,status
+S1-01,1,Establish,,WS,eye level,35mm,static then slow boom down,,6,seedance-2.5,reference,,,,,,,planned
+S1-02,1,Disrupt,,ECU,eye level,macro,rack focus,,6,seedance-2.5,reference,,,,,,,planned

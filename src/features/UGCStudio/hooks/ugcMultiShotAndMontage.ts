@@ -14,6 +14,7 @@ import { getApiUrl, getWsUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
+import { parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import { buildNicheHookContext } from '../constants/hookLibrary';
 import { SCRIPT_TONES } from '../constants/scriptTones';
 import { VIDEO_STYLES, SCENE_STYLES, MULTI_SHOT_PRESETS, MULTI_REF_PROMPT_SYSTEM, MULTI_REF_VOICE_DELIVERY, UGC_VIDEO_PROMPT_SYSTEM, getCameraPreset } from '../constants/videoStyles';
@@ -87,8 +88,9 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
     if (isMobile) setMobileTab('gallery');
 
     try {
-    const requestedDuration = Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15));
-    const requestedSceneCount = Math.min(2, Math.ceil(requestedDuration / 15));
+    const requestedDuration = parseUgcDurationSec(scriptDuration, 15);
+    const clipDurations = getUgcClipDurations(requestedDuration);
+    const requestedSceneCount = clipDurations.length;
     let currentProductAnalysis = productAnalysis;
     let currentProductDetails = productDetails;
     let currentLocationDetails = locationDetails;
@@ -109,7 +111,10 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         ].filter(Boolean).join('\n');
       }
     }
-    let scenesForGeneration = splitScenes.length === requestedSceneCount ? splitScenes : [];
+    let scenesForGeneration = splitScenes.length === requestedSceneCount &&
+      splitScenes.every((scene, idx) => (scene.duration || 15) === clipDurations[idx])
+      ? splitScenes
+      : [];
     if (scenesForGeneration.length === 0 && script.trim()) {
       const cleanScript = script
         .replace(/\[(\d+:\d+\s*[-–]\s*\d+:\d+)\]/g, '\n')
@@ -129,13 +134,17 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
           const perPart = Math.ceil(words.length / requestedSceneCount);
           chunks = Array.from({ length: requestedSceneCount }, (_, index) => words.slice(index * perPart, (index + 1) * perPart).join(' '));
         }
+        let clipStartCursor = 0;
         scenesForGeneration = Array.from({ length: requestedSceneCount }, (_, index) => {
           const dialog = chunks[index];
-          const start = index * 15;
+          const dur = clipDurations[index] || 15;
+          const start = clipStartCursor;
+          clipStartCursor += dur;
           const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
           return {
-            label: `Scene ${index + 1} [${stamp(start)} - ${stamp(start + 15)}]`,
+            label: `Scene ${index + 1} [${stamp(start)} - ${stamp(start + dur)}]`,
             dialog,
+            duration: dur,
             prompt: buildMultiCutPrompt({
               dialog,
               shotType: index === 0 ? 'HOOK' : index === requestedSceneCount - 1 ? 'CTA' : 'PAYOFF',
@@ -161,10 +170,10 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
       return;
     }
 
-    // Render all 15-second dialogue segments (1 for 15s, 2 for 30s max) with
+    // Render all dialogue segments (10s-40s across 1-3 balanced clips) with
     // full multi-frame / multi-angle / emotion consistency and stitch into ONE single video via FFmpeg.
     const isMultiRef = videoOutputMode === 'multi-ref' || requestedSceneCount > 1;
-    scenesForGeneration = scenesForGeneration.slice(0, 2);
+    scenesForGeneration = scenesForGeneration.slice(0, requestedSceneCount);
 
     // Pick shot-type sequence based on script duration (strip non-digits then parse)
     const shotSequence = scenesForGeneration.map((_, index) =>
@@ -174,7 +183,10 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
     const adSpendReason = videoGenMode === 'seedance-2.5'
       ? 'seedance_2_5'
       : videoGenMode === 'seedance-fast' ? 'seedance_fast' : 'veo_fast';
-    const totalCost = getCurrentCost(false, 15) * scenesForGeneration.length;
+    const totalCost = scenesForGeneration.reduce(
+      (sum, scene, idx) => sum + getCurrentCost(false, scene.duration || clipDurations[idx] || 15),
+      0
+    );
     if (!isAdmin && !isGlobalAdmin && !canAfford(adSpendReason as any, totalCost as any)) {
       const message = `Need ${totalCost} Shorts for ${scenesForGeneration.length} shots.`;
       setVideoError(message);
@@ -299,7 +311,7 @@ export function createUGCMultiShotAndMontageActions(ctxRef: React.MutableRefObje
         }
         const characterReference = imageReferences.find(reference => reference.slot === 0);
         const resolvedAspectRatio = isTalkingHead ? thAspectRatio : (aspectRatio === '1:1' ? '9:16' : aspectRatio as any);
-        const resolvedDuration = isTalkingHead ? parseInt(thDuration) : 15;
+        const resolvedDuration = isTalkingHead ? parseInt(thDuration) : (sc.duration || clipDurations[i] || 15);
         const resolvedIncludeAudio = isTalkingHead ? true : includeAudio;
 
         setVideoProgressMsg(`Creator Studio is creating clip ${i + 1} of ${scenesForGeneration.length}...`);

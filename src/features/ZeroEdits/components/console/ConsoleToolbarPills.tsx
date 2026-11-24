@@ -59,6 +59,7 @@ interface ConsoleToolbarPillsProps {
   referenceImageName: string | null;
   referenceImageInputRef: React.RefObject<HTMLInputElement | null>;
   handleReferenceImageFile: (file?: File) => void;
+  handleClearReferenceImage?: () => void;
   editFileInputRef: React.RefObject<HTMLInputElement | null>;
   editVideoName: string | null;
   editVideoDuration: number;
@@ -103,6 +104,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   referenceImageName,
   referenceImageInputRef,
   handleReferenceImageFile,
+  handleClearReferenceImage,
   editFileInputRef,
   editVideoName,
   editVideoDuration,
@@ -594,6 +596,56 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             className="sr-only"
             onChange={(e) => {
               handleAudioVoiceoverFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+
+          {/* Universal Style Reference Upload (Image OR Video -> CapsuleMotion Style Cloner) */}
+          <div className="inline-flex items-center shrink-0">
+            <button
+              type="button"
+              data-console-pill="style-ref"
+              onClick={() => {
+                setIsRatioOpen(false);
+                referenceImageInputRef.current?.click();
+              }}
+              title={
+                referenceImageName
+                  ? `Cloned Style Reference: ${referenceImageName} (+1⚡ img / +2⚡ video)`
+                  : "Upload a Reference Image OR Reference Video to clone its exact colors, layout & motion style (no template needed)"
+              }
+              className={`h-7 px-2 sm:px-2.5 border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
+                referenceImageName && handleClearReferenceImage
+                  ? "rounded-l-full border-r-0 bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/55"
+                  : referenceImageName
+                  ? "rounded-full bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/55"
+                  : solidPills
+                  ? "rounded-full bg-[#161B26] border-[#2C3347] text-white hover:border-fuchsia-400/50"
+                  : "rounded-full bg-[#14161D] border-[#2A2E3D] text-white hover:border-fuchsia-400/45"
+              }`}
+            >
+              <Film size={12} className="shrink-0 text-fuchsia-300" />
+              <span>{referenceImageName ? "Style Ref ✓" : "Style Ref"}</span>
+            </button>
+            {referenceImageName && handleClearReferenceImage && (
+              <button
+                type="button"
+                onClick={handleClearReferenceImage}
+                title="Remove style reference"
+                aria-label="Remove style reference"
+                className="h-7 px-1.5 rounded-r-full border border-fuchsia-400/55 bg-fuchsia-500/20 text-fuchsia-200 hover:bg-rose-500/30 hover:text-rose-100 hover:border-rose-400/50 flex items-center justify-center transition cursor-pointer shrink-0"
+              >
+                <X size={11} />
+              </button>
+            )}
+          </div>
+          <input
+            ref={referenceImageInputRef as React.RefObject<HTMLInputElement>}
+            type="file"
+            accept="image/*,video/*,.png,.jpg,.jpeg,.webp,.mp4,.mov,.webm,.m4v"
+            className="hidden"
+            onChange={(e) => {
+              handleReferenceImageFile(e.target.files?.[0]);
               e.target.value = "";
             }}
           />

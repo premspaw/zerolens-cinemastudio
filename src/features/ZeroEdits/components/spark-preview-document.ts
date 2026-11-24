@@ -989,19 +989,23 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
   function buildSerializedRootSvgDataUrl() {
     if (!rootEl) return '';
     try {
-      // Three.js / WebGL / 2D Canvas capture: serialize primary canvas pixels cleanly for MP4 export
-      const liveCanvas = rootEl.querySelector('canvas');
-      if (liveCanvas && typeof liveCanvas.toDataURL === 'function' && liveCanvas.width > 0 && liveCanvas.height > 0) {
-        try {
-          const canvasPng = liveCanvas.toDataURL('image/png');
-          if (canvasPng && canvasPng.startsWith('data:image/png')) {
-            return canvasPng;
-          }
-        } catch (_) {}
-      }
+      // Three.js / WebGL / 2D Canvas capture:
+      // Return raw canvas PNG fast ONLY when there are no SVG or HTML text overlays alongside the canvas.
+      const liveCanvases = Array.from(rootEl.querySelectorAll('canvas'));
       const liveSvgs = Array.from(rootEl.querySelectorAll('svg'));
       const hasText = (rootEl.textContent || '').trim().length > 0;
-      if (liveSvgs.length === 0 && !hasText) return '';
+      if (liveCanvases.length === 1 && liveSvgs.length === 0 && !hasText) {
+        const liveCanvas = liveCanvases[0];
+        if (liveCanvas && typeof liveCanvas.toDataURL === 'function' && liveCanvas.width > 0 && liveCanvas.height > 0) {
+          try {
+            const canvasPng = liveCanvas.toDataURL('image/png');
+            if (canvasPng && canvasPng.startsWith('data:image/png')) {
+              return canvasPng;
+            }
+          } catch (_) {}
+        }
+      }
+      if (liveSvgs.length === 0 && !hasText && liveCanvases.length === 0) return '';
 
       const rootRect = rootEl.getBoundingClientRect();
       const scaleX = rootRect.width > 0 ? COMP_WIDTH / rootRect.width : 1;
@@ -1027,7 +1031,7 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
         return r.width * scaleX >= COMP_WIDTH * 0.7 || r.height * scaleY >= COMP_HEIGHT * 0.7;
       });
 
-      if (liveSvgs.length > 0 && !hasNonSvgText && hasFullStageSvg) {
+      if (liveSvgs.length > 0 && !hasNonSvgText && hasFullStageSvg && liveCanvases.length === 0) {
         const masterStage = rootEl.querySelector('[data-master-stage]');
         const stageOpacity = masterStage && masterStage instanceof HTMLElement && masterStage.style.opacity
           ? masterStage.style.opacity
@@ -1062,6 +1066,21 @@ window.__SPARK_THREE_READY__ = import('https://unpkg.com/three@0.160.1/build/thr
         clone.style.height = COMP_HEIGHT + 'px';
         clone.style.background = 'transparent';
         clone.querySelectorAll('img[src^="http"], image[href^="http"], script, link').forEach(function(n) { n.remove(); });
+        // Rasterize any live Three.js / 2D <canvas> elements into data-URI <img> nodes inside the clone
+        const clonedCanvases = Array.from(clone.querySelectorAll('canvas'));
+        clonedCanvases.forEach(function(cNode, idx) {
+          const srcCanvas = liveCanvases[idx];
+          if (!srcCanvas || typeof srcCanvas.toDataURL !== 'function' || !cNode.parentNode) return;
+          try {
+            const dataUri = srcCanvas.toDataURL('image/png');
+            if (dataUri && dataUri.startsWith('data:image/png')) {
+              const img = document.createElement('img');
+              img.setAttribute('src', dataUri);
+              img.setAttribute('style', cNode.getAttribute('style') || 'width:100%;height:100%;display:block;');
+              cNode.parentNode.replaceChild(img, cNode);
+            }
+          } catch (_) {}
+        });
       }
       const headStyles = Array.from(document.head.querySelectorAll('style'))
         .map(function(st) {

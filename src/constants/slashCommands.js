@@ -32,7 +32,7 @@ export const PERSONAL_SLASH_CATEGORIES = [
 ];
 
 const MARKETING_IMAGE_ANALYSIS_PREFIX =
-  'Carefully analyze the uploaded reference image(s) first: identify the exact product, dish, logo, or business subject, its brand colors, packaging, geometry, and category. Strictly preserve the subject’s authentic appearance, label text, and brand identity without distorting it. Choose the most fitting commercial advertising style, studio lighting, and composition, and add clean, legible, high-converting headline typography, supporting copy, and a clear CTA to produce a finished, ready-to-publish marketing creative.';
+  'Carefully analyze the uploaded reference image(s) first and identify the exact hero subject. Treat the selected preset below as the required output format: follow its layout, camera framing, background, typography, and visual hierarchy even when they differ from the reference photo. Preserve the identity and recognizable details of the uploaded dish/product, but you may change its crop, scale, placement, lighting, surface, props, and background to achieve the selected design. Do not simply reproduce the reference image or apply a generic ad treatment. Add only the text elements explicitly requested by the selected preset; keep any generated text short and legible.';
 
 const MARKETING_NO_IMAGE_PREFIX =
   'Act as a senior commercial creative director and advertising designer. Produce a single finished, ready-to-publish marketing creative with clear visual hierarchy, studio-grade lighting, balanced negative space, and crisp, legible advertising headline and CTA typography.';
@@ -298,7 +298,7 @@ export const MARKETING_SLASH_COMMANDS = [
     category: 'food',
     featured: true,
     directive:
-      'Create a mouth-watering commercial food advertisement with warm directional backlighting, glistening fresh textures, subtle steam/garnish accents, rich dark or warm editorial surface, and crisp appetizing headline & CTA.',
+      'FOOD AD FORMAT: Create one polished, conversion-focused restaurant food advertisement. Make the uploaded dish the large hero, tightly framed at a flattering three-quarter angle on a dark warm stone or deep complementary backdrop; add directional golden side light, appetizing natural gloss, and restrained steam or ingredient accents only when plausible. Reserve a clean band of negative space for one short dish/offer headline and a small order CTA. Use a clear hierarchy: dish first, headline second, CTA third. This must read as a finished single-image food ad, not a menu, recipe card, collage, or plain food photograph. Preserve the dish identity from the reference; redesign the scene around it.',
   },
   {
     command: '/food-poster',
@@ -307,7 +307,7 @@ export const MARKETING_SLASH_COMMANDS = [
     category: 'food',
     featured: false,
     directive:
-      'Design a vibrant restaurant promotional poster showcasing the hero dish up close with rich culinary lighting, bold tasteful dish title typography, price/offer accent, and clean order-now CTA.',
+      'FOOD POSTER FORMAT: Design a bold, graphic restaurant poster with the dish as a prominent cutout/hero in the center or lower two-thirds, a vivid solid or softly graded brand-color background, oversized short title at the top, and one compact offer/price badge plus an order CTA. Use energetic but tidy shapes or ingredient accents around the dish. Strong poster typography and graphic layout are essential; do not use the dark cinematic ad layout, menu columns, or a text-free photograph. Keep the uploaded dish recognizable and build a new poster composition around it.',
   },
   {
     command: '/menu-design',
@@ -316,7 +316,7 @@ export const MARKETING_SLASH_COMMANDS = [
     category: 'food',
     featured: false,
     directive:
-      'Create a refined restaurant menu feature layout combining appetizing hero food photography with clean culinary typography, structured spacing, and authentic hospitality warmth.',
+      'MENU DESIGN FORMAT: Create a refined single-page restaurant menu feature, not an advertisement. Use a warm paper, linen, or subtle textured background; place a modest food image in one defined area and organize the rest into a clear editorial menu grid with a small section heading, dish name, concise description, and price. Use restrained serif/sans typography pairing, thin dividers, generous margins, and hospitality warmth. If the user supplied dish name, description, or price, use those; otherwise avoid inventing specific prices or factual claims and use minimal placeholder-free copy. Preserve the reference dish but make the menu structure unmistakable. No oversized offer badge or order-now CTA.',
   },
   {
     command: '/food-photography',
@@ -325,7 +325,7 @@ export const MARKETING_SLASH_COMMANDS = [
     category: 'food',
     featured: false,
     directive:
-      'Shoot a Michelin-star editorial food photograph with natural side-window lighting, crisp shallow depth of field, artisanal tableware, fresh raw ingredients in soft background bokeh, and zero overlaid clutter.',
+      'FOOD PHOTOGRAPHY FORMAT: Produce a premium editorial food photograph only. Let the uploaded dish fill the frame as a natural plated scene, with a believable tabletop, soft directional window light, delicate shadows, tactile ceramic/linen details, and shallow depth of field. Refine crop and lighting while preserving the actual dish. No typography, headline, price, badge, border, logo, promotional layout, or collage; this output should look like a restaurant editorial photograph, not a designed ad.',
   },
   {
     command: '/restaurant-promo',
@@ -334,7 +334,7 @@ export const MARKETING_SLASH_COMMANDS = [
     category: 'food',
     featured: true,
     directive:
-      'Design an inviting restaurant promotional creative highlighting signature food and warm dining ambience, paired with a bold promotional headline, dining/delivery callout, and clean reservation/order CTA.',
+      'RESTAURANT PROMO FORMAT: Create a hospitality-led restaurant promotion. Show the recognizable hero dish in the foreground while revealing a softly blurred, warmly lit dining-room atmosphere behind it. Set a concise welcoming headline in a reserved top area and a small reservation or delivery callout near the bottom. Use warm ambient light, natural wood or refined table details, and calm premium spacing. The result should communicate the restaurant experience, clearly distinct from a studio food ad, a graphic poster, a menu page, or a text-free photo.',
   },
   {
     command: '/cafe-branding',
@@ -343,7 +343,7 @@ export const MARKETING_SLASH_COMMANDS = [
     category: 'food',
     featured: false,
     directive:
-      'Create a warm, artisanal cafe branding creative featuring rich coffee/pastry textures, sunlit wooden or marble cafe aesthetic, refined typography, and cozy boutique brand atmosphere.',
+      'CAFE BRANDING FORMAT: Create a cohesive boutique cafe brand visual, not a generic restaurant ad. Build a sunlit natural-wood, stone, or marble cafe setting with tactile coffee/pastry details, warm cream and coffee tones, and understated editorial typography. Feature the uploaded food or drink as part of a styled cafe tabletop scene; reserve a discreet area for the cafe name or short brand line only if supplied. Favor quiet premium brand mood over offers, prices, badges, or loud promotional graphics.',
   },
   {
     command: '/food-launch',
@@ -352,7 +352,7 @@ export const MARKETING_SLASH_COMMANDS = [
     category: 'food',
     featured: false,
     directive:
-      'Produce an exciting new dish launch advertisement with dramatic culinary spotlighting, dynamic fresh ingredients/herbs framing, crisp "NEW ON THE MENU" headline, and appetizing CTA.',
+      'NEW DISH LAUNCH FORMAT: Make this feel like a launch announcement for a newly introduced dish. Feature the recognizable dish large against a contrasting spotlighted background, with a clear "NEW" or "NEW ON THE MENU" launch marker, a short dish name if supplied, and a compact try-it/order CTA. Use a few fresh ingredient accents as a frame, with theatrical but appetizing light and obvious text hierarchy. This should read as a launch campaign, not a generic food ad or menu layout.',
   },
 
   // 5. Local Business Marketing

@@ -167,18 +167,33 @@ export function sparkVisualDensityError(code = '', storyboard = null, format = '
   const svgPrimitives = (src.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line)\b/gi) || []).length;
   const layerGroups = (src.match(/<g\b/gi) || []).length;
   const gradientDefs = (src.match(/<(?:linearGradient|radialGradient)\b/gi) || []).length;
+  const htmlLayoutDivs = (src.match(/<(?:div|section|article|header|footer|h1|h2|p|span)\b/gi) || []).length;
   const beats = Array.isArray(storyboard?.beats) ? storyboard.beats : [];
 
-  if (svgPrimitives < 10) {
+  // Editorial / newsroom / minimal templates can compose crisp typographic HTML/CSS + clean SVG lines/icons
+  const isCleanEditorialFormat =
+    format === 'newsroom' ||
+    format === 'vox' ||
+    format === 'appleKeynote' ||
+    format === 'chalkboard' ||
+    format === 'universalExplainer' ||
+    format === 'minimal' ||
+    format === 'paperCard' ||
+    Boolean(storyboard?.customStyleMode && /\b(newsroom|vox|apple|keynote|chalkboard|newspaper|broadsheet|no\s+decorative)\b/i.test(`${storyboard?.title || ''} ${storyboard?.customStyle?.artDirection || ''}`));
+
+  if (!isCleanEditorialFormat && svgPrimitives < 10) {
     return `Sparse single-layer visual (only ${svgPrimitives} SVG primitives). Render a 5-layer depth stack (sky+halo, ghosted far backdrop, detailed midground set pieces, cast+props, foreground framing) with 6-8 visual elements per beat.`;
   }
-  if (layerGroups < 3 && gradientDefs < 2) {
+  if (isCleanEditorialFormat && svgPrimitives + htmlLayoutDivs < 8) {
+    return `Sparse editorial layout. Render structured newspaper columns, masthead rules, cards, icons, and connecting arrows.`;
+  }
+  if (!isCleanEditorialFormat && layerGroups < 3 && gradientDefs < 2) {
     return `Insufficient visual depth layering (${layerGroups} <g> groups, ${gradientDefs} gradients). Construct distinct background, far backdrop, midground, cast/prop, and foreground layers.`;
   }
   if (beats.length > 1) {
     const hasBeatDispatch =
-      /switch\s*\(\s*(?:activeIdx|activeBeat|beatIndex|sceneIndex|currentBeat|[\w.]*[Hh]ero[Kk]ey)/i.test(src) ||
-      /(?:activeIdx|activeBeat|beatIndex|sceneIndex)\s*===/.test(src) ||
+      /switch\s*\(\s*(?:activeIdx|activeBeat|beatIndex|sceneIndex|currentBeat|normPhase|phase|[\w.]*[Hh]ero[Kk]ey)/i.test(src) ||
+      /(?:activeIdx|activeBeat|beatIndex|sceneIndex|normPhase|phase)\s*(?:===|>=|<=)/.test(src) ||
       /(?:scenes?|renderers?|HEROES|BEAT_SCENES)\s*\[/.test(src) ||
       /currentTime\s*>=/.test(src);
     if (!hasBeatDispatch) {
@@ -186,7 +201,7 @@ export function sparkVisualDensityError(code = '', storyboard = null, format = '
     }
   }
   if (format === 'fable_cutout_story') {
-    const hasLightHairlineOutline = /#(?:dcdad2|e[0-9a-f]e[0-9a-f][d-f][0-9a-f]|eae8e0|f[0-5][f0-5][0-9a-f][e-f][0-9a-f]|e5e3db|e2e0d8)/i.test(src) || /stroke\s*[:=]\s*["'\{][^"'}]*#[d-f][0-9a-f][d-f][0-9a-f][c-f][0-9a-f]/i.test(src);
+    const hasLightHairlineOutline = /#(?:dcdad2|e[0-9a-f]e[0-9a-f][d-f][0-9a-f]|eae8e0|f[0-5][f0-5][0-9a-f][e-f][0-9a-f]|e5e3db|e2e0d8)/i.test(src) || /stroke\s*[:=]\s*["'{][^"'}]*#[d-f][0-9a-f][d-f][0-9a-f][c-f][0-9a-f]/i.test(src);
     if (!hasLightHairlineOutline && svgPrimitives < 24) {
       return 'Fable cutout story missing crisp light hairline outlines (#DCDAD2-#EAE8E0) and layered cutout cast density.';
     }

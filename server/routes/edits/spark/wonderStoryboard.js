@@ -689,17 +689,25 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
     if (beat.voiceover) beat.voiceover.script = beat.script;
   }
 
-  // Strictly lock theme to the chosen template so templates never bleed into generic cards
+  // Lock theme to the chosen template, UNLESS a customStyle / auto theme explicitly provides its own cloned palette
+  const hasCustomThemeOverride = Boolean(
+    raw?.customStyleMode ||
+    raw?.customStyle?.palette ||
+    (raw?.theme && formatUsed === 'auto')
+  );
+  const customPal = raw?.customStyle?.palette || (hasCustomThemeOverride ? raw?.theme : null) || {};
   const theme = {
     ...templateTheme,
-    ...(raw?.theme && formatUsed === 'auto' ? raw.theme : {}),
-    name: templateTheme.name,
-    bg: templateTheme.bg,
-    paper: templateTheme.paper,
-    ink: templateTheme.ink,
-    accent: templateTheme.accent,
-    secondary: templateTheme.secondary,
-    effect: templateTheme.effect,
+    ...(hasCustomThemeOverride && raw?.theme ? raw.theme : {}),
+    name: customPal.name || raw?.customStyle?.name || templateTheme.name,
+    bg: customPal.bg || templateTheme.bg,
+    paper: customPal.paper || templateTheme.paper,
+    ink: customPal.ink || templateTheme.ink,
+    accent: customPal.accent || templateTheme.accent,
+    secondary: customPal.secondary || templateTheme.secondary,
+    ...(customPal.muted ? { muted: customPal.muted } : {}),
+    ...(customPal.border ? { border: customPal.border } : {}),
+    effect: raw?.customStyle?.artDirection || templateTheme.effect,
   };
 
   const analysisObj = buildStoryboardAnalysis(beats, prompt, durationNum);

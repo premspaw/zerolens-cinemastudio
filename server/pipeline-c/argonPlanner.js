@@ -24,6 +24,11 @@ import { getCortexGuidance, recordCortexPreferencePair, recordCortexRun } from '
 import { extractGeminiUsage, mergeTokenUsages, calculateVertexShortsCost } from '../lib/vertexTokenPricing.js';
 import { callGeminiModel } from '../routes/edits/shared/llm.js';
 import {
+  buildCineDirectorOmniSkillPrompt,
+  lintOmniFlash12Prompt,
+  OMNI_12_REALITY_PHYSICS_LOCK_LINE,
+} from './cineDirectorSkill.js';
+import {
   AGENT_STUDIO_EXPORT_HEADERS,
   CREATIVE_DIRECTOR_CANDIDATE_MODELS,
   gatherAgentProductKnowledge,
@@ -62,15 +67,26 @@ export const PIPELINE_C_NULL_TEMPLATE = Object.freeze({
 });
 
 export const PIPELINE_C_ARGON_SYSTEM_PROMPT = PIPELINE_C_PROMPTS.baseSystemPrompt.join('\n\n');
-export const getPipelineCArgonSystemPrompt = (templateId) => {
+export const getPipelineCArgonSystemPrompt = (templateId, { contentSource = 'brief', isStoryboardMode = false, includeCineDirector = false } = {}) => {
   const normalized = normalizePipelineCTemplateId(templateId);
+  const cineBlock = (includeCineDirector || normalized === 'microDrama' || contentSource === 'storyboard' || isStoryboardMode)
+    ? buildCineDirectorOmniSkillPrompt({
+        templateId: normalized,
+        contentSource,
+        isStoryboardMode: Boolean(isStoryboardMode || contentSource === 'storyboard'),
+      })
+    : '';
   if (!normalized) {
-    return PIPELINE_C_PROMPTS.baseSystemPrompt.join('\n\n');
+    return [
+      ...PIPELINE_C_PROMPTS.baseSystemPrompt,
+      ...(cineBlock ? [cineBlock] : []),
+    ].join('\n\n');
   }
   return [
     ...PIPELINE_C_PROMPTS.baseSystemPrompt,
     ...(PIPELINE_C_PROMPTS.templates[normalized]?.systemPrompt || []),
     ...(normalized === 'productAd' && PRODUCT_AD_SKILL_PROMPT ? [PRODUCT_AD_SKILL_PROMPT] : []),
+    ...(cineBlock ? [cineBlock] : []),
   ].join('\n\n');
 };
 
@@ -391,9 +407,10 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   schedule.totalDuration = effectiveDuration;
 
   const prioritizedRefs = [
+    ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind === 'storyboard' && (ref?.url || ref?.imageUrl)),
     ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind === 'product' && (ref?.url || ref?.imageUrl)),
     ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind === 'style' && (ref?.url || ref?.imageUrl)),
-    ...(Array.isArray(references) ? references : []).filter((ref) => ref?.kind !== 'product' && ref?.kind !== 'style' && (ref?.url || ref?.imageUrl)),
+    ...(Array.isArray(references) ? references : []).filter((ref) => !['storyboard', 'product', 'style'].includes(ref?.kind) && (ref?.url || ref?.imageUrl)),
   ].slice(0, 4);
   const resolvedRefParts = (await Promise.all(prioritizedRefs.map(async (ref) => {
     const part = await resolveReferenceImagePart(ref.url || ref.imageUrl);
@@ -402,7 +419,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
 
   // Extract styleBible upfront from reference images when styleSource === 'reference_images'
   const styleRefParts = resolvedRefParts
-    .filter(({ ref }) => ['style', 'mood', 'look'].includes(String(ref?.kind || ref?.referenceType || '').toLowerCase()))
+    .filter(({ ref }) => ['style', 'mood', 'look', 'storyboard'].includes(String(ref?.kind || ref?.referenceType || '').toLowerCase()))
     .map(({ part }) => part);
   const extractedStyleBible = classified.styleSource === 'reference_images' && styleRefParts.length > 0
     ? await extractStyleBibleFromReferences({ client, styleRefParts, styleText: classified.styleText })
@@ -456,9 +473,20 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       agentTrace: [...agentTrace],
     });
   }
+  const isStoryboardRequest = Boolean(
+    classified.contentSource === 'storyboard' ||
+    inputType === 'storyboard_import' ||
+    userOverrides?.storyboardMode ||
+    userOverrides?.source === 'imported_storyboard'
+  );
+  const baseTemplateWithSkills = getPipelineCArgonSystemPrompt(normalizedTemplateId, {
+    contentSource: classified.contentSource,
+    isStoryboardMode: isStoryboardRequest,
+    includeCineDirector: normalizedTemplateId === 'microDrama' || isStoryboardRequest || normalizedTemplateId === null,
+  });
   const baseSystemInstruction = agentMode
-    ? buildAgentSystemPrompt(normalizedTemplateId, getPipelineCArgonSystemPrompt(normalizedTemplateId), agentBrief)
-    : getPipelineCArgonSystemPrompt(normalizedTemplateId);
+    ? buildAgentSystemPrompt(normalizedTemplateId, baseTemplateWithSkills, agentBrief)
+    : baseTemplateWithSkills;
   const cortexGuidance = !agentMode
     ? await getCortexGuidance({
         pipeline: 'pipeline-c',
@@ -526,7 +554,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     ...resolvedRefParts.map(({ part }) => part),
     {
       text: resolvedRefParts.length
-        ? `Analyze the ${resolvedRefParts.length} attached reference image(s) deeply (exact product shape, materials, colors, visible branding/label, texture, and design details) and use those exact visual facts to craft the styleBible, script, and detailed shot prompts.\n\n${request}`
+        ? `Analyze the ${resolvedRefParts.length} attached reference image(s) deeply (${resolvedRefParts.map(({ ref }, idx) => `Image ${idx + 1} [${ref?.kind || 'reference'}]: ${ref?.description || 'visual reference'}`).join('; ')}). If a storyboard sheet/grid image is attached, read every panel in sequence (camera angle, blocking, lighting, color palette, character identity, location, and product details) and translate those exact panels and visual vibe into styleBible, characters, locations, props, and timed beats. Zero generic AI slop — lock exact silhouette, materials, colors, branding, and real photographic lighting.\n\n${request}`
         : request,
     },
   ];
@@ -925,10 +953,15 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const fallbackLocationId = plan.locations[0]?.locationId;
 
   // Enforce hard max-4 reference budget per clip in strict template-aware priority order
+  const skipsPresetKeyframes = Boolean(agentMode)
+    || classified.contentSource === 'storyboard'
+    || Boolean(userOverrides?.storyboardMode)
+    || (normalizedTemplateId !== 'zack3d' && normalizedTemplateId !== 'productAd');
   plan.clips.forEach((clip) => {
     clip.referenceIds = enforceClipReferenceBudget(clip, plan, 4, {
       templateId: normalizedTemplateId,
       agentMode: Boolean(agentMode),
+      skipKeyframes: skipsPresetKeyframes,
     });
   });
 
@@ -1096,10 +1129,9 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
     plan.audioSegments = audioSegments;
   }
 
-  // Compile each clip's prompt deterministically in code from verbatim styleBible + audioBible + clip beats
-  plan.clips = plan.clips.map((clip) => ({
-    ...clip,
-    compiledPrompt: compileClipPromptFromPlan({
+  // Compile each clip's prompt deterministically in code from verbatim styleBible + audioBible + clip beats + Omni 1.2 linter
+  plan.clips = plan.clips.map((clip) => {
+    const compiledPrompt = compileClipPromptFromPlan({
       clip,
       clipBeats: plan.beats.filter((beat) => Number(beat.clipIndex) === Number(clip.clipIndex)),
       plan,
@@ -1107,8 +1139,14 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
       soundEffectsEnabled: soundEffectsEnabled !== false,
       aspectRatio,
       totalClips: plan.clips.length,
-    }),
-  }));
+    });
+    const omniLint = lintOmniFlash12Prompt(compiledPrompt, { durationSec: clip.durationSec, mode: 'generate' });
+    return {
+      ...clip,
+      compiledPrompt,
+      omniLintWarnings: omniLint.warnings,
+    };
+  });
 
   if (normalizedTemplateId === 'productAd') {
     try {

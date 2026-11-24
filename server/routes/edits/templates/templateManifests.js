@@ -11,6 +11,16 @@
 
 import { buildToon3dFallbackCode } from './toon3d/toon3dFallback.js';
 import { buildMotion3dFallbackCode } from './motion3d/motion3dGenerator.js';
+import { buildNewsroomFallbackCode } from './newsroom/newsroomFallback.js';
+import { buildVoxFallbackCode } from './vox/voxFallback.js';
+import { buildAppleKeynoteFallbackCode } from './appleKeynote/appleKeynoteFallback.js';
+import { buildKurzgesagtFallbackCode } from './kurzgesagt/kurzgesagtFallback.js';
+import { buildChalkboardFallbackCode } from './chalkboard/chalkboardFallback.js';
+import { buildLogo3dFallbackCode } from './logo3d/logo3dFallback.js';
+import { buildGourmetDishFallbackCode } from './gourmetDish/gourmetDishFallback.js';
+import { buildMascot3dFallbackCode } from './mascot3d/mascot3dFallback.js';
+import { buildDeviceMockup3dFallbackCode } from './deviceMockup3d/deviceMockup3dFallback.js';
+import { buildUniversalExplainerFallbackCode } from './universalExplainer/universalExplainerFallback.js';
 
 const CUSTOM_MANIFESTS = new Map();
 
@@ -149,6 +159,440 @@ registerTemplateManifest({
     { id: 3, start: 4.1, end: 6.0, headline: 'ORDER NOW · ₹399', script: 'Order on the app today for ₹399.' },
   ],
   fallbackBuilder: buildMotion3dFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'newsroom',
+  label: 'Newsroom Print',
+  shortLabel: 'Newsroom',
+  category: 'Editorial & Minimal',
+  tagline: 'Clean off-white newspaper broadsheet, deep red masthead & highlighter pans, serif title cards, linked key facts & source card.',
+  swatch: 'linear-gradient(135deg, #F7F4EB 0%, #FFFDF9 52%, #B91C1C 100%)',
+  accent: '#B91C1C',
+  skill: '',
+  files: [
+    'server/routes/edits/templates/newsroom/newsroomFallback.js',
+  ],
+  keywordsRegex: /\b(newsroom|newspaper|broadsheet|print\s+edition|masthead|people'?s\s*daily|人民日报|new\s*york\s*times|financial\s*times|economist\s+style|press\s+clipping|article\s+explainer)\b/i,
+  theme: {
+    name: 'Newsroom Print (Broadsheet Editorial)',
+    bg: '#F7F4EB',
+    paper: '#FFFDF9',
+    ink: '#171614',
+    accent: '#B91C1C',
+    secondary: '#4A4640',
+    muted: '#5C5852',
+    border: 'rgba(23, 22, 20, 0.16)',
+    fontDisplay: "'Playfair Display', 'Instrument Serif', 'Noto Serif SC', Georgia, serif",
+    fontSans: "'Inter', 'Plus Jakarta Sans', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      'clean newsroom broadsheet look: off-white newsprint (#F7F4EB), deep red editorial rules & highlight sweeps (#B91C1C), authoritative serif headlines paired with crisp sans-serif body, slow camera pans across printed columns, minimal line icons, connecting sequence arrows, and zero decorative effects',
+  },
+  direction: `### VISUAL SYSTEM: NEWSROOM PRINT (CLEAN BROADSHEET & PRESS ARTICLE EXPLAINER)
+- **Strict Clean Newsroom Aesthetic (ZERO Decorative Effects)**:
+  • Off-white archival newsprint backdrop (\`#F7F4EB\`) + crisp ivory cards (\`#FFFDF9\`), carbon press ink (\`#171614\`), muted editorial slate (\`#5C5852\`), and deep crimson press accent (\`#B91C1C\`).
+  • Authoritative serif display font (\`'Playfair Display', 'Instrument Serif', Georgia, serif\`) for mastheads and headlines + clean sans-serif (\`'Inter', 'Plus Jakarta Sans', sans-serif\`) for body copy, numbers, and source lines.
+  • **NO DECORATIVE CLUTTER**: NEVER draw floating particles, stars, clouds, mountains, cartoon characters, neon glows, or bouncy stickers! Use crisp 1–2px editorial column rules, newspaper typography grids, clean minimal stroke icons, and connecting SVG arrows.
+- **Canonical Broadsheet Explainer Sequence**:
+  1. **Print Broadsheet Frame**: Full-bleed printed newspaper page with authentic masthead (e.g. \`人民日报\` / publication name), print date, horizontal crimson double rules, and multi-column typographic layout.
+  2. **Slow Camera Pan & Headline Highlight**: Smooth deterministic camera pan/zoom onto the featured article headline on the printed page, sweeping a translucent deep-red highlight bar (\`rgba(185,28,28,0.16)\`) across the headline.
+  3. **Translated / Hero Title Card & Central Thesis**: Crisp off-white title card presenting the translated English headline in large serif type, followed cleanly beneath by the article's central point in one concise sans-serif sentence.
+  4. **Sequential Key Facts + Icons + Linking Arrows**: Crisp structured fact cards citing ONLY exact numbers, dates, or names from the source text, paired with clean 2px minimal geometric icons and an animated crimson arrow graphic (\`#B91C1C\`) linking Fact 1 → Fact 2 → Fact 3 in exact article order.
+  5. **Source Attribution Closing Card**: Calm editorial fade to a clean closing card showing the exact source and publication date (e.g. \`"Source: People's Daily, 19 November 2026"\`).`,
+  demoDurationSec: 15,
+  samplePrompt: "30-second clean newsroom explainer of People's Daily (19 November 2026) APEC CEO Summit Shenzhen Initiative",
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: '人民日报 · 19 NOV 2026', script: 'Print edition page 07 opens with masthead and date.' },
+    { id: 2, start: 2.0, end: 4.0, headline: '二〇二六年亚太经合组织工商领导人峰会深圳倡议', script: 'Slow pan across newsprint columns highlights the headline.' },
+    { id: 3, start: 4.0, end: 6.0, headline: '2026 APEC CEO SUMMIT SHENZHEN INITIATIVE', script: 'Translated headline presented as a clean serif title card.' },
+    { id: 4, start: 6.0, end: 8.0, headline: 'CENTRAL POINT', script: 'Asia-Pacific business leaders call to turn the Asia-Pacific community vision into concrete action.' },
+    { id: 5, start: 8.0, end: 10.0, headline: '17–18 NOVEMBER · SHENZHEN', script: 'Business leaders gathered in Shenzhen under the theme Shared Prosperity, Win-Win Future.' },
+    { id: 6, start: 10.0, end: 12.0, headline: 'FOUR PRIORITY PILLARS', script: 'Openness, innovation-driven AI growth, 2015–2025 connectivity upgrade, and win-win cooperation.' },
+    { id: 7, start: 12.0, end: 13.6, headline: 'BAY AREA SUPER CONNECTOR', script: 'Shenzhen links regional rules, trade, digital payments, and green supply chains.' },
+    { id: 8, start: 13.6, end: 15.0, headline: "Source: People's Daily", script: "Source: People's Daily, 19 November 2026" },
+  ],
+  fallbackBuilder: buildNewsroomFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'vox',
+  label: 'Vox Documentary',
+  shortLabel: 'Vox',
+  category: 'Editorial & Minimal',
+  tagline: 'Archival newsprint, animated Vox yellow highlighter sweeps, annotated city maps, elbow callouts & live data charts.',
+  swatch: 'linear-gradient(135deg, #F4EFE4 0%, #FFE600 52%, #181816 100%)',
+  accent: '#FFE600',
+  skill: '.agents/skills/vox-editorial-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/vox/voxFallback.js',
+    '.agents/skills/vox-editorial-motion/SKILL.md',
+  ],
+  keywordsRegex: /\b(vox|vox\s+style|johnny\s+harris|data\s+journalism|documentary\s+explainer|annotated\s+map|bengaluru|bangalore\s+tech)\b/i,
+  theme: {
+    name: 'Vox Documentary (Broadcast Editorial)',
+    bg: '#F4EFE4',
+    paper: '#FFFDF8',
+    ink: '#181816',
+    accent: '#FFE600',
+    secondary: '#D93829',
+    muted: '#5A574F',
+    border: 'rgba(24, 24, 22, 0.22)',
+    fontDisplay: "'Playfair Display', 'Instrument Serif', Georgia, serif",
+    fontSans: "'Inter', 'Plus Jakarta Sans', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      'Vox documentary editorial look: archival newsprint (#F4EFE4), animated yellow highlighter sweeps (#FFE600), annotated topographic maps with pulsing pins & elbow callout leader lines, live animated data-journalism bar charts, and angled press clippings with kraft masking tape',
+  },
+  direction: `### VISUAL SYSTEM: VOX DOCUMENTARY EDITORIAL (BROADCAST DATA JOURNALISM)
+- **Archival Newsprint Stage**: Warm newsprint (#F4EFE4 -> #EAE3D2) + subtle 44px editorial grid + halftone accents.
+- **Signature Vox Yellow (#FFE600)**: Animated marker highlighter sweep behind serif display headlines and map callout labels.
+- **Broadcast Craft Primitives**: Annotated topographic/city map with animated dashed corridor routes & pulsing pins, elbow callout leader lines (dot -> diagonal -> shelf -> mono label), live rising data-journalism bar charts with tabular counters, and angled archival press clippings with kraft masking tape.
+- **Zero Generic Slop**: Never render cartoon blobs, neon glows, or debug text.`,
+  demoDurationSec: 6,
+  samplePrompt: "6-second Vox-style documentary explainer on how Bengaluru became India's Silicon Valley",
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'BENGALURU TECH CORRIDOR', script: 'How three neighborhoods — Koramangala, Whitefield & Electronic City — built a tech capital.' },
+    { id: 2, start: 2.0, end: 4.2, headline: '14,000+ ACTIVE STARTUPS', script: 'Software exports surged from $1B in 1995 to $85B+ — over 40% of India IT exports.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'GARDEN CITY TO GLOBAL ENGINE', script: 'Engineering talent and bold founders turned Bengaluru into India Silicon Valley.' },
+  ],
+  fallbackBuilder: buildVoxFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'appleKeynote',
+  label: 'Apple Keynote',
+  shortLabel: 'Apple',
+  category: 'Editorial & Minimal',
+  tagline: 'Cupertino OLED obsidian stage, glowing titanium silicon chip die, specular glass sheen & staggered bento spec grid.',
+  swatch: 'linear-gradient(135deg, #000000 0%, #2997FF 52%, #A855F7 100%)',
+  accent: '#2997FF',
+  skill: '.agents/skills/apple-keynote-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/appleKeynote/appleKeynoteFallback.js',
+    '.agents/skills/apple-keynote-motion/SKILL.md',
+    '.agents/skills/threejs-motion-craft/SKILL.md',
+  ],
+  keywordsRegex: /\b(apple\s+style|apple\s+keynote|cupertino|iphone\s+launch|silicon\s+chip|bento\s+spec|keynote\s+reveal|m4\s+chip)\b/i,
+  theme: {
+    name: 'Apple Keynote (Cupertino Product Launch)',
+    bg: '#000000',
+    paper: '#12141B',
+    ink: '#F5F5F7',
+    accent: '#2997FF',
+    secondary: '#A855F7',
+    muted: '#86868B',
+    border: 'rgba(255, 255, 255, 0.14)',
+    fontDisplay: "'Inter', 'SF Pro Display', 'Plus Jakarta Sans', system-ui, sans-serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      'Apple Cupertino Keynote aesthetic: pure OLED black (#000000), brushed titanium surfaces, glowing silicon circuit traces, diagonal glass sheen sweeps, staggered bento spec tiles, and silky cubic eases',
+  },
+  direction: `### VISUAL SYSTEM: APPLE KEYNOTE (CUPERTINO PRODUCT & SILICON LAUNCH)
+- **Pure OLED Black & Brushed Titanium**: #000000 stage with subtle radial spotlight, #12141B bento cards with 1px rgba(255,255,255,0.14) borders and 32px radius.
+- **Spectrum Accent**: #2997FF -> #A855F7 -> #FF375F used cleanly on hero numbers, silicon circuit traces, and active focal rings.
+- **Silky Cupertino Motion**: Smooth easeOutCubic transitions, diagonal specular glass sheen sweep, staggered bento spec reveals, zero cartoonish bounces.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second Apple Keynote style launch for a next-gen AI Neural Chip with 3.2x speed and 18h battery',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'BUILT FOR INTELLIGENCE', script: '2nm titanium silicon engineered from the ground up.' },
+    { id: 2, start: 2.0, end: 4.2, headline: '3.2X FASTER NEURAL CORE', script: 'All-day 18-hour battery with a 120Hz Pro Display.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'THE FUTURE IS HERE.', script: 'Precision hardware meets effortless intelligence.' },
+  ],
+  fallbackBuilder: buildAppleKeynoteFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'kurzgesagt',
+  label: 'Kurzgesagt Science',
+  shortLabel: 'Science',
+  category: 'Character & Story',
+  tagline: 'Vibrant flat-vector cosmic skies, orbiting planetary systems, crescent-shaded spheres & playful science explainers.',
+  swatch: 'linear-gradient(135deg, #0B1026 0%, #00E5FF 50%, #FFD166 100%)',
+  accent: '#FFD166',
+  skill: '.agents/skills/kurzgesagt-science-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/kurzgesagt/kurzgesagtFallback.js',
+    '.agents/skills/kurzgesagt-science-motion/SKILL.md',
+  ],
+  keywordsRegex: /\b(kurzgesagt|in\s+a\s+nutshell|cosmic\s+explainer|flat\s+vector\s+science|black\s+hole\s+explainer|space\s+explainer)\b/i,
+  theme: {
+    name: 'Kurzgesagt Science (Flat-Vector Cosmic)',
+    bg: '#0B1026',
+    paper: '#161E45',
+    ink: '#FFFFFF',
+    accent: '#FFD166',
+    secondary: '#00E5FF',
+    muted: '#B4C6FC',
+    border: 'rgba(0, 229, 255, 0.45)',
+    fontDisplay: "'Plus Jakarta Sans', 'Montserrat', system-ui, sans-serif",
+    fontSans: "'Plus Jakarta Sans', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      'Kurzgesagt vibrant flat-vector science world: deep indigo cosmic skies (#0B1026), deterministic twinkling stars, orbiting crescent-shaded planets, friendly geometric science mascot, and expanding cosmic energy rings',
+  },
+  direction: `### VISUAL SYSTEM: KURZGESAGT FLAT-VECTOR SCIENCE EXPLAINER
+- **Cosmic Indigo Canvas**: #0B1026 -> #211C4A with twinkling starfield and warm radial nebula glow.
+- **Vibrant Color-Blocked Flat Vectors**: #FFD166 gold, #00E5FF cyan, #FF5E7E coral, #2EE59D mint with crescent-shaded depth and zero heavy black outlines.
+- **Orbital & Scale Motion**: Trigonometric orbiting planets/atoms, expanding concentric wave rings, and friendly geometric vector mascots.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second Kurzgesagt-style cosmic science explainer on how stars forge the atoms inside us',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'THE COSMIC ENGINE', script: 'Deep in space, giant stars fuse hydrogen into heavy elements.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'YOU ARE STARDUST', script: 'Every atom of carbon and oxygen in your body was forged in a star.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'SUPERNOVA REBIRTH', script: 'When stars explode, they seed the universe with new worlds.' },
+  ],
+  fallbackBuilder: buildKurzgesagtFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'chalkboard',
+  label: 'Chalkboard Math',
+  shortLabel: 'Chalkboard',
+  category: 'Editorial & Minimal',
+  tagline: '3Blue1Brown slate blackboard, animated chalk axes & curves, live moving tangent vectors & boxed theorems.',
+  swatch: 'linear-gradient(135deg, #10151C 0%, #58C4DD 55%, #F7D046 100%)',
+  accent: '#58C4DD',
+  skill: '.agents/skills/chalkboard-explainer-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/chalkboard/chalkboardFallback.js',
+    '.agents/skills/chalkboard-explainer-motion/SKILL.md',
+  ],
+  keywordsRegex: /\b(chalkboard|blackboard|3blue1brown|3b1b|math\s+explainer|calculus|gradient\s+descent|physics\s+diagram|formula\s+explainer)\b/i,
+  theme: {
+    name: 'Chalkboard Math (3Blue1Brown Visual Proof)',
+    bg: '#10151C',
+    paper: '#19222D',
+    ink: '#F3F4F6',
+    accent: '#58C4DD',
+    secondary: '#F7D046',
+    muted: '#9CA3AF',
+    border: 'rgba(88, 196, 221, 0.35)',
+    fontDisplay: "'Playfair Display', Georgia, serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect:
+      '3Blue1Brown chalkboard visual proof aesthetic: matte slate blackboard (#10151C), faint coordinate grid, strokeDashoffset drawn curves & vectors (#58C4DD cyan, #F7D046 gold, #FC6255 coral), and clean mathematical serif + mono typography',
+  },
+  direction: `### VISUAL SYSTEM: CHALKBOARD MATH / 3BLUE1BROWN VISUAL PROOF
+- **Slate Blackboard Stage**: #10151C -> #19222D with faint 54px coordinate grid.
+- **Chalk Draw-On Diagrams**: Animated X/Y axes, smooth strokeDashoffset curves (#58C4DD), live tangent/vector arrows (#FC6255 / #F7D046), dashed axis projections, and boxed chalk theorem callouts.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second 3Blue1Brown chalkboard explainer on how gradient descent finds the minimum of a curve',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'THE LOSS CURVE', script: 'Every machine learning model starts high on an error landscape.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'FOLLOW THE SLOPE', script: 'Compute the tangent derivative and step downhill toward zero.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'EXACT CONVERGENCE', script: 'Small repeated gradient steps lock straight onto the global minimum.' },
+  ],
+  fallbackBuilder: buildChalkboardFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'logo3d',
+  label: '3D Logo Reveal',
+  shortLabel: 'Logo 3D',
+  category: '3D Motion',
+  tagline: 'Beveled brushed-gold & obsidian 3D brand medallion with studio HDRI reflections, orbiting halo rings & gold dust.',
+  swatch: 'linear-gradient(135deg, #09080A 0%, #D4AF37 55%, #FEF08A 100%)',
+  accent: '#D4AF37',
+  skill: '.agents/skills/logo-3d-reveal-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/logo3d/logo3dFallback.js',
+    '.agents/skills/logo-3d-reveal-motion/SKILL.md',
+    '.agents/skills/threejs-motion-craft/SKILL.md',
+  ],
+  keywordsRegex: /\b(3d\s+logo|logo\s+reveal|logo\s+intro|brand\s+emblem|monogram|gold\s+logo|channel\s+intro)\b/i,
+  theme: {
+    name: '3D Logo Reveal (Metallic Gold & Obsidian)',
+    bg: '#05060A',
+    paper: '#12100E',
+    ink: '#FEFCE8',
+    accent: '#D4AF37',
+    secondary: '#F59E0B',
+    muted: '#CBD5E1',
+    border: 'rgba(212, 175, 55, 0.35)',
+    fontDisplay: "'Playfair Display', Georgia, serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Three.js beveled brushed-gold & obsidian 3D logo medallion with PMREMGenerator reflections, orbiting halo rings, and gold dust particles',
+  },
+  direction: `### VISUAL SYSTEM: 3D LOGO REVEAL (METALLIC GOLD & OBSIDIAN MEDALLION)
+- **Real Three.js 3D Emblem**: ExtrudeGeometry beveled metallic gold crest with CanvasTexture monogram, PMREMGenerator studio softbox reflections, dual orbiting halo rings, and InstancedMesh gold dust.
+- **Cinema Pacing**: Shadow silhouette rim sweep -> 360 metallic turnaround -> dead-center luxury brand lockup.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second 3D gold metallic brand logo reveal for ZeroLens Studio',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'ZEROLENS STUDIO', script: 'Forged in brushed gold and obsidian light.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'CINEMA IDENTITY', script: '360-degree studio reflections on every bevel.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'CREATE WITHOUT LIMITS', script: 'Signature 3D brand reveal ready in seconds.' },
+  ],
+  fallbackBuilder: buildLogo3dFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'gourmetDish',
+  label: '3D Dish & Cafe',
+  shortLabel: '3D Dish',
+  category: '3D Motion',
+  tagline: 'Spinning 3D ceramic bowl on walnut turntable with gourmet plated dish, rising steam, spice embers & price stamp.',
+  swatch: 'linear-gradient(135deg, #120906 0%, #EA580C 52%, #F59E0B 100%)',
+  accent: '#F59E0B',
+  skill: '.agents/skills/gourmet-dish-3d-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/gourmetDish/gourmetDishFallback.js',
+    '.agents/skills/gourmet-dish-3d-motion/SKILL.md',
+    '.agents/skills/threejs-motion-craft/SKILL.md',
+  ],
+  keywordsRegex: /\b(3d\s+dish|food\s+promo|restaurant\s+reel|biryani|cafe\s+promo|menu\s+video|gourmet\s+dish|swiggy|zomato)\b/i,
+  theme: {
+    name: '3D Dish & Cafe (Culinary Turntable)',
+    bg: '#0E0705',
+    paper: '#1C110C',
+    ink: '#FFFBEB',
+    accent: '#F59E0B',
+    secondary: '#EA580C',
+    muted: '#E7E5E4',
+    border: 'rgba(251, 191, 36, 0.35)',
+    fontDisplay: "'Playfair Display', Georgia, serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Three.js rotating stoneware ceramic bowl on walnut turntable with rising volumetric steam, warm amber spice embers, and bold culinary price stamp',
+  },
+  direction: `### VISUAL SYSTEM: 3D GOURMET DISH & RESTAURANT TURNTABLE
+- **Real Three.js Culinary Stage**: LatheGeometry ceramic bowl with gold rim on a rotating walnut board, plated gourmet CanvasTexture + sculpted 3D garnishes, rising steam wisps, and warm amber rim lighting.
+- **High-Converting Menu Card**: Editorial serif dish headline + bold amber price badge + appetizing one-line descriptor.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second 3D restaurant promo for Royal Saffron Biryani ₹349 served piping hot',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'ROYAL SAFFRON BIRYANI', script: 'Slow-cooked aromatic spices served piping hot.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'CHEF SIGNATURE BOWL', script: 'Layered saffron grain, roasted garnish & fresh mint.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'ORDER FRESH · ₹349', script: 'Delivered hot to your doorstep in minutes.' },
+  ],
+  fallbackBuilder: buildGourmetDishFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'mascot3d',
+  label: '3D Character Mascot',
+  shortLabel: 'Mascot 3D',
+  category: 'Character & Story',
+  tagline: 'Articulated 3D vinyl/clay chibi character on studio podium with blinking eyes, waving arms & orbiting 3D props.',
+  swatch: 'linear-gradient(135deg, #1E1B4B 0%, #38BDF8 52%, #F43F5E 100%)',
+  accent: '#38BDF8',
+  skill: '.agents/skills/mascot-3d-character-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/mascot3d/mascot3dFallback.js',
+    '.agents/skills/mascot-3d-character-motion/SKILL.md',
+    '.agents/skills/threejs-motion-craft/SKILL.md',
+  ],
+  keywordsRegex: /\b(3d\s+mascot|3d\s+character|vinyl\s+toy|chibi\s+3d|duolingo\s+style|3d\s+avatar|cute\s+3d\s+character)\b/i,
+  theme: {
+    name: '3D Character Mascot (Vinyl Studio Toy)',
+    bg: '#0F172A',
+    paper: '#1E293B',
+    ink: '#FFFFFF',
+    accent: '#38BDF8',
+    secondary: '#F43F5E',
+    muted: '#CBD5E1',
+    border: 'rgba(56, 189, 248, 0.35)',
+    fontDisplay: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
+    fontSans: "'Plus Jakarta Sans', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Three.js articulated vinyl-toy 3D mascot with glossy visor, blinking eyes, waving arms, squash-and-stretch bounce, and orbiting 3D props',
+  },
+  direction: `### VISUAL SYSTEM: 3D CHARACTER MASCOT (VINYL STUDIO TOY)
+- **Articulated 3D Rig**: Smooth SphereGeometry & CapsuleGeometry chibi mascot with glossy dark visor, blinking glowing eyes, headphones, waving arms, squash-and-stretch bounce, and orbiting gold coin & crystal props.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second cute 3D character mascot welcoming creators and celebrating milestones',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'SAY HELLO IN 3D!', script: 'Meet your friendly 3D mascot ready to host every reel.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'REACT TO EVERY BEAT', script: 'Blinking eyes, waving arms & orbiting 3D props.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'LEVEL UP YOUR BRAND', script: 'Turn any script into a playful 3D character story.' },
+  ],
+  fallbackBuilder: buildMascot3dFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'deviceMockup3d',
+  label: '3D App Mockup',
+  shortLabel: 'App 3D',
+  category: '3D Motion',
+  tagline: 'Beveled brushed-titanium 3D smartphone with Dynamic Island, live animated UI screen & studio rim reflections.',
+  swatch: 'linear-gradient(135deg, #060913 0%, #38BDF8 52%, #818CF8 100%)',
+  accent: '#38BDF8',
+  skill: '.agents/skills/device-mockup-3d-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/deviceMockup3d/deviceMockup3dFallback.js',
+    '.agents/skills/device-mockup-3d-motion/SKILL.md',
+    '.agents/skills/threejs-motion-craft/SKILL.md',
+  ],
+  keywordsRegex: /\b(3d\s+phone|phone\s+mockup|app\s+launch|device\s+mockup|iphone\s+3d|mobile\s+app\s+promo|app\s+showcase)\b/i,
+  theme: {
+    name: '3D App Mockup (Titanium Smartphone Launch)',
+    bg: '#05070E',
+    paper: '#0F172A',
+    ink: '#F8FAFC',
+    accent: '#38BDF8',
+    secondary: '#818CF8',
+    muted: '#CBD5E1',
+    border: 'rgba(56, 189, 248, 0.35)',
+    fontDisplay: "'Inter', system-ui, sans-serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Three.js beveled brushed-titanium smartphone with Dynamic Island, live animated CanvasTexture app dashboard, and sweeping studio glass sheen',
+  },
+  direction: `### VISUAL SYSTEM: 3D APP MOCKUP (TITANIUM SMARTPHONE SHOWCASE)
+- **Real Three.js Phone Hardware**: ExtrudeGeometry beveled titanium chassis with side buttons, PMREMGenerator studio reflections, live animated CanvasTexture mobile UI screen, and orbiting glow ring.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second 3D titanium smartphone app launch showcasing a live AI creator dashboard',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'SHIP YOUR APP IN 3D', script: 'Beveled titanium hardware framing live interactive screens.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'REAL-TIME ANALYTICS', script: 'Animated charts and metrics glide across glossy glass.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'DOWNLOAD TODAY', script: 'Launch your mobile product with studio-grade 3D polish.' },
+  ],
+  fallbackBuilder: buildDeviceMockup3dFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'universalExplainer',
+  label: 'Universal Explainer',
+  shortLabel: 'Explainer',
+  category: 'Editorial & Minimal',
+  tagline: 'Prompt-adaptive 15s–90s explainer cards: 3-step overview grid, live typewriter search, tilted 3D grid map, rolling counters & stamp slams.',
+  swatch: 'linear-gradient(135deg, #241E1A 0%, #E8501A 52%, #F8F6F2 100%)',
+  accent: '#E8501A',
+  skill: '.agents/skills/universal-explainer-motion/SKILL.md',
+  files: [
+    'server/routes/edits/templates/universalExplainer/universalExplainerFallback.js',
+    '.agents/skills/universal-explainer-motion/SKILL.md',
+  ],
+  keywordsRegex: /\b(universal\s+explainer|checklist\s+reel|step[\s-]*by[\s-]*step\s+guide|framework\s+explainer|d2c\s+ad\s+breakdown|legal\s+checklist|stamp\s+slam)\b/i,
+  theme: {
+    name: 'Universal Explainer (Espresso & Cream Cards)',
+    bg: '#14110F',
+    paper: '#F8F6F2',
+    ink: '#14110F',
+    accent: '#E8501A',
+    secondary: '#1E8E4E',
+    muted: '#78716C',
+    border: 'rgba(248, 246, 242, 0.18)',
+    fontDisplay: "'Montserrat', 'Inter', system-ui, sans-serif",
+    fontSans: "'Inter', 'Plus Jakarta Sans', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Prompt-adaptive universal explainer engine with espresso radial stage, archival cream cards, live typewriter verification bar, 3D tilted grid map, rolling number counters, StampSlam seals, and adaptive progress HUD',
+  },
+  direction: `### VISUAL SYSTEM: UNIVERSAL EXPLAINER ENGINE (PROMPT-ADAPTIVE 12-PRIMITIVE SYSTEM)
+- **Adaptive Pacing & HUD**: Scales beat count, word budget, and top progress bar/dots from 15s micro-hooks up to 90s deep checklists.
+- **Tactile Espresso & Cream Cards**: Radial dark espresso backdrop (#241E1A -> #09090B), rounded cream cards (#F8F6F2), vermilion accent (#E8501A), emerald verified badges (#1E8E4E), and angled StampSlam seals.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second Universal Explainer breakdown: 3 steps to make high-retention D2C & checklist reels',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'THE 3-STEP SYSTEM', script: 'Clear visual frameworks turn complex ideas into instant action.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'VERIFY EVERY CHECK', script: 'Live typewriter checks, tilted grid maps & stamp slam reveals.' },
+    { id: 3, start: 4.2, end: 6.0, headline: '+84% RETENTION LIFT', script: 'Rolling proof counters built for 15s hooks to 90s deep guides.' },
+  ],
+  fallbackBuilder: buildUniversalExplainerFallbackCode,
 });
 
 

@@ -14,6 +14,7 @@ import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
+import { parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import { buildNicheHookContext } from '../constants/hookLibrary';
 import { SCRIPT_TONES } from '../constants/scriptTones';
 import { VIDEO_STYLES, SCENE_STYLES, MULTI_SHOT_PRESETS, MULTI_REF_PROMPT_SYSTEM, MULTI_REF_VOICE_DELIVERY, UGC_VIDEO_PROMPT_SYSTEM, getCameraPreset } from '../constants/videoStyles';
@@ -159,9 +160,10 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
         : '';
 
       const isOmni = scriptModel === 'omni';
-      const sceneLength = isOmni ? 15 : 8;
-      const durationInt = parseInt(scriptDuration);
-      const sceneCount = Math.ceil(durationInt / sceneLength);
+      const durationInt = parseUgcDurationSec(scriptDuration, 15);
+      const clipDurations = isOmni ? getUgcClipDurations(durationInt) : [];
+      const sceneLength = isOmni ? (clipDurations[0] || 15) : 8;
+      const sceneCount = isOmni ? clipDurations.length : Math.ceil(durationInt / sceneLength);
 
       let durationLogic = '';
       if (isOmni) {
@@ -172,7 +174,10 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
             : sceneCount === 3
               ? 'Scene 1: hook and relatable problem. Scene 2: discovery and a clear product demonstration. Scene 3: credible reaction or supported proof, then one natural CTA.'
               : 'Scene 1: hook and relatable problem. Middle scenes: discovery, a useful product demonstration, and supported proof or reassurance. Final scene: resolve the story and give one natural CTA.';
-        durationLogic = `Write one continuous ${durationInt}-second UGC ad as exactly ${sceneCount} consecutive 15-second clips, with no gaps or overlap. ${storyPlan} The hook appears only once. Write one connected monologue: each clip begins by naturally advancing the previous clip's completed thought, never restarting the pitch or repeating a benefit. At each 15-second cut, end on a complete sentence and a physically continuable action; the next clip resumes that same creator, product position, action, and setting. Match every scene's dialogue to its exact timestamp.`;
+        const clipBreakdown = Array.from(new Set(clipDurations)).length === 1
+          ? `exactly ${sceneCount} consecutive ${clipDurations[0]}-second clip${sceneCount > 1 ? 's' : ''}`
+          : `exactly ${sceneCount} consecutive clips (${clipDurations.map(d => `${d}s`).join(' + ')})`;
+        durationLogic = `Write one continuous ${durationInt}-second UGC ad as ${clipBreakdown}, with no gaps or overlap. ${storyPlan} The hook appears only once. Write one connected monologue: each clip begins by naturally advancing the previous clip's completed thought, never restarting the pitch or repeating a benefit. At each clip boundary, end on a complete sentence and a physically continuable action; the next clip resumes that same creator, product position, action, and setting. Match every scene's dialogue to its exact timestamp.`;
       } else {
         durationLogic = {
           8: "1 HOOK scene (8s)",
@@ -203,7 +208,8 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
         trainingContent,
         nicheHookContext,
         scriptModel,
-        isMultiShot: multiShotPrompt
+        isMultiShot: multiShotPrompt,
+        clipDurations: isOmni ? clipDurations : undefined
       });
 
       const response = await fetch(getApiUrl('/api/ai/analyze-ugc'), {
@@ -259,7 +265,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
 
       const fullScript = result?.script || result?.text || script || '';
       const automaticallySplitScenes = splitScriptIntoScenes(fullScript);
-      const expectedSceneCount = Math.max(1, Math.ceil(Math.min(60, Math.max(15, durationInt || 15)) / 15));
+      const expectedSceneCount = isOmni ? clipDurations.length : Math.max(1, sceneCount);
       const aiScenes = Array.isArray(result?.scenes) ? result.scenes : [];
       const normalizeWords = (value: string) => value
         .toLocaleLowerCase()
@@ -269,10 +275,15 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
       const aiDialogueMatchesScript = aiScenes.length === expectedSceneCount &&
         normalizeWords(aiScenes.map((scene: any) => scene.dialogue || scene.text || '').join(' ')) === normalizeWords(fullScript);
       const formatSceneTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      let sceneTimeCursor = 0;
       const structuredScenes: Scene[] = Array.from({ length: expectedSceneCount }, (_, index) => {
         const aiScene = aiScenes[index] || {};
         const autoScene = automaticallySplitScenes[index] || {};
         const visualCue = String(aiScene.visualCue || '');
+        const segDur = isOmni ? (clipDurations[index] || 15) : sceneLength;
+        const startSec = sceneTimeCursor;
+        const endSec = startSec + segDur;
+        sceneTimeCursor = endSec;
         return {
           id: String(index + 1),
           text: aiDialogueMatchesScript
@@ -281,7 +292,7 @@ export function createUGCScriptAndPromptActions(ctxRef: React.MutableRefObject<U
           prompt: visualCue,
           isApproved: false,
           visualCue,
-          timestamp: `[${formatSceneTime(index * 15)} - ${formatSceneTime((index + 1) * 15)}]`,
+          timestamp: `[${formatSceneTime(startSec)} - ${formatSceneTime(endSec)}]`,
           label: String(aiScene.label || autoScene.label || (index === 0 ? 'HOOK' : index === expectedSceneCount - 1 ? 'CTA' : `SCENE ${index + 1}`))
         };
       });
@@ -781,11 +792,18 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
     setIsGeneratingSplitPrompt(true);
     setVideoOutputMode(multiRef ? 'multi-ref' : 'normal');
 
-    const totalDurationSec = multiRef ? (parseInt(scriptDuration) || 15) : 15;
-    const sceneDurationSec = 15;
+    const parsedTotalSec = parseUgcDurationSec(scriptDuration, 15);
+    const defaultClipDurations = getUgcClipDurations(parsedTotalSec);
+    const clipDurations = multiRef
+      ? promptScenes.map((scene, idx) => scene.duration || defaultClipDurations[idx] || 15)
+      : [promptScenes[0]?.duration || defaultClipDurations[0] || 15];
+    const totalDurationSec = clipDurations.reduce((sum, sec) => sum + sec, 0);
+    let scriptClipCursor = 0;
     const fullScriptByClip = promptScenes.map((scene, index) => {
-      const start = index * 15;
-      const end = Math.min(totalDurationSec, start + 15);
+      const dur = clipDurations[index] || 15;
+      const start = scriptClipCursor;
+      const end = start + dur;
+      scriptClipCursor = end;
       return `CLIP ${index + 1} [${start}-${end}s] DIALOGUE (locked, verbatim): "${scene.dialog}"`;
     }).join('\n');
 
@@ -843,13 +861,14 @@ Return ONLY the final prompt text. No preamble, no explanation, no markdown quot
         const productScan = promptProductAnalysis
           ? `\n\nPRODUCT SCAN NOTES (ground staging and claims in these findings): ${JSON.stringify(promptProductAnalysis)}`
           : '';
-        const continuityPlan = `\n\nFULL-AD CONTINUITY: This is clip ${idx + 1} of ${promptScenes.length} in a ${totalDurationSec}-second ad. Preserve one continuous story and creator performance across clips; the camera may change framing or angle according to the selected camera treatment. Keep the creator identity, hair, outfit, product packaging, room/location, lighting direction, screen direction, and hand-held phone feel consistent. Speak this clip's dialogue exactly and completely. ${idx > 0 ? 'Begin from the prior clip’s final pose and product position; continue the same physical action without resetting or repeating the hook.' : 'Establish the creator, product, and setting so later clips can continue naturally.'} End in a clear pose/action that can carry into the next clip. Do not invent claims, captions, or extra dialogue.`;
+        const sceneDurationSec = clipDurations[idx] || 15;
+        const continuityPlan = `\n\nFULL-AD CONTINUITY: This is clip ${idx + 1} of ${promptScenes.length} (${sceneDurationSec}s) in a ${totalDurationSec}-second ad. Preserve one continuous story and creator performance across clips; the camera may change framing or angle according to the selected camera treatment. Keep the creator identity, hair, outfit, product packaging, room/location, lighting direction, screen direction, and hand-held phone feel consistent. Speak this clip's dialogue exactly and completely. ${idx > 0 ? 'Begin from the prior clip’s final pose and product position; continue the same physical action without resetting or repeating the hook.' : 'Establish the creator, product, and setting so later clips can continue naturally.'} End in a clear pose/action that can carry into the next clip. Do not invent claims, captions, or extra dialogue.`;
         const metaPrompt = multiRef
           ? `${UGC_VIDEO_PROMPT_SYSTEM}
 
 ${MULTI_REF_PROMPT_SYSTEM}
 
-FULL AD SETTINGS: Total ad duration ${totalDurationSec} seconds, rendered as ${promptScenes.length} consecutive 15-second clips. This is clip ${idx + 1} of ${promptScenes.length}.
+FULL AD SETTINGS: Total ad duration ${totalDurationSec} seconds, rendered as ${promptScenes.length} consecutive clip(s) (${clipDurations.map(d => `${d}s`).join(' + ')}). This is clip ${idx + 1} of ${promptScenes.length} (${sceneDurationSec} seconds).
 SELECTED UGC FORMAT (what the creator does): ${activePreset.label}. Follow its product-specific staging and action direction while obeying all reference, dialogue, and continuity locks.
 SELECTED CAMERA TREATMENT (how it is filmed): ${cameraPreset.label}. ${cameraPreset.instruction}
 VOICE DELIVERY: ${MULTI_REF_VOICE_DELIVERY[activePresetId] || MULTI_REF_VOICE_DELIVERY.lifestyle_product}

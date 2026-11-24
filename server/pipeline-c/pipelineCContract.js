@@ -2,6 +2,7 @@
 // Code Validator (with Verbatim Script Diff & 4-Ref Budget), and Deterministic Clip Prompt Compiler.
 
 import crypto from 'node:crypto';
+import { OMNI_12_REALITY_PHYSICS_LOCK_LINE } from './cineDirectorSkill.js';
 
 export const MAX_CLIP_DURATION_SEC = 15;
 export const MAX_REFS_PER_CLIP = 4;
@@ -382,9 +383,11 @@ export function resolvePipelineCInputMatrix({
 
   const coercions = [];
   let contentSource = String(explicitContentSource || '').trim().toLowerCase();
-  if (!['brief', 'script', 'audio'].includes(contentSource)) {
+  if (!['brief', 'script', 'storyboard', 'audio'].includes(contentSource)) {
     if (normalizedAudio.role === 'voice' && (normalizedAudio.url || normalizedAudio.segments.length > 0)) {
       contentSource = 'audio';
+    } else if (String(inputType || '').toLowerCase() === 'storyboard_import') {
+      contentSource = 'storyboard';
     } else if (String(inputType || '').toLowerCase() === 'verbatim_script') {
       contentSource = 'script';
     } else {
@@ -417,7 +420,7 @@ export function resolvePipelineCInputMatrix({
 
   const hasStyleRefImages = Array.isArray(references) && references.some((ref) => {
     const kind = String(ref?.kind || ref?.referenceType || '').toLowerCase();
-    return kind === 'style' || kind === 'mood' || kind === 'look';
+    return kind === 'style' || kind === 'mood' || kind === 'look' || kind === 'storyboard';
   });
   const explicitStyleNotes = String(
     styleText ||
@@ -658,11 +661,11 @@ export async function extractStyleBibleFromReferences({
 
 /**
  * Enforces the hard max-4 referenceIds budget per clip in strict template-aware priority order:
- *   - productAd:          1. product/hero prop -> 2. continuation/ending frame -> 3. character sheet(s) -> 4. location/style
- *   - microDrama / Agent: 1. character sheet(s) (guaranteed slot since keyframes are skipped) -> 2. continuation/ending frame -> 3. product/prop -> 4. location/style
- *   - default / custom:   1. continuation/ending frame -> 2. product/hero prop -> 3. character sheet(s) -> 4. location/style
+ *   - productAd:                               1. product/hero prop -> 2. continuation/ending frame -> 3. character sheet(s) -> 4. location/style
+ *   - microDrama / Storyboard / Reference-V2V: 1. character sheet(s) (guaranteed slot since keyframes are skipped) -> 2. continuation/ending frame -> 3. product/prop -> 4. location/style
+ *   - default / keyframe-preset:               1. continuation/ending frame -> 2. product/hero prop -> 3. character sheet(s) -> 4. location/style
  */
-export function enforceClipReferenceBudget(clip, plan, maxRefs = MAX_REFS_PER_CLIP, { templateId = null, agentMode = false } = {}) {
+export function enforceClipReferenceBudget(clip, plan, maxRefs = MAX_REFS_PER_CLIP, { templateId = null, agentMode = false, skipKeyframes = false } = {}) {
   const refIndex = new Map();
   (plan?.references || []).forEach((r) => {
     if (r?.referenceId) refIndex.set(String(r.referenceId), String(r.kind || '').toLowerCase());
@@ -677,8 +680,9 @@ export function enforceClipReferenceBudget(clip, plan, maxRefs = MAX_REFS_PER_CL
     if (l?.locationId && !refIndex.has(String(l.locationId))) refIndex.set(String(l.locationId), 'location');
   });
 
-  const isProductAd = templateId === 'productAd';
-  const skipsKeyframes = Boolean(agentMode) || templateId === 'microDrama';
+  const isProductAd = templateId === 'productAd' && !skipKeyframes;
+  // microDrama, Storyboard/Custom Reference-to-Video (skipKeyframes), and Agent mode skip per-beat keyframes and prioritize cast identity first.
+  const skipsKeyframes = Boolean(skipKeyframes) || Boolean(agentMode) || templateId === 'microDrama';
 
   const priorityFor = (refId) => {
     const id = String(refId || '').toLowerCase();
@@ -725,6 +729,7 @@ export function deterministicRepairPipelineCPlan(plan, {
   schedule = null,
   templateId = null,
   agentMode = false,
+  skipKeyframes = false,
   audio = { role: 'none' },
   voiceEnabled = true,
 } = {}) {
@@ -743,6 +748,7 @@ export function deterministicRepairPipelineCPlan(plan, {
   }
 
   // 1. Trim referenceIds & cap clip durationSec <= 15s
+  const usesRefToVideo = Boolean(skipKeyframes) || Boolean(agentMode) || (templateId !== 'zack3d' && templateId !== 'productAd');
   repaired.clips.forEach((clip, idx) => {
     if (schedule?.clips?.[idx]?.durationSec) {
       clip.durationSec = Math.min(MAX_CLIP_DURATION_SEC, Number(schedule.clips[idx].durationSec));
@@ -750,7 +756,7 @@ export function deterministicRepairPipelineCPlan(plan, {
     } else if (Number(clip.durationSec) > MAX_CLIP_DURATION_SEC) {
       clip.durationSec = MAX_CLIP_DURATION_SEC;
     }
-    clip.referenceIds = enforceClipReferenceBudget(clip, repaired, MAX_REFS_PER_CLIP, { templateId, agentMode });
+    clip.referenceIds = enforceClipReferenceBudget(clip, repaired, MAX_REFS_PER_CLIP, { templateId, agentMode, skipKeyframes: usesRefToVideo });
     if (idx > 0 && repaired.clips[idx - 1]?.endingAudio) {
       clip.openingAudio = repaired.clips[idx - 1].endingAudio;
     }
@@ -943,8 +949,8 @@ export function validatePipelineCPlan(plan, {
         `Preserve EVERY spoken word verbatim in exact order.`
       );
     }
-  } else if (contentSource === 'brief' && voiceEnabled !== false && allSpokenLines.length === 0) {
-    errors.push('Speech is enabled for a brief, but all beats have empty spokenLines.');
+  } else if ((contentSource === 'brief' || contentSource === 'storyboard') && voiceEnabled !== false && allSpokenLines.length === 0) {
+    errors.push('Speech is enabled, but all beats have empty spokenLines.');
   }
 
   return {
@@ -1028,12 +1034,13 @@ export function compileClipPromptFromPlan({
   const rawCompiled = [
     styleBlock,
     audioBlock,
-    castBlock ? `[CAST LOCK]\n${castBlock}` : '',
+    castBlock ? `[CAST LOCK — VERBATIM ACROSS ALL CLIPS]\n${castBlock}` : '',
     `[CLIP ${clip?.clipIndex || 1} OF ${totalClips} · ${clip?.durationSec || 15}s · ${aspectRatio === '16:9' ? '16:9 widescreen' : '9:16 vertical'}]`,
     clip?.openingState ? `Opening State: ${clip.openingState}` : '',
     clip?.endingState ? `Ending State: ${clip.endingState}` : '',
-    '[TIMED BEATS]',
+    '[TIMED BEATS — CAUSE -> PHYSICAL CONTACT -> SOUND -> REACTION]',
     ...beatLines,
+    `[REAL-WORLD PHYSICS & ANATOMY LOCK]\n${OMNI_12_REALITY_PHYSICS_LOCK_LINE}`,
   ].filter(Boolean).join('\n\n');
 
   // Pre-flight safety lint rewrites trigger words toward safe emotion-only phrasing

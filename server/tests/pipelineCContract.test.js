@@ -22,6 +22,11 @@ import {
   validatePipelineCPlan,
 } from '../pipeline-c/pipelineCContract.js';
 import { getPipelineCArgonSystemPrompt } from '../pipeline-c/argonPlanner.js';
+import {
+  buildCineDirectorOmniSkillPrompt,
+  lintOmniFlash12Prompt,
+  OMNI_12_REALITY_PHYSICS_LOCK_LINE,
+} from '../pipeline-c/cineDirectorSkill.js';
 import { recordCortexPreferencePair } from '../cortex/cortexBrain.js';
 
 const promptsPath = path.resolve(process.cwd(), 'server/pipeline-c/prompts.json');
@@ -440,4 +445,61 @@ test('WER gate, balanced clip splitting (31s -> 11/10/10), cue-boundary snapping
   });
   assert.equal(dpoRes.recorded, false);
   assert.equal(dpoRes.excludedReason, 'user_upload_opt_out');
+});
+
+test('Cine-Director Omni 1.2 Flash skill loads for microDrama & storyboard with real-world physics, gravity, building rigidity & spin/walk anatomy locks', () => {
+  const dramaPrompt = getPipelineCArgonSystemPrompt('microDrama');
+  assert.match(dramaPrompt, /AUTHORITATIVE SKILL SET: CINE-DIRECTOR \(FOCUS: GEMINI OMNI 1\.2 FLASH ONLY\)/);
+  assert.match(dramaPrompt, /ANATOMICAL INVARIANCE DURING MOTION/);
+  assert.match(dramaPrompt, /ARCHITECTURAL & BUILDING PHYSICS/);
+  assert.match(dramaPrompt, /9\.8 m\/s²/);
+  assert.match(dramaPrompt, /CINE-DIRECTOR CRAFT HANDBOOK/);
+  assert.match(dramaPrompt, /GEMINI OMNI 1\.2 FLASH MODEL REFERENCE/);
+  assert.match(dramaPrompt, /References carry identity and place; keyframes carry composition/);
+
+  const storyboardPrompt = getPipelineCArgonSystemPrompt(null, { contentSource: 'storyboard', isStoryboardMode: true });
+  assert.match(storyboardPrompt, /AUTHORITATIVE SKILL SET: CINE-DIRECTOR/);
+  assert.doesNotMatch(storyboardPrompt, /ZACK D 3D — SELECTED TEMPLATE ADDENDUM/i);
+
+  // Storyboard contentSource resolves cleanly in input matrix
+  const sbMatrix = resolvePipelineCInputMatrix({
+    input: 'Panel 1: Wide rainy alley, Maya steps forward.',
+    contentSource: 'storyboard',
+    styleSource: 'reference_images',
+    references: [{ kind: 'storyboard', url: 'https://cdn.zerolens.in/sb.png' }],
+  });
+  assert.equal(sbMatrix.valid, true);
+  assert.equal(sbMatrix.contentSource, 'storyboard');
+
+  // Storyboard / Reference-to-Video (skipKeyframes: true) puts character sheet first
+  const sbRefs = enforceClipReferenceBudget(
+    { referenceIds: ['loc-1', 'char-1', 'prod-1', 'cont-1', 'style-1'] },
+    {
+      references: [
+        { referenceId: 'loc-1', kind: 'location' },
+        { referenceId: 'char-1', kind: 'character' },
+        { referenceId: 'prod-1', kind: 'product' },
+        { referenceId: 'cont-1', kind: 'continuation' },
+        { referenceId: 'style-1', kind: 'style' },
+      ],
+    },
+    4,
+    { templateId: null, skipKeyframes: true }
+  );
+  assert.deepEqual(sbRefs, ['char-1', 'cont-1', 'prod-1', 'loc-1']);
+
+  // Default null prompt without storyboard/cine flag stays clean of preset templates
+  const zackOnly = buildCineDirectorOmniSkillPrompt({ templateId: 'zack3d', contentSource: 'brief', isStoryboardMode: false });
+  assert.equal(zackOnly, '');
+
+  // Compiled Omni 1.2 clip prompt includes the real-world physics & anatomy lock and passes linter
+  const lintClean = lintOmniFlash12Prompt(
+    `Fifteen seconds, single continuous shot, no scene cuts. Medium shot at eye level of Maya walking across a stone courtyard. 50mm lens, soft golden key light. ${OMNI_12_REALITY_PHYSICS_LOCK_LINE} Sound: footsteps on stone, room tone, no music.`,
+    { durationSec: 15, mode: 'generate' }
+  );
+  assert.equal(lintClean.ok, true);
+  assert.equal(lintClean.errors.length, 0);
+
+  const lintOverDuration = lintOmniFlash12Prompt('Twenty second shot.', { durationSec: 20, mode: 'generate' });
+  assert.equal(lintOverDuration.ok, false);
 });

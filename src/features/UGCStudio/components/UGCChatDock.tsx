@@ -10,6 +10,7 @@ import SplitScenesPanel from './SplitScenesPanel';
 import { TalkingHeadTab } from './TalkingHeadTab';
 import VideoTab from './VideoTab';
 import { LANGUAGES, VOICES, TALKING_HEAD_TEMPLATES } from '../constants/sceneTemplates';
+import { UGC_SCRIPT_DURATION_OPTIONS, parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import { SCRIPT_TONES } from '../constants/scriptTones';
 import { analyzeTalkingHeadMotion } from '../constants/prompts';
 import { resolveUrl } from '../../../config/apiConfig';
@@ -165,8 +166,21 @@ export function UGCChatDock() {
 
   const prepareVideoFromScript = async () => {
     if (!script.trim()) return;
-    const expectedSceneCount = Math.ceil(Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15)) / 15);
-    if (splitScenes.length === expectedSceneCount && splitScenes.length > 0 && spokenDialog === script) {
+    const totalDuration = parseUgcDurationSec(scriptDuration, 15);
+    const clipDurations = getUgcClipDurations(totalDuration);
+    const expectedSceneCount = clipDurations.length;
+    const getClipWindow = (index: number) => {
+      const start = clipDurations.slice(0, index).reduce((sum, sec) => sum + sec, 0);
+      const duration = clipDurations[index] || 15;
+      return { start, end: start + duration, duration };
+    };
+    const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    if (
+      splitScenes.length === expectedSceneCount &&
+      splitScenes.length > 0 &&
+      spokenDialog === script &&
+      splitScenes.every((scene, idx) => (scene.duration || 15) === clipDurations[idx])
+    ) {
       const isMultiRef = videoOutputMode === 'multi-ref';
       const promptsMatchMode = isMultiRef
         ? splitScenes.every(scene => scene.promptMode === true && scene.promptPresetId === selectedMultiShotPreset && !!scene.prompt?.trim())
@@ -218,8 +232,7 @@ export function UGCChatDock() {
       generatedSceneDialogues.every(Boolean) &&
       normalizeScriptWords(generatedSceneDialogues.join(' ')) === normalizeScriptWords(script);
     if (parts.length > 1) {
-      const totalDuration = Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15));
-      const targetSceneCount = Math.ceil(totalDuration / 15);
+      const targetSceneCount = clipDurations.length;
       const dialogueByScene: string[][] = Array.from({ length: targetSceneCount }, () => []);
       for (let i = 1; i < parts.length; i += 2) {
         const timeRange = parts[i].replace(/[\[\]]/g, '').trim();
@@ -228,7 +241,14 @@ export function UGCChatDock() {
           segmentText = segmentText.replace(/^(HOOK|PAYOFF|CTA|SCENE\s*\d*|INTRO|OUTRO|BODY|SCENE)\b\s*[:\-–\s,]*\s*/i, '').trim();
           const times = timeRange.match(/^(\d+):(\d+)\s*[-–]\s*(\d+):(\d+)$/);
           const startSeconds = times ? Number(times[1]) * 60 + Number(times[2]) : 0;
-          const sceneIndex = Math.min(targetSceneCount - 1, Math.floor(startSeconds / 15));
+          let sceneIndex = targetSceneCount - 1;
+          for (let idx = 0; idx < targetSceneCount; idx++) {
+            const win = getClipWindow(idx);
+            if (startSeconds < win.end) {
+              sceneIndex = idx;
+              break;
+            }
+          }
           dialogueByScene[sceneIndex].push(segmentText);
         }
       }
@@ -237,27 +257,33 @@ export function UGCChatDock() {
       if (sceneDialogues.filter(Boolean).length < targetSceneCount) {
         const allDialogue = sceneDialogues.filter(Boolean).join(' ');
         const words = allDialogue.split(/\s+/).filter(Boolean);
-        const wordsPerScene = Math.max(1, Math.ceil(words.length / targetSceneCount));
-        sceneDialogues = Array.from({ length: targetSceneCount }, (_, index) => words.slice(index * wordsPerScene, (index + 1) * wordsPerScene).join(' '));
+        let wordCursor = 0;
+        sceneDialogues = clipDurations.map((dur, index) => {
+          if (index === targetSceneCount - 1) return words.slice(wordCursor).join(' ');
+          const count = Math.max(1, Math.round((words.length * dur) / totalDuration));
+          const slice = words.slice(wordCursor, wordCursor + count).join(' ');
+          wordCursor += count;
+          return slice;
+        });
       }
-      const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
       sceneDialogues.forEach((dialog, sceneIndex) => {
         if (!dialog) return;
-        const start = sceneIndex * 15;
+        const win = getClipWindow(sceneIndex);
         parsed.push({
-          label: `Scene ${sceneIndex + 1} [${stamp(start)} - ${stamp(start + 15)}]`,
+          label: `Scene ${sceneIndex + 1} [${stamp(win.start)} - ${stamp(win.end)}]`,
           dialog,
+          duration: win.duration,
           prompt: getInitialPrompt(dialog, sceneIndex),
           ...(sceneIndex === 0 && attachedRefImage ? { refImage: attachedRefImage, refImages: [attachedRefImage] } : {}),
         } as any);
       });
     } else if (hasAlignedGeneratedScenes) {
       generatedSceneDialogues.forEach((dialog, sceneIndex) => {
-        const start = sceneIndex * 15;
-        const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        const win = getClipWindow(sceneIndex);
         parsed.push({
-          label: `Scene ${sceneIndex + 1} [${stamp(start)} - ${stamp(start + 15)}]`,
+          label: `Scene ${sceneIndex + 1} [${stamp(win.start)} - ${stamp(win.end)}]`,
           dialog,
+          duration: win.duration,
           prompt: scenes[sceneIndex]?.prompt || scenes[sceneIndex]?.visualCue || getInitialPrompt(dialog, sceneIndex),
           ...(sceneIndex === 0 && attachedRefImage ? { refImage: attachedRefImage, refImages: [attachedRefImage] } : {}),
         } as any);
@@ -269,21 +295,28 @@ export function UGCChatDock() {
         .replace(/\*\*[^*]+\*\*/g, '')
         .replace(/\n{3,}/g, '\n\n')
         .trim();
-      const totalDuration = Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15));
-      const targetSceneCount = Math.ceil(totalDuration / 15);
+      const targetSceneCount = clipDurations.length;
       const words = cleanText.split(/\s+/).filter(Boolean);
-      const wordsPerChunk = Math.max(1, Math.ceil(words.length / targetSceneCount));
-      for (let wi = 0, sceneNum = 1; wi < words.length; wi += wordsPerChunk, sceneNum++) {
-        const dialog = words.slice(wi, wi + wordsPerChunk).join(' ');
-        const start = (sceneNum - 1) * 15;
-        const stamp = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      let wordCursor = 0;
+      clipDurations.forEach((dur, index) => {
+        const dialog = index === targetSceneCount - 1
+          ? words.slice(wordCursor).join(' ')
+          : (() => {
+              const count = Math.max(1, Math.round((words.length * dur) / totalDuration));
+              const slice = words.slice(wordCursor, wordCursor + count).join(' ');
+              wordCursor += count;
+              return slice;
+            })();
+        if (!dialog) return;
+        const win = getClipWindow(index);
         parsed.push({
-          label: `Scene ${sceneNum} [${stamp(start)} - ${stamp(start + 15)}]`,
+          label: `Scene ${index + 1} [${stamp(win.start)} - ${stamp(win.end)}]`,
           dialog,
-          prompt: getInitialPrompt(dialog, sceneNum - 1),
-          ...(sceneNum === 1 && attachedRefImage ? { refImage: attachedRefImage, refImages: [attachedRefImage] } : {}),
+          duration: win.duration,
+          prompt: getInitialPrompt(dialog, index),
+          ...(index === 0 && attachedRefImage ? { refImage: attachedRefImage, refImages: [attachedRefImage] } : {}),
         } as any);
-      }
+      });
     }
 
     if (!parsed.length) {
@@ -400,7 +433,7 @@ export function UGCChatDock() {
                 <button type="button" onClick={() => setMultiShotPrompt(true)} aria-pressed={multiShotPrompt} className={`px-2.5 py-1 rounded-lg text-[11px] md:text-[10px] font-medium transition-colors cursor-pointer touch-manipulation ${multiShotPrompt ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Shot</button>
               </div>
 
-              <Dropdown label="" value={scriptDuration} options={['15 seconds', '30 seconds']} onChange={setScriptDuration} direction="up" menuWidth={145} className="min-w-[92px] md:w-[96px] shrink-0" />
+              <Dropdown label="" value={scriptDuration} options={[...UGC_SCRIPT_DURATION_OPTIONS]} onChange={setScriptDuration} direction="up" menuWidth={145} className="min-w-[92px] md:w-[96px] shrink-0" />
               <Dropdown
                 label=""
                 value={selectedScriptTone}

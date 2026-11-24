@@ -13,6 +13,7 @@ import { getApiUrl, resolveUrl } from '../../../config/apiConfig';
 import { calculateEngineCredits, getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { sanitizeUserErrorMessage } from '../../../utils/errorSanitizer';
 import { buildMultiCutPrompt } from '../utils/ugcMultiShot';
+import { parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import { buildNicheHookContext } from '../constants/hookLibrary';
 import { SCRIPT_TONES } from '../constants/scriptTones';
 import { VIDEO_STYLES, SCENE_STYLES, MULTI_SHOT_PRESETS, MULTI_REF_PROMPT_SYSTEM, MULTI_REF_VOICE_DELIVERY, UGC_VIDEO_PROMPT_SYSTEM, getCameraPreset } from '../constants/videoStyles';
@@ -470,9 +471,10 @@ export function useUGCStudio() {
   const handleScriptModelChange = (model: 'omni' = 'omni') => {
     setScriptModel('omni');
     setVideoGenMode('omni-flash-1.2');
-    setDurationSeconds('15');
-    const prior = parseInt(scriptDuration) || 15;
-    setScriptDuration(String(Math.min(30, Math.max(15, Math.round(prior / 15) * 15))) + ' seconds');
+    const prior = parseUgcDurationSec(scriptDuration, 15);
+    const snapped = Math.min(40, Math.max(10, Math.round(prior / 5) * 5));
+    setScriptDuration(`${snapped} seconds`);
+    setDurationSeconds(String(getUgcClipDurations(snapped)[0]) as any);
   };
 
 
@@ -507,8 +509,8 @@ export function useUGCStudio() {
         setVideoResolution('720p');
       }
     } else {
-      // Omni Flash 1.2 generates 15s clips
-      if (durationSeconds !== '15') {
+      // Omni Flash 1.2 generates 10s-15s clips
+      if (durationSeconds !== '10' && durationSeconds !== '15') {
         setDurationSeconds('15');
       }
     }

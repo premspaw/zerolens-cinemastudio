@@ -220,9 +220,11 @@ export const compileUGCAd = async (taskId, script, sceneVideos, bgMusicPath, pro
             // Complex Filter for Concatenation + Audio Mixing
             // Normalize every clip to the target aspectRatio & resolution so FFmpeg concat succeeds for both 9:16 and 16:9
             const isLandscape = storageOptions?.aspectRatio === '16:9';
-            const is1080p = String(storageOptions?.resolution || '720p').toLowerCase() === '1080p';
-            const targetW = isLandscape ? (is1080p ? 1920 : 1280) : (is1080p ? 1080 : 720);
-            const targetH = isLandscape ? (is1080p ? 1080 : 720) : (is1080p ? 1920 : 1280);
+            const normRes = String(storageOptions?.resolution || '720p').toLowerCase().trim();
+            const is1080p = normRes === '1080p';
+            const is360p = normRes === '360p' || normRes === '320p';
+            const targetW = isLandscape ? (is1080p ? 1920 : is360p ? 640 : 1280) : (is1080p ? 1080 : is360p ? 360 : 720);
+            const targetH = isLandscape ? (is1080p ? 1080 : is360p ? 360 : 720) : (is1080p ? 1920 : is360p ? 640 : 1280);
             const scalePadFilter = `fps=30,scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`;
             const audioNormFilter = 'aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo';
             const XFADE_SEC = 0.12;

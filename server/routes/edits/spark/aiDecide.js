@@ -43,14 +43,34 @@ Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
    CHOOSE "motion3d" WHEN: The prompt asks for 3D motion, 3D product promo/commercial (food, beverage, gym supplement, sneaker, bottle, gadget), flash sale kinetic poster, medical/skin/hair clinic luxury promo, or 3D spatial SaaS UI demo.
 12. "fable_cutout_story" — Fable Cutout Story (5-layer storybook cutout diorama with per-beat atmospheric palettePreset shifts like morning_pastoral/night_tragedy/stormy_maritime/feudal_noir/dusk_betrayal/dawn_redemption, ghosted far backdrop, 3-6 varied cast cutouts with crisp #DCDAD2-#EAE8E0 hairline outlines, micro-detailed props, foreground framing, and centered single-word captions).
    CHOOSE "fable_cutout_story" WHEN: The prompt is a story, fable, parable, moral tale, folktale, legend, allegory, bedtime story, Aesop/Panchatantra story, or character-driven dramatic narrative arc.
-13. "storyBeatReel" — Image Story (fast beat-synced Nano Banana Lite 1:1 illustrated scenes + letterbox + voiceover & karaoke).
+13. "newsroom" — Newsroom Print Broadsheet (clean off-white newsprint #F7F4EB, deep crimson red accent #B91C1C, serif headline + sans-serif body, print newspaper masthead & slow camera pans to highlighted headlines, crisp translated title card, sequential numbered/iconic fact cards linked by arrows, and source attribution card with zero decorative effects).
+   CHOOSE "newsroom" WHEN: The prompt is a newspaper/press article explainer (e.g. People's Daily, NYT, FT, Economist, print edition), journalism breakdown, policy/summit briefing, archival press clipping, or asks for a clean newsroom / broadsheet look.
+14. "vox" — Vox Documentary Editorial (archival newsprint #F4EFE4 + grid, animated Vox yellow #FFE600 marker highlighter sweeps, annotated topographic/city maps with pulsing pins & elbow callout leader lines, live animated data-journalism bar/line charts, and angled archival press clippings with kraft masking tape).
+   CHOOSE "vox" WHEN: The prompt asks for Vox style, Johnny Harris style, data journalism, annotated map explainer, geopolitical/city history breakdown, or documentary infographic reel.
+15. "appleKeynote" — Apple Keynote Launch (pure OLED black #000000, brushed titanium bento spec cards, glowing silicon chip die with circuit traces, diagonal glass sheen sweep, and silky cubic eases).
+   CHOOSE "appleKeynote" WHEN: The prompt asks for Apple style, Cupertino keynote, hardware/chip/phone/SaaS launch, or sleek dark titanium bento spec reveal.
+16. "kurzgesagt" — Kurzgesagt Flat-Vector Science (deep cosmic indigo #0B1026, twinkling stars, orbiting crescent-shaded planets/atoms, friendly geometric science mascot, vibrant cyan/gold/coral flat vectors).
+   CHOOSE "kurzgesagt" WHEN: The prompt asks for Kurzgesagt style, space/cosmic/astronomy/biology science explainer, or colorful flat-vector educational animation.
+17. "chalkboard" — Chalkboard Math / 3Blue1Brown (matte slate blackboard #10151C, animated chalk coordinate axes, drawn curves, moving tangent vectors, and boxed theorem proofs).
+   CHOOSE "chalkboard" WHEN: The prompt asks for chalkboard, blackboard, 3Blue1Brown, math, calculus, physics, algorithm, or equation visual proof.
+18. "logo3d" — 3D Logo Reveal (Three.js beveled brushed-gold & obsidian 3D medallion, PMREMGenerator studio reflections, orbiting halo rings & gold dust).
+   CHOOSE "logo3d" WHEN: The prompt asks for a 3D logo intro, brand emblem reveal, luxury gold/chrome monogram, or channel opener.
+19. "gourmetDish" — 3D Dish & Cafe Showcase (Three.js rotating ceramic bowl on walnut turntable, plated gourmet dish, rising volumetric steam, warm spice embers & culinary price stamp).
+   CHOOSE "gourmetDish" WHEN: The prompt asks for a food/dish promo, restaurant menu reel, biryani/cafe/bistro showcase, or Swiggy/Zomato food ad.
+20. "mascot3d" — 3D Character Mascot (Three.js articulated vinyl-toy chibi character on studio podium with blinking eyes, waving arms, squash-and-stretch bounce & orbiting 3D props).
+   CHOOSE "mascot3d" WHEN: The prompt asks for a 3D character mascot, cute 3D toy character, Duolingo-style mascot host, or 3D avatar explainer.
+21. "deviceMockup3d" — 3D App Mockup (Three.js beveled brushed-titanium smartphone with Dynamic Island, live animated app UI dashboard & sweeping glass sheen).
+   CHOOSE "deviceMockup3d" WHEN: The prompt asks for a 3D phone mockup, mobile app launch reel, iPhone 3D showcase, or SaaS mobile app promo.
+22. "universalExplainer" — Universal Explainer Engine (prompt-adaptive espresso & cream editorial cards, 3-step overview grid, live typewriter verification bar, 3D tilted grid map, rolling number counters, angled StampSlam seals & adaptive progress HUD).
+   CHOOSE "universalExplainer" WHEN: The prompt asks for a checklist, step-by-step guide, 3-step/5-step framework, D2C/SaaS breakdown, real-estate/legal checklist, or structured explainer reel (15s–90s).
+23. "storyBeatReel" — Image Story (fast beat-synced Nano Banana Lite 1:1 illustrated scenes + letterbox + voiceover & karaoke).
    CHOOSE "storyBeatReel" ONLY WHEN:
    - Uploaded Reference Photo Attached is YES and the user wants scenes matching that photo; OR
    - The prompt EXPLICITLY asks for illustrated/image/picture/photo scenes ("image story", "illustrated", "picture book", "photo reel", "comic story").
 
 Return ONLY valid JSON with this structure:
 {
-  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "blackNeon" | "procedural" | "minimal" | "glass" | "stickman" | "motion3d" | "storyBeatReel",
+  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "newsroom" | "blackNeon" | "procedural" | "minimal" | "glass" | "stickman" | "motion3d" | "fable_cutout_story" | "storyBeatReel",
   "isCustomStyle": true | false,
   "customStyle": {
     "name": "Short name of the user's bespoke visual style (e.g. '1980s VHS Pixel Noir' or 'Chalkboard Physics')",
@@ -119,6 +139,16 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
       'stickman',
       'motion3d',
       'fable_cutout_story',
+      'newsroom',
+      'vox',
+      'appleKeynote',
+      'kurzgesagt',
+      'chalkboard',
+      'logo3d',
+      'gourmetDish',
+      'mascot3d',
+      'deviceMockup3d',
+      'universalExplainer',
     ];
 
     if (parsed && validFormats.includes(parsed.chosenFormat)) {
@@ -153,6 +183,17 @@ Analyze the input${referenceImageDataUri ? ' and the attached reference image' :
 
   // Deterministic heuristic fallback if LLM router times out
   const lower = combinedText.toLowerCase();
+  if (/\b(newsroom|newspaper|broadsheet|print\s+edition|masthead|people'?s\s*daily|人民日报|press\s+clipping|article\s+explainer)\b/i.test(combinedText)) {
+    return {
+      chosenFormat: 'newsroom',
+      proceduralStyle: 'kinetic-typography',
+      imageStoryStyle: 'auto',
+      referenceAnalysis: referenceImageDataUri ? 'Reference image analyzed for editorial layout.' : '',
+      visualDirection: 'Clean newsroom broadsheet (#F7F4EB paper, #B91C1C deep red accent), serif headlines with sans-serif body, slow pans across printed columns, linked fact cards, and zero decorative effects.',
+      reason: 'Newspaper / newsroom print article explainer detected — routing to Newsroom Print template.',
+      modelUsed: 'heuristic',
+    };
+  }
   if (/\b(fable|parable|moral\s+(?:story|tale|lesson)|folktale|folk\s+tale|aesop|panchatantra|allegory|once\s+upon\s+a\s+time|bedtime\s+story|fable_cutout_story)\b/i.test(lower)) {
     return {
       chosenFormat: 'fable_cutout_story',

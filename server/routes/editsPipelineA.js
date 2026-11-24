@@ -404,9 +404,13 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       voiceoverEnabled = false,
       userScript = '',
       referenceImage = null,
+      referenceFrames = [],
       aspectRatio = '9:16',
       preferGemini = false,
     } = req.body || {};
+    const validRefFrames = Array.isArray(referenceFrames)
+      ? referenceFrames.filter((f) => typeof f === 'string' && f.startsWith('data:image/')).slice(0, 4)
+      : [];
 
     let cleanPrompt = String(prompt || userScript || '').trim();
     if (!cleanPrompt) {
@@ -417,17 +421,55 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       .map((match) => match[0].replace(/[.,!?;:)]+$/, ''))
       .filter((url, index, all) => all.indexOf(url) === index)
       .slice(0, 20);
-    // A0: a bare link is fetched and normalized to source text for Wonder.
+    // A0: Fetch embedded source URLs directly on the server so prompts with article links
+    // (e.g. People's Daily / NYT / news URLs inside a multi-step brief) ALWAYS have the exact
+    // article text grounded for both the Storyboard Director AND the Fact-Checker!
+    let fetchedArticleTexts = [];
     if (/^https?:\/\/\S+$/i.test(cleanPrompt)) {
       const linkText = await fetchLinkText(cleanPrompt);
       if (!linkText) {
         return res.status(422).json({ success: false, code: 'LINK_FETCH_FAILED', error: 'Could not read that link. Paste the text instead.' });
       }
       cleanPrompt = linkText;
+      fetchedArticleTexts.push({ url: cleanPrompt, text: linkText });
+    } else if (sourceUrls.length > 0) {
+      const fetchedList = await Promise.all(
+        sourceUrls.slice(0, 3).map(async (u) => {
+          const text = await fetchLinkText(u);
+          return text ? { url: u, text } : null;
+        })
+      );
+      fetchedArticleTexts = fetchedList.filter(Boolean);
     }
+    const groundedSourceCorpus = fetchedArticleTexts.map((item) => `[SOURCE ARTICLE: ${item.url}]\n${item.text}`).join('\n\n');
+
+    // Parse explicit timestamped shot lists (e.g. ChatGPT/Claude prompts with "0:00–0:04 ...", "[0s - 3.5s] ...")
+    const parseSecToken = (tok) => {
+      const s = String(tok || '').trim().toLowerCase().replace(/s$/, '');
+      if (s.includes(':')) {
+        const [mm, ss] = s.split(':').map(Number);
+        return Number.isFinite(mm) && Number.isFinite(ss) ? +(mm * 60 + ss).toFixed(2) : NaN;
+      }
+      const n = Number(s);
+      return Number.isFinite(n) ? +n.toFixed(2) : NaN;
+    };
+    const timestampedShots = [];
+    for (const line of cleanPrompt.split(/\r?\n/)) {
+      const m = line.match(
+        /^\s*(?:[-*•]\s*)?(?:\d{1,2}[.)]\s*)?\[?\s*(\d{1,2}:\d{2}(?:\.\d+)?|\d+(?:\.\d+)?s?)\s*(?:-|–|—|to)\s*(\d{1,2}:\d{2}(?:\.\d+)?|\d+(?:\.\d+)?s?)\s*\]?\s*[:\-–—]?\s*(.+)$/i
+      );
+      if (!m) continue;
+      const start = parseSecToken(m[1]);
+      const end = parseSecToken(m[2]);
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start && end <= 180) {
+        timestampedShots.push({ start, end, desc: m[3].trim() });
+      }
+    }
+    const maxTimestampEnd = timestampedShots.length >= 2 ? Math.ceil(Math.max(...timestampedShots.map((s) => s.end))) : 0;
 
     const rawTiming = req.body?.duration ?? timing ?? '15s';
-    const durationNum = Math.max(5, Math.min(30, parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15));
+    const parsedTimingNum = parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15;
+    const durationNum = Math.max(5, Math.min(60, maxTimestampEnd > parsedTimingNum ? maxTimestampEnd : parsedTimingNum));
     const audioSegments = Array.isArray(req.body?.audioSegments) ? req.body.audioSegments : [];
     req.editsJob?.setProgress?.('storyboard', `Planning ${durationNum}s ${format === 'auto' ? '' : `${format} `}storyboard...`);
 
@@ -511,18 +553,28 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
       .map((s) => s.trim())
       .filter((s) => s.length > 8);
 
+    // Detect explicit numbered shot/step lists in prompt (e.g. "1. ... 2. ... 8. ...")
+    // so an 8-beat 30-second editorial sequence is honored 1:1 instead of clamped to 6!
+    const numberedPromptSteps = [...cleanPrompt.matchAll(/(?:^|\n)\s*(\d{1,2})[.)]\s+\S+/g)].map((m) => Number(m[1]));
+    const explicitNumberedCount =
+      numberedPromptSteps.length >= 3 && numberedPromptSteps[0] === 1
+        ? Math.min(10, numberedPromptSteps.length)
+        : 0;
+
     // Scale shot count sensibly so long uploaded-audio reels stay vivid (via per-beat
     // motionBeats every 2-4s) WITHOUT exploding into 18 separate monolithic TSX scenes
     // that truncate mid-generation.
+    const explicitShotCount =
+      timestampedShots.length >= 2 ? Math.min(12, timestampedShots.length) : explicitNumberedCount;
     const durationShotCap =
       durationNum <= 6
-        ? 2
+        ? Math.max(2, Math.min(4, explicitShotCount))
         : durationNum <= 16
-        ? 4
+        ? Math.max(4, Math.min(8, explicitShotCount))
         : durationNum <= 32
-        ? 6
+        ? Math.max(6, Math.min(10, explicitShotCount))
         : durationNum <= 65
-        ? 8
+        ? Math.max(8, Math.min(12, explicitShotCount))
         : durationNum <= 125
         ? 10
         : 12;
@@ -531,9 +583,19 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
 
     const targetBeatCount = isExplicitSingleScene
       ? 1
-      : scriptLines.length >= 2
-        ? Math.max(durationNum <= 6 ? 1 : 2, Math.min(durationShotCap, scriptLines.length))
-        : naturalBeatCount;
+      : explicitShotCount >= 2
+        ? Math.min(durationShotCap, explicitShotCount)
+        : scriptLines.length >= 2
+          ? Math.max(durationNum <= 6 ? 1 : 2, Math.min(durationShotCap, scriptLines.length))
+          : naturalBeatCount;
+
+    const timestampedScheduleBlock =
+      timestampedShots.length >= 2
+        ? `\nLOCKED USER TIMESTAMPED SHOT SCHEDULE (OBEY THESE EXACT START/END SECONDS VERBATIM IN \`beats[]\`):\n${timestampedShots
+            .slice(0, 12)
+            .map((s, i) => `- Beat ${i + 1}: [${s.start}s – ${s.end}s] ${s.desc}`)
+            .join('\n')}\n`
+        : '';
 
     // Build Z Animator Skill-Aware + Persistent Memory Context
     const zBrain = buildZAnimatorPromptContext({
@@ -562,11 +624,25 @@ CRITICAL DIRECTORIAL MANDATE:
 Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exact anatomical, costume, prop, and location details!
 ================================================================================` : '';
 
+    const isCleanEditorialOrNoDecor =
+      resolvedFormat === 'newsroom' ||
+      resolvedFormat === 'minimal' ||
+      customStyle?.decorativePolicy === 'none' ||
+      /\b(no\s+decorative\s+effects?|clean\s+newsroom|broadsheet|print\s+edition|use\s+only\s+facts\s+that\s+appear)\b/i.test(cleanPrompt);
+
     const structureInstructions = isExplicitSingleScene
       ? `SINGLE CONTINUOUS SCENE ANIMATION MODE (${durationNum}s — PURE VISUAL ANIMATION, NO CAPTIONS):
 1. Output **EXACTLY 1 continuous scene beat** in \`beats\` (\`id: 1\`, \`start: 0\`, \`end: ${durationNum}\`, \`durNum: ${durationNum}\`, \`role: "scene"\`, \`label: "Continuous Scene"\`).
 2. Set \`headline: ""\` and \`script: ""\` (EMPTY strings — do NOT invent random captions, headlines, or fake story narration for this pure visual animation!).
 3. Focus 100% of \`visualDesc\` and \`elements[]\` on how to build and animate the exact character/subject/object, environment, colors, and motion from the user's prompt ("${cleanPrompt}").`
+      : isCleanEditorialOrNoDecor
+      ? `CLEAN NEWSROOM / EDITORIAL EXPLAINER MODE (${durationNum}s — EXACTLY ${targetBeatCount} SEQUENTIAL BEATS, STRICT FACTUAL & VISUAL RESTRAINT):
+1. Create **EXACTLY ${targetBeatCount} contiguous beats** from \`0s\` to \`${durationNum}s\`. ${explicitNumberedCount >= 3 ? `Map Beat 1..${targetBeatCount} 1-to-1 to the user's ${targetBeatCount} numbered steps in exact order!` : ''}
+2. **STRICT SOURCE-ONLY FACTUALITY**: Use ONLY facts, dates, names, themes, and numbers that explicitly appear in the provided SOURCE ARTICLE / prompt. Translate non-English source headlines/facts into clear, accurate English for an English-speaking audience when requested, while keeping original mastheads/headlines visible on the simulated print page when requested.
+3. **CLEAN NEWSROOM RESTRAINT (ZERO DECORATIVE EFFECTS)**:
+   - Do NOT invent fantasy characters, cast crowds, celestial halos, mountains, or floating particles! Set \`cast: []\`.
+   - Use \`palettePreset: "custom"\` with clean editorial \`paletteTokens\` (off-white newsprint \`#F7F4EB\`, crisp card \`#FFFDF9\`, deep red accent \`#B91C1C\`, carbon ink \`#171614\`).
+   - In \`visualDesc\` and \`elements[]\`, direct authentic typographic newspaper grids, masthead + date headers, slow smooth camera pans across printed columns, deep-red headline highlight sweeps, large serif title cards, concise sans-serif central points, numbered/iconic key fact cards, clean linking SVG arrows, and a clean source + date closing card.`
       : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} DISTINCT 3–4s VISUAL BEATS, 2–3 BEATS PER 10s OF NARRATION):
 1. Create EXACTLY ${targetBeatCount} contiguous beats from 0s to ${durationNum}s structured as a gripping vertical story arc (~3–4s per beat; 2–3 distinct beats per 10 seconds of narration). NEVER hold a frozen visual while sentences pass!
 2. Define a top-level \`cast[]\` array locking character IDs, silhouettes, wardrobe, and outline colors across every cut so recurring characters remain consistent (3–6 varied cast members when story scenes feature groups/villages/courts).
@@ -617,7 +693,7 @@ ${formatDirection}`;
     const userDirectorPrompt = `Direct a complete ${durationNum}-second (${isExplicitSingleScene ? '1 continuous scene' : `${targetBeatCount} beats`}) vertical ${aspectRatio} animation storyboard for:
 
 TOPIC / PROMPT: "${cleanPrompt}"
-${userScript ? `\nUSER SCRIPT / DIALOGUE / NARRATION:\n"""\n${userScript}\n"""\n` : ''}${audioTimelineHint}
+${userScript ? `\nUSER SCRIPT / DIALOGUE / NARRATION:\n"""\n${userScript}\n"""\n` : ''}${audioTimelineHint}${timestampedScheduleBlock}
 ${styleDirectiveBlock}
 ${characterBlueprintBlock}
 ${zBrain.promptBlock}
@@ -626,7 +702,7 @@ ${aiDecision?.visualDirection ? `\nADDITIONAL AI DIRECTOR GUIDANCE:\n${aiDecisio
 USER PROMPT STYLE & DIALOGUE PRIORITY (HIGHEST PRIORITY):
 - If the user's TOPIC / PROMPT contains explicit style instructions (colors, lighting, medium, mood, aesthetic, camera feel, or a completely new custom style), honor those exact style instructions in \`theme\` and every beat's \`visualDesc\` instead of generic defaults!
 - If the prompt includes dialogue or narration lines, keep every spoken line intact across contiguous beats covering 0s to ${durationNum}s!
-${sourceUrls.length ? `\nSOURCE URLS — READ THESE WITH URL CONTEXT AND USE THEM AS THE PRIMARY SOURCE OF TRUTH:\n${sourceUrls.join('\n')}\nDo not add unsupported facts. If a page cannot be retrieved, say so in the storyboard's claims/notes instead of guessing.\n` : ''}
+${sourceUrls.length ? `\nSOURCE URLS — READ THESE WITH URL CONTEXT AND USE THEM AS THE PRIMARY SOURCE OF TRUTH:\n${sourceUrls.join('\n')}\nDo not add unsupported facts. If a page cannot be retrieved, say so in the storyboard's claims/notes instead of guessing.\n` : ''}${groundedSourceCorpus ? `\nFETCHED VERBATIM SOURCE ARTICLE CONTENT (PRIMARY FACTUAL GROUND TRUTH — USE ONLY FACTS PRESENT HERE):\n"""\n${groundedSourceCorpus}\n"""\n` : ''}
 ${internetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH — USE THESE REAL-TIME FACTS IN AN ENGAGING INSTAGRAM STORY FORMAT):\n${internetBrief}\n` : ''}
 
 REQUIREMENTS:
@@ -648,6 +724,7 @@ ${structureInstructions}
       systemInstruction: WONDER_MASTER_SYSTEM_PROMPT,
       userPrompt: userDirectorPrompt,
       referenceImageDataUri: referenceImage,
+      inlineMedia: validRefFrames,
       jsonSchema: WONDER_STORYBOARD_JSON_SCHEMA,
       jsonMode: true,
       reasoningEffort: 'medium',
@@ -729,10 +806,10 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
     const validatedStoryboard = normalizeWonderStoryboard(parsedRaw, {
       durationNum,
       formatUsed: resolvedFormat,
-      prompt: `${cleanPrompt}\n${userScript || ''}`,
+      prompt: `${cleanPrompt}\n${userScript || ''}\n${groundedSourceCorpus || ''}`,
       aspectRatio,
       singleSceneMode: isExplicitSingleScene,
-      characterBible: characterDeepCheck,
+      characterBible: isCleanEditorialOrNoDecor ? null : characterDeepCheck,
     });
     if (characterDeepCheck && !validatedStoryboard.characterBible) {
       validatedStoryboard.characterBible = characterDeepCheck;
@@ -853,8 +930,12 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       topic = '',
       theme = null,
       referenceImage = null,
+      referenceFrames = [],
       preferGemini = false,
     } = req.body || {};
+    const validCodeRefFrames = Array.isArray(referenceFrames)
+      ? referenceFrames.filter((f) => typeof f === 'string' && f.startsWith('data:image/')).slice(0, 4)
+      : [];
 
     const resolvedEngine = provider ? provider.toLowerCase() : engine;
 
@@ -1017,12 +1098,24 @@ ${JSON.stringify(beats, null, 2)}
 CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMATION:
 0. **USER PROMPT STYLE INSTRUCTIONS (HIGHEST PRIORITY)**: If "${topic || storyboard?.title || ''}" specifies explicit style instructions (colors, lighting, medium, aesthetic, or visual mood), honor them directly in your JSX/SVG palette, materials, and rendering.
 1. Fill 100% of the 9:16 viewport edge-to-edge (no small inner phone box or wrapper!).
-1b. **MANDATORY 5-LAYER DEPTH STACK & 6–8 VISUAL ELEMENTS PER BEAT**:
+${
+  resolvedFormat === 'newsroom' ||
+  activeCustomStyle?.decorativePolicy === 'none' ||
+  /\b(no\s+decorative\s+effects?|clean\s+newsroom|broadsheet|print\s+edition)\b/i.test(`${topic || ''} ${storyboard?.title || ''}`)
+    ? `1b. **CLEAN NEWSROOM PRINT ARCHITECTURE (STRICT EDITORIAL RESTRAINT — ZERO DECORATIVE EFFECTS)**:
+    - **DO NOT** draw skies, mountains, trees, fantasy cast crowds, glowing halos, or floating particles!
+    - Render an authentic, museum-grade editorial print design on off-white newsprint (\`#F7F4EB\`), crisp ivory broadsheet cards (\`#FFFDF9\`), carbon ink (\`#171614\`), and deep crimson press accent (\`#B91C1C\`) with serif headlines (\`'Playfair Display', 'Instrument Serif', Georgia, serif\`) and clean sans-serif body (\`'Inter', sans-serif\`):
+      • **Newspaper Broadsheet Beats**: Full-bleed printed newspaper page with authentic masthead (e.g. \`人民日报\` + date visible), crimson double rules, multi-column print lines, and smooth slow deterministic pan/zoom onto the featured headline with an animated translucent crimson highlight bar (\`rgba(185,28,28,0.16)\`).
+      • **Title & Central Thesis Beats**: Crisp off-white editorial title card displaying the English headline translation in large serif type, with the one-sentence central point revealed cleanly beneath it in sans-serif type.
+      • **Sequential Key Fact Beats + Linking Arrows**: Clean structured fact cards displaying ONLY exact numbers/dates/names from \`BEATS\`, clean 2px minimal stroke icons, and an animated crimson SVG arrow graphic (\`#B91C1C\`) linking Fact 1 → Fact 2 → Fact 3 in order.
+      • **Closing Attribution Beat**: Smooth fade to a clean closing card showing the exact source and date (e.g. \`"Source: People's Daily, 19 November 2026"\`).`
+    : `1b. **MANDATORY 5-LAYER DEPTH STACK & 6–8 VISUAL ELEMENTS PER BEAT**:
     - Layer 1 (Sky + Celestial Halo): Dynamic sky gradient honoring each beat's \`palettePreset\` (\`morning_pastoral\`, \`night_tragedy\`, \`stormy_maritime\`, \`feudal_noir\`, \`dusk_betrayal\`, \`dawn_redemption\`, or custom tokens) + glowing sun/moon halo, mist, stars, or clouds.
     - Layer 2 (Ghosted Far Backdrop): Low-opacity distant hills, spires, villages, or skyline ridges (0.25–0.45 opacity) moving with subtle parallax.
     - Layer 3 (Detailed Midground Set Pieces): Rich architectural & natural set pieces (trees, walls, bridges, ships, cobblestones, lanterns, ground terrain).
     - Layer 4 (Varied Cast + Micro-Detailed Props): Keep locked \`cast[]\` identities consistent across cuts; draw 3–6 varied cast figures when scenes call for a cast/crowd with crisp light hairline outlines (\`#DCDAD2\`–\`#EAE8E0\`, \`1.2–2.2px\`) and story props with micro-details.
-    - Layer 5 (Foreground Framing + Centered Single-Word Captions): Outer-edge silhouettes (branches, reeds, arches, particles) + centered single-word kinetic captions synced to \`currentTime\` (unless pure single-scene / caption-free mode).
+    - Layer 5 (Foreground Framing + Centered Single-Word Captions): Outer-edge silhouettes (branches, reeds, arches, particles) + centered single-word kinetic captions synced to \`currentTime\` (unless pure single-scene / caption-free mode).`
+}
 2. **STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW**:
    - **NEVER** render any technical, algorithmic, template, or timing text on screen! Specifically, **NEVER** render \`"60 FPS"\`, \`"30 FPS"\`, \`"FBM"\`, \`"FBM × 3"\`, \`"mulberry32"\`, \`"ORGANIC SURFACE"\`, \`"PARALLAX 1.3x"\`, \`"SEED // ..."\`, \`"PHASE"\`, \`"TELEMETRY"\`, \`"SCENE 01"\`, \`"01 / HOOK"\`, \`"BEAT 1"\`, template names (\`"Clay 3D"\`, \`"Procedural"\`, \`"Paper-Cut"\`, etc.), or time counters (\`"0.0s / 5.0s"\`) anywhere in the JSX or SVG!
 ${
@@ -1115,8 +1208,11 @@ ${beats.length >= 5 || durationNum >= 25 ? `5. **COMPACT MODULAR ARCHITECTURE (C
         modelOverride: model || null,
         allowEngineOverride: explicitEngineOverride,
         systemInstruction: HYDROGEN_PIPELINE_A_SYSTEM_PROMPT,
-        userPrompt: userCodePrompt,
+        userPrompt: validCodeRefFrames.length
+          ? `${userCodePrompt}\n\nCRITICAL VISUAL REFERENCE MATCHING (${validCodeRefFrames.length} ATTACHED KEYFRAMES FROM USER'S REFERENCE VIDEO):\nSTUDY THE ATTACHED KEYFRAMES PIXEL-BY-PIXEL! Replicate their EXACT visual craft density, layout grid, color palette, typography weight, highlighter sweeps, elbow callouts, maps/charts, and surface textures — NEVER simplify to basic boxes!`
+          : userCodePrompt,
         referenceImageDataUri: referenceImage,
+        inlineMedia: validCodeRefFrames,
         reasoningEffort: codegenThinkingEffort,
         maxOutputTokens: codegenMaxTokens,
         temperature: 0.55,

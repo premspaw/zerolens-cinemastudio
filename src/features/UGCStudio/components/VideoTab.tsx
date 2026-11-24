@@ -5,6 +5,7 @@ import { resolveUrl } from '../../../config/apiConfig';
 import DropUpPortal from './DropUpPortal';
 import { Dropdown } from './Dropdown';
 import { CAMERA_PRESETS, MULTI_SHOT_PRESETS, getCameraPreset } from '../constants/videoStyles';
+import { parseUgcDurationSec, getUgcClipDurations } from '../utils/ugcConstants';
 import SplitSceneRefImages from './splitScenes/SplitSceneRefImages';
 
 const MULTI_REF_PRESET_ORDER = [
@@ -56,6 +57,13 @@ export default function VideoTab() {
   } = useUGC();
   const isMultiRef = videoOutputMode === 'multi-ref';
   const isPromptUpdating = isGeneratingSplitPrompt || isGeneratingGeneralPrompt;
+  const totalScriptDurationSec = parseUgcDurationSec(scriptDuration, 15);
+  const clipDurations = getUgcClipDurations(totalScriptDurationSec);
+  const activeClipDurationSec = splitScenes[activeSplitTab]?.duration || clipDurations[activeSplitTab] || clipDurations[0] || 15;
+  const totalVideoCreditCost = (splitScenes.length > 0
+    ? splitScenes.map((scene: any, idx: number) => scene.duration || clipDurations[idx] || 15)
+    : clipDurations
+  ).reduce((sum: number, sec: number) => sum + getCurrentCost(false, sec), 0);
 
   const presetsBtnRef = useRef<HTMLButtonElement>(null);
   const multiRefPresetsBtnRef = useRef<HTMLButtonElement>(null);
@@ -179,12 +187,12 @@ export default function VideoTab() {
       )}
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="flex items-center rounded-xl border border-white/[0.08] bg-neutral-950 p-1">
-          <button type="button" onClick={() => selectVideoMode(false)} aria-pressed={!isMultiRef} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${!isMultiRef ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Single Clip (15s)</button>
+          <button type="button" onClick={() => selectVideoMode(false)} aria-pressed={!isMultiRef} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${!isMultiRef ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Single Clip ({clipDurations[0]}s)</button>
           <button type="button" onClick={() => selectVideoMode(true)} aria-pressed={isMultiRef} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${isMultiRef ? 'bg-white text-neutral-950 font-semibold' : 'text-neutral-400 hover:text-white'}`}>Multi-Ref Ad</button>
         </div>
         {isMultiRef && splitScenes.length > 0 && (
           <div className="flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-cyan-400/[0.07] px-2 py-1">
-            <span className="whitespace-nowrap text-[10px] font-medium tabular-nums text-cyan-200">Scene {activeSplitTab + 1} (15s)</span>
+            <span className="whitespace-nowrap text-[10px] font-medium tabular-nums text-cyan-200">Scene {activeSplitTab + 1} ({activeClipDurationSec}s)</span>
             <SplitSceneRefImages
               refImages={splitScenes[activeSplitTab]?.refImages || []}
               onRemoveRefImage={(refUrl) => updateActiveSceneRefs(refs => refs.filter(ref => ref !== refUrl))}
@@ -602,10 +610,10 @@ export default function VideoTab() {
           ) : (
             <>
               <span className="text-xs font-semibold text-center leading-tight">
-                {`Generate ${Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15))}s Single Video`}
+                {`Generate ${totalScriptDurationSec}s Single Video`}
               </span>
               <span className="text-[11px] opacity-75 font-mono tabular-nums">
-                ({getCurrentCost(false, 15) * (splitScenes.length > 0 ? Math.min(2, splitScenes.length) : Math.ceil(Math.min(30, Math.max(15, parseInt(scriptDuration, 10) || 15)) / 15))} Cr)
+                ({totalVideoCreditCost} Cr)
               </span>
             </>
           )}

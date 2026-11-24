@@ -114,11 +114,24 @@ export function detectTextLanguage(text = '') {
 export const NUMERIC_RX = /\d[\d,]*(?:\.\d+)?\s*(?:%|percent|crore|lakh|million|billion|trillion|thousand|k|m|bn|rs\.?|inr|usd|\$|€|£|years?|yrs|days?|hours?|hrs|minutes?|mins|seconds?|secs|times|x)?/gi;
 
 export function factCheckStoryboardText(text = '', sourceText = '') {
-  const sourceNumbers = new Set((String(sourceText || '').match(NUMERIC_RX) || []).map((n) => n.replace(/[\s,]/g, '').toLowerCase()));
+  const srcStr = String(sourceText || '');
+  const sourceNumbers = new Set((srcStr.match(NUMERIC_RX) || []).map((n) => n.replace(/[\s,]/g, '').toLowerCase()));
+  // Also map Chinese numerals / common small written counts present in bilingual sources (一..十 -> 1..10, 二〇二六 -> 2026)
+  const zhDigitMap = { '〇': '0', '零': '0', '一': '1', '二': '2', '三': '3', '四': '4', '五': '5', '六': '6', '七': '7', '八': '8', '九': '9' };
+  const normalizedZhDigits = srcStr.replace(/[〇零一二三四五六七八九]+/g, (seq) => [...seq].map((ch) => zhDigitMap[ch] ?? ch).join(''));
+  for (const m of normalizedZhDigits.match(NUMERIC_RX) || []) {
+    sourceNumbers.add(m.replace(/[\s,]/g, '').toLowerCase());
+  }
+  if (/十/.test(srcStr)) sourceNumbers.add('10');
+  // Always allow small structural step/pillar counts (1..4) when the source has numbered sections (一、二、三、四)
+  if (/[一二三四]、/.test(srcStr)) {
+    ['1', '2', '3', '4'].forEach((d) => sourceNumbers.add(d));
+  }
   const claims = [];
   const cleaned = String(text || '').replace(NUMERIC_RX, (match) => {
     const key = match.replace(/[\s,]/g, '').toLowerCase();
-    const supported = sourceNumbers.has(key);
+    const bareDigits = match.match(/\d[\d,.]*/)?.[0]?.replace(/,/g, '') || '';
+    const supported = sourceNumbers.has(key) || (bareDigits && sourceNumbers.has(bareDigits));
     claims.push({ text: match.trim(), status: supported ? 'verified' : 'unsupported', source: supported ? 'user-input' : null });
     return supported ? match : '';
   }).replace(/\s{2,}/g, ' ').replace(/\s+([.,!?])/g, '$1').trim();

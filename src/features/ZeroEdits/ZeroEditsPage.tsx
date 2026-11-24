@@ -20,6 +20,7 @@ import StudioCodeModal from "./components/StudioCodeModal";
 import StudioDownloadNotification from "./components/StudioDownloadNotification";
 import StudioCreditNotification from "./components/StudioCreditNotification";
 import TemplateHouseModal from "./components/TemplateHouseModal";
+import CapsuleMotionLabModal from "./components/CapsuleMotionLabModal";
 import { useZeroEditsStudio } from "./hooks/useZeroEditsStudio";
 import { PROMPT_SUGGESTIONS, TEMPLATES, type FormatType } from "./types";
 import { useZeeBrain } from "./lib/zee-brain";
@@ -64,6 +65,7 @@ export default function ZeroEditsPage() {
   const [mobileEditTab, setMobileEditTab] = React.useState<"chat" | "preview">("chat");
   const [hasOpenedMobilePreview, setHasOpenedMobilePreview] = React.useState(false);
   const [isTemplateHouseOpen, setIsTemplateHouseOpen] = React.useState(false);
+  const [isCapsuleLabOpen, setIsCapsuleLabOpen] = React.useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = React.useState<boolean>(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 1024px)").matches : true
   );
@@ -680,6 +682,11 @@ export default function ZeroEditsPage() {
             onSwitchToTab={studio.setActiveHeaderTab}
           />
         </div>
+      ) : studio.activeHeaderTab === "capsule" ? (
+        <CapsuleMotionLabModal
+          embeddedAsTab
+          currentEditorVideoFile={studio.editVideoFileRef.current}
+        />
       ) : studio.activeHeaderTab === "post" && !isAdmin ? (
         <div className="flex min-h-[calc(100dvh-2rem)] w-full items-center justify-center px-4 pt-16 pb-10">
           <div className="w-full max-w-lg rounded-[28px] border border-[#2A2E3D] bg-[#14161D]/95 p-8 text-center shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
@@ -1005,6 +1012,7 @@ export default function ZeroEditsPage() {
               <StudioInputConsole
                 activePopover={studio.activePopover}
                 onOpenTemplateHouse={() => setIsTemplateHouseOpen(true)}
+                onOpenCapsuleLab={() => setIsCapsuleLabOpen(true)}
                 setActivePopover={studio.setActivePopover}
                 studioMode={studio.studioMode}
                 setStudioMode={studio.setStudioMode}
@@ -1257,6 +1265,13 @@ export default function ZeroEditsPage() {
             studio.textareaRef.current?.focus();
           }, 60);
         }}
+      />
+
+      {/* Isolated CapsuleMotion Sandbox Test Modal (Zero impact on Pipeline B) */}
+      <CapsuleMotionLabModal
+        isOpen={isCapsuleLabOpen}
+        onClose={() => setIsCapsuleLabOpen(false)}
+        currentEditorVideoFile={studio.editVideoFileRef.current}
       />
     </div>
   );

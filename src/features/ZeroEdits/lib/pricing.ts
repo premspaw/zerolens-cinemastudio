@@ -129,12 +129,13 @@ export function estimateReelTokens(seconds: number) {
   return { input: 5500 + 250 * scenes, output: 2800 + 450 * scenes };
 }
 
-/** Shorts to charge up-front for generating a reel with this engine / length / voice. */
+/** Shorts to charge up-front for generating a reel with this engine / length / voice / style reference. */
 export function calcReelShorts(
   engine: string,
   seconds: number,
   voiceEnabled: boolean,
-  hasUploadedAudio = false
+  hasUploadedAudio = false,
+  styleReferenceKind: "image" | "video" | false = false
 ): number {
   const safeSeconds = Math.max(5, Math.min(180, Number(seconds) || 15));
   const rate = ENGINE_RATES[engine] || ENGINE_RATES.gemini;
@@ -153,5 +154,7 @@ export function calcReelShorts(
   usd += 0.005 + safeSeconds * 0.0003;
   // Scale floor by duration tier so 31-60s GPU reels always cover compute even on free LLM engines
   const durationMinShorts = Math.max(MIN_REEL_SHORTS, Math.ceil(safeSeconds / 15) * 2);
-  return Math.max(durationMinShorts, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN));
+  const styleCloneAddon =
+    styleReferenceKind === "video" ? 2 : styleReferenceKind === "image" ? 1 : 0;
+  return Math.max(durationMinShorts, Math.ceil(usd * USD_TO_INR * SHORTS_MARGIN)) + styleCloneAddon;
 }

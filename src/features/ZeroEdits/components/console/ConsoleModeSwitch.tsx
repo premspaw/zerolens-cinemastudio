@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronUp } from "lucide-react";
+import { Check, ChevronUp, Activity } from "lucide-react";
 import {
   Icon3DClapper,
   Icon3DScissors,
@@ -14,6 +14,7 @@ interface ConsoleModeSwitchProps {
   cuttingPace?: "fast" | "normal" | "slow";
   setCuttingPace?: React.Dispatch<React.SetStateAction<"fast" | "normal" | "slow">>;
   onOpenTemplateHouse?: () => void;
+  onOpenCapsuleLab?: () => void;
   selectedTemplateLabel?: string;
 }
 
@@ -24,6 +25,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
   cuttingPace = "fast",
   setCuttingPace,
   onOpenTemplateHouse,
+  onOpenCapsuleLab,
   selectedTemplateLabel,
 }) => {
   const [isPaceOpen, setIsPaceOpen] = useState(false);
@@ -222,6 +224,18 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
           >
             <TemplateHouseIcon className="w-3.5 h-3.5 text-[#D5FF40] shrink-0" />
             <span>Template</span>
+          </button>
+        )}
+
+        {onOpenCapsuleLab && (
+          <button
+            type="button"
+            onClick={onOpenCapsuleLab}
+            title="CapsuleMotion Sandbox Lab — test fast MSSIM motion predictor & Viterbi smoothing without touching Pipeline B"
+            className="h-7 sm:h-8 px-2.5 rounded-full border border-emerald-400/45 bg-[#101B18] hover:bg-emerald-400/15 hover:border-emerald-300 text-emerald-300 font-mono text-[10px] sm:text-[10.5px] font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+          >
+            <Activity className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+            <span>Capsule Lab</span>
           </button>
         )}
       </div>

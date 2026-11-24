@@ -106,12 +106,14 @@ export default function TemplatesPage() {
           onOpenAdminUpload={openAdminUpload}
         />
 
-        {/* 2. Category Chips Bar */}
-        <CategoryChipsBar
-          selectedCategory={selectedCategory}
-          setSelectedCategory={setSelectedCategory}
-          templates={scopedTemplates}
-        />
+        {/* 2. Category Chips Bar — sticky above the video grid so cards never cover or push it away */}
+        <div className="sticky top-0 z-40 -mx-2.5 sm:-mx-6 lg:-mx-8 px-2.5 sm:px-6 lg:px-8 py-1.5 bg-[#0C0C0E]/95 backdrop-blur-md border-b border-[#1E2230]/70">
+          <CategoryChipsBar
+            selectedCategory={selectedCategory}
+            setSelectedCategory={setSelectedCategory}
+            templates={scopedTemplates}
+          />
+        </div>
 
         {/* 3. Dense 9:16 Templates Grid */}
         {isLoading ? (
@@ -158,7 +160,7 @@ export default function TemplatesPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCategory('all');
+                  setSelectedCategory('trending');
                   setSearchQuery('');
                 }}
                 className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase transition-all cursor-pointer"

@@ -1,5 +1,44 @@
 export const LANGUAGES = ['English', 'Hindi', 'Telugu', 'Tamil', 'Malayalam', 'Kannada'];
 
+export const UGC_SCRIPT_DURATION_OPTIONS = [
+  '10 seconds',
+  '15 seconds',
+  '20 seconds',
+  '25 seconds',
+  '30 seconds',
+  '35 seconds',
+  '40 seconds',
+] as const;
+
+export const UGC_MIN_DURATION_SEC = 10;
+export const UGC_MAX_DURATION_SEC = 40;
+
+export function parseUgcDurationSec(scriptDuration: string | number | undefined, fallback = 15): number {
+  const parsed = typeof scriptDuration === 'number'
+    ? scriptDuration
+    : parseInt(String(scriptDuration || ''), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.min(UGC_MAX_DURATION_SEC, Math.max(UGC_MIN_DURATION_SEC, parsed));
+}
+
+export function getUgcClipDurations(totalDurationSec: number): number[] {
+  const clamped = parseUgcDurationSec(totalDurationSec);
+  const presetMap: Record<number, number[]> = {
+    10: [10],
+    15: [15],
+    20: [10, 10],
+    25: [15, 10],
+    30: [15, 15],
+    35: [15, 10, 10],
+    40: [15, 15, 10],
+  };
+  if (presetMap[clamped]) return presetMap[clamped];
+  const clipCount = Math.max(1, Math.ceil(clamped / 15));
+  const base = Math.floor(clamped / clipCount);
+  const rem = clamped - base * clipCount;
+  return Array.from({ length: clipCount }, (_, i) => base + (i < rem ? 1 : 0));
+}
+
 export const VOICES = [
   'Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede', 'Zephyr', 'Orion', 'Leda', 'Orus', 'Perseus',
   'Castor', 'Pollux', 'Cetus', 'Aquila', 'Rigel', 'Spica', 'Algieba', 'Despina', 'Erinome',

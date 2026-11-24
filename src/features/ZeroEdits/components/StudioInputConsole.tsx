@@ -91,6 +91,7 @@ export interface StudioInputConsoleProps {
   generatingStep: string;
   isInternetEnabled: boolean;
   onOpenTemplateHouse?: () => void;
+  onOpenCapsuleLab?: () => void;
   setIsInternetEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
   audioStyle: string;
 }
@@ -172,6 +173,7 @@ export default function StudioInputConsole({
   setIsInternetEnabled,
   audioStyle,
   onOpenTemplateHouse,
+  onOpenCapsuleLab,
 }: StudioInputConsoleProps) {
   const consoleContainerRef = React.useRef<HTMLDivElement>(null);
   const fallbackTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -228,6 +230,7 @@ export default function StudioInputConsole({
               cuttingPace={cuttingPace}
               setCuttingPace={setCuttingPace}
               onOpenTemplateHouse={onOpenTemplateHouse}
+              onOpenCapsuleLab={onOpenCapsuleLab}
               selectedTemplateLabel={currentFormat?.shortLabel || currentFormat?.label}
             />
           )}
@@ -518,6 +521,7 @@ export default function StudioInputConsole({
                 referenceImageName={referenceImageName}
                 referenceImageInputRef={referenceImageInputRef}
                 handleReferenceImageFile={handleReferenceImageFile}
+                handleClearReferenceImage={handleClearReferenceImage}
                 editFileInputRef={editFileInputRef}
                 editVideoName={editVideoName}
                 editVideoDuration={editVideoDuration}

@@ -12,17 +12,26 @@ VOICE AUTHENTICITY:
 `;
 
 // ─── LANGUAGE-AWARE WORD COUNT ───────────────────────────────────────────────
-function getWordRange(language: string, isOmni: boolean, sceneCount: number, isMultiShot: boolean): string {
+function getWordRange(language: string, isOmni: boolean, sceneCount: number, isMultiShot: boolean, clipDurations?: number[]): string {
   const lang = language.toLowerCase();
   const isDravidian = ['kannada', 'tamil', 'telugu', 'malayalam'].some(l => lang.includes(l));
   const isHindi = lang.includes('hindi') || lang.includes('urdu');
   if (isOmni) {
-    const range = isDravidian
-      ? { min: 22, target: 25, max: 27, pace: 'about 1.6 words per second' }
+    const rate = isDravidian
+      ? { minPerSec: 1.45, targetPerSec: 1.65, maxPerSec: 1.8, pace: 'about 1.6 words per second' }
       : isHindi
-        ? { min: 24, target: 27, max: 29, pace: 'about 1.8 words per second' }
-        : { min: 26, target: 29, max: 32, pace: 'about 1.9 words per second' };
-    return `For EACH 15-second clip, write ${range.min}-${range.max} spoken words, aiming near ${range.target} (${range.pace}). This is a hard pacing ceiling, not a quota to fill: a shorter line is better than rushed speech. Across ${sceneCount} clips, aim for about ${range.target * sceneCount} spoken words total. Leave 1-2 seconds for natural breaths, product action, and finishing the sentence. Count only spoken dialogue, not visual cues, labels, or timestamps.`;
+        ? { minPerSec: 1.6, targetPerSec: 1.8, maxPerSec: 1.95, pace: 'about 1.8 words per second' }
+        : { minPerSec: 1.7, targetPerSec: 1.9, maxPerSec: 2.1, pace: 'about 1.9 words per second' };
+    const durations = clipDurations && clipDurations.length === sceneCount
+      ? clipDurations
+      : Array.from({ length: sceneCount }, () => 15);
+    const totalSec = durations.reduce((sum, sec) => sum + sec, 0);
+    const totalTarget = Math.round(totalSec * rate.targetPerSec);
+    const uniqueDurations = Array.from(new Set(durations));
+    const perClipDesc = uniqueDurations.length === 1
+      ? `For EACH ${uniqueDurations[0]}-second clip, write ${Math.round(uniqueDurations[0] * rate.minPerSec)}-${Math.round(uniqueDurations[0] * rate.maxPerSec)} spoken words, aiming near ${Math.round(uniqueDurations[0] * rate.targetPerSec)} (${rate.pace}).`
+      : `Match each clip's spoken word count to its duration (${rate.pace}): ${durations.map((sec, idx) => `Scene ${idx + 1} (${sec}s): ${Math.round(sec * rate.minPerSec)}-${Math.round(sec * rate.maxPerSec)} words`).join('; ')}.`;
+    return `${perClipDesc} This is a hard pacing ceiling, not a quota to fill: a shorter line is better than rushed speech. Across ${sceneCount} clip(s) (${totalSec}s total), aim for about ${totalTarget} spoken words total. Leave 1-2 seconds for natural breaths, product action, and finishing the sentence. Count only spoken dialogue, not visual cues, labels, or timestamps.`;
   }
   if (isMultiShot) {
     if (isDravidian) return `For each 8-second scene, aim for 15-18 spoken words (about 2.0 words/sec); total about ${sceneCount * 16}.`;
@@ -37,7 +46,7 @@ function getWordRange(language: string, isOmni: boolean, sceneCount: number, isM
 // ─── TIMESTAMP HELPER ────────────────────────────────────────────────────────
 // Generates full timestamp examples for ANY scene count so the model never
 // has to infer the pattern beyond scene 2.
-function buildTimestampExamples(sceneCount: number, sceneSeconds: number): string {
+function buildTimestampExamples(sceneCount: number, sceneSeconds: number, clipDurations?: number[]): string {
   const labels = sceneCount === 1
     ? ['HOOK / DEMO / CTA']
     : sceneCount === 2
@@ -50,9 +59,12 @@ function buildTimestampExamples(sceneCount: number, sceneSeconds: number): strin
             ? ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION', 'CTA']
             : ['HOOK / PROBLEM', 'DISCOVERY', 'PRODUCT DEMO', 'PROOF / REACTION', 'OBJECTION / REASSURANCE', 'CTA'];
   const lines: string[] = [];
+  let cursor = 0;
   for (let i = 0; i < sceneCount; i++) {
-    const start = i * sceneSeconds;
-    const end = (i + 1) * sceneSeconds;
+    const dur = clipDurations?.[i] ?? sceneSeconds;
+    const start = cursor;
+    const end = cursor + dur;
+    cursor = end;
     const startStr = `${Math.floor(start / 60)}:${String(start % 60).padStart(2, '0')}`;
     const endStr = `${Math.floor(end / 60)}:${String(end % 60).padStart(2, '0')}`;
     const label = labels[i] ?? `CONTINUING STORY ${i + 1}`;
@@ -132,6 +144,7 @@ export const buildScriptPrompt = (params: {
   nicheHookContext?: string;
   scriptModel?: 'omni';
   isMultiShot?: boolean;
+  clipDurations?: number[];
 }) => {
   const toneInfo = params.SCRIPT_TONES[params.selectedScriptTone] || params.SCRIPT_TONES.viral_marketing;
   const styleInfo = params.VIDEO_STYLES[params.selectedVideoStyle] || params.VIDEO_STYLES.calm;
@@ -140,12 +153,20 @@ export const buildScriptPrompt = (params: {
     : null;
 
   const isOmni = true;
-  const sceneSeconds = 15;
-  const wordCountConstraint = getWordRange(params.language, true, params.sceneCount, !!params.isMultiShot);
-  const timestampExamples = buildTimestampExamples(params.sceneCount, sceneSeconds);
+  const clipDurations = params.clipDurations && params.clipDurations.length === params.sceneCount
+    ? params.clipDurations
+    : Array.from({ length: params.sceneCount }, () => 15);
+  const sceneSeconds = clipDurations[0] || 15;
+  const clipDurationSummary = Array.from(new Set(clipDurations)).length === 1
+    ? `${sceneSeconds} seconds each`
+    : `${clipDurations.map(d => `${d}s`).join(' + ')}`;
+  const wordCountConstraint = getWordRange(params.language, true, params.sceneCount, !!params.isMultiShot, clipDurations);
+  const timestampExamples = buildTimestampExamples(params.sceneCount, sceneSeconds, clipDurations);
+  let exampleCursor = 0;
   const sceneArrayExample = JSON.stringify(Array.from({ length: params.sceneCount }, (_, index) => {
-    const start = index * sceneSeconds;
-    const end = start + sceneSeconds;
+    const start = exampleCursor;
+    const end = start + (clipDurations[index] || sceneSeconds);
+    exampleCursor = end;
     const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     const label = params.sceneCount === 1
       ? 'HOOK / DEMO / CTA'
@@ -193,7 +214,7 @@ ${params.productDetails ? params.productDetails : `No product scanned yet. Base 
 SCRIPT PARAMETERS:
 - TONE: ${toneInfo.name} — ${toneInfo.prompt || toneInfo}
 - PERFORMANCE STYLE: ${styleInfo.name} — ${styleInfo.modifier || styleInfo}${params.voiceStyle ? `\n- VOICE STYLE: ${params.voiceStyle}` : ''}
-- DURATION: ${params.scriptDuration} → EXACTLY ${params.sceneCount} scene(s) of ${sceneSeconds} seconds each (${params.durationLogic})
+- DURATION: ${params.scriptDuration} → EXACTLY ${params.sceneCount} scene(s) (${clipDurationSummary}) (${params.durationLogic})
 - LANGUAGE: ${params.language} — Write ALL dialogue in ${params.language} only.
 ${params.strategyContext}
 

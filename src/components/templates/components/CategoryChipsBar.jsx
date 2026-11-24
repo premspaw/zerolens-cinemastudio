@@ -12,10 +12,7 @@ export function CategoryChipsBar({
       {CATEGORIES.map((cat) => {
         const Icon = cat.icon;
         const isSelected = selectedCategory === cat.id;
-        const count =
-          cat.id === 'all'
-            ? templates.length
-            : templates.filter((t) => t.category === cat.id).length;
+        const count = templates.filter((t) => t.category === cat.id).length;
 
         return (
           <button
