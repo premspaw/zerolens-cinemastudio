@@ -15,7 +15,12 @@
 /dist-ssr/
 /workspace/
 /output/
-/data/
+/data/*
+!/data/z-animator/
+/data/z-animator/*
+!/data/z-animator/sfx/
+/data/z-animator/sfx/*
+!/data/z-animator/sfx/wyzowl-sfx-kit/
 /uploads/
 /scratch/
 /scripts/
