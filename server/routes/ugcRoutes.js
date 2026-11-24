@@ -2129,17 +2129,17 @@ Return ONLY valid JSON.`
     router.get('/pipeline-c/clip-checkpoint/:key', localUgcAiAuth, async (req, res) => {
         try {
             const user = req.utilityUser || req.user;
-            if (!user?.id || !storageService?.isR2Configured?.()) return res.status(404).json({ found: false });
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.json({ found: false, checkpoint: null });
             const safeKey = String(req.params.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
             if (!safeKey) return res.status(400).json({ error: 'Invalid checkpoint key.' });
             const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
             const raw = await storageService.readFromR2(r2Key);
-            if (!raw) return res.status(404).json({ found: false });
+            if (!raw) return res.json({ found: false, checkpoint: null });
             const checkpoint = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (!checkpoint?.videoUrl) return res.status(404).json({ found: false });
+            if (!checkpoint?.videoUrl) return res.json({ found: false, checkpoint: null });
             return res.json({ found: true, checkpoint });
         } catch {
-            return res.status(404).json({ found: false });
+            return res.json({ found: false, checkpoint: null });
         }
     });
 
@@ -2286,8 +2286,14 @@ Return ONLY valid JSON.`
             console.log(`[PIPELINE-C] Deepgram Nova-3 transcribed ${durationSec}s video: words=${result.words?.length || 0}, segments=${result.segments?.length || 0}, lastEnd=${lastEnd}s, lang=${result.language || 'auto'}`);
             return res.json(result);
         } catch (error) {
-            console.warn('[PIPELINE-C] Video transcription failed:', error.message);
-            return res.status(422).json({ error: error.message || 'Could not transcribe video audio.' });
+            const msg = String(error?.message || '');
+            // Music-only / SFX-only / silent clips legitimately have no speech words — return 200 with empty words instead of 422
+            if (/no word timestamps|no audio|does not contain any stream|output file is empty/i.test(msg)) {
+                console.log('[PIPELINE-C] Video has no spoken words (music/SFX/silent clip); using beat caption fallback.');
+                return res.json({ transcript: '', words: [], segments: [], timingSource: 'no-speech' });
+            }
+            console.warn('[PIPELINE-C] Video transcription failed:', msg);
+            return res.status(422).json({ error: msg || 'Could not transcribe video audio.' });
         } finally {
             if (inputPath) await fs.promises.unlink(inputPath).catch(() => {});
             if (outputPath) await fs.promises.unlink(outputPath).catch(() => {});
@@ -2405,17 +2411,17 @@ Return ONLY valid JSON.`
     router.get('/pipeline-c/clip-checkpoint/:key', localUgcAiAuth, async (req, res) => {
         try {
             const user = req.utilityUser || req.user;
-            if (!user?.id || !storageService?.isR2Configured?.()) return res.status(404).json({ found: false });
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.json({ found: false, checkpoint: null });
             const safeKey = String(req.params.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
             if (!safeKey) return res.status(400).json({ error: 'Invalid checkpoint key.' });
             const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
             const raw = await storageService.readFromR2(r2Key);
-            if (!raw) return res.status(404).json({ found: false });
+            if (!raw) return res.json({ found: false, checkpoint: null });
             const checkpoint = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (!checkpoint?.videoUrl) return res.status(404).json({ found: false });
+            if (!checkpoint?.videoUrl) return res.json({ found: false, checkpoint: null });
             return res.json({ found: true, checkpoint });
         } catch {
-            return res.status(404).json({ found: false });
+            return res.json({ found: false, checkpoint: null });
         }
     });
 
@@ -2594,17 +2600,17 @@ Return ONLY valid JSON.`
     router.get('/pipeline-c/clip-checkpoint/:key', localUgcAiAuth, async (req, res) => {
         try {
             const user = req.utilityUser || req.user;
-            if (!user?.id || !storageService?.isR2Configured?.()) return res.status(404).json({ found: false });
+            if (!user?.id || !storageService?.isR2Configured?.()) return res.json({ found: false, checkpoint: null });
             const safeKey = String(req.params.key || '').replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120);
             if (!safeKey) return res.status(400).json({ error: 'Invalid checkpoint key.' });
             const r2Key = `users/${storageSegment(user.id, 'anon')}/pipeline-c/clips/${safeKey}.json`;
             const raw = await storageService.readFromR2(r2Key);
-            if (!raw) return res.status(404).json({ found: false });
+            if (!raw) return res.json({ found: false, checkpoint: null });
             const checkpoint = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (!checkpoint?.videoUrl) return res.status(404).json({ found: false });
+            if (!checkpoint?.videoUrl) return res.json({ found: false, checkpoint: null });
             return res.json({ found: true, checkpoint });
         } catch {
-            return res.status(404).json({ found: false });
+            return res.json({ found: false, checkpoint: null });
         }
     });
 

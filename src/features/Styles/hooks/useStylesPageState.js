@@ -271,9 +271,11 @@ export function useStylesPageState({ layoutMode = 'styles' } = {}) {
           }),
         });
         const data = await response.json().catch(() => ({}));
-        if (!cancelled && response.ok && Array.isArray(data.words) && data.words.length > 0) {
+        if (!cancelled && response.ok && Array.isArray(data.words)) {
           transcribedWordsRef.current[activeVideoUrl] = data.words;
-          setTranscribedWordsByUrl((prev) => ({ ...prev, [activeVideoUrl]: data.words }));
+          if (data.words.length > 0) {
+            setTranscribedWordsByUrl((prev) => ({ ...prev, [activeVideoUrl]: data.words }));
+          }
         }
       } catch (_) {
         // Fallback beat timings remain active if transcription fails.
