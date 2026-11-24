@@ -4,9 +4,9 @@ Runs server/gpuRenderWorker.js for ZeroLens Z Animator & Z Editor.
 
 Cost guardrails:
   - min_containers=0      ($0 when idle — NEVER always-on)
-  - scaledown_window=60   (shuts down 60s after the last render finishes)
-  - max_containers=3      (hard concurrency ceiling)
-  - gpu=["T4", "L4"]      (16-24 GB VRAM + NVENC hardware encoder)
+  - scaledown_window=30   (shuts down 30s after the last render finishes)
+  - max_containers=1      (hard cap: strictly 1 GPU container max)
+  - gpu="L4"              (strictly one GPU type: 24 GB VRAM + NVENC)
 
 Deploy:
   1) pip install modal
@@ -31,12 +31,12 @@ image = modal.Image.from_dockerfile(
 
 @app.function(
     image=image,
-    gpu=["L4", "T4", "A10G"],
+    gpu="L4",
     cpu=4.0,
     memory=16384,
     min_containers=0,
-    max_containers=3,
-    scaledown_window=60,
+    max_containers=1,
+    scaledown_window=30,
     timeout=600,
     secrets=[modal.Secret.from_name("zerolens-gpu-worker-secret")],
 )
