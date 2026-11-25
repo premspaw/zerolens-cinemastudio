@@ -1845,6 +1845,7 @@ import createRemixRouter from './server/routes/remixRoutes.js';
 import createAdsStudioRouter from './server/routes/adsStudioRoutes.js';
 import createMcpRouter from './server/routes/mcpRoutes.js';
 import createMotionStudioRouter from './server/routes/motionStudioRoutes.js';
+import createMotionTransferRouter from './server/routes/motionTransferRoutes.js';
 import createCortexRouter from './server/routes/cortexRoutes.js';
 import createEditsRouter from './server/routes/editsRoutes.js';
 import createPipelineBRouter from './server/pipeline-b/pipelineBRouter.js';
@@ -2007,6 +2008,9 @@ app.post('/api/argon-auto-edit', argonUpload.single('video'), handleArgonAutoEdi
 // ── Motion Studio (Gemini 4 Argon & Claude Procedural Choreography) ───────────
 app.use('/api/motion-studio', createMotionStudioRouter(deps));
 app.use('/api', createMotionStudioRouter(deps));
+
+// ── Motion Transfer Studio (Vertex AI + Topview Seedance 2.5, up to 30s) ────
+app.use('/api/motion-transfer', createMotionTransferRouter(deps));
 
 // ── ZeroLens Cortex (Unified App-Wide Self-Improving Brain & Training Memory) ─
 app.use('/api/cortex', createCortexRouter(deps));

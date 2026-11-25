@@ -57,6 +57,7 @@ const AuthPage = lazyWithRetry(() => import('./components/pages/AuthPage'));
 const AssetsLibrary = lazyWithRetry(() => import('./components/panels/AssetsLibrary').then(m => ({ default: m.AssetsLibrary })));
 const UGC = lazyWithRetry(() => import('./features/UGCStudio/UGC'));
 const MotionControl = lazyWithRetry(() => import('./features/MotionControl/MotionControl'));
+const MotionTransferStudio = lazyWithRetry(() => import('./features/MotionTransfer/MotionTransferStudio'));
 const PlaygroundCanvas = lazyWithRetry(() => import('./components/canvas/PlaygroundCanvas').then(m => ({ default: m.PlaygroundCanvas })));
 const AssetManager = lazyWithRetry(() => import('./components/panels/AssetManager').then(m => ({ default: m.AssetManager })));
 const MarketingStudio = lazyWithRetry(() => import('./components/pages/MarketingStudio'));
@@ -199,6 +200,7 @@ const FULL_HEIGHT_TABS = new Set([
   'ads-studio',
   'ugc',
   'motion-control',
+  'motion-transfer',
   'assets',
   'admin',
   'auth',
@@ -258,6 +260,8 @@ const PATH_TO_TAB_ALIASES = {
   '/studio-generator': 'studio',
   '/remix': 'remix',
   '/remix-studio': 'remix',
+  '/motion-transfer': 'motion-transfer',
+  '/motiontransfer': 'motion-transfer',
   '/assets': 'assets',
   '/assets-library': 'assets',
   '/script-writer': 'script-writer',
@@ -312,6 +316,7 @@ function App() {
         'ai-create',
         'pipeline-c',
         'remix',
+        'motion-transfer',
         'object-swap',
         'ai-influencer',
         'creator-influencer',
@@ -550,6 +555,8 @@ function App() {
         return <UGC />;
       case 'motion-control':
         return <MotionControl />;
+      case 'motion-transfer':
+        return <MotionTransferStudio />;
       case 'admin':
         return <AssetManager />;
       case 'settings':

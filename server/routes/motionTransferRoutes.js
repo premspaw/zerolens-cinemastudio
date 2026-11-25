@@ -1,0 +1,526 @@
+/**
+ * ZeroLens Motion Transfer Studio — Express Router (/api/motion-transfer/*)
+ */
+
+import express from 'express';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import multer from 'multer';
+import { randomUUID } from 'node:crypto';
+import { createUtilityAuth } from '../utils/utilityAuth.js';
+import {
+  MOTION_TRANSFER_MODES,
+  MOTION_TRANSFER_LIMITS,
+  MOTION_TRANSFER_ENGINES,
+  getMotionTransferModelMap,
+  estimateMotionTransferShorts,
+} from '../config/motionTransferModels.js';
+import { createMotionTransferWorker, probeVideoFile } from '../services/motionTransferWorker.js';
+import { detectVideoShots, computeFileSha256 } from '../services/motionShotDecompiler.js';
+
+const UPLOAD_STAGE_DIR = path.join(os.tmpdir(), 'zerolens-motion-transfer', '_incoming');
+fs.mkdirSync(UPLOAD_STAGE_DIR, { recursive: true });
+
+// Disk-backed multer storage: streams up to 100 MB video straight to disk with ZERO Node heap spike
+const uploadFields = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      fs.mkdirSync(UPLOAD_STAGE_DIR, { recursive: true });
+      cb(null, UPLOAD_STAGE_DIR);
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '') || '.bin';
+      cb(null, `up_${Date.now()}_${randomUUID().slice(0, 8)}${ext}`);
+    },
+  }),
+  limits: {
+    fileSize: MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES,
+    files: 12,
+  },
+}).fields([
+  { name: 'source_video', maxCount: 1 },
+  { name: 'character_images', maxCount: MOTION_TRANSFER_LIMITS.MAX_CHARACTER_IMAGES },
+  { name: 'location_images', maxCount: MOTION_TRANSFER_LIMITS.MAX_LOCATION_IMAGES },
+]);
+
+function cleanupUploadedDiskFiles(filesObj) {
+  if (!filesObj || typeof filesObj !== 'object') return;
+  for (const list of Object.values(filesObj)) {
+    if (!Array.isArray(list)) continue;
+    for (const f of list) {
+      if (f?.path && fs.existsSync(f.path)) {
+        try { fs.unlinkSync(f.path); } catch (_) {}
+      }
+    }
+  }
+}
+
+export default function createMotionTransferRouter(deps = {}) {
+  const router = express.Router();
+  const authenticate = createUtilityAuth(deps.requireAuth);
+
+  /**
+   * Multipart-safe auth wrapper: if auth fails while a large video body is still
+   * streaming through Vite's HTTP proxy, drain the incoming stream first so the
+   * browser receives a clean 401/503 JSON error instead of ERR_CONNECTION_RESET.
+   */
+  const authenticateMultipart = async (req, res, next) => {
+    const drainAndRespond = (status, payload) => {
+      try {
+        if (!req.readableEnded) {
+          req.resume();
+          req.once('end', () => {
+            if (!res.headersSent) res.status(status).json(payload);
+          });
+          setTimeout(() => {
+            if (!res.headersSent) res.status(status).json(payload);
+          }, 1500).unref?.();
+          return;
+        }
+      } catch (_) {}
+      if (!res.headersSent) res.status(status).json(payload);
+    };
+
+    try {
+      const user = await deps.requireAuth(req);
+      if (!user?.id) {
+        return drainAndRespond(401, { ok: false, error: 'Sign in required to run Motion Transfer.' });
+      }
+      req.utilityUser = user;
+      return next();
+    } catch (error) {
+      const status = error?.status === 503 ? 503 : 401;
+      return drainAndRespond(status, {
+        ok: false,
+        error: status === 503 ? 'Authentication service unavailable.' : 'Sign in required to run Motion Transfer.',
+      });
+    }
+  };
+
+  const getReqUser = (req) => req.utilityUser || req.appUser || req.user || null;
+  const worker = createMotionTransferWorker(deps);
+  const { consumeCredits, refundCredits } = deps;
+
+  /**
+   * GET /api/motion-transfer/config
+   * Public studio config (limits, engines, modes, active model slot labels — zero secrets).
+   */
+  router.get('/config', (_req, res) => {
+    const models = getMotionTransferModelMap();
+    res.json({
+      ok: true,
+      modes: MOTION_TRANSFER_MODES,
+      limits: MOTION_TRANSFER_LIMITS,
+      engines: Object.values(MOTION_TRANSFER_ENGINES).map((e) => ({
+        id: e.id,
+        label: e.label,
+        maxDurationSec: e.maxDurationSec,
+        maxReferenceImages: e.maxReferenceImages,
+        supportedResolutions: e.supportedResolutions,
+        defaultResolution: e.defaultResolution,
+        shortsPerSecond: e.shortsPerSecond,
+      })),
+      activeModels: {
+        videoVision: models.videoVision,
+        subjectInspector: models.subjectInspector,
+        characterSheetGen: models.characterSheetGen,
+        environmentPlateEd: models.environmentPlateEd,
+        promptCompiler: models.promptCompiler,
+        renderPro: models.renderPro,
+        renderOmni: models.renderOmni,
+        renderLite: models.renderLite,
+        depthEnabled: Boolean(models.depthWorkerUrl),
+      },
+    });
+  });
+
+  /**
+   * GET /api/motion-transfer/jobs
+   * Lists the authenticated user's recent Motion Transfer jobs.
+   */
+  router.get('/jobs', authenticate, async (req, res) => {
+    try {
+      const userId = getReqUser(req)?.id || 'local_user';
+      const jobs = await worker.listUserJobs(userId, 20);
+      res.json({ ok: true, jobs });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/motion-transfer/jobs
+   * Creates and starts a new 4-30s Motion Transfer / Object Swap / Location Swap job.
+   */
+  router.post('/jobs', authenticateMultipart, (req, res, next) => {
+    uploadFields(req, res, (err) => {
+      if (err) {
+        return res.status(400).json({ ok: false, error: err.message || 'Invalid file upload.' });
+      }
+      next();
+    });
+  }, async (req, res) => {
+    const reqUser = getReqUser(req);
+    const userId = reqUser?.id || 'local_user';
+    const userEmail = reqUser?.email || null;
+
+    const sourceFiles = req.files?.source_video || [];
+    const characterFiles = req.files?.character_images || [];
+    const locationFiles = req.files?.location_images || [];
+
+    if (!sourceFiles.length) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(400).json({ ok: false, error: 'Source video (.mp4 or .mov) is required.' });
+    }
+    if (
+      characterFiles.length < MOTION_TRANSFER_LIMITS.MIN_CHARACTER_IMAGES ||
+      characterFiles.length > MOTION_TRANSFER_LIMITS.MAX_CHARACTER_IMAGES
+    ) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(400).json({
+        ok: false,
+        error: `Upload between ${MOTION_TRANSFER_LIMITS.MIN_CHARACTER_IMAGES} and ${MOTION_TRANSFER_LIMITS.MAX_CHARACTER_IMAGES} subject/object photos.`,
+      });
+    }
+
+    const mode = MOTION_TRANSFER_MODES.includes(req.body.mode) ? req.body.mode : 'motion_transfer';
+    const engine = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : 'seedance_pro';
+    const engineSpec = MOTION_TRANSFER_ENGINES[engine];
+    const aspectRatio = String(req.body.aspect_ratio || 'auto').trim();
+    const resolution = engineSpec.supportedResolutions.includes(req.body.resolution)
+      ? req.body.resolution
+      : engineSpec.defaultResolution;
+    const creativeBrief = String(req.body.creative_brief || '').trim().slice(0, 1200);
+    const locationBrief = String(req.body.location_brief || '').trim().slice(0, 600);
+    const isCharacterSheet = String(req.body.is_character_sheet || '').toLowerCase() === 'true';
+
+    const sourceFile = sourceFiles[0];
+    if (sourceFile.size > MOTION_TRANSFER_LIMITS.MAX_VIDEO_BYTES) {
+      cleanupUploadedDiskFiles(req.files);
+      return res.status(400).json({ ok: false, error: 'Source video exceeds 100 MB limit.' });
+    }
+    for (const img of [...characterFiles, ...locationFiles]) {
+      if (img.size > MOTION_TRANSFER_LIMITS.MAX_IMAGE_BYTES) {
+        cleanupUploadedDiskFiles(req.files);
+        return res.status(400).json({ ok: false, error: `Image "${img.originalname}" exceeds 10 MB limit.` });
+      }
+    }
+
+    const jobId = `mt_${randomUUID().replace(/-/g, '').slice(0, 14)}`;
+    const jobDir = worker.getJobDir(jobId);
+    const ext = path.extname(sourceFile.originalname || '.mp4') || '.mp4';
+    const sourcePath = path.join(jobDir, `source${ext}`);
+
+    let chargedShorts = 0;
+
+    try {
+      // Move streamed temp file into job directory (zero memory copy)
+      fs.renameSync(sourceFile.path, sourcePath);
+      const [meta, sourceSha256] = await Promise.all([
+        probeVideoFile(sourcePath),
+        computeFileSha256(sourcePath),
+      ]);
+
+      if (meta.duration < MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC || meta.duration > MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC) {
+        cleanupUploadedDiskFiles(req.files);
+        worker.clearLocalJobFiles(jobId);
+        return res.status(400).json({
+          ok: false,
+          error: `Source video must be ${MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC}-${MOTION_TRANSFER_LIMITS.MAX_DURATION_SEC} seconds (got ${meta.duration.toFixed(1)}s).`,
+        });
+      }
+
+      const requestedDuration = Math.round(Number(req.body.duration) || meta.duration);
+      const outputDuration = Math.max(
+        MOTION_TRANSFER_LIMITS.MIN_DURATION_SEC,
+        Math.min(engineSpec.maxDurationSec, requestedDuration)
+      );
+
+      if (engine === 'seedance_lite' && requestedDuration > engineSpec.maxDurationSec) {
+        cleanupUploadedDiskFiles(req.files);
+        worker.clearLocalJobFiles(jobId);
+        return res.status(400).json({
+          ok: false,
+          error: `ZeroLens Lite supports up to ${engineSpec.maxDurationSec}s. Switch to ZeroLens Pro (Seedance 2.5) or Omni 1.2 Flash for up to 30s.`,
+        });
+      }
+
+      // Detect shot cuts BEFORE billing so multi-shot 4s provider minimums are metered accurately
+      const detectedShots = await detectVideoShots(sourcePath, meta.duration);
+      const billableDurationSec =
+        detectedShots.length > 1
+          ? detectedShots.reduce((sum, s) => sum + Math.max(4, Math.ceil(s.duration)), 0)
+          : outputDuration;
+
+      const estimatedShorts = estimateMotionTransferShorts({
+        engine,
+        durationSec: billableDurationSec,
+        resolution,
+      });
+
+      if (typeof consumeCredits === 'function') {
+        await consumeCredits(userId, estimatedShorts, `motion_transfer_${mode}_${engine}`, { email: userEmail });
+        chargedShorts = estimatedShorts;
+      }
+
+      // Hydrate small image buffers (<10MB each) from disk and immediately unlink temp image files
+      const hydratePhotoFiles = (files) =>
+        files.map((f) => {
+          const buf = f.buffer || fs.readFileSync(f.path);
+          if (f.path && fs.existsSync(f.path)) {
+            try { fs.unlinkSync(f.path); } catch (_) {}
+          }
+          return { ...f, buffer: buf };
+        });
+
+      const hydratedCharacterFiles = hydratePhotoFiles(characterFiles);
+      const hydratedLocationFiles = hydratePhotoFiles(locationFiles);
+
+      const models = getMotionTransferModelMap();
+      const job = {
+        id: jobId,
+        user_id: userId,
+        mode,
+        engine,
+        status: 'queued',
+        stage: 'uploading',
+        aspect_ratio: aspectRatio,
+        resolution,
+        duration_sec: outputDuration,
+        creative_brief: creativeBrief,
+        source_meta: {
+          ...meta,
+          sha256: sourceSha256,
+          billableDurationSec,
+          shots: detectedShots.map((s) => ({
+            ...s,
+            status: 'pending',
+            swappedFirstFrameUrl: '',
+            renderedUrl: '',
+            renderTaskId: '',
+          })),
+        },
+        source_video_url: '',
+        depth_video_url: '',
+        motion_analysis: {},
+        subject_forensics: {},
+        character_sheets: [],
+        environment_plates: [],
+        compiled_prompt: '',
+        render_idempotency_key: '',
+        render_task_id: '',
+        raw_render_url: '',
+        final_export_url: '',
+        credits_charged: chargedShorts,
+        credits_refunded: false,
+        model_snapshot: {
+          videoVision: models.videoVision,
+          subjectInspector: models.subjectInspector,
+          characterSheetGen: models.characterSheetGen,
+          environmentPlateEd: models.environmentPlateEd,
+          promptCompiler: models.promptCompiler,
+          renderModel:
+            engine === 'gemini_omni'
+              ? models.renderOmni
+              : engine === 'seedance_lite'
+              ? models.renderLite
+              : models.renderPro,
+        },
+        error: '',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
+      await worker.enqueueFullPipeline({
+        job,
+        sourcePath,
+        characterFiles: hydratedCharacterFiles,
+        locationFiles: hydratedLocationFiles,
+        locationBrief,
+        isCharacterSheet,
+      });
+
+      return res.status(201).json({ ok: true, job });
+    } catch (err) {
+      cleanupUploadedDiskFiles(req.files);
+      worker.clearLocalJobFiles(jobId);
+      if (chargedShorts > 0 && typeof refundCredits === 'function') {
+        await refundCredits(userId, chargedShorts, `motion_transfer_init_refund_${jobId}`).catch(() => {});
+      }
+      const status = err?.status || (String(err?.message || '').toLowerCase().includes('insufficient') ? 402 : 400);
+      return res.status(status).json({ ok: false, error: err?.message || 'Failed to start motion transfer job.' });
+    }
+  });
+
+  /**
+   * GET /api/motion-transfer/jobs/:jobId
+   */
+  router.get('/jobs/:jobId', authenticate, async (req, res) => {
+    try {
+      const reqUser = getReqUser(req);
+      const userId = reqUser?.id || 'local_user';
+      const job = await worker.getJob(req.params.jobId);
+      if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
+      if (job.user_id !== userId && reqUser?.email !== 'premspaw@gmail.com') {
+        return res.status(403).json({ ok: false, error: 'Access denied.' });
+      }
+      return res.json({ ok: true, job });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  /**
+   * GET /api/motion-transfer/jobs/:jobId/download
+   */
+  router.get('/jobs/:jobId/download', authenticate, async (req, res) => {
+    try {
+      const reqUser = getReqUser(req);
+      const userId = reqUser?.id || 'local_user';
+      const job = await worker.getJob(req.params.jobId);
+      if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
+      if (job.user_id !== userId && reqUser?.email !== 'premspaw@gmail.com') {
+        return res.status(403).json({ ok: false, error: 'Access denied.' });
+      }
+      if (job._localFinalPath && fs.existsSync(job._localFinalPath)) {
+        return res.download(job._localFinalPath, `zerolens_motion_${job.id}.mp4`);
+      }
+      if (job.final_export_url) {
+        return res.redirect(job.final_export_url);
+      }
+      return res.status(404).json({ ok: false, error: 'Export is not ready yet.' });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/motion-transfer/jobs/:jobId/regenerate
+   * Re-runs ONLY Stage 5+6 (Render + Audio Restore) with edited prompt or Pro 1080p upgrade.
+   */
+  router.post('/jobs/:jobId/regenerate', authenticate, async (req, res) => {
+    try {
+      const reqUser = getReqUser(req);
+      const userId = reqUser?.id || 'local_user';
+      const userEmail = reqUser?.email || null;
+      const job = await worker.getJob(req.params.jobId);
+      if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
+      if (job.user_id !== userId && userEmail !== 'premspaw@gmail.com') {
+        return res.status(403).json({ ok: false, error: 'Access denied.' });
+      }
+      if (!job.source_video_url) {
+        return res.status(400).json({ ok: false, error: 'Original job assets are no longer available.' });
+      }
+
+      const engineOverride = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : job.engine;
+      const spec = MOTION_TRANSFER_ENGINES[engineOverride];
+      const resolutionOverride = spec.supportedResolutions.includes(req.body.resolution)
+        ? req.body.resolution
+        : spec.defaultResolution;
+      const editedPrompt = typeof req.body.prompt === 'string' && req.body.prompt.trim()
+        ? req.body.prompt.trim()
+        : job.compiled_prompt;
+
+      // Render-only cost (no prep fee since sheets & plates are reused)
+      const renderShorts = Math.max(
+        1,
+        estimateMotionTransferShorts({
+          engine: engineOverride,
+          durationSec: job.duration_sec,
+          resolution: resolutionOverride,
+        }) - 6
+      );
+
+      if (typeof consumeCredits === 'function') {
+        await consumeCredits(userId, renderShorts, `motion_transfer_regen_${engineOverride}`, { email: userEmail });
+      }
+
+      await worker.enqueueRegenerate({
+        job,
+        editedPrompt,
+        engineOverride,
+        resolutionOverride,
+        additionalShorts: renderShorts,
+      });
+
+      return res.json({ ok: true, job });
+    } catch (err) {
+      const status = err?.status || (String(err?.message || '').toLowerCase().includes('insufficient') ? 402 : 400);
+      return res.status(status).json({ ok: false, error: err?.message || 'Regeneration failed.' });
+    }
+  });
+
+  /**
+   * POST /api/motion-transfer/jobs/:jobId/shots/:shotIndex/regenerate
+   * Targeted single-shot rework (capsule-cinema pattern): re-renders ONLY shot N and reassembles.
+   */
+  router.post('/jobs/:jobId/shots/:shotIndex/regenerate', authenticate, async (req, res) => {
+    try {
+      const reqUser = getReqUser(req);
+      const userId = reqUser?.id || 'local_user';
+      const userEmail = reqUser?.email || null;
+      const job = await worker.getJob(req.params.jobId);
+      if (!job) return res.status(404).json({ ok: false, error: 'Job not found.' });
+      if (job.user_id !== userId && userEmail !== 'premspaw@gmail.com') {
+        return res.status(403).json({ ok: false, error: 'Access denied.' });
+      }
+      const shotIndex = parseInt(req.params.shotIndex, 10);
+      const shots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
+      if (!Number.isInteger(shotIndex) || shotIndex < 0 || shotIndex >= shots.length) {
+        return res.status(400).json({ ok: false, error: 'Invalid shot index.' });
+      }
+
+      const engineOverride = MOTION_TRANSFER_ENGINES[req.body.engine] ? req.body.engine : job.engine;
+      const spec = MOTION_TRANSFER_ENGINES[engineOverride];
+      const resolutionOverride = spec.supportedResolutions.includes(req.body.resolution)
+        ? req.body.resolution
+        : spec.defaultResolution;
+
+      const shotDur = Math.max(4, Math.ceil(shots[shotIndex].duration || 4));
+      const shotShorts = Math.max(
+        1,
+        estimateMotionTransferShorts({ engine: engineOverride, durationSec: shotDur, resolution: resolutionOverride }) - 6
+      );
+
+      if (typeof consumeCredits === 'function') {
+        await consumeCredits(userId, shotShorts, `motion_transfer_shot_regen_${shotIndex}`, { email: userEmail });
+      }
+
+      await worker.enqueueRegenerateSingleShot({
+        job,
+        shotIndex,
+        editedPrompt: typeof req.body.prompt === 'string' ? req.body.prompt.trim() : '',
+        engineOverride,
+        resolutionOverride,
+        additionalShorts: shotShorts,
+      });
+
+      return res.json({ ok: true, job });
+    } catch (err) {
+      const status = err?.status || (String(err?.message || '').toLowerCase().includes('insufficient') ? 402 : 400);
+      return res.status(status).json({ ok: false, error: err?.message || 'Single-shot regeneration failed.' });
+    }
+  });
+
+  /**
+   * DELETE /api/motion-transfer/jobs/:jobId/files
+   * Clears temporary local scratch files for a session.
+   */
+  router.delete('/jobs/:jobId/files', authenticate, async (req, res) => {
+    try {
+      const reqUser = getReqUser(req);
+      const userId = reqUser?.id || 'local_user';
+      const job = await worker.getJob(req.params.jobId);
+      if (job && job.user_id !== userId && reqUser?.email !== 'premspaw@gmail.com') {
+        return res.status(403).json({ ok: false, error: 'Access denied.' });
+      }
+      const cleared = worker.clearLocalJobFiles(req.params.jobId);
+      return res.json({ ok: true, cleared });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  return router;
+}

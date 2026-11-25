@@ -1,0 +1,1066 @@
+/**
+ * ZeroLens Motion Transfer Studio — 6-Stage Async Pipeline Worker
+ *
+ * Stages:
+ *   1. uploading            -> Archive untouched source video + photos to R2
+ *   2. depth_and_vision     -> Parallel Depth/Motion Guide + Vertex Video Vision + Subject Forensics
+ *   3. preparing_references -> Parallel Nano Banana 2 Character Sheet + Clean/Location Plates
+ *   4. compiling_prompt     -> Jimp Contact Sheet + Vertex Seedance 2.5 Director Brief
+ *   5. rendering            -> Persist Idempotency-Key & task_id -> Topview Seedance 2.5 / Fast
+ *   6. restoring_audio      -> Local FFmpeg lossless source audio remux -> R2 CDN export
+ */
+
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import { randomUUID } from 'node:crypto';
+import ffmpeg from 'fluent-ffmpeg';
+import ffmpegStatic from 'ffmpeg-static';
+import ffprobeStatic from 'ffprobe-static';
+import { Jimp } from 'jimp';
+import {
+  MOTION_TRANSFER_ENGINES,
+  getMotionTransferModelMap,
+  getKeyframeTimestampsForDuration,
+} from '../config/motionTransferModels.js';
+import { createMotionTransferAdapter } from './motionTransferAdapter.js';
+import {
+  computeFileSha256,
+  detectVideoShots,
+  extractFrameAt,
+  sliceShotClip,
+  assembleShotsWithAudio,
+} from './motionShotDecompiler.js';
+
+if (ffmpegStatic) ffmpeg.setFfmpegPath(ffmpegStatic);
+if (ffprobeStatic?.path) ffmpeg.setFfprobePath(ffprobeStatic.path);
+
+const SCRATCH_ROOT = path.join(os.tmpdir(), 'zerolens-motion-transfer');
+fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
+
+// In-memory cache backed by Supabase `motion_transfer_jobs` table when available
+const jobsCache = new Map();
+const MAX_CONCURRENT_JOBS = Math.max(1, parseInt(process.env.MT_MAX_CONCURRENT_JOBS || '2', 10));
+const CONCURRENT_SHOT_RENDERS = Math.max(1, parseInt(process.env.MT_CONCURRENT_SHOT_RENDERS || '3', 10));
+let activeJobCount = 0;
+const pendingQueue = [];
+
+/**
+ * Runs an array of async worker functions with bounded concurrency (`limit`).
+ */
+async function mapWithConcurrency(items, limit, workerFn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await workerFn(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+/**
+ * Builds a clean, shot-scoped director prompt by extracting ONLY the motion beats
+ * overlapping `[shot.start, shot.end]` (shifted to `0.0s -> shot.duration`), preventing
+ * Shot 3 from trying to perform Shot 1's actions.
+ */
+function buildShotScopedPrompt(job, shot, shotIdx, totalShots) {
+  const allBeats = Array.isArray(job.motion_analysis?.beats) ? job.motion_analysis.beats : [];
+  const overlapping = allBeats.filter(
+    (b) => Number(b.end_sec) > shot.start + 0.05 && Number(b.start_sec) < shot.end - 0.05
+  );
+
+  const beatLines = overlapping.length
+    ? overlapping
+        .map((b) => {
+          const relStart = Math.max(0, Number(b.start_sec) - shot.start).toFixed(1);
+          const relEnd = Math.min(shot.duration, Number(b.end_sec) - shot.start).toFixed(1);
+          return `${relStart}-${relEnd}s: [${b.framing || 'medium'}] ${b.body_mechanics || ''} ${b.hand_and_prop_action || ''} Camera: ${b.camera_move || 'match @Video1'}. Physics: ${b.secondary_physics || 'natural'}.`;
+        })
+        .join(' ')
+    : `0.0-${shot.duration.toFixed(1)}s: Follow the exact body motion, pose timing, and camera trajectory of @Video1.`;
+
+  const lockSummary = job.subject_forensics?.identity_lock
+    ? [
+        job.subject_forensics.identity_lock.facial_structure_and_features,
+        job.subject_forensics.identity_lock.hair,
+        job.subject_forensics.identity_lock.wardrobe_or_surface,
+        job.subject_forensics.identity_lock.product_label_and_finish,
+      ]
+        .filter((v) => v && v !== 'N/A')
+        .join('; ')
+    : '';
+
+  const modeLead =
+    job.mode === 'object_swap'
+      ? `Using @Video1 as base footage and @Image1 as the locked starting frame, REPLACE only the target object with @Image2 (${lockSummary}). Keep actor, hands, lighting, and background identical to @Video1.`
+      : `Start from @Image1 (exact locked starting frame for Shot ${shotIdx + 1}/${totalShots}), lock subject identity strictly to @Image2 (${lockSummary}), and follow the exact choreography and camera path of @Video1.`;
+
+  const lightingNote = job.motion_analysis?.lighting_profile?.key_direction
+    ? ` Lighting: ${job.motion_analysis.lighting_profile.key_direction}, ${job.motion_analysis.lighting_profile.color_temp || 'natural'}.`
+    : '';
+  const briefNote = job.creative_brief ? ` Creative note: ${job.creative_brief}.` : '';
+
+  return `${modeLead} ${beatLines}${lightingNote}${briefNote}`.trim();
+}
+
+function runWithConcurrency(fn) {
+  return new Promise((resolve, reject) => {
+    const task = async () => {
+      activeJobCount += 1;
+      try {
+        resolve(await fn());
+      } catch (err) {
+        reject(err);
+      } finally {
+        activeJobCount = Math.max(0, activeJobCount - 1);
+        const next = pendingQueue.shift();
+        if (next) next();
+      }
+    };
+    if (activeJobCount < MAX_CONCURRENT_JOBS) {
+      task();
+    } else {
+      pendingQueue.push(task);
+    }
+  });
+}
+
+/**
+ * Probe video duration, dimensions, fps, and audio presence using ffprobe.
+ */
+export function probeVideoFile(videoPath) {
+  return new Promise((resolve, reject) => {
+    ffmpeg.ffprobe(videoPath, (err, metadata) => {
+      if (err) return reject(new Error(`ffprobe failed: ${err.message}`));
+      const streams = metadata?.streams || [];
+      const vStream = streams.find((s) => s.codec_type === 'video');
+      if (!vStream) return reject(new Error('No video stream found in uploaded file.'));
+
+      const hasAudio = streams.some((s) => s.codec_type === 'audio');
+      const duration = Number(metadata?.format?.duration || vStream?.duration || 0);
+      const width = Number(vStream.width || 0);
+      const height = Number(vStream.height || 0);
+
+      let aspectRatio = '9:16';
+      if (width > 0 && height > 0) {
+        const ratio = width / height;
+        if (ratio >= 1.5) aspectRatio = '16:9';
+        else if (ratio >= 0.92 && ratio <= 1.08) aspectRatio = '1:1';
+        else if (ratio >= 0.75 && ratio < 0.92) aspectRatio = '4:5';
+        else aspectRatio = '9:16';
+      }
+
+      resolve({
+        duration: Number(duration.toFixed(2)),
+        width,
+        height,
+        hasAudio,
+        aspectRatio,
+      });
+    });
+  });
+}
+
+function extractKeyframe(videoPath, timestampSec, outPath) {
+  return new Promise((resolve, reject) => {
+    ffmpeg(videoPath)
+      .seekInput(Math.max(0, Number(timestampSec) || 0))
+      .frames(1)
+      .outputOptions(['-q:v', '2'])
+      .output(outPath)
+      .on('end', () => resolve(outPath))
+      .on('error', reject)
+      .run();
+  });
+}
+
+/**
+ * Creates a lightweight 480p 2fps video proxy for Vertex AI Video Vision so
+ * even 30s 1080p 100MB clips analyze cleanly without hitting inline size caps.
+ */
+function createVisionProxyVideo(videoPath, outPath) {
+  return new Promise((resolve, reject) => {
+    ffmpeg(videoPath)
+      .outputOptions([
+        '-vf', 'scale=640:-2',
+        '-r', '2',
+        '-c:v', 'libx264',
+        '-preset', 'ultrafast',
+        '-crf', '30',
+        '-an',
+        '-movflags', '+faststart',
+      ])
+      .output(outPath)
+      .on('end', () => resolve(outPath))
+      .on('error', reject)
+      .run();
+  });
+}
+
+/**
+ * Lossless source soundtrack restoration: copies rendered video and untouched source audio.
+ */
+function restoreSourceAudioLossless(generatedMp4, sourceMp4, outMp4, hasAudio) {
+  if (!hasAudio) {
+    fs.copyFileSync(generatedMp4, outMp4);
+    return Promise.resolve(outMp4);
+  }
+  return new Promise((resolve, reject) => {
+    ffmpeg()
+      .input(generatedMp4)
+      .input(sourceMp4)
+      .outputOptions([
+        '-map', '0:v:0',
+        '-map', '1:a:0?',
+        '-c:v', 'copy',
+        '-c:a', 'copy',
+        '-shortest',
+        '-movflags', '+faststart',
+      ])
+      .output(outMp4)
+      .on('end', () => resolve(outMp4))
+      .on('error', reject)
+      .run();
+  });
+}
+
+/**
+ * Tiles up to 6 reference buffers onto an obsidian contact sheet for the Prompt Compiler.
+ */
+async function buildContactSheetBuffer(buffers) {
+  const valid = buffers.filter(Boolean).slice(0, 6);
+  if (valid.length === 0) return null;
+
+  const images = [];
+  for (const buf of valid) {
+    try {
+      const img = await Jimp.read(buf);
+      images.push(img);
+    } catch {
+      // skip unreadable image
+    }
+  }
+  if (images.length === 0) return null;
+
+  const cellW = 384;
+  const cellH = 384;
+  const cols = Math.min(3, images.length);
+  const rows = Math.ceil(images.length / cols);
+  const canvas = new Jimp({ width: cols * cellW, height: rows * cellH, color: 0x0a0a0bff });
+
+  images.forEach((img, idx) => {
+    img.scaleToFit({ w: cellW - 12, h: cellH - 12 });
+    const c = idx % cols;
+    const r = Math.floor(idx / cols);
+    const x = c * cellW + Math.floor((cellW - img.width) / 2);
+    const y = r * cellH + Math.floor((cellH - img.height) / 2);
+    canvas.composite(img, x, y);
+  });
+
+  return canvas.getBuffer('image/jpeg', { quality: 88 });
+}
+
+export function createMotionTransferWorker(deps = {}) {
+  const { supabaseAdmin, storageService, refundCredits, consumeCredits } = deps;
+
+  async function uploadToR2OrGcs(buffer, objectKey, contentType) {
+    if (storageService?.uploadToGCS) {
+      return await storageService.uploadToGCS(buffer, objectKey, contentType);
+    }
+    throw new Error('Storage service (R2/GCS) is not configured.');
+  }
+
+  const adapter = createMotionTransferAdapter({ uploadToR2OrGcs });
+
+  async function persistJob(job) {
+    job.updated_at = new Date().toISOString();
+    jobsCache.set(job.id, { ...job });
+
+    if (supabaseAdmin) {
+      try {
+        const dbRow = {
+          id: job.id,
+          user_id: job.user_id,
+          mode: job.mode,
+          engine: job.engine,
+          status: job.status,
+          stage: job.stage,
+          aspect_ratio: job.aspect_ratio,
+          resolution: job.resolution,
+          duration_sec: job.duration_sec,
+          creative_brief: job.creative_brief,
+          source_meta: job.source_meta,
+          source_video_url: job.source_video_url,
+          depth_video_url: job.depth_video_url,
+          motion_analysis: job.motion_analysis,
+          subject_forensics: job.subject_forensics,
+          character_sheets: job.character_sheets,
+          environment_plates: job.environment_plates,
+          compiled_prompt: job.compiled_prompt,
+          render_idempotency_key: job.render_idempotency_key,
+          render_task_id: job.render_task_id,
+          raw_render_url: job.raw_render_url,
+          final_export_url: job.final_export_url,
+          credits_charged: job.credits_charged,
+          credits_refunded: job.credits_refunded,
+          model_snapshot: job.model_snapshot,
+          error: job.error,
+          updated_at: job.updated_at,
+        };
+        await supabaseAdmin.from('motion_transfer_jobs').upsert(dbRow, { onConflict: 'id' });
+      } catch (err) {
+        console.warn('[MOTION-TRANSFER-DB] Non-fatal upsert warning:', err.message);
+      }
+    }
+  }
+
+  async function getJob(jobId) {
+    if (jobsCache.has(jobId)) {
+      return jobsCache.get(jobId);
+    }
+    if (supabaseAdmin) {
+      try {
+        const { data } = await supabaseAdmin
+          .from('motion_transfer_jobs')
+          .select('*')
+          .eq('id', jobId)
+          .maybeSingle();
+        if (data) {
+          jobsCache.set(jobId, data);
+          return data;
+        }
+      } catch (err) {
+        console.warn('[MOTION-TRANSFER-DB] Read warning:', err.message);
+      }
+    }
+    return null;
+  }
+
+  async function listUserJobs(userId, limit = 15) {
+    if (supabaseAdmin) {
+      try {
+        const { data } = await supabaseAdmin
+          .from('motion_transfer_jobs')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (Array.isArray(data)) return data;
+      } catch (err) {
+        console.warn('[MOTION-TRANSFER-DB] List warning:', err.message);
+      }
+    }
+    return Array.from(jobsCache.values())
+      .filter((j) => j.user_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, limit);
+  }
+
+  async function safeRefundJob(job, reason) {
+    if (!job || job.credits_refunded || !job.credits_charged || job.credits_charged <= 0) return;
+    try {
+      if (typeof refundCredits === 'function') {
+        await refundCredits(job.user_id, job.credits_charged, reason);
+      } else if (typeof consumeCredits === 'function') {
+        await consumeCredits(job.user_id, -job.credits_charged, reason);
+      }
+      job.credits_refunded = true;
+    } catch (err) {
+      console.warn('[MOTION-TRANSFER-REFUND] Failed to refund Shorts:', err.message);
+    }
+  }
+
+  function getJobDir(jobId) {
+    const dir = path.join(SCRATCH_ROOT, jobId);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  async function renderOneClipToFile({
+    job,
+    engine,
+    resolution,
+    prompt,
+    referenceImageUrls,
+    referenceVideoPath,
+    referenceVideoUrl,
+    durationSec,
+    outMp4Path,
+    existingTaskId = '',
+    onTaskId = null,
+  }) {
+    const models = getMotionTransferModelMap();
+    const engineSpec = MOTION_TRANSFER_ENGINES[engine] || MOTION_TRANSFER_ENGINES.seedance_pro;
+    const clampedImages = referenceImageUrls.filter(Boolean).slice(0, engineSpec.maxReferenceImages);
+
+    if (engine === 'gemini_omni') {
+      const { videoBuffer } = await adapter.renderWithGeminiOmni({
+        modelSlug: models.renderOmni,
+        prompt,
+        referenceImageUrls: clampedImages,
+        referenceVideoPath: referenceVideoPath && fs.existsSync(referenceVideoPath) ? referenceVideoPath : null,
+        referenceVideoUrl,
+        resolution,
+        aspectRatio: job.aspect_ratio,
+      });
+      fs.writeFileSync(outMp4Path, videoBuffer);
+      return { rawRenderUrl: '', taskId: '' };
+    }
+
+    const modelSlug = engine === 'seedance_lite' ? models.renderLite : models.renderPro;
+    let taskId = existingTaskId;
+
+    if (!taskId) {
+      const idempKey = randomUUID();
+      const submitted = await adapter.submitTopviewOmniRender({
+        modelSlug,
+        prompt,
+        referenceImageUrls: clampedImages,
+        referenceVideoUrl,
+        durationSec: Math.max(4, Math.min(engineSpec.maxDurationSec, Math.round(durationSec || 5))),
+        resolution,
+        aspectRatio: job.aspect_ratio,
+        idempotencyKey: idempKey,
+      });
+      taskId = submitted.taskId;
+      if (typeof onTaskId === 'function') await onTaskId(taskId, idempKey);
+    }
+
+    const { videoUrl: rawRenderUrl } = await adapter.pollTopviewPrediction({ taskId });
+    const dlResp = await fetch(rawRenderUrl, { signal: AbortSignal.timeout(180000) });
+    if (!dlResp.ok) throw new Error(`Failed to download rendered video (HTTP ${dlResp.status})`);
+    fs.writeFileSync(outMp4Path, Buffer.from(await dlResp.arrayBuffer()));
+    return { rawRenderUrl, taskId };
+  }
+
+  async function runRenderAndAudioStage(job, sourcePath) {
+    const jobDir = getJobDir(job.id);
+    const rawMp4Path = path.join(jobDir, 'raw_render.mp4');
+    const finalMp4Path = path.join(jobDir, 'final_export.mp4');
+
+    let localSource = sourcePath;
+    if (!localSource || !fs.existsSync(localSource)) {
+      localSource = path.join(jobDir, 'source_restored.mp4');
+      if (job.source_video_url) {
+        const srcResp = await fetch(job.source_video_url, { signal: AbortSignal.timeout(120000) });
+        if (srcResp.ok) fs.writeFileSync(localSource, Buffer.from(await srcResp.arrayBuffer()));
+      }
+    }
+
+    const shots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
+    const isMultiShot = shots.length > 1;
+
+    // Stage 5: Render (single-shot fast path OR multi-shot exact-cut pipeline)
+    job.stage = 'rendering';
+    job.status = 'running';
+    await persistJob(job);
+
+    if (!isMultiShot) {
+      const firstLock = shots[0]?.swappedFirstFrameUrl ? [shots[0].swappedFirstFrameUrl] : [];
+      const allImages = [
+        ...firstLock,
+        ...(Array.isArray(job.character_sheets) ? job.character_sheets : []),
+        ...(Array.isArray(job.environment_plates) ? job.environment_plates : []),
+      ];
+
+      const { rawRenderUrl } = await renderOneClipToFile({
+        job,
+        engine: job.engine,
+        resolution: job.resolution,
+        prompt: job.compiled_prompt,
+        referenceImageUrls: allImages,
+        referenceVideoPath: localSource,
+        referenceVideoUrl: job.depth_video_url || job.source_video_url,
+        durationSec: job.duration_sec,
+        outMp4Path: rawMp4Path,
+        existingTaskId: job.render_task_id,
+        onTaskId: async (tid, idempKey) => {
+          job.render_task_id = tid;
+          job.render_idempotency_key = idempKey;
+          await persistJob(job);
+        },
+      });
+      if (rawRenderUrl) job.raw_render_url = rawRenderUrl;
+      if (shots[0]) {
+        shots[0].status = 'completed';
+        shots[0].renderedUrl = rawRenderUrl || '';
+      }
+      await persistJob(job);
+
+      // Stage 6: Lossless source soundtrack restoration
+      job.stage = 'restoring_audio';
+      await persistJob(job);
+
+      const hasAudio = Boolean(job.source_meta?.hasAudio);
+      await restoreSourceAudioLossless(rawMp4Path, localSource, finalMp4Path, hasAudio);
+    } else {
+      // Multi-shot exact-cut remake: parallel shot rendering (up to 3 shots concurrently) + shot-scoped beat slicing
+      const shotEntries = await mapWithConcurrency(shots, CONCURRENT_SHOT_RENDERS, async (shot, i) => {
+        shot.status = 'rendering';
+        await persistJob(job);
+
+        const shotSrcPath = path.join(jobDir, `shot_${i}_src.mp4`);
+        await sliceShotClip(localSource, shot.start, shot.duration, shotSrcPath);
+        const shotSrcUrl = await uploadToR2OrGcs(
+          fs.readFileSync(shotSrcPath),
+          `motion-transfer/temp/${job.id}/shot_${i}_src.mp4`,
+          'video/mp4'
+        );
+        shot.sourceClipUrl = shotSrcUrl;
+
+        const shotImages = [
+          ...(shot.swappedFirstFrameUrl ? [shot.swappedFirstFrameUrl] : []),
+          ...(Array.isArray(job.character_sheets) ? job.character_sheets : []),
+          ...(Array.isArray(job.environment_plates) ? job.environment_plates : []),
+        ];
+
+        const shotPrompt = buildShotScopedPrompt(job, shot, i, shots.length);
+        shot.scopedPrompt = shotPrompt;
+
+        const shotRenderedPath = path.join(jobDir, `shot_${i}_rendered.mp4`);
+        const { rawRenderUrl, taskId } = await renderOneClipToFile({
+          job,
+          engine: job.engine,
+          resolution: job.resolution,
+          prompt: shotPrompt,
+          referenceImageUrls: shotImages,
+          referenceVideoPath: shotSrcPath,
+          referenceVideoUrl: shotSrcUrl,
+          durationSec: Math.max(4, Math.ceil(shot.duration)),
+          outMp4Path: shotRenderedPath,
+          existingTaskId: shot.renderTaskId || '',
+          onTaskId: async (tid) => {
+            shot.renderTaskId = tid;
+            await persistJob(job);
+          },
+        });
+
+        shot.status = 'completed';
+        shot.renderTaskId = taskId || shot.renderTaskId;
+        shot.renderedUrl =
+          rawRenderUrl ||
+          (await uploadToR2OrGcs(
+            fs.readFileSync(shotRenderedPath),
+            `motion-transfer/temp/${job.id}/shot_${i}_rendered.mp4`,
+            'video/mp4'
+          ));
+        await persistJob(job);
+
+        return {
+          index: i,
+          duration: shot.duration,
+          renderedPath: shotRenderedPath,
+        };
+      });
+
+      // Stage 6: Exact-cut fit_speed() timeline assembly + lossless audio restore
+      job.stage = 'restoring_audio';
+      await persistJob(job);
+
+      await assembleShotsWithAudio({
+        shotEntries,
+        sourcePath: localSource,
+        workDir: jobDir,
+        outPath: finalMp4Path,
+        width: job.source_meta?.width || 1080,
+        height: job.source_meta?.height || 1920,
+        fps: 30,
+        hasAudio: Boolean(job.source_meta?.hasAudio),
+      });
+    }
+
+    const finalBuffer = fs.readFileSync(finalMp4Path);
+    const finalUrl = await uploadToR2OrGcs(
+      finalBuffer,
+      `users/${job.user_id}/motion-transfer/${job.id}_final.mp4`,
+      'video/mp4'
+    );
+
+    job.final_export_url = finalUrl;
+    job._localFinalPath = finalMp4Path;
+    job.stage = 'completed';
+    job.status = 'completed';
+    await persistJob(job);
+  }
+
+  async function enqueueFullPipeline({
+    job,
+    sourcePath,
+    characterFiles,
+    locationFiles,
+    locationBrief,
+    isCharacterSheet = false,
+  }) {
+    await persistJob(job);
+
+    // Fire-and-forget bounded background execution
+    runWithConcurrency(async () => {
+      const models = getMotionTransferModelMap();
+      const jobDir = getJobDir(job.id);
+
+      try {
+        // Stage 1: Archive untouched source video + photos to R2
+        job.status = 'running';
+        job.stage = 'uploading';
+        await persistJob(job);
+
+        const sourceBuf = fs.readFileSync(sourcePath);
+        const existingShots = Array.isArray(job.source_meta?.shots) && job.source_meta.shots.length > 0
+          ? job.source_meta.shots
+          : null;
+        const [sourceSha256, detectedShots, uploadedSourceUrl] = await Promise.all([
+          job.source_meta?.sha256 ? Promise.resolve(job.source_meta.sha256) : computeFileSha256(sourcePath),
+          existingShots ? Promise.resolve(existingShots) : detectVideoShots(sourcePath, job.source_meta.duration),
+          uploadToR2OrGcs(
+            sourceBuf,
+            `motion-transfer/temp/${job.id}/source.mp4`,
+            'video/mp4'
+          ),
+        ]);
+        job.source_video_url = uploadedSourceUrl;
+        job.source_meta = {
+          ...job.source_meta,
+          sha256: sourceSha256,
+          shots: detectedShots.map((s) => ({
+            status: 'pending',
+            swappedFirstFrameUrl: '',
+            renderedUrl: '',
+            renderTaskId: '',
+            ...s,
+          })),
+        };
+        console.log(`[MOTION-TRANSFER] Job ${job.id}: Detected ${detectedShots.length} shot(s) (sha256=${sourceSha256.slice(0, 10)}).`);
+
+        const uploadedCharUrls = await Promise.all(
+          characterFiles.map((f, idx) =>
+            uploadToR2OrGcs(
+              f.buffer,
+              `motion-transfer/temp/${job.id}/char_${idx}.jpg`,
+              f.mimetype || 'image/jpeg'
+            )
+          )
+        );
+
+        const uploadedLocUrls = await Promise.all(
+          locationFiles.map((f, idx) =>
+            uploadToR2OrGcs(
+              f.buffer,
+              `motion-transfer/temp/${job.id}/loc_${idx}.jpg`,
+              f.mimetype || 'image/jpeg'
+            )
+          )
+        );
+        await persistJob(job);
+
+        // Stage 2: Parallel Depth/Motion Guide + Vertex Video Vision + Subject Photo Forensics
+        job.stage = 'depth_and_vision';
+        await persistJob(job);
+
+        let visionVideoBuf = sourceBuf;
+        if (sourceBuf.length > 14 * 1024 * 1024) {
+          const proxyPath = path.join(jobDir, 'vision_proxy.mp4');
+          await createVisionProxyVideo(sourcePath, proxyPath);
+          visionVideoBuf = fs.readFileSync(proxyPath);
+        }
+
+        const [guideRes, motionAnalysis, subjectForensics] = await Promise.all([
+          adapter.extractMotionGuideVideo({
+            sourceVideoUrl: job.source_video_url,
+            mode: job.mode,
+            depthWorkerUrl: models.depthWorkerUrl,
+            jobId: job.id,
+          }),
+          adapter.analyzeSourceVideo({
+            videoBuffer: visionVideoBuf,
+            mimeType: 'video/mp4',
+            mode: job.mode,
+            durationSec: job.source_meta.duration,
+            model: models.videoVision,
+          }),
+          adapter.inspectSubjectPhotos({
+            imageItems: characterFiles.map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' })),
+            mode: job.mode,
+            model: models.subjectInspector,
+          }),
+        ]);
+
+        job.depth_video_url = guideRes.depthVideoUrl;
+        job.source_meta = { ...job.source_meta, guideType: guideRes.guideType };
+        job.motion_analysis = motionAnalysis;
+        job.subject_forensics = subjectForensics;
+        await persistJob(job);
+
+        // Stage 3: Parallel Reference Plate Preparation (Character Sheet + Clean/Location Plates)
+        job.stage = 'preparing_references';
+        await persistJob(job);
+
+        const primaryIdx = Math.max(
+          0,
+          Math.min(characterFiles.length - 1, Number(subjectForensics?.best_primary_index) || 0)
+        );
+        const detectedSheetIdx =
+          subjectForensics?.is_already_character_sheet &&
+          Number.isInteger(subjectForensics?.character_sheet_index) &&
+          subjectForensics.character_sheet_index >= 0 &&
+          subjectForensics.character_sheet_index < characterFiles.length
+            ? subjectForensics.character_sheet_index
+            : null;
+        const alreadyHasSheet = Boolean(isCharacterSheet || detectedSheetIdx !== null);
+        const sheetIdx = detectedSheetIdx !== null ? detectedSheetIdx : primaryIdx;
+        const primaryPhotoUrl = uploadedCharUrls[primaryIdx];
+        const contactBuffers = [];
+
+        if (alreadyHasSheet) {
+          console.log(`[MOTION-TRANSFER] Job ${job.id}: Using uploaded character sheet directly (skipping Stage 3a regeneration).`);
+          job.source_meta = { ...job.source_meta, skippedCharacterSheetGen: true };
+        }
+
+        const sheetPromise = alreadyHasSheet
+          ? Promise.resolve(null)
+          : adapter
+              .generateCharacterSheet({
+                imageItems: characterFiles.map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' })),
+                mode: job.mode,
+                identityLock: subjectForensics?.identity_lock,
+                model: models.characterSheetGen,
+                jobId: job.id,
+              })
+              .catch((err) => {
+                console.warn('[MOTION-TRANSFER] Character sheet fallback to primary uploaded photos:', err.message);
+                return null;
+              });
+
+        const platePromises = [];
+        if (job.mode === 'location_swap' && uploadedLocUrls.length > 0) {
+          job.environment_plates = uploadedLocUrls;
+          locationFiles.slice(0, 3).forEach((f) => contactBuffers.push(f.buffer));
+        } else if (job.mode === 'object_swap') {
+          // Direct V2V preserves original actor, hands, and background cleanly
+          job.environment_plates = [];
+        } else {
+          const timestamps = getKeyframeTimestampsForDuration(
+            job.source_meta.duration,
+            motionAnalysis?.clean_plate_timestamps
+          );
+          const resolvedRatio = job.aspect_ratio === 'auto' ? job.source_meta.aspectRatio : job.aspect_ratio;
+          for (let i = 0; i < timestamps.length; i++) {
+            const kfPath = path.join(jobDir, `kf_${i}.jpg`);
+            await extractKeyframe(sourcePath, timestamps[i], kfPath);
+            const kfBuf = fs.readFileSync(kfPath);
+            platePromises.push(
+              adapter
+                .generateEnvironmentPlate({
+                  keyframeBuffer: kfBuf,
+                  keyframeMimeType: 'image/jpeg',
+                  mode: job.mode,
+                  lighting: motionAnalysis?.lighting,
+                  locationBrief,
+                  aspectRatio: resolvedRatio,
+                  model: models.environmentPlateEd,
+                  jobId: job.id,
+                  index: i,
+                })
+                .catch((err) => {
+                  console.warn(`[MOTION-TRANSFER] Env plate ${i} skipped:`, err.message);
+                  return null;
+                })
+            );
+          }
+        }
+
+        const [sheetResult, ...plateResults] = await Promise.all([sheetPromise, ...platePromises]);
+
+        const finalCharSheets = [];
+        if (alreadyHasSheet && uploadedCharUrls[sheetIdx]) {
+          // Put the user's untouched character sheet directly at @Image1
+          finalCharSheets.push(uploadedCharUrls[sheetIdx]);
+          contactBuffers.unshift(characterFiles[sheetIdx].buffer);
+        } else if (sheetResult?.url) {
+          finalCharSheets.push(sheetResult.url);
+          contactBuffers.unshift(sheetResult.buffer);
+        }
+        if (primaryPhotoUrl && !finalCharSheets.includes(primaryPhotoUrl)) {
+          finalCharSheets.push(primaryPhotoUrl);
+          contactBuffers.push(characterFiles[primaryIdx].buffer);
+        }
+        // Include up to 2 extra distinct user angles if available
+        uploadedCharUrls.forEach((u) => {
+          if (!finalCharSheets.includes(u) && finalCharSheets.length < 4) {
+            finalCharSheets.push(u);
+          }
+        });
+        job.character_sheets = finalCharSheets;
+
+        if (platePromises.length > 0) {
+          const validPlates = plateResults.filter((r) => r?.url);
+          job.environment_plates = validPlates.map((r) => r.url);
+          validPlates.forEach((r) => contactBuffers.push(r.buffer));
+        }
+
+        // Stage 3c: Per-Shot Swapped First-Frame Keyframe Lock (rea-video / capsule-cinema pattern)
+        const resolvedRatioForLock = job.aspect_ratio === 'auto' ? job.source_meta.aspectRatio : job.aspect_ratio;
+        const charLockInputs = sheetResult?.buffer
+          ? [{ buffer: sheetResult.buffer, mimeType: sheetResult.mimeType || 'image/png' }, { buffer: characterFiles[primaryIdx].buffer, mimeType: characterFiles[primaryIdx].mimetype || 'image/jpeg' }]
+          : characterFiles.slice(0, 2).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' }));
+        const locLockInputs = locationFiles.slice(0, 2).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype || 'image/jpeg' }));
+
+        const jobShots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
+        await Promise.all(
+          jobShots.map(async (shot) => {
+            try {
+              const ffPath = path.join(jobDir, `shot_${shot.index}_first_src.jpg`);
+              await extractFrameAt(sourcePath, shot.start + 0.08, ffPath);
+              const ffBuf = fs.readFileSync(ffPath);
+              const locked = await adapter.generateSwappedFirstFrame({
+                firstFrameBuffer: ffBuf,
+                characterImages: charLockInputs,
+                locationImages: locLockInputs,
+                mode: job.mode,
+                identityLock: subjectForensics?.identity_lock,
+                lighting: motionAnalysis?.lighting,
+                locationBrief,
+                creativeBrief: job.creative_brief,
+                aspectRatio: resolvedRatioForLock,
+                model: models.environmentPlateEd,
+                jobId: job.id,
+                shotIndex: shot.index,
+              });
+              shot.swappedFirstFrameUrl = locked.url;
+              if (shot.index === 0) contactBuffers.unshift(locked.buffer);
+            } catch (err) {
+              console.warn(`[MOTION-TRANSFER] Shot ${shot.index} first-frame lock skipped:`, err.message);
+            }
+          })
+        );
+        await persistJob(job);
+
+        // Stage 4: Build Contact Sheet + Compile Seedance 2.5 Director Brief
+        job.stage = 'compiling_prompt';
+        await persistJob(job);
+
+        const assetManifest = {
+          '@Video1': guideRes.guideType === 'depth_video'
+            ? 'Depth-motion geometry guide video (motion, pose, timing, camera trajectory ONLY)'
+            : 'Source reference video (motion, camera trajectory, and base footage)',
+        };
+        let imgIndex = 1;
+        if (jobShots[0]?.swappedFirstFrameUrl) {
+          assetManifest[`@Image${imgIndex++}`] =
+            'Swapped First-Frame Keyframe Lock (exact starting pose, camera framing, lighting, and subject scale for Frame 1)';
+        }
+        job.character_sheets.forEach((_, idx) => {
+          assetManifest[`@Image${imgIndex++}`] =
+            idx === 0 && (alreadyHasSheet || sheetResult?.url)
+              ? '3-view turnaround character/object reference sheet (primary identity lock)'
+              : 'User uploaded subject/object close-up reference photo';
+        });
+        job.environment_plates.forEach(() => {
+          assetManifest[`@Image${imgIndex++}`] =
+            job.mode === 'location_swap'
+              ? 'Target new location environment plate (set, perspective, lighting)'
+              : 'Clean empty background plate from source set (lighting, walls, camera match)';
+        });
+
+        const contactSheetBuffer = await buildContactSheetBuffer(contactBuffers);
+        job.compiled_prompt = await adapter.compileSeedancePrompt({
+          contactSheetBuffer,
+          mode: job.mode,
+          engine: job.engine,
+          guideType: guideRes.guideType,
+          durationSec: job.duration_sec,
+          assetManifest,
+          motionAnalysis,
+          subjectForensics,
+          creativeBrief: job.creative_brief,
+          model: models.promptCompiler,
+        });
+        await persistJob(job);
+
+        // Stages 5 & 6: Video Render + Lossless Audio Restore
+        await runRenderAndAudioStage(job, sourcePath);
+      } catch (err) {
+        console.error(`[MOTION-TRANSFER] Job ${job.id} failed at stage=${job.stage}:`, err);
+        job.status = 'failed';
+        job.error = err?.message || 'Motion transfer failed. Any deducted Shorts have been refunded.';
+        await safeRefundJob(job, `motion_transfer_failed_${job.id}`);
+        await persistJob(job);
+      }
+    }).catch(() => {});
+  }
+
+  async function enqueueRegenerate({ job, editedPrompt, engineOverride, resolutionOverride, additionalShorts = 0 }) {
+    job.compiled_prompt = editedPrompt || job.compiled_prompt;
+    if (engineOverride && MOTION_TRANSFER_ENGINES[engineOverride]) {
+      job.engine = engineOverride;
+    }
+    if (resolutionOverride) {
+      job.resolution = resolutionOverride;
+    }
+    job.render_idempotency_key = randomUUID();
+    job.render_task_id = '';
+    job.raw_render_url = '';
+    job.final_export_url = '';
+    job.error = '';
+    job.status = 'queued';
+    job.stage = 'rendering';
+    job.credits_charged = additionalShorts;
+    job.credits_refunded = false;
+    await persistJob(job);
+
+    runWithConcurrency(async () => {
+      try {
+        await runRenderAndAudioStage(job, null);
+      } catch (err) {
+        console.error(`[MOTION-TRANSFER] Regenerate job ${job.id} failed:`, err);
+        job.status = 'failed';
+        job.error = err?.message || 'Regeneration failed. Any deducted Shorts have been refunded.';
+        await safeRefundJob(job, `motion_transfer_regen_failed_${job.id}`);
+        await persistJob(job);
+      }
+    }).catch(() => {});
+  }
+
+  async function enqueueRegenerateSingleShot({
+    job,
+    shotIndex,
+    editedPrompt,
+    engineOverride,
+    resolutionOverride,
+    additionalShorts = 0,
+  }) {
+    const shots = Array.isArray(job.source_meta?.shots) ? job.source_meta.shots : [];
+    const targetShot = shots[shotIndex];
+    if (!targetShot) throw new Error(`Shot ${shotIndex} not found.`);
+
+    const engine = engineOverride && MOTION_TRANSFER_ENGINES[engineOverride] ? engineOverride : job.engine;
+    const resolution = resolutionOverride || job.resolution;
+    job.status = 'running';
+    job.stage = 'rendering';
+    job.error = '';
+    job.credits_charged = additionalShorts;
+    job.credits_refunded = false;
+    targetShot.status = 'rendering';
+    targetShot.renderTaskId = '';
+    await persistJob(job);
+
+    runWithConcurrency(async () => {
+      const jobDir = getJobDir(job.id);
+      try {
+        // Ensure untouched source is available locally
+        let localSource = path.join(jobDir, 'source_restored.mp4');
+        if (!fs.existsSync(localSource) && job.source_video_url) {
+          const srcResp = await fetch(job.source_video_url, { signal: AbortSignal.timeout(120000) });
+          if (srcResp.ok) fs.writeFileSync(localSource, Buffer.from(await srcResp.arrayBuffer()));
+        }
+
+        const shotSrcPath = path.join(jobDir, `shot_${shotIndex}_src.mp4`);
+        if (!fs.existsSync(shotSrcPath)) {
+          await sliceShotClip(localSource, targetShot.start, targetShot.duration, shotSrcPath);
+        }
+        const shotSrcUrl =
+          targetShot.sourceClipUrl ||
+          (await uploadToR2OrGcs(
+            fs.readFileSync(shotSrcPath),
+            `motion-transfer/temp/${job.id}/shot_${shotIndex}_src.mp4`,
+            'video/mp4'
+          ));
+
+        const shotImages = [
+          ...(targetShot.swappedFirstFrameUrl ? [targetShot.swappedFirstFrameUrl] : []),
+          ...(Array.isArray(job.character_sheets) ? job.character_sheets : []),
+          ...(Array.isArray(job.environment_plates) ? job.environment_plates : []),
+        ];
+        const shotPrompt = editedPrompt || buildShotScopedPrompt(job, targetShot, shotIndex, shots.length);
+
+        const shotRenderedPath = path.join(jobDir, `shot_${shotIndex}_rendered.mp4`);
+        const { rawRenderUrl, taskId } = await renderOneClipToFile({
+          job,
+          engine,
+          resolution,
+          prompt: shotPrompt,
+          referenceImageUrls: shotImages,
+          referenceVideoPath: shotSrcPath,
+          referenceVideoUrl: shotSrcUrl,
+          durationSec: Math.max(4, Math.ceil(targetShot.duration)),
+          outMp4Path: shotRenderedPath,
+        });
+
+        targetShot.status = 'completed';
+        targetShot.renderTaskId = taskId || '';
+        targetShot.renderedUrl =
+          rawRenderUrl ||
+          (await uploadToR2OrGcs(
+            fs.readFileSync(shotRenderedPath),
+            `motion-transfer/temp/${job.id}/shot_${shotIndex}_rendered.mp4`,
+            'video/mp4'
+          ));
+        await persistJob(job);
+
+        // Re-assemble all shots on the exact original timeline
+        job.stage = 'restoring_audio';
+        await persistJob(job);
+
+        const shotEntries = [];
+        for (let i = 0; i < shots.length; i++) {
+          const p = path.join(jobDir, `shot_${i}_rendered.mp4`);
+          if (!fs.existsSync(p) && shots[i].renderedUrl) {
+            const r = await fetch(shots[i].renderedUrl, { signal: AbortSignal.timeout(120000) });
+            if (r.ok) fs.writeFileSync(p, Buffer.from(await r.arrayBuffer()));
+          }
+          shotEntries.push({ index: i, duration: shots[i].duration, renderedPath: p });
+        }
+
+        const finalMp4Path = path.join(jobDir, 'final_export.mp4');
+        await assembleShotsWithAudio({
+          shotEntries,
+          sourcePath: localSource,
+          workDir: jobDir,
+          outPath: finalMp4Path,
+          width: job.source_meta?.width || 1080,
+          height: job.source_meta?.height || 1920,
+          fps: 30,
+          hasAudio: Boolean(job.source_meta?.hasAudio),
+        });
+
+        job.final_export_url = await uploadToR2OrGcs(
+          fs.readFileSync(finalMp4Path),
+          `users/${job.user_id}/motion-transfer/${job.id}_final.mp4`,
+          'video/mp4'
+        );
+        job._localFinalPath = finalMp4Path;
+        job.stage = 'completed';
+        job.status = 'completed';
+        await persistJob(job);
+      } catch (err) {
+        console.error(`[MOTION-TRANSFER] Single-shot regen ${job.id}#${shotIndex} failed:`, err);
+        targetShot.status = 'failed';
+        job.status = 'failed';
+        job.error = err?.message || 'Single-shot regeneration failed. Deducted Shorts refunded.';
+        await safeRefundJob(job, `motion_transfer_shot_regen_failed_${job.id}_${shotIndex}`);
+        await persistJob(job);
+      }
+    }).catch(() => {});
+  }
+
+  function clearLocalJobFiles(jobId) {
+    const dir = path.join(SCRATCH_ROOT, jobId);
+    if (fs.existsSync(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return true;
+    }
+    return false;
+  }
+
+  return {
+    getJob,
+    listUserJobs,
+    enqueueFullPipeline,
+    enqueueRegenerate,
+    enqueueRegenerateSingleShot,
+    clearLocalJobFiles,
+    getJobDir,
+  };
+}

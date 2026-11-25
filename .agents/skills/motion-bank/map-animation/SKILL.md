@@ -1,7 +1,8 @@
----
+git@github.com:DepthAnything/Depth-Anything-V2.git ---
 name: map-animation
 description: This skill should be used when the user asks to "make a Vox-style map animation", "animate a map zoom", "draw a route on a map", "highlight a country/region", "use Google Earth Studio", "drop pins on a map and animate them", "pan/orbit a camera over a map", or "add map graphics to an explainer video". Covers Earth Studio→After Effects camera import, GeoJSON/SVG vector map motion, pins/routes/highlights/labels, the 12fps stutter cadence, and data-driven Remotion renders.
 version: 0.1.0
+
 ---
 
 # Map Animation
@@ -17,11 +18,11 @@ Build editorial, "Vox-style" animated maps: a camera that zooms, orbits, and pan
 
 ## Pick the path
 
-| You need | Path | Output |
-|---|---|---|
-| Photoreal terrain, real satellite/3D buildings, cinematic camera | **Google Earth Studio → After Effects** | Image sequence + camera `.jsx`, composited in AE |
-| Clean editorial vector look, full control, data-driven | **Vector (GeoJSON/SVG)** in Remotion or D3 | Code-rendered MP4/GIF or web SVG |
-| Pins / routes / highlights / labels on top of either | **Overlay layer** | AE shape/null layers OR React/SVG components |
+| You need                                                         | Path                                       | Output                                           |
+| ---------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------ |
+| Photoreal terrain, real satellite/3D buildings, cinematic camera | **Google Earth Studio → After Effects**    | Image sequence + camera `.jsx`, composited in AE |
+| Clean editorial vector look, full control, data-driven           | **Vector (GeoJSON/SVG)** in Remotion or D3 | Code-rendered MP4/GIF or web SVG                 |
+| Pins / routes / highlights / labels on top of either             | **Overlay layer**                          | AE shape/null layers OR React/SVG components     |
 
 Most "Vox-style" pieces combine them: Earth Studio for the base camera move, vector overlays for the pins, routes, and labels on top.
 
@@ -35,12 +36,12 @@ The single most recognizable trait of this style is **animating the map graphics
 
 ```js
 // Quantize the timeline to 12fps "steps" while the comp renders at 24fps.
-const STEP = Math.round(fps / 12);              // 2 at 24fps
-const f = Math.floor(frame / STEP) * STEP;       // use `f`, not `frame`, for graphic motion
+const STEP = Math.round(fps / 12); // 2 at 24fps
+const f = Math.floor(frame / STEP) * STEP; // use `f`, not `frame`, for graphic motion
 const progress = interpolate(f, [0, 48], [0, 1], { extrapolateRight: "clamp" });
 ```
 
-Keep the *base* footage/camera smooth (24fps) and stutter only the *graphic overlay* — stuttering everything looks like dropped frames, not style.
+Keep the _base_ footage/camera smooth (24fps) and stutter only the _graphic overlay_ — stuttering everything looks like dropped frames, not style.
 
 ## Path A — Google Earth Studio → After Effects
 
@@ -60,9 +61,9 @@ For the clean editorial look, project GeoJSON to SVG paths and animate them. Use
 
 ```js
 import { geoMercator, geoPath } from "d3-geo";
-const projection = geoMercator().fitSize([1920, 1080], geojson);  // fit map to frame
+const projection = geoMercator().fitSize([1920, 1080], geojson); // fit map to frame
 const toPath = geoPath(projection);
-const [x, y] = projection([lng, lat]);          // any lat/long → screen pixel
+const [x, y] = projection([lng, lat]); // any lat/long → screen pixel
 ```
 
 Render `geojson.features` as `<path d={toPath(f)} />`. The same `projection([lng,lat])` converts every pin coordinate to a screen position, so pins, routes, and labels all share one coordinate space as the camera (a `scale`/`translate` transform) moves.
@@ -73,7 +74,7 @@ Render `geojson.features` as `<path d={toPath(f)} />`. The same `projection([lng
 const [tx, ty] = projection([targetLng, targetLat]);
 const scale = interpolate(f, [0, 36], [1, 4], { extrapolateRight: "clamp" });
 // transform-origin at the target so the zoom homes in on it
-const transform = `translate(${960 - tx*scale}px, ${540 - ty*scale}px) scale(${scale})`;
+const transform = `translate(${960 - tx * scale}px, ${540 - ty * scale}px) scale(${scale})`;
 ```
 
 ## Overlays: pins, routes, highlights, labels
@@ -81,12 +82,22 @@ const transform = `translate(${960 - tx*scale}px, ${540 - ty*scale}px) scale(${s
 **Pin drop** (drops in, settles, optional pulse) — stagger across a coordinates array:
 
 ```jsx
-const pins = [{ name:"Kyiv", lng:30.52, lat:50.45 }, { name:"Lviv", lng:24.03, lat:49.84 }];
+const pins = [
+  { name: "Kyiv", lng: 30.52, lat: 50.45 },
+  { name: "Lviv", lng: 24.03, lat: 49.84 },
+];
 pins.map((p, i) => {
-  const local = f - i * STEP * 4;                 // stagger, quantized to the 12fps step
-  const drop = spring({ frame: local, fps, config:{ damping: 12 } });   // overshoot = settle
+  const local = f - i * STEP * 4; // stagger, quantized to the 12fps step
+  const drop = spring({ frame: local, fps, config: { damping: 12 } }); // overshoot = settle
   const [x, y] = projection([p.lng, p.lat]);
-  return <Pin key={p.name} x={x} y={y - 40*(1-drop)} opacity={local > 0 ? 1 : 0} />;
+  return (
+    <Pin
+      key={p.name}
+      x={x}
+      y={y - 40 * (1 - drop)}
+      opacity={local > 0 ? 1 : 0}
+    />
+  );
 });
 ```
 
@@ -94,9 +105,14 @@ pins.map((p, i) => {
 
 ```js
 // route = [[lng,lat], ...]; project each point, join into an SVG path
-const d = route.map((c,i) => (i ? "L" : "M") + projection(c).join(" ")).join(" ");
+const d = route
+  .map((c, i) => (i ? "L" : "M") + projection(c).join(" "))
+  .join(" ");
 // in the component: pathLength=1, strokeDashoffset = 1 - drawProgress
-const draw = interpolate(f, [12, 60], [0, 1], { extrapolateLeft:"clamp", extrapolateRight:"clamp" });
+const draw = interpolate(f, [12, 60], [0, 1], {
+  extrapolateLeft: "clamp",
+  extrapolateRight: "clamp",
+});
 ```
 
 `pathLength="1"` normalizes any route length so one progress value (0→1) draws it. Add a traveling dot at `offset-distance` to lead the line. For a great-circle/curved flight path, sample intermediate points with `d3.geoInterpolate(a, b)`.
@@ -118,8 +134,8 @@ Drive the whole sequence from one ordered array so the map narrates itself and r
 
 ```jsx
 const beats = [
-  { lng: 30.52, lat: 50.45, label: "Kyiv",  hold: 48 },
-  { lng: 24.03, lat: 49.84, label: "Lviv",  hold: 36, route: true },
+  { lng: 30.52, lat: 50.45, label: "Kyiv", hold: 48 },
+  { lng: 24.03, lat: 49.84, label: "Lviv", hold: 36, route: true },
 ];
 // Each beat = a Sequence: camera flies to (lng,lat), pin drops, label pops, route draws if set.
 // Total duration = sum(holds); compute it in calculateMetadata, not by hand.
@@ -143,6 +159,7 @@ One array → camera targets, pin order, route segments, and labels stay in sync
 The code-renderable path is a Remotion composition — frame-deterministic, so any exact frame renders headlessly with **no seek harness**. Use this tier when the deliverable is an MP4/GIF (vector map, data-driven, exact labels) or batches per dataset; for an Earth Studio + AE comp, the deliverable is the AE project + rendered footage instead, verified by scrubbing the master comp.
 
 **Output contract:**
+
 - A Remotion project with the composition registered (`<Composition>` + zod `schema` + `defaultProps`), all motion frame-driven (no timers / `Date.now()` / `Math.random()`).
 - Deliverable = the rendered `out/*.mp4` (plus the project + the `beats`/coordinates array, so the map can be re-rendered from new data).
 - The 12fps stutter is computed from `fps` (quantize the frame), not hardcoded — so it survives an fps change.
@@ -168,10 +185,11 @@ npx remotion render MapSeq out/map.mp4 --props='{...}'
 ```
 
 - `npx remotion compositions` reads `durationInFrames`/`fps` to pick the end frame and per-beat sample frames.
-- **Data-driven / batch:** verify ONE representative `beats` array via stills *before* batch-rendering all datasets — catch a projection/label bug once, not N times.
+- **Data-driven / batch:** verify ONE representative `beats` array via stills _before_ batch-rendering all datasets — catch a projection/label bug once, not N times.
 - **README demo GIF for free:** `npx remotion render MapSeq out/demo.gif --codec=gif`.
 
 **Before you finish:**
+
 1. `npx remotion still` renders cleanly at frame 0, mid each beat, and last — no errors, no missing tiles/fonts.
 2. Every pin/route/label lands on the correct projected coordinate at every checked frame (spot-check a known city).
 3. Two adjacent overlay frames are identical (12fps step holds) while the base camera advanced — stutter is real and only on the graphic layer.
