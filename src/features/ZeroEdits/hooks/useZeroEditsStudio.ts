@@ -2355,6 +2355,7 @@ export function useZeroEditsStudio() {
           formData.append("timing", timing);
           formData.append("voice", voice);
           formData.append("engine", engine);
+          formData.append("soundEffectsEnabled", String(Boolean(soundEffectsEnabled)));
           formData.append("runId", clientRunId);
           if (refImgFile) formData.append("referenceImage", refImgFile);
 
@@ -2439,7 +2440,7 @@ export function useZeroEditsStudio() {
         updateMessage(botMsgId, {
           text: `✨ ${
             aiDecisionNote ? `${aiDecisionNote} — ` : ""
-          }Directing your scenes & illustrating with ${isStory2 ? "Nano Banana 2 Lite" : "Nano Banana 2"}...`,
+          }Directing and illustrating your story scenes...`,
           typing: true,
           generationStatus: "storyboarding",
           topic: trimmedPrompt,
@@ -2451,8 +2452,8 @@ export function useZeroEditsStudio() {
           audioFile
             ? "Listening to your voiceover..."
             : isStory2
-              ? "Directing 5 cinematic frames with Nano Banana 2 Lite..."
-              : "Generating scene artwork with Nano Banana 2..."
+              ? "Directing 5 cinematic story frames..."
+              : "Generating scene artwork..."
         );
 
         try {
@@ -2470,6 +2471,7 @@ export function useZeroEditsStudio() {
           formData.append("voice", voice);
           formData.append("aspectRatio", aspectRatio);
           formData.append("engine", engine);
+          formData.append("soundEffectsEnabled", String(Boolean(soundEffectsEnabled)));
           formData.append("runId", clientRunId);
           if (isInternetEnabled) formData.append("internetSearch", "true");
           if (isStory2) formData.append("pipeline", "imageStory2");
@@ -2825,7 +2827,15 @@ export function useZeroEditsStudio() {
               grounding: json.data.grounding || null,
               urlContext: json.data.urlContext || null,
             },
-            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Aragon). Synthesizing voiceover, sound & 60fps animation...${groundingNote}`,
+            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes. Synthesizing ${
+              voiceEnabled && soundEffectsEnabled
+                ? "voiceover, sound & animation"
+                : voiceEnabled
+                ? "voiceover & animation"
+                : soundEffectsEnabled
+                ? "sound & animation"
+                : "your animation"
+            }...${groundingNote}`,
           });
 
           // Synthesize per-beat TTS voiceover if voiceEnabled and no uploaded audio

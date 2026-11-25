@@ -391,6 +391,16 @@ export function createSfxAudioRouter(ctx) {
   });
 
   router.post('/create-sound-effects', async (req, res) => {
+    if (
+      req.body?.soundEffectsEnabled === false ||
+      req.body?.soundEffectsEnabled === 'false' ||
+      req.body?.soundEffectsEnabled === '0'
+    ) {
+      return res.json({
+        success: true,
+        data: { url: null, cues: [], count: 0, skipped: true },
+      });
+    }
     const id = crypto.randomBytes(8).toString('hex');
     const wavPath = path.join(os.tmpdir(), `zeroedits-sfx-${id}.wav`);
     try {

@@ -670,6 +670,11 @@ Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exa
           .join('\n')}\n`
       : '';
 
+    const sfxRequested =
+      req.body?.soundEffectsEnabled !== false &&
+      req.body?.soundEffectsEnabled !== 'false' &&
+      req.body?.soundEffectsEnabled !== '0';
+
     const styleDirectiveBlock = isFreeformCustomStyle
       ? `FREEFORM BESPOKE STYLE MODE (NO PRESET TEMPLATE SELECTED — USER'S PROMPT STYLE IS 100% LAW):
 - Do NOT force any preset template palette or boilerplate layout! Invent the complete visual world, color palette (\`theme.bg\`, \`theme.paper\`, \`theme.ink\`, \`theme.accent\`, \`theme.secondary\`), lighting, textures, character design, and camera feel strictly from the user's TOPIC / PROMPT!
@@ -679,7 +684,7 @@ ${customStyle ? `- Detected Custom Style: "${customStyle.name}" (Recommended Eng
 - Custom Typography: ${customStyle.typography || ''}
 - Custom Motion Physics: ${customStyle.motionPhysics || ''}` : ''}
 - DIALOGUE & NARRATION FIDELITY: If the prompt contains spoken dialogue, character lines (\`Speaker: "..."\`), or narration alongside visual style instructions, separate the visual direction from the spoken lines cleanly — preserve EVERY spoken dialogue line faithfully in \`beats[].script\` across the ${durationNum}s timeline (never drop or invent contradicting dialogue!) and choreograph expressive character reactions, props, and synced captions to match each spoken line!`
-      : `SELECTED VISUAL TEMPLATE: "${resolvedFormat}" — ${templateConfig.name}
+      : `SELECTED VISUAL TEMPLATE (LOCKED VISUAL MEDIUM): "${resolvedFormat}" — ${templateConfig.name}
 TEMPLATE PALETTE & AESTHETIC LOCK:
 - Background: ${templateConfig.bg}
 - Card/Surface: ${templateConfig.paper}
@@ -688,7 +693,12 @@ TEMPLATE PALETTE & AESTHETIC LOCK:
 - Secondary Accent: ${templateConfig.secondary}
 - Visual Effect Signature: ${templateConfig.effect}
 
-${formatDirection}`;
+${formatDirection}
+
+TEMPLATE + USER PROMPT + CHARACTER SHEET FUSION LAW (MANDATORY):
+- ALWAYS keep the selected template's ("${resolvedFormat}") exact visual medium, rendering craft, materials, lighting, and motion physics.
+- SIMULTANEOUSLY weave 100% of EVERY specific detail from the user's TOPIC / PROMPT and the CHARACTER & WORLD BLUEPRINT below (characters, faces, hair, clothing, colors, accessories, props, actions, locations, and dialogue) directly into every beat's \`cast[]\`, \`visualDesc\`, and \`elements[]\`, sculpted in the "${resolvedFormat}" style!
+- NEVER replace the user's specific characters/objects/details with generic template filler, and NEVER abandon the selected "${resolvedFormat}" template style.`;
 
     const userDirectorPrompt = `Direct a complete ${durationNum}-second (${isExplicitSingleScene ? '1 continuous scene' : `${targetBeatCount} beats`}) vertical ${aspectRatio} animation storyboard for:
 
@@ -699,20 +709,20 @@ ${characterBlueprintBlock}
 ${zBrain.promptBlock}
 ${aiDecision?.referenceAnalysis ? `\nUPLOADED REFERENCE PHOTO STYLE & CHARACTER LOCK:\n${aiDecision.referenceAnalysis}\n` : ''}
 ${aiDecision?.visualDirection ? `\nADDITIONAL AI DIRECTOR GUIDANCE:\n${aiDecision.visualDirection}\n` : ''}
-USER PROMPT STYLE & DIALOGUE PRIORITY (HIGHEST PRIORITY):
-- If the user's TOPIC / PROMPT contains explicit style instructions (colors, lighting, medium, mood, aesthetic, camera feel, or a completely new custom style), honor those exact style instructions in \`theme\` and every beat's \`visualDesc\` instead of generic defaults!
+USER PROMPT DETAIL & DIALOGUE PRIORITY:
+- Every explicit character trait, outfit, color, prop, object, location, and story detail written in TOPIC / PROMPT MUST be preserved faithfully across \`cast[]\`, \`characterBible\`, and every beat's \`visualDesc\` and \`elements[]\`, rendered in the ${isFreeformCustomStyle ? 'user-specified custom style' : `selected "${resolvedFormat}" template style`}.
 - If the prompt includes dialogue or narration lines, keep every spoken line intact across contiguous beats covering 0s to ${durationNum}s!
 ${sourceUrls.length ? `\nSOURCE URLS — READ THESE WITH URL CONTEXT AND USE THEM AS THE PRIMARY SOURCE OF TRUTH:\n${sourceUrls.join('\n')}\nDo not add unsupported facts. If a page cannot be retrieved, say so in the storyboard's claims/notes instead of guessing.\n` : ''}${groundedSourceCorpus ? `\nFETCHED VERBATIM SOURCE ARTICLE CONTENT (PRIMARY FACTUAL GROUND TRUTH — USE ONLY FACTS PRESENT HERE):\n"""\n${groundedSourceCorpus}\n"""\n` : ''}
 ${internetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH — USE THESE REAL-TIME FACTS IN AN ENGAGING INSTAGRAM STORY FORMAT):\n${internetBrief}\n` : ''}
 
 REQUIREMENTS:
 ${structureInstructions}
-3. Design rich, frame-synced **ElevenLabs Sound Effects** cues in \`sfxCues\` (analyze ALL sub-actions/sections and \`motionBeats\` inside each beat — use \`2–4\` cues when multiple visual sections, minor pops/ticks, or scene transitions occur, plus an explicit transition cue near the end of beats that cut to the next scene; use \`[]\` only if pure silence fits). Every cue MUST specify:
+${sfxRequested ? `3. Design rich, frame-synced **ElevenLabs Sound Effects** cues in \`sfxCues\` (analyze ALL sub-actions/sections and \`motionBeats\` inside each beat — use \`2–4\` cues when multiple visual sections, minor pops/ticks, or scene transitions occur, plus an explicit transition cue near the end of beats that cut to the next scene; use \`[]\` only if pure silence fits). Every cue MUST specify:
    - \`offsetSec\`: exact seconds into the beat aligned to its matching visual event, \`motionBeats\` step, or transition boundary
    - \`query\`: a vivid 5–15 word isolated physical/UI/transition sound prompt suitable for ElevenLabs SFX v3 ending with \`, no music, no voices\`
    - \`category\`: \`"foley" | "hard" | "design" | "ambience"\`
    - \`durationSec\`: clip length in seconds (\`0.3\`–\`2.5\`; use short \`0.3\`–\`0.45\`s for crisp minor/minute UI pops or ticks)
-   - \`reason\`: the exact visual section, \`motionBeats\` trigger, or transition it accompanies.
+   - \`reason\`: the exact visual section, \`motionBeats\` trigger, or transition it accompanies.` : `3. Sound effects are TURNED OFF by the user — set \`sfxCues: []\` and \`sound: ""\` on EVERY beat (do NOT design or generate any sound effect cues).`}
 4. Return ONLY valid JSON matching the Wonder Storyboard schema.`;
 
     req.editsJob?.setProgress?.('storyboard', `Directing ${targetBeatCount} ${resolvedFormat} scene${targetBeatCount === 1 ? '' : 's'}...`);
@@ -813,6 +823,13 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
     });
     if (characterDeepCheck && !validatedStoryboard.characterBible) {
       validatedStoryboard.characterBible = characterDeepCheck;
+    }
+    if (!sfxRequested && Array.isArray(validatedStoryboard.beats)) {
+      validatedStoryboard.beats = validatedStoryboard.beats.map((b) => ({
+        ...b,
+        sound: '',
+        sfxCues: [],
+      }));
     }
     if (isFreeformCustomStyle) {
       validatedStoryboard.customStyleMode = true;
@@ -1014,15 +1031,23 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       format: resolvedFormat,
     });
 
-    const hasCheckedCharacterBible = Boolean(
-      storyboard && Object.prototype.hasOwnProperty.call(storyboard, 'characterBible')
+    const isEditorialNoCharFormat =
+      resolvedFormat === 'newsroom' ||
+      resolvedFormat === 'minimal' ||
+      req.body?.customStyle?.decorativePolicy === 'none';
+    const hasExistingCharacterBible = Boolean(
+      storyboard?.characterBible && typeof storyboard.characterBible === 'object'
     );
-    const characterBible = hasCheckedCharacterBible
+    const characterBible = hasExistingCharacterBible
       ? storyboard.characterBible
+      : isEditorialNoCharFormat
+      ? null
       : await deepResearchCharacterAndWorld({
           deps,
           prompt: topic || storyboard?.title || '',
+          userScript: req.body?.userScript || '',
           format: resolvedFormat,
+          referenceImageDataUri: referenceImage,
         });
 
     const isExplicitSingleSceneCode = Boolean(
@@ -1096,7 +1121,11 @@ STORYBOARD SCENE & VISUAL ELEMENTS TO RENDER:
 ${JSON.stringify(beats, null, 2)}
 
 CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMATION:
-0. **USER PROMPT STYLE INSTRUCTIONS (HIGHEST PRIORITY)**: If "${topic || storyboard?.title || ''}" specifies explicit style instructions (colors, lighting, medium, aesthetic, or visual mood), honor them directly in your JSX/SVG palette, materials, and rendering.
+0. **${isCustomStyleCode ? 'USER PROMPT STYLE INSTRUCTIONS (HIGHEST PRIORITY)' : 'SELECTED TEMPLATE + USER PROMPT + CHARACTER SHEET FUSION (HIGHEST PRIORITY)'}**: ${
+  isCustomStyleCode
+    ? `Honor every explicit style, color, lighting, character, prop, and mood detail in "${topic || storyboard?.title || ''}" directly in your JSX/SVG palette, materials, and rendering.`
+    : `Keep the selected "${resolvedFormat}" visual template craft, materials, lighting, and motion style locked, AND build EVERY specific character, costume, color, prop, object, setting, and story detail from "${topic || storyboard?.title || ''}" and the Character Blueprint above inside that "${resolvedFormat}" style!`
+}
 1. Fill 100% of the 9:16 viewport edge-to-edge (no small inner phone box or wrapper!).
 ${
   resolvedFormat === 'newsroom' ||
@@ -2276,17 +2305,23 @@ Return JSON with:
     } catch (_) {}
     const transcriptWords = buildEvenWordTimestamps(fullNarrationText, finalDuration);
 
+    const storySfxRequested =
+      req.body?.soundEffectsEnabled !== false &&
+      req.body?.soundEffectsEnabled !== 'false' &&
+      req.body?.soundEffectsEnabled !== '0';
     const usedStorySfx = new Set();
     const beats = completedScenes.map((sc, idx) => {
-      const sfxCues = inferContextualSfxForBeat({
-        script: sc.spokenText,
-        visualDesc: sc.visualPrompt,
-        headline: sc.headline,
-        role: idx === 0 ? 'hook' : idx === completedScenes.length - 1 ? 'payoff' : 'mechanism',
-        motion: sc.cameraMotion,
-        index: idx,
-        usedCategories: usedStorySfx,
-      });
+      const sfxCues = storySfxRequested
+        ? inferContextualSfxForBeat({
+            script: sc.spokenText,
+            visualDesc: sc.visualPrompt,
+            headline: sc.headline,
+            role: idx === 0 ? 'hook' : idx === completedScenes.length - 1 ? 'payoff' : 'mechanism',
+            motion: sc.cameraMotion,
+            index: idx,
+            usedCategories: usedStorySfx,
+          })
+        : [];
       return {
         id: idx + 1,
         label: `Scene ${idx + 1}`,

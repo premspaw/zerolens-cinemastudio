@@ -130,8 +130,21 @@ export function createSparkCodeRouter(ctx) {
           const codeStart = Date.now();
           const code = capture();
           const codeReq = Object.create(jobReq);
-          codeReq.body = { storyboard, beats, duration, timing: Math.round(duration) + 's',
-            format, engine: body.engine, theme: data.theme, topic: body.prompt };
+          codeReq.body = {
+            storyboard,
+            beats,
+            duration,
+            timing: Math.round(duration) + 's',
+            format,
+            engine: body.engine,
+            theme: data.theme,
+            topic: body.prompt,
+            userScript: body.userScript || '',
+            customStyleMode: Boolean(body.customStyleMode),
+            customStyle: body.customStyle || storyboard?.customStyle || undefined,
+            referenceImage: body.referenceImage || undefined,
+            referenceFrames: Array.isArray(body.referenceFrames) ? body.referenceFrames : undefined,
+          };
           try {
             await handleGenerateSparkCode(codeReq, code, deps);
           } catch (err) {

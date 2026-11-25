@@ -28,27 +28,28 @@ export async function deepResearchCharacterAndWorld({
   const combinedText = `${prompt}\n${userScript || ''}`.trim();
   if (!combinedText) return null;
 
-  const entityKeywordsRx = /\b(hanuman|ram|rama|shiva|krishna|ganesha|arjuna|vishnu|durga|kali|buddha|cleopatra|caesar|napoleon|alexander|jesus|moses|einstein|tesla|jobs|batman|superman|spiderman|iron\s*man|goku|naruto|luffy|pikachu|zelda|mario|sonic|samurai|ninja|knight|viking|pirate|astronaut|diver|cowboy|wizard|detective|cyborg|robot|alien|cat|dog|lion|tiger|dragon|dinosaur|t-?rex|car|ferrari|mustang|porsche|lamborghini|motorcycle|train|plane|spaceship|boat|ship|submarine|pharaoh|emperor|king|queen|god|goddess|deity|hero|warrior|villain|creature|monster|doctor|scientist|chef|pilot)\b/i;
+  const canonicalEntityRx = /\b(hanuman|ram|rama|shiva|krishna|ganesha|arjuna|vishnu|durga|kali|buddha|cleopatra|caesar|napoleon|alexander|jesus|moses|einstein|tesla|jobs|batman|superman|spiderman|iron\s*man|goku|naruto|luffy|pikachu|zelda|mario|sonic|ferrari|mustang|porsche|lamborghini)\b/i;
 
-  const isLikelyEntity = entityKeywordsRx.test(combinedText) || combinedText.length >= 10;
-  if (!isLikelyEntity) return null;
+  const needsWebCanonLookup = canonicalEntityRx.test(combinedText);
+  if (combinedText.length < 6) return null;
 
-  const systemInstruction = `You are the Principal Character Visual Researcher, Mythological & Cultural Iconography Specialist, and 3D Visual Director for ZeroLens Studio.
-Analyze the user's prompt to deeply research and extract the exact visual anatomy, clothing, signature props, weapons, and location setting.
-Ground your research in authentic cultural, mythological, historical, or canon visual accuracy (e.g., if Hanuman, detail his golden mukut crown, kundala earrings, sacred thread, muscular reddish-golden build, saffron/crimson dhoti, golden Gada mace, posture; if Cleopatra, detail her royal Egyptian Nemes/uraeus headdress, kohl-rimmed eyes, pleated linen robe, gold collar; if Batman, detail cowl, bat insignia, scalloped cape, utility belt; if a vehicle/car, detail exact chassis, windows, wheels, headlights, road).
-Format targeted: "${format}".
+  const systemInstruction = `You are the Principal Character Sheet Designer, Visual Researcher, and World Director for ZeroLens Studio.
+Analyze the user's prompt and script to build a LOCKED Character & World Sheet that matches:
+1. **USER PROMPT DETAILS FIRST (100% VERBATIM FIDELITY — HIGHEST PRIORITY)**: Extract and lock EVERY character name, age, face, hair, expression, outfit, color, accessory, prop, vehicle, creature, pose, and environment detail explicitly stated in the user's prompt or script. NEVER ignore, replace, or contradict anything the user described!
+2. **AUTHENTIC CANON / CULTURAL ENRICHMENT**: For well-known historical, mythological, cultural, or iconic subjects (e.g., Hanuman, Cleopatra, Batman, Ferrari), fill in authentic canon visual anatomy, attire, props, and architecture alongside the user's details.
+3. **TEMPLATE ADAPTATION**: Translate every extracted character, prop, and location detail into concrete visual construction instructions for the selected template "${format}" so the animation adopts BOTH the selected template style AND every detail from the user's prompt!
 
 Return ONLY valid JSON matching this schema:
 {
   "hasSpecificCharacter": true,
-  "characterName": "Full name or title of the subject/character",
-  "archetype": "deity / historical figure / superhero / animal / vehicle / etc.",
-  "culturalContext": "Origin / canon context",
-  "anatomy": "Detailed physical features: head, face, facial expression, eyes (catchlights), hair/beard/crown, skin/fur color, build, posture, tail/wings",
-  "attire": "Detailed costume: headwear, upper/lower garments, colors, fabrics, jewelry, ornaments, belt, footwear",
-  "propsAndWeapons": "Detailed signature weapons, tools, carried objects, auras, materials",
-  "locationName": "Location name",
-  "environment": "Architecture, background depth layers, ground terrain, sky atmosphere, lighting",
+  "characterName": "Full name or title of the subject/character from the prompt",
+  "archetype": "deity / historical figure / original character / superhero / animal / vehicle / product / etc.",
+  "culturalContext": "Origin, story context, or prompt setting",
+  "anatomy": "Exact physical features from prompt + canon: head, face, facial expression, eyes (catchlights), hair/beard/crown, skin/fur color, build, posture, tail/wings",
+  "attire": "Exact costume from prompt + canon: headwear, upper/lower garments, exact colors, fabrics, jewelry, ornaments, belt, footwear",
+  "propsAndWeapons": "Exact carried items, props, weapons, tools, vehicles, auras, materials mentioned in prompt + canon",
+  "locationName": "Location name from prompt",
+  "environment": "Exact setting, architecture, background depth layers, ground terrain, sky atmosphere, weather, lighting from prompt",
   "authenticPalette": {
     "heroPrimary": "#hex",
     "heroAccent": "#hex",
@@ -57,40 +58,42 @@ Return ONLY valid JSON matching this schema:
     "sky": "#hex",
     "ground": "#hex"
   },
-  "formatSculptGuide": "Step-by-step instructions for drawing/sculpting in '${format}' using SVG primitives (e.g. for clay3d: soft rounded 3D plasticine volumes with specular top-left radialGradients, #3E2723 outlines, big glossy eyes with catchlights, coral cheeks, and sculpted clay props; for paperCut: 5 distinct depth planes, deckled edges, puppet joints; for anime: cel-shaded bold lines, speed lines, glowing aura)."
+  "formatSculptGuide": "Step-by-step instructions for drawing/sculpting THIS exact character, props, and world in '${format}' style (preserving the '${format}' template craft while showing every user-prompt detail)."
 }`;
 
-  const userQuery = `Prompt: "${prompt}"
+  const userQuery = `User Prompt (MUST HONOR EVERY DETAIL): "${prompt}"
 ${userScript ? `User Script: "${userScript}"` : ''}
 Selected Visual Template: "${format}"`;
 
   try {
-    // 1. Primary: Gemini 4 Hydrogen (PRIMARY_MODEL) with Google Search Grounding; Argon kept as legacy fallback
+    // 1. Primary: Gemini 4 Hydrogen (PRIMARY_MODEL); use Google Search Grounding ONLY for well-known canonical/historical entities
     const primaryModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
     const legacyFallbackModel = process.env.ARGON_MODEL || 'gemini-4-argon';
     const preferredModels = [...new Set([primaryModel, legacyFallbackModel].filter(Boolean))];
-    try {
-      const groundedRes = await callGeminiModel({
-        deps,
-        systemInstruction,
-        userPrompt: `${userQuery}\n\nReturn ONLY the JSON object:`,
-        inlineMedia: referenceImageDataUri ? [referenceImageDataUri] : [],
-        jsonMode: false,
-        temperature: 0.2,
-        maxOutputTokens: 2048,
-        thinkingLevel: 'none',
-        preferredModels,
-        enableGoogleSearch: true,
-        timeoutMs: 15000,
-      });
-      const parsed = extractJsonObject(groundedRes?.text);
-      if (parsed && (parsed.characterName || parsed.anatomy)) {
-        console.log(`[CharacterDeepCheck] Researched "${parsed.characterName || prompt}" with Google Search Grounding (${groundedRes.modelUsed || primaryModel})`);
-        return parsed;
-      }
-    } catch (_) {}
+    if (needsWebCanonLookup) {
+      try {
+        const groundedRes = await callGeminiModel({
+          deps,
+          systemInstruction,
+          userPrompt: `${userQuery}\n\nReturn ONLY the JSON object:`,
+          inlineMedia: referenceImageDataUri ? [referenceImageDataUri] : [],
+          jsonMode: false,
+          temperature: 0.2,
+          maxOutputTokens: 2048,
+          thinkingLevel: 'none',
+          preferredModels,
+          enableGoogleSearch: true,
+          timeoutMs: 18000,
+        });
+        const parsed = extractJsonObject(groundedRes?.text);
+        if (parsed && (parsed.characterName || parsed.anatomy)) {
+          console.log(`[CharacterDeepCheck] Researched "${parsed.characterName || prompt}" with Google Search Grounding (${groundedRes.modelUsed || primaryModel})`);
+          return parsed;
+        }
+      } catch (_) {}
+    }
 
-    // 2. Secondary fallback: standard JSON call without Search Grounding
+    // 2. Fast structured JSON Character Sheet extraction directly from user prompt (+ reference image)
     const fallbackRes = await callGeminiModel({
       deps,
       systemInstruction,
@@ -101,11 +104,11 @@ Selected Visual Template: "${format}"`;
       maxOutputTokens: 2048,
       thinkingLevel: 'none',
       preferredModels,
-      timeoutMs: 12000,
+      timeoutMs: 20000,
     });
     const parsedFallback = extractJsonObject(fallbackRes?.text);
     if (parsedFallback) {
-      console.log(`[CharacterDeepCheck] Researched "${parsedFallback.characterName || prompt}" via Gemini fallback`);
+      console.log(`[CharacterDeepCheck] Built character sheet "${parsedFallback.characterName || prompt.slice(0, 40)}" for template "${format}"`);
       return parsedFallback;
     }
   } catch (err) {
