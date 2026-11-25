@@ -504,6 +504,22 @@ export function buildZAnimatorPromptContext({
         if (idLower === 'suspense-series-reel') score += 100;
         if (idLower === 'shot-composition' || idLower === 'color-motion') score += 45;
       }
+      if (format === 'textMessage') {
+        if (idLower === 'text-message-animation') score += 100;
+        if (idLower === 'short-form-video' || idLower === 'animation-principles') score += 45;
+      }
+      if (format === 'dataChart') {
+        if (idLower === 'chart-animation') score += 100;
+        if (idLower === 'animated-infographic' || idLower === 'animation-principles') score += 55;
+      }
+      if (format === 'mapStory') {
+        if (idLower === 'map-animation') score += 100;
+        if (idLower === 'vox-editorial-motion' || idLower === 'shot-composition') score += 45;
+      }
+      if (format === 'kineticType') {
+        if (idLower === 'kinetic-typography') score += 100;
+        if (idLower === 'beat-sync-editing' || idLower === 'animation-principles') score += 55;
+      }
       // Composable Motion Memory Bank routing (stacks 1 craft/kinetic/domain skill alongside the primary template skill)
       if (idLower === 'animation-principles') score += 32;
       if (idLower === 'motion-art-direction') score += 24;

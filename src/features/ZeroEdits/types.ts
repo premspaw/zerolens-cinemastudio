@@ -17,6 +17,10 @@ export type FormatType =
   | "clay3d"
   | "toon3d"
   | "storyReel2d"
+  | "textMessage"
+  | "dataChart"
+  | "mapStory"
+  | "kineticType"
   | "motion3d"
   | "stickman"
   | "fable_cutout_story"
@@ -452,6 +456,34 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "Flat night-noir 2D suspense series with calm push-ins, location-locked palettes, ticking countdown HUD & boxless karaoke captions",
     font: "Noto Sans Devanagari, Montserrat",
   },
+  textMessage: {
+    bg: "#07090F",
+    paper: "#1E293B",
+    accent: "#2563EB",
+    effect: "Viral iMessage/WhatsApp chat story reels with animated bubbles, typing indicators & read receipts",
+    font: "Inter",
+  },
+  dataChart: {
+    bg: "#090D16",
+    paper: "#111827",
+    accent: "#38BDF8",
+    effect: "Animated bar/line charts, rolling KPI counters & high-contrast infographic storytelling",
+    font: "Montserrat, Inter",
+  },
+  mapStory: {
+    bg: "#DDE6E8",
+    paper: "#EFE9DB",
+    accent: "#D93829",
+    effect: "Vox-style animated editorial maps with dashed routes, pulsing pins & camera tracking",
+    font: "Montserrat, Inter",
+  },
+  kineticType: {
+    bg: "#0A0B0E",
+    paper: "#14161D",
+    accent: "#D5FF40",
+    effect: "High-impact rhythmic kinetic typography with spring word slams & color inversions",
+    font: "Anton, Montserrat",
+  },
   motion3d: {
     bg: "#08090C",
     paper: "#12151E",
@@ -579,6 +611,34 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Suspense 2D",
     swatch: "linear-gradient(135deg, #070B1E 0%, #6F8FE0 50%, #D7263D 100%)",
     desc: "Flat night-noir 2D suspense series with calm push-ins, evidence inserts & countdown HUD",
+  },
+  {
+    id: "textMessage",
+    label: "Text Message Story",
+    shortLabel: "Chat Story",
+    swatch: "linear-gradient(135deg, #07090F 0%, #2563EB 55%, #DC2626 100%)",
+    desc: "Viral chat story bubbles, typing indicators & dramatic twists",
+  },
+  {
+    id: "dataChart",
+    label: "Data & Chart Reel",
+    shortLabel: "Data Chart",
+    swatch: "linear-gradient(135deg, #090D16 0%, #38BDF8 55%, #22C55E 100%)",
+    desc: "Animated bar/line charts, rolling KPI counters & infographics",
+  },
+  {
+    id: "mapStory",
+    label: "Editorial Map Story",
+    shortLabel: "Map Story",
+    swatch: "linear-gradient(135deg, #DDE6E8 0%, #1F6E6C 55%, #D93829 100%)",
+    desc: "Animated route maps, pulsing pins & smooth camera pans",
+  },
+  {
+    id: "kineticType",
+    label: "Kinetic Typography",
+    shortLabel: "Kinetic Type",
+    swatch: "linear-gradient(135deg, #0A0B0E 0%, #D5FF40 55%, #DC2626 100%)",
+    desc: "Bold rhythmic kinetic typography with word slams & color flips",
   },
   {
     id: "motion3d",

@@ -22,6 +22,12 @@ import { buildMascot3dFallbackCode } from './mascot3d/mascot3dFallback.js';
 import { buildDeviceMockup3dFallbackCode } from './deviceMockup3d/deviceMockup3dFallback.js';
 import { buildUniversalExplainerFallbackCode } from './universalExplainer/universalExplainerFallback.js';
 import { buildStoryReel2dFallbackCode } from './storyReel2d/storyReel2dFallback.js';
+import {
+  buildTextMessageFallbackCode,
+  buildDataChartFallbackCode,
+  buildMapStoryFallbackCode,
+  buildKineticTypeFallbackCode,
+} from './motionBank/motionBankFallbacks.js';
 
 const CUSTOM_MANIFESTS = new Map();
 
@@ -646,6 +652,167 @@ registerTemplateManifest({
     { id: 3, start: 5.52, end: 8.0, headline: 'BAGAL MEIN KAUN', script: 'Meri bagal mein kaun?' },
   ],
   fallbackBuilder: buildStoryReel2dFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'textMessage',
+  label: 'Text Message Story',
+  shortLabel: 'Chat Story',
+  category: 'Character & Story',
+  tagline: 'Viral iMessage/WhatsApp chat story reels with animated bubbles, typing indicators, read receipts & dramatic twists.',
+  swatch: 'linear-gradient(135deg, #07090F 0%, #2563EB 55%, #DC2626 100%)',
+  accent: '#2563EB',
+  skill: '.agents/skills/motion-bank/text-message-animation/SKILL.md',
+  files: [
+    'server/routes/edits/templates/motionBank/motionBankFallbacks.js',
+    '.agents/skills/motion-bank/text-message-animation/SKILL.md',
+  ],
+  keywordsRegex: /\b(text\s+message|chat\s+story|imessage|whatsapp\s+story|dm\s+story|sms\s+story)\b/i,
+  theme: {
+    name: 'Text Message Story (Chat Drama Reel)',
+    bg: '#07090F',
+    paper: '#1E293B',
+    ink: '#FFFFFF',
+    accent: '#2563EB',
+    secondary: '#DC2626',
+    muted: '#94A3B8',
+    border: 'rgba(255,255,255,0.12)',
+    fontDisplay: "'Inter', 'Plus Jakarta Sans', sans-serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Realistic dark-mode chat story UI with spring-popping message bubbles, live 3-dot typing indicators, timestamps, read receipts, and suspense reveals',
+  },
+  direction: `### VISUAL SYSTEM: TEXT MESSAGE STORY (CHAT DRAMA REEL)
+- Render a clean full-bleed mobile messaging UI (contact header, active dot, timestamp divider, left/right rounded chat bubbles popping in with spring overshoot, animated 3-dot typing indicator between beats, and high-contrast red alert twist bubble).`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second suspense Text Message Story: late-night chat warning not to open the front door',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.2, headline: 'LATE NIGHT TEXT', script: 'Are you still awake? Yeah, why?' },
+    { id: 2, start: 2.2, end: 4.2, headline: 'DONT OPEN IT', script: 'Dont open the front door. Wait, who is outside?' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'CHECK CAMERA', script: 'Check your camera. NOW.' },
+  ],
+  fallbackBuilder: buildTextMessageFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'dataChart',
+  label: 'Data & Chart Reel',
+  shortLabel: 'Data Chart',
+  category: 'Editorial & Minimal',
+  tagline: 'Animated bar/line charts, rolling KPI counters & high-contrast infographic storytelling for finance, SaaS & stats.',
+  swatch: 'linear-gradient(135deg, #090D16 0%, #38BDF8 55%, #22C55E 100%)',
+  accent: '#38BDF8',
+  skill: '.agents/skills/motion-bank/chart-animation/SKILL.md',
+  files: [
+    'server/routes/edits/templates/motionBank/motionBankFallbacks.js',
+    '.agents/skills/motion-bank/chart-animation/SKILL.md',
+    '.agents/skills/motion-bank/animated-infographic/SKILL.md',
+  ],
+  keywordsRegex: /\b(data\s+chart|chart\s+reel|bar\s+chart|infographic\s+reel|revenue\s+chart|stats\s+video|kpi\s+animation)\b/i,
+  theme: {
+    name: 'Data & Chart Reel (Animated Infographics)',
+    bg: '#090D16',
+    paper: '#111827',
+    ink: '#FFFFFF',
+    accent: '#38BDF8',
+    secondary: '#22C55E',
+    muted: '#94A3B8',
+    border: 'rgba(56,189,248,0.28)',
+    fontDisplay: "'Montserrat', 'Inter', sans-serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Clean dark-slate data journalism stage with rolling tabular KPI counters, staggered growing bar charts, animated trend curves, and crisp data callouts',
+  },
+  direction: `### VISUAL SYSTEM: DATA & CHART REEL (ANIMATED INFOGRAPHICS)
+- Build crisp, legible animated charts (bars, trend lines, donuts, comparisons) with rolling tabular numbers, clean gridlines, and high-contrast accent highlights grounded strictly in the user's real numbers.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second Data & Chart Reel showcasing +312% quarterly revenue growth across Q1 to Q4',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: '+312% GROWTH', script: 'Annual revenue velocity accelerates quarter over quarter.' },
+    { id: 2, start: 2.0, end: 4.2, headline: 'Q1 TO Q4 SURGE', script: 'From 28M in Q1 to 96M in Q4.' },
+    { id: 3, start: 4.2, end: 6.0, headline: 'DATA THAT MOVES', script: 'Studio-grade animated charts at 60 FPS.' },
+  ],
+  fallbackBuilder: buildDataChartFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'mapStory',
+  label: 'Editorial Map Story',
+  shortLabel: 'Map Story',
+  category: 'Editorial & Minimal',
+  tagline: 'Vox-style animated maps with dashed flight/trade routes, pulsing city pins, camera zoom-pans & distance counters.',
+  swatch: 'linear-gradient(135deg, #DDE6E8 0%, #1F6E6C 55%, #D93829 100%)',
+  accent: '#D93829',
+  skill: '.agents/skills/motion-bank/map-animation/SKILL.md',
+  files: [
+    'server/routes/edits/templates/motionBank/motionBankFallbacks.js',
+    '.agents/skills/motion-bank/map-animation/SKILL.md',
+  ],
+  keywordsRegex: /\b(map\s+story|map\s+animation|route\s+map|geopolit|flight\s+route|travel\s+map|vox\s+map)\b/i,
+  theme: {
+    name: 'Editorial Map Story (Animated Route Maps)',
+    bg: '#DDE6E8',
+    paper: '#EFE9DB',
+    ink: '#181816',
+    accent: '#D93829',
+    secondary: '#1F6E6C',
+    muted: '#64748B',
+    border: 'rgba(15,23,42,0.12)',
+    fontDisplay: "'Montserrat', 'Inter', sans-serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'Archival cartographic map stage with animated route paths, pulsing location pins, smooth camera zoom-pans, and live distance/stat banners',
+  },
+  direction: `### VISUAL SYSTEM: EDITORIAL MAP STORY (ANIMATED ROUTE MAPS)
+- Render crisp cartographic landmasses, subtle lat/long gridlines, animated strokeDashoffset route paths, pulsing origin/destination pins, smooth camera zoom-pan tracking the route, and clean editorial header callouts.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second Editorial Map Story tracing an animated route from Mumbai to London across 7,195 km',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.2, headline: 'DEPART MUMBAI', script: 'Origin pin locks in as the route begins.' },
+    { id: 2, start: 2.2, end: 4.4, headline: '7,195 KM ROUTE', script: 'Smooth camera tracking follows the animated corridor.' },
+    { id: 3, start: 4.4, end: 6.0, headline: 'ARRIVE LONDON', script: 'Destination callout locks with editorial precision.' },
+  ],
+  fallbackBuilder: buildMapStoryFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'kineticType',
+  label: 'Kinetic Typography',
+  shortLabel: 'Kinetic Type',
+  category: 'High Impact',
+  tagline: 'Bold rhythmic kinetic typography with spring word slams, color-inverting beats & razor-sharp pacing.',
+  swatch: 'linear-gradient(135deg, #0A0B0E 0%, #D5FF40 55%, #DC2626 100%)',
+  accent: '#D5FF40',
+  skill: '.agents/skills/motion-bank/kinetic-typography/SKILL.md',
+  files: [
+    'server/routes/edits/templates/motionBank/motionBankFallbacks.js',
+    '.agents/skills/motion-bank/kinetic-typography/SKILL.md',
+  ],
+  keywordsRegex: /\b(kinetic\s+type|kinetic\s+typography|bold\s+text\s+reel|text\s+animation\s+reel|word\s+slam)\b/i,
+  theme: {
+    name: 'Kinetic Typography (High-Impact Type Motion)',
+    bg: '#0A0B0E',
+    paper: '#14161D',
+    ink: '#FFFFFF',
+    accent: '#D5FF40',
+    secondary: '#DC2626',
+    muted: '#94A3B8',
+    border: 'rgba(213,255,64,0.35)',
+    fontDisplay: "'Anton', 'Montserrat', sans-serif",
+    fontSans: "'Inter', system-ui, sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: 'High-impact kinetic typography with spring overshoot word slams, beat-synced background color inversions, geometric accent bars, and rhythmic pacing',
+  },
+  direction: `### VISUAL SYSTEM: KINETIC TYPOGRAPHY (HIGH-IMPACT TYPE MOTION)
+- Let oversized, high-contrast typography own the stage: snappy spring entrances, beat-locked background color inversions (#0A0B0E <-> #D5FF40), sweeping geometric accent rules, and strict safe-zone wrapping.`,
+  demoDurationSec: 6,
+  samplePrompt: '6-second Kinetic Typography reel: STOP SCROLLING. WORDS THAT MOVE. BUILT AT 60 FPS.',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.0, headline: 'STOP SCROLLING', script: 'Stop scrolling.' },
+    { id: 2, start: 2.0, end: 4.0, headline: 'WORDS THAT MOVE', script: 'Words that move.' },
+    { id: 3, start: 4.0, end: 6.0, headline: 'BUILT AT 60 FPS', script: 'Built at 60 FPS.' },
+  ],
+  fallbackBuilder: buildKineticTypeFallbackCode,
 });
 
 
