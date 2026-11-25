@@ -752,7 +752,7 @@ export function createRenderExportRouter(ctx) {
           soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
           soundEffectsEnabled: Boolean(soundEffectsEnabled),
           sfxMixV: 2,
-          renderQualityV: 3,
+          renderQualityV: 4,
           mobileFriendly: Boolean(mobileFriendly),
         })
       )

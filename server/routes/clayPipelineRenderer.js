@@ -842,9 +842,10 @@ export async function renderClayReelToMp4({
   _activeRenderContexts += 1;
   const baseVpW = width >= height ? 640 : 360;
   const baseVpH = width >= height ? 360 : 640;
+  const captureScale = Math.max(1, width / baseVpW);
   const context = await browser.newContext({
     viewport: { width: baseVpW, height: baseVpH },
-    deviceScaleFactor: Math.max(1, Math.round(width / baseVpW)),
+    deviceScaleFactor: Math.max(1, Math.round(captureScale)),
   });
   const consoleErrors = [];
   const networkRequests = [];
@@ -953,10 +954,14 @@ export async function renderClayReelToMp4({
           }, t);
           let buf;
           if (cdp) {
-            const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 95 });
+            const shot = await cdp.send('Page.captureScreenshot', {
+              format: 'jpeg',
+              quality: 95,
+              clip: { x: 0, y: 0, width: baseVpW, height: baseVpH, scale: captureScale },
+            });
             buf = Buffer.from(shot.data, 'base64');
           } else {
-            buf = await p.screenshot({ type: 'jpeg', quality: 95 });
+            buf = await p.screenshot({ type: 'jpeg', quality: 95, scale: 'device' });
           }
           if (i === thumbIdx) {
             try { fs.writeFileSync(thumbnailPath, buf); } catch (_) {}
