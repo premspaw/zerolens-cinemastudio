@@ -21,6 +21,7 @@ import { buildGourmetDishFallbackCode } from './gourmetDish/gourmetDishFallback.
 import { buildMascot3dFallbackCode } from './mascot3d/mascot3dFallback.js';
 import { buildDeviceMockup3dFallbackCode } from './deviceMockup3d/deviceMockup3dFallback.js';
 import { buildUniversalExplainerFallbackCode } from './universalExplainer/universalExplainerFallback.js';
+import { buildStoryReel2dFallbackCode } from './storyReel2d/storyReel2dFallback.js';
 
 const CUSTOM_MANIFESTS = new Map();
 
@@ -593,6 +594,48 @@ registerTemplateManifest({
     { id: 3, start: 4.2, end: 6.0, headline: '+84% RETENTION LIFT', script: 'Rolling proof counters built for 15s hooks to 90s deep guides.' },
   ],
   fallbackBuilder: buildUniversalExplainerFallbackCode,
+});
+
+registerTemplateManifest({
+  id: 'storyReel2d',
+  label: '2D Story Reel',
+  shortLabel: '2D Story',
+  category: 'Character & Story',
+  tagline: '2D procedural vector-cutout & puppet-rigged thriller/drama reels with 2.5D depth blur, legible phone/UI inserts & beat-synced camera zooms.',
+  swatch: 'linear-gradient(135deg, #0F172A 0%, #F5A623 55%, #DC2626 100%)',
+  accent: '#F5A623',
+  skill: '.agents/skills/2d-story-reel-cinematography/SKILL.md',
+  files: [
+    'server/routes/edits/templates/storyReel2d/storyReel2dFallback.js',
+    '.agents/skills/2d-story-reel-cinematography/SKILL.md',
+  ],
+  keywordsRegex: /\b(2d\s+story\s+reel|storyreel2d|vector[\s-]*cutout\s+story|puppet[\s-]*rigged\s+2d|2\.5d\s+story|hindi\s+thriller\s+reel|suspense\s+story\s+reel)\b/i,
+  theme: {
+    name: '2D Story Reel (2.5D Vector-Cutout Cinematography)',
+    bg: '#0F172A',
+    paper: '#1E293B',
+    ink: '#FFFFFF',
+    accent: '#F5A623',
+    secondary: '#DC2626',
+    muted: '#94A3B8',
+    border: 'rgba(255, 255, 255, 0.16)',
+    fontDisplay: "'Montserrat', 'Poppins', 'Inter', sans-serif",
+    fontSans: "'Inter', 'Plus Jakarta Sans', sans-serif",
+    fontMono: "'JetBrains Mono', monospace",
+    effect: '2D procedural vector-cutout and puppet-rigged storytelling with 2px-4px ink outlines, soft radial shading, 2.5D Gaussian background blur, dark edge vignettes, multi-angle framing, diegetic phone/UI inserts, and beat-synced camera zooms',
+  },
+  direction: `### VISUAL SYSTEM: 2D STORY REEL CINEMATOGRAPHY (2.5D VECTOR-CUTOUT & PUPPET RIGGING)
+- **Crisp Ink-Outlined 2D + Soft Radial Shading**: Every character and prop uses clean 2px-4px dark ink outlines (#111111) with 2-3 tone fills + soft radial shading, dark edge vignette (rgba(0,0,0,0.65-0.80)), and directional light cones (moonlight, doorway glow, phone glow).
+- **2.5D Depth-of-Field Blur**: Separate foreground, midground (hero), and background layers; apply subtle Gaussian blur (4-8px) to distant backgrounds while keeping characters and diegetic UI razor-sharp.
+- **Multi-Angle 2D Framing & Beat-Synced Camera**: Switch every 2-4s between top-down/bird's-eye, 1-point vanishing perspective corridors/roads, expressive close-up portraits (blinking eyes, darting pupils, locked cultural markers), and legible diegetic phone/app/evidence inserts using pan_reveal, slow_push, punch_zoom, and micro_shake.`,
+  demoDurationSec: 8,
+  samplePrompt: '8-second suspense 2D Story Reel: midnight incoming call on Neha’s phone, wet footprints down a rainy hallway, and a sealed evidence bag reveal',
+  sampleBeats: [
+    { id: 1, start: 0, end: 2.8, headline: 'MIDNIGHT CALL', script: 'Us raat phone baja... aur call kat gaya.' },
+    { id: 2, start: 2.8, end: 5.4, headline: 'WET FOOTPRINTS', script: 'Darwaze par geele kadam... koi andar aaya tha.' },
+    { id: 3, start: 5.4, end: 8.0, headline: 'SEALED EVIDENCE', script: 'Evidence bag mein wahi phone tha!' },
+  ],
+  fallbackBuilder: buildStoryReel2dFallbackCode,
 });
 
 

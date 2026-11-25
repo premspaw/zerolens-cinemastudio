@@ -16,6 +16,7 @@ export type FormatType =
   | "glass"
   | "clay3d"
   | "toon3d"
+  | "storyReel2d"
   | "motion3d"
   | "stickman"
   | "fable_cutout_story"
@@ -444,6 +445,13 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     effect: "Three.js cel-shaded 3D story world with parallax ridges, orbiting cameras & ink outlines",
     font: "Nunito, Plus Jakarta Sans",
   },
+  storyReel2d: {
+    bg: "#0F172A",
+    paper: "#1E293B",
+    accent: "#F5A623",
+    effect: "2D vector-cutout & puppet-rigged storytelling with 2.5D depth blur, legible UI/prop inserts & beat-synced camera zooms",
+    font: "Montserrat, Inter",
+  },
   motion3d: {
     bg: "#08090C",
     paper: "#12151E",
@@ -564,6 +572,13 @@ export const FORMAT_OPTIONS: {
     shortLabel: "Toon 3D",
     swatch: "linear-gradient(135deg, #FFF6E3 0%, #E8644A 52%, #1B1330 100%)",
     desc: "Three.js cel-shaded 3D story world with parallax ridges & orbiting cameras",
+  },
+  {
+    id: "storyReel2d",
+    label: "2D Story Reel",
+    shortLabel: "2D Story",
+    swatch: "linear-gradient(135deg, #0F172A 0%, #F5A623 55%, #DC2626 100%)",
+    desc: "2D vector-cutout & puppet-rigged drama/thriller reels with 2.5D depth blur & UI inserts",
   },
   {
     id: "motion3d",
