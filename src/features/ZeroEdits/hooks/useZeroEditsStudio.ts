@@ -2526,15 +2526,11 @@ export function useZeroEditsStudio() {
               data.aspectRatio || aspectRatio
             } scenes (${Math.round(
               data.duration || 15
-            )}s) using ${
-              isStory2 ? "Nano Banana 2 Lite" : "Nano Banana 2"
-            } (${
-              data.imageModel || "gemini-3.1-flash-lite-image"
-            }) with ${
+            )}s) with ${
               isStory2
                 ? "story-driven timing, per-scene cinematic camera & parallax"
                 : "2.5D Ken Burns camera"
-            }, Gemini TTS voiceover.`,
+            } and AI voiceover.`,
             beats,
             ...(data.tokenUsage ? { tokenUsage: data.tokenUsage } : {}),
             ...(data.shortsCharged !== undefined ? { shortsCharged: data.shortsCharged } : {}),
@@ -2929,7 +2925,7 @@ export function useZeroEditsStudio() {
               grounding: json.data.grounding || null,
               urlContext: json.data.urlContext || null,
             },
-            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes (Hydrogen). Now ${engine === "hydrogen" ? "Hydrogen" : "Neon"} is synthesizing the 60fps animation...${groundingNote}`,
+            text: `✨ Directed ${generatedBeats.length} **${lockedFormat}** scenes. Synthesizing your high-definition animation...${groundingNote}`,
           });
 
           setGeneratingStep(`Coding 60fps ${lockedFormat} animations...`);
@@ -2990,21 +2986,21 @@ export function useZeroEditsStudio() {
                 qualityNote: codeJson.data.qualityNote || undefined,
                 text: `✨ ${
                   format === "auto" ? `AI Decides → **${lockedFormat}**: ` : ""
-                }Synthesized your continuous 60fps **${lockedFormat}** video reel with **${engineBadgeText}**! Watch it in the preview or inspect each scene below.${codeJson.data.qualityNote ? `\n\n⚠️ ${codeJson.data.qualityNote}` : ""}`,
+                }Synthesized your continuous **${lockedFormat}** video reel! Watch it in the preview or inspect each scene below.${codeJson.data.qualityNote ? `\n\n⚠️ ${codeJson.data.qualityNote}` : ""}`,
               });
               setCodeModalContent(codeJson.data.code);
               setIsMobilePreviewOpen(true);
             } else {
-              throw new Error(codeJson.error || "Hydrogen did not return animation code.");
+              throw new Error(codeJson.error || "Animation synthesis did not return code.");
             }
           } catch (codeErr: any) {
-            console.warn("Hydrogen code synthesis error:", codeErr);
+            console.warn("Animation code synthesis error:", codeErr);
             updateMessage(typingMessage.id, {
               generationStatus: "error",
               text: "Your storyboard is saved. Zee needs another try to finish the preview.",
               generationError:
                 codeErr.message ||
-                "Hydrogen could not be reached. Your storyboard is saved below; retry the video.",
+                "Animation engine could not be reached. Your storyboard is saved below; retry the video.",
             });
           }
         } else {
@@ -3216,7 +3212,7 @@ export function useZeroEditsStudio() {
           }
         }
 
-        setGeneratingStep("Uploading video for Gemini 4 Argon analysis...");
+        setGeneratingStep("Uploading video for AI analysis...");
 
         const response = await fetch(getApiUrl("/api/pipeline-b/upload"), {
           method: "POST",
@@ -3243,7 +3239,7 @@ export function useZeroEditsStudio() {
 
         const runId = data.runId || clientRunId;
         updateMessage(botMsgId, { pipelineBRunId: runId });
-        setGeneratingStep("Gemini 4 Argon: Analyzing speech boundaries & candidate cuts...");
+        setGeneratingStep("Analyzing speech boundaries & candidate cuts...");
 
         // Poll Pipeline B status until completed or error
         const { st, rId, pausedForReview, statusData } = await new Promise<{
@@ -3315,7 +3311,7 @@ export function useZeroEditsStudio() {
                 } else if (curStage === "MEDIA_PROBING") {
                   setGeneratingStep("Checking media metadata & audio tracks...");
                 } else if (curStage === "ARGON_ANALYZING") {
-                  setGeneratingStep("Gemini 4 Argon: Analyzing speech boundaries & story structure...");
+                  setGeneratingStep("Analyzing speech boundaries & story structure...");
                 } else if (curStage === "CUTTING_CLEAN_VIDEO") {
                   setGeneratingStep("Frame-accurate cutting clean video & removing stumbles...");
                 } else if (curStage === "QA_AUDITING") {
@@ -3457,32 +3453,32 @@ export function useZeroEditsStudio() {
         }
         if (audit?.argonMode === "fallback") {
           fallbackNotes.push(
-            `Argon Director fallback${isAdminUser && audit.argonError ? `: ${audit.argonError}` : " (used default cut/caption plan)"}`
+            `Director fallback${isAdminUser && audit.argonError ? `: ${audit.argonError}` : " (used default cut/caption plan)"}`
           );
         }
         if (audit?.motionOverlayError || !resolvedSparkCode || resolvedSparkCode.trim().length <= 30) {
           fallbackNotes.push(
-            `Hydrogen Motion Overlay missing${isAdminUser && audit?.motionOverlayError ? `: ${audit.motionOverlayError}` : ""}`
+            `Motion overlay missing${isAdminUser && audit?.motionOverlayError ? `: ${audit.motionOverlayError}` : ""}`
           );
         } else if (audit?.hydrogenFallbacks > 0) {
           const detail =
             isAdminUser && Array.isArray(audit.hydrogenErrors) && audit.hydrogenErrors.length > 0
               ? `: ${audit.hydrogenErrors.map((e: any) => `Scene ${e.scene ?? "?"} (${e.event}): ${e.error}`).join("; ")}`
               : "";
-          fallbackNotes.push(`Hydrogen fell back to Tier-2 SVG on ${audit.hydrogenFallbacks} beat(s)${detail}`);
+          fallbackNotes.push(`Motion overlay fell back to simplified visuals on ${audit.hydrogenFallbacks} beat(s)${detail}`);
         }
         if (isAdminUser && audit?.framingMode === "fallback" && audit?.framingError) {
           fallbackNotes.push(`Framing fallback: ${audit.framingError}`);
         }
         if (audit?.ffmpegFallback) {
           fallbackNotes.push(
-            `FFmpeg cut fallback${isAdminUser && audit.ffmpegError ? `: ${audit.ffmpegError}` : ""}`
+            `Video cut fallback${isAdminUser && audit.ffmpegError ? `: ${audit.ffmpegError}` : ""}`
           );
         }
         const completionText =
           fallbackNotes.length > 0
             ? `⚠️ Zee finished your reel with fallback(s):\n• ${fallbackNotes.join("\n• ")}`
-            : `✨ Zee finished your reel with Argon + Hydrogen!`;
+            : `✨ Zee finished your reel!`;
 
         if (pausedForReview) {
           updateMessage(botMsgId, {

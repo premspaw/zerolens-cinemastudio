@@ -752,6 +752,7 @@ export function createRenderExportRouter(ctx) {
           soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || '') : '',
           soundEffectsEnabled: Boolean(soundEffectsEnabled),
           sfxMixV: 2,
+          renderQualityV: 3,
           mobileFriendly: Boolean(mobileFriendly),
         })
       )
@@ -874,8 +875,8 @@ export function createRenderExportRouter(ctx) {
             sparkCode: sparkCode || undefined,
             storyboard: effectiveStoryboard,
             mixWavPath: hasExternalAudio ? null : mixWavPath,
-            width: isLandscape ? 1280 : 720,
-            height: isLandscape ? 720 : 1280,
+            width: isLandscape ? 1920 : 1080,
+            height: isLandscape ? 1080 : 1920,
             fps,
             duration: durNum,
             mobileFriendly,
@@ -965,7 +966,7 @@ export function createRenderExportRouter(ctx) {
                     '-filter_complex', filters.join(';'),
                     '-map', '0:v', '-map', '[aout]',
                     '-c:v', 'copy',
-                    '-c:a', 'aac', '-b:a', mobileFriendly ? '128k' : '192k',
+                    '-c:a', 'aac', '-b:a', '192k',
                     '-t', String(durNum),
                     '-movflags', '+faststart',
                     muxedOutPath
@@ -1295,6 +1296,20 @@ export function createRenderExportRouter(ctx) {
         const stream = fs.createReadStream(filePath, { start, end });
         req.on('close', () => stream.destroy());
         return stream.pipe(res);
+      }
+
+      // Guard against Cloud Run's 32 MiB HTTP/1.1 non-ranged response cap by redirecting large 1080p MP4s to R2
+      if (
+        req.method !== 'HEAD' &&
+        stat.size > 24 * 1024 * 1024 &&
+        typeof storage?.isR2Configured === 'function' &&
+        storage.isR2Configured() &&
+        typeof storage?.getPublicUrl === 'function'
+      ) {
+        const r2Url = storage.getPublicUrl(`renders/${safeHash}.mp4`);
+        if (r2Url) {
+          return res.redirect(302, r2Url);
+        }
       }
 
       res.setHeader('Content-Length', stat.size);

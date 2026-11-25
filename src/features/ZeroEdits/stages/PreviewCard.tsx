@@ -180,7 +180,7 @@ export default function PreviewCard({
       beats,
       format,
       duration: durationNum,
-      fps: 24,
+      fps: 30,
       aspectRatio,
       audioTracks: audioTracksPayload,
       soundEffectsUrl: soundEffectsEnabled ? (soundEffectsUrl || "") : "",

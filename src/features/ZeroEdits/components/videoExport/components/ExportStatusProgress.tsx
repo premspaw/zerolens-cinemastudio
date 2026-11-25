@@ -140,7 +140,7 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
                 ? "Exporting edited video..."
                 : phase === "composing"
                 ? "Composing full animation from scenes…"
-                : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Starting Remotion render..." : !usedFallback && hasSparkCode ? (progress < 90 ? "Rendering with Remotion..." : "Finalising MP4...") : `Rendering Frame ${currentFrame} / ${totalFrames}`}
+                : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Starting HD render..." : !usedFallback && hasSparkCode ? (progress < 90 ? "Rendering HD video..." : "Finalising MP4...") : `Rendering Frame ${currentFrame} / ${totalFrames}`}
             </span>
             {!pipelineBRunId && (!hasSparkCode || usedFallback || hasMeasuredRemotionProgress) && <span className="font-bold text-[#D5FF40]">{progress}%</span>}
           </div>
@@ -158,7 +158,7 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
               ? "Preparing the edited video file..."
               : phase === "composing"
               ? "Building the exact animation you see in the preview…"
-              : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Remotion is preparing the composition..." : !usedFallback && hasSparkCode ? "Frame-accurate Remotion render" : "Encoding canvas fallback"}
+              : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Preparing high-definition video..." : !usedFallback && hasSparkCode ? "Frame-accurate HD render" : "Encoding canvas fallback"}
           </div>
         </div>
       ) : (

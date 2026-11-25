@@ -701,8 +701,8 @@ export async function renderClayReelToMp4({
   sparkCode = '',
   mixWavPath = null,
   outDir = null,
-  width = 720,
-  height = 1280,
+  width = 1080,
+  height = 1920,
   fps = 30,
   duration: explicitDuration = null,
   mobileFriendly = false,
@@ -788,9 +788,9 @@ export async function renderClayReelToMp4({
     '-i', '-',
   ];
   const videoEncodeArgs = mobileFriendly
-    ? getH264VideoEncodeArgs({ preset: 'ultrafast', crf: 23, profile: 'high', threads: ffmpegThreads, ffmpegBin })
-    : getH264VideoEncodeArgs({ preset: 'ultrafast', crf: 19, profile: 'high', threads: ffmpegThreads, ffmpegBin });
-  const audioBitrate = mobileFriendly ? '128k' : '160k';
+    ? getH264VideoEncodeArgs({ preset: 'fast', crf: 19, profile: 'high', threads: ffmpegThreads, ffmpegBin })
+    : getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high', threads: ffmpegThreads, ffmpegBin });
+  const audioBitrate = '192k';
 
   if (mixWavPath && fs.existsSync(mixWavPath)) {
     ffArgs.push(
@@ -953,10 +953,10 @@ export async function renderClayReelToMp4({
           }, t);
           let buf;
           if (cdp) {
-            const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 82 });
+            const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 95 });
             buf = Buffer.from(shot.data, 'base64');
           } else {
-            buf = await p.screenshot({ type: 'jpeg', quality: 82 });
+            buf = await p.screenshot({ type: 'jpeg', quality: 95 });
           }
           if (i === thumbIdx) {
             try { fs.writeFileSync(thumbnailPath, buf); } catch (_) {}

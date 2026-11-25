@@ -506,7 +506,7 @@ export const useVideoExportState = ({
             galleryBrollSegments: galleryBrollSegments.filter((segment) => segment.assetUrl),
             duration: totalDuration,
             aspectRatio,
-            fps: 24,
+            fps: 30,
             soundEffectsEnabled,
             topic,
             backgroundVideoUrl: pipelineBVideoUrl || undefined,
@@ -831,7 +831,7 @@ export const useVideoExportState = ({
 
               if (!videoStarted) {
                 parseEvents(pending);
-                throw new Error(renderFailure || "Remotion did not return a rendered video.");
+                throw new Error(renderFailure || "Video renderer did not return a file. Please try again.");
               }
 
               const blobParts: BlobPart[] = videoChunks.map((chunk) => {

@@ -72,8 +72,8 @@ app.post(
       if (!html && !sparkCode) {
         return res.status(400).json({ success: false, error: 'Missing html or sparkCode' });
       }
-      const width = Math.max(360, Math.min(2160, Number(req.body?.width) || 720));
-      const height = Math.max(360, Math.min(3840, Number(req.body?.height) || 1280));
+      const width = Math.max(360, Math.min(2160, Number(req.body?.width) || 1080));
+      const height = Math.max(360, Math.min(3840, Number(req.body?.height) || 1920));
       const fps = Math.max(24, Math.min(60, Number(req.body?.fps) || 30));
       const duration = Math.max(2, Math.min(90, Number(req.body?.duration) || 10));
       const mobileFriendly = req.body?.mobileFriendly === '1' || req.body?.mobileFriendly === 'true';
