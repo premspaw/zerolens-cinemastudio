@@ -385,9 +385,9 @@ export default function Pip({
       const dx = (e.clientX - centerX) / (rect.width || 1);
       const dy = (e.clientY - centerY) / (rect.height || 1);
 
-      const clamp = (v: number) => Math.max(-1, Math.min(1, v * 2.2));
-      const tx = (clamp(dx) * 7.5).toFixed(1);
-      const ty = (clamp(dy) * 6.5).toFixed(1);
+      const clamp = (v: number) => Math.max(-1, Math.min(1, v * 1.8));
+      const tx = (clamp(dx) * 4.2).toFixed(1);
+      const ty = (clamp(dy) * 3.5).toFixed(1);
 
       lookRef.current.style.transform = `translate(${tx}px, ${ty}px)`;
     };
@@ -683,14 +683,12 @@ export default function Pip({
         )}
 
         {currentMood === "concerned" && (
-          <>
-            <path
-              className="pip-sweat"
-              d="M174 52C174 52 166 64 166 69C166 73.5 169.6 77 174 77C178.4 77 182 73.5 182 69C182 64 174 52 174 52Z"
-              fill="#38BDF8"
-            />
-            <text className="pip-alert" x="192" y="54">!</text>
-          </>
+          <path
+            className="pip-sweat"
+            d="M174 54C174 54 167 64 167 68.5C167 72.5 170.1 75.5 174 75.5C177.9 75.5 181 72.5 181 68.5C181 64 174 54 174 54Z"
+            fill="#38BDF8"
+            opacity="0.88"
+          />
         )}
 
         {currentMood === "excited" && (
@@ -806,69 +804,102 @@ export default function Pip({
                   : undefined
               }
             >
-              {/* Cute Tiny Eyes */}
+              {/* Soft Rosy Cheeks */}
+              <ellipse
+                cx="66"
+                cy="110"
+                rx="9"
+                ry="5.2"
+                fill="#FFB7AA"
+                opacity={currentMood === "happy" || currentMood === "excited" ? "0.74" : "0.52"}
+              />
+              <ellipse
+                cx="144"
+                cy="110"
+                rx="9"
+                ry="5.2"
+                fill="#FFB7AA"
+                opacity={currentMood === "happy" || currentMood === "excited" ? "0.74" : "0.52"}
+              />
+
+              {/* Big Cute Glossy Eyes */}
               <g ref={lookRef} className="pip-look">
                 <g
                   className="pip-eye"
                   transform={
                     currentMood === "thinking"
-                      ? "translate(3 -4)"
+                      ? "translate(2 -2.5)"
                       : currentMood === "writing" || currentMood === "reading"
-                      ? "translate(4 4)"
+                      ? "translate(2.5 2.5)"
                       : undefined
                   }
                 >
                   {currentMood === "happy" || currentMood === "excited" ? (
                     <>
-                      <path d="M81 97Q87 89 93 97" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
-                      <path d="M117 97Q123 89 129 97" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
+                      <path d="M72 96 Q82 83 92 96" fill="none" stroke={I} strokeWidth="4.6" strokeLinecap="round" />
+                      <path d="M118 96 Q128 83 138 96" fill="none" stroke={I} strokeWidth="4.6" strokeLinecap="round" />
                     </>
                   ) : currentMood === "sleeping" ? (
                     <>
-                      <path d="M81 97Q87 103 93 97" fill="none" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
-                      <path d="M117 97Q123 103 129 97" fill="none" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
+                      <path d="M73 96 Q82 104 91 96" fill="none" stroke={I} strokeWidth="4.2" strokeLinecap="round" />
+                      <path d="M119 96 Q128 104 137 96" fill="none" stroke={I} strokeWidth="4.2" strokeLinecap="round" />
                     </>
                   ) : (
                     <>
-                      <ellipse
-                        cx="87"
-                        cy="96"
-                        rx="6"
-                        ry={currentMood === "writing" || currentMood === "reading" ? "7" : "8.5"}
-                        fill={I}
-                      />
-                      <ellipse
-                        cx="123"
-                        cy="96"
-                        rx="6"
-                        ry={currentMood === "writing" || currentMood === "reading" ? "7" : "8.5"}
-                        fill={I}
-                      />
-                      <circle cx="89" cy="92.5" r="2.2" fill={P} />
-                      <circle cx="125" cy="92.5" r="2.2" fill={P} />
+                      <g className="pip-eye-unit" style={{ transformOrigin: "82px 94px" }}>
+                        <ellipse
+                          cx="82"
+                          cy="94"
+                          rx="9.5"
+                          ry={currentMood === "writing" || currentMood === "reading" ? "10.2" : "11.5"}
+                          fill={I}
+                        />
+                        <circle cx="85.5" cy="89.5" r="3.6" fill="#FFFDF9" />
+                        <circle cx="79" cy="98.5" r="1.6" fill="#FFFDF9" opacity="0.85" />
+                      </g>
+                      <g className="pip-eye-unit" style={{ transformOrigin: "128px 94px" }}>
+                        <ellipse
+                          cx="128"
+                          cy="94"
+                          rx="9.5"
+                          ry={currentMood === "writing" || currentMood === "reading" ? "10.2" : "11.5"}
+                          fill={I}
+                        />
+                        <circle cx="131.5" cy="89.5" r="3.6" fill="#FFFDF9" />
+                        <circle cx="125" cy="98.5" r="1.6" fill="#FFFDF9" opacity="0.85" />
+                      </g>
                     </>
                   )}
                 </g>
               </g>
 
-              {/* Cute Tiny Simple Lips (changes gently by mood only, never chattering) */}
-              {(currentMood === "idle" || currentMood === "teaching") && (
-                <path d="M99 112Q105 117 111 112" fill="none" stroke={I} strokeWidth="3.4" strokeLinecap="round" />
+              {/* Cute Expressive Smile & Mouth (warm & friendly across all moods) */}
+              {(currentMood === "idle" || currentMood === "teaching" || currentMood === "listening") && (
+                <path d="M94 111 Q105 121 116 111" fill="none" stroke={I} strokeWidth="4.2" strokeLinecap="round" />
               )}
-              {(currentMood === "thinking" || currentMood === "listening" || currentMood === "idea") && (
-                <ellipse cx="105" cy="114" rx="3.2" ry="3.6" fill={I} />
+              {(currentMood === "thinking" || currentMood === "idea") && (
+                <g>
+                  <ellipse cx="105" cy="115" rx="4.6" ry="5.2" fill={I} />
+                  <ellipse cx="105" cy="117.2" rx="2.4" ry="1.8" fill="#FF8A9B" opacity="0.85" />
+                </g>
               )}
               {(currentMood === "writing" || currentMood === "reading") && (
-                <path d="M100 113Q105 116 110 113" fill="none" stroke={I} strokeWidth="3.2" strokeLinecap="round" />
+                <path d="M96 112 Q105 119 114 112" fill="none" stroke={I} strokeWidth="3.8" strokeLinecap="round" />
               )}
               {(currentMood === "happy" || currentMood === "excited") && (
-                <path d="M98 111Q105 120 112 111Z" fill={I} />
+                <g>
+                  <path d="M92 109 Q105 127 118 109 Q105 112.5 92 109 Z" fill={I} />
+                  <ellipse cx="105" cy="116.5" rx="5.5" ry="3.2" fill="#FF8A9B" />
+                </g>
               )}
               {currentMood === "concerned" && (
-                <path d="M100 116Q105 112 110 116" fill="none" stroke={I} strokeWidth="3.2" strokeLinecap="round" />
+                <g>
+                  <ellipse cx="105" cy="115" rx="4.2" ry="4.6" fill={I} />
+                  <ellipse cx="105" cy="116.8" rx="2" ry="1.4" fill="#FF8A9B" opacity="0.75" />
+                </g>
               )}
               {currentMood === "sleeping" && (
-                <path d="M100 114Q105 116 110 114" fill="none" stroke={I} strokeWidth="3.2" strokeLinecap="round" />
+                <path d="M97 113 Q105 118 113 113" fill="none" stroke={I} strokeWidth="3.6" strokeLinecap="round" />
               )}
             </g>
           )}
@@ -907,7 +938,7 @@ export default function Pip({
         @keyframes pip-ring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.45); opacity: 0; } }
         @keyframes pip-dot { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
         @keyframes pip-type { 0% { transform: scaleX(0); } 55%, 100% { transform: scaleX(1); } }
-        @keyframes pip-scan { 0%, 100% { transform: translate(-5px, 6px); } 50% { transform: translate(5px, 6px); } }
+        @keyframes pip-scan { 0%, 100% { transform: translate(-3px, 2px); } 50% { transform: translate(3px, 2px); } }
         @keyframes pip-cur { 50% { opacity: 0; } }
         @keyframes pip-pop { 0%, 100% { transform: scale(0.3); opacity: 0; } 30%, 70% { transform: scale(1); opacity: 1; } }
         @keyframes pip-zz { 0% { opacity: 0; transform: translate(0, 10px); } 50% { opacity: 1; } 100% { opacity: 0; transform: translate(10px, -14px); } }
@@ -1013,7 +1044,7 @@ export default function Pip({
         .pip-happy .pip-sh, .pip-excited .pip-sh { animation: pip-shadow 0.9s ease-in-out infinite; }
         .pip-idea .pip-bod { animation: pip-bob 1.6s ease-in-out infinite; }
         .pip-idea .pip-look { transform-origin: 105px 100px; }
-        .pip-listening .pip-look { transform-origin: 105px 100px; animation: pip-wave 2.8s ease-in-out infinite; }
+        .pip-listening .pip-look { transform-origin: 105px 100px; }
         .pip-writing .pip-bod { animation: pip-stretch 3.4s ease-in-out infinite; }
         .pip-sleeping .pip-bod { animation: pip-breathe 4s ease-in-out infinite; }
         .pip-reading .pip-bod { animation: pip-bob 2.8s ease-in-out infinite; }
@@ -1026,7 +1057,7 @@ export default function Pip({
         .pip-confetti { fill: #FDE047; animation: pip-pop 1.1s ease-in-out infinite; }
         .pip-confetti.c2 { fill: #34D399; animation-delay: 0.35s; }
 
-        .pip-idle .pip-look ellipse, .pip-listening .pip-look ellipse, .pip-teaching .pip-look ellipse { animation: pip-blink 4.2s infinite; }
+        .pip-idle .pip-eye-unit, .pip-listening .pip-eye-unit, .pip-teaching .pip-eye-unit, .pip-thinking .pip-eye-unit, .pip-idea .pip-eye-unit { animation: pip-blink 4.2s infinite; }
 
         .pip-ring { transform-origin: 105px 100px; fill: none; stroke: ${P}; stroke-width: 3; animation: pip-ring 1.9s ease-out infinite; }
         .pip-ring.r2 { animation-delay: 0.95s; }
