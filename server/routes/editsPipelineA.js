@@ -806,7 +806,7 @@ ${sfxRequested ? `3. Design rich, frame-synced **ElevenLabs Sound Effects** cues
       inlineMedia: validRefFrames,
       jsonSchema: WONDER_STORYBOARD_JSON_SCHEMA,
       jsonMode: true,
-      reasoningEffort: 'medium',
+      reasoningEffort: durationNum <= 15 ? 'low' : 'medium',
       maxOutputTokens: storyboardMaxTokens,
       temperature: 0.65,
       preferGemini: Boolean(preferGemini || engine === 'gemini' || engine === 'hydrogen' || engine === 'argon' || referenceImage),

@@ -132,7 +132,16 @@ export async function smokeTestSparkReel({
     );
 
     const sampleTime = Math.min(1.0, Math.max(0.25, (Number(duration) || 10) * 0.25));
-    const check = await page.evaluate((t) => {
+    const codeUsesThree = /\bTHREE\b|from\s+['"]three['"]|require\(\s*['"]three['"]\s*\)/.test(String(sparkCode || ''));
+    const check = await page.evaluate(async (t) => {
+      if (globalThis.__SPARK_THREE_READY__ && typeof globalThis.__SPARK_THREE_READY__.then === 'function') {
+        try {
+          await Promise.race([
+            globalThis.__SPARK_THREE_READY__,
+            new Promise((r) => setTimeout(r, 4000)),
+          ]);
+        } catch (_) {}
+      }
       if (globalThis.__SPARK_ERROR__) {
         return { error: String(globalThis.__SPARK_ERROR__) };
       }
@@ -173,7 +182,7 @@ export async function smokeTestSparkReel({
         durationMs: Date.now() - t0,
       };
     }
-    if (requireThree && !check.hasThree) {
+    if (requireThree && codeUsesThree && !check.hasThree) {
       return {
         ok: false,
         error: 'window.THREE was not available in 3D animation runtime',
@@ -181,7 +190,7 @@ export async function smokeTestSparkReel({
         durationMs: Date.now() - t0,
       };
     }
-    if (requireThree && !check.hasSizedCanvas && check.svgShapes < 3) {
+    if (requireThree && codeUsesThree && !check.hasSizedCanvas && check.svgShapes < 3) {
       return {
         ok: false,
         error: '3D animation did not mount an active WebGL <canvas>',

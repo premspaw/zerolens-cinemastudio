@@ -15,6 +15,7 @@ export { parseDataUri, extractResponseOutputText };
 
 let cachedVertexAuth = null;
 const VERTEX_PROMPT_CACHE = new Map();
+const VERTEX_FORBIDDEN_MODELS = new Map(); // modelId -> disabledUntilMs (circuit-breaks HTTP 403 models)
 
 /**
  * Normalizes Gemini 4 thinking level. Never emits `xhigh`.
@@ -354,6 +355,10 @@ export async function callGeminiModel({
       const projectId = deps.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
       const defaultRegion = deps.VERTEX_REGION || process.env.GOOGLE_VERTEX_REGION || 'us-central1';
       for (const modelId of preferredModels) {
+        const forbiddenUntil = VERTEX_FORBIDDEN_MODELS.get(modelId) || 0;
+        if (forbiddenUntil > Date.now() && preferredModels.length > 1) {
+          continue;
+        }
         try {
           // Gemini 4 Neon, Hydrogen, Carbon, and Argon are published under global.
           const region = /neon|hydrogen|carbon|argon/i.test(modelId) ? 'global' : defaultRegion;
@@ -428,6 +433,9 @@ export async function callGeminiModel({
             }
             if (!res.ok) {
               const errText = await res.text().catch(() => '');
+              if (res.status === 403) {
+                VERTEX_FORBIDDEN_MODELS.set(modelId, Date.now() + 30 * 60_000);
+              }
               throw new Error(`Vertex Gemini (${modelId}) HTTP ${res.status}: ${errText.slice(0, 240)}`);
             }
             const data = await res.json();
