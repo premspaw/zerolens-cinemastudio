@@ -201,6 +201,8 @@ export function useZeroEditsStudio() {
       return true;
     }
   });
+  const soundEffectsEnabledRef = useRef<boolean>(soundEffectsEnabled);
+  soundEffectsEnabledRef.current = soundEffectsEnabled;
 
   const toggleSoundEffects = useCallback(() => {
     setSoundEffectsEnabled((prev) => {
@@ -1311,6 +1313,7 @@ export function useZeroEditsStudio() {
 
   /** Applies rendered SFX track & folds ElevenLabs usage tokens into storyboard tokenUsage without extra billing. */
   const applySfxResultToMessage = (messageId: string, sfxJson: any) => {
+    if (!soundEffectsEnabledRef.current) return;
     if (!sfxJson?.data?.url) return;
     const resolvedSfxUrl = String(sfxJson.data.url).startsWith("/api/")
       ? getApiUrl(sfxJson.data.url)
@@ -1828,40 +1831,47 @@ export function useZeroEditsStudio() {
               end: edlFallback.editEnd,
             }
           : undefined);
-      const res = await fetch(getApiUrl("/api/recreate-scene"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
-        body: JSON.stringify({
-          mode: targetMessage.audioStory
-            ? "imageStory"
-            : targetMessage.pipeline === "pipeline-b" || targetMessage.editPlan
-            ? "pipeline-b"
-            : "pipeline-a",
-          runId:
-            targetMessage.audioStory?.runId ||
-            targetMessage.pipelineBRunId ||
-            targetMessage.editPlan?.runId,
-          sceneIndex,
-          userInstruction: instruction,
-          visualStyle,
-          customStart: customStart ?? currentBeat?.start,
-          customEnd: customEnd ?? currentBeat?.end,
-          currentBeat,
-          storyboard: targetMessage.storyboard,
-          beats: targetMessage.beats || [],
-          editPlan: targetMessage.editPlan,
-          audioStory: targetMessage.audioStory,
-          currentSparkCode: targetMessage.sparkCode || currentSparkCode || "",
-          format: targetMessage.format || format,
-          timing: targetMessage.timing || timing,
-          theme: targetMessage.theme || currentTheme,
-          topic: targetMessage.topic || targetMessage.text || input || "",
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || `Failed to recreate Scene ${sceneIndex + 1}`);
+      const data = await fetchGenerationWithPolling(
+        "/api/recreate-scene",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
+          body: JSON.stringify({
+            mode: targetMessage.audioStory
+              ? "imageStory"
+              : targetMessage.pipeline === "pipeline-b" || targetMessage.editPlan
+              ? "pipeline-b"
+              : "pipeline-a",
+            runId:
+              targetMessage.audioStory?.runId ||
+              targetMessage.pipelineBRunId ||
+              targetMessage.editPlan?.runId,
+            sceneIndex,
+            userInstruction: instruction,
+            visualStyle,
+            customStart: customStart ?? currentBeat?.start,
+            customEnd: customEnd ?? currentBeat?.end,
+            currentBeat,
+            storyboard: targetMessage.storyboard,
+            beats: targetMessage.beats || [],
+            editPlan: targetMessage.editPlan,
+            audioStory: targetMessage.audioStory,
+            currentSparkCode: targetMessage.sparkCode || currentSparkCode || "",
+            format: targetMessage.format || format,
+            timing: targetMessage.timing || timing,
+            theme: targetMessage.theme || currentTheme,
+            topic: targetMessage.topic || targetMessage.text || input || "",
+            soundEffectsEnabled: Boolean(soundEffectsEnabled),
+          }),
+        },
+        `Scene ${sceneIndex + 1} Edit`,
+        "/api/edits/jobs",
+        ({ progressText }) => {
+          if (progressText) setGeneratingStep(progressText);
+        }
+      );
+      if (!data?.success) {
+        throw new Error(data?.error || `Failed to recreate Scene ${sceneIndex + 1}`);
       }
 
       const nextBeats = (targetMessage.beats || []).map((b, i) =>
@@ -2211,8 +2221,10 @@ export function useZeroEditsStudio() {
         }
       }
 
-      // 1. Resolve template + kick off audio transcription IN PARALLEL when audio is uploaded in Auto mode
-      //    (saves 4–8 seconds per audio-upload generation by overlapping /api/ai-decide & /api/transcribe-audio).
+      // 1. If audio is uploaded, ALWAYS transcribe & probe its exact duration FIRST!
+      //    - Gives AI Decides the full spoken story transcript alongside any short style/character prompt.
+      //    - Enforces the Duration Priority Law: when audio is uploaded, ignore chat-bar timing completely
+      //      and drive reel duration + multi-beat pacing strictly from the uploaded audio!
       const isNoTemplateSelected = activeFormat === "auto";
       let effectiveFormat: FormatType = activeFormat;
       let aiDecisionNote = "";
@@ -2224,28 +2236,72 @@ export function useZeroEditsStudio() {
       let decidedProceduralStyle = "auto";
       let decidedImageStoryStyle = "auto";
 
-      const earlyTranscribePromise =
-        isNoTemplateSelected && audioFile && audioVoiceoverUrl
-          ? (() => {
-              const tForm = new FormData();
-              tForm.append("audio", audioFile);
-              return fetchGenerationWithPolling(
-                "/api/transcribe-audio",
-                {
-                  method: "POST",
-                  headers: userId ? { "x-user-id": userId } : {},
-                  body: tForm,
-                },
-                "Audio Transcription",
-                "/api/edits/jobs",
-                ({ progressText }) => {
-                  if (progressText) setGeneratingStep(progressText);
-                }
-              )
-                .then((data) => ({ ok: true as const, data }))
-                .catch((err) => ({ ok: false as const, err }));
-            })()
-          : null;
+      let preUploadedTranscript = customScript;
+      let preUploadedAudioSegments: Array<{ start: number; end: number; text: string }> = [];
+      let preUploadedAudioWords: Array<{ word: string; start: number; end: number }> = [];
+      let preResolvedTrackUrl = audioVoiceoverUrl || "";
+      let preProbedAudioDur = audioVoiceoverDuration && audioVoiceoverDuration > 0 ? audioVoiceoverDuration : 0;
+
+      if (audioFile) {
+        setGeneratingStep("Listening to & transcribing your uploaded audio...");
+        try {
+          const tForm = new FormData();
+          tForm.append("audio", audioFile);
+          const tJson: any = await fetchGenerationWithPolling(
+            "/api/transcribe-audio",
+            {
+              method: "POST",
+              headers: userId ? { "x-user-id": userId } : {},
+              body: tForm,
+            },
+            "Audio Transcription",
+            "/api/edits/jobs",
+            ({ progressText }) => {
+              if (progressText) setGeneratingStep(progressText);
+            }
+          );
+          if (tJson?.transcript) {
+            preUploadedTranscript = tJson.englishSummary
+              ? `${tJson.transcript}\n\n[Meaning: ${tJson.englishSummary}]`
+              : tJson.transcript;
+          }
+          if (Array.isArray(tJson?.segments) && tJson.segments.length > 0) {
+            preUploadedAudioSegments = tJson.segments;
+          }
+          if (Array.isArray(tJson?.words) && tJson.words.length > 0) {
+            preUploadedAudioWords = tJson.words;
+          }
+          if (tJson?.audioUrl) {
+            preResolvedTrackUrl = tJson.audioUrl;
+          } else if (tJson?.extractedAudioDataUrl) {
+            preResolvedTrackUrl = tJson.extractedAudioDataUrl;
+          }
+          if (typeof tJson?.duration === "number" && tJson.duration > 0) {
+            preProbedAudioDur = tJson.duration;
+          }
+        } catch (transcribeErr: any) {
+          const errMsg = String(transcribeErr?.message || "");
+          // Never silently swallow explicit limit/validation errors (e.g. >60s or >40MB)
+          if (/supports up to|max limit|exceeds the/i.test(errMsg) || (!userNote && !customScript)) {
+            await (refund as any)("zeroedits_script_gen", reelShorts);
+            notifyCredits({
+              type: "refunded",
+              amount: reelShorts,
+              reason: "Audio check failed — refunded",
+            });
+            updateMessage(botMsgId, {
+              typing: false,
+              generationStatus: "error",
+              generationError: errMsg || "Could not process uploaded audio",
+              text: `⚠️ ${errMsg || "Could not transcribe uploaded audio. Please retry or add a short prompt."}`,
+            });
+            setIsGenerating(false);
+            setGeneratingStep("");
+            return;
+          }
+          console.warn("[Z Animator] Audio transcription warning (continuing with audio duration + prompt):", errMsg);
+        }
+      }
 
       if (isNoTemplateSelected && refImgFile) {
         try {
@@ -2256,7 +2312,7 @@ export function useZeroEditsStudio() {
           );
           const cloneForm = new FormData();
           cloneForm.append("media", refImgFile);
-          cloneForm.append("prompt", userNote || customScript);
+          cloneForm.append("prompt", [userNote, preUploadedTranscript].filter(Boolean).join("\n"));
           const cloneRes = await fetch(getApiUrl("/api/capsule-motion/clone-style"), {
             method: "POST",
             headers: userId ? { "x-user-id": userId } : {},
@@ -2294,12 +2350,13 @@ export function useZeroEditsStudio() {
 
       if (isNoTemplateSelected && !aiCustomStyle) {
         try {
+          setGeneratingStep("AI Decides: Matching your context & audio to the best style...");
           const decideRes = await fetch("/api/ai-decide", {
             method: "POST",
             headers: { "Content-Type": "application/json", ...(userId ? { "x-user-id": userId } : {}) },
             body: JSON.stringify({
               prompt: userNote,
-              userScript: customScript,
+              userScript: preUploadedTranscript,
               referenceImage: refImageDataUri,
               hasAudioVoiceover: Boolean(audioFile),
               internetSearch: Boolean(isInternetEnabled),
@@ -2346,13 +2403,20 @@ export function useZeroEditsStudio() {
           const formData = new FormData();
           if (audioFile) {
             formData.append("audio", audioFile);
-            if (audioVoiceoverDuration !== null) {
-              formData.append("audioDuration", String(audioVoiceoverDuration));
+            const effDur = preProbedAudioDur || audioVoiceoverDuration;
+            if (effDur && effDur > 0) {
+              formData.append("audioDuration", String(effDur));
+            }
+            if (preUploadedTranscript) {
+              formData.append("preTranscribedText", preUploadedTranscript);
+            }
+            if (preUploadedAudioWords.length > 0) {
+              formData.append("preTranscribedWords", JSON.stringify(preUploadedAudioWords));
             }
           }
           formData.append("prompt", userNote);
-          formData.append("userScript", customScript);
-          formData.append("timing", timing);
+          formData.append("userScript", preUploadedTranscript || customScript);
+          formData.append("timing", audioFile && preProbedAudioDur > 0 ? `${Math.round(preProbedAudioDur)}s` : timing);
           formData.append("voice", voice);
           formData.append("engine", engine);
           formData.append("soundEffectsEnabled", String(Boolean(soundEffectsEnabled)));
@@ -2460,14 +2524,21 @@ export function useZeroEditsStudio() {
           const formData = new FormData();
           if (audioFile) {
             formData.append("audio", audioFile);
-            if (audioVoiceoverDuration !== null) {
-              formData.append("audioDuration", String(audioVoiceoverDuration));
+            const effDur = preProbedAudioDur || audioVoiceoverDuration;
+            if (effDur && effDur > 0) {
+              formData.append("audioDuration", String(effDur));
+            }
+            if (preUploadedTranscript) {
+              formData.append("preTranscribedText", preUploadedTranscript);
+            }
+            if (preUploadedAudioSegments.length > 0) {
+              formData.append("preTranscribedSegments", JSON.stringify(preUploadedAudioSegments));
             }
           }
           formData.append("style", decidedImageStoryStyle);
           formData.append("prompt", userNote);
-          formData.append("userScript", customScript);
-          formData.append("timing", timing);
+          formData.append("userScript", preUploadedTranscript || customScript);
+          formData.append("timing", audioFile && preProbedAudioDur > 0 ? `${Math.round(preProbedAudioDur)}s` : timing);
           formData.append("voice", voice);
           formData.append("aspectRatio", aspectRatio);
           formData.append("engine", engine);
@@ -2624,64 +2695,14 @@ export function useZeroEditsStudio() {
       let stepTimer2: ReturnType<typeof setTimeout> | null = null;
 
       try {
-        // Optional uploaded audio / video-audio transcription (supports any language).
-        // Uses async job polling so large audio/video files never hit Cloudflare 100s timeout.
-        let uploadedTranscript = customScript;
-        let uploadedAudioSegments: Array<{ start: number; end: number; text: string }> = [];
+        // Reuse the already-completed audio transcription & exact duration probe from Step 1
+        const uploadedTranscript = preUploadedTranscript;
+        const uploadedAudioSegments = preUploadedAudioSegments;
+        const uploadedAudioWords = preUploadedAudioWords;
         let uploadedVoiceTracks: VoiceTrack[] | undefined = undefined;
-        let resolvedAudioDur = audioVoiceoverDuration || 0;
+        let resolvedAudioDur = preProbedAudioDur || audioVoiceoverDuration || 0;
 
-        if (audioFile && audioVoiceoverUrl) {
-          let resolvedTrackUrl = audioVoiceoverUrl;
-          let probedDur = audioVoiceoverDuration || 0;
-          setGeneratingStep("Listening to & transcribing your uploaded audio...");
-          try {
-            let tJson: any;
-            if (earlyTranscribePromise) {
-              const earlyRes = await earlyTranscribePromise;
-              if (!earlyRes.ok) throw earlyRes.err;
-              tJson = earlyRes.data;
-            } else {
-              const tForm = new FormData();
-              tForm.append("audio", audioFile);
-              tJson = await fetchGenerationWithPolling(
-                "/api/transcribe-audio",
-                {
-                  method: "POST",
-                  headers: userId ? { "x-user-id": userId } : {},
-                  body: tForm,
-                },
-                "Audio Transcription",
-                "/api/edits/jobs",
-                ({ progressText }) => {
-                  if (progressText) setGeneratingStep(progressText);
-                }
-              );
-            }
-            if (tJson?.transcript) {
-              uploadedTranscript = tJson.englishSummary
-                ? `${tJson.transcript}\n\n[Meaning: ${tJson.englishSummary}]`
-                : tJson.transcript;
-            }
-            if (Array.isArray(tJson?.segments) && tJson.segments.length > 0) {
-              uploadedAudioSegments = tJson.segments;
-            }
-            if (tJson?.audioUrl) {
-              resolvedTrackUrl = tJson.audioUrl;
-            } else if (tJson?.extractedAudioDataUrl) {
-              resolvedTrackUrl = tJson.extractedAudioDataUrl;
-            }
-            if (typeof tJson?.duration === "number" && tJson.duration > 0) {
-              probedDur = tJson.duration;
-            }
-          } catch (transcribeErr: any) {
-            if (!userNote && !customScript) {
-              throw new Error(
-                `Could not transcribe uploaded audio (${transcribeErr?.message || "transcription error"}). Please retry or add a short prompt.`
-              );
-            }
-            console.warn("[Z Animator] Audio transcription warning (continuing with user prompt/script):", transcribeErr?.message || transcribeErr);
-          }
+        if (audioFile) {
           if (!uploadedTranscript && !userNote && !customScript) {
             throw new Error(
               "Could not detect clear speech in the uploaded audio. Add a short visual prompt or script so Z Animator knows what to recreate."
@@ -2689,31 +2710,40 @@ export function useZeroEditsStudio() {
           }
           resolvedAudioDur = Math.min(
             MAX_AUDIO_STORY_DURATION_SEC,
-            probedDur || audioVoiceoverDuration || 0
+            resolvedAudioDur > 0 ? resolvedAudioDur : 15
           );
-          const uploadDur = resolvedAudioDur || Math.min(MAX_AUDIO_STORY_DURATION_SEC, Number(timing.replace("s", "")) || 15);
-          uploadedVoiceTracks = [
-            {
-              id: `upload-${Date.now()}`,
-              url: resolvedTrackUrl,
-              file: audioFile.name || "uploaded-voiceover.mp3",
-              start: 0,
-              end: uploadDur,
-              duration: uploadDur,
-              hasAudio: true,
-            },
-          ];
+          const resolvedTrackUrl = preResolvedTrackUrl || audioVoiceoverUrl || "";
+          if (resolvedTrackUrl) {
+            uploadedVoiceTracks = [
+              {
+                id: `upload-${Date.now()}`,
+                url: resolvedTrackUrl,
+                file: audioFile.name || "uploaded-voiceover.mp3",
+                start: 0,
+                end: resolvedAudioDur,
+                duration: resolvedAudioDur,
+                hasAudio: true,
+              },
+            ];
+          }
         }
 
+        // Preserve BOTH the user's style/character prompt AND the spoken audio story context!
+        const storySummaryFromTranscript = uploadedTranscript
+          ? uploadedTranscript.split(/[\n.!?]/).map((s) => s.trim()).find(Boolean)?.slice(0, 140) || ""
+          : "";
         const effectiveTopic =
-          userNote ||
-          (uploadedTranscript
-            ? uploadedTranscript.split(/[\n.!?]/).map((s) => s.trim()).find(Boolean)?.slice(0, 140) || trimmed
-            : trimmed);
+          userNote && storySummaryFromTranscript && userNote.length < 90
+            ? `${userNote} — Story context: ${storySummaryFromTranscript}`
+            : userNote || storySummaryFromTranscript || trimmed;
 
+        // STRICT DURATION PRIORITY LAW:
+        // - Audio uploaded -> ignore chat-bar `timing` completely; use `resolvedAudioDur`!
+        // - No audio uploaded -> strictly honor chat-bar `timing`!
+        const requestedChatTimingSec = Number(String(timing).replace(/\D/g, "")) || 15;
         const effectiveTiming =
           audioFile && resolvedAudioDur > 0
-            ? `${Math.max(5, Math.min(MAX_AUDIO_STORY_DURATION_SEC, Math.round(resolvedAudioDur)))}s`
+            ? `${Math.max(4, Math.min(MAX_AUDIO_STORY_DURATION_SEC, Math.round(resolvedAudioDur)))}s`
             : timing;
 
         setGeneratingStep(`Directing ${effectiveFormat} storyboard (${effectiveTiming})...`);
@@ -2732,7 +2762,10 @@ export function useZeroEditsStudio() {
             body: JSON.stringify({
               prompt: effectiveTopic,
               userScript: uploadedTranscript,
+              hasUploadedAudio: Boolean(audioFile),
+              audioDuration: audioFile && resolvedAudioDur > 0 ? +resolvedAudioDur.toFixed(2) : undefined,
               audioSegments: uploadedAudioSegments.length > 0 ? uploadedAudioSegments : undefined,
+              audioWords: uploadedAudioWords.length > 0 ? uploadedAudioWords : undefined,
               format: effectiveFormat,
               customStyleMode: Boolean(isNoTemplateSelected && aiIsCustomStyle),
               customStyle: aiCustomStyle || undefined,
@@ -2794,7 +2827,11 @@ export function useZeroEditsStudio() {
           let activeVoiceTracks: VoiceTrack[] | undefined =
             uploadedVoiceTracks || json.data.voiceTracks;
           let totalReelDuration =
-            Number((json.data.timing || effectiveTiming).replace("s", "")) || 15;
+            audioFile && resolvedAudioDur > 0
+              ? +resolvedAudioDur.toFixed(2)
+              : Number(json.data.storyboard?.duration) ||
+                Number((json.data.timing || effectiveTiming).replace("s", "")) ||
+                requestedChatTimingSec;
 
           const groundingSources = (json.data.grounding?.groundingChunks || [])
             .map((chunk: any) => chunk?.web)
@@ -2885,7 +2922,42 @@ export function useZeroEditsStudio() {
                       motionBeats: scaledMotionBeats,
                     };
                   });
-                  totalReelDuration = +cursor.toFixed(2);
+                  // Honor the chat-bar timing floor when no audio was uploaded: if TTS finishes shorter
+                  // than the requested timing, pad beat windows proportionally so a 15s request stays 15s!
+                  if (!audioFile && cursor > 0 && cursor < requestedChatTimingSec) {
+                    const padRatio = requestedChatTimingSec / cursor;
+                    let padCursor = 0;
+                    generatedBeats = generatedBeats.map((b, idx) => {
+                      const start = +padCursor.toFixed(2);
+                      const dur =
+                        idx === generatedBeats.length - 1
+                          ? +(requestedChatTimingSec - start).toFixed(2)
+                          : +((b.durNum || 3) * padRatio).toFixed(2);
+                      const end = +(start + dur).toFixed(2);
+                      padCursor = end;
+                      return {
+                        ...b,
+                        start,
+                        end,
+                        durNum: dur,
+                        duration: `${dur}s`,
+                      };
+                    });
+                    // Align per-beat TTS track start offsets to the padded beat starts so voice matches each scene cut
+                    activeVoiceTracks = tracks.map((tr, idx) => {
+                      const b = generatedBeats[idx];
+                      const st = b ? b.start : tr.start;
+                      const d = Number(tr.duration) || (b ? b.durNum : 0);
+                      return {
+                        ...tr,
+                        start: st,
+                        end: +(st + d).toFixed(2),
+                      };
+                    });
+                    totalReelDuration = requestedChatTimingSec;
+                  } else {
+                    totalReelDuration = +cursor.toFixed(2);
+                  }
                 }
               }
             } catch (voErr) {

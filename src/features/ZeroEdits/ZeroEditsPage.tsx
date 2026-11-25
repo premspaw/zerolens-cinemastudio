@@ -1213,6 +1213,7 @@ export default function ZeroEditsPage() {
         setModalElapsed={studio.setModalElapsed}
         isModalPlaying={studio.isModalPlaying}
         setIsModalPlaying={studio.setIsModalPlaying}
+        soundEffectsEnabled={studio.soundEffectsEnabled}
         triggerUserDownload={studio.triggerUserDownload}
       />
 

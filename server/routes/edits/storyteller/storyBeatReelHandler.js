@@ -259,14 +259,22 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
         });
       }
 
-      const trans = await transcribeAudioBuffer({
-        deps,
-        audioBuffer: audioBuf,
-        mimeType,
-        durationSec: measuredDuration,
-      });
-      if (!spokenTranscript && trans?.transcript) spokenTranscript = String(trans.transcript).trim();
-      if (Array.isArray(trans?.words) && trans.words.length > 0) wordTimestamps = trans.words;
+      if (typeof req.body?.preTranscribedText === 'string' && req.body.preTranscribedText.trim()) {
+        spokenTranscript = spokenTranscript || req.body.preTranscribedText.trim();
+        try {
+          const parsedWords = JSON.parse(String(req.body.preTranscribedWords || '[]'));
+          if (Array.isArray(parsedWords) && parsedWords.length > 0) wordTimestamps = parsedWords;
+        } catch (_) {}
+      } else {
+        const trans = await transcribeAudioBuffer({
+          deps,
+          audioBuffer: audioBuf,
+          mimeType,
+          durationSec: measuredDuration,
+        });
+        if (!spokenTranscript && trans?.transcript) spokenTranscript = String(trans.transcript).trim();
+        if (Array.isArray(trans?.words) && trans.words.length > 0) wordTimestamps = trans.words;
+      }
 
       if (!spokenTranscript && !prompt) {
         return res.status(400).json({
@@ -276,25 +284,29 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       }
     }
 
-    // 2. Main Brain (gemini-4-neon, with gemini-4-hydrogen fallback) -> Storyboard JSON
-    reportProgress('storyboarding', 'Directing fast-beat Image Story with Gemini 4 Neon...');
-    const targetSec = measuredDuration
-      ? Math.max(5, Math.min(30, Math.round(measuredDuration)))
-      : requestedTimingSec >= 5 && requestedTimingSec <= 30
+    // 2. Main Brain -> Storyboard JSON
+    // STRICT DURATION LAW: If audio was uploaded, ignore chat-bar timing completely and lock to measured audio duration (up to 60s).
+    reportProgress('storyboarding', 'Directing fast-beat Image Story...');
+    const targetSec = measuredDuration > 0
+      ? Math.max(4, Math.min(60, Math.round(measuredDuration)))
+      : requestedTimingSec >= 5 && requestedTimingSec <= 60
       ? requestedTimingSec
       : 20;
     const targetBeatRange =
       targetSec <= 10
-        ? '6–9'
+        ? '5–8'
         : targetSec <= 20
-        ? '10–15'
-        : '15–22';
+        ? '9–14'
+        : targetSec <= 35
+        ? '14–20'
+        : '18–26';
     const directorPrompt = [
       `Create a complete fast-beat Image Story illustrated reel storyboard for:`,
-      `TOPIC / PROMPT: "${prompt || spokenTranscript || 'Inspiring moral fable'}"`,
+      prompt ? `USER CREATIVE / STYLE / CHARACTER DIRECTION: "${prompt}"` : '',
+      `CORE STORY CONTEXT: "${spokenTranscript || prompt || 'Inspiring visual story'}"`,
       spokenTranscript
-        ? `\nSTRICT SCRIPT LOCK — USE THIS EXACT SPOKEN SCRIPT VERBATIM ACROSS BEATS (do NOT invent a different story; split these exact spoken lines into tight clause-level visual beats and illustrate each clause literally):\n"""\n${spokenTranscript}\n"""\n`
-        : `\nPROMPT-DRIVEN STORY — Write an original, high-retention story strictly about the user's TOPIC / PROMPT above (matching the user's requested language or the prompt's language) and split it into tight clause-level visual beats.\n`,
+        ? `\nSTRICT AUDIO SCRIPT LOCK — USE THIS EXACT SPOKEN AUDIO TRANSCRIPT VERBATIM ACROSS BEATS (do NOT invent a different story; split these exact spoken lines into tight clause-level visual beats so every beat's image directly depicts what is spoken at that moment, styled & cast according to any USER CREATIVE / STYLE / CHARACTER DIRECTION above):\n"""\n${spokenTranscript}\n"""\n`
+        : `\nPROMPT-DRIVEN STORY — Understand the context of the user's prompt above (even if brief, invent a complete, vivid beginning-middle-payoff narrative arc and character sheet) and split it into tight clause-level visual beats.\n`,
       `TARGET DURATION: ~${targetSec} seconds (${targetBeatRange} tight visual beats across the 5-Act Scale-Out Arc).`,
       `Return ONLY valid JSON matching the schema.`,
     ]

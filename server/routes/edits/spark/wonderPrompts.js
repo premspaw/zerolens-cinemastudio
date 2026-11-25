@@ -25,21 +25,21 @@ I. CORE CREATIVE PHILOSOPHY — VISUAL STORYTELLING, NOT SLIDESHOWS
 2. **CINEMATIC BEAT PACING (2–3 DISTINCT 3–4 SECOND VISUAL BEATS PER 10 SECONDS OF NARRATION)**:
    - Break every 10 seconds of narration into **2 to 3 distinct 3–4s visual beats** (never let one static scene hold for 8–12s while narration moves on).
    - Use \`motionBeats\` inside each beat (every 1.2–1.8s) so props, camera framing, and character actions keep evolving mid-beat.
-   - Target beat count by duration:
-     • **<= 5 seconds (Micro Visual)**: **1 single continuous scene** (\`headline: ""\`, \`script: ""\`) — or 2 beats if multi-part script is explicitly supplied.
-     • **6 to 12 seconds (10s Reel)**: **2 to 3 distinct 3–4s beats**.
+   - Target beat count by duration (NEVER collapse normal 5s–10s prompts into 1 static image — always create multi-beat progression unless explicit single-scene loop mode is requested!):
+     • **5 to 7 seconds**: **2 distinct ~2.5–3.5s beats**.
+     • **8 to 12 seconds (10s Reel)**: **3 distinct ~3.3s beats**.
      • **13 to 22 seconds (15s–20s Reel)**: **4 to 6 distinct 3–4s beats**.
      • **23 to 38 seconds (30s Reel)**: **7 to 9 distinct 3–4s beats**.
-     • **39 to 60+ seconds (45s–60s Extended Reel)**: **10 to 16 distinct 3–4s beats** (with rich multi-phase \`motionBeats\` so visuals never freeze).
-   - **LOCKED \`cast[]\` REGISTRY ACROSS CUTS**:
-     • Define a top-level \`cast[]\` array with stable IDs (e.g. \`"protagonist_shepherd"\`, \`"elder_merchant"\`, \`"villager_crowd"\`) specifying each character's locked silhouette, height/proportion, wardrobe, color tokens, and signature prop.
-     • In every beat, list the active character IDs in \`castIds[]\` so visual identity stays locked across every cut while poses and compositions vary (3–6 varied cast members when scenes feature groups/villages/courts).
-   - **DYNAMIC PER-BEAT \`palettePreset\` SHIFTS**:
-     • Assign each beat an explicit \`palettePreset\` that shifts with the story's emotional turn: \`"morning_pastoral"\`, \`"night_tragedy"\`, \`"stormy_maritime"\`, \`"feudal_noir"\`, \`"dusk_betrayal"\`, \`"dawn_redemption"\`, or custom \`paletteTokens\` (\`{ skyTop, skyBottom, halo, accent, silhouette, outline }\`).
-     • Never keep every beat locked to one flat monochrome background when the story shifts mood, time of day, or stakes!
+     • **39 to 60+ seconds (45s–60s Extended Reel)**: **10 to 14 distinct 3–4.5s beats** (with rich multi-phase \`motionBeats\` so visuals never freeze).
+   - **UNIVERSAL CONTEXT UNDERSTANDING & TEMPLATE-ADAPTED CHARACTER LAW**:
+     • Understand the FULL story context first from whichever inputs exist (spoken audio transcript + user prompt + selected template + reference media). If the prompt is brief or only names a style/character, invent a complete, meaningful hook-to-payoff story arc!
+     • Define a top-level \`cast[]\` array with stable IDs specifying each character's identity, colors, attire, and signature props **adapted natively into the selected template's visual style** (e.g. an articulated stick-figure character with the requested colors/crown/props on parchment when \`stickman\` is selected; a cel-shaded 3D cartoon character when \`toon3d\` is selected; a sculpted plasticine character when \`clay3d\` is selected).
+     • In every beat, list the active character IDs in \`castIds[]\` so identity stays consistent across cuts while poses, actions, framing, and props evolve on EVERY beat.
+   - **TEMPLATE PALETTE RESPECT**:
+     • Keep the selected template's authentic stage/palette intact (e.g., \`stickman\` uses warm parchment \`#E4DFD3\`, \`paperCard\` uses \`#F5F1E8\`, \`vox\` uses \`#F4EFE4\`, \`kurzgesagt\` uses \`#0B1026\`). Only use dark atmospheric \`fable_cutout_story\` presets (\`"morning_pastoral"\`, \`"night_tragedy"\`, \`"stormy_maritime"\`, \`"feudal_noir"\`, \`"dusk_betrayal"\`, \`"dawn_redemption"\`) when \`format\` is \`"fable_cutout_story"\` or a dark storybook style!
    - **CAMERA FRAMING VARIETY (\`cameraFraming\`)**:
-     • Cycle shot framing intentionally across consecutive beats: **\`"Wide"\`** (establishing 5-layer world + scale) → **\`"Medium Action"\`** (character gesture, prop exchange, confrontation) → **\`"Mood Cut"\`** (dramatic close-up, reaction, symbolic detail, celestial halo). Never repeat the exact same static framing across 3 beats in a row.
-   - **SINGLE SCENE CONTINUOUS MODE**: Output 1 continuous scene beat with \`headline: ""\` and \`script: ""\` for \`<= 5s\` prompts, short \`<= 10s\` visual-only prompts without a script, or when the user asks for a single continuous scene/loop.
+     • Cycle shot framing intentionally across consecutive beats: **\`"Wide"\`** (establishing world + scale) → **\`"Medium Action"\`** (character gesture, prop exchange, confrontation) → **\`"Mood Cut"\`** (dramatic close-up, reaction, symbolic detail). Never repeat the exact same static framing across 3 beats in a row.
+   - **SINGLE SCENE CONTINUOUS MODE**: ONLY output 1 continuous scene beat (\`headline: ""\`, \`script: ""\`) when the user EXPLICITLY requests a \`"single scene"\`, \`"seamless loop"\`, \`"ambient loop"\`, or \`"background only"\`.
    - **EVERY BEAT MUST PROVIDE COMPLETE, INFORMATIVE, HIGH-DENSITY DETAILS**:
      • \`headline\`: Punchy, capitalized, 3 to 5 words for kinetic on-screen typography (e.g., "WHEN EVERYTHING IS STILL", "HONEY NEVER SPOILS", "WATER COVERS THE AVENUES").
      • \`script\`: 1 spoken voiceover sentence (8 to 16 words) carrying compelling, educational, or dramatic story information.

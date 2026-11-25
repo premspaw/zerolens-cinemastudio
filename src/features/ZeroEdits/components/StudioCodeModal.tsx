@@ -59,6 +59,7 @@ export interface StudioCodeModalProps {
   setModalElapsed: (val: number) => void;
   isModalPlaying: boolean;
   setIsModalPlaying: React.Dispatch<React.SetStateAction<boolean>>;
+  soundEffectsEnabled?: boolean;
   triggerUserDownload: (url: string, filename: string, title?: string) => void;
 }
 
@@ -99,6 +100,7 @@ export default function StudioCodeModal({
   setModalElapsed,
   isModalPlaying,
   setIsModalPlaying,
+  soundEffectsEnabled = true,
   triggerUserDownload,
 }: StudioCodeModalProps) {
   if (!isOpen) return null;
@@ -281,6 +283,7 @@ export default function StudioCodeModal({
                       }
                       editPlan={activeMessage.editPlan}
                       beats={currentBeats}
+                      soundEffectsEnabled={soundEffectsEnabled}
                       topic={activeMessage.text || input}
                       previewCropRatio={activeMessage?.aspectRatio || aspectRatio}
                       galleryClips={

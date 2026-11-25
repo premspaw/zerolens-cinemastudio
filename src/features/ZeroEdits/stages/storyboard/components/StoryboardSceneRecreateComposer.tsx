@@ -22,7 +22,7 @@ interface StoryboardSceneRecreateComposerProps {
   sceneSuggestions: string[];
   recreatePrompt: string;
   setRecreatePrompt: React.Dispatch<React.SetStateAction<string>>;
-  regenerateSelectedScene: (instruction: string) => Promise<void>;
+  regenerateSelectedScene: (instruction: string, explicitSceneIdx?: number) => Promise<void>;
   onRecreateScene?: any;
   onEdit?: (scene: number) => void;
   recreateError: string;
@@ -99,15 +99,19 @@ export default function StoryboardSceneRecreateComposer({
       <div className="flex flex-col sm:flex-row gap-2">
         <input
           type="text"
+          autoFocus
           value={recreatePrompt}
-          onChange={(e) => setRecreatePrompt(e.target.value)}
+          onChange={(e) => {
+            setRecreatePrompt(e.target.value);
+            if (recreateError) setRecreateError("");
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && onRecreateScene && !isRecreatingScene) {
               e.preventDefault();
-              void regenerateSelectedScene(recreatePrompt.trim());
+              void regenerateSelectedScene(recreatePrompt.trim(), activeIndex);
             }
           }}
-          placeholder={`Describe how to change Scene ${activeIndex + 1}`}
+          placeholder={`Describe what to change in Scene ${activeIndex + 1}...`}
           className="w-full flex-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2.5 py-2 text-[16px] sm:text-[12px] text-white placeholder:text-[#7E828E] focus:border-[#D5FF40] focus:outline-none transition"
         />
         <button
@@ -115,7 +119,7 @@ export default function StoryboardSceneRecreateComposer({
           disabled={isRecreatingScene || disabled}
           onClick={() => {
             if (onRecreateScene) {
-              void regenerateSelectedScene(recreatePrompt.trim());
+              void regenerateSelectedScene(recreatePrompt.trim(), activeIndex);
             } else if (onEdit) {
               onEdit(activeIndex + 1);
             }
@@ -136,22 +140,8 @@ export default function StoryboardSceneRecreateComposer({
         </button>
       </div>
 
-      {/* Lightweight Secondary Controls */}
+      {/* Lightweight Secondary Controls (Timing & Fast Cuts only — no unsolicited AI prompt generation) */}
       <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          disabled={disabled || isLoadingSuggestions || isRecreatingScene}
-          onClick={handleFetchSuggestions}
-          className="inline-flex items-center gap-1 rounded-full border border-[#2A2E3D] bg-[#14161D] hover:border-[#D5FF40]/50 hover:text-white px-2.5 py-1 text-[10.5px] font-medium text-[#C0C2B8] disabled:opacity-50 cursor-pointer transition"
-        >
-          {isLoadingSuggestions ? (
-            <Loader2 size={11} className="animate-spin text-[#D5FF40]" />
-          ) : (
-            <Sparkles size={11} className="text-[#D5FF40]" />
-          )}
-          <span>{isLoadingSuggestions ? "Loading Ideas" : "AI Ideas"}</span>
-        </button>
-
         {isPipelineB && (
           <button
             type="button"

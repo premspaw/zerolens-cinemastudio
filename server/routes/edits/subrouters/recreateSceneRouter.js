@@ -3,7 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import { generateSceneImageNanoBanana, callGeminiModel } from '../../editsPipelineA.js';
 import { callUnifiedDirectorLLM } from '../shared/llm.js';
+import { extractCodeBlock } from '../shared/llmParsers.js';
 import { spliceSparkCodeBeats } from '../spark/spliceBeats.js';
+import { compileCheckSparkTsx } from '../spark/sparkCodeValidator.js';
 import { buildPipelineATemplateCode } from '../spark/templateFallback.js';
 import { CODER_MODEL, HYDROGEN_MODEL, invokeHydrogenSceneCoder, generateTier2ComponentCode, buildStandaloneSceneOverlayTsx, computePostZoomSafeBox, extractSpeakerReferenceFrame } from '../../../pipeline-b/media/motionDirector.js';
 
@@ -18,7 +20,7 @@ export function createRecreateSceneRouter(ctx) {
     memorySessions, scheduleSessionsFlush, getSession, sendTake,
   } = ctx;
 
-  router.post('/recreate-scene', async (req, res) => {
+  const executeRecreateScene = async (req, res) => {
     try {
       const {
         action,
@@ -37,7 +39,12 @@ export function createRecreateSceneRouter(ctx) {
         format,
         topic,
         engine = 'hydrogen',
+        soundEffectsEnabled = true,
       } = req.body || {};
+      const sfxAllowed =
+        soundEffectsEnabled !== false &&
+        soundEffectsEnabled !== 'false' &&
+        soundEffectsEnabled !== '0';
       const beatLabel = currentBeat?.label || currentBeat?.role || `Scene ${Number(sceneIndex) + 1}`;
       const scriptText =
         typeof currentBeat?.script === 'string'
@@ -146,7 +153,7 @@ export function createRecreateSceneRouter(ctx) {
         visualDesc:
           aiBeat?.visualDesc ||
           `${userInstruction ? `${userInstruction}. ` : ''}Recreated scene focusing on ${beatLabel}: ${scriptText.slice(0, 80)}`,
-        ...(Array.isArray(aiBeat?.sfxCues) ? { sfxCues: aiBeat.sfxCues } : {}),
+        ...(sfxAllowed && Array.isArray(aiBeat?.sfxCues) ? { sfxCues: aiBeat.sfxCues } : !sfxAllowed ? { sfxCues: [], sound: '' } : {}),
         recreated: true,
         recreatedAt: new Date().toISOString(),
       };
@@ -328,7 +335,63 @@ export function createRecreateSceneRouter(ctx) {
 
       let updatedSparkCode = null;
       if (currentSparkCode && typeof currentSparkCode === 'string' && currentSparkCode.length > 50) {
-        updatedSparkCode = spliceSparkCodeBeats(currentSparkCode, nextBeats);
+        // Surgical single-scene LLM TSX edit: modify ONLY Scene (sceneIndex + 1) according to
+        // userInstruction while keeping all other scenes, imports, and BEATS schema 100% intact.
+        // Always compile-check via esbuild before returning so a re-edit NEVER breaks the video!
+        req.editsJob?.setProgress?.('recreate-scene', `Re-animating Scene ${Number(sceneIndex) + 1}...`);
+        try {
+          const patchRes = await callUnifiedDirectorLLM({
+            deps,
+            role: 'coder',
+            engine: engine || 'hydrogen',
+            preferGemini: true,
+            systemInstruction: `You are a surgical React/TSX animation editor for ZeroLens.
+You receive an existing working 60fps React TSX component (\`export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number })\`) and a user's edit request for ONE specific scene.
+STRICT RULES:
+1. Modify ONLY Scene ${Number(sceneIndex) + 1} (index ${Number(sceneIndex)}, \`activeIdx === ${Number(sceneIndex)}\` / \`BEATS[${Number(sceneIndex)}]\` / its scene component or switch branch) to faithfully implement the user's requested visual, motion, character, prop, color, or timing changes!
+2. Preserve ALL other scenes, imports, helper components, \`export default function GeneratedReel\`, deterministic \`currentTime\` physics, and every existing property shape on \`BEATS[]\` 100% untouched!
+3. Return ONLY the complete, syntax-valid updated TSX source code (no markdown fences, no commentary).`,
+            userPrompt: `USER CHANGE INSTRUCTION FOR SCENE ${Number(sceneIndex) + 1} (${beatStart}s–${beatEnd}s):
+"${userInstruction || refreshedBeat.visualDesc}"
+
+UPDATED BEAT METADATA FOR SCENE ${Number(sceneIndex) + 1}:
+${JSON.stringify({
+  id: refreshedBeat.id,
+  start: refreshedBeat.start,
+  end: refreshedBeat.end,
+  headline: refreshedBeat.headline,
+  script: refreshedBeat.script,
+  visualDesc: refreshedBeat.visualDesc,
+  motion: refreshedBeat.motion,
+  camera: refreshedBeat.camera,
+}, null, 2)}
+
+EXISTING WORKING TSX COMPONENT (EDIT ONLY SCENE ${Number(sceneIndex) + 1}):
+${currentSparkCode}`,
+            maxOutputTokens: 16384,
+            reasoningEffort: 'low',
+            temperature: 0.3,
+            timeoutMs: 120000,
+          });
+          const candidateRaw = extractCodeBlock(patchRes?.text || '') || String(patchRes?.text || '').trim();
+          if (candidateRaw && candidateRaw.length > 200 && /export\s+default\s+function\s+GeneratedReel/i.test(candidateRaw)) {
+            const check = await compileCheckSparkTsx(candidateRaw);
+            if (check?.ok) {
+              updatedSparkCode = candidateRaw;
+            } else {
+              console.warn('[recreate-scene] Surgical TSX edit failed esbuild compile check, falling back safely:', check?.error);
+            }
+          }
+        } catch (patchErr) {
+          console.warn('[recreate-scene] Surgical TSX edit warning, falling back safely:', patchErr?.message || patchErr);
+        }
+
+        // Safe fallback: preserve currentSparkCode (or compile-checked non-destructive BEATS splice) so video NEVER breaks
+        if (!updatedSparkCode) {
+          const spliced = spliceSparkCodeBeats(currentSparkCode, nextBeats);
+          const spliceCheck = await compileCheckSparkTsx(spliced).catch(() => ({ ok: false }));
+          updatedSparkCode = spliceCheck?.ok ? spliced : currentSparkCode;
+        }
       } else {
         try {
           const targetDuration = Math.max(...nextBeats.map((b) => (typeof b.end === 'number' ? b.end : 0)), 15);
@@ -371,6 +434,15 @@ export function createRecreateSceneRouter(ctx) {
       console.error('[EDITS-API] /recreate-scene error:', err);
       return res.status(500).json({ success: false, error: err.message });
     }
+  };
+
+  router.post('/recreate-scene', async (req, res) => {
+    if (isAsyncJobRequest(req) && req.body?.action !== 'suggestions') {
+      return runAsyncEditsJob(req, res, 'recreate-scene', (jobReq, jobRes) =>
+        executeRecreateScene(jobReq, jobRes)
+      );
+    }
+    return executeRecreateScene(req, res);
   });
 
   return router;

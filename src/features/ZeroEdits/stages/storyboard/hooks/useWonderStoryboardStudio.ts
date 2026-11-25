@@ -72,45 +72,12 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
   const activeIndex = Math.min(selectedScene, Math.max(0, beats.length - 1));
   const activeScene = beats[activeIndex];
 
+  // Do NOT auto-generate AI prompt suggestions when the user opens Re-edit —
+  // let the user type their own exact change instruction cleanly.
   useEffect(() => {
-    if (recreateOpenForScene !== activeIndex || !activeScene) return;
-    const controller = new AbortController();
-    let cancelled = false;
-    setIsLoadingSuggestions(true);
     setRecreateError("");
     setSceneSuggestions([]);
-    fetch(getApiUrl("/api/recreate-scene"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        action: "suggestions",
-        mode: isPipelineB ? "pipeline-b" : pipeline || "pipeline-a",
-        runId: pipelineBRunId,
-        sceneIndex: activeIndex,
-        currentBeat: activeScene,
-        storyboard,
-        editPlan,
-      }),
-    })
-      .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok || !data.success) throw new Error(data.error || "Wonder could not suggest ideas for this scene.");
-        if (!cancelled) setSceneSuggestions(data.suggestions || []);
-      })
-      .catch((err: any) => {
-        if (!cancelled && err?.name !== "AbortError") {
-          setRecreateError(err?.message || "Wonder could not suggest ideas for this scene.");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoadingSuggestions(false);
-      });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [recreateOpenForScene, activeIndex, activeScene, isPipelineB, pipeline, pipelineBRunId, storyboard, editPlan]);
+  }, [recreateOpenForScene]);
 
   const concept = suppliedText(storyboard?.globalDirection?.concept);
   const visualStyle = suppliedText(storyboard?.globalDirection?.visualStyle);
@@ -136,18 +103,33 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
       ? +liveCutDuration.toFixed(2)
       : (editPlan?.cutDuration ?? +liveCutDuration.toFixed(2));
 
-  const regenerateSelectedScene = async (instruction: string) => {
+  const regenerateSelectedScene = async (instruction: string, explicitSceneIdx?: number) => {
     if (!onRecreateScene) return;
+    const targetIdx =
+      typeof explicitSceneIdx === "number"
+        ? explicitSceneIdx
+        : recreateOpenForScene !== null
+        ? recreateOpenForScene
+        : activeIndex;
+    const start = parseFloat(recreateStartSec);
+    const end = parseFloat(recreateEndSec);
+    const trimmedInstr = instruction.trim();
+    const targetBeat = beats[targetIdx];
+    const hasTimingChange =
+      (Number.isFinite(start) && typeof targetBeat?.start === "number" && Math.abs(start - targetBeat.start) > 0.01) ||
+      (Number.isFinite(end) && typeof targetBeat?.end === "number" && Math.abs(end - targetBeat.end) > 0.01);
+    if (!trimmedInstr && !hasTimingChange) {
+      setRecreateError("Describe what you want to change in this beat (or adjust its timing).");
+      return;
+    }
     setIsRecreatingScene(true);
     setRecreateError("");
     try {
-      const start = parseFloat(recreateStartSec);
-      const end = parseFloat(recreateEndSec);
       const sceneInstruction = fastPacedEdit
-        ? `${instruction.trim()}\n\n[FAST_PACED_EDIT]`.trim()
-        : instruction;
+        ? `${trimmedInstr}\n\n[FAST_PACED_EDIT]`.trim()
+        : trimmedInstr;
       const result = await onRecreateScene(
-        activeIndex,
+        targetIdx,
         sceneInstruction,
         Number.isFinite(start) ? start : undefined,
         Number.isFinite(end) ? end : undefined,
@@ -158,7 +140,7 @@ export function useWonderStoryboardStudio(props: WonderStoryboardProps) {
       setRecreateOpenForScene(null);
       setRecreatePrompt("");
     } catch (err: any) {
-      setRecreateError(err?.message || "Wonder could not recreate this scene.");
+      setRecreateError(err?.message || "Could not update this scene. Please try again.");
     } finally {
       setIsRecreatingScene(false);
     }

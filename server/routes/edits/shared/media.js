@@ -325,6 +325,103 @@ export async function extractAudioOnlyFromFile(inputPath, outMp3Path) {
   return outMp3Path;
 }
 
+export function ensureMultiBeatAudioSegments(rawSegments = [], rawWords = [], transcript = '', durationSec = 15) {
+  const totalDur = Math.max(1, Number(durationSec) || 15);
+  const cleanSegs = (Array.isArray(rawSegments) ? rawSegments : [])
+    .map((s) => ({
+      start: Math.max(0, +Number(s?.start || 0).toFixed(3)),
+      end: Math.min(totalDur, +Number(s?.end || 0).toFixed(3)),
+      text: String(s?.text || '').trim(),
+    }))
+    .filter((s) => s.text && s.end > s.start)
+    .sort((a, b) => a.start - b.start);
+
+  const words = (Array.isArray(rawWords) ? rawWords : [])
+    .map((w) => ({
+      word: String(w?.word || w?.text || '').trim(),
+      start: Math.max(0, +Number(w?.start || 0).toFixed(3)),
+      end: Math.min(totalDur, +Number(w?.end || 0).toFixed(3)),
+    }))
+    .filter((w) => w.word && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start);
+
+  const desiredMinBeats = totalDur < 5.2 ? 1 : Math.max(2, Math.min(14, Math.round(totalDur / 3.6)));
+  const longestSeg = cleanSegs.reduce((m, s) => Math.max(m, s.end - s.start), 0);
+
+  // If ASR already produced enough well-sized phrase segments, keep them
+  if (cleanSegs.length >= desiredMinBeats && longestSeg <= 5.5) {
+    return cleanSegs;
+  }
+
+  // Build crisp phrase-level segments directly from word timestamps (handles continuous 1-utterance Deepgram audio!)
+  if (words.length >= 4 && desiredMinBeats >= 2) {
+    const targetDur = totalDur / desiredMinBeats;
+    const built = [];
+    let bucket = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      bucket.push(w);
+      const isLast = i === words.length - 1;
+      if (isLast) break;
+      const nextW = words[i + 1];
+      const curDur = w.end - bucket[0].start;
+      const pauseGap = Math.max(0, nextW.start - w.end);
+      const endsPunct = /[.!?;:—]$/.test(w.word);
+      const endsComma = /[,]$/.test(w.word);
+      const remainingWords = words.length - 1 - i;
+      const remainingSlots = desiredMinBeats - built.length - 1;
+      const canStillFillRemaining = remainingWords >= Math.max(1, remainingSlots * 2);
+
+      const shouldCut =
+        built.length < desiredMinBeats - 1 &&
+        canStillFillRemaining &&
+        bucket.length >= 3 &&
+        ((curDur >= targetDur * 0.65 && (endsPunct || pauseGap >= 0.24)) ||
+          (curDur >= targetDur * 0.85 && (endsComma || pauseGap >= 0.14)) ||
+          curDur >= targetDur * 1.12);
+
+      if (shouldCut) {
+        built.push({
+          start: +bucket[0].start.toFixed(3),
+          end: +Math.max(bucket[0].start + 0.3, w.end).toFixed(3),
+          text: bucket.map((x) => x.word).join(' ').trim(),
+        });
+        bucket = [];
+      }
+    }
+    if (bucket.length > 0) {
+      built.push({
+        start: +bucket[0].start.toFixed(3),
+        end: +Math.max(bucket[0].start + 0.3, bucket[bucket.length - 1].end).toFixed(3),
+        text: bucket.map((x) => x.word).join(' ').trim(),
+      });
+    }
+    if (built.length >= 2) return built;
+  }
+
+  // Fallback: split transcript text proportionally across totalDur
+  const textSrc = String(transcript || cleanSegs.map((s) => s.text).join(' ')).trim();
+  if (textSrc && desiredMinBeats >= 2) {
+    const tokens = textSrc.split(/\s+/).filter(Boolean);
+    if (tokens.length >= 4) {
+      const count = Math.min(desiredMinBeats, Math.max(2, Math.floor(tokens.length / 2)));
+      const perChunk = Math.ceil(tokens.length / count);
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const slice = tokens.slice(i * perChunk, (i + 1) * perChunk);
+        if (!slice.length) break;
+        out.push({
+          start: +((i / count) * totalDur).toFixed(3),
+          end: +(((i + 1) / count) * totalDur).toFixed(3),
+          text: slice.join(' '),
+        });
+      }
+      if (out.length >= 2) return out;
+    }
+  }
+
+  return cleanSegs;
+}
+
 export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType = 'audio/mpeg', durationSec = 15, nova3Only = false }) {
   if (!audioBuffer || audioBuffer.length === 0) {
     return { transcript: '', words: [], segments: [], englishSummary: '' };
@@ -386,11 +483,13 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
         .filter((s) => s.text && s.end > s.start);
       const transcript = String(alt.transcript || words.map((w) => w.word).join(' ')).trim();
       if (transcript && words.length > 0) {
+        const effectiveDur = Number(dgJson?.metadata?.duration) || durationSec || (words[words.length - 1]?.end || 15);
+        const multiSegments = ensureMultiBeatAudioSegments(segments, words, transcript, effectiveDur);
         return {
           transcript,
           englishSummary: '',
           words,
-          segments,
+          segments: multiSegments,
           language: ch?.detected_language || detectTextLanguage(transcript),
           timingSource: 'deepgram-nova-3',
         };
@@ -451,11 +550,13 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
         words = buildSegmentWordTimestamps(segments);
       }
       if (transcript && words.length > 0) {
+        const effectiveDur = Number(wJson?.duration) || durationSec || (words[words.length - 1]?.end || 15);
+        const multiSegments = ensureMultiBeatAudioSegments(segments, words, transcript, effectiveDur);
         return {
           transcript,
           englishSummary: '',
           words,
-          segments,
+          segments: multiSegments,
           language: wJson?.language || detectTextLanguage(transcript),
           timingSource: 'openai-whisper',
         };
@@ -507,11 +608,12 @@ export async function transcribeAudioBuffer({ deps = {}, audioBuffer, mimeType =
         : segmentWords.length
           ? segmentWords
           : buildEvenWordTimestamps(transcript, durationSec);
+      const multiSegments = ensureMultiBeatAudioSegments(segments, bestWords, transcript, durationSec);
       return {
         transcript,
         englishSummary,
         words: bestWords,
-        segments,
+        segments: multiSegments,
         language: detectTextLanguage(transcript),
         timingSource: rawWordsComplete
           ? 'transcriber-words'

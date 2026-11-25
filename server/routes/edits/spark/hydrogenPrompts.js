@@ -12,25 +12,8 @@ if (!promptMatch?.[1]) {
   throw new Error('Hydrogen Pipeline A system prompt is missing its text block.');
 }
 
-// Optionally append zerolens-fable-story-animation-SKILL.md when present so the
-// combined static prompt benefits from Vertex AI context caching on gemini-4-neon.
-let fableSkillAppendix = '';
-const fableSkillCandidates = [
-  new URL('../../../../zerolens-fable-story-animation-SKILL.md', import.meta.url),
-  new URL('../../../../.agents/skills/zerolens-fable-story-animation/SKILL.md', import.meta.url),
-  new URL('../../../../.agent/skills/zerolens-fable-story-animation/SKILL.md', import.meta.url),
-];
-for (const candidateUrl of fableSkillCandidates) {
-  try {
-    if (fs.existsSync(candidateUrl)) {
-      const raw = fs.readFileSync(candidateUrl, 'utf8').replace(/^---[\s\S]*?---\s*/, '').trim();
-      if (raw) {
-        fableSkillAppendix = `\n\n## 9. Fable Story Cutout Skill Specification\n${raw}`;
-        break;
-      }
-    }
-  } catch (_) {}
-}
-
-export const HYDROGEN_PIPELINE_A_SYSTEM_PROMPT = `${promptMatch[1].trim()}${fableSkillAppendix}`;
+// Do NOT append fable-cutout skill unconditionally here — zAnimatorBrain.js already
+// injects the matching template skill per-format so fable_cutout_story rules never
+// contaminate stickman, toon3d, clay3d, kurzgesagt, vox, or custom styles.
+export const HYDROGEN_PIPELINE_A_SYSTEM_PROMPT = promptMatch[1].trim();
 export const PIPELINE_A_CODER_SYSTEM_PROMPT = HYDROGEN_PIPELINE_A_SYSTEM_PROMPT;

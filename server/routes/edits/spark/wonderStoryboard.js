@@ -319,7 +319,7 @@ export function normalizeWonderStoryboard(raw = {}, opts = {}) {
   return validateWonderStoryboard(rawObj, opts);
 }
 
-export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = 'paperCard', prompt = '', aspectRatio = '9:16', singleSceneMode = false, characterBible = null } = {}) {
+export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = 'paperCard', prompt = '', aspectRatio = '9:16', singleSceneMode = false, soundEffectsEnabled = true, characterBible = null } = {}) {
   const templateTheme = PIPELINE_A_TEMPLATES[formatUsed] || PIPELINE_A_TEMPLATES.paperCard;
   const rawBeatsInput = Array.isArray(raw?.beats) && raw.beats.length > 0
     ? raw.beats
@@ -327,7 +327,7 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
     ? raw.scenes
     : [];
 
-  const isSingleScene = Boolean(singleSceneMode && (rawBeatsInput.length <= 1 || durationNum <= 8));
+  const isSingleScene = Boolean(singleSceneMode && rawBeatsInput.length <= 1);
   const rawBeats = isSingleScene && rawBeatsInput.length > 1
     ? [
         {
@@ -349,12 +349,13 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
       ]
     : rawBeatsInput;
 
-  // Duration-proportional natural count: 5s->1-2, 10s->2, 15-20s->3, 30s->4, 45-60s->max 5 shots;
-  // when explicit rawBeats (>= 2) are passed in (e.g. structured storyboards/tests), preserve their count.
+  // Duration-proportional natural count (~3.2s-4.0s per beat):
+  // 5s->2, 10s->3, 15s->4, 20s->5-6, 30s->7-8, 45-60s->10-12 shots;
+  // when explicit rawBeats (>= 2) are passed in, preserve their count.
   const durationShotCap =
-    durationNum <= 6 ? 2 : durationNum <= 12 ? 2 : durationNum <= 22 ? 3 : durationNum <= 38 ? 4 : 5;
+    durationNum <= 6 ? 2 : durationNum <= 12 ? 4 : durationNum <= 22 ? 6 : durationNum <= 38 ? 9 : 12;
   const naturalCount =
-    durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 12) + 1));
+    Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 3.6)));
 
   const targetCount = isSingleScene ? 1 : rawBeats.length >= 2 ? rawBeats.length : naturalCount;
   const step = +(durationNum / targetCount).toFixed(2);
@@ -557,7 +558,9 @@ export function validateWonderStoryboard(raw, { durationNum = 15, formatUsed = '
           })
           .filter(Boolean)
       : [];
-    const sfxCues = hasExplicitArray
+    const sfxCues = soundEffectsEnabled === false
+      ? []
+      : hasExplicitArray
       ? (rb.sfxCues.length === 0
           ? [] // Explicit silence: intentional [] must be preserved
           : (normalizedExplicitCues.length > 0 ? normalizedExplicitCues : inferredCues.slice(0, 2)))

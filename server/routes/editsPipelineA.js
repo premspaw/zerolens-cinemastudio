@@ -117,7 +117,7 @@ export {
 import {
   resolvePythonBin, GEMINI_TTS_VOICE_PROFILES, EDGE_VOICE_MAP, resolveVoiceProfile, probeMediaDurationSec,
   GEMINI_TTS_MODEL, VERTEX_TTS_LOCATION, VERTEX_TTS_PROJECT,
-  synthesizeGeminiTtsAudio, synthesizeEdgeTtsAudio, transcribeAudioBuffer,
+  synthesizeGeminiTtsAudio, synthesizeEdgeTtsAudio, transcribeAudioBuffer, ensureMultiBeatAudioSegments,
   isVideoUpload, extractAudioOnlyFromFile,
 } from './edits/shared/media.js';
 
@@ -469,12 +469,29 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
 
     const rawTiming = req.body?.duration ?? timing ?? '15s';
     const parsedTimingNum = parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15;
-    const durationNum = Math.max(5, Math.min(60, maxTimestampEnd > parsedTimingNum ? maxTimestampEnd : parsedTimingNum));
-    const audioSegments = Array.isArray(req.body?.audioSegments) ? req.body.audioSegments : [];
+    const uploadedAudioDuration = Number(req.body?.audioDuration || 0);
+    const hasUploadedAudio = Boolean(
+      req.body?.hasUploadedAudio ||
+      uploadedAudioDuration > 0 ||
+      (Array.isArray(req.body?.audioSegments) && req.body.audioSegments.length > 0)
+    );
+    // STRICT DURATION PRIORITY LAW:
+    // 1. If audio IS uploaded: ignore chat-bar timing completely and lock strictly to the uploaded audio's real duration!
+    // 2. If audio is NOT uploaded: honor the chat-bar timing selector (or explicit user timestamp end if longer).
+    const durationNum = hasUploadedAudio && uploadedAudioDuration > 0
+      ? Math.max(4, Math.min(60, +uploadedAudioDuration.toFixed(2)))
+      : Math.max(5, Math.min(60, maxTimestampEnd > parsedTimingNum ? maxTimestampEnd : parsedTimingNum));
+    const audioWords = Array.isArray(req.body?.audioWords) ? req.body.audioWords : [];
+    const audioSegments = ensureMultiBeatAudioSegments(
+      Array.isArray(req.body?.audioSegments) ? req.body.audioSegments : [],
+      audioWords,
+      hasUploadedAudio ? String(userScript || '') : '',
+      durationNum
+    );
 
     // Helper: group uploaded-audio ASR segments into contiguous, phrase-aligned scene windows
     // spanning 0s -> durationNum so every scene cut and visual matches the exact spoken audio.
-    const buildAudioLockedSchedule = (segments, totalDur, maxScenes = 10) => {
+    const buildAudioLockedSchedule = (segments, totalDur, maxScenes = 12) => {
       const clean = (Array.isArray(segments) ? segments : [])
         .map((s) => ({
           start: Math.max(0, Number(s?.start) || 0),
@@ -483,11 +500,20 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
         }))
         .filter((s) => s.text && s.end > s.start)
         .sort((a, b) => a.start - b.start);
-      if (clean.length === 0) return [];
+      if (clean.length === 0) {
+        if (!hasUploadedAudio || totalDur < 5.2) return [];
+        // Even for instrumental / unintelligible uploaded audio, create multi-beat visual progression windows!
+        const silentBeatCount = Math.max(2, Math.min(maxScenes, Math.round(totalDur / 3.6)));
+        return Array.from({ length: silentBeatCount }, (_, idx) => ({
+          start: +((idx / silentBeatCount) * totalDur).toFixed(2),
+          end: +(((idx + 1) / silentBeatCount) * totalDur).toFixed(2),
+          text: '',
+        }));
+      }
 
       const desiredScenes = Math.max(
-        1,
-        Math.min(maxScenes, clean.length, Math.max(2, Math.round(totalDur / 4.5)))
+        totalDur < 5.2 ? 1 : 2,
+        Math.min(maxScenes, Math.max(clean.length >= 2 ? 2 : 1, Math.min(clean.length, Math.round(totalDur / 3.6))))
       );
       const targetChunkDur = totalDur / desiredScenes;
       const groups = [];
@@ -505,7 +531,7 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
           const mustSplitNow = remainingSegs <= remainingSlots - 1;
           const shouldSplit =
             groups.length < desiredScenes - 1 &&
-            (mustSplitNow || (curDur >= Math.max(2.2, targetChunkDur * 0.68) && nextDur > targetChunkDur * 1.15));
+            (mustSplitNow || (curDur >= Math.max(2.0, targetChunkDur * 0.65) && nextDur > targetChunkDur * 1.12));
           if (shouldSplit) {
             groups.push(cur);
             cur = { start: seg.start, end: seg.end, texts: [seg.text] };
@@ -600,14 +626,13 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const asksForStoryOrCaptions =
       hasEmbeddedDialogue ||
       /\b(story|explain|explainer|fact|facts|history|myth|narrat|voiceover|caption|captions|hook|list|reasons|tips|steps|why\s+|how\s+to)\b/i.test(cleanPrompt);
-    const hasUploadedAudioSegments = audioSegments.length > 0;
+    const hasUploadedAudioSegments = hasUploadedAudio || audioSegments.length > 0;
+    // NEVER collapse normal 5s/10s prompts or uploaded audio into 1 static scene!
+    // ONLY enter single-scene mode when explicitly requested via API flag or explicit "single scene / seamless loop" prompt text.
     const isExplicitSingleScene =
       !hasUploadedAudioSegments &&
-      (durationNum <= 5 ||
-        Boolean((req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 12) ||
-        (durationNum <= 10 && !hasUserScript && !asksForStoryOrCaptions) ||
-        (durationNum <= 12 &&
-          /\b(single\s+(?:scene|loop)|ambient\s+loop|seamless\s+loop|background\s+only|no\s+cuts?|no\s+captions?)\b/i.test(cleanPrompt)));
+      (Boolean((req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 12) ||
+        /\b(single\s+(?:scene|loop)|ambient\s+loop|seamless\s+loop|background\s+only|one\s+continuous\s+shot|no\s+cuts?)\b/i.test(cleanPrompt));
 
     // If user provided a multi-line script, calculate beat count from script lines
     const scriptLines = String(userScript || '')
@@ -620,28 +645,24 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const numberedPromptSteps = [...cleanPrompt.matchAll(/(?:^|\n)\s*(\d{1,2})[.)]\s+\S+/g)].map((m) => Number(m[1]));
     const explicitNumberedCount =
       numberedPromptSteps.length >= 3 && numberedPromptSteps[0] === 1
-        ? Math.min(10, numberedPromptSteps.length)
+        ? Math.min(12, numberedPromptSteps.length)
         : 0;
 
-    // Scale shot count sensibly so long uploaded-audio reels stay vivid (via per-beat
-    // motionBeats every 2-4s) WITHOUT exploding into 18 separate monolithic TSX scenes
-    // that truncate mid-generation.
+    // Scale shot count naturally (~3.4s-3.8s per beat: 5s->2, 10s->3, 15s->4, 20s->6, 30s->8, 45s->10, 60s->12)
     const explicitShotCount =
       timestampedShots.length >= 2 ? Math.min(12, timestampedShots.length) : explicitNumberedCount;
     const durationShotCap =
       durationNum <= 6
-        ? Math.max(2, Math.min(4, explicitShotCount))
-        : durationNum <= 16
-        ? Math.max(4, Math.min(8, explicitShotCount))
-        : durationNum <= 32
-        ? Math.max(6, Math.min(10, explicitShotCount))
-        : durationNum <= 65
-        ? Math.max(8, Math.min(12, explicitShotCount))
-        : durationNum <= 125
-        ? 10
+        ? Math.max(2, Math.min(3, explicitShotCount || 2))
+        : durationNum <= 12
+        ? Math.max(4, Math.min(6, explicitShotCount || 4))
+        : durationNum <= 22
+        ? Math.max(6, Math.min(8, explicitShotCount || 6))
+        : durationNum <= 35
+        ? Math.max(9, Math.min(10, explicitShotCount || 9))
         : 12;
     const naturalBeatCount =
-      durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 5)));
+      Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 3.6)));
 
     const audioLockedSchedule = buildAudioLockedSchedule(audioSegments, durationNum, durationShotCap);
     const targetBeatCount = isExplicitSingleScene
@@ -651,7 +672,7 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
         : audioLockedSchedule.length >= 2
           ? audioLockedSchedule.length
           : scriptLines.length >= 2
-            ? Math.max(durationNum <= 6 ? 1 : 2, Math.min(durationShotCap, scriptLines.length))
+            ? Math.max(2, Math.min(durationShotCap, scriptLines.length))
             : naturalBeatCount;
 
     const timestampedScheduleBlock =
@@ -708,21 +729,25 @@ Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exa
    - Do NOT invent fantasy characters, cast crowds, celestial halos, mountains, or floating particles! Set \`cast: []\`.
    - Use \`palettePreset: "custom"\` with clean editorial \`paletteTokens\` (off-white newsprint \`#F7F4EB\`, crisp card \`#FFFDF9\`, deep red accent \`#B91C1C\`, carbon ink \`#171614\`).
    - In \`visualDesc\` and \`elements[]\`, direct authentic typographic newspaper grids, masthead + date headers, slow smooth camera pans across printed columns, deep-red headline highlight sweeps, large serif title cards, concise sans-serif central points, numbered/iconic key fact cards, clean linking SVG arrows, and a clean source + date closing card.`
-      : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} DISTINCT 3–4s VISUAL BEATS, 2–3 BEATS PER 10s OF NARRATION):
-1. Create EXACTLY ${targetBeatCount} contiguous beats from 0s to ${durationNum}s structured as a gripping vertical story arc (~3–4s per beat; 2–3 distinct beats per 10 seconds of narration). NEVER hold a frozen visual while sentences pass!
-2. Define a top-level \`cast[]\` array locking character IDs, silhouettes, wardrobe, and outline colors across every cut so recurring characters remain consistent (3–6 varied cast members when story scenes feature groups/villages/courts).
-3. EVERY single beat MUST include rich, high-density story and art details:
+      : `MULTI-BEAT STORY REEL MODE (${durationNum}s — EXACTLY ${targetBeatCount} DISTINCT VISUAL BEATS ACROSS ${durationNum}s):
+1. **CONTEXT UNDERSTANDING FIRST**: Read BOTH the User Prompt AND any Spoken Audio Transcript / Script together.
+   - If audio was uploaded with only a short style or character note (or no prompt), extract the full narrative story, emotions, characters, and events directly from the spoken audio transcript and make every beat visually act out that exact spoken window!
+   - If no audio/script was given and the prompt is brief, invent a complete, vivid hook-to-payoff story arc across all ${targetBeatCount} beats!
+   - Calibrate spoken \`script\` word count to fit each beat's real duration (~2.3 words/sec) when generating original narration.
+2. **LOCKED \`cast[]\` & TEMPLATE-NATIVE CHARACTER SYNTHESIS**:
+   - Define a top-level \`cast[]\` array locking character IDs, colors, wardrobe, and signature props across every cut, **translated 100% natively into the "${resolvedFormat}" template's visual style** (e.g., an articulated stickman rig with the character's exact colors/crown/props on parchment if \`stickman\`; a cel-shaded 3D cartoon character if \`toon3d\`; a plasticine clay character if \`clay3d\`; etc.).
+3. EVERY single beat MUST change the scene composition, character pose/action, camera framing, and props (NEVER hold one static image across beats!):
    - \`headline\`: Punchy, all-caps, 3 to 5 words for kinetic on-screen typography.
-   - \`script\`: 1 spoken voiceover sentence (8 to 16 words) carrying compelling story content, facts, or dialogue.
-   - \`palettePreset\`: Dynamic per-beat emotional atmosphere shift (\`"morning_pastoral"\` | \`"night_tragedy"\` | \`"stormy_maritime"\` | \`"feudal_noir"\` | \`"dusk_betrayal"\` | \`"dawn_redemption"\` | \`"custom"\` with \`paletteTokens\`). Shift the palette across emotional turns!
+   - \`script\`: Exact spoken phrase from the uploaded audio window (if audio uploaded) OR 1 crisp spoken sentence matching this beat's duration.
+   ${resolvedFormat === 'fable_cutout_story' ? `- \`palettePreset\`: Dynamic per-beat emotional atmosphere shift (\`"morning_pastoral"\` | \`"night_tragedy"\` | \`"stormy_maritime"\` | \`"feudal_noir"\` | \`"dusk_betrayal"\` | \`"dawn_redemption"\` | \`"custom"\` with \`paletteTokens\`).` : `- Keep the selected "${resolvedFormat}" template's stage/palette authentic while varying mood, lighting accents, and composition across beats.`}
    - \`castIds[]\`: Locked \`cast[].id\` entries present in this beat.
    - \`cameraFraming\`: Vary framing across consecutive cuts (\`"Wide"\` → \`"Medium Action"\` → \`"Mood Cut"\`).
-   - \`visualDesc\`: Rich, vivid 3 to 4 sentence visual director breakdown detailing a 5-layer depth stack (Layer 1 sky + celestial halo, Layer 2 ghosted far backdrop, Layer 3 detailed midground set pieces, Layer 4 varied cast with crisp \`#DCDAD2\`–\`#EAE8E0\` light hairline outlines + story props with micro-details, Layer 5 foreground framing + centered single-word captions).
-   - \`elements[]\`: 6 to 8 distinct visual elements across the 5 depth layers (\`"sky-halo"\`, \`"far-backdrop"\`, \`"midground-set"\`, \`"character"\`, \`"prop"\`, \`"foreground-frame"\`, \`"headline"\`, \`"caption"\`).
+   - \`visualDesc\`: Rich, vivid 3 to 4 sentence visual director breakdown built natively in "${resolvedFormat}" style${resolvedFormat === 'fable_cutout_story' ? ' detailing a 5-layer cutout depth stack with crisp #DCDAD2–#EAE8E0 hairline cast outlines' : ' detailing multi-plane background/midground/hero/foreground depth, exact character colors/attire/props, and distinct physical action for this beat'}.
+   - \`elements[]\`: 6 to 8 distinct visual elements across depth layers (\`"sky-halo"\` / \`"stage-backdrop"\`, \`"far-backdrop"\`, \`"midground-set"\`, \`"character"\`, \`"prop"\`, \`"foreground-frame"\`, \`"headline"\`, \`"caption"\`).
    - \`motion\`: Concrete mathematical and physical animation choreography for this beat, including continuous mid-beat action (Phase 1 entrance pop, Phase 2 story action/prop reveal, Phase 3 settle).
    - \`sfxCues[]\`: Timestamped sound effects (\`offsetSec\`, \`query\`, \`category\`, \`durationSec\`, \`reason\`) anchored to concrete visual/story actions.
 4. STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW:
-   - NEVER put template names ("Clay 3D", "Procedural", "Paper-Cut", "Fable"), debug/FPS tags ("60 FPS"), phase badges ("01 / HOOK", "SCENE 01"), or timer counters ("0.0s / 15.0s") inside headlines or captions! Only real story content!`;
+   - NEVER put template names ("Clay 3D", "Procedural", "Paper-Cut", "Fable", "Stickman"), debug/FPS tags ("60 FPS"), phase badges ("01 / HOOK", "SCENE 01"), or timer counters ("0.0s / 15.0s") inside headlines or captions! Only real story content!`;
 
     const internetBrief = internetSearchEnabled
       ? await researchTopicWithGoogleSearch({ deps, prompt: cleanPrompt, userScript })
@@ -888,6 +913,7 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
       prompt: `${cleanPrompt}\n${userScript || ''}\n${groundedSourceCorpus || ''}`,
       aspectRatio,
       singleSceneMode: isExplicitSingleScene,
+      soundEffectsEnabled: sfxRequested,
       characterBible: isCleanEditorialOrNoDecor ? null : characterDeepCheck,
     });
     if (characterDeepCheck && !validatedStoryboard.characterBible) {
@@ -914,6 +940,12 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
         sound: '',
         sfxCues: [],
       }));
+      if (validatedStoryboard.cueSheet) validatedStoryboard.cueSheet = [];
+      if (validatedStoryboard.cues) validatedStoryboard.cues = [];
+      if (validatedStoryboard.timeline && typeof validatedStoryboard.timeline === 'object') {
+        validatedStoryboard.timeline.sfxCues = [];
+      }
+      validatedStoryboard.soundEffectsEnabled = false;
     }
     if (isFreeformCustomStyle) {
       validatedStoryboard.customStyleMode = true;
@@ -1040,7 +1072,7 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
 
     const resolvedEngine = provider ? provider.toLowerCase() : engine;
 
-    const durationNum = Math.max(5, Math.min(30, Number(duration) || parseInt(String(timing).replace(/\D/g, ''), 10) || 15));
+    const durationNum = +Math.max(4, Math.min(60, Number(duration) || parseInt(String(timing).replace(/\D/g, ''), 10) || 15)).toFixed(2);
     const resolvedFormat =
       format && format !== 'auto'
         ? format
@@ -1194,8 +1226,8 @@ CRITICAL GROUNDED CHARACTER, PROPERTY & LOCATION BLUEPRINT TO CONSTRUCT IN SVG, 
 - Location Architecture, Terrain & Sky: ${characterBible.environment}
 - ${resolvedFormat.toUpperCase()} SVG Construction Recipe: ${characterBible.formatSculptGuide}
 
-MANDATORY SUBJECT ILLUSTRATION LAW:
-Do NOT draw a generic circle, rectangle, or stick figure! Construct recognizable, detailed shapes, materials, anatomy, costume, facial details, and signature props matching this character and world. Use the visual medium that best supports the selected format!
+MANDATORY TEMPLATE-NATIVE SUBJECT ILLUSTRATION LAW:
+Construct the character, props, and world 100% natively inside the "${resolvedFormat}" visual style while preserving every single character trait, color, outfit, accessory, and prop above! (e.g., if "${resolvedFormat}" is "stickman", build an expressive articulated stickman rig on the parchment stage tinted/adorned with those exact colors, crown/hair, and props; if "toon3d", build a cel-shaded 3D cartoon character; if "clay3d", build a sculpted plasticine clay character; if "paperCut", build layered shadowbox paper cutouts — NEVER draw a lazy nameless placeholder!)
 ================================================================================` : ''}
 
 STORYBOARD LOCKED CAST (KEEP IDENTITIES CONSISTENT ACROSS CUTS):
@@ -1223,12 +1255,16 @@ ${
       • **Title & Central Thesis Beats**: Crisp off-white editorial title card displaying the English headline translation in large serif type, with the one-sentence central point revealed cleanly beneath it in sans-serif type.
       • **Sequential Key Fact Beats + Linking Arrows**: Clean structured fact cards displaying ONLY exact numbers/dates/names from \`BEATS\`, clean 2px minimal stroke icons, and an animated crimson SVG arrow graphic (\`#B91C1C\`) linking Fact 1 → Fact 2 → Fact 3 in order.
       • **Closing Attribution Beat**: Smooth fade to a clean closing card showing the exact source and date (e.g. \`"Source: People's Daily, 19 November 2026"\`).`
-    : `1b. **MANDATORY 5-LAYER DEPTH STACK & 6–8 VISUAL ELEMENTS PER BEAT**:
+    : resolvedFormat === 'fable_cutout_story'
+    ? `1b. **MANDATORY 5-LAYER FABLE CUTOUT DEPTH STACK & 6–8 VISUAL ELEMENTS PER BEAT**:
     - Layer 1 (Sky + Celestial Halo): Dynamic sky gradient honoring each beat's \`palettePreset\` (\`morning_pastoral\`, \`night_tragedy\`, \`stormy_maritime\`, \`feudal_noir\`, \`dusk_betrayal\`, \`dawn_redemption\`, or custom tokens) + glowing sun/moon halo, mist, stars, or clouds.
     - Layer 2 (Ghosted Far Backdrop): Low-opacity distant hills, spires, villages, or skyline ridges (0.25–0.45 opacity) moving with subtle parallax.
     - Layer 3 (Detailed Midground Set Pieces): Rich architectural & natural set pieces (trees, walls, bridges, ships, cobblestones, lanterns, ground terrain).
     - Layer 4 (Varied Cast + Micro-Detailed Props): Keep locked \`cast[]\` identities consistent across cuts; draw 3–6 varied cast figures when scenes call for a cast/crowd with crisp light hairline outlines (\`#DCDAD2\`–\`#EAE8E0\`, \`1.2–2.2px\`) and story props with micro-details.
     - Layer 5 (Foreground Framing + Centered Single-Word Captions): Outer-edge silhouettes (branches, reeds, arches, particles) + centered single-word kinetic captions synced to \`currentTime\` (unless pure single-scene / caption-free mode).`
+    : `1b. **MANDATORY MULTI-LAYER TEMPLATE-AUTHENTIC DEPTH & CHARACTER ADAPTATION**:
+    - Keep 100% of the "${resolvedFormat}" template's authentic stage, palette, outlines, shading, and motion physics (do NOT overwrite "${resolvedFormat}"'s palette with dark noir presets!).
+    - Build 4–5 rich depth planes native to "${resolvedFormat}": (1) authentic "${resolvedFormat}" background/sky/parchment stage, (2) distant horizon/context parallax layer, (3) story-specific midground environment & props, (4) locked \`cast[]\` hero/characters adapted natively into "${resolvedFormat}" style WITH every requested character color, skin tint, headwear/crown, garment, and prop, changing pose & action on EVERY beat, and (5) foreground accents + clean synced captions.`
 }
 2. **STRICT ZERO TECHNICAL / META TEXT OVERLAY LAW**:
    - **NEVER** render any technical, algorithmic, template, or timing text on screen! Specifically, **NEVER** render \`"60 FPS"\`, \`"30 FPS"\`, \`"FBM"\`, \`"FBM × 3"\`, \`"mulberry32"\`, \`"ORGANIC SURFACE"\`, \`"PARALLAX 1.3x"\`, \`"SEED // ..."\`, \`"PHASE"\`, \`"TELEMETRY"\`, \`"SCENE 01"\`, \`"01 / HOOK"\`, \`"BEAT 1"\`, template names (\`"Clay 3D"\`, \`"Procedural"\`, \`"Paper-Cut"\`, etc.), or time counters (\`"0.0s / 5.0s"\`) anywhere in the JSX or SVG!
@@ -2021,18 +2057,26 @@ export async function handleAudioStory(req, res, deps = {}) {
         });
       }
 
-      req.editsJob?.setProgress?.('audio-story', 'Transcribing voiceover speech with timestamps...');
-      const trans = await transcribeAudioBuffer({
-        deps,
-        audioBuffer: audioBufferForTranscribe,
-        mimeType: mimeForTranscribe,
-        durationSec: measuredDuration || 15,
-      });
-      if (!spokenTranscript && trans.transcript) {
-        spokenTranscript = trans.transcript;
-      }
-      if (Array.isArray(trans.segments) && trans.segments.length > 0) {
-        transcribedSegments = trans.segments;
+      if (typeof req.body?.preTranscribedText === 'string' && req.body.preTranscribedText.trim()) {
+        spokenTranscript = spokenTranscript || req.body.preTranscribedText.trim();
+        try {
+          const parsedSegs = JSON.parse(String(req.body.preTranscribedSegments || '[]'));
+          if (Array.isArray(parsedSegs) && parsedSegs.length > 0) transcribedSegments = parsedSegs;
+        } catch (_) {}
+      } else {
+        req.editsJob?.setProgress?.('audio-story', 'Transcribing voiceover speech with timestamps...');
+        const trans = await transcribeAudioBuffer({
+          deps,
+          audioBuffer: audioBufferForTranscribe,
+          mimeType: mimeForTranscribe,
+          durationSec: measuredDuration || 15,
+        });
+        if (!spokenTranscript && trans.transcript) {
+          spokenTranscript = trans.transcript;
+        }
+        if (Array.isArray(trans.segments) && trans.segments.length > 0) {
+          transcribedSegments = trans.segments;
+        }
       }
     }
 
@@ -3051,18 +3095,18 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
     }
 
     const dur = (await probeMediaDurationSec(extractedMp3Path || tmpPath)) || 15;
-    if (dur > 31) {
+    if (dur > 61) {
       try { fs.unlinkSync(tmpPath); } catch {}
       if (extractedMp3Path) {
         try { fs.unlinkSync(extractedMp3Path); } catch {}
       }
       return res.status(400).json({
         success: false,
-        error: `Uploaded audio is ${Math.round(dur)}s long. Z Animator supports up to 30 seconds max. Please trim your audio to 30s or less and retry.`,
+        error: `Uploaded audio is ${Math.round(dur)}s long. Z Animator supports up to 60 seconds max. Please trim your audio to 60s or less and retry.`,
       });
     }
-    // Persist uploaded/extracted audio to workspace/audio-uploads (+ R2) so playback & MP4 export
-    // always have a durable HTTP URL instead of an ephemeral browser blob: URL.
+    // Persist uploaded/extracted audio to workspace/audio-uploads (+ R2/GCS) so playback & MP4 export
+    // always have a durable HTTP URL across Cloud Run instances instead of an ephemeral browser blob: URL.
     let durableAudioUrl = null;
     try {
       const uploadsDir = path.join(process.cwd(), 'workspace', 'audio-uploads');
@@ -3072,8 +3116,11 @@ export async function handleTranscribeAudio(req, res, deps = {}) {
       const savedPath = path.join(uploadsDir, savedName);
       fs.writeFileSync(savedPath, bufferToUse);
       durableAudioUrl = `/api/audio-uploads/${encodeURIComponent(savedName)}`;
-      const storageSvc = deps?.storageService;
-      if (storageSvc && typeof storageSvc.uploadToGCS === 'function') {
+      const storageSvc = deps?.storageService || deps?.storage;
+      if (storageSvc && typeof storageSvc.uploadToR2 === 'function') {
+        const r2Url = await storageSvc.uploadToR2(bufferToUse, `audio-uploads/${savedName}`, mimeToUse).catch(() => null);
+        if (r2Url) durableAudioUrl = r2Url;
+      } else if (storageSvc && typeof storageSvc.uploadToGCS === 'function') {
         const cloudUrl = await storageSvc.uploadToGCS(bufferToUse, `audio-uploads/${savedName}`, mimeToUse).catch(() => null);
         if (cloudUrl) durableAudioUrl = cloudUrl;
       }

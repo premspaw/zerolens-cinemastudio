@@ -31,25 +31,37 @@ export async function deepResearchCharacterAndWorld({
   const canonicalEntityRx = /\b(hanuman|ram|rama|shiva|krishna|ganesha|arjuna|vishnu|durga|kali|buddha|cleopatra|caesar|napoleon|alexander|jesus|moses|einstein|tesla|jobs|batman|superman|spiderman|iron\s*man|goku|naruto|luffy|pikachu|zelda|mario|sonic|ferrari|mustang|porsche|lamborghini)\b/i;
 
   const needsWebCanonLookup = canonicalEntityRx.test(combinedText);
-  if (combinedText.length < 6) return null;
+  if (combinedText.length < 2 && !referenceImageDataUri) return null;
 
-  const systemInstruction = `You are the Principal Character Sheet Designer, Visual Researcher, and World Director for ZeroLens Studio.
-Analyze the user's prompt and script to build a LOCKED Character & World Sheet that matches:
-1. **USER PROMPT DETAILS FIRST (100% VERBATIM FIDELITY — HIGHEST PRIORITY)**: Extract and lock EVERY character name, age, face, hair, expression, outfit, color, accessory, prop, vehicle, creature, pose, and environment detail explicitly stated in the user's prompt or script. NEVER ignore, replace, or contradict anything the user described!
-2. **AUTHENTIC CANON / CULTURAL ENRICHMENT**: For well-known historical, mythological, cultural, or iconic subjects (e.g., Hanuman, Cleopatra, Batman, Ferrari), fill in authentic canon visual anatomy, attire, props, and architecture alongside the user's details.
-3. **TEMPLATE ADAPTATION**: Translate every extracted character, prop, and location detail into concrete visual construction instructions for the selected template "${format}" so the animation adopts BOTH the selected template style AND every detail from the user's prompt!
+  const systemInstruction = `You are the Principal Context Understander, Character Sheet Designer, and Template-Adaptation Architect for ZeroLens Studio.
+Your job is to understand the FULL story & subject context FIRST, and then build a LOCKED Character & World Blueprint adapted natively into the selected visual template "${format}":
+
+1. **CONTEXT UNDERSTANDING FIRST (FROM PROMPT + SPOKEN AUDIO + REFERENCE)**:
+   - Read BOTH the User Prompt AND the Spoken Audio / Script together.
+   - If the user gave detailed character/outfit/color/prop specs, lock 100% of them verbatim (NEVER drop or contradict user-specified colors, features, accessories, or locations!).
+   - If the user ONLY gave an audio transcript + a brief style note (or no character details at all), infer the protagonist/cast, props, emotional arc, and world directly from the spoken story!
+   - If both prompt and script are brief/minimal, invent a vivid, memorable character/subject, signature props, and cohesive setting that brings the core idea to life!
+2. **AUTHENTIC CANON / CULTURAL ENRICHMENT**:
+   - For well-known mythological, historical, cultural, or iconic subjects (e.g., Krishna, Hanuman, Cleopatra, Batman, Ferrari), enrich with authentic canon traits (e.g., iconic skin tone, crown/peacock feather, flute/weapon, garments, aura, and setting) seamlessly merged with any user-specified details.
+3. **UNIVERSAL TEMPLATE-NATIVE ADAPTATION ("${format}" VISUAL SOVEREIGNTY)**:
+   - The selected template "${format}" dictates the **visual medium, rigging style, shading, and stage craft**, while the character's identity/colors/props adapt **INTO** that template!
+   - Examples of general adaptation law:
+     • If "${format}" is "stickman": design an expressive stick-figure version of the character (stickman head + articulated 2-segment stick limbs on the warm parchment stage, wearing/carrying the character's exact requested colors, skin tint, headwear/crown, props, and expressions!).
+     • If "${format}" is "toon3d": design a cel-shaded 3D cartoon version with 3-step gradient ramps and #1B1330 ink outlines.
+     • If "${format}" is "clay3d": design a tactile sculpted plasticine stop-motion version with rounded clay parts and glossy catchlight eyes.
+     • If "${format}" is "anime", "paperCut", "kurzgesagt", "mascot3d", "fable_cutout_story", "paperCard", or "custom": translate every character trait, color, garment, and prop natively into THAT exact style's visual geometry!
 
 Return ONLY valid JSON matching this schema:
 {
   "hasSpecificCharacter": true,
-  "characterName": "Full name or title of the subject/character from the prompt",
-  "archetype": "deity / historical figure / original character / superhero / animal / vehicle / product / etc.",
-  "culturalContext": "Origin, story context, or prompt setting",
-  "anatomy": "Exact physical features from prompt + canon: head, face, facial expression, eyes (catchlights), hair/beard/crown, skin/fur color, build, posture, tail/wings",
-  "attire": "Exact costume from prompt + canon: headwear, upper/lower garments, exact colors, fabrics, jewelry, ornaments, belt, footwear",
-  "propsAndWeapons": "Exact carried items, props, weapons, tools, vehicles, auras, materials mentioned in prompt + canon",
-  "locationName": "Location name from prompt",
-  "environment": "Exact setting, architecture, background depth layers, ground terrain, sky atmosphere, weather, lighting from prompt",
+  "characterName": "Full name or title of the main character/subject (from prompt, audio story, or invented for context)",
+  "archetype": "deity / historical figure / protagonist / mascot / superhero / animal / vehicle / product / conceptual hero",
+  "culturalContext": "Core story context, narrative premise, and emotional arc understood from prompt + audio",
+  "anatomy": "Physical features adapted to '${format}': head, face, expression, eyes, hair/crown/headwear, exact skin/body color (honoring user prompt & canon!), proportions, and limb rig",
+  "attire": "Costume & accessories adapted to '${format}': garments, exact colors, sashes/drapery, jewelry, footwear",
+  "propsAndWeapons": "Signature carried items, instruments, weapons, tools, vehicles, or auras visible and animated across beats",
+  "locationName": "Primary world / setting name",
+  "environment": "Layered background setting, midground props, terrain, sky, and lighting built in '${format}' style",
   "authenticPalette": {
     "heroPrimary": "#hex",
     "heroAccent": "#hex",
@@ -58,11 +70,11 @@ Return ONLY valid JSON matching this schema:
     "sky": "#hex",
     "ground": "#hex"
   },
-  "formatSculptGuide": "Step-by-step instructions for drawing/sculpting THIS exact character, props, and world in '${format}' style (preserving the '${format}' template craft while showing every user-prompt detail)."
+  "formatSculptGuide": "Concrete step-by-step recipe for constructing and animating THIS exact character (with their exact colors, attire, and props) natively inside the '${format}' template style so it looks 100% like an authentic '${format}' version of that character."
 }`;
 
-  const userQuery = `User Prompt (MUST HONOR EVERY DETAIL): "${prompt}"
-${userScript ? `User Script: "${userScript}"` : ''}
+  const userQuery = `User Prompt / Creative Direction: "${prompt || '(infer character & world from audio/script below)'}"
+${userScript ? `Spoken Audio / Story Script: "${userScript}"` : ''}
 Selected Visual Template: "${format}"`;
 
   try {

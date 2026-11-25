@@ -54,6 +54,7 @@ export function spliceSparkCodeBeats(code, nextBeats) {
 
   const serialized = JSON.stringify(
     nextBeats.map((b, idx) => ({
+      ...b,
       id: b.id || idx + 1,
       label: b.label || `Scene ${idx + 1}`,
       start: typeof b.start === 'number' ? b.start : 0,
@@ -63,15 +64,20 @@ export function spliceSparkCodeBeats(code, nextBeats) {
           ? b.durNum
           : Math.max(0.5, +((b.end || 3) - (b.start || 0)).toFixed(2)),
       duration: b.duration || `${(b.durNum || 3).toFixed(1)}s`,
-      headline: b.headline || `SCENE ${idx + 1}`,
-      script: b.script || '',
+      headline: b.headline ?? `SCENE ${idx + 1}`,
+      script: b.script ?? '',
       visualDesc: b.visualDesc || '',
       motion: b.motion || '',
-      camera: b.camera || '',
+      camera: b.camera || 'static-lock',
+      palettePreset: b.palettePreset || 'morning_pastoral',
+      ...(b.paletteTokens ? { paletteTokens: b.paletteTokens } : {}),
+      castIds: Array.isArray(b.castIds) ? b.castIds : [],
+      cameraFraming: b.cameraFraming || 'Wide',
       heroKey: b.heroKey || '',
       world: b.world || '',
       props: Array.isArray(b.props) ? b.props : [],
-      transition: b.transition || 'Cut',
+      motionBeats: Array.isArray(b.motionBeats) ? b.motionBeats : [],
+      transition: b.transition || 'cross-dissolve',
     })),
     null,
     2

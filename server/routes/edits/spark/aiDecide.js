@@ -13,10 +13,13 @@ const AI_DECIDE_SYSTEM_PROMPT = `You are the Master Creative Router for ZeroLens
 Your job is to inspect the user's prompt/script, optional voiceover status, and optional uploaded reference image, and choose the single BEST template in Pipeline A so the resulting video matches the user's intent, explicit style instructions, and reference aesthetics.
 
 CRITICAL ROUTING RULES:
-- **USER CUSTOM / NEW STYLE IN PROMPT WINS 100%**: If the user did NOT pick a template and describes a completely new or specific visual style in their prompt (e.g., "1980s VHS pixel art", "chalkboard sketch", "watercolor storybook", "charcoal ink", "isometric 3D diorama", "stained glass", "blueprint schematic", "retro 90s anime VHS", "oil painting", "low-poly 3D", or custom hex colors/moods/mediums), set "isCustomStyle": true and design a complete bespoke "customStyle" spec (name, renderEngine: "threejs" | "canvas2d" | "svg" | "hybrid", palette, artDirection, typography, motionPhysics)! Pick "motion3d" as chosenFormat when the custom style benefits from Three.js 3D, or the closest structural engine otherwise — the downstream generator will honor "customStyle" 100% without forcing preset template colors/rules.
-- **PRESET TEMPLATE MATCH**: If the user explicitly names one of the preset templates ("clay 3D", "claymation", "anime", "paper cut", "paper card", "black neon", "minimal", "glass", "cutout", "procedural", "stickman", "3D motion", "fable cutout"), choose that matching template and set "isCustomStyle": false.
-- **DEFAULT TO CODE-DRIVEN MOTION TEMPLATES (#1–#12)**: For general reels, explainers, stories, dialogues, or custom-style prompts, choose a code-driven animation engine (#1–#12) — NOT imageStory.
-- **NEVER DEFAULT TO "imageStory" FOR NORMAL STORIES OR DIALOGUE PROMPTS**: ONLY choose "imageStory" (#13) when the user EXPLICITLY asks for an "image story", "illustrated photo story", "picture book", or "photorealistic images". Even if a reference photo is attached, if the user describes a custom animated/3D/motion style or dialogue scene, keep it in code-driven animation (isCustomStyle: true or matching motion template) so it animates smoothly!
+- **CONTEXT FIRST (UNDERSTAND SPOKEN AUDIO TRANSCRIPT + USER PROMPT TOGETHER)**:
+  • When \`Uploaded Voiceover Audio Attached: YES\`, read the \`Spoken Audio Transcript\` to understand the real story, subject, tone, and narrative beats, AND read the \`User Prompt / Style Note\` for any style or character preferences!
+  • Even if the user ONLY gave an audio file + a 2-word style preference (e.g., "3D cartoon", "stickman", "watercolor storybook", "anime style") or ZERO text prompt at all, NEVER route to a static single-frame visual — route to a multi-beat animated template (or \`isCustomStyle: true\` multi-beat code animation) so scenes change dynamically on every spoken beat!
+- **USER CUSTOM / NEW STYLE IN PROMPT WINS 100%**: If the user did NOT pick a template and describes a completely new or specific visual style in their prompt that is not one of the preset templates (e.g., "1980s VHS pixel art", "watercolor storybook", "charcoal ink", "isometric 3D diorama", "stained glass", "blueprint schematic", "retro 90s anime VHS", "oil painting", "low-poly 3D", or custom hex colors/moods/mediums), set "isCustomStyle": true and design a complete bespoke "customStyle" spec (name, renderEngine: "threejs" | "canvas2d" | "svg" | "hybrid", palette, artDirection, typography, motionPhysics)! Pick "motion3d" as chosenFormat when the custom style benefits from Three.js 3D, or the closest structural engine otherwise — the downstream generator will honor "customStyle" 100% across ALL story/audio beats without forcing preset template colors/rules.
+- **PRESET TEMPLATE MATCH**: If the user explicitly names one of the preset templates ("clay 3D", "claymation", "3D cartoon", "toon 3D", "anime", "paper cut", "paper card", "black neon", "minimal", "glass", "cutout", "procedural", "stickman", "3D motion", "fable cutout", "vox", "kurzgesagt", "chalkboard", "apple keynote", "3D mascot"), choose that matching template and set "isCustomStyle": false.
+- **DEFAULT TO CODE-DRIVEN MOTION TEMPLATES**: For general reels, explainers, stories, dialogues, uploaded voiceovers, or custom-style prompts, choose a multi-beat code-driven animation engine — NOT imageStory.
+- **NEVER DEFAULT TO "imageStory" FOR NORMAL STORIES OR DIALOGUE PROMPTS**: ONLY choose "storyBeatReel" / "imageStory" when the user EXPLICITLY asks for an "image story", "illustrated photo story", "picture book", or "photorealistic images", or attached a reference photo they want illustrated frame-by-frame. Even if audio is attached with a short style prompt, keep it in multi-beat code-driven animation unless image frames were explicitly requested!
 
 Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
 1. "clay3d" — Clay 3D Stop-Motion (tactile handmade plasticine 3D characters, squash-and-stretch bounce, studio rim-lighting).
@@ -68,9 +71,12 @@ Available Pipeline A Templates (choose exactly one ID for "chosenFormat"):
    - Uploaded Reference Photo Attached is YES and the user wants scenes matching that photo; OR
    - The prompt EXPLICITLY asks for illustrated/image/picture/photo scenes ("image story", "illustrated", "picture book", "photo reel", "comic story").
 
+24. "toon3d" — Toon 3D Story (cel-shaded 3D cartoon world with 3-step gradient ramps, #1B1330 ink outlines, multi-layer 3D parallax ridges, articulated 3D cartoon characters & varied 3D camera moves).
+   CHOOSE "toon3d" WHEN: The prompt asks for 3D cartoon, toon 3D, cel-shaded 3D story, animated 3D story world, or playful 3D adventure.
+
 Return ONLY valid JSON with this structure:
 {
-  "chosenFormat": "clay3d" | "anime" | "paperCut" | "paperCard" | "newsroom" | "blackNeon" | "procedural" | "minimal" | "glass" | "stickman" | "motion3d" | "fable_cutout_story" | "storyBeatReel",
+  "chosenFormat": "clay3d" | "toon3d" | "anime" | "paperCut" | "paperCard" | "newsroom" | "vox" | "appleKeynote" | "kurzgesagt" | "chalkboard" | "logo3d" | "gourmetDish" | "mascot3d" | "deviceMockup3d" | "universalExplainer" | "blackNeon" | "procedural" | "minimal" | "glass" | "cutout" | "stickman" | "motion3d" | "fable_cutout_story" | "storyBeatReel",
   "isCustomStyle": true | false,
   "customStyle": {
     "name": "Short name of the user's bespoke visual style (e.g. '1980s VHS Pixel Noir' or 'Chalkboard Physics')",
@@ -103,9 +109,9 @@ export async function decideOptimalPipelineATemplate({
   const combinedText = [prompt, userScript].filter(Boolean).join('\n').trim();
 
   try {
-    const userMsg = `User Prompt / Script: "${combinedText || 'Create an engaging visual story reel'}"
-Uploaded Reference Photo Attached: ${referenceImageDataUri ? 'YES (inspect the attached image carefully for style, character identity, palette, and medium!)' : 'NO'}
-Uploaded Voiceover Audio Attached: ${hasAudioVoiceover ? 'YES' : 'NO'}
+    const userMsg = `User Prompt / Style Note: "${prompt || '(none — infer from spoken audio or create an original story)'}"
+${userScript ? `Spoken Audio / Narration Transcript: "${userScript}"\n` : ''}Uploaded Reference Photo Attached: ${referenceImageDataUri ? 'YES (inspect the attached image carefully for style, character identity, palette, and medium!)' : 'NO'}
+Uploaded Voiceover Audio Attached: ${hasAudioVoiceover ? 'YES (multi-beat audio story — visuals MUST evolve beat-by-beat with the spoken transcript!)' : 'NO'}
 
 Analyze the input${referenceImageDataUri ? ' and the attached reference image' : ''} and select the single best template.`;
 
