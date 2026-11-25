@@ -15,7 +15,7 @@ export async function probeMediaExact(filePath) {
   return new Promise((resolve) => {
     const args = [
       '-v', 'error',
-      '-show_entries', 'format=duration,size,bit_rate:stream=index,codec_type,width,height,avg_frame_rate,r_frame_rate,duration,nb_frames',
+      '-show_entries', 'format=duration,size,bit_rate:stream=index,codec_type,width,height,avg_frame_rate,r_frame_rate,duration,nb_frames:stream_tags=rotate:stream_side_data=rotation',
       '-of', 'json',
       filePath,
     ];
@@ -43,8 +43,18 @@ export async function probeMediaExact(filePath) {
         const videoStream = (data.streams || []).find((s) => s.codec_type === 'video');
         const audioStream = (data.streams || []).find((s) => s.codec_type === 'audio');
 
-        const width = Number(videoStream?.width) || 1080;
-        const height = Number(videoStream?.height) || 1920;
+        let width = Number(videoStream?.width) || 1080;
+        let height = Number(videoStream?.height) || 1920;
+        const sideRot = Array.isArray(videoStream?.side_data_list)
+          ? videoStream.side_data_list.find((d) => d && d.rotation !== undefined)?.rotation
+          : undefined;
+        const rawRot = Number(videoStream?.tags?.rotate ?? sideRot ?? 0) || 0;
+        const normRot = ((Math.round(rawRot) % 360) + 360) % 360;
+        if (normRot === 90 || normRot === 270) {
+          const tmp = width;
+          width = height;
+          height = tmp;
+        }
         const formatDuration = Number(data.format?.duration) || 0;
         const videoDuration = Number(videoStream?.duration) || formatDuration;
         const audioDuration = Number(audioStream?.duration) || formatDuration;

@@ -302,7 +302,39 @@ export async function compositeHydrogenFinalMp4({
     fs.writeFileSync(assPath, assContent, 'utf8');
   }
 
-  if (!sparkCode || sparkCode.trim().length <= 30) {
+  const hasSfx = Boolean(absSfxPath && fs.existsSync(absSfxPath) && fs.statSync(absSfxPath).size > 256);
+  const hasSparkCode = Boolean(sparkCode && sparkCode.trim().length > 30);
+
+  // Offload ALL Pipeline B final exports (overlay composite, burned ASS captions, and/or SFX mix)
+  // to the scale-to-zero Modal NVIDIA T4 NVENC GPU worker when configured.
+  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured()) {
+    try {
+      const form = new FormData();
+      form.append('cleanVideo', new Blob([fs.readFileSync(absCleanPath)], { type: 'video/mp4' }), 'clean_video.mp4');
+      if (hasSfx) {
+        form.append('sfxAudio', new Blob([fs.readFileSync(absSfxPath)], { type: 'audio/wav' }), 'sfx.wav');
+      }
+      if (hasSparkCode) form.append('sparkCode', sparkCode);
+      if (hasAss) form.append('assContent', assContent);
+      const gpuResp = await fetchGpuWorker('/render/z-editor-composite', {
+        body: form,
+        timeoutMs: 360000,
+      });
+      if (gpuResp) {
+        const mp4Buf = Buffer.from(await gpuResp.arrayBuffer());
+        if (mp4Buf.length > 1024) {
+          fs.writeFileSync(absOutputPath, mp4Buf);
+          try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+          console.log(`[OVERLAY-COMPOSITOR] ✅ Composited on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
+          return outputPath;
+        }
+      }
+    } catch (gpuErr) {
+      console.warn('[OVERLAY-COMPOSITOR] Remote GPU worker failed, falling back to local CPU:', gpuErr.message);
+    }
+  }
+
+  if (!hasSparkCode) {
     try {
       const mixRes = await mixVideoWithSfx({
         cleanPath: absCleanPath,
@@ -328,36 +360,6 @@ export async function compositeHydrogenFinalMp4({
   const fps = 30; // Strict constant 30 fps export
   const totalFrames = Math.max(1, Math.round(duration * fps));
   const overlayHtmlPath = path.join(workDir, 'overlay.html');
-
-  const hasSfx = Boolean(absSfxPath && fs.existsSync(absSfxPath) && fs.statSync(absSfxPath).size > 256);
-
-  // Offload heavy Playwright + FFmpeg overlay composite to scale-to-zero Cloud Run GPU worker when configured
-  if (!skipRemoteGpu && isRemoteGpuWorkerConfigured()) {
-    try {
-      const form = new FormData();
-      form.append('cleanVideo', new Blob([fs.readFileSync(absCleanPath)], { type: 'video/mp4' }), 'clean_video.mp4');
-      if (hasSfx) {
-        form.append('sfxAudio', new Blob([fs.readFileSync(absSfxPath)], { type: 'audio/wav' }), 'sfx.wav');
-      }
-      form.append('sparkCode', sparkCode);
-      if (hasAss) form.append('assContent', assContent);
-      const gpuResp = await fetchGpuWorker('/render/z-editor-composite', {
-        body: form,
-        timeoutMs: Math.max(300000, Math.round(duration * 10000)),
-      });
-      if (gpuResp) {
-        const mp4Buf = Buffer.from(await gpuResp.arrayBuffer());
-        if (mp4Buf.length > 1024) {
-          fs.writeFileSync(absOutputPath, mp4Buf);
-          try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
-          console.log(`[OVERLAY-COMPOSITOR] ✅ Composited on scale-to-zero GPU worker (${mp4Buf.length} bytes)`);
-          return outputPath;
-        }
-      }
-    } catch (gpuErr) {
-      console.warn('[OVERLAY-COMPOSITOR] Remote GPU worker failed, falling back to local CPU:', gpuErr.message);
-    }
-  }
   // Pre-measure two-pass linear loudnorm (-14 LUFS) before opening Playwright so short clips never pump
   const sfxMeasurePreChain =
     '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0';
@@ -456,17 +458,12 @@ export async function compositeHydrogenFinalMp4({
         headless: true,
         args: getChromiumLaunchArgs(),
       });
-      const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+      const context = await browser.newContext({ viewport: { width: 1080, height: 1920 } });
       const urlQuery = isRawHtml ? '?alpha=1&render=1' : '';
-      await page.goto(`file:///${overlayHtmlPath.replace(/\\/g, '/')}${urlQuery}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
-      await page.waitForFunction(() => globalThis.__SPARK_READY__ === true || globalThis.ready === true || Boolean(globalThis.__SPARK_ERROR__), { timeout: 15000 });
-
-      const sparkErr = await page.evaluate(() => globalThis.__SPARK_ERROR__ || '');
-      if (sparkErr) throw new Error(`MasterReel overlay error: ${sparkErr}`);
+      const overlayFileUrl = `file:///${overlayHtmlPath.replace(/\\/g, '/')}${urlQuery}`;
 
       // Parse active overlay windows from Spark code so clean-speaker frames reuse a single
-      // cached transparent PNG instead of taking thousands of redundant Playwright screenshots
-      // on 2-5 minute Pipeline B videos.
+      // cached transparent PNG instead of taking thousands of redundant Playwright screenshots.
       const activeWindows = [
         ...String(sparkCode || '').matchAll(/\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g),
       ]
@@ -474,46 +471,118 @@ export async function compositeHydrogenFinalMp4({
         .map((m) => ({ start: Number(m[1]), end: Number(m[2]) }))
         .filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start);
 
-      let cachedBlankPng = null;
       const isFrameActive = (sec) =>
         activeWindows.length === 0 || activeWindows.some((w) => sec >= w.start - 0.05 && sec <= w.end + 0.05);
 
+      let activeFrameCount = 0;
       for (let f = 0; f < totalFrames; f++) {
-        const t = +(f / fps).toFixed(4);
-        let pngBuf;
-        if (!isFrameActive(t)) {
-          if (!cachedBlankPng) {
-            await page.evaluate((sec) => {
-              if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
-            }, t);
-            cachedBlankPng = await page.screenshot({ type: 'png', omitBackground: true });
-          }
-          pngBuf = cachedBlankPng;
-        } else {
-          await page.evaluate(async (sec) => {
-            if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
-            const imgs = Array.from(globalThis.document?.querySelectorAll('img') || []);
-            if (imgs.length) {
-              await Promise.all(
-                imgs.map((img) =>
-                  img.complete
-                    ? Promise.resolve()
-                    : new Promise((res) => {
-                        const done = () => res();
-                        img.addEventListener('load', done, { once: true });
-                        img.addEventListener('error', done, { once: true });
-                        setTimeout(done, 4000);
-                      })
-                )
-              );
-            }
-          }, t);
-          pngBuf = await page.screenshot({ type: 'png', omitBackground: true });
+        if (isFrameActive(+(f / fps).toFixed(4))) activeFrameCount++;
+      }
+
+      const cpuCount = Math.max(1, os.cpus()?.length || 2);
+      const maxTabs = Math.max(1, Math.min(3, cpuCount - 1));
+      const workerCount = Math.min(maxTabs, Math.max(1, Math.ceil(activeFrameCount / 25)));
+
+      const setupOverlayPage = async () => {
+        const p = await context.newPage();
+        await p.goto(overlayFileUrl, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await p.waitForFunction(
+          () => globalThis.__SPARK_READY__ === true || globalThis.ready === true || Boolean(globalThis.__SPARK_ERROR__),
+          { timeout: 15000 }
+        );
+        const sparkErr = await p.evaluate(() => globalThis.__SPARK_ERROR__ || '');
+        if (sparkErr) throw new Error(`MasterReel overlay error: ${sparkErr}`);
+        let cdp = null;
+        try {
+          cdp = await context.newCDPSession(p);
+          await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+        } catch (_) {
+          cdp = null;
         }
-        if (!ffProc.stdin.write(pngBuf)) {
-          await new Promise((res) => ffProc.stdin.once('drain', res));
+        return { p, cdp };
+      };
+
+      const workers = await Promise.all(Array.from({ length: workerCount }, () => setupOverlayPage()));
+      let cachedBlankPng = null;
+      if (activeFrameCount < totalFrames) {
+        const { p, cdp } = workers[0];
+        await p.evaluate(() => {
+          if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(-1);
+        });
+        if (cdp) {
+          const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+          cachedBlankPng = Buffer.from(shot.data, 'base64');
+        } else {
+          cachedBlankPng = await p.screenshot({ type: 'png', omitBackground: true });
         }
       }
+
+      const frameBuffers = new Array(totalFrames);
+      let nextWriteIdx = 0;
+      let flushPromise = Promise.resolve();
+      const maxBufferAhead = Math.max(8, workerCount * 4);
+
+      const flushReadyFrames = () => {
+        flushPromise = flushPromise.then(async () => {
+          while (nextWriteIdx < totalFrames && frameBuffers[nextWriteIdx]) {
+            const buf = frameBuffers[nextWriteIdx];
+            frameBuffers[nextWriteIdx] = null;
+            nextWriteIdx++;
+            if (!ffProc.stdin.write(buf)) {
+              await new Promise((res) => ffProc.stdin.once('drain', res));
+            }
+          }
+        });
+        return flushPromise;
+      };
+
+      await Promise.all(
+        workers.map(async ({ p, cdp }, wIdx) => {
+          for (let f = wIdx; f < totalFrames; f += workerCount) {
+            let waitSpins = 0;
+            while (f - nextWriteIdx > maxBufferAhead && waitSpins < 200) {
+              await new Promise((r) => setTimeout(r, 15));
+              waitSpins++;
+            }
+            const t = +(f / fps).toFixed(4);
+            let pngBuf;
+            if (!isFrameActive(t) && cachedBlankPng) {
+              pngBuf = cachedBlankPng;
+            } else {
+              await p.evaluate(async (sec) => {
+                if (typeof globalThis.renderFrame === 'function') globalThis.renderFrame(sec);
+                const imgs = Array.from(globalThis.document?.querySelectorAll('img') || []);
+                if (imgs.length) {
+                  await Promise.all(
+                    imgs.map((img) =>
+                      img.complete
+                        ? Promise.resolve()
+                        : new Promise((res) => {
+                            const done = () => res();
+                            img.addEventListener('load', done, { once: true });
+                            img.addEventListener('error', done, { once: true });
+                            setTimeout(done, 4000);
+                          })
+                    )
+                  );
+                }
+              }, t);
+              if (cdp) {
+                const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+                pngBuf = Buffer.from(shot.data, 'base64');
+              } else {
+                pngBuf = await p.screenshot({ type: 'png', omitBackground: true });
+              }
+            }
+            frameBuffers[f] = pngBuf;
+            if (f === nextWriteIdx) {
+              flushReadyFrames();
+            }
+          }
+        })
+      );
+      await flushReadyFrames();
+      await context.close().catch(() => {});
       ffProc.stdin.end();
       await ffDone;
       return outputPath;

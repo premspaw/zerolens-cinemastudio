@@ -896,7 +896,7 @@ export function deriveFullEditorialPlan({
     keepSegments, edlSegments: manifest?.edlSegments || [],
     scenes: manifest?.scenes || [], visualSegments,
     captions: manifest?.captions || [], sfxEvents: manifest?.sfxEvents || [],
-    notes: 'Gemini 4 Argon & Zee Editorial Director analyzed candidate speech boundaries, preserved key rhetorical delivery, and removed dead-air silences and hesitations.',
+    notes: 'Zee Editorial Director analyzed candidate speech boundaries, preserved key rhetorical delivery, and removed dead-air silences and hesitations.',
     qaReport, logs: logEntries,
   };
 }

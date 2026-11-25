@@ -35,8 +35,9 @@ function probeEvenDimensions(videoPath, fallbackW, fallbackH) {
 }
 
 /**
- * Ingest normalization: converts variable-frame-rate / rotated phone clips to constant 30 fps CFR
- * with applied rotation, and extracts a 16 kHz mono PCM WAV in a single FFmpeg pass for ASR.
+ * Fast ingest preparation: extracts a 16 kHz mono PCM WAV in <0.5s for ASR WITHOUT
+ * re-encoding the entire raw video on Cloud Run CPU (VFR -> 30fps CFR + auto-rotation
+ * is performed once on the Modal NVIDIA T4 NVENC GPU inside buildCleanCutVideo).
  */
 export async function normalizeIngestMedia({
   inputPath,
@@ -50,55 +51,43 @@ export async function normalizeIngestMedia({
     throw new Error(`Ingest input missing: ${inputPath}`);
   }
   const safeFps = Math.max(24, Math.min(60, Math.round(Number(targetFps) || 30)));
+  if (!hasAudio || !wav16kPath) {
+    return { normalized: false, videoPath: inputPath, wav16kPath: null, fps: safeFps, fastIngest: true };
+  }
   const args = [
     '-hide_banner',
     '-y',
     '-i', inputPath,
-    // Output 1: Constant 30 fps CFR video with applied rotation metadata & clean audio
-    '-map', '0:v:0',
-    ...(hasAudio ? ['-map', '0:a:0?'] : []),
-    '-vf', `fps=${safeFps},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p`,
-    '-vsync', 'cfr',
-    '-r', String(safeFps),
-    ...getH264VideoEncodeArgs({ preset: 'veryfast', crf: 18, profile: '' }),
-    ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-an']),
-    '-movflags', '+faststart',
-    normalizedVideoPath,
+    '-map', '0:a:0?',
+    '-vn',
+    '-ac', '1',
+    '-ar', '16000',
+    '-c:a', 'pcm_s16le',
+    wav16kPath,
   ];
-  if (hasAudio && wav16kPath) {
-    // Output 2: 16 kHz mono WAV from the original uncleaned audio for ASR (single decode!)
-    args.push(
-      '-map', '0:a:0?',
-      '-vn',
-      '-ac', '1',
-      '-ar', '16000',
-      '-c:a', 'pcm_s16le',
-      wav16kPath
-    );
-  }
 
   return new Promise((resolve) => {
     const child = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     const timer = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch {}
-      resolve({ normalized: false, videoPath: inputPath, wav16kPath: null, error: 'Ingest normalization timed out' });
-    }, timeoutMs);
+      resolve({ normalized: false, videoPath: inputPath, wav16kPath: null, fps: safeFps, error: 'Ingest WAV extraction timed out' });
+    }, Math.min(timeoutMs, 60000));
     child.stderr.on('data', (d) => { stderr += d.toString(); });
     child.on('error', (err) => {
       clearTimeout(timer);
-      resolve({ normalized: false, videoPath: inputPath, wav16kPath: null, error: err.message });
+      resolve({ normalized: false, videoPath: inputPath, wav16kPath: null, fps: safeFps, error: err.message });
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      const okVideo = code === 0 && fs.existsSync(normalizedVideoPath) && fs.statSync(normalizedVideoPath).size > 1024;
       const okWav = Boolean(wav16kPath && fs.existsSync(wav16kPath) && fs.statSync(wav16kPath).size > 256);
       resolve({
-        normalized: okVideo,
-        videoPath: okVideo ? normalizedVideoPath : inputPath,
+        normalized: false,
+        videoPath: inputPath,
         wav16kPath: okWav ? wav16kPath : null,
         fps: safeFps,
-        ...(okVideo ? {} : { error: stderr.slice(-260) }),
+        fastIngest: true,
+        ...(okWav || code === 0 ? {} : { error: stderr.slice(-260) }),
       });
     });
   });

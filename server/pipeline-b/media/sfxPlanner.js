@@ -18,6 +18,7 @@ import {
   ensureFreshSfxPrompt,
   SFX_SAFETY_SUFFIX,
 } from '../../services/sfxCatalogPalettes.js';
+import { getH264VideoEncodeArgs } from '../../lib/gpuAcceleration.js';
 
 const SFX_TOOL_PATH = path.join(process.cwd(), '.agents', 'skills', 'sfx-director', 'scripts', 'sfx_tool.py');
 const WYZOWL_KIT_DIR = process.env.SFX_KIT_DIR || path.join(process.cwd(), 'data', 'z-animator', 'sfx', 'wyzowl-sfx-kit');
@@ -658,11 +659,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
       ...(hasSfx ? ['-map', '[aout]'] : ['-map', '0:a?']),
       '-vsync', 'cfr',
       '-r', '30',
-      '-c:v', 'libx264',
-      '-profile:v', 'high',
-      '-preset', 'fast',
-      '-crf', '18',
-      '-pix_fmt', 'yuv420p',
+      ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high' }),
       '-c:a', 'aac',
       '-b:a', '192k',
       '-ar', '48000',
