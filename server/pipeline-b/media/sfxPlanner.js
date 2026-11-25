@@ -632,7 +632,7 @@ export async function generatePipelineBSoundEffects({
  * Mixes clean video audio track with sfx.wav ducked under voice
  * using FFmpeg amix into the final export MP4.
  */
-export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null, duration = 60 }) {
+export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null, duration = 60, hasAudio = true }) {
   return new Promise((resolve) => {
     if (!fs.existsSync(cleanPath)) {
       return resolve({ success: false, error: 'Clean video does not exist' });
@@ -646,9 +646,14 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
     const videoFilter = hasAss
       ? `[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,ass=${assBase},format=yuv420p[vout]`
       : '[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p[vout]';
-    const filterComplex = hasSfx
-      ? `${videoFilter};[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`
-      : videoFilter;
+    const filterComplex =
+      hasSfx && hasAudio
+        ? `${videoFilter};[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95[aout]`
+        : hasSfx
+        ? `${videoFilter};[1:a]aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95[aout]`
+        : hasAudio
+        ? `${videoFilter};[0:a]aresample=async=1:first_pts=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95[aout]`
+        : videoFilter;
 
     const args = [
       '-y',
@@ -656,7 +661,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
       ...(hasSfx ? ['-i', absSfxPath] : []),
       '-filter_complex', filterComplex,
       '-map', '[vout]',
-      ...(hasSfx ? ['-map', '[aout]'] : ['-map', '0:a?']),
+      ...(hasSfx || hasAudio ? ['-map', '[aout]'] : ['-an']),
       '-vsync', 'cfr',
       '-r', '30',
       ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high' }),

@@ -15,6 +15,7 @@ interface ExportStatusProgressProps {
   currentFrame: number;
   totalFrames: number;
   progress: number;
+  queuePosition?: number | null;
   renderedFps: number;
   exportFormat: "mp4" | "webm";
   downloadUrl: string | null;
@@ -41,6 +42,7 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
   currentFrame,
   totalFrames,
   progress,
+  queuePosition = null,
   renderedFps,
   exportFormat,
   downloadUrl,
@@ -138,24 +140,28 @@ export const ExportStatusProgress: React.FC<ExportStatusProgressProps> = ({
               <Loader2 size={13} className="animate-spin text-[#D5FF40]" />
               {pipelineBRunId
                 ? "Exporting edited video..."
+                : queuePosition && queuePosition > 0
+                ? `Queued (#${queuePosition} in line)...`
                 : phase === "composing"
                 ? "Composing full animation from scenes…"
                 : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Starting HD render..." : !usedFallback && hasSparkCode ? (progress < 90 ? "Rendering HD video..." : "Finalising MP4...") : `Rendering Frame ${currentFrame} / ${totalFrames}`}
             </span>
-            {!pipelineBRunId && (!hasSparkCode || usedFallback || hasMeasuredRemotionProgress) && <span className="font-bold text-[#D5FF40]">{progress}%</span>}
+            {!pipelineBRunId && !(queuePosition && queuePosition > 0) && (!hasSparkCode || usedFallback || hasMeasuredRemotionProgress) && <span className="font-bold text-[#D5FF40]">{progress}%</span>}
           </div>
 
           {/* Progress Bar */}
           <div className="w-full h-2.5 rounded-full bg-black/60 border border-white/10 overflow-hidden">
             <div
-              className={`h-full bg-[#D5FF40] transition-all duration-300 ${isExporting && (pipelineBRunId || (hasSparkCode && !usedFallback && !hasMeasuredRemotionProgress)) ? "animate-pulse" : ""}`}
-              style={isExporting && (pipelineBRunId || (hasSparkCode && !usedFallback && !hasMeasuredRemotionProgress)) ? { width: "38%" } : { width: `${progress}%` }}
+              className={`h-full bg-[#D5FF40] transition-all duration-300 ${isExporting && (pipelineBRunId || (queuePosition && queuePosition > 0) || (hasSparkCode && !usedFallback && !hasMeasuredRemotionProgress)) ? "animate-pulse" : ""}`}
+              style={isExporting && (pipelineBRunId || (queuePosition && queuePosition > 0) || (hasSparkCode && !usedFallback && !hasMeasuredRemotionProgress)) ? { width: "38%" } : { width: `${progress}%` }}
             />
           </div>
 
           <div className="text-[10px] text-[#C0C2B8] font-mono">
             {pipelineBRunId
               ? "Preparing the edited video file..."
+              : queuePosition && queuePosition > 0
+              ? "Waiting for an available render slot..."
               : phase === "composing"
               ? "Building the exact animation you see in the preview…"
               : !usedFallback && hasSparkCode && !hasMeasuredRemotionProgress ? "Preparing high-definition video..." : !usedFallback && hasSparkCode ? "Frame-accurate HD render" : "Encoding canvas fallback"}

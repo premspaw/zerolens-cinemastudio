@@ -91,6 +91,7 @@ export const useVideoExportState = ({
   const portraitCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [queuePosition, setQueuePosition] = useState<number | null>(null);
   const [hasMeasuredRemotionProgress, setHasMeasuredRemotionProgress] = useState(false);
   const [currentFrame, setCurrentFrame] = useState(0);
   const [totalFrames, setTotalFrames] = useState(0);
@@ -235,6 +236,7 @@ export const useVideoExportState = ({
     exportAbortControllerRef.current = abortController;
     setIsExporting(true);
     setProgress(0);
+    setQueuePosition(null);
     setHasMeasuredRemotionProgress(false);
     setCurrentFrame(0);
     setExportError(null);
@@ -673,6 +675,11 @@ export const useVideoExportState = ({
                   continue;
                 }
                 missingCount = 0;
+                if (stJson.status === "queued") {
+                  setQueuePosition(Math.max(1, Number(stJson.queuePosition) || 1));
+                  continue;
+                }
+                setQueuePosition(null);
                 const p = Number(stJson.progress || 0);
                 setProgress((prev) => Math.max(prev, Math.min(94, 4 + Math.round(p * 90))));
               }
@@ -1058,6 +1065,7 @@ export const useVideoExportState = ({
     canvasRef,
     isExporting,
     progress,
+    queuePosition,
     hasMeasuredRemotionProgress,
     currentFrame,
     totalFrames,

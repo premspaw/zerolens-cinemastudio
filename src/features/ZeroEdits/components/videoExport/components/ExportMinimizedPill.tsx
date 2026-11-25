@@ -10,6 +10,7 @@ interface ExportMinimizedPillProps {
   usedFallback: boolean;
   hasMeasuredRemotionProgress: boolean;
   progress: number;
+  queuePosition?: number | null;
   onMaximize: () => void;
   onCancel: () => void;
 }
@@ -23,6 +24,7 @@ export const ExportMinimizedPill: React.FC<ExportMinimizedPillProps> = ({
   usedFallback,
   hasMeasuredRemotionProgress,
   progress,
+  queuePosition = null,
   onMaximize,
   onCancel,
 }) => {
@@ -40,6 +42,8 @@ export const ExportMinimizedPill: React.FC<ExportMinimizedPillProps> = ({
             <p className="mono text-[10px] font-bold text-[#D5FF40] shrink-0">
               {pipelineBRunId
                 ? "Running"
+                : queuePosition && queuePosition > 0
+                ? `Q#${queuePosition}`
                 : hasSparkCode && !usedFallback && !hasMeasuredRemotionProgress
                 ? "Init"
                 : `${progress}%`}

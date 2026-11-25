@@ -543,7 +543,7 @@ export function createRenderExportRouter(ctx) {
           mixLabel = only[0];
         }
       }
-      filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95[aout]`);
+      filters.push(`${mixLabel}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95[aout]`);
       const audioMap = '[aout]';
       const args = ['-y', '-i', videoPath];
       audioPaths.forEach((p) => args.push('-i', p));
@@ -842,6 +842,14 @@ export function createRenderExportRouter(ctx) {
     };
 
     const notifyQueue = (pos, total) => {
+      renderStatusCache.set(renderHash, {
+        status: 'queued',
+        progress: 0.01,
+        queuePosition: pos,
+        totalWaiting: total,
+        downloadPath: `/api/render-video/file/${renderHash}`,
+        updatedAt: Date.now(),
+      });
       entry.queueListeners.forEach((fn) => {
         try { fn(pos, total); } catch (_) {}
       });
@@ -954,11 +962,9 @@ export function createRenderExportRouter(ctx) {
                       mixLabel = only[0];
                     }
                   }
-                  if (voiceLabels.length > 0 && sfxLabels.length === 0) {
-                    filters.push(`${mixLabel}loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.95,apad[aout]`);
-                  } else {
-                    filters.push(`${mixLabel}alimiter=limit=0.88,apad[aout]`);
-                  }
+                  // Final EBU R128 loudnorm (-14 LUFS, TP -1.5 dBTP, LRA 11, 48kHz — matching compile-ad)
+                  // applied ONCE on the final mixed output (voice + ducked SFX, voice-only, or SFX-only).
+                  filters.push(`${mixLabel}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95,apad[aout]`);
 
                   const ffMuxArgs = ['-y', '-i', rendered.outMp4Path];
                   resolvedInputs.forEach((item) => ffMuxArgs.push('-i', item.path));
@@ -1298,17 +1304,29 @@ export function createRenderExportRouter(ctx) {
         return stream.pipe(res);
       }
 
-      // Guard against Cloud Run's 32 MiB HTTP/1.1 non-ranged response cap by redirecting large 1080p MP4s to R2
+      // Guard against Cloud Run's 32 MiB HTTP/1.1 non-ranged response cap by redirecting large 1080p MP4s
+      // to a presigned R2 URL with ResponseContentDisposition: attachment so mobile browsers save instead of playing inline.
       if (
         req.method !== 'HEAD' &&
         stat.size > 24 * 1024 * 1024 &&
         typeof storage?.isR2Configured === 'function' &&
-        storage.isR2Configured() &&
-        typeof storage?.getPublicUrl === 'function'
+        storage.isR2Configured()
       ) {
-        const r2Url = storage.getPublicUrl(`renders/${safeHash}.mp4`);
-        if (r2Url) {
-          return res.redirect(302, r2Url);
+        const r2Key = `renders/${safeHash}.mp4`;
+        const signedUrl =
+          typeof storage?.createR2ReadUrl === 'function'
+            ? await storage.createR2ReadUrl({
+                key: r2Key,
+                contentType: 'video/mp4',
+                downloadName: finalName,
+                expiresIn: 1800,
+              }).catch(() => null)
+            : null;
+        const fallbackUrl = typeof storage?.getPublicUrl === 'function' ? storage.getPublicUrl(r2Key) : null;
+        const redirectTarget = signedUrl || fallbackUrl;
+        if (redirectTarget) {
+          res.setHeader('Cache-Control', 'no-store');
+          return res.redirect(302, redirectTarget);
         }
       }
 

@@ -415,21 +415,20 @@ export async function compositeHydrogenFinalMp4({
           ? '[basev][1:v]overlay=0:0:shortest=1,ass=captions.ass,format=yuv420p[outv]'
           : '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
       ];
-      const normTail = loudnormPass2 ? `,${loudnormPass2},alimiter=limit=0.95` : ',alimiter=limit=0.95';
+      const normTail = loudnormPass2
+        ? `,${loudnormPass2},aresample=48000,alimiter=limit=0.95`
+        : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95';
       if (hasSfx && probe.hasAudio) {
         filterGraphs.push(
           `[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0${normTail}[outa]`
         );
-      } else if (probe.hasAudio && loudnormPass2) {
-        filterGraphs.push(`[0:a]aresample=async=1:first_pts=0,${loudnormPass2},alimiter=limit=0.95[outa]`);
+      } else if (probe.hasAudio) {
+        filterGraphs.push(`[0:a]aresample=async=1:first_pts=0${normTail}[outa]`);
       }
 
-      const mapAudioArgs =
-        probe.hasAudio && (hasSfx || loudnormPass2)
-          ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000']
-          : probe.hasAudio
-          ? ['-map', '0:a', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000']
-          : [];
+      const mapAudioArgs = probe.hasAudio
+        ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000']
+        : [];
 
       ffArgs.push(
         '-filter_complex', filterGraphs.join(';'),

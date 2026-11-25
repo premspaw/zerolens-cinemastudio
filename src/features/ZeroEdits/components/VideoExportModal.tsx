@@ -40,6 +40,7 @@ export default function VideoExportModal({
     canvasRef,
     isExporting,
     progress,
+    queuePosition,
     hasMeasuredRemotionProgress,
     currentFrame,
     totalFrames,
@@ -101,6 +102,7 @@ export default function VideoExportModal({
         usedFallback={usedFallback}
         hasMeasuredRemotionProgress={hasMeasuredRemotionProgress}
         progress={progress}
+        queuePosition={queuePosition}
         onMaximize={() => setIsMinimized(false)}
         onCancel={cancelExport}
       />
@@ -147,6 +149,7 @@ export default function VideoExportModal({
             currentFrame={currentFrame}
             totalFrames={totalFrames}
             progress={progress}
+            queuePosition={queuePosition}
             renderedFps={renderedFps}
             exportFormat={exportFormat}
             downloadUrl={downloadUrl}

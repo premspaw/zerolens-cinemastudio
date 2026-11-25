@@ -86,6 +86,14 @@ export function getH264VideoEncodeArgs({
   const caps = detectGpuCapabilities({ ffmpegBin });
   const safeCrf = Math.max(12, Math.min(35, Number(crf) || 18));
 
+  const colorTags = [
+    '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709',
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
+    '-color_range', 'tv',
+  ];
+
   if (caps.useNvenc) {
     const nvPreset = NVENC_PRESET_MAP[String(preset || 'fast').toLowerCase()] || 'p4';
     return [
@@ -96,7 +104,7 @@ export function getH264VideoEncodeArgs({
       '-cq', String(safeCrf),
       '-b:v', '0',
       ...(profile ? ['-profile:v', String(profile)] : []),
-      '-pix_fmt', 'yuv420p',
+      ...colorTags,
     ];
   }
 
@@ -109,7 +117,7 @@ export function getH264VideoEncodeArgs({
   if (threads != null && String(threads).trim() !== '') {
     cpuArgs.push('-threads', String(threads));
   }
-  cpuArgs.push('-pix_fmt', 'yuv420p');
+  cpuArgs.push(...colorTags);
   return cpuArgs;
 }
 
