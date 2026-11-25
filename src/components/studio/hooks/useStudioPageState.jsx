@@ -2183,13 +2183,13 @@ export function useStudioPageState() {
         if (showToast) {
           if (isPolicy) {
             showToast(
-              "⚠️ Google Policy Restriction: Blocked by Responsible AI. Credits refunded (100%). Use Seedance 2.0 to bypass.",
+              "⚠️ Google Policy Restriction: Blocked by Responsible AI. Credits refunded (100%). Use Seedance 2.5 to bypass.",
               "policy",
               {
-                label: "Try Seedance 2.0",
+                label: "Try Seedance 2.5",
                 onClick: () => {
-                  setPanelTab('seedance');
-                  setActiveEngine('seedance-fast');
+                  setPanelTab('seedance-2.5');
+                  setActiveEngine('seedance-2.5');
                 }
               }
             );

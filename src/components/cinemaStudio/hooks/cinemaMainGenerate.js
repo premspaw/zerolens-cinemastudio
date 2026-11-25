@@ -493,9 +493,9 @@ export function createCinemaMainGenerator(ctxRef) {
           if (showToast) {
             if (isPolicyViolation) {
               showToast(cleanErr, "policy", {
-                label: "Use Seedance 2.0",
+                label: "Use Seedance 2.5",
                 onClick: () => {
-                  setActiveEngine('seedance-fast');
+                  setActiveEngine('seedance-2.5');
                 }
               });
             } else {
@@ -517,14 +517,15 @@ export function createCinemaMainGenerator(ctxRef) {
             if (showToast) showToast(`${resolvedEngine.includes('vortex') ? 'Flash Pro' : 'Seedance'} supports 1 variation per request natively. Processing 1.`, "info");
           }
 
-          const rawStart = overrideOptions?.firstFrame || firstFrameImage || omniFirstFrameImage;
-          const rawEnd = overrideOptions?.lastFrame || lastFrameImage || omniLastFrameImage;
+          const isMultiRefMode = overrideOptions?.multiReferenceMode === true || overrideOptions?.isMultiRef === true;
+          const rawStart = isMultiRefMode ? null : (overrideOptions?.firstFrame || firstFrameImage || omniFirstFrameImage);
+          const rawEnd = isMultiRefMode ? null : (overrideOptions?.lastFrame || lastFrameImage || omniLastFrameImage);
 
           const isVortex = resolvedEngine === 'vortex-3.0' || resolvedEngine.includes('vortex');
           const modelParam = isVortex
             ? (rawStart ? 'alibaba/wan-3.0/image-to-video' : 'alibaba/wan-3.0/text-to-video')
             : resolvedEngine === 'seedance-2.5'
-            ? 'bytedance/seedance-2-5'
+            ? (overrideOptions?.model || 'bytedance/seedance-2-5')
             : resolvedEngine === 'seedance-fast'
             ? 'dreamina-seedance-2-0-fast-260128'
             : resolvedEngine === 'seedance-mini'
@@ -588,7 +589,8 @@ export function createCinemaMainGenerator(ctxRef) {
               userId,
               projectId: activeProjectId,
               generateAudio,
-              provider: localStorage.getItem('cs_seedance_provider') || 'auto',
+              provider: localStorage.getItem('cs_seedance_provider') || 'topview',
+              isMultiRef: Boolean(overrideOptions?.isMultiRef || overrideOptions?.multiReferenceMode),
               creditCost: singleCost,
               creditReason: 'cinematic_video_generation',
               omniMultiImages: overrideOptions?.omniMultiImages || omniMultiImages,

@@ -99,6 +99,7 @@ export const SidePanel = React.memo((props) => {
         duration={duration}
         setDuration={setDuration}
         transitionSubTab={state.transitionSubTab}
+        remixEngine={state.remixEngine}
         setRemixEngine={state.setRemixEngine}
         motionEngine={state.motionEngine}
         userCredits={state.userCredits}
@@ -303,6 +304,8 @@ export const SidePanel = React.memo((props) => {
           multiRefEngine={state.multiRefEngine}
           setMultiRefEngine={state.setMultiRefEngine}
           multiRefEngineOptions={state.multiRefEngineOptions}
+          remixEngine={state.remixEngine}
+          setRemixEngine={state.setRemixEngine}
           vortexDurationOptions={state.vortexDurationOptions}
           durationOptions={state.durationOptions}
         />

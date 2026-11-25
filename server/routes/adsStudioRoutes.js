@@ -130,8 +130,11 @@ export default function createAdsStudioRouter(deps) {
         if (engineLower.includes('sunburst')) costPerAd = 2.5;
         else if (engineLower.includes('flare')) costPerAd = 1.5;
         else if (engineLower.includes('nano-banana') || engineLower.includes('gemini')) costPerAd = 1;
-        
-        const totalCredits = costPerAd * safeBatchSize;
+        // First subject/template image is included. Charge 0.5 Shorts for each
+        // additional distinct reference image, capped at nine total inputs.
+        const uniqueReferenceCount = Math.min(9, new Set(image_urls.filter(Boolean)).size);
+        const extraReferenceImageCredits = Math.max(0, Math.min(9, uniqueReferenceCount) - 1) * 0.5;
+        const totalCredits = (costPerAd + extraReferenceImageCredits) * safeBatchSize;
 
         let spendSuccess = false;
         try {

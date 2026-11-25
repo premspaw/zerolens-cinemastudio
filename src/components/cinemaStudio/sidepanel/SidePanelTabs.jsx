@@ -18,6 +18,7 @@ export function SidePanelTabs({
   duration,
   setDuration,
   transitionSubTab,
+  remixEngine = 'omni',
   setRemixEngine,
   motionEngine,
   userCredits = 0
@@ -40,19 +41,6 @@ export function SidePanelTabs({
         setPanelTab('omni-multi');
         setActiveTab('video');
         setActiveEngine(multiRefEngine || 'vortex-3.0');
-      },
-    },
-    {
-      id: 'seedance',
-      label: 'Seedance',
-      onClick: () => {
-        setPanelTab('seedance');
-        setActiveTab('video');
-        const targetEngine = (seedanceSubModel === 'seedace' || seedanceSubModel === 'seedance-mini') ? seedanceSubModel : 'seedance-fast';
-        setActiveEngine(targetEngine);
-        if (targetEngine !== 'seedace' && (resolution === '1080p' || resolution === '4k')) {
-          setResolution('720p');
-        }
       },
     },
     {
@@ -87,8 +75,12 @@ export function SidePanelTabs({
       onClick: () => {
         setPanelTab('remix');
         setActiveTab('video');
-        setRemixEngine('omni');
-        setActiveEngine('gemini-omni-1.2-flash');
+        if (remixEngine === 'seedance-2.5') {
+          setActiveEngine('seedance-2.5');
+        } else {
+          setRemixEngine('omni');
+          setActiveEngine('gemini-omni-1.2-flash');
+        }
         if (resolution === '4k') setResolution('1080p');
       },
     },
@@ -155,7 +147,7 @@ export function SidePanelTabs({
         "px-2 py-1.5 border-b border-white/[0.08] bg-neutral-950/95 shrink-0",
         isMobileKeyboardOpen && "hidden md:block"
       )}>
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth">
+        <div className="flex items-center justify-between gap-1.5 w-full overflow-x-auto no-scrollbar scroll-smooth">
           {modeTabs.map((tab) => {
             const isActive = panelTab === tab.id;
             return (
@@ -165,7 +157,7 @@ export function SidePanelTabs({
                 type="button"
                 onClick={tab.onClick}
                 className={cn(
-                  "py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors text-center select-none cursor-pointer whitespace-nowrap shrink-0 border",
+                  "flex-1 min-w-fit py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors text-center select-none cursor-pointer whitespace-nowrap border",
                   isActive
                     ? "bg-[#c8f135]/15 text-[#d9ff52] border-[#c8f135]/50 shadow-sm"
                     : "bg-neutral-900/90 text-neutral-400 hover:text-neutral-100 border-white/[0.08] hover:border-white/20"

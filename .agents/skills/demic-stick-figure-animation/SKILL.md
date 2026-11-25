@@ -27,11 +27,12 @@ Every animation generated with this skill follows these strict visual invariants
   - Sage Botanical Green (`#6E9942`): Plant stems, leaves, and tree canopies with subtle 45-degree diagonal line hatching.
   - Storm Charcoal (`#4A4642`): Anger clouds with hand-drawn diagonal scribble lines inside.
 
-### Typography Hierarchy
+### Typography Hierarchy (Strict Safe-Box & No-Subtitle-Box Law)
 - **Font Family**: `'Inter'`, `'Montserrat'`, or `'Plus Jakarta Sans'`, geometric sans-serif, `fontWeight: 800`, all-caps, crisp tracking (`0.06em–0.08em`).
-- **Top Header / Moral Hook**: Bold 2-line punchline at the top safe zone — Line 1 in `#161614`, Line 2 emphasis in `#D93829`. Typewriter reveal near the payoff beat (`~35ms` per character) derived strictly from `currentTime`.
-- **Split-Screen Character Labels**: Centered cleanly directly below each figure in the below-ground cream band (`#161614` left, `#D93829` right).
+- **Top Header / Moral Hook**: Bold 2-line punchline strictly inside the top safe zone (`y: 120..260`, `x: 90..990` on `1080x1920`, max `22–26` characters per line wrapped via `<tspan>` so it NEVER overflows off-screen or outside a box) — Line 1 in `#161614`, Line 2 emphasis in `#D93829`. Typewriter reveal near the payoff beat (`~35ms` per character) derived strictly from `currentTime`.
+- **Split-Screen Character Labels**: Short 1–3 word labels centered cleanly directly below each figure in the below-ground cream band (`y > 1400`, `#161614` left, `#D93829` right).
 - **Live Counters (`#1` vs `#17`)**: Extra-bold tabular numerals anchored on props/workbenches when comparing output or habits.
+- **ZERO Full-Script Caption Boxes**: Never draw a narration subtitle bar, floating caption box, or text card over the stickman characters or center animation stage.
 
 ## 2. Stick-Figure Character Rig Specification
 

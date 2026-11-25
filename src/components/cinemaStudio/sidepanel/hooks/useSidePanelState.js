@@ -1432,7 +1432,8 @@ export function useSidePanelState(props) {
 
     startCooldown(8);
     const isVortex = panelTab === 'omni-multi' && multiRefEngine === 'vortex-3.0';
-    const engineToUse = isVortex ? 'vortex-3.0' : 'gemini-omni-1.2-flash';
+    const isSeedance25Multi = panelTab === 'omni-multi' && multiRefEngine === 'seedance-2.5';
+    const engineToUse = isVortex ? 'vortex-3.0' : isSeedance25Multi ? 'seedance-2.5' : 'gemini-omni-1.2-flash';
     setPromptText(localPrompt);
     setActiveTab('video');
     setActiveEngine(engineToUse);
@@ -1481,7 +1482,7 @@ export function useSidePanelState(props) {
     handleGenerate(localPrompt, engineToUse, {
       firstFrame: resolvedStart,
       lastFrame: resolvedEnd,
-      reference_image_urls: [...resolvedOmniRefs, ...resolvedMultiImgs],
+      reference_image_urls: [...resolvedOmniRefs, ...resolvedMultiImgs.filter(Boolean)],
       reference_video_urls: activeRefVideoUrls,
       refVideos: activeRefVideoUrls,
       ref_videos: activeRefVideoUrls,
@@ -1490,6 +1491,7 @@ export function useSidePanelState(props) {
       omniMultiImages: resolvedMultiImgs,
       multiImageSlots,
       multiReferenceMode: isMultiReference,
+      isMultiRef: isMultiReference && isSeedance25Multi,
       multiRefEngine: panelTab === 'omni-multi' ? multiRefEngine : 'gemini-omni-1.2-flash',
       omniMultiVideos: resolvedMultiVids,
       multiVideoSlots: resolvedMultiVids,
@@ -1509,9 +1511,9 @@ export function useSidePanelState(props) {
 
     const engineToUse = panelTab === 'transition'
       ? (activeEngine === 'seedance-mini' ? 'seedance-mini' : 'seedance-2.5')
-      : (panelTab === 'seedance-2.5' || activeEngine === 'seedance-2.5')
-      ? 'seedance-2.5'
-      : (activeEngine === 'seedace' || activeEngine === 'seedance-mini')
+      : (panelTab === 'seedance-2.5')
+      ? (activeEngine === 'seedance-fast' ? 'seedance-fast' : 'seedance-2.5')
+      : (activeEngine === 'seedance-2.5' || activeEngine === 'seedace' || activeEngine === 'seedance-mini')
       ? activeEngine
       : 'seedance-fast';
 
@@ -1703,7 +1705,33 @@ export function useSidePanelState(props) {
     ].filter(Boolean);
 
     startCooldown(8);
-    setPromptText(finalPrompt);
+    setPromptText(localPrompt);
+
+    if (remixEngine === 'seedance-2.5') {
+      const [resolvedVid, resolvedImgs] = await Promise.all([
+        resolveBlobToBase64(rawVid),
+        Promise.all(rawImgs.map(img => resolveBlobToBase64(img)))
+      ]);
+      const editDuration = motionRefVideoDuration
+        ? Math.max(4, Math.min(30, Math.round(motionRefVideoDuration)))
+        : Math.max(4, Math.min(30, Number(duration) || 5));
+      const editResolution = resolution === '4k' || resolution === '360p' ? '720p' : (resolution || '720p');
+      setActiveTab('video');
+      setActiveEngine('seedance-2.5');
+      return handleGenerate(finalPrompt, 'seedance-2.5', {
+        model: 'bytedance/seedance-2.5/omni-reference-to-video',
+        reference_video_urls: [resolvedVid || rawVid].filter(Boolean),
+        reference_image_urls: (resolvedImgs || []).filter(Boolean),
+        multiReferenceMode: true,
+        isMultiRef: true,
+        duration: editDuration,
+        resolution: editResolution,
+        aspectRatio,
+        generateAudio,
+        creditCost: calculatedCredits,
+        creditReason: 'seedance_video_edit'
+      });
+    }
 
     if (handleOmniEditGenerate) {
       return handleOmniEditGenerate({
@@ -2194,6 +2222,7 @@ export function useSidePanelState(props) {
 
   const multiRefEngineOptions = useMemo(() => [
     { value: 'vortex-3.0', label: 'Flash Pro', desc: 'Wan 3.0 · Up to 30s · Audio & Thinking' },
+    { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview · Up to 30s · Multi-Ref & Audio' },
     { value: 'gemini-omni-1.2-flash', label: 'Omni Flash 1.2', desc: 'Google Omni 1.2 · Up to 15s · 9⚡/s HD' }
   ], []);
 
@@ -2221,19 +2250,21 @@ export function useSidePanelState(props) {
   ], []);
 
   const seedance25ModelOptions = useMemo(() => [
-    { value: 'seedance-2.5', label: 'Seedance 2.5 Pro', desc: 'Up to 30s · 50 references · Native Audio' }
+    { value: 'seedance-2.5', label: 'Seedance 2.5 Pro', desc: '4–30s · 480p / 720p / 1080p · Native Audio' },
+    { value: 'seedance-fast', label: 'Seedance 2.0 Fast', desc: '4–15s · 480p / 720p · Budget & Ultra-Fast' }
   ], []);
 
   const seedanceProviderOptions = useMemo(() => [
-    { value: 'auto', label: '⚡ Ultra Smart Routing', desc: 'Auto-Optimized High-Performance Pipeline' },
-    { value: 'higgsfield', label: 'Seedance 2.5 Pro Engine', desc: 'Direct High-Fidelity Rendering' },
-    { value: 'kie', label: 'Seedance 2.5 High-Speed', desc: 'Low-Latency Generating Pipeline' }
+    { value: 'topview', label: '⚡ Topview Seedance 2.5', desc: 'Direct Topview API (Recommended)' },
+    { value: 'auto', label: '⚡ Auto (Topview)', desc: 'Auto-Optimized Topview Pipeline' },
+    { value: 'higgsfield', label: 'Higgsfield Fallback', desc: 'Higgsfield Seedance 2.5' },
+    { value: 'kie', label: 'KIE Fallback', desc: 'KIE Seedance 2.5' }
   ], []);
 
   const userProfile = useAppStore(state => state.userProfile);
   const isAdmin = useAppStore(state => state.isAdmin) || userProfile?.role === 'admin';
   const [seedanceProvider, setSeedanceProvider] = useState(() => {
-    return localStorage.getItem('cs_seedance_provider') || 'auto';
+    return localStorage.getItem('cs_seedance_provider') || 'topview';
   });
 
   useEffect(() => {
@@ -2242,10 +2273,24 @@ export function useSidePanelState(props) {
 
   const resolutionOptions = useMemo(() => {
     if (panelTab === 'remix') {
+      if (remixEngine === 'seedance-2.5') {
+        return [
+          { value: '480p', label: '480p SD', desc: '6⚡/s · Fast video edit' },
+          { value: '720p', label: '720p HD', desc: '12⚡/s · Standard HD edit (Default)' },
+          { value: '1080p', label: '1080p FHD', desc: '29⚡/s · High-def cinematic edit' }
+        ];
+      }
       return [
         { value: '360p', label: '360p SD', desc: '3⚡/s · Fast edit preview' },
         { value: '720p', label: '720p HD', desc: '9⚡/s · Crisp HD edit (Default)' },
         { value: '1080p', label: '1080p FHD', desc: '14⚡/s · High-def master' }
+      ];
+    }
+    if ((panelTab === 'omni' || panelTab === 'omni-multi') && multiRefEngine === 'seedance-2.5') {
+      return [
+        { value: '480p', label: '480p SD', desc: '9⚡/s (6⚡/s w/ video)' },
+        { value: '720p', label: '720p HD', desc: '20⚡/s (12⚡/s w/ video) · Default' },
+        { value: '1080p', label: '1080p FHD', desc: '48⚡/s (29⚡/s w/ video)' }
       ];
     }
     if ((panelTab === 'omni' || panelTab === 'omni-multi') && multiRefEngine === 'vortex-3.0') {
@@ -2277,10 +2322,16 @@ export function useSidePanelState(props) {
       ];
     }
     if (panelTab === 'seedance-2.5') {
+      if (activeEngine === 'seedance-fast') {
+        return [
+          { value: '720p', label: '720p HD', desc: '12⚡/s · Standard HD (Default)' },
+          { value: '480p', label: '480p SD', desc: '6⚡/s · Fast preview' }
+        ];
+      }
       return [
-        { value: '720p', label: '720p HD', desc: '30 cr/s · Standard HD (Default)' },
-        { value: '1080p', label: '1080p FHD', desc: '70 cr/s · High-def cinematic' },
-        { value: '480p', label: '480p SD', desc: '15 cr/s · Fast preview' }
+        { value: '720p', label: '720p HD', desc: '20⚡/s · Standard HD (Default)' },
+        { value: '1080p', label: '1080p FHD', desc: '48⚡/s · High-def cinematic' },
+        { value: '480p', label: '480p SD', desc: '9⚡/s · Fast preview' }
       ];
     }
     if (panelTab === 'seedance') {

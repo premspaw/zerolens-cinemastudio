@@ -1030,9 +1030,14 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
   const getImageCost = () => {
     const {
       imgEngine,
+      characterImg,
+      productImg,
+      locationImg,
     } = ctxRef.current;
-    if (imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst') return 2.5;
-    if (imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare') return 1.5;
+    const referenceCount = [characterImg, productImg, locationImg].filter(Boolean).length;
+    const extraReferenceCost = Math.max(0, Math.min(9, referenceCount) - 1) * 0.5;
+    if (imgEngine === 'gpt-image-2.6-sunburst' || imgEngine === 'gpt-image-2.5-sunburst') return 2.5 + extraReferenceCost;
+    if (imgEngine === 'gpt-image-2.6-flare' || imgEngine === 'gpt-image-2.5-flare') return 1.5 + extraReferenceCost;
     if (imgEngine === 'gpt2') return 2;
     if (imgEngine === 'nb2-lite') return 0.5;
     if (imgEngine === 'nano_banana' || imgEngine === 'nano-banana-pro') return 3;

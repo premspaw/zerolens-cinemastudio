@@ -112,6 +112,19 @@ export default function createRouter(deps) {
             let requiredCredits = 1; // Default (Nano Banana 2)
             const modelLower = (model || '').toLowerCase();
             const q = (req.body.quality || 'medium').toLowerCase();
+            const referenceImages = Array.isArray(req.body.referenceImages) ? req.body.referenceImages : [];
+            const bodyModel = String(model || '').toLowerCase();
+            const isSunburstOrFlare = bodyModel.includes('sunburst') || bodyModel.includes('flare');
+            const suppliedImageCount = new Set([
+                req.body.image,
+                req.body.secondImage,
+                ...referenceImages,
+            ].filter(Boolean)).size;
+            // The first subject/template image is included in the base model price.
+            // Each additional distinct user-provided image adds 0.5 Shorts (up to 9 total).
+            const extraReferenceImageCredits = isSunburstOrFlare
+                ? Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.5
+                : 0;
 
             if (modelLower.includes('sunburst') || modelLower === 'gpt-image-2.5-sunburst' || modelLower === 'gpt-image-2.6-sunburst') {
                 if (q === 'low') requiredCredits = 2;
@@ -138,6 +151,8 @@ export default function createRouter(deps) {
             } else if (modelLower === 'nano-banana' || modelLower === 'banana') {
                 requiredCredits = 1;
             }
+
+            requiredCredits += extraReferenceImageCredits;
 
             // Lightbox Upscale (NB2 2.1 at native 2K / 4K): flat 2⚡ / 5⚡, never below the base model price
             if (req.body.upscale === true) {
@@ -342,6 +357,16 @@ export default function createRouter(deps) {
                 requiredCredits = 5;
             } else if (mLower === 'nano-banana-2-lite' || mLower === 'nb2-lite' || mLower === 'gemini-3.1-flash-lite' || mLower === 'gemini-3.1-flash-lite-image') {
                 requiredCredits = 0.5;
+            }
+
+            const suppliedImageCount = new Set([
+                req.body.image,
+                req.body.secondImage,
+                ...(Array.isArray(req.body.referenceImages) ? req.body.referenceImages : []),
+            ].filter(Boolean)).size;
+            const isSunburstOrFlare = mLower.includes('sunburst') || mLower.includes('flare');
+            if (isSunburstOrFlare) {
+                requiredCredits += Math.max(0, Math.min(9, suppliedImageCount) - 1) * 0.5;
             }
 
             if (targetUserId) {

@@ -8,8 +8,8 @@ const ENGINES = [
 ];
 
 const IMAGE_ENGINES = [
-  { id: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', shortLabel: 'Sunburst 2.6', badge: '2.6',  desc: 'Best for precision edits & studio lighting', cost: 2.5 },
-  { id: 'gpt-image-2.6-flare',    label: 'Flare 2.6',    shortLabel: 'Flare 2.6',    badge: 'Fast', desc: 'Best for fast everyday marketing visuals',   cost: 1.5 },
+  { id: 'gpt-image-2.6-sunburst', label: 'Sunburst 2.6', shortLabel: 'Sunburst 2.6', badge: '2.6',  desc: 'Best for precision edits & studio lighting · 2.5 Shorts + 0.5 per extra reference', cost: 2.5 },
+  { id: 'gpt-image-2.6-flare',    label: 'Flare 2.6',    shortLabel: 'Flare 2.6',    badge: 'Fast', desc: 'Best for fast everyday marketing visuals · 1.5 Shorts + 0.5 per extra reference', cost: 1.5 },
   { id: 'nano-banana-2',          label: 'NB2 2.1',      shortLabel: 'NB2 2.1',      badge: '2K',   desc: 'Photorealistic multi-reference · Standard 2K', cost: 1 },
 ];
 
@@ -135,8 +135,8 @@ const MARKETING_CAMPAIGN_TYPES = [
 
 const ADS_STUDIO_ENGINES = [
   { id: 'higgsfield/ads-studio/v1.0', label: 'Ads Studio 1.0', shortLabel: 'Ads 1.0',      badge: 'Workflow', cost: 3,   desc: 'Best for brief-to-ad product campaigns' },
-  { id: 'gpt-image-2.6-sunburst',     label: 'Sunburst 2.6',   shortLabel: 'Sunburst 2.6', badge: '2.6',      cost: 2.5, desc: 'Best for billboard typography & studio light' },
-  { id: 'gpt-image-2.6-flare',        label: 'Flare 2.6',      shortLabel: 'Flare 2.6',    badge: 'Fast',     cost: 1.5, desc: 'Best for fast high-contrast feed ads' },
+  { id: 'gpt-image-2.6-sunburst',     label: 'Sunburst 2.6',   shortLabel: 'Sunburst 2.6', badge: '2.6',      cost: 2.5, desc: 'Best for billboard typography & studio light · +0.5 per extra reference' },
+  { id: 'gpt-image-2.6-flare',        label: 'Flare 2.6',      shortLabel: 'Flare 2.6',    badge: 'Fast',     cost: 1.5, desc: 'Best for fast high-contrast feed ads · +0.5 per extra reference' },
   { id: 'nano-banana-2',              label: 'NB2 2.1',        shortLabel: 'NB2 2.1',      badge: '2K',       cost: 1,   desc: 'Best for 2K photorealistic product ads' },
 ];
 

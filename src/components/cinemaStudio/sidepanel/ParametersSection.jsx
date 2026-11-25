@@ -32,6 +32,7 @@ const shortEngineLabel = (opt) => {
   const val = String(opt.value || '');
   const map = {
     'vortex-3.0': 'Flash Pro',
+    'omni': 'Omni 1.2',
     'gemini-omni-1.2-flash': 'Omni 1.2',
     'seedance-2.5': 'Seedance 2.5',
     'seedance-fast': 'Seedance Fast',
@@ -95,6 +96,8 @@ export function ParametersSection({
   multiRefEngine,
   setMultiRefEngine,
   multiRefEngineOptions = [],
+  remixEngine = 'omni',
+  setRemixEngine,
   vortexDurationOptions = [],
   durationOptions = []
 }) {
@@ -219,25 +222,21 @@ export function ParametersSection({
             minMenuWidth={210}
           />
           {sfxPill}
-          {isAdmin && activeEngine === 'seedance-2.5' && (
-            <DropUpSelect
-              compact
-              value={seedanceProvider}
-              onChange={setSeedanceProvider}
-              options={seedanceProviderOptions.map(shortProvider)}
-              accentColor="cyan"
-              menuTitle="Provider (Admin)"
-              triggerIcon={<Cpu className="size-3 text-cyan-400" />}
-              minMenuWidth={240}
-            />
-          )}
         </>
       ) : panelTab === 'seedance-2.5' ? (
         <>
           <DropUpSelect
             compact
-            value="seedance-2.5"
-            onChange={() => {}}
+            value={activeEngine === 'seedance-fast' ? 'seedance-fast' : 'seedance-2.5'}
+            onChange={(val) => {
+              setActiveEngine(val);
+              if (val === 'seedance-fast') {
+                if (duration > 15) setDuration(15);
+                if (resolution === '1080p' || resolution === '4k') setResolution('720p');
+              } else if (resolution === '4k') {
+                setResolution('1080p');
+              }
+            }}
             options={seedance25ModelOptions.map(shortEngineLabel)}
             accentColor="lime"
             menuTitle="Model"
@@ -256,9 +255,9 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={duration < 10 ? 10 : duration}
+            value={activeEngine === 'seedance-fast' ? Math.min(15, Math.max(4, duration || 5)) : (duration < 5 ? 5 : duration)}
             onChange={(val) => setDuration(Number(val))}
-            options={seedance25DurationOptions.map(shortDuration)}
+            options={(activeEngine === 'seedance-fast' ? seedanceDurationOptions : seedance25DurationOptions).map(shortDuration)}
             accentColor="cyan"
             menuTitle="Clip Duration"
             triggerIcon={<Clock className="size-3 text-cyan-400" />}
@@ -266,7 +265,7 @@ export function ParametersSection({
           />
           <DropUpSelect
             compact
-            value={resolution === '4k' ? '1080p' : resolution}
+            value={resolution === '4k' ? '1080p' : (activeEngine === 'seedance-fast' && resolution === '1080p' ? '720p' : resolution)}
             onChange={setResolution}
             options={compactResolutionOptions}
             accentColor="fuchsia"
@@ -275,18 +274,6 @@ export function ParametersSection({
             minMenuWidth={210}
           />
           {sfxPill}
-          {isAdmin && (
-            <DropUpSelect
-              compact
-              value={seedanceProvider}
-              onChange={setSeedanceProvider}
-              options={seedanceProviderOptions.map(shortProvider)}
-              accentColor="cyan"
-              menuTitle="Provider (Admin)"
-              triggerIcon={<Cpu className="size-3 text-cyan-400" />}
-              minMenuWidth={240}
-            />
-          )}
         </>
       ) : panelTab === 'seedance' ? (
         <>
@@ -340,6 +327,29 @@ export function ParametersSection({
         </>
       ) : panelTab === 'remix' ? (
         <>
+          {setRemixEngine && (
+            <DropUpSelect
+              compact
+              value={remixEngine === 'seedance-2.5' ? 'seedance-2.5' : 'omni'}
+              onChange={(val) => {
+                setRemixEngine(val);
+                if (val === 'seedance-2.5') {
+                  setActiveEngine('seedance-2.5');
+                  if (resolution === '360p' || resolution === '4k') setResolution('720p');
+                } else {
+                  setActiveEngine('gemini-omni-1.2-flash');
+                }
+              }}
+              options={[
+                { value: 'omni', label: 'Omni Flash 1.2', desc: '9⚡/s HD · Fast Video Edit (4–10s)' },
+                { value: 'seedance-2.5', label: 'Seedance 2.5', desc: 'Topview Omni-Ref · 4–30s Video Edit' }
+              ].map(shortEngineLabel)}
+              accentColor="lime"
+              menuTitle="Edit Engine"
+              triggerIcon={<Cpu className="size-3 text-[#c8f135]" />}
+              minMenuWidth={240}
+            />
+          )}
           <DropUpSelect
             compact
             value={aspectRatio}
@@ -444,8 +454,9 @@ export function ParametersSection({
               onChange={(val) => {
                 setMultiRefEngine(val);
                 setActiveEngine(val);
-                if (val === 'vortex-3.0') {
+                if (val === 'vortex-3.0' || val === 'seedance-2.5') {
                   if (duration > 30) setDuration(30);
+                  if (val === 'seedance-2.5' && duration < 5) setDuration(5);
                   if (resolution === '4k' || resolution === '360p') setResolution('720p');
                 } else if (duration > 15) {
                   setDuration(15);
@@ -472,7 +483,7 @@ export function ParametersSection({
             compact
             value={duration}
             onChange={(val) => setDuration(Number(val))}
-            options={(multiRefEngine === 'vortex-3.0' ? vortexDurationOptions : durationOptions).map(shortDuration)}
+            options={(multiRefEngine === 'seedance-2.5' ? seedance25DurationOptions : multiRefEngine === 'vortex-3.0' ? vortexDurationOptions : durationOptions).map(shortDuration)}
             accentColor="cyan"
             menuTitle="Clip Duration"
             triggerIcon={<Clock className="size-3 text-cyan-400" />}

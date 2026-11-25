@@ -94,8 +94,16 @@ export function RemixTab({
         </div>
 
         {sourceVideo ? (
-          <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-[#c8f135]/40 relative">
-            <video src={sourceVideo} className="w-full h-full object-cover" muted loop autoPlay playsInline />
+          <div className="w-full max-h-48 rounded-xl overflow-hidden bg-neutral-950 border border-[#c8f135]/40 relative flex items-center justify-center">
+            <video
+              src={sourceVideo}
+              className="w-full max-h-48 h-auto object-contain"
+              muted
+              loop
+              autoPlay
+              playsInline
+              controls
+            />
           </div>
         ) : (
           <button
@@ -104,7 +112,7 @@ export function RemixTab({
             className="h-28 w-full rounded-xl border border-dashed border-white/15 bg-neutral-950/60 hover:border-[#c8f135]/60 hover:bg-neutral-900 transition-colors flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-neutral-100 cursor-pointer px-3 text-center"
           >
             <Upload size={15} className="text-[#c8f135]/85" />
-            <span className="text-xs font-semibold text-neutral-200">Upload Video to Edit (4–10s)</span>
+            <span className="text-xs font-semibold text-neutral-200">Upload Video to Edit (4–30s)</span>
             <span className="text-[10px] text-neutral-500">MP4 or MOV</span>
           </button>
         )}

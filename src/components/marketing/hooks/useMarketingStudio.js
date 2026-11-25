@@ -130,7 +130,8 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
         }
 
         const activeEng = ADS_STUDIO_ENGINES.find(e => e.id === adsEngine) || ADS_STUDIO_ENGINES[0];
-        const totalCredits = (activeEng?.cost || 3) * adsBatchSize;
+        const adsExtraReferences = Math.max(0, Math.min(9, new Set(adsImages.filter(Boolean)).size) - 1);
+        const totalCredits = ((activeEng?.cost || 3) + adsExtraReferences * 0.5) * adsBatchSize;
 
         if (!isAdmin && userCredits < totalCredits) {
             alert(`Insufficient Shorts! You need ${totalCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
@@ -410,7 +411,14 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const getRequiredCredits = (engineId, customDuration) => {
         const duration = customDuration ?? videoDuration;
         if (generateMode === 'image') {
-            return IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
+            const baseCost = IMAGE_ENGINES.find(e => e.id === engineId)?.cost || 1;
+            const submittedReferenceCount = new Set([
+                ...referenceImages.map(img => img.base64 || img.url),
+                ...(logoImage ? [logoImage] : []),
+                ...(colorPaletteImage ? [colorPaletteImage] : []),
+            ].filter(Boolean)).size;
+            const extraReferences = Math.max(0, Math.min(9, submittedReferenceCount) - 1);
+            return baseCost + extraReferences * 0.5;
         }
         if (engineId === 'omni-flash') {
             return getOmniFlashRatePerSec('1080p') * duration;

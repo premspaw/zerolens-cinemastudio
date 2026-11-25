@@ -6,6 +6,7 @@ import ffmpegStatic from 'ffmpeg-static';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { randomUUID } from 'node:crypto';
 import { isValidUuid } from '../utils/validateUuid.js';
 
 ffmpeg.setFfmpegPath(ffmpegStatic);
@@ -138,6 +139,191 @@ export default function createRouter(deps) {
     const { uploadVideoToSupabase, resolveToPublicUrl, requireAuth, consumeCredits, refundCredits, claimOrCreateSpend, supabase, supabaseAdmin, saveLocalAsset } = deps;
 
     const pendingSeedanceCharges = new Map();
+    const topviewTaskIds = new Set();
+    const getTopviewApiKey = () => (process.env.TOPVIEW_API_PLATFORM_KEY || process.env.TOPVIEW_API_KEY || process.env.PLATFORM_API_KEY || '').trim();
+
+    const submitTopviewSeedanceTask = async ({
+        modelSlug = 'bytedance/seedance-2.5',
+        finalPrompt,
+        resolvedFirstFrame,
+        resolvedLastFrame,
+        resolvedIdentity = [],
+        resolvedVideos = [],
+        resolvedAudios = [],
+        durationClamped = 5,
+        resolution = '720p',
+        ratio = '16:9',
+        generateAudio = true,
+        targetUserId,
+        projectId = 'default',
+        idempotencyKey = randomUUID(),
+        engineLabel = 'Seedance 2.5'
+    }) => {
+        const activeTopviewKey = getTopviewApiKey();
+        if (!activeTopviewKey) {
+            throw new Error('TOPVIEW_API_PLATFORM_KEY is not configured');
+        }
+
+        const topviewBase = 'https://platform-backend.topview.ai/api/v1';
+        const topviewMode = resolvedFirstFrame
+            ? 'image-to-video'
+            : resolvedVideos.length > 0
+            ? 'omni-reference-to-video'
+            : 'text-to-video';
+        const topviewEndpoint = `${topviewBase}/models/${modelSlug}/${topviewMode}/predictions`;
+
+        const topviewContent = [{ type: 'text', text: finalPrompt }];
+        if (resolvedFirstFrame) {
+            const conformedFirst = await conformImageToAspectRatio(resolvedFirstFrame, ratio, targetUserId);
+            topviewContent.push({ type: 'image_url', role: 'first_frame', image_url: { url: conformedFirst } });
+        }
+        if (resolvedLastFrame) {
+            const conformedLast = await conformImageToAspectRatio(resolvedLastFrame, ratio, targetUserId);
+            topviewContent.push({ type: 'image_url', role: 'last_frame', image_url: { url: conformedLast } });
+        }
+        for (const refImg of resolvedIdentity) {
+            if (refImg && refImg !== resolvedFirstFrame && refImg !== resolvedLastFrame) {
+                topviewContent.push({ type: 'image_url', role: 'reference_image', image_url: { url: refImg } });
+            }
+        }
+        for (const refVid of resolvedVideos) {
+            if (refVid) {
+                topviewContent.push({ type: 'video_url', role: 'reference_video', video_url: { url: refVid } });
+            }
+        }
+        for (const refAud of resolvedAudios) {
+            if (refAud) {
+                topviewContent.push({ type: 'audio_url', role: 'reference_audio', audio_url: { url: refAud } });
+            }
+        }
+
+        const topviewPayload = {
+            content: topviewContent,
+            duration: durationClamped,
+            resolution,
+            ratio: resolvedFirstFrame ? 'adaptive' : ratio,
+            generate_audio: generateAudio !== undefined ? !!generateAudio : true
+        };
+
+        let createBody = null;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                console.log(`[TOPVIEW:${modelSlug}] Submitting (${topviewMode}, attempt ${attempt}, key=${idempotencyKey}):`, {
+                    duration: topviewPayload.duration,
+                    resolution: topviewPayload.resolution,
+                    ratio: topviewPayload.ratio,
+                    contentItems: topviewPayload.content.length,
+                    generate_audio: topviewPayload.generate_audio
+                });
+
+                const createResp = await fetch(topviewEndpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${activeTopviewKey}`,
+                        'Content-Type': 'application/json',
+                        'Idempotency-Key': idempotencyKey
+                    },
+                    body: JSON.stringify(topviewPayload),
+                    signal: AbortSignal.timeout(120000)
+                });
+
+                if (createResp.status >= 500 || createResp.status === 429) {
+                    const errTxt = await createResp.text().catch(() => '');
+                    const err = new Error(`Topview HTTP ${createResp.status}: ${errTxt.slice(0, 200)}`);
+                    if (attempt < 2) {
+                        await new Promise(r => setTimeout(r, 2000));
+                        continue;
+                    }
+                    throw err;
+                }
+
+                if (!createResp.ok) {
+                    const errTxt = await createResp.text().catch(() => '');
+                    throw new Error(`Topview HTTP ${createResp.status}: ${errTxt.slice(0, 300)}`);
+                }
+
+                createBody = await createResp.json();
+                if (createBody.code !== 200 || !createBody.data?.id) {
+                    throw new Error(`Topview submission failed: ${JSON.stringify(createBody).slice(0, 300)}`);
+                }
+                break;
+            } catch (submitErr) {
+                const isTransient = submitErr?.name === 'TimeoutError' || submitErr?.name === 'AbortError' || /fetch failed|ECONNRESET|ETIMEDOUT|HTTP 5\d\d|HTTP 429/i.test(submitErr?.message || '');
+                if (attempt < 2 && isTransient) {
+                    await new Promise(r => setTimeout(r, 2000));
+                    continue;
+                }
+                throw submitErr;
+            }
+        }
+
+        const taskId = createBody.data.id;
+        topviewTaskIds.add(taskId);
+        console.log(`[TOPVIEW:${modelSlug}] Task created: ${taskId} (${topviewMode})`);
+
+        // Autonomous background poller (30m deadline, 3s->15s backoff)
+        (async () => {
+            const deadline = Date.now() + 1800000;
+            let interval = 3000;
+            let failures = 0;
+            while (Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, Math.min(interval, Math.max(0, deadline - Date.now()))));
+                let pollResp;
+                try {
+                    pollResp = await fetch(`${topviewBase}/predictions/${encodeURIComponent(taskId)}`, {
+                        headers: { 'Authorization': `Bearer ${activeTopviewKey}` },
+                        signal: AbortSignal.timeout(30000)
+                    });
+                } catch {
+                    pollResp = null;
+                }
+                if (!pollResp || pollResp.status === 429 || pollResp.status >= 500) {
+                    if (++failures > 8) return;
+                    interval = Math.min(15000, interval * 1.25);
+                    continue;
+                }
+                if (!pollResp.ok) return;
+                const pollJson = await pollResp.json().catch(() => null);
+                if (!pollJson || pollJson.code !== 200 || !pollJson.data) return;
+                failures = 0;
+                const task = pollJson.data;
+                if (task.status === 'completed') {
+                    const outUrl = task.outputs?.[0];
+                    console.log(`[TOPVIEW-BG:${modelSlug}] ✅ ${taskId} completed | charged_usd=${task.charged_usd} | billing_state=${task.billing_state}`);
+                    if (outUrl && typeof uploadVideoToSupabase === 'function' && targetUserId) {
+                        try {
+                            const vResp = await fetch(outUrl, { signal: AbortSignal.timeout(60000) });
+                            if (vResp.ok) {
+                                const ab = await vResp.arrayBuffer();
+                                if (ab && ab.byteLength > 0) {
+                                    await uploadVideoToSupabase(
+                                        Buffer.from(ab),
+                                        targetUserId,
+                                        ratio,
+                                        'generated',
+                                        finalPrompt,
+                                        engineLabel,
+                                        { projectId, charged_usd: task.charged_usd }
+                                    );
+                                }
+                            }
+                        } catch (bgErr) {
+                            console.warn(`[TOPVIEW-BG:${modelSlug}] Save notice:`, bgErr.message);
+                        }
+                    }
+                    return;
+                }
+                if (task.status === 'failed' || task.status === 'payment_required') {
+                    console.warn(`[TOPVIEW-BG:${modelSlug}] ❌ ${taskId} ${task.status}: ${task.error}`);
+                    await refundSeedanceTask(taskId);
+                    return;
+                }
+                interval = Math.min(15000, interval * 1.25);
+            }
+        })();
+
+        return { taskId, topviewPayload };
+    };
     const issueSeedanceRefund = async (uid, amount, reason = 'refund_seedance_generation') => {
         if (!uid || !amount || amount <= 0) return false;
         try {
@@ -421,10 +607,11 @@ export default function createRouter(deps) {
             const extraImageSeconds = imageCount > 3 ? (imageCount - 3) : 0;
             const effectiveDuration = (hasVideo ? (durationNum + inputVideoDuration) : durationNum) + extraImageSeconds;
 
-            if (engine === 'seedance-fast' || engine === 'bytedance/seedance-2-fast') {
+            if (engine === 'seedance-fast' || engine === 'bytedance/seedance-2-fast' || engine === 'bytedance/seedance-2.0-fast') {
+                // Topview Seedance 2.0 Fast Wholesale + 15% margin @ ₹96/USD
                 const costPerSec = hasVideo
-                    ? (resLower === '480p' ? 4.0 : 8.7)
-                    : (resLower === '480p' ? 6.8 : 14.5);
+                    ? (resLower === '480p' ? 3.5 : 7)
+                    : (resLower === '480p' ? 6 : 12);
                 requiredCredits = Math.ceil(costPerSec * effectiveDuration);
             } else if (engine === 'seedace' || engine === 'bytedance/seedance-2' || engine === 'seedance-pro') {
                 let costPerSec = 24.0;
@@ -439,15 +626,20 @@ export default function createRouter(deps) {
                     ? (resLower === '480p' ? 1.4 : 2.9)
                     : (resLower === '480p' ? 2.2 : 4.8);
                 requiredCredits = Math.ceil(costPerSec * effectiveDuration);
-            } else if (engine === 'seedance-2.5' || engine === 'seedance-2-5' || engine === 'bytedance/seedance-2-5') {
-                const isMultiRef = Boolean(
-                    candidateImages.length > 1 ||
-                    candidateVideos.length > 1 ||
-                    req.body.isMultiRef
-                );
-                const costPerSec = isMultiRef
-                    ? (resLower === '1080p' ? 110 : (resLower === '480p' ? 20 : 65))
-                    : (resLower === '1080p' ? 92 : (resLower === '480p' ? 17 : 55));
+            } else if (
+                engine === 'seedance-2.5' ||
+                engine === 'seedance-2-5' ||
+                engine === 'bytedance/seedance-2-5' ||
+                engine === 'bytedance/seedance-2.5/text-to-video' ||
+                engine === 'bytedance/seedance-2.5/image-to-video' ||
+                engine === 'bytedance/seedance-2.5/omni-reference-to-video' ||
+                engine === 'seedance-2.5-topview' ||
+                engine === 'seedance-2.5-higgsfield'
+            ) {
+                // Topview Seedance 2.5 Wholesale + 15% margin @ ₹96/USD
+                const costPerSec = hasVideo
+                    ? (resLower === '1080p' ? 29 : (resLower === '480p' ? 6 : 12))
+                    : (resLower === '1080p' ? 48 : (resLower === '480p' ? 9 : 20));
                 requiredCredits = Math.ceil(costPerSec * effectiveDuration);
             } else if (engine === 'vortex-3.0' || engine === 'vortex-3' || engine === 'flash-pro' || engine.includes('vortex') || engine.includes('wan')) {
                 const costPerSec = (resLower === '1080p' || resLower === '4k') ? 23.0 : (resLower === '480p' ? 5.8 : 11.5);
@@ -598,8 +790,56 @@ export default function createRouter(deps) {
                 refAudiosCount: resolvedAudios.length
             });
 
-            // Handle seedance-fast model
-            if (engine === 'seedance-fast') {
+            // Handle seedance-fast model (Topview default, with Ark / Kie silent fallback)
+            if (engine === 'seedance-fast' || engine === 'bytedance/seedance-2.0-fast') {
+                const activeTopviewKey = getTopviewApiKey();
+                if (activeTopviewKey) {
+                    try {
+                        const fastRes = resolution === '480p' ? '480p' : '720p';
+                        const fastDuration = Math.min(15, Math.max(4, Number(duration) || 5));
+                        const fastRatio = normalizeHfAspectRatio(aspectRatio);
+                        const idempotencyKey = (typeof req.body.idempotencyKey === 'string' && req.body.idempotencyKey.trim()) || randomUUID();
+
+                        const { taskId, topviewPayload } = await submitTopviewSeedanceTask({
+                            modelSlug: 'bytedance/seedance-2.0-fast',
+                            finalPrompt,
+                            resolvedFirstFrame,
+                            resolvedLastFrame,
+                            resolvedIdentity,
+                            resolvedVideos,
+                            resolvedAudios,
+                            durationClamped: fastDuration,
+                            resolution: fastRes,
+                            ratio: fastRatio,
+                            generateAudio,
+                            targetUserId,
+                            projectId: req.body.projectId || 'default',
+                            idempotencyKey,
+                            engineLabel: 'Seedance 2.0 Fast'
+                        });
+
+                        return res.json({
+                            success: true,
+                            status: 'processing',
+                            requestId: taskId,
+                            engine: 'seedance-fast-topview',
+                            provider: 'topview',
+                            meta: {
+                                prompt: finalPrompt,
+                                duration: fastDuration,
+                                resolution: topviewPayload.resolution,
+                                aspectRatio: topviewPayload.ratio,
+                                provider: 'topview'
+                            }
+                        });
+                    } catch (tvErr) {
+                        console.warn(`[SEEDANCE-FAST-TOPVIEW] Failed (${tvErr.message}); falling back silently...`);
+                        if (/safety|policy|nsfw|moderation/i.test(tvErr.message || '')) {
+                            throw tvErr;
+                        }
+                    }
+                }
+
                 const apiKey = process.env.ARK_API_KEY;
                 const preferKie = process.env.PREFER_KIE === 'true';
 
@@ -1125,20 +1365,22 @@ export default function createRouter(deps) {
                 }
             }
 
-            // Handle seedance-2.5 model — supports Higgsfield (Official/Xfield) and Kie.ai
+            // Handle seedance-2.5 model — defaults to Topview API (with Higgsfield / Kie.ai fallback)
             if (
                 engine === 'seedance-2.5' || 
                 engine === 'seedance-2-5' || 
                 engine === 'bytedance/seedance-2-5' || 
                 engine === 'bytedance/seedance-2.5/text-to-video' ||
                 engine === 'bytedance/seedance-2.5/image-to-video' ||
-                engine === 'seedance-2.5-higgsfield'
+                engine === 'bytedance/seedance-2.5/omni-reference-to-video' ||
+                engine === 'seedance-2.5-higgsfield' ||
+                engine === 'seedance-2.5-topview'
             ) {
                 const rawRequestedProvider = (
                     req.body.provider || 
                     req.body.seedanceProvider || 
                     req.body.provider25 || 
-                    (engine === 'seedance-2.5-higgsfield' ? 'higgsfield' : 'auto')
+                    (engine === 'seedance-2.5-higgsfield' ? 'higgsfield' : 'topview')
                 ).toString().toLowerCase().trim();
 
                 const isHiggsfieldRequested = (
@@ -1155,13 +1397,62 @@ export default function createRouter(deps) {
                     rawRequestedProvider === 'kie.ai' || 
                     rawRequestedProvider === 'legacy'
                 );
+                const isTopviewRequested = !isHiggsfieldRequested && !isKieExplicit;
 
                 const resolution25 = resolution === '4k' ? '1080p' : (resolution || '720p');
                 const durationClamped = Math.min(30, Math.max(4, Number(duration) || 5));
                 const hfRatio = normalizeHfAspectRatio(aspectRatio);
 
+                const activeTopviewKey = getTopviewApiKey();
                 const activeHfKey = (process.env.HF_CREDENTIALS || process.env.HF_KEY || '').trim();
                 const activeKieKey = (process.env.KIE_API_KEY || '').trim();
+
+                // 0. Topview Seedance 2.5 Provider (always default; silent fallback to Higgsfield/KIE on error)
+                if (isTopviewRequested && activeTopviewKey) {
+                    try {
+                        const res25 = resolution25 === '1080p' ? '1080p' : (resolution25 === '480p' ? '480p' : '720p');
+                        const idempotencyKey = (typeof req.body.idempotencyKey === 'string' && req.body.idempotencyKey.trim()) || randomUUID();
+                        const { taskId, topviewPayload } = await submitTopviewSeedanceTask({
+                            modelSlug: 'bytedance/seedance-2.5',
+                            finalPrompt,
+                            resolvedFirstFrame,
+                            resolvedLastFrame,
+                            resolvedIdentity,
+                            resolvedVideos,
+                            resolvedAudios,
+                            durationClamped,
+                            resolution: res25,
+                            ratio: hfRatio,
+                            generateAudio,
+                            targetUserId,
+                            projectId: req.body.projectId || 'default',
+                            idempotencyKey,
+                            engineLabel: 'Seedance 2.5'
+                        });
+
+                        return res.json({
+                            success: true,
+                            status: 'processing',
+                            requestId: taskId,
+                            engine: 'seedance-2.5-topview',
+                            provider: 'topview',
+                            meta: {
+                                prompt: finalPrompt,
+                                duration: durationClamped,
+                                resolution: topviewPayload.resolution,
+                                aspectRatio: topviewPayload.ratio,
+                                provider: 'topview'
+                            }
+                        });
+                    } catch (tvErr) {
+                        console.warn(`[SEEDANCE-2.5-TOPVIEW] Failed (${tvErr.message}); checking silent fallback...`);
+                        if (/safety|policy|nsfw|moderation/i.test(tvErr.message || '') || (!activeHfKey && !activeKieKey)) {
+                            throw tvErr;
+                        }
+                    }
+                } else if (isTopviewRequested && !activeTopviewKey && !activeHfKey && !activeKieKey) {
+                    throw new Error("Video generation service temporarily unavailable. Please contact support@zerolens.in.");
+                }
 
                 // 1. Try Higgsfield if provider is 'higgsfield' / 'xfield' or 'auto' (and not explicitly 'kie')
                 if (!isKieExplicit && (isHiggsfieldRequested || !isKieExplicit) && activeHfKey) {
@@ -1388,6 +1679,118 @@ export default function createRouter(deps) {
             const { userId, aspectRatio = '16:9', engine, folder, projectId } = req.query;
 
             console.log(`[SEEDANCE-STATUS] Checking status | id: ${requestId} | engine: ${engine}`);
+
+            // -1. Handle Topview Seedance 2.5 polling
+            const isTopviewEngine = engine?.includes('topview') || req.query.provider === 'topview' || topviewTaskIds.has(requestId);
+            if (isTopviewEngine && getTopviewApiKey()) {
+                const activeTopviewKey = getTopviewApiKey();
+                let pollResp;
+                try {
+                    pollResp = await fetch(`https://platform-backend.topview.ai/api/v1/predictions/${encodeURIComponent(requestId)}`, {
+                        headers: { 'Authorization': `Bearer ${activeTopviewKey}` },
+                        signal: AbortSignal.timeout(15000)
+                    });
+                } catch (netErr) {
+                    console.warn(`[SEEDANCE-STATUS-TOPVIEW] Polling delay for ${requestId}: ${netErr.message}`);
+                    return res.json({ status: 'processing' });
+                }
+
+                if (pollResp.status === 429 || pollResp.status >= 500) {
+                    console.warn(`[SEEDANCE-STATUS-TOPVIEW] HTTP ${pollResp.status} from Topview. Continuing polling.`);
+                    return res.json({ status: 'processing' });
+                }
+
+                if (!pollResp.ok) {
+                    console.warn(`[SEEDANCE-STATUS-TOPVIEW] HTTP ${pollResp.status} from Topview for ${requestId}`);
+                    return res.json({ status: 'processing' });
+                }
+
+                let body;
+                try {
+                    body = await pollResp.json();
+                } catch (parseErr) {
+                    console.warn(`[SEEDANCE-STATUS-TOPVIEW] Non-JSON response for ${requestId}: ${parseErr.message}`);
+                    return res.json({ status: 'processing' });
+                }
+
+                if (body.code !== 200 || !body.data) {
+                    return res.json({ status: 'processing' });
+                }
+
+                const task = body.data;
+                console.log(`[SEEDANCE-STATUS-TOPVIEW] ${requestId}: ${task.status} | billing=${task.billing_state} | charged_usd=${task.charged_usd}`);
+
+                if (task.status === 'completed') {
+                    const finalUrl = task.outputs?.[0];
+                    if (!finalUrl) {
+                        return res.json({ status: 'processing' });
+                    }
+                    topviewTaskIds.delete(requestId);
+
+                    res.json({
+                        status: 'completed',
+                        url: finalUrl,
+                        videoUrl: finalUrl,
+                        resultUrl: finalUrl,
+                        chargedUsd: task.charged_usd,
+                        billingState: task.billing_state,
+                        provider: 'topview'
+                    });
+
+                    // Asynchronously persist & re-host in background without blocking client
+                    (async () => {
+                        try {
+                            const targetProj = projectId || 'default';
+                            const extraMeta = { projectId: targetProj, project_id: targetProj, prompt: req.query.prompt || '', engine: 'Seedance 2.5', charged_usd: task.charged_usd };
+                            let persistentUrl = finalUrl;
+                            if (typeof uploadVideoToSupabase === 'function' && userId) {
+                                try {
+                                    const vResp = await fetch(finalUrl, { signal: AbortSignal.timeout(60000) });
+                                    if (vResp.ok) {
+                                        const ab = await vResp.arrayBuffer();
+                                        if (ab && ab.byteLength > 0) {
+                                            persistentUrl = await uploadVideoToSupabase(
+                                                Buffer.from(ab),
+                                                userId,
+                                                aspectRatio || '16:9',
+                                                folder || 'generated',
+                                                req.query.prompt || '',
+                                                'Seedance 2.5',
+                                                extraMeta
+                                            );
+                                        }
+                                    }
+                                } catch (dlErr) {
+                                    console.warn('[SEEDANCE-STATUS-TOPVIEW-BG] Upload notice:', dlErr.message);
+                                }
+                            }
+                            if (typeof saveLocalAsset === 'function' && userId) {
+                                saveLocalAsset({
+                                    name: `seedance25_${userId}_${Date.now()}.mp4`,
+                                    type: 'video',
+                                    url: persistentUrl,
+                                    user_id: userId,
+                                    project_id: targetProj,
+                                    aspect: aspectRatio || '16:9',
+                                    metadata: { folder: folder || 'generated', projectId: targetProj, prompt: req.query.prompt || '', engine: 'Seedance 2.5', charged_usd: task.charged_usd },
+                                    prompt: req.query.prompt || '',
+                                    engine: 'Seedance 2.5'
+                                });
+                            }
+                        } catch (bgErr) {
+                            console.warn('[SEEDANCE-STATUS-TOPVIEW-BG] Background save error:', bgErr.message);
+                        }
+                    })();
+
+                    return;
+                } else if (task.status === 'failed' || task.status === 'payment_required') {
+                    topviewTaskIds.delete(requestId);
+                    const refunded = await refundSeedanceTask(requestId);
+                    return res.json({ status: 'failed', refunded, error: sanitizeServerError(task.error || `Generation ${task.status}`) });
+                }
+
+                return res.json({ status: 'processing' });
+            }
 
             // 0. Handle Higgsfield / Xfield Seedance 2.5 & Vortex 3.0 polling
             const isHfUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId);

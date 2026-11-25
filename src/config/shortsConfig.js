@@ -25,24 +25,24 @@ export const SHORTS_COST = {
     kling_motion_pro: 9,
     video_upscale_per_second: 5,
 
-    // Seedance 2.5 Pro (Higgsfield API Wholesale + 20% margin @ ₹96/USD)
-    seedance_25_480p: 17,
-    seedance_25_720p: 55,
-    seedance_25_1080p: 92,
-    seedance_25_multiref_480p: 20,
-    seedance_25_multiref_720p: 65,
-    seedance_25_multiref_1080p: 110,
+    // Seedance 2.5 (Topview Wholesale + 15% margin @ ₹96/USD)
+    seedance_25_480p: 9,
+    seedance_25_720p: 20,
+    seedance_25_1080p: 48,
+    seedance_25_video_480p: 6,
+    seedance_25_video_720p: 12,
+    seedance_25_video_1080p: 29,
 
     // Flash Pro (Wan 3.0 Prime via Higgsfield Wholesale + 20% margin @ ₹96/USD)
     vortex_30_480p: 5.8,
     vortex_30_720p: 11.5,
     vortex_30_1080p: 23.0,
 
-    // Seedance 2.0 Fast (Kie / BytePlus Ark - 20% margin)
-    seedance_fast: 14.5,
-    seedance_fast_video: 8.7,
-    seedance_fast_480p: 6.8,
-    seedance_fast_480p_video: 4.0,
+    // Seedance 2.0 Fast (Topview Wholesale + 15% margin @ ₹96/USD)
+    seedance_fast: 12,
+    seedance_fast_video: 7,
+    seedance_fast_480p: 6,
+    seedance_fast_480p_video: 3.5,
 
     // Seedance 2.0 Mini (Kie - 20% margin)
     seedance_mini: 4.8,
@@ -271,7 +271,7 @@ export function calculateEngineCredits(engineId, options = {}) {
     if (engLower.includes('ai-influencer') || engLower.includes('influencer')) {
         return SHORTS_COST.ai_influencer || 6;
     }
-    if (panelTab === 'remix' || engLower.includes('remix')) {
+    if ((panelTab === 'remix' || engLower.includes('remix')) && remixEngine !== 'seedance-2.5' && !engLower.includes('seedance')) {
         if (remixEngine === 'ai-influencer' || options.mode === 'ai-influencer') {
             return SHORTS_COST.ai_influencer || 6;
         }
@@ -390,27 +390,20 @@ export function calculateEngineCredits(engineId, options = {}) {
         }
 
         if (is25) {
-            const isMultiRef = Boolean(
-                options.isMultiRef ||
-                candidateImages.length > 1 ||
-                candidateVideos.length > 1 ||
-                options.multiReferenceMode ||
-                options.mode === 'multi-ref'
-            );
-            // Higgsfield API Wholesale + 20% margin (@ ₹96/USD):
-            // Multi-ref: 480p=20 ⚡/s, 720p=65 ⚡/s, 1080p=110 ⚡/s
-            // Standard:  480p=17 ⚡/s, 720p=55 ⚡/s, 1080p=92 ⚡/s
-            const costPerSec = isMultiRef
-                ? (resLower === '1080p' ? 110 : (resLower === '480p' ? 20 : 65))
-                : (resLower === '1080p' ? 92 : (resLower === '480p' ? 17 : 55));
+            // Topview Seedance 2.5 Wholesale + 15% margin @ ₹96/USD:
+            // With ref video:    480p=6 ⚡/s, 720p=12 ⚡/s, 1080p=29 ⚡/s
+            // Without ref video: 480p=9 ⚡/s, 720p=20 ⚡/s, 1080p=48 ⚡/s
+            const costPerSec = hasVideo
+                ? (resLower === '1080p' ? 29 : (resLower === '480p' ? 6 : 12))
+                : (resLower === '1080p' ? 48 : (resLower === '480p' ? 9 : 20));
             return Math.ceil(costPerSec * effectiveDuration);
         }
 
-        // Seedance 2.0 Fast (20% margin):
-        // with video: 720p=8.7/total s, 480p=4.0/total s | no video: 720p=14.5/s, 480p=6.8/s
+        // Seedance 2.0 Fast (Topview Wholesale + 15% margin @ ₹96/USD):
+        // With ref video: 720p=7 ⚡/total s, 480p=3.5 ⚡/total s | No video: 720p=12 ⚡/s, 480p=6 ⚡/s
         const costPerSec = hasVideo
-            ? (resLower === '480p' ? 4.0 : 8.7)
-            : (resLower === '480p' ? 6.8 : 14.5);
+            ? (resLower === '480p' ? 3.5 : 7)
+            : (resLower === '480p' ? 6 : 12);
         return Math.ceil(costPerSec * effectiveDuration);
     }
 
