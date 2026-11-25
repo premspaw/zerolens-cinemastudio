@@ -1,5 +1,6 @@
 // server/pipeline-b/media/motionStyleProfiles.js — Context-Aware Visual Design Styles & Pacing Profiles
 // Strict ZeroLens Law: File must remain <= 600 lines.
+import { buildPipelineBMotionBankContext } from '../../routes/zAnimatorBrain.js';
 
 export const STYLE_PROFILES = Object.freeze({
   editorial_paper: {
@@ -224,6 +225,13 @@ export function buildHydrogenScenePrompts({ sc, box, dur, isFullScreen, modelNam
       ].join('\n')
     : '';
 
+  const motionBankBrief = buildPipelineBMotionBankContext({
+    spokenText: sc.spokenDialogue || '',
+    motionIntent: sc.motionIntent || '',
+    isFullScreen,
+    cuttingPace: sc.cuttingPace || 'normal',
+  });
+
   const scenePrompt = [
     `Build ONE bespoke illustrated 60fps ${isMotion3D ? '3D Motion (CSS-3D + shaded SVG)' : 'SVG'} animation for this Hero Beat:`,
     `- SCENE: ${sc.scene}   DURATION: ${dur.toFixed(2)}s   MODE: ${isFullScreen ? 'FULL-SCREEN' : `LOCAL (${box.zone})`}`,
@@ -235,6 +243,7 @@ export function buildHydrogenScenePrompts({ sc, box, dur, isFullScreen, modelNam
     `- VISUAL METAPHOR DIRECTIVE (from Argon): ${sc.motionIntent || 'Dramatize spoken concept'}`,
     `- SAFE BOX: left:${box.x}, top:${box.y}, width:${box.width}, height:${box.height} on 1080x1920 stage`,
     wordCues ? `- WORD TIMINGS:\n${wordCues}` : '',
+    motionBankBrief ? `- Z-AI MOTION MEMORY BANK CRAFT LAWS:\n${motionBankBrief}` : '',
     ``,
     `NON-NEGOTIABLE HYDROGEN CRAFT RULES:`,
     `1. Write ONE pure deterministic function: function Scene${sc.scene}({ t, p, W, H }) { ... } where t = local seconds (0..${dur.toFixed(2)}), p = 0..1 progress.`,

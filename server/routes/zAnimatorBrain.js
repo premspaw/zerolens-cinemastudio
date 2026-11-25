@@ -16,8 +16,11 @@ const DATA_DIR = path.join(process.cwd(), 'data', 'z-animator');
 const CUSTOM_SKILLS_DIR = path.join(DATA_DIR, 'skills');
 const MEMORY_FILE = path.join(DATA_DIR, 'memory.json');
 
+const MOTION_BANK_DIR = path.join(process.cwd(), '.agents', 'skills', 'motion-bank');
+
 const SKILL_ROOT_DIRS = [
   path.join(process.cwd(), '.agents', 'skills'),
+  MOTION_BANK_DIR,
   path.join(process.cwd(), '.agent', 'skills'),
   CUSTOM_SKILLS_DIR,
 ];
@@ -26,6 +29,7 @@ const SKILL_ROOT_DIRS = [
 // while still indexing any newly added custom skill in the workspace.
 const ANIMATION_RELEVANT_SKILL_IDS = new Set([
   'zerolens-motion-as-code',
+  'suspense-series-reel',
   'hyperframes',
   'hyperframes-animation',
   'hyperframes-creative',
@@ -68,6 +72,36 @@ const ANIMATION_RELEVANT_SKILL_IDS = new Set([
   'earshot',
   'real-sound',
   'film-storyteller',
+  // Motion Memory Bank (Top 10 curated motion-graphics packs)
+  'animation-principles',
+  'beat-sync-editing',
+  'color-motion',
+  'logo-animation',
+  'motion-art-direction',
+  'motion-background',
+  'shot-composition',
+  'caption-animation',
+  'countdown-video',
+  'lower-thirds',
+  'short-form-video',
+  'kinetic-typography',
+  'talking-head-b-roll',
+  'diagram-animation',
+  'explainer-video',
+  'isometric-animation',
+  'whiteboard-animation',
+  'wrapped-video',
+  'animated-infographic',
+  'chart-animation',
+  'presentation-video',
+  'map-animation',
+  'text-message-animation',
+  'ad-creative-video',
+  'launch-video',
+  'testimonial-video',
+  'particle-system',
+  'shader-glsl',
+  'threejs-animation',
 ]);
 
 let cachedSkills = [];
@@ -125,6 +159,7 @@ function ensureZAnimatorDirs() {
         appleKeynote: 'Apple Cupertino Keynote (#000000 OLED obsidian, #12141B titanium bento cards, #2997FF -> #A855F7 -> #FF375F spectrum glow): glowing silicon chip die with animated circuit traces, diagonal glass sheen sweeps, staggered bento spec grids with giant tabular counters, and silky cubic eases.',
         kurzgesagt: 'Kurzgesagt Flat-Vector Science (#0B1026 deep cosmic indigo, #FFD166 solar gold, #00E5FF cyan, #FF5E7E coral, #2EE59D mint): twinkling deterministic starfields, orbiting crescent-shaded planets & atoms, friendly geometric flat-vector science mascots, and expanding cosmic energy waves.',
         chalkboard: 'Chalkboard Math / 3Blue1Brown (#10151C slate blackboard, #58C4DD cyan, #F7D046 gold, #FC6255 coral, #83C167 green): animated strokeDashoffset coordinate axes & parametric curves, live moving tangent/vector arrows with dashed projections, and boxed chalk theorem callouts.',
+        storyReel2d: 'Suspense Series 2D (flat night-noir 2D at 720x1280): location-locked palettes (cold bedroom #070B1E + #6F8FE0, warm evidence wood #5A3A22 + #E8A857, washed shrine #E9E4DA), 3px dark outlines, calm 6-9% push-ins + drift, ticking countdown HUD, and boxless #FFC72C karaoke captions.',
       },
       assetMemory: [],
       generationCount: 0,
@@ -206,8 +241,12 @@ export function scanAllZAnimatorSkills({ force = false } = {}) {
         const skillMdPath = path.join(rootDir, folderName, 'SKILL.md');
         if (!fs.existsSync(skillMdPath)) continue;
 
-        // Index all custom skills in data/z-animator/skills, .agent/skills, and animation/video skills in .agents/skills
-        const isCustomDir = rootDir === CUSTOM_SKILLS_DIR || rootDir.includes('.agent\\skills') || rootDir.includes('.agent/skills');
+        // Index all custom skills in data/z-animator/skills, .agent/skills, motion-bank, and animation/video skills in .agents/skills
+        const isCustomDir =
+          rootDir === CUSTOM_SKILLS_DIR ||
+          rootDir === MOTION_BANK_DIR ||
+          rootDir.includes('.agent\\skills') ||
+          rootDir.includes('.agent/skills');
         const isAnimationSkill =
           isCustomDir ||
           ANIMATION_RELEVANT_SKILL_IDS.has(folderName) ||
@@ -461,6 +500,23 @@ export function buildZAnimatorPromptContext({
         if (idLower === 'toon3d-story-director') score += 100;
         if (/toon3d|toon\s*3d|cel[\s-]*shaded|3d\s*story|clay[\s-]*toon/.test(idLower + ' ' + textLower)) score += 25;
       }
+      if (format === 'storyReel2d') {
+        if (idLower === 'suspense-series-reel') score += 100;
+        if (idLower === 'shot-composition' || idLower === 'color-motion') score += 45;
+      }
+      // Composable Motion Memory Bank routing (stacks 1 craft/kinetic/domain skill alongside the primary template skill)
+      if (idLower === 'animation-principles') score += 32;
+      if (idLower === 'motion-art-direction') score += 24;
+      if (idLower === 'shot-composition') score += 22;
+      if (hasAudio && (idLower === 'beat-sync-editing' || idLower === 'short-form-video')) score += 48;
+      if (/\b(kinetic|typography|quote|bold\s+text|title\s+card|word\s+pop)\b/.test(lowerPrompt) && idLower === 'kinetic-typography') score += 62;
+      if (/\b(map|route|country|border|geopolit|travel|city|flight|migration)\b/.test(lowerPrompt) && idLower === 'map-animation') score += 68;
+      if (/\b(chart|graph|revenue|percent|metric|growth|data|stats|kpi|bar\s+chart|line\s+chart|infographic)\b/.test(lowerPrompt) && (idLower === 'chart-animation' || idLower === 'animated-infographic')) score += 66;
+      if (/\b(text\s+message|imessage|whatsapp|chat\s+story|dm\s+story|sms)\b/.test(lowerPrompt) && idLower === 'text-message-animation') score += 78;
+      if (/\b(ad|commercial|launch|product|promo|brand|testimonial|offer|discount|saas)\b/.test(lowerPrompt) && (idLower === 'ad-creative-video' || idLower === 'launch-video' || idLower === 'testimonial-video')) score += 55;
+      if (/\b(diagram|architecture|flowchart|isometric|whiteboard|how\s+it\s+works|explain|system)\b/.test(lowerPrompt) && (idLower === 'diagram-animation' || idLower === 'isometric-animation' || idLower === 'explainer-video' || idLower === 'whiteboard-animation')) score += 56;
+      if (/\b(countdown|top\s+\d|ranked|wrapped|year\s+in\s+review)\b/.test(lowerPrompt) && (idLower === 'countdown-video' || idLower === 'wrapped-video')) score += 58;
+      if (/\b(particle|shader|glsl|three\.?js|webgl|3d)\b/.test(lowerPrompt) && (idLower === 'threejs-animation' || idLower === 'particle-system' || idLower === 'shader-glsl')) score += 52;
       if (format === 'vox') {
         if (idLower === 'vox-editorial-motion') score += 100;
       }
@@ -560,6 +616,10 @@ export function buildZAnimatorPromptContext({
         const threeExcerpt = s.summary.split('\n').slice(0, 95).join('\n').slice(0, 3800);
         return `• **CO-DIRECTOR 3D ENGINE SKILL: ${s.name} (\`${s.id}\`)** — use this deterministic Three.js PBR contract:\n${threeExcerpt}`;
       }
+      if (idx === 1 && s.filePath.includes('motion-bank')) {
+        const craftExcerpt = s.summary.split('\n').slice(0, 55).join('\n').slice(0, 2400);
+        return `• **CO-DIRECTOR MOTION CRAFT SKILL: ${s.name} (\`${s.id}\`)** — stack these timing/easing/composition laws onto the primary style:\n${craftExcerpt}`;
+      }
       return `• **Skill: ${s.name} (\`${s.id}\`)**: ${s.description.slice(0, 220)}\n  Key Rules: ${s.summary
         .split('\n')
         .slice(0, 6)
@@ -602,5 +662,57 @@ ${
     learnedRulesCount: (memory.learnedRules || []).length,
     generationCount: memory.generationCount || 0,
   };
+}
+
+/**
+ * Compact Composable Motion Memory Bank slice for Pipeline B (Z Editor) talking-head
+ * B-roll cutaways and floating speaker-side motion overlays.
+ */
+export function buildPipelineBMotionBankContext({
+  spokenText = '',
+  motionIntent = '',
+  isFullScreen = false,
+  cuttingPace = 'normal',
+} = {}) {
+  const skills = scanAllZAnimatorSkills();
+  const bankSkills = skills.filter((s) => s.filePath.includes('motion-bank'));
+  if (!bankSkills.length) return '';
+
+  const text = `${spokenText} ${motionIntent}`.toLowerCase();
+  const picked = [];
+  const byId = new Map(bankSkills.map((s) => [s.id.toLowerCase(), s]));
+
+  // Always pair talking-head-b-roll + one content-matched motion craft skill
+  const broll = byId.get('talking-head-b-roll');
+  if (broll) picked.push(broll);
+
+  let specialist = null;
+  if (/\b(chart|graph|percent|revenue|growth|data|stats|number|million|billion|\$|₹|%)\b/.test(text)) {
+    specialist = byId.get('chart-animation') || byId.get('animated-infographic');
+  } else if (/\b(map|city|country|route|travel|global|world)\b/.test(text)) {
+    specialist = byId.get('map-animation');
+  } else if (/\b(message|chat|text|dm|whatsapp|notification|phone)\b/.test(text)) {
+    specialist = byId.get('text-message-animation');
+  } else if (/\b(step|system|workflow|pipeline|architecture|how|process|diagram)\b/.test(text)) {
+    specialist = byId.get('diagram-animation') || byId.get('explainer-video');
+  } else if (cuttingPace === 'fast') {
+    specialist = byId.get('beat-sync-editing') || byId.get('kinetic-typography');
+  }
+  if (!specialist) {
+    specialist = isFullScreen ? (byId.get('shot-composition') || byId.get('animation-principles')) : byId.get('animation-principles');
+  }
+  if (specialist && !picked.includes(specialist)) picked.push(specialist);
+
+  return picked
+    .map((s) => {
+      const compact = s.summary
+        .split('\n')
+        .filter((l) => l && !l.startsWith('```'))
+        .slice(0, 18)
+        .join(' | ')
+        .slice(0, 900);
+      return `• [${s.id}]: ${compact}`;
+    })
+    .join('\n');
 }
 
