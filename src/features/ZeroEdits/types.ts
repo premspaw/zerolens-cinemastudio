@@ -478,11 +478,11 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     font: "Montserrat, Inter",
   },
   kineticType: {
-    bg: "#0A0B0E",
-    paper: "#14161D",
-    accent: "#D5FF40",
-    effect: "High-impact rhythmic kinetic typography with spring word slams & color inversions",
-    font: "Anton, Montserrat",
+    bg: "#0A0B0F",
+    paper: "#F4F0E8",
+    accent: "#FF5A36",
+    effect: "Editorial kinetic typography with baseline mask-up rises, per-character staggers, curved textPath ribbons & stroke draw-on reveals",
+    font: "Montserrat, Inter",
   },
   motion3d: {
     bg: "#08090C",
@@ -637,8 +637,8 @@ export const FORMAT_OPTIONS: {
     id: "kineticType",
     label: "Kinetic Typography",
     shortLabel: "Kinetic Type",
-    swatch: "linear-gradient(135deg, #0A0B0E 0%, #D5FF40 55%, #DC2626 100%)",
-    desc: "Bold rhythmic kinetic typography with word slams & color flips",
+    swatch: "linear-gradient(135deg, #0A0B0F 0%, #FF5A36 52%, #F4F0E8 100%)",
+    desc: "Editorial mask-up rises, char staggers, curved textPath ribbons & stroke reveals",
   },
   {
     id: "motion3d",

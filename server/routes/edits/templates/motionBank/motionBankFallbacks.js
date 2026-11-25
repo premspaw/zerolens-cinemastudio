@@ -248,65 +248,291 @@ export function buildKineticTypeFallbackCode({ duration = 6 } = {}) {
 
 const TOTAL_DUR = ${safeDur};
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, Number.isFinite(x) ? x : a));
-const easeOutBack = (x) => {
+// Premium easeOutExpo (kinetic-typography SKILL.md §4: cubic-bezier(0.16, 1, 0.3, 1))
+const easeOutExpo = (x) => {
   const u = clamp(x);
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+  return u >= 1 ? 1 : 1 - Math.pow(2, -10 * u);
+};
+const easeInOutCubic = (x) => {
+  const u = clamp(x);
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 };
 
 export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number }) {
   const t = clamp(currentTime, 0, TOTAL_DUR);
-  const phase = t < 2.0 ? 0 : t < 4.0 ? 1 : 2;
-  const local = phase === 0 ? t : phase === 1 ? t - 2.0 : t - 4.0;
-  const bg = phase === 0 ? '#0A0B0E' : phase === 1 ? '#D5FF40' : '#0A0B0E';
-  const fg = phase === 1 ? '#0A0B0E' : '#FFFFFF';
-  const accent = phase === 1 ? '#DC2626' : '#D5FF40';
+  const b1End = TOTAL_DUR * 0.34; // 0.00 - 2.04s: Obsidian Baseline Mask-Up + Char Stagger
+  const b2End = TOTAL_DUR * 0.68; // 2.04 - 4.08s: Swiss Ivory Directional Wipe + Curved TextPath
+  const phase = t < b1End ? 0 : t < b2End ? 1 : 2;
+  const local = phase === 0 ? t : phase === 1 ? t - b1End : t - b2End;
+  const phaseDur = phase === 0 ? b1End : phase === 1 ? b2End - b1End : TOTAL_DUR - b2End;
+  const p = clamp(local / Math.max(0.1, phaseDur));
 
-  const pop1 = easeOutBack(local / 0.24);
-  const pop2 = easeOutBack((local - 0.35) / 0.24);
-  const barW = clamp((local - 0.15) / 0.45) * 760;
+  const camScale = 1.0 + easeInOutCubic(p) * 0.06;
 
   return (
-    <div style={{ width: '100%', height: '100%', background: bg, overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100%', background: phase === 1 ? '#F4F0E8' : '#0A0B0F', overflow: 'hidden' }}>
       <svg viewBox="0 0 1080 1920" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style={{ display: 'block' }}>
-        <rect width="1080" height="1920" fill={bg} />
+        <defs>
+          <radialGradient id="ktSpotDark" cx="50%" cy="42%" r="65%">
+            <stop offset="0%" stopColor="#1C2030" />
+            <stop offset="100%" stopColor="#090A0E" />
+          </radialGradient>
+          <radialGradient id="ktSpotWarm" cx="50%" cy="45%" r="72%">
+            <stop offset="0%" stopColor="#FBF8F1" />
+            <stop offset="100%" stopColor="#E6DFD1" />
+          </radialGradient>
+          {/* Baseline Mask Clip Rects for true overflow:hidden rise reveals */}
+          <clipPath id="ktMaskL1"><rect x="70" y="640" width="940" height="175" /></clipPath>
+          <clipPath id="ktMaskL2"><rect x="70" y="835" width="940" height="175" /></clipPath>
+          <clipPath id="ktMaskL3"><rect x="70" y="1030" width="940" height="190" /></clipPath>
+          {/* Directional Clip-Path Wipes for Beat 2 */}
+          <clipPath id="ktWipe1"><rect x="84" y="620" width={912 * easeOutExpo((local - 0.05) / 0.52)} height="180" /></clipPath>
+          <clipPath id="ktWipe2"><rect x="84" y="810" width={912 * easeOutExpo((local - 0.22) / 0.52)} height="180" /></clipPath>
+          <clipPath id="ktWipe3"><rect x="84" y="1000" width={912 * easeOutExpo((local - 0.42) / 0.56)} height="210" /></clipPath>
+          {/* Curved Path for SVG textPath kinetic ribbon */}
+          <path id="ktArcPath" d="M -80 420 Q 540 240 1160 420" fill="none" />
+          <path id="ktCircleSeal" d="M 0,-78 A 78,78 0 1,1 0,78 A 78,78 0 1,1 0,-78" fill="none" />
+        </defs>
 
-        {/* Dynamic Diagonal Accent Bar */}
-        <rect x="160" y="936" width={barW} height="28" fill={accent} />
-
+        {/* ================================================================= */}
+        {/* BEAT 1: OBSIDIAN EDITORIAL MASK-UP + PER-CHAR STAGGER (0 - 2.04s) */}
+        {/* ================================================================= */}
         {phase === 0 && (
           <g>
-            <g transform={\`translate(540 820) scale(\${(0.65 + 0.35 * pop1).toFixed(4)})\`} opacity={clamp(local / 0.14)}>
-              <text x="0" y="0" textAnchor="middle" fill={fg} fontFamily="Anton, Montserrat, sans-serif" fontSize="148" fontWeight="900">STOP</text>
-            </g>
-            <g transform={\`translate(540 1105) scale(\${(0.65 + 0.35 * pop2).toFixed(4)})\`} opacity={clamp((local - 0.32) / 0.14)}>
-              <text x="0" y="0" textAnchor="middle" fill={accent} fontFamily="Anton, Montserrat, sans-serif" fontSize="148" fontWeight="900">SCROLLING.</text>
+            <rect width="1080" height="1920" fill="url(#ktSpotDark)" />
+            {/* Architectural Swiss Hairlines */}
+            <line x1="88" y1="220" x2="992" y2="220" stroke="rgba(255,255,255,0.14)" strokeWidth="2" />
+            <line x1="88" y1="1680" x2="992" y2="1680" stroke="rgba(255,255,255,0.14)" strokeWidth="2" />
+            {/* Subtle Kinetic Ghost Typography Drifting Behind */}
+            <text
+              x={540 - p * 140}
+              y="1020"
+              textAnchor="middle"
+              fill="rgba(255,255,255,0.045)"
+              fontFamily="Montserrat, Inter, sans-serif"
+              fontSize="360"
+              fontWeight="900"
+              letterSpacing="-12"
+            >
+              KINETIC
+            </text>
+
+            <g transform={\`translate(540 960) scale(\${camScale.toFixed(4)}) translate(-540 -960)\`}>
+              {/* Top Eyebrow Tag */}
+              <g opacity={easeOutExpo(local / 0.4)}>
+                <circle cx="104" cy="560" r="8" fill="#FF5A36" />
+                <text x="128" y="570" fill="#94A3B8" fontFamily="JetBrains Mono, monospace" fontSize="26" fontWeight="700" letterSpacing="4">
+                  TYPOGRAPHY IN MOTION
+                </text>
+              </g>
+
+              {/* Line 1: Baseline Mask-Up Reveal ("DESIGNED") */}
+              <g clipPath="url(#ktMaskL1)">
+                <text
+                  x="88"
+                  y={785 + (1 - easeOutExpo((local - 0.04) / 0.52)) * 180}
+                  fill="#FFFFFF"
+                  fontFamily="Montserrat, Inter, sans-serif"
+                  fontSize="146"
+                  fontWeight="900"
+                  letterSpacing="-4"
+                >
+                  DESIGNED
+                </text>
+              </g>
+
+              {/* Line 2: Mask-Up Reveal ("FOR PURE") with Vermilion Accent */}
+              <g clipPath="url(#ktMaskL2)">
+                <text
+                  x="88"
+                  y={980 + (1 - easeOutExpo((local - 0.16) / 0.54)) * 180}
+                  fill="#FF5A36"
+                  fontFamily="Montserrat, Inter, sans-serif"
+                  fontSize="146"
+                  fontWeight="900"
+                  letterSpacing="-4"
+                >
+                  FOR PURE
+                </text>
+              </g>
+
+              {/* Line 3: Per-Character Stagger Reveal ("MOTION.") */}
+              <g clipPath="url(#ktMaskL3)">
+                {'MOTION.'.split('').map((ch, idx) => {
+                  const cp = easeOutExpo((local - (0.30 + idx * 0.045)) / 0.48);
+                  return (
+                    <text
+                      key={idx}
+                      x={92 + idx * 124}
+                      y={1175 + (1 - cp) * 185}
+                      fill="#FFFFFF"
+                      opacity={clamp(cp * 1.4)}
+                      fontFamily="Montserrat, Inter, sans-serif"
+                      fontSize="148"
+                      fontWeight="900"
+                      letterSpacing="-3"
+                    >
+                      {ch}
+                    </text>
+                  );
+                })}
+              </g>
+
+              {/* Expanding Precision Rule Below Headline */}
+              <rect x="88" y="1240" width={904 * easeOutExpo((local - 0.42) / 0.65)} height="6" fill="#FF5A36" />
+              <text
+                x="88"
+                y="1312"
+                fill="#CBD5E1"
+                fontFamily="Inter, sans-serif"
+                fontSize="34"
+                fontWeight="500"
+                opacity={easeOutExpo((local - 0.55) / 0.5)}
+              >
+                Masked baseline rises · easeOutExpo rhythm
+              </text>
             </g>
           </g>
         )}
 
+        {/* ================================================================= */}
+        {/* BEAT 2: SWISS IVORY CLIP WIPE + CURVED TEXTPATH RIBBON (2.04-4.08)*/}
+        {/* ================================================================= */}
         {phase === 1 && (
           <g>
-            <g transform={\`translate(540 820) scale(\${(0.65 + 0.35 * pop1).toFixed(4)})\`} opacity={clamp(local / 0.14)}>
-              <text x="0" y="0" textAnchor="middle" fill={fg} fontFamily="Anton, Montserrat, sans-serif" fontSize="138" fontWeight="900">WORDS</text>
+            <rect width="1080" height="1920" fill="url(#ktSpotWarm)" />
+            {/* Curved Kinetic SVG textPath Ribbon Across Top */}
+            <text fill="#141413" opacity="0.22" fontFamily="Montserrat, sans-serif" fontSize="34" fontWeight="900" letterSpacing="6">
+              <textPath href="#ktArcPath" startOffset={\`\${(p * 32 - 8).toFixed(2)}%\`}>
+                RHYTHM · TIMING · CONTRAST · RHYTHM · TIMING · CONTRAST ·
+              </textPath>
+            </text>
+
+            <g transform={\`translate(540 960) scale(\${camScale.toFixed(4)}) translate(-540 -960)\`}>
+              {/* Line 1 Directional Clip Wipe */}
+              <g clipPath="url(#ktWipe1)">
+                <text x="88" y="765" fill="#141413" fontFamily="Montserrat, Inter, sans-serif" fontSize="144" fontWeight="900" letterSpacing="-5">
+                  EVERY
+                </text>
+              </g>
+
+              {/* Line 2 Directional Clip Wipe */}
+              <g clipPath="url(#ktWipe2)">
+                <text x="88" y="955" fill="#141413" fontFamily="Montserrat, Inter, sans-serif" fontSize="144" fontWeight="900" letterSpacing="-5">
+                  WORD
+                </text>
+              </g>
+
+              {/* Sweeping Vermilion Highlight Bar Behind Line 3 */}
+              <rect
+                x="84"
+                y="1028"
+                width={820 * easeOutExpo((local - 0.36) / 0.52)}
+                height="168"
+                rx="16"
+                fill="#E4491B"
+              />
+              <g clipPath="url(#ktWipe3)">
+                <text x="114" y="1162" fill="#FFFDF9" fontFamily="Montserrat, Inter, sans-serif" fontSize="144" fontWeight="900" letterSpacing="-4">
+                  LANDS.
+                </text>
+              </g>
             </g>
-            <g transform={\`translate(540 1105) scale(\${(0.65 + 0.35 * pop2).toFixed(4)})\`} opacity={clamp((local - 0.32) / 0.14)}>
-              <text x="0" y="0" textAnchor="middle" fill={accent} fontFamily="Anton, Montserrat, sans-serif" fontSize="138" fontWeight="900">THAT MOVE.</text>
+
+            {/* Rotating Editorial Circular Typography Stamp */}
+            <g transform={\`translate(860, 1460) rotate(\${(local * 45).toFixed(2)})\`} opacity={easeOutExpo(local / 0.45)}>
+              <circle cx="0" cy="0" r="102" fill="none" stroke="#141413" strokeWidth="2.5" strokeDasharray="6 6" />
+              <circle cx="0" cy="0" r="14" fill="#E4491B" />
+              <text fill="#141413" fontFamily="JetBrains Mono, monospace" fontSize="19" fontWeight="800" letterSpacing="4">
+                <textPath href="#ktCircleSeal">KINETIC CRAFT · EDITORIAL MOTION ·</textPath>
+              </text>
             </g>
           </g>
         )}
 
+        {/* ================================================================= */}
+        {/* BEAT 3: STROKE DRAW-ON -> SOLID FILL CLIMAX (4.08 - 6.00s)        */}
+        {/* ================================================================= */}
         {phase === 2 && (
           <g>
-            <g transform={\`translate(540 820) scale(\${(0.65 + 0.35 * pop1).toFixed(4)})\`} opacity={clamp(local / 0.14)}>
-              <text x="0" y="0" textAnchor="middle" fill={fg} fontFamily="Anton, Montserrat, sans-serif" fontSize="132" fontWeight="900">BUILT AT</text>
-            </g>
-            <g transform={\`translate(540 1105) scale(\${(0.65 + 0.35 * pop2).toFixed(4)})\`} opacity={clamp((local - 0.32) / 0.14)}>
-              <text x="0" y="0" textAnchor="middle" fill={accent} fontFamily="Anton, Montserrat, sans-serif" fontSize="158" fontWeight="900">60 FPS.</text>
+            <rect width="1080" height="1920" fill="url(#ktSpotDark)" />
+            <g transform={\`translate(540 960) scale(\${(1.0 + easeOutExpo(p) * 0.08).toFixed(4)}) translate(-540 -960)\`}>
+              {/* Outlined Stroke-Draw Echo Above */}
+              <text
+                x="540"
+                y="740"
+                textAnchor="middle"
+                fill="transparent"
+                stroke="rgba(255,255,255,0.45)"
+                strokeWidth="3"
+                strokeDasharray="1600"
+                strokeDashoffset={1600 * (1 - easeOutExpo(local / 0.75))}
+                fontFamily="Montserrat, Inter, sans-serif"
+                fontSize="144"
+                fontWeight="900"
+                letterSpacing="-4"
+              >
+                MAKE THEM
+              </text>
+
+              {/* Solid Center Climax Word */}
+              <text
+                x="540"
+                y="970"
+                textAnchor="middle"
+                fill="#FFFFFF"
+                opacity={easeOutExpo((local - 0.16) / 0.45)}
+                fontFamily="Montserrat, Inter, sans-serif"
+                fontSize="182"
+                fontWeight="900"
+                letterSpacing="-5"
+              >
+                WATCH.
+              </text>
+
+              {/* Outlined Stroke-Draw Echo Below */}
+              <text
+                x="540"
+                y="1175"
+                textAnchor="middle"
+                fill="transparent"
+                stroke="#FF5A36"
+                strokeWidth="3.5"
+                strokeDasharray="1600"
+                strokeDashoffset={1600 * (1 - easeOutExpo((local - 0.25) / 0.75))}
+                fontFamily="Montserrat, Inter, sans-serif"
+                fontSize="144"
+                fontWeight="900"
+                letterSpacing="-4"
+              >
+                MAKE THEM
+              </text>
+
+              {/* Clean Editorial Accent Pill */}
+              <g transform={\`translate(540, 1340) scale(\${(0.88 + 0.12 * easeOutExpo((local - 0.45) / 0.45)).toFixed(4)})\`} opacity={easeOutExpo((local - 0.45) / 0.45)}>
+                <rect x="-230" y="-42" width="460" height="84" rx="42" fill="#FF5A36" />
+                <text x="0" y="12" textAnchor="middle" fill="#FFFFFF" fontFamily="Montserrat, sans-serif" fontSize="34" fontWeight="900" letterSpacing="3">
+                  TYPE THAT MOVES
+                </text>
+              </g>
             </g>
           </g>
         )}
+
+        {/* Minimal Top Progress Dots (clean, zero technical text) */}
+        <g transform="translate(88, 128)">
+          {[0, 1, 2].map((i) => (
+            <rect
+              key={i}
+              x={i * 76}
+              y="0"
+              width={i === phase ? 56 : 18}
+              height="8"
+              rx="4"
+              fill={i === phase ? '#FF5A36' : phase === 1 ? 'rgba(20,20,19,0.22)' : 'rgba(255,255,255,0.25)'}
+            />
+          ))}
+        </g>
       </svg>
     </div>
   );

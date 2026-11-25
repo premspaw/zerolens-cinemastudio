@@ -780,9 +780,9 @@ registerTemplateManifest({
   label: 'Kinetic Typography',
   shortLabel: 'Kinetic Type',
   category: 'High Impact',
-  tagline: 'Bold rhythmic kinetic typography with spring word slams, color-inverting beats & razor-sharp pacing.',
-  swatch: 'linear-gradient(135deg, #0A0B0E 0%, #D5FF40 55%, #DC2626 100%)',
-  accent: '#D5FF40',
+  tagline: 'Editorial kinetic typography: baseline mask-up rises, per-character staggers, curved textPath ribbons & stroke draw-on reveals.',
+  swatch: 'linear-gradient(135deg, #0A0B0F 0%, #FF5A36 52%, #F4F0E8 100%)',
+  accent: '#FF5A36',
   skill: '.agents/skills/motion-bank/kinetic-typography/SKILL.md',
   files: [
     'server/routes/edits/templates/motionBank/motionBankFallbacks.js',
