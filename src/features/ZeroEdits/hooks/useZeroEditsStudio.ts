@@ -2946,8 +2946,8 @@ export function useZeroEditsStudio() {
                     // Align per-beat TTS track start offsets to the padded beat starts so voice matches each scene cut
                     activeVoiceTracks = tracks.map((tr, idx) => {
                       const b = generatedBeats[idx];
-                      const st = b ? b.start : tr.start;
-                      const d = Number(tr.duration) || (b ? b.durNum : 0);
+                      const st: number = typeof b?.start === "number" ? b.start : Number(tr.start || 0);
+                      const d: number = Number(tr.duration) || (typeof b?.durNum === "number" ? b.durNum : 0);
                       return {
                         ...tr,
                         start: st,
