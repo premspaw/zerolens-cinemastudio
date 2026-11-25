@@ -471,6 +471,66 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const parsedTimingNum = parseInt(String(rawTiming).replace(/\D/g, ''), 10) || 15;
     const durationNum = Math.max(5, Math.min(60, maxTimestampEnd > parsedTimingNum ? maxTimestampEnd : parsedTimingNum));
     const audioSegments = Array.isArray(req.body?.audioSegments) ? req.body.audioSegments : [];
+
+    // Helper: group uploaded-audio ASR segments into contiguous, phrase-aligned scene windows
+    // spanning 0s -> durationNum so every scene cut and visual matches the exact spoken audio.
+    const buildAudioLockedSchedule = (segments, totalDur, maxScenes = 10) => {
+      const clean = (Array.isArray(segments) ? segments : [])
+        .map((s) => ({
+          start: Math.max(0, Number(s?.start) || 0),
+          end: Math.min(totalDur, Number(s?.end) || 0),
+          text: String(s?.text || '').trim(),
+        }))
+        .filter((s) => s.text && s.end > s.start)
+        .sort((a, b) => a.start - b.start);
+      if (clean.length === 0) return [];
+
+      const desiredScenes = Math.max(
+        1,
+        Math.min(maxScenes, clean.length, Math.max(2, Math.round(totalDur / 4.5)))
+      );
+      const targetChunkDur = totalDur / desiredScenes;
+      const groups = [];
+      let cur = null;
+
+      for (let i = 0; i < clean.length; i++) {
+        const seg = clean[i];
+        const remainingSegs = clean.length - i;
+        const remainingSlots = desiredScenes - groups.length;
+        if (!cur) {
+          cur = { start: seg.start, end: seg.end, texts: [seg.text] };
+        } else {
+          const curDur = cur.end - cur.start;
+          const nextDur = seg.end - cur.start;
+          const mustSplitNow = remainingSegs <= remainingSlots - 1;
+          const shouldSplit =
+            groups.length < desiredScenes - 1 &&
+            (mustSplitNow || (curDur >= Math.max(2.2, targetChunkDur * 0.68) && nextDur > targetChunkDur * 1.15));
+          if (shouldSplit) {
+            groups.push(cur);
+            cur = { start: seg.start, end: seg.end, texts: [seg.text] };
+          } else {
+            cur.end = Math.max(cur.end, seg.end);
+            cur.texts.push(seg.text);
+          }
+        }
+      }
+      if (cur) groups.push(cur);
+
+      // Make windows strictly contiguous from 0s to totalDur on real phrase midpoints
+      return groups.map((g, idx) => {
+        const prev = idx > 0 ? groups[idx - 1] : null;
+        const next = idx < groups.length - 1 ? groups[idx + 1] : null;
+        const start = idx === 0 ? 0 : +(((prev.end + g.start) / 2)).toFixed(2);
+        const end = idx === groups.length - 1 ? +totalDur.toFixed(2) : +(((g.end + next.start) / 2)).toFixed(2);
+        return {
+          start,
+          end: Math.max(start + 0.8, end),
+          text: g.texts.join(' ').trim(),
+        };
+      });
+    };
+
     req.editsJob?.setProgress?.('storyboard', `Planning ${durationNum}s ${format === 'auto' ? '' : `${format} `}storyboard...`);
 
     // Resolve format: if 'auto' (no template selected), run AI Decides and Character Deep Research in parallel.
@@ -540,12 +600,14 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const asksForStoryOrCaptions =
       hasEmbeddedDialogue ||
       /\b(story|explain|explainer|fact|facts|history|myth|narrat|voiceover|caption|captions|hook|list|reasons|tips|steps|why\s+|how\s+to)\b/i.test(cleanPrompt);
+    const hasUploadedAudioSegments = audioSegments.length > 0;
     const isExplicitSingleScene =
-      durationNum <= 5 ||
-      Boolean((req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 12) ||
-      (durationNum <= 10 && !hasUserScript && !asksForStoryOrCaptions) ||
-      (durationNum <= 12 &&
-        /\b(single\s+(?:scene|loop)|ambient\s+loop|seamless\s+loop|background\s+only|no\s+cuts?|no\s+captions?)\b/i.test(cleanPrompt));
+      !hasUploadedAudioSegments &&
+      (durationNum <= 5 ||
+        Boolean((req.body?.singleScene || req.body?.singleSceneMode) && durationNum <= 12) ||
+        (durationNum <= 10 && !hasUserScript && !asksForStoryOrCaptions) ||
+        (durationNum <= 12 &&
+          /\b(single\s+(?:scene|loop)|ambient\s+loop|seamless\s+loop|background\s+only|no\s+cuts?|no\s+captions?)\b/i.test(cleanPrompt)));
 
     // If user provided a multi-line script, calculate beat count from script lines
     const scriptLines = String(userScript || '')
@@ -581,13 +643,16 @@ export async function handleGenerateStoryboard(req, res, deps = {}) {
     const naturalBeatCount =
       durationNum <= 6 ? 1 : Math.max(2, Math.min(durationShotCap, Math.round(durationNum / 5)));
 
+    const audioLockedSchedule = buildAudioLockedSchedule(audioSegments, durationNum, durationShotCap);
     const targetBeatCount = isExplicitSingleScene
       ? 1
       : explicitShotCount >= 2
         ? Math.min(durationShotCap, explicitShotCount)
-        : scriptLines.length >= 2
-          ? Math.max(durationNum <= 6 ? 1 : 2, Math.min(durationShotCap, scriptLines.length))
-          : naturalBeatCount;
+        : audioLockedSchedule.length >= 2
+          ? audioLockedSchedule.length
+          : scriptLines.length >= 2
+            ? Math.max(durationNum <= 6 ? 1 : 2, Math.min(durationShotCap, scriptLines.length))
+            : naturalBeatCount;
 
     const timestampedScheduleBlock =
       timestampedShots.length >= 2
@@ -663,7 +728,11 @@ Every single beat's \`visualDesc\` and \`elements[]\` MUST incorporate these exa
       ? await researchTopicWithGoogleSearch({ deps, prompt: cleanPrompt, userScript })
       : '';
 
-    const audioTimelineHint = audioSegments.length > 0
+    const audioTimelineHint = audioLockedSchedule.length > 0
+      ? `\nLOCKED UPLOADED-AUDIO SCENE SYNC SCHEDULE (HIGHEST PRIORITY — EVERY SCENE MUST MATCH THIS EXACT SPOKEN AUDIO TIMELINE):\n${audioLockedSchedule
+          .map((s, idx) => `- Beat ${idx + 1} [${s.start.toFixed(2)}s – ${s.end.toFixed(2)}s]: "${s.text}"`)
+          .join('\n')}\nMANDATORY AUDIO-TO-VISUAL MATCH LAW:\n- Create EXACTLY ${audioLockedSchedule.length} beats matching these exact start/end timestamps.\n- For EVERY Beat i, \`script\` MUST match the spoken words in that audio window, and \`visualDesc\`, \`elements[]\`, and \`motion\` MUST directly depict the exact event, subject, emotion, or idea being spoken in THAT exact window (combined with the user's prompt & Character Sheet)!\n`
+      : audioSegments.length > 0
       ? `\nTIMED AUDIO TRANSCRIPT SEGMENTS (align beat boundaries & spoken scripts to these exact timestamps):\n${audioSegments
           .slice(0, 40)
           .map((s) => `- [${Number(s.start || 0).toFixed(1)}s–${Number(s.end || 0).toFixed(1)}s] ${String(s.text || '').trim()}`)
@@ -823,6 +892,21 @@ ${(llmResult?.text || userDirectorPrompt).slice(0, 14000)}`,
     });
     if (characterDeepCheck && !validatedStoryboard.characterBible) {
       validatedStoryboard.characterBible = characterDeepCheck;
+    }
+    if (audioLockedSchedule.length > 0 && Array.isArray(validatedStoryboard.beats) && validatedStoryboard.beats.length === audioLockedSchedule.length) {
+      validatedStoryboard.audioSynced = true;
+      validatedStoryboard.beats = validatedStoryboard.beats.map((b, idx) => {
+        const slot = audioLockedSchedule[idx];
+        const dur = +Math.max(0.6, slot.end - slot.start).toFixed(2);
+        return {
+          ...b,
+          start: slot.start,
+          end: slot.end,
+          durNum: dur,
+          duration: `${dur}s`,
+          script: slot.text || b.script,
+        };
+      });
     }
     if (!sfxRequested && Array.isArray(validatedStoryboard.beats)) {
       validatedStoryboard.beats = validatedStoryboard.beats.map((b) => ({
@@ -1126,6 +1210,7 @@ CRITICAL Z ANIMATOR CHOREOGRAPHY INSTRUCTIONS FOR THIS "${resolvedFormat}" ANIMA
     ? `Honor every explicit style, color, lighting, character, prop, and mood detail in "${topic || storyboard?.title || ''}" directly in your JSX/SVG palette, materials, and rendering.`
     : `Keep the selected "${resolvedFormat}" visual template craft, materials, lighting, and motion style locked, AND build EVERY specific character, costume, color, prop, object, setting, and story detail from "${topic || storyboard?.title || ''}" and the Character Blueprint above inside that "${resolvedFormat}" style!`
 }
+${storyboard?.audioSynced || req.body?.hasUploadedAudio ? `0b. **UPLOADED AUDIO SCENE-SYNC LAW (MANDATORY)**: This animation plays over a user-uploaded audio track. Switch scenes at the EXACT \`beats[i].start\` → \`beats[i].end\` timestamps driven by \`currentTime\`, animate the exact visual action and props matching what is spoken in \`beats[i].script\`, and display crisp captions synced to \`beats[i].script\` so what the viewer SEES matches what they HEAR at every second!` : ''}
 1. Fill 100% of the 9:16 viewport edge-to-edge (no small inner phone box or wrapper!).
 ${
   resolvedFormat === 'newsroom' ||
@@ -1900,6 +1985,7 @@ export async function handleAudioStory(req, res, deps = {}) {
     let audioPath = null;
     let measuredDuration = parseFloat(req.body?.audioDuration) || 0;
     let spokenTranscript = userScript || '';
+    let transcribedSegments = [];
 
     if (audioFile?.buffer) {
       if (audioFile.buffer.length > 40 * 1024 * 1024) {
@@ -1928,35 +2014,70 @@ export async function handleAudioStory(req, res, deps = {}) {
 
       const probed = await probeMediaDurationSec(audioPath);
       if (probed) measuredDuration = probed;
-      if (measuredDuration > 31) {
+      if (measuredDuration > 61) {
         return res.status(400).json({
           success: false,
-          error: `Uploaded audio is ${Math.round(measuredDuration)}s long. Z Animator supports up to 30 seconds max. Please trim your audio to 30s or less and retry.`,
+          error: `Uploaded audio is ${Math.round(measuredDuration)}s long. Z Animator supports up to 60 seconds max. Please trim your audio to 60s or less and retry.`,
         });
       }
 
-      if (!spokenTranscript) {
-        req.editsJob?.setProgress?.('audio-story', 'Transcribing voiceover speech...');
-        const trans = await transcribeAudioBuffer({
-          deps,
-          audioBuffer: audioBufferForTranscribe,
-          mimeType: mimeForTranscribe,
-          durationSec: measuredDuration || 15,
-        });
+      req.editsJob?.setProgress?.('audio-story', 'Transcribing voiceover speech with timestamps...');
+      const trans = await transcribeAudioBuffer({
+        deps,
+        audioBuffer: audioBufferForTranscribe,
+        mimeType: mimeForTranscribe,
+        durationSec: measuredDuration || 15,
+      });
+      if (!spokenTranscript && trans.transcript) {
         spokenTranscript = trans.transcript;
+      }
+      if (Array.isArray(trans.segments) && trans.segments.length > 0) {
+        transcribedSegments = trans.segments;
       }
     }
 
     const targetDuration =
       measuredDuration > 1
-        ? Math.min(30, +measuredDuration.toFixed(2))
-        : Math.max(5, Math.min(30, parseInt(timing.replace(/\D/g, ''), 10) || 15));
+        ? Math.min(60, +measuredDuration.toFixed(2))
+        : Math.max(5, Math.min(60, parseInt(timing.replace(/\D/g, ''), 10) || 15));
 
     // Image Storyteller 2 always directs exactly FIVE story beats, timed by
     // the narration. Original Image Storyteller scales cleanly up to 12 scenes so
     // long uploaded audio finishes reliably without excessive sequential image waits.
     const sceneCount = isStory2 ? 5 : Math.max(2, Math.min(12, Math.round(targetDuration / 5)));
-    req.editsJob?.setProgress?.('audio-story', `Directing ${sceneCount} story scenes (${Math.round(targetDuration)}s)...`);
+    const storyAudioSlots = (() => {
+      const clean = (transcribedSegments || [])
+        .map((s) => ({
+          start: Math.max(0, Number(s?.start) || 0),
+          end: Math.min(targetDuration, Number(s?.end) || 0),
+          text: String(s?.text || '').trim(),
+        }))
+        .filter((s) => s.text && s.end > s.start)
+        .sort((a, b) => a.start - b.start);
+      if (clean.length === 0) return [];
+      const slots = [];
+      const perSlot = Math.max(1, Math.ceil(clean.length / sceneCount));
+      for (let i = 0; i < clean.length; i += perSlot) {
+        const chunk = clean.slice(i, i + perSlot);
+        slots.push({
+          start: chunk[0].start,
+          end: chunk[chunk.length - 1].end,
+          text: chunk.map((c) => c.text).join(' ').trim(),
+        });
+      }
+      return slots.map((g, idx) => ({
+        start: idx === 0 ? 0 : +(((slots[idx - 1].end + g.start) / 2)).toFixed(2),
+        end: idx === slots.length - 1 ? +targetDuration.toFixed(2) : +(((g.end + slots[idx + 1].start) / 2)).toFixed(2),
+        text: g.text,
+      }));
+    })();
+    const effectiveStorySceneCount = !isStory2 && storyAudioSlots.length >= 2 ? storyAudioSlots.length : sceneCount;
+    const storyAudioScheduleBlock = storyAudioSlots.length > 0
+      ? `\nLOCKED UPLOADED-AUDIO SCENE SCHEDULE (EVERY ILLUSTRATED SCENE MUST DIRECTLY DEPICT WHAT IS SPOKEN IN ITS EXACT TIME WINDOW):\n${storyAudioSlots
+          .map((s, idx) => `- Scene ${idx + 1} [${s.start.toFixed(2)}s – ${s.end.toFixed(2)}s]: "${s.text}"`)
+          .join('\n')}\n`
+      : '';
+    req.editsJob?.setProgress?.('audio-story', `Directing ${effectiveStorySceneCount} story scenes (${Math.round(targetDuration)}s)...`);
 
     // Inject Z Animator Brain skills (e.g. clay-reel-director, anime-blitz-director) into Audio/Image Storyteller
     const zBrainStory = buildZAnimatorPromptContext({
@@ -1993,21 +2114,21 @@ ${spokenTranscript || prompt || 'An inspiring cinematic story'}
 VIDEO_DURATION: ${targetDuration}
 ASPECT_RATIO: ${aspectRatio}
 IMAGE_COUNT: 5
-${styleInstruction}
+${storyAudioScheduleBlock}${styleInstruction}
 
 ${zBrainStory.promptBlock}
 ${isLayeredLite ? LAYERED_STORY_LITE_PROMPT_BLOCK : ''}
 
-Follow every stage of your system prompt. Return ONLY the strict JSON in your FINAL OUTPUT FORMAT — exactly 5 scenes, story-driven start_seconds/end_seconds (first 0, last exactly ${targetDuration}, contiguous, NOT equal splits), plus story_analysis, video_plan, characterAndWorldBible and global_rendering.`
-      : `Direct a ${targetDuration}-second (${sceneCount} scenes) ${aspectRatio} illustrated story for:
+Follow every stage of your system prompt. Return ONLY the strict JSON in your FINAL OUTPUT FORMAT — exactly 5 scenes, story-driven start_seconds/end_seconds (first 0, last exactly ${targetDuration}, contiguous, aligned to the spoken audio schedule above), plus story_analysis, video_plan, characterAndWorldBible and global_rendering.`
+      : `Direct a ${targetDuration}-second (${effectiveStorySceneCount} scenes) ${aspectRatio} illustrated story for:
 PROMPT / TOPIC: "${prompt || spokenTranscript || 'An inspiring cinematic story'}"
-${spokenTranscript ? `SPOKEN NARRATION / TRANSCRIPT:\n"""\n${spokenTranscript}\n"""` : ''}
+${spokenTranscript ? `SPOKEN NARRATION / TRANSCRIPT:\n"""\n${spokenTranscript}\n"""` : ''}${storyAudioScheduleBlock}
 ${storyInternetBrief ? `\nLIVE GOOGLE SEARCH KNOWLEDGE (USER ENABLED INTERNET SEARCH — GROUND THIS STORY IN THESE REAL-TIME FACTS & EVENTS):\n${storyInternetBrief}\n` : ''}
 ${styleInstruction}
 
 ${zBrainStory.promptBlock}
 
-Create exactly ${sceneCount} contiguous scenes (~3–4s each, 2–3 distinct beats per 10s of narration) covering 0s to ${targetDuration}s.
+Create exactly ${effectiveStorySceneCount} contiguous scenes covering 0s to ${targetDuration}s, where EVERY scene visually illustrates the exact spoken lines in its corresponding audio window and preserves every detail of the user's prompt & Character Sheet.
 Lock recurring \`cast[]\` IDs across cuts, shift per-beat \`palettePreset\` (\`morning_pastoral\` | \`night_tragedy\` | \`stormy_maritime\` | \`feudal_noir\` | \`dusk_betrayal\` | \`dawn_redemption\` | custom), vary \`cameraFraming\` (\`Wide\` → \`Medium Action\` → \`Mood Cut\`), and include timestamped \`sfxCues[]\`.
 Return JSON with:
 {
@@ -2142,8 +2263,9 @@ Return JSON with:
     for (let i = 0; i < plannedScenes.length; i++) {
       req.editsJob?.setProgress?.('audio-story', `Illustrating scene ${i + 1} of ${plannedScenes.length}...`);
       const sc = plannedScenes[i];
-      const start = isStory2 ? story2Timed[i].start : +(i * stepDur).toFixed(2);
-      const end = isStory2 ? story2Timed[i].end : i === plannedScenes.length - 1 ? finalDuration : +((i + 1) * stepDur).toFixed(2);
+      const audioSlot = !isStory2 && storyAudioSlots.length === plannedScenes.length ? storyAudioSlots[i] : null;
+      const start = isStory2 ? story2Timed[i].start : audioSlot ? audioSlot.start : +(i * stepDur).toFixed(2);
+      const end = isStory2 ? story2Timed[i].end : audioSlot ? audioSlot.end : i === plannedScenes.length - 1 ? finalDuration : +((i + 1) * stepDur).toFixed(2);
       const dur = +Math.max(1.0, end - start).toFixed(2);
 
       const fullVisualPrompt = isStory2

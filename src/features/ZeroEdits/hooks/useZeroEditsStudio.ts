@@ -2964,6 +2964,8 @@ export function useZeroEditsStudio() {
                   engine,
                   theme: json.data.theme,
                   topic: effectiveTopic,
+                  userScript: uploadedTranscript || undefined,
+                  hasUploadedAudio: Boolean(audioFile),
                   referenceImage: refImageDataUri || undefined,
                   referenceFrames: clonedReferenceFrames.length > 0 ? clonedReferenceFrames : undefined,
                 }),
