@@ -167,7 +167,7 @@ export async function buildCleanCutVideo({
   const dims = probeEvenDimensions(rawVideoPath, width, height);
   const hasExactDims = dims.width >= 16 && dims.height >= 16;
 
-  const runCutPass = ({ enableZoom = true, enableVoicePolish = true } = {}) => {
+  const runCutPass = ({ enableZoom = false, enableVoicePolish = true } = {}) => {
     const filterLines = [];
     const concatInputs = [];
 

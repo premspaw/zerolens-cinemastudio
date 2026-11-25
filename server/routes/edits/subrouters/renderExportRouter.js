@@ -151,7 +151,7 @@ export function createRenderExportRouter(ctx) {
       if (fs.existsSync(rootLocal)) return rootLocal;
     }
     const fetchTarget = raw.startsWith('/api/')
-      ? `http://127.0.0.1:${process.env.PORT || 3002}${raw}`
+      ? `http://127.0.0.1:${process.env.PORT || 8080}${raw}`
       : raw;
     if (/^https?:\/\//i.test(fetchTarget)) {
       const { default: fetch } = await import('node-fetch');
@@ -242,6 +242,19 @@ export function createRenderExportRouter(ctx) {
           hasVoiceAudio = true;
         }
       }
+      if (!hasVoiceAudio && resolvedRunId && typeof storage?.getPublicUrl === 'function') {
+        const r2CleanUrl = storage.getPublicUrl(`pipeline-b/${resolvedRunId}/clean_video.mp4`);
+        if (r2CleanUrl) {
+          const fetchedR2Clean = await downloadAudioSourceToTemp(
+            r2CleanUrl,
+            path.join(tempDir, 'voice_r2_source.mp4')
+          ).catch(() => null);
+          if (fetchedR2Clean && await probeHasAudioStream(fetchedR2Clean)) {
+            cleanAudioPath = fetchedR2Clean;
+            hasVoiceAudio = true;
+          }
+        }
+      }
       if (!hasVoiceAudio && (cleanVideoUrl || cleanFallbackUrl)) {
         const fetchedClean = await downloadAudioSourceToTemp(
           cleanVideoUrl || cleanFallbackUrl,
@@ -271,6 +284,19 @@ export function createRenderExportRouter(ctx) {
       if (!hasSfx) {
         hasSfx = await probeHasAudioStream(sfxAudioPath);
       }
+      if (!hasSfx && resolvedRunId && typeof storage?.getPublicUrl === 'function') {
+        const r2SfxUrl = storage.getPublicUrl(`pipeline-b/${resolvedRunId}/sfx.wav`);
+        if (r2SfxUrl) {
+          const fetchedR2Sfx = await downloadAudioSourceToTemp(
+            r2SfxUrl,
+            path.join(tempDir, 'sfx_r2_source.wav')
+          ).catch(() => null);
+          if (fetchedR2Sfx && await probeHasAudioStream(fetchedR2Sfx)) {
+            sfxAudioPath = fetchedR2Sfx;
+            hasSfx = true;
+          }
+        }
+      }
       if (!hasSfx && (sfxUrl || sfxFallbackUrl)) {
         const fetchedSfx = await downloadAudioSourceToTemp(
           sfxUrl || sfxFallbackUrl,
@@ -295,18 +321,18 @@ export function createRenderExportRouter(ctx) {
         if (hasVoiceAudio && useSfx) {
           ffArgs.push(
             '-filter_complex',
-            '[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.06:ratio=2.2:attack=20:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[outa]',
+            '[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.45[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.10:ratio=1.8:attack=18:release=160[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95[outa]',
             '-map', '0:v:0',
             '-map', '[outa]',
-            '-c:a', 'aac', '-b:a', '192k',
+            '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
             '-shortest'
           );
         } else if (hasVoiceAudio) {
           ffArgs.push(
             '-map', '0:v:0',
             '-map', '1:a:0',
-            '-af', 'aresample=async=1:first_pts=0',
-            '-c:a', 'aac', '-b:a', '192k',
+            '-af', 'aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo',
+            '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
             '-shortest'
           );
         } else if (useSfx) {

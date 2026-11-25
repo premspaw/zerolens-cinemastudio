@@ -4,11 +4,14 @@
 
 import { inferVisualDirection } from '../media/motionStyleProfiles.js';
 
-const YAPPING_ZOOM_CYCLE = [1.0, 1.12, 1.04, 1.15, 1.0, 1.11];
+const FAST_ZOOM_CYCLE = [1.0, 1.18, 1.02, 1.22, 1.0, 1.16, 1.04, 1.20];
+const NORMAL_ZOOM_CYCLE = [1.0, 1.14, 1.02, 1.16, 1.0, 1.12];
+const SLOW_ZOOM_CYCLE = [1.0, 1.08, 1.0, 1.10];
 
 /**
  * Builds visualSegments from manifest EDL + scenes while respecting editing pace
- * (`fast`, `normal`, `slow`) and preserving full-screen animations intact.
+ * (`fast`, `normal`, `slow`), generating crisp zoom-in AND zoom-out cameraPacing,
+ * and preserving full-screen animations intact.
  */
 export function buildVisualSegmentsFromManifest({
   manifest,
@@ -32,9 +35,10 @@ export function buildVisualSegmentsFromManifest({
     return scenesList.find((s) => s.segIdx === segId) || scenesList[idx] || {};
   };
 
-  // Subdivide ONLY long talking-head-only monologues for subtle camera zoom breathing.
-  // Never chop full-screen animations, hero visuals, or any segment in `slow` pace.
-  const maxCleanMonologueSpan = cuttingPace === 'fast' ? 4.0 : cuttingPace === 'slow' ? 999 : 6.2;
+  // Subdivide clean talking-head spans for dynamic camera zoom-in / zoom-out rhythm:
+  // Fast: slice anything > 2.1s into snappy ~1.45s beats! Normal: > 4.8s into ~2.8s beats. Slow: unhurried.
+  const maxCleanMonologueSpan = cuttingPace === 'fast' ? 2.1 : cuttingPace === 'slow' ? 999 : 4.8;
+  const targetSlice = cuttingPace === 'fast' ? 1.45 : 2.8;
   const beatWindows = [];
 
   rawEdlList.forEach((edl, edlIdx) => {
@@ -54,8 +58,7 @@ export function buildVisualSegmentsFromManifest({
       sc.shouldAnimate === true;
 
     if (!isHeroOrVisual && cuttingPace !== 'slow' && span > maxCleanMonologueSpan) {
-      const targetSlice = cuttingPace === 'fast' ? 2.6 : 3.6;
-      const subCount = Math.min(4, Math.ceil(span / targetSlice));
+      const subCount = Math.min(6, Math.max(2, Math.round(span / targetSlice)));
       const subDur = span / subCount;
       for (let k = 0; k < subCount; k++) {
         beatWindows.push({
@@ -71,6 +74,13 @@ export function buildVisualSegmentsFromManifest({
     }
   });
 
+  const zoomCycle =
+    cuttingPace === 'fast'
+      ? FAST_ZOOM_CYCLE
+      : cuttingPace === 'slow'
+        ? SLOW_ZOOM_CYCLE
+        : NORMAL_ZOOM_CYCLE;
+
   const visualSegments = beatWindows.map(({ edl, sc, isSubPunch, editStart, editEnd }, i) => {
     const segDur = Math.max(0.2, editEnd - editStart);
     const spokenWords = resolvedEditWords.filter((w) => w.start >= editStart - 0.05 && w.start < editEnd + 0.02);
@@ -82,18 +92,54 @@ export function buildVisualSegmentsFromManifest({
         edl.placement === 'fullscreen' ||
         sc.placement === 'fullscreen');
 
+    // Alternate crisp zoom-in punches AND clean zoom-out resets so camera motion feels alive!
+    const cycleZoom = zoomCycle[i % zoomCycle.length];
     const punchZoom = isFullScreen
       ? 1.0
-      : Number.isFinite(explicitZoom) && (explicitZoom > 1.01 || i === 0)
-        ? Math.min(1.22, Math.max(1.0, explicitZoom))
-        : YAPPING_ZOOM_CYCLE[i % YAPPING_ZOOM_CYCLE.length];
+      : cuttingPace === 'fast'
+        ? cycleZoom
+        : Number.isFinite(explicitZoom) && explicitZoom > 1.02 && i % 2 === 1
+          ? Math.min(1.22, Math.max(1.0, explicitZoom))
+          : cycleZoom;
 
-    const cameraPacing = isFullScreen
-      ? [{ time: 0, zoom: 1.0 }]
-      : [
+    // Build intra-segment zoom-in / zoom-out keyframes so even animated speaker segments
+    // get energetic zoom-in & zoom-out movement without cutting off the overlay!
+    const cameraPacing = (() => {
+      if (isFullScreen) return [{ time: 0, zoom: 1.0 }];
+      if (cuttingPace === 'fast') {
+        const isZoomedIn = punchZoom >= 1.12;
+        const midZoom = isZoomedIn
+          ? +Math.max(1.0, punchZoom - 0.14).toFixed(2) // crisp mid-beat zoom-out!
+          : +Math.min(1.22, punchZoom + 0.16).toFixed(2); // crisp mid-beat zoom-in!
+        const endZoom = isZoomedIn
+          ? +Math.min(1.22, punchZoom + 0.04).toFixed(2)
+          : 1.02;
+        if (segDur >= 2.6) {
+          return [
+            { time: 0, zoom: +punchZoom.toFixed(2) },
+            { time: +(segDur * 0.42).toFixed(2), zoom: midZoom },
+            { time: +(segDur * 0.76).toFixed(2), zoom: endZoom },
+          ];
+        }
+        if (segDur >= 1.5) {
+          return [
+            { time: 0, zoom: +punchZoom.toFixed(2) },
+            { time: +(segDur * 0.52).toFixed(2), zoom: midZoom },
+          ];
+        }
+        return [{ time: 0, zoom: +punchZoom.toFixed(2) }];
+      }
+      if (cuttingPace === 'normal' && segDur >= 2.4) {
+        const nextZ = punchZoom >= 1.10
+          ? +Math.max(1.0, punchZoom - 0.10).toFixed(2)
+          : +Math.min(1.18, punchZoom + 0.12).toFixed(2);
+        return [
           { time: 0, zoom: +punchZoom.toFixed(2) },
-          ...(segDur >= 2.8 ? [{ time: +(segDur * 0.55).toFixed(2), zoom: +Math.min(1.22, punchZoom + 0.04).toFixed(2) }] : []),
+          { time: +(segDur * 0.55).toFixed(2), zoom: nextZ },
         ];
+      }
+      return [{ time: 0, zoom: +punchZoom.toFixed(2) }];
+    })();
 
     const resolvedPlacement = isSubPunch
       ? 'none'

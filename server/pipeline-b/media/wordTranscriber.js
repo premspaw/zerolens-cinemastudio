@@ -489,20 +489,10 @@ export function validateEdlConstraints(edlSegments = [], words = [], rawDuration
       editEnd,
     };
   });
-  const finalizedTail = tail.map((seg, tIdx) => {
-    const dur = Math.max(1.0, (Number(seg.editEnd) - Number(seg.editStart)) || 2.5);
-    const editStart = +cursor.toFixed(3);
-    const editEnd = +(cursor + dur).toFixed(3);
-    cursor = editEnd;
-    return {
-      ...seg,
-      idx: finalized.length + tIdx,
-      eventId: seg.eventId || `ov-${finalized.length + tIdx + 1}`,
-      editStart,
-      editEnd,
-    };
-  });
-  return [...finalized, ...finalizedTail];
+  // Never append zero-source silent APPENDED_FULL_ANIMATION tails (`rawStart === rawEnd`)!
+  // Every full-screen animation MUST play over real spoken audio (`rawEnd > rawStart`) so the
+  // creator's voice never cuts out when an animation runs!
+  return finalized;
 }
 
 /**
@@ -513,11 +503,11 @@ export function validateEdlConstraints(edlSegments = [], words = [], rawDuration
 export function tightenEdlInternalPausesAndFillers(edlSegments = [], words = [], rawDuration = 30, cuttingPace = 'normal') {
   if (!Array.isArray(edlSegments) || !edlSegments.length || !Array.isArray(words) || !words.length) return edlSegments;
   const safeDur = Math.max(0.5, Number(rawDuration) || 30);
-  const gapLimit = cuttingPace === 'fast' ? 0.32 : cuttingPace === 'slow' ? 0.70 : 0.46;
-  // Preserve 140–220ms natural breathing rhythm across tightened cuts so consonants & word ends never clip
-  const pad = cuttingPace === 'fast' ? 0.07 : cuttingPace === 'slow' ? 0.11 : 0.09;
+  // Fast pace cuts micro-dead-air >= 0.19s cleanly; Normal >= 0.42s; Slow >= 0.70s
+  const gapLimit = cuttingPace === 'fast' ? 0.19 : cuttingPace === 'slow' ? 0.70 : 0.42;
+  // Preserve natural consonant & vowel release tails so words NEVER sound clipped mid-flow
+  const pad = cuttingPace === 'fast' ? 0.06 : cuttingPace === 'slow' ? 0.11 : 0.085;
   const cuttable = edlSegments.filter((s) => s.layout !== 'APPENDED_FULL_ANIMATION' && s.rawEnd > s.rawStart);
-  const tail = edlSegments.filter((s) => s.layout === 'APPENDED_FULL_ANIMATION');
   const out = [];
 
   for (const seg of cuttable) {
@@ -550,20 +540,20 @@ export function tightenEdlInternalPausesAndFillers(edlSegments = [], words = [],
       });
     });
   }
-  return out.length ? [...out, ...tail] : edlSegments;
+  return out.length ? out : edlSegments;
 }
 
 /**
  * Builds crisp jump-cut & Yapping zoom EDL segments directly from real Whisper words
- * when Argon falls back or returns no cuts, removing silences >= 0.24s & hesitant fillers.
+ * when Argon falls back or returns no cuts, removing silences & hesitant fillers.
  */
 export function buildWordDrivenCutEdl(words = [], rawDuration = 30, zoomLevels = YAPPING_ZOOM_CYCLE, cuttingPace = 'normal') {
   const safeDur = Math.max(0.5, Number(rawDuration) || 30);
   const paceCfg = cuttingPace === 'fast'
-    ? { gapThreshold: 0.30, pad: 0.065, sentMin: 1.5, maxSpan: 3.4 }
+    ? { gapThreshold: 0.19, pad: 0.06, sentMin: 1.15, maxSpan: 2.35 }
     : cuttingPace === 'slow'
       ? { gapThreshold: 0.72, pad: 0.11, sentMin: 2.4, maxSpan: 6.5 }
-      : { gapThreshold: 0.45, pad: 0.085, sentMin: 1.8, maxSpan: 4.5 };
+      : { gapThreshold: 0.42, pad: 0.085, sentMin: 1.8, maxSpan: 4.4 };
 
   const kept = filterFillerAndStutterWords(words);
 

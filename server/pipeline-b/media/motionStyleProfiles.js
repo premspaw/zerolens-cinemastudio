@@ -124,21 +124,21 @@ export const PACE_PROFILES = Object.freeze({
   },
   normal: {
     id: 'normal',
-    enterSec: 0.28,
-    exitSec: 0.26,
-    minAnimatedBeatSec: 1.4,
-    maxHeroes: 4,
+    enterSec: 0.26,
+    exitSec: 0.24,
+    minAnimatedBeatSec: 1.35,
+    maxHeroes: 5,
     hydrogenGuidance:
-      'NORMAL EDITORIAL PACING: Natural human reel rhythm. Crisp 0.26s ease-out entrance, rhythmic multi-phase progression synced to spoken phrases, clean settle, and smooth 0.25s exit fade.',
+      'NORMAL EDITORIAL PACING: Natural human reel rhythm. Crisp 0.26s ease-out entrance, rhythmic multi-phase progression synced to spoken phrases, clean settle, and smooth 0.24s exit fade.',
   },
   fast: {
     id: 'fast',
-    enterSec: 0.18,
-    exitSec: 0.18,
-    minAnimatedBeatSec: 1.0,
-    maxHeroes: 5,
+    enterSec: 0.16,
+    exitSec: 0.16,
+    minAnimatedBeatSec: 0.95,
+    maxHeroes: 6,
     hydrogenGuidance:
-      'FAST ENERGETIC EDITING: High-retention snappy pacing. Punchy 0.18s overshoot spring entrance, crisp word-locked visual hits, energetic secondary accents, and clean 0.18s exit without abrupt snapping.',
+      'FAST ENERGETIC EDITING: High-retention snappy pacing. Punchy 0.16s overshoot spring entrance, crisp word-locked visual hits, energetic secondary accents, and clean 0.16s exit without abrupt snapping.',
   },
 });
 
@@ -209,7 +209,7 @@ export function buildHydrogenScenePrompts({ sc, box, dur, isFullScreen, modelNam
 
   const canvasRule = isFullScreen
     ? `4. FULL-SCREEN CANVAS CONTRACT: Render ONE 1080x1920 full-stage animated visual scene in the "${styleProfile.label}" aesthetic tailored to the concept (never a generic repeated dark tech card). Root: <div style={{ position: "relative", width: 1080, height: 1920, overflow: "hidden" }}>. Develop smoothly across the full ${dur.toFixed(2)}s duration with clean entrance & graceful fade-out exit so returning to the speaker feels like a real film edit.`
-    : `4. LOCAL CANVAS CONTRACT (prevents off-screen drift): Your component renders inside a ${box.width}x${box.height}px negative-space box (${box.zone}). Root: <div style={{ position: "relative", width: ${box.width}, height: ${box.height} }}>. Host places box at left:${box.x}, top:${box.y}. Match the "${styleProfile.label}" aesthetic and keep artwork strictly within local 0..${box.width} x 0..${box.height} to protect the speaker's face.`;
+    : `4. LOCAL FLOATING OVERLAY CONTRACT (NO BOXY CARDS!): Your component renders inside a ${box.width}x${box.height}px speaker-safe zone (${box.zone}) with 100% TRANSPARENT root: <div style={{ position: "relative", width: ${box.width}, height: ${box.height}, background: "transparent", overflow: "visible" }}>. DO NOT draw a giant opaque rectangular dashboard box! Instead, craft a sleek floating vector object/metaphor, animated icon illustration, + compact accent pill/tag strictly grounded in SPOKEN WORDS (NEVER invent fake percentages or unstated metrics) within 12..${box.width - 12} x 12..${box.height - 12}.`;
 
   const isMotion3D = styleProfile.id === 'motion_3d' || sc.templateId === 'motion3d';
   const motion3DDirective = isMotion3D

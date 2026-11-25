@@ -276,6 +276,7 @@ export default function StudioCodeModal({
                     <TalkingHeadExplainerStage
                       cleanVideoUrl={activeMessage.videoUrl}
                       finalVideoUrl={activeMessage.finalDownloadUrl}
+                      sparkCode={currentSparkCode || activeMessage?.sparkCode || ""}
                       runId={
                         activeMessage?.pipelineBRunId ||
                         activeMessage?.editPlan?.runId ||

@@ -23,6 +23,7 @@ import { getH264VideoEncodeArgs } from '../../lib/gpuAcceleration.js';
 const SFX_TOOL_PATH = path.join(process.cwd(), '.agents', 'skills', 'sfx-director', 'scripts', 'sfx_tool.py');
 const WYZOWL_KIT_DIR = process.env.SFX_KIT_DIR || path.join(process.cwd(), 'data', 'z-animator', 'sfx', 'wyzowl-sfx-kit');
 let _cachedWyzowlKit = null;
+let _elevenLabsQuotaExhaustedUntil = 0;
 
 function loadWyzowlSfxKit() {
   if (_cachedWyzowlKit) return _cachedWyzowlKit;
@@ -103,11 +104,11 @@ function mixCuesWithFfmpeg({ cues = [], duration = 10, outputPath }) {
       const startSec = Math.max(0, (Number(c.tSec) || 0) - syncOffset);
       const delayMs = Math.max(0, Math.round(startSec * 1000));
       const hpf = Math.max(60, Math.min(400, Number(c.hpfHz) || 110));
-      const maxLen = Math.max(0.2, Math.min(2.2, Number(c.maxLenSec) || 0.8));
-      const fadeOut = Math.min(0.08, maxLen * 0.25);
+      const maxLen = Math.max(0.32, Math.min(2.2, Number(c.maxLenSec) || 0.85));
+      const fadeOut = Math.min(0.10, maxLen * 0.25);
       const fadeStart = Math.max(0, +(maxLen - fadeOut).toFixed(3));
-      // Audible, crisp SFX level (-7 dB to -13 dB) before sidechain voice ducking in overlayCompositor
-      const gainDb = Math.max(-14, Math.min(-6, (Number(c.gainDb) || -12) + 5));
+      // Clear, audible SFX level (-4 dB to -9 dB) before gentle sidechain ducking in compositor/remux
+      const gainDb = Math.max(-9.5, Math.min(-3.5, (Number(c.gainDb) || -10) + 6));
       chains.push(
         `[${inIdx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${maxLen.toFixed(3)},afade=t=out:st=${fadeStart}:d=${fadeOut.toFixed(3)},highpass=f=${hpf},volume=${gainDb}dB,adelay=${delayMs}|${delayMs}[s${idx}]`
       );
@@ -306,9 +307,10 @@ export async function generatePipelineBSoundEffects({
   });
   const usedTags = new Set();
 
-  // 3. Build thinned, speech-safe cuesheet following the 5 Laws (<= 0.35 cues/s, >= 40% bare, no stock words)
-  const maxCues = Math.max(2, Math.min(18, Math.floor(safeDuration * 0.22) + 1));
-  const MIN_SPACING_SEC = safeDuration > 60 ? 3.5 : 2.2;
+  // 3. Build crisp, audible cuesheet aligned to animated entrances & cutaways
+  const isFastPace = editPlan?.cuttingPace === 'fast';
+  const maxCues = Math.max(3, Math.min(22, Math.floor(safeDuration * (isFastPace ? 0.35 : 0.25)) + 2));
+  const MIN_SPACING_SEC = safeDuration > 60 ? 2.8 : isFastPace ? 1.35 : 1.9;
   let lastCueTime = -999;
   const cues = [];
 
@@ -365,8 +367,10 @@ export async function generatePipelineBSoundEffects({
       continue; // Law 3: zero risers/impacts over speech
     }
 
-    const gainDb = overlapsSpeech ? Math.min(spec.gainDb, -20) : spec.gainDb;
-    const maxLenSec = overlapsSpeech ? Math.min(spec.maxLenSec, 0.28) : spec.maxLenSec;
+    // Speech-friendly balance: keep natural whoosh/pop tail intact (never chop at 0.28s!)
+    // and avoid crushing cues to -20dB since the final mux already sidechain-ducks gently under voice.
+    const gainDb = overlapsSpeech ? Math.max(-13, spec.gainDb - 1.5) : spec.gainDb;
+    const maxLenSec = overlapsSpeech ? Math.max(0.45, Math.min(spec.maxLenSec, 0.85)) : spec.maxLenSec;
     const offsetSec = +(tSec - (fresh.anchor === 'peak' ? ev.tPeak : ev.tIn)).toFixed(3);
     const isFree = spec.category === 'opener_hit' || spec.category === 'ending_tail';
 
@@ -462,9 +466,9 @@ export async function generatePipelineBSoundEffects({
     }
   }
 
-  // 5. Generate/cache every cue via ElevenLabs SFX v3 (with automatic CC0 wyzowl-sfx-kit fallback if quota exceeded or unavailable)
+  // 5. Generate/cache every cue via ElevenLabs SFX v3 (with instant 15m circuit-breaker to CC0 wyzowl-sfx-kit if quota exceeded)
   const usedWyzowlIds = new Set();
-  let elevenQuotaExhausted = !elevenAvailable;
+  let elevenQuotaExhausted = !elevenAvailable || Date.now() < _elevenLabsQuotaExhaustedUntil;
   let usedWyzowlFallbackCount = 0;
 
   const resolved = await runWithConcurrency(cuesheet.cues, 4, async (cue) => {
@@ -481,6 +485,7 @@ export async function generatePipelineBSoundEffects({
         const msg = String(err?.message || '');
         if (/quota_exceeded|401|402|insufficient/i.test(msg)) {
           elevenQuotaExhausted = true;
+          _elevenLabsQuotaExhaustedUntil = Date.now() + 15 * 60 * 1000;
         }
         console.warn(`[PIPELINE-B-SFX] ElevenLabs cue ${cue.id} failed, falling back to CC0 wyzowl-sfx-kit:`, msg.slice(0, 140));
       }

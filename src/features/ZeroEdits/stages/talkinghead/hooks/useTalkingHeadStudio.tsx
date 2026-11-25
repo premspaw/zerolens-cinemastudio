@@ -287,11 +287,11 @@ export function useTalkingHeadStudio({
     ? activeVisualSegment.sparkCode
     : "";
   const hasExplicitSceneSpark = activeSceneSparkCode.trim().length > 30;
-  // Detect animated beat windows in Hydrogen's MasterReel (excluding empty tier1_rhythm speaker beats)
+  // Detect animated beat windows in Hydrogen's MasterReel (supports optional eventId prefix before start/end/tier)
   const sparkCoveredWindows = useMemo(() => {
     if (!sparkCode || sparkCode.trim().length <= 30) return [];
     const matches = [
-      ...sparkCode.matchAll(/\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g),
+      ...sparkCode.matchAll(/\{[^}]*?\bstart:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g),
     ];
     return matches
       .filter((m) => m[3] !== "tier1_rhythm")
@@ -323,6 +323,8 @@ export function useTalkingHeadStudio({
   const onSparkReady = useCallback(() => {
     setSparkOverlayReady(true);
     setSparkOverlayFailed(false);
+    const seekT = Math.max(0, currentTimeRef.current - activeSparkStartRef.current);
+    sparkSeekRef.current?.(seekT);
   }, []);
 
   const onSparkError = useCallback(() => {
@@ -774,7 +776,21 @@ export function useTalkingHeadStudio({
     }
     const v = videoRef.current;
     if (!v) return;
-    if (v.paused) {
+    if (v.paused || v.ended) {
+      // Rewind cleanly to 0 when replaying after video finished so second/third plays never freeze at the end!
+      const isAtEnd =
+        v.ended ||
+        (Number.isFinite(v.duration) && v.duration > 0 && v.currentTime >= v.duration - 0.08);
+      if (isAtEnd) {
+        try {
+          v.currentTime = 0;
+        } catch {}
+        currentTimeRef.current = 0;
+        lastWebSfxTimeRef.current = 0;
+        firedWebSfxRef.current.clear();
+        setCurrentTime(0);
+        sparkSeekRef.current?.(0);
+      }
       // Unless user explicitly clicked Mute, always ensure audio is unmuted & full volume on user-initiated Play
       if (!userExplicitlyMutedRef.current) {
         v.muted = false;
@@ -786,7 +802,7 @@ export function useTalkingHeadStudio({
       if (sfx && soundEffectsEnabled && sfxReadyRef.current) {
         sfx.muted = v.muted;
         sfx.volume = 1;
-        try { sfx.currentTime = v.currentTime; } catch {}
+        try { sfx.currentTime = isAtEnd ? 0 : v.currentTime; } catch {}
         void sfx.play().catch(() => {});
       }
       const playPromise = v.play();
@@ -1583,6 +1599,8 @@ export function useTalkingHeadStudio({
     isPlaying,
     lastUiScrubUpdateRef,
     layoutMode,
+    externalIsPlaying,
+    onExternalTogglePlay,
     onExportMP4,
     onRecreateScene,
     onSparkError,

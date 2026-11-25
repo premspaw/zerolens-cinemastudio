@@ -363,7 +363,7 @@ export function generateModularReelBundle({
     '  return (',
     "    <div data-master-stage=\"1\" style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1920, background: 'transparent', pointerEvents: 'none', overflow: 'hidden', opacity: beatOpacity }}>",
     '        {s.local ? (',
-    "          <div style={{ position: 'absolute', left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, overflow: 'hidden', borderRadius: 16 }}>",
+    "          <div style={{ position: 'absolute', left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h, overflow: 'visible' }}>",
     '            <BeatErrorBoundary><C t={t} p={pVal} W={s.box.w} H={s.box.h} /></BeatErrorBoundary>',
     '          </div>',
     '        ) : (',
@@ -561,18 +561,25 @@ export async function generateHydrogenVisualOverlay({
     return imgBundle.monolithicTsx;
   }
 
-  // 3D Motion template: promote animated Tier-2 callouts to the Z8 3D Motion coder as well
-  // so every overlay on a 3D Motion talking-head edit uses genuine 3D motion styling (never flat 2D badges).
-  if (activeTemplateId === 'motion3d') {
-    let promoted = 0;
-    scenes = scenes.map((s) => {
-      if (s.tier === 'tier2_callout' && s.placement !== 'none' && s.shouldAnimate !== false && promoted < 3) {
-        promoted += 1;
-        return { ...s, tier: 'tier3_hero', visualStyle: 'motion_3d', templateId: 'motion3d' };
-      }
-      return s;
-    });
-  }
+  // Promote key animated Tier-2 callouts to bespoke AI coder when hero budget allows so speaker-side visuals feel custom-crafted
+  let extraPromoted = 0;
+  const maxPromotions = activeTemplateId === 'motion3d' ? 3 : 2;
+  scenes = scenes.map((s) => {
+    if (
+      s.tier === 'tier2_callout' &&
+      s.placement !== 'none' &&
+      s.shouldAnimate !== false &&
+      extraPromoted < maxPromotions
+    ) {
+      extraPromoted += 1;
+      return {
+        ...s,
+        tier: 'tier3_hero',
+        ...(activeTemplateId === 'motion3d' ? { visualStyle: 'motion_3d', templateId: 'motion3d' } : {}),
+      };
+    }
+    return s;
+  });
 
   const heroScenes = scenes.filter((s) => s.tier === 'tier3_hero' && s.placement !== 'none' && s.shouldAnimate !== false);
   onLog('BEAT_TIERS_CLASSIFIED', {
@@ -585,7 +592,7 @@ export async function generateHydrogenVisualOverlay({
     model: modelName,
   });
 
-  // 5. Code Generation: Tier 2 (Style-aware SVG), Tier 3 (Gemini 4 Hydrogen LLM), Tier 1 (Clean speaker face — NO popup spam!)
+  // 5. Code Generation: Tier 2 (Floating Vector Pill), Tier 3 (Gemini 4 Hydrogen LLM), Tier 1 (Clean speaker face)
   const generatedCodes = new Array(scenes.length).fill(null);
 
   scenes.forEach((sc, i) => {
@@ -614,7 +621,7 @@ export async function generateHydrogenVisualOverlay({
   if (heroScenes.length > 0 && process.env.PIPELINE_B_OFFLINE_TEST !== '1') {
     try {
       onLog('HYDROGEN_DISPATCHED_HERO_BEATS', { heroCount: heroScenes.length, model: modelName });
-      await mapConcurrent(heroScenes, 2, async (sc) => {
+      await mapConcurrent(heroScenes, 4, async (sc) => {
         const idx = sc.scene - 1;
         const dur = Math.max(0.3, (sc.end || 0) - (sc.start || 0));
         const hash = computeHeroHash({

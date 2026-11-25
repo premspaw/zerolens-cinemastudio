@@ -17,6 +17,22 @@ import { extractGeminiUsage } from '../../lib/vertexTokenPricing.js';
 import { inferVisualDirection } from '../media/motionStyleProfiles.js';
 
 const KEY_FILE_PATH = path.join(process.cwd(), 'new-zerolens-api.json');
+const _forbiddenArgonModelsUntil = new Map();
+const FORBIDDEN_MODEL_TTL_MS = 30 * 60 * 1000;
+
+function isArgonModelTemporarilyForbidden(modelName = '') {
+  const exp = _forbiddenArgonModelsUntil.get(modelName);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    _forbiddenArgonModelsUntil.delete(modelName);
+    return false;
+  }
+  return true;
+}
+
+function markArgonModelForbidden(modelName = '') {
+  if (modelName) _forbiddenArgonModelsUntil.set(modelName, Date.now() + FORBIDDEN_MODEL_TTL_MS);
+}
 
 /**
  * Returns an authenticated GoogleGenAI client (Vertex AI or API Key).
@@ -401,10 +417,10 @@ export async function analyzeVideoWithArgon({
       .trim();
     const paceDirective =
       cuttingPace === 'fast'
-        ? 'FAST ENERGETIC EDITING: Cut dead air >= 0.22s on tight word edges. Use brisk 1.0x -> 1.15x punch-ins, snappy visual accents on hooks/numbers/contrasts, and keep short bridge lines clean (shouldAnimate: false, placement: "none") so visuals never flash under 1.0s.'
+        ? 'FAST ENERGETIC EDITING: Cut EVERY pause/dead air >= 0.18s on razor-sharp word edges! Break longer sentences at natural clauses into snappy 1.2s-2.3s beats with alternating camera zooms (1.0 -> 1.18 -> 1.02 -> 1.22 -> 1.0) so zoom-in AND zoom-out cuts feel genuinely fast. Place punchy visual accents on hooks/numbers/contrasts, keep rapid bridge clauses clean (shouldAnimate: false, placement: "none"), and NEVER emit APPENDED_FULL_ANIMATION (rawStart === rawEnd) so voiceover never drops out.'
         : cuttingPace === 'slow'
-          ? 'SLOW CINEMATIC EDITING: WAIT for the speaker to clearly finish every word and complete thought; keep 95ms+ breath tails and only cut dead air >= 0.70s. Place only 2-4 sustained, unhurried animations (3.5s-7.5s each) including full-screen conceptual animations where helpful, and leave generous clean speaker face time (shouldAnimate: false, placement: "none").'
-          : 'NORMAL EDITORIAL EDITING: Cut awkward pauses >= 0.38s while keeping natural 50ms breath tails. Think like a human reel editor: keep ~45-60% of beats as clean unobstructed speaker (shouldAnimate: false, placement: "none", layout: "jump_cut_only"), place speaker-safe overlays on key points, and use 1-2 full-screen animations (layout: "full_broll_cutaway", placement: "fullscreen") for complete ideas/mechanisms/comparisons without rushing.';
+          ? 'SLOW CINEMATIC EDITING: WAIT for the speaker to clearly finish every word and complete thought; keep 95ms+ breath tails and only cut dead air >= 0.70s. Place only 2-4 sustained, unhurried animations (3.5s-7.5s each) over real spoken words, and leave generous clean speaker face time (shouldAnimate: false, placement: "none"). NEVER emit APPENDED_FULL_ANIMATION with rawStart === rawEnd.'
+          : 'NORMAL EDITORIAL EDITING: Cut awkward pauses >= 0.35s while keeping natural 45ms breath tails and alternating 1.0x <-> 1.12x camera zooms. Keep ~45-60% of beats as clean unobstructed speaker (shouldAnimate: false, placement: "none", layout: "jump_cut_only"), place compact floating speaker-safe overlays on key points, and use 1-2 full-screen animations (layout: "full_broll_cutaway", placement: "fullscreen") strictly over real spoken dialogue (NEVER silent APPENDED_FULL_ANIMATION).';
 
     const userPromptText = `
 Analyze this talking-head video and audio stream with frame-level accuracy.
@@ -455,11 +471,13 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
       process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon',
       process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
     ];
-    const candidateModels = [...new Set([
+    const rawCandidateModels = [...new Set([
       ...(modelOverride ? [String(modelOverride).trim()] : []),
       ...(normalizedEngine === 'hydrogen' ? [process.env.PRIMARY_MODEL || 'gemini-4-hydrogen'] : []),
       ...defaultCandidates,
     ].filter(Boolean))];
+    const candidateModels = rawCandidateModels.filter((m) => !isArgonModelTemporarilyForbidden(m));
+    if (candidateModels.length === 0) candidateModels.push(...rawCandidateModels);
     let lastError = null;
 
     for (const modelName of candidateModels) {
@@ -470,7 +488,7 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
         const outputBudget = rawDuration > 75 ? 24576 : 16384;
         const config = {
           systemInstruction: ARGON_AUTO_EDIT_SYSTEM_PROMPT,
-          ...(isThinking ? { thinkingConfig: { thinkingLevel: 'medium' } } : {}),
+          ...(isThinking ? { thinkingConfig: { thinkingLevel: rawDuration <= 25 ? 'low' : 'medium' } } : {}),
           responseMimeType: 'application/json',
           responseSchema: EDIT_MANIFEST_JSON_SCHEMA,
           maxOutputTokens: outputBudget,
@@ -489,6 +507,10 @@ INSTRUCTIONS (Real Editor + Context-Aware Visual Direction):
             throw new Error(`Empty text from schema call (finishReason=${rawResponse?.candidates?.[0]?.finishReason || 'unknown'})`);
           }
         } catch (schemaErr) {
+          if (/403|PERMISSION_DENIED|404|NOT_FOUND|not\s+found/i.test(schemaErr.message || '')) {
+            markArgonModelForbidden(modelName);
+            throw schemaErr;
+          }
           const isRateLimit = /RESOURCE_EXHAUSTED|429/i.test(schemaErr.message);
           if (isRateLimit) {
             onLog('RATE_LIMIT_BACKOFF_WAIT', { model: modelName, delayMs: 2500 });

@@ -65,6 +65,7 @@ export default function SparkLiveRunner({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const isLoadedRef = useRef(false);
   const lastDirectSeekRef = useRef<number>(-1);
+  const pendingSeekRef = useRef<number | null>(null);
   const callbacksRef = useRef({ onReady, onError, onTimeUpdate, onRegisterSeek });
   callbacksRef.current = { onReady, onError, onTimeUpdate, onRegisterSeek };
   const instanceId = useId();
@@ -132,8 +133,9 @@ export default function SparkLiveRunner({
 
   useEffect(() => {
     const directSeek = (time: number) => {
-      if (!isLoadedRef.current) return;
       const target = Math.max(0, Math.min(totalVideoDuration, Number(time) || 0));
+      pendingSeekRef.current = target;
+      if (!isLoadedRef.current) return;
       if (Math.abs(target - lastDirectSeekRef.current) < 0.0008) return;
       lastDirectSeekRef.current = target;
       iframeRef.current?.contentWindow?.postMessage({ type: "SEEK", previewId, time: target }, "*");
@@ -221,13 +223,23 @@ export default function SparkLiveRunner({
           previewId,
           isPlaying: initialPlayingState,
         }, "*");
-        if (typeof playbackTime === "number" && playbackTime > 0) {
-          iframeRef.current?.contentWindow?.postMessage({
-            type: "SEEK",
-            previewId,
-            time: Math.min(totalVideoDuration, playbackTime),
-          }, "*");
-        }
+        const initialSeekTarget = Math.max(
+          0,
+          Math.min(
+            totalVideoDuration,
+            pendingSeekRef.current !== null
+              ? pendingSeekRef.current
+              : typeof playbackTime === "number"
+              ? playbackTime
+              : 0
+          )
+        );
+        lastDirectSeekRef.current = initialSeekTarget;
+        iframeRef.current?.contentWindow?.postMessage({
+          type: "SEEK",
+          previewId,
+          time: initialSeekTarget,
+        }, "*");
         callbacksRef.current.onReady?.();
       } else if (event.data.type === "SPARK_RENDER_ERROR") {
         window.clearTimeout(timeout);

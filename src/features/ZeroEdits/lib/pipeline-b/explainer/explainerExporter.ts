@@ -480,7 +480,7 @@ export async function exportExactExplainerMp4(params: {
       params.sparkCode && params.sparkCode.trim().length > 30
         ? [
             ...params.sparkCode.matchAll(
-              /\{\s*start:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g
+              /\{[^}]*?\bstart:\s*([0-9.]+)\s*,\s*end:\s*([0-9.]+)\s*,\s*tier:\s*['"]([^'"]+)['"]/g
             ),
           ]
             .filter((m) => m[3] !== "tier1_rhythm")
@@ -644,10 +644,13 @@ export async function exportExactExplainerMp4(params: {
     }
     if (sfxUrl) qs.set("sfxUrl", sfxUrl.startsWith("/api/") ? getApiUrl(sfxUrl) : sfxUrl);
 
+    // Always attach preloadedSourceBlob when <= 24MB so multi-instance Cloud Run NEVER loses the speaker's voice track during remux!
     const needsClientAudioUpload =
-      Boolean(preloadedSourceBlob) &&
-      (!cleanVideoUrl || cleanVideoUrl.startsWith("blob:")) &&
-      !derivedRunId;
+      Boolean(
+        preloadedSourceBlob &&
+        preloadedSourceBlob.size > 256 &&
+        preloadedSourceBlob.size <= 24 * 1024 * 1024
+      );
 
     let remuxResp: Response;
 

@@ -301,10 +301,23 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
           onSeeked={(e) => {
             drawSingleFrame(e.currentTarget.currentTime);
           }}
-          onEnded={() => {
+          onEnded={(e) => {
+            const v = e.currentTarget;
             setIsPlaying(false);
             if (soundEffectsAudioRef?.current) {
               soundEffectsAudioRef.current.pause();
+              try {
+                soundEffectsAudioRef.current.currentTime = 0;
+              } catch {}
+            }
+            try {
+              v.currentTime = 0;
+            } catch {}
+            currentTimeRef.current = 0;
+            studio.setCurrentTime?.(0);
+            drawSingleFrame(0);
+            if (studio.externalIsPlaying && typeof studio.onExternalTogglePlay === "function") {
+              studio.onExternalTogglePlay();
             }
           }}
           onError={(e) => {
@@ -345,8 +358,6 @@ export function TalkingHeadPlayerCanvas({ studio }: { studio: TalkingHeadStudio 
           }}
           className="absolute inset-0 w-full h-full object-cover z-0"
           style={{
-            transform: `scale(${activeCameraZoom})`,
-            transformOrigin: "center center",
             clipPath: previewCropRatio === "16:9" ? "inset(34.18% 0 34.18% 0)" : undefined,
           }}
         />

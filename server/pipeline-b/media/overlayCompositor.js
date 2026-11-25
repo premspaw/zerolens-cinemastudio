@@ -362,7 +362,7 @@ export async function compositeHydrogenFinalMp4({
   const overlayHtmlPath = path.join(workDir, 'overlay.html');
   // Pre-measure two-pass linear loudnorm (-14 LUFS) before opening Playwright so short clips never pump
   const sfxMeasurePreChain =
-    '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0';
+    '[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.45[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.10:ratio=1.8:attack=18:release=160[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0';
   const loudnormPass2 = probe.hasAudio
     ? await measureTwoPassLoudnormFilter({
         cleanPath: absCleanPath,
@@ -421,7 +421,7 @@ export async function compositeHydrogenFinalMp4({
         : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95,apad';
       if (hasSfx && probe.hasAudio) {
         filterGraphs.push(
-          `[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0${normTail}[outa]`
+          `[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.45[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.10:ratio=1.8:attack=18:release=160[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0${normTail}[outa]`
         );
       } else if (probe.hasAudio) {
         filterGraphs.push(`[0:a]aresample=async=1:first_pts=0${normTail}[outa]`);

@@ -140,17 +140,25 @@ export function renderExplainerFrameToCanvas(
     if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
       const sceneElapsed = Math.max(0, currentTime - (activeScene?.start || 0));
       const sceneDur = Math.max(0.4, (activeScene?.end || currentTime + 1) - (activeScene?.start || 0));
+      const sceneStartPrevZoom = resolvedIdx > 0 ? scenes[resolvedIdx - 1]?.cameraZoom || 1.0 : 1.0;
+      let stepFromZoom = sceneStartPrevZoom;
       let targetZoom = activeScene?.cameraZoom || 1.0;
+      let stepElapsed = sceneElapsed;
       const pacing = Array.isArray(activeScene?.cameraPacing) ? activeScene.cameraPacing : [];
-      for (const beat of pacing) {
-        if (Number(beat.time) > sceneElapsed) break;
-        if (Number.isFinite(Number(beat.zoom))) targetZoom = Number(beat.zoom);
+      for (let pIdx = 0; pIdx < pacing.length; pIdx++) {
+        const beat = pacing[pIdx];
+        const beatTime = Number(beat.time) || 0;
+        if (beatTime > sceneElapsed) break;
+        if (Number.isFinite(Number(beat.zoom))) {
+          stepFromZoom = pIdx === 0 ? sceneStartPrevZoom : targetZoom;
+          targetZoom = Number(beat.zoom);
+          stepElapsed = Math.max(0, sceneElapsed - beatTime);
+        }
       }
-      const prevZoom = resolvedIdx > 0 ? scenes[resolvedIdx - 1]?.cameraZoom || 1.0 : 1.0;
-      // Snappy 0.16s jump-cut zoom-in snap + gentle slow drift during spoken delivery
-      const zoomProgress = easeOutCubic(sceneElapsed / 0.16);
-      const subtleDrift = targetZoom > 1.01 ? 0.025 * clamp01(sceneElapsed / sceneDur) : 0;
-      const liveZoom = Math.min(1.26, prevZoom + (targetZoom - prevZoom) * zoomProgress + subtleDrift);
+      // Snappy 0.14s zoom-in AND zoom-out cubic snap on every cut & intra-beat pacing keyframe + subtle motion drift
+      const zoomProgress = easeOutCubic(stepElapsed / 0.14);
+      const subtleDrift = targetZoom > 1.03 ? 0.018 * clamp01(sceneElapsed / sceneDur) : 0;
+      const liveZoom = Math.max(1.0, Math.min(1.28, stepFromZoom + (targetZoom - stepFromZoom) * zoomProgress + subtleDrift));
 
       const vw = videoEl.videoWidth;
       const vh = videoEl.videoHeight;
