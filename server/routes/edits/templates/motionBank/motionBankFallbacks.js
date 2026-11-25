@@ -172,69 +172,217 @@ export function buildMapStoryFallbackCode({ duration = 6 } = {}) {
 
 const TOTAL_DUR = ${safeDur};
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, Number.isFinite(x) ? x : a));
-const ease = (x) => {
+const easeInOut = (x) => {
   const u = clamp(x);
   return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 };
+const easeOutBack = (x) => {
+  const u = clamp(x);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+};
+// Quadratic Bezier point sampler for traveling lead dot on route
+function quadPt(p0, p1, p2, u) {
+  const t = clamp(u);
+  const m = 1 - t;
+  return {
+    x: m * m * p0.x + 2 * m * t * p1.x + t * t * p2.x,
+    y: m * m * p0.y + 2 * m * t * p1.y + t * t * p2.y,
+  };
+}
 
 export default function GeneratedReel({ currentTime = 0 }: { currentTime?: number }) {
   const t = clamp(currentTime, 0, TOTAL_DUR);
-  const routeP = ease(clamp((t - 0.5) / 3.8));
-  const camScale = 1.0 + routeP * 0.14;
-  const camX = -40 * routeP;
-  const camY = 30 * routeP;
-  const km = Math.round(routeP * 7195);
+  // Signature Vox Map Look (map-animation SKILL.md §2):
+  // Smooth 24fps base camera + deliberate 12fps quantized stutter on graphic overlays!
+  const t12 = Math.floor(t * 12) / 12;
+
+  // Smooth 24fps camera pan & zoom from Mumbai (770,1320) -> Dubai (565,1085) -> London (245,565)
+  const camP = easeInOut(clamp((t - 0.35) / (TOTAL_DUR - 0.85)));
+  const camScale = 1.18 + Math.sin(camP * Math.PI) * 0.14 + camP * 0.18;
+  const targetX = 720 + (320 - 720) * camP;
+  const targetY = 1240 + (660 - 1240) * camP;
+
+  // 12fps stuttered route draw progress (2 legs: Mumbai->Dubai, Dubai->London)
+  const leg1 = easeInOut(clamp((t12 - 0.55) / 1.75));
+  const leg2 = easeInOut(clamp((t12 - 2.35) / 2.05));
+  const totalRoute = (leg1 + leg2) * 0.5;
+  const km = Math.round(totalRoute * 7195);
+
+  // Lead dot position along active leg
+  const leadPos =
+    t12 < 2.35
+      ? quadPt({ x: 770, y: 1320 }, { x: 675, y: 1175 }, { x: 565, y: 1085 }, leg1)
+      : quadPt({ x: 565, y: 1085 }, { x: 425, y: 785 }, { x: 245, y: 565 }, leg2);
+
+  // 12fps pin drops
+  const pin1Drop = easeOutBack(clamp((t12 - 0.12) / 0.42));
+  const pin2Drop = easeOutBack(clamp((t12 - 2.15) / 0.42));
+  const pin3Drop = easeOutBack(clamp((t12 - 4.15) / 0.42));
 
   return (
-    <div style={{ width: '100%', height: '100%', background: '#EAE4D5', overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100%', background: '#CBD8DD', overflow: 'hidden' }}>
       <svg viewBox="0 0 1080 1920" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style={{ display: 'block' }}>
-        <rect width="1080" height="1920" fill="#DDE6E8" />
+        <defs>
+          <radialGradient id="mapOcean" cx="50%" cy="48%" r="72%">
+            <stop offset="0%" stopColor="#D7E3E7" />
+            <stop offset="100%" stopColor="#BACAD0" />
+          </radialGradient>
+          <radialGradient id="mapVignette" cx="50%" cy="50%" r="70%">
+            <stop offset="55%" stopColor="rgba(24,24,22,0)" />
+            <stop offset="100%" stopColor="rgba(24,24,22,0.28)" />
+          </radialGradient>
+          <filter id="landShadow" x="-10%" y="-10%" width="120%" height="120%">
+            <feDropShadow dx="0" dy="8" stdDeviation="8" floodColor="#1E293B" floodOpacity="0.16" />
+          </filter>
+        </defs>
 
-        <g transform={\`translate(540 960) scale(\${camScale.toFixed(4)}) translate(\${(-540 + camX).toFixed(1)} \${(-960 + camY).toFixed(1)})\`}>
-          {/* Stylized Editorial Landmasses */}
-          <path d="M 60 320 L 420 260 L 660 440 L 580 760 L 320 820 L 120 680 Z" fill="#EFE9DB" stroke="#94A3B8" strokeWidth="3" />
-          <path d="M 480 860 L 980 780 L 1040 1320 L 760 1540 L 520 1380 L 420 1080 Z" fill="#EFE9DB" stroke="#94A3B8" strokeWidth="3" />
-          {/* Topographic Grid */}
-          {[240, 480, 720, 960, 1200, 1440, 1680].map((y) => (
-            <line key={y} x1="0" y1={y} x2="1080" y2={y} stroke="rgba(15,23,42,0.08)" strokeWidth="2" />
+        {/* Base Archival Ocean */}
+        <rect width="1080" height="1920" fill="url(#mapOcean)" />
+
+        {/* SMOOTH 24FPS CAMERA LAYER (Map Geography + Tracked 12fps Graphic Overlays) */}
+        <g transform={\`translate(540 960) scale(\${camScale.toFixed(4)}) translate(\${(-targetX).toFixed(2)} \${(-targetY).toFixed(2)})\`}>
+          {/* Lat/Lon Editorial Graticule */}
+          {[320, 560, 800, 1040, 1280, 1520].map((gy, i) => (
+            <g key={gy}>
+              <line x1="-200" y1={gy} x2="1400" y2={gy} stroke="rgba(30,41,59,0.11)" strokeWidth="1.5" strokeDasharray="6 6" />
+              <text x="58" y={gy - 8} fill="rgba(30,41,59,0.38)" fontFamily="JetBrains Mono, monospace" fontSize="16" fontWeight="600">
+                {60 - i * 10}°N
+              </text>
+            </g>
           ))}
-          {[220, 440, 660, 880].map((x) => (
-            <line key={x} x1={x} y1="0" x2={x} y2="1920" stroke="rgba(15,23,42,0.08)" strokeWidth="2" />
+          {[140, 380, 620, 860, 1100].map((gx, i) => (
+            <line key={gx} x1={gx} y1="-100" x2={gx} y2="2000" stroke="rgba(30,41,59,0.11)" strokeWidth="1.5" strokeDasharray="6 6" />
           ))}
 
-          {/* Animated Red Editorial Flight / Trade Route */}
-          <path
-            d="M 760 1240 Q 520 920 290 540"
-            fill="none"
-            stroke="#D93829"
-            strokeWidth="12"
-            strokeLinecap="round"
-            strokeDasharray="1100"
-            strokeDashoffset={1100 * (1 - routeP)}
-          />
+          {/* Context Landmasses (Muted Archival Parchment — Dimmed Context) */}
+          <g filter="url(#landShadow)">
+            {/* Continental Europe */}
+            <path
+              d="M 170 430 L 340 390 L 540 420 L 720 480 L 820 620 L 680 760 L 520 790 L 410 730 L 310 750 L 210 660 Z"
+              fill="#ECE6D8"
+              stroke="#9CA3AF"
+              strokeWidth="2.5"
+            />
+            {/* Arabian Peninsula & Middle East */}
+            <path
+              d="M 430 820 L 620 840 L 710 980 L 640 1160 L 530 1210 L 420 1120 L 380 960 Z"
+              fill="#EFE9DB"
+              stroke="#9CA3AF"
+              strokeWidth="2.5"
+            />
+            {/* Northeast Africa */}
+            <path
+              d="M 80 860 L 360 880 L 440 1150 L 380 1480 L 90 1520 Z"
+              fill="#E7E0D0"
+              stroke="#9CA3AF"
+              strokeWidth="2"
+              opacity="0.72"
+            />
 
-          {/* Origin Pin: Mumbai */}
-          <g transform="translate(760, 1240)">
-            <circle cx="0" cy="0" r={22 + Math.sin(t * 6) * 6} fill="rgba(217,56,41,0.22)" />
-            <circle cx="0" cy="0" r="16" fill="#D93829" stroke="#FFFFFF" strokeWidth="5" />
-            <rect x="-110" y="28" width="220" height="54" rx="10" fill="#181816" />
-            <text x="0" y="64" textAnchor="middle" fill="#FFFFFF" fontFamily="Montserrat, sans-serif" fontSize="26" fontWeight="800">MUMBAI</text>
+            {/* FOCUS REGION 1: INDIA SUBCONTINENT (Warm Highlight) */}
+            <path
+              d="M 700 940 L 880 960 L 970 1140 L 890 1350 L 795 1540 L 745 1420 L 715 1280 L 685 1120 Z"
+              fill="#F3D5B5"
+              stroke="#C86D44"
+              strokeWidth="3.5"
+            />
+            {/* Subtle Topographic Contour Inside India */}
+            <path
+              d="M 740 1040 L 860 1060 L 895 1210 L 810 1420 L 755 1290 Z"
+              fill="none"
+              stroke="rgba(200,109,68,0.28)"
+              strokeWidth="2"
+            />
+
+            {/* FOCUS REGION 2: UNITED KINGDOM (Teal Focus Highlight Appears on Arrival) */}
+            <path
+              d="M 215 470 L 265 460 L 285 535 L 270 595 L 218 600 L 200 545 Z"
+              fill={t12 > 3.9 ? '#88C4BE' : '#ECE6D8'}
+              stroke={t12 > 3.9 ? '#1F6E6C' : '#9CA3AF'}
+              strokeWidth={t12 > 3.9 ? '4' : '2.5'}
+            />
           </g>
 
-          {/* Destination Pin: London */}
-          <g transform="translate(290, 540)" opacity={clamp((t - 2.6) / 0.5)}>
-            <circle cx="0" cy="0" r={26 + Math.sin(t * 7) * 7} fill="rgba(31,110,108,0.25)" />
-            <circle cx="0" cy="0" r="16" fill="#1F6E6C" stroke="#FFFFFF" strokeWidth="5" />
-            <rect x="-110" y="-92" width="220" height="54" rx="10" fill="#1F6E6C" />
-            <text x="0" y="-56" textAnchor="middle" fill="#FFFFFF" fontFamily="Montserrat, sans-serif" fontSize="26" fontWeight="800">LONDON</text>
-          </g>
+          {/* 12FPS GRAPHIC OVERLAY: ANIMATED CORRIDOR ROUTES */}
+          {/* Subtle shadow under route */}
+          <path d="M 770 1320 Q 675 1175 565 1085" fill="none" stroke="rgba(24,24,22,0.18)" strokeWidth="14" strokeLinecap="round" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - leg1} />
+          <path d="M 565 1085 Q 425 785 245 565" fill="none" stroke="rgba(24,24,22,0.18)" strokeWidth="14" strokeLinecap="round" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - leg2} />
+
+          {/* Crisp Crimson Route Draw-On (pathLength=1, 12fps stuttered) */}
+          <path d="M 770 1320 Q 675 1175 565 1085" fill="none" stroke="#D93829" strokeWidth="9" strokeLinecap="round" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - leg1} />
+          <path d="M 565 1085 Q 425 785 245 565" fill="none" stroke="#D93829" strokeWidth="9" strokeLinecap="round" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - leg2} />
+
+          {/* Traveling Glowing Lead Dot */}
+          {t12 >= 0.55 && t12 <= 4.5 && (
+            <g transform={\`translate(\${leadPos.x.toFixed(1)}, \${leadPos.y.toFixed(1)})\`}>
+              <circle cx="0" cy="0" r="18" fill="rgba(217,56,41,0.28)" />
+              <circle cx="0" cy="0" r="9" fill="#FFE600" stroke="#181816" strokeWidth="3" />
+            </g>
+          )}
+
+          {/* PIN 1: MUMBAI (Drops in at 12fps + Elbow Callout) */}
+          {t12 >= 0.12 && (
+            <g transform={\`translate(770, \${(1320 - 42 * (1 - pin1Drop)).toFixed(1)})\`}>
+              <circle cx="0" cy="0" r={18 + ((t12 * 18) % 22)} fill="none" stroke="#D93829" strokeWidth="2.5" opacity={Math.max(0, 1 - ((t12 * 18) % 22) / 22)} />
+              <circle cx="0" cy="0" r="11" fill="#D93829" stroke="#FFFFFF" strokeWidth="4" />
+              {/* Elbow Leader Line + Crisp Horizontal Box */}
+              <polyline points="12,-10 42,-42 92,-42" fill="none" stroke="#181816" strokeWidth="3" />
+              <rect x="92" y="-68" width="194" height="52" rx="8" fill="#181816" />
+              <rect x="92" y="-68" width="8" height="52" fill="#FFE600" />
+              <text x="112" y="-34" fill="#FFFFFF" fontFamily="Montserrat, sans-serif" fontSize="22" fontWeight="900">MUMBAI</text>
+            </g>
+          )}
+
+          {/* PIN 2: DUBAI WAYPOINT */}
+          {t12 >= 2.15 && (
+            <g transform={\`translate(565, \${(1085 - 38 * (1 - pin2Drop)).toFixed(1)})\`}>
+              <circle cx="0" cy="0" r="10" fill="#181816" stroke="#FFE600" strokeWidth="4" />
+              <polyline points="-10,8 -38,34 -80,34" fill="none" stroke="#181816" strokeWidth="3" />
+              <rect x="-235" y="10" width="155" height="46" rx="8" fill="#FFFDF9" stroke="#181816" strokeWidth="2.5" />
+              <text x="-157" y="40" textAnchor="middle" fill="#181816" fontFamily="Montserrat, sans-serif" fontSize="20" fontWeight="900">DUBAI</text>
+            </g>
+          )}
+
+          {/* PIN 3: LONDON DESTINATION */}
+          {t12 >= 4.15 && (
+            <g transform={\`translate(245, \${(565 - 42 * (1 - pin3Drop)).toFixed(1)})\`}>
+              <circle cx="0" cy="0" r={18 + ((t12 * 20) % 26)} fill="none" stroke="#1F6E6C" strokeWidth="3" opacity={Math.max(0, 1 - ((t12 * 20) % 26) / 26)} />
+              <circle cx="0" cy="0" r="12" fill="#1F6E6C" stroke="#FFFFFF" strokeWidth="4" />
+              <polyline points="12,-10 46,-46 92,-46" fill="none" stroke="#181816" strokeWidth="3" />
+              <rect x="92" y="-74" width="212" height="54" rx="8" fill="#1F6E6C" />
+              <text x="198" y="-39" textAnchor="middle" fill="#FFFFFF" fontFamily="Montserrat, sans-serif" fontSize="22" fontWeight="900">LONDON</text>
+            </g>
+          )}
         </g>
 
-        {/* Top Editorial Banner */}
-        <rect x="76" y="110" width="928" height="120" rx="16" fill="#181816" />
-        <rect x="76" y="110" width="16" height="120" fill="#FFE600" />
-        <text x="128" y="164" fill="#FFE600" fontFamily="JetBrains Mono, monospace" fontSize="22" fontWeight="700" letterSpacing="2">EDITORIAL MAP ROUTE</text>
-        <text x="128" y="206" fill="#FFFFFF" fontFamily="Montserrat, sans-serif" fontSize="34" fontWeight="900">DISTANCE COVERED: {km.toLocaleString('en-US')} KM</text>
+        {/* Subtle Archival Vignette */}
+        <rect width="1080" height="1920" fill="url(#mapVignette)" pointerEvents="none" />
+
+        {/* TOP VOX EDITORIAL CORRIDOR CARD */}
+        <g transform="translate(72, 92)">
+          <rect x="0" y="0" width="936" height="148" rx="14" fill="#181816" />
+          <rect x="0" y="0" width="14" height="148" fill="#FFE600" />
+          <text x="42" y="54" fill="#FFE600" fontFamily="JetBrains Mono, monospace" fontSize="22" fontWeight="700" letterSpacing="2.5">
+            WESTBOUND AIR CORRIDOR · LIVE TRACK
+          </text>
+          <text x="42" y="112" fill="#FFFFFF" fontFamily="Montserrat, sans-serif" fontSize="42" fontWeight="900">
+            MUMBAI → LONDON · {km.toLocaleString('en-US')} KM
+          </text>
+        </g>
+
+        {/* BOTTOM EDITORIAL HIGHLIGHTER CARD */}
+        <g transform="translate(72, 1620)" opacity={clamp(t / 0.5)}>
+          <rect x="0" y="0" width="936" height="150" rx="14" fill="#FFFDF9" stroke="#181816" strokeWidth="3" />
+          <rect x="34" y="34" width={420 * clamp((t12 - 0.8) / 1.2)} height="42" fill="#FFE600" />
+          <text x="42" y="66" fill="#181816" fontFamily="Montserrat, sans-serif" fontSize="30" fontWeight="900">
+            3 CITIES · 1 CONTINUOUS ROUTE
+          </text>
+          <text x="42" y="118" fill="#4B5563" fontFamily="Inter, sans-serif" fontSize="26" fontWeight="600">
+            Smooth 24fps camera pan with 12fps editorial vector overlays
+          </text>
+        </g>
       </svg>
     </div>
   );
