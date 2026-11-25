@@ -598,42 +598,52 @@ registerTemplateManifest({
 
 registerTemplateManifest({
   id: 'storyReel2d',
-  label: '2D Story Reel',
-  shortLabel: '2D Story',
+  label: 'Suspense Series 2D',
+  shortLabel: 'Suspense 2D',
   category: 'Character & Story',
-  tagline: '2D procedural vector-cutout & puppet-rigged thriller/drama reels with 2.5D depth blur, legible phone/UI inserts & beat-synced camera zooms.',
-  swatch: 'linear-gradient(135deg, #0F172A 0%, #F5A623 55%, #DC2626 100%)',
-  accent: '#F5A623',
-  skill: '.agents/skills/2d-story-reel-cinematography/SKILL.md',
+  tagline: 'Flat night-noir 2D suspense series: calm slow push-ins, top-down bed & evidence-table inserts, date/countdown HUD & boxless karaoke captions.',
+  swatch: 'linear-gradient(135deg, #070B1E 0%, #6F8FE0 50%, #D7263D 100%)',
+  accent: '#D7263D',
+  skill: '.agents/skills/suspense-series-reel/SKILL.md',
   files: [
     'server/routes/edits/templates/storyReel2d/storyReel2dFallback.js',
-    '.agents/skills/2d-story-reel-cinematography/SKILL.md',
+    '.agents/skills/suspense-series-reel/SKILL.md',
+    '.agents/skills/suspense-series-reel/references/visual-language.md',
+    '.agents/skills/suspense-series-reel/references/motion-recipes.md',
+    '.agents/skills/suspense-series-reel/references/caption-hud.md',
+    '.agents/skills/suspense-series-reel/references/story-engine.md',
+    '.agents/skills/suspense-series-reel/references/sound-plan.md',
   ],
-  keywordsRegex: /\b(2d\s+story\s+reel|storyreel2d|vector[\s-]*cutout\s+story|puppet[\s-]*rigged\s+2d|2\.5d\s+story|hindi\s+thriller\s+reel|suspense\s+story\s+reel)\b/i,
+  keywordsRegex: /\b(suspense\s+series|night[\s-]*noir\s+2d|baayin\s+taraf|2d\s+story\s+reel|storyreel2d|hindi\s+horror|hinglish\s+suspense|part\s+[1-6]\s+cliffhanger|countdown\s+story)\b/i,
   theme: {
-    name: '2D Story Reel (2.5D Vector-Cutout Cinematography)',
-    bg: '#0F172A',
-    paper: '#1E293B',
+    name: 'Suspense Series 2D (Flat Night-Noir 2D)',
+    bg: '#070B1E',
+    paper: '#101730',
     ink: '#FFFFFF',
-    accent: '#F5A623',
-    secondary: '#DC2626',
-    muted: '#94A3B8',
-    border: 'rgba(255, 255, 255, 0.16)',
-    fontDisplay: "'Montserrat', 'Poppins', 'Inter', sans-serif",
-    fontSans: "'Inter', 'Plus Jakarta Sans', sans-serif",
+    accent: '#D7263D',
+    secondary: '#FFC72C',
+    muted: '#6F8FE0',
+    border: 'rgba(255, 255, 255, 0.22)',
+    fontDisplay: "'Noto Sans Devanagari', 'Montserrat', sans-serif",
+    fontSans: "'Noto Sans Devanagari', 'Inter', sans-serif",
     fontMono: "'JetBrains Mono', monospace",
-    effect: '2D procedural vector-cutout and puppet-rigged storytelling with 2px-4px ink outlines, soft radial shading, 2.5D Gaussian background blur, dark edge vignettes, multi-angle framing, diegetic phone/UI inserts, and beat-synced camera zooms',
+    effect: 'Flat night-noir 2D suspense storytelling authored at 720x1280 with location-locked palettes (cold bedroom #070B1E, warm evidence wood #5A3A22, washed shrine #E9E4DA), 3px dark outlines, calm 6-9% push-ins + drift, date & ticking countdown HUD, and boxless #FFC72C karaoke captions',
   },
-  direction: `### VISUAL SYSTEM: 2D STORY REEL CINEMATOGRAPHY (2.5D VECTOR-CUTOUT & PUPPET RIGGING)
-- **Crisp Ink-Outlined 2D + Soft Radial Shading**: Every character and prop uses clean 2px-4px dark ink outlines (#111111) with 2-3 tone fills + soft radial shading, dark edge vignette (rgba(0,0,0,0.65-0.80)), and directional light cones (moonlight, doorway glow, phone glow).
-- **2.5D Depth-of-Field Blur**: Separate foreground, midground (hero), and background layers; apply subtle Gaussian blur (4-8px) to distant backgrounds while keeping characters and diegetic UI razor-sharp.
-- **Multi-Angle 2D Framing & Beat-Synced Camera**: Switch every 2-4s between top-down/bird's-eye, 1-point vanishing perspective corridors/roads, expressive close-up portraits (blinking eyes, darting pupils, locked cultural markers), and legible diegetic phone/app/evidence inserts using pan_reveal, slow_push, punch_zoom, and micro_shake.`,
+  direction: `### VISUAL SYSTEM: SUSPENSE SERIES REEL (FLAT NIGHT-NOIR 2D — 720x1280 LOGICAL STAGE)
+- **Flat Night-Noir 2D Look**: Flat vector fills + 2-3 tone shading, ~3px dark outlines at 720px wide (no gradients on outlines), soft radial vignette (55-70% black at corners), 4-8px background blur for depth, and simple expressive faces where fear is conveyed via eyebrow + eyelid + pupil darts.
+- **Location-Locked Palettes (Switch on Hard Cut, Never Mix Warm & Cold)**:
+  • Bedroom night: base #070B1E, moon/phone light #6F8FE0, skin shadow #5B4A66.
+  • Evidence / police table: wood #5A3A22, amber lamp #E8A857, tag blue #3B4FA0, tape red #C8283C.
+  • Shrine / daytime: wall #E9E4DA, window white #FFFFFF, marigold #F29A1F, frame brown #4A3426.
+  • Outdoor / lake: #0C1A1A, fog #9FB8B0.
+- **Calm Camera & Pure Motion**: Always-on slow push-in (1.00 -> 1.08 over shot length) + subtle seeded drift; never shake except at most ONE deliberate 4-frame 3% scare hit. Smooth 0.3-0.9s eased reveals (never pop).
+- **Safe Zones, HUD & Boxless Karaoke Captions**: Top HUD chips (y 24-110: black year chip + cast tag on left, red #D7263D ticking countdown pill on right), faces above y 640, and single-line <= 4-word boxless karaoke captions at y 830 (white fill, 6px dark stroke, active word #FFC72C).`,
   demoDurationSec: 8,
-  samplePrompt: '8-second suspense 2D Story Reel: midnight incoming call on Neha’s phone, wet footprints down a rainy hallway, and a sealed evidence bag reveal',
+  samplePrompt: '8-second Suspense Series 2D episode preview: cold top-down midnight bedroom call, hard cut to warm police evidence table sealed bag, return to close face scare hit',
   sampleBeats: [
-    { id: 1, start: 0, end: 2.8, headline: 'MIDNIGHT CALL', script: 'Us raat phone baja... aur call kat gaya.' },
-    { id: 2, start: 2.8, end: 5.4, headline: 'WET FOOTPRINTS', script: 'Darwaze par geele kadam... koi andar aaya tha.' },
-    { id: 3, start: 5.4, end: 8.0, headline: 'SEALED EVIDENCE', script: 'Evidence bag mein wahi phone tha!' },
+    { id: 1, start: 0, end: 2.88, headline: 'CALL CUT HO GAYA', script: 'Call cut ho gaya.' },
+    { id: 2, start: 2.88, end: 5.52, headline: 'SEALED EVIDENCE', script: 'Phone thaili mein tha.' },
+    { id: 3, start: 5.52, end: 8.0, headline: 'BAGAL MEIN KAUN', script: 'Meri bagal mein kaun?' },
   ],
   fallbackBuilder: buildStoryReel2dFallbackCode,
 });

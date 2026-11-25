@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SuspenseSeriesPart",
+  "type": "object",
+  "required": ["series", "part", "duration", "shots", "overlay"],
+  "properties": {
+    "series": {
+      "type": "object",
+      "required": ["title", "handle", "parts", "clock"],
+      "properties": {
+        "title": {"type": "string"},
+        "handle": {"type": "string"},
+        "parts": {"type": "integer", "minimum": 2, "maximum": 8},
+        "clock": {"type": "object", "properties": {"label": {"type": "string"}, "deadline": {"type": "string"}}}
+      }
+    },
+    "part": {"type": "integer", "minimum": 1},
+    "duration": {"type": "number", "minimum": 45, "maximum": 100},
+    "fps": {"type": "integer", "default": 30},
+    "shots": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 26,
+      "items": {
+        "type": "object",
+        "required": ["id", "t0", "t1", "location", "composition", "subject", "motion"],
+        "properties": {
+          "id": {"type": "string"},
+          "t0": {"type": "number"},
+          "t1": {"type": "number"},
+          "location": {"enum": ["bedroom_night", "evidence_table", "floor_light", "shrine_day", "lake", "other"]},
+          "composition": {"enum": ["topdown_bed", "object_table", "floor_wide", "frontal_shrine", "close_face", "other"]},
+          "subject": {"type": "string"},
+          "motion": {"type": "array", "items": {"enum": ["pushIn", "drift", "breathe", "blink", "fingerTwitch", "eyeDart", "handEnter", "prints", "ringPulse", "flicker", "hit"]}},
+          "line": {"type": "string", "description": "spoken Hindi line, empty for silent beats"},
+          "words": {"type": "array", "items": {"type": "object", "properties": {"w": {"type": "string"}, "start": {"type": "number"}, "end": {"type": "number"}}}},
+          "palette": {"type": "string"},
+          "sfx": {"type": "array", "items": {"type": "object", "properties": {"t": {"type": "number"}, "layer": {"enum": ["bed", "action", "accent"]}, "prompt": {"type": "string"}}}}
+        }
+      }
+    },
+    "overlay": {
+      "type": "object",
+      "properties": {
+        "yearChip": {"type": "string"},
+        "castTag": {"type": "string"},
+        "countdown": {"type": "array", "items": {"type": "object", "properties": {"t": {"type": "number"}, "text": {"type": "string"}}}},
+        "dateStamps": {"type": "array", "items": {"type": "object", "properties": {"t": {"type": "number"}, "text": {"type": "string"}}}},
+        "flashbackLabels": {"type": "array", "items": {"type": "object", "properties": {"t0": {"type": "number"}, "t1": {"type": "number"}, "text": {"type": "string"}}}},
+        "endCard": {"type": "object", "properties": {"headline": {"type": "string"}, "keyword": {"type": "string"}, "partOf": {"type": "string"}, "question": {"type": "string"}, "cta": {"type": "string"}}}
+      }
+    }
+  }
+}

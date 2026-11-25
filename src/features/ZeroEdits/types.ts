@@ -446,11 +446,11 @@ export const TEMPLATES: Record<string, ThemeConfig> = {
     font: "Nunito, Plus Jakarta Sans",
   },
   storyReel2d: {
-    bg: "#0F172A",
-    paper: "#1E293B",
-    accent: "#F5A623",
-    effect: "2D vector-cutout & puppet-rigged storytelling with 2.5D depth blur, legible UI/prop inserts & beat-synced camera zooms",
-    font: "Montserrat, Inter",
+    bg: "#070B1E",
+    paper: "#101730",
+    accent: "#D7263D",
+    effect: "Flat night-noir 2D suspense series with calm push-ins, location-locked palettes, ticking countdown HUD & boxless karaoke captions",
+    font: "Noto Sans Devanagari, Montserrat",
   },
   motion3d: {
     bg: "#08090C",
@@ -575,10 +575,10 @@ export const FORMAT_OPTIONS: {
   },
   {
     id: "storyReel2d",
-    label: "2D Story Reel",
-    shortLabel: "2D Story",
-    swatch: "linear-gradient(135deg, #0F172A 0%, #F5A623 55%, #DC2626 100%)",
-    desc: "2D vector-cutout & puppet-rigged drama/thriller reels with 2.5D depth blur & UI inserts",
+    label: "Suspense Series 2D",
+    shortLabel: "Suspense 2D",
+    swatch: "linear-gradient(135deg, #070B1E 0%, #6F8FE0 50%, #D7263D 100%)",
+    desc: "Flat night-noir 2D suspense series with calm push-ins, evidence inserts & countdown HUD",
   },
   {
     id: "motion3d",
