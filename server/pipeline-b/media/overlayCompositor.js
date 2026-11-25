@@ -411,13 +411,14 @@ export async function compositeHydrogenFinalMp4({
 
       const filterGraphs = [
         `[0:v]fps=${fps},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1[basev]`,
+        '[1:v]format=rgba[ov]',
         hasAss
-          ? '[basev][1:v]overlay=0:0:shortest=1,ass=captions.ass,format=yuv420p[outv]'
-          : '[basev][1:v]overlay=0:0:shortest=1,format=yuv420p[outv]',
+          ? '[basev][ov]overlay=0:0:format=auto:eof_action=pass,ass=captions.ass,format=yuv420p[outv]'
+          : '[basev][ov]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[outv]',
       ];
       const normTail = loudnormPass2
-        ? `,${loudnormPass2},aresample=48000,alimiter=limit=0.95`
-        : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95';
+        ? `,${loudnormPass2},aresample=48000,alimiter=limit=0.95,apad`
+        : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.95,apad';
       if (hasSfx && probe.hasAudio) {
         filterGraphs.push(
           `[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voiceOut][voiceKey];[2:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.15[sfxBase];[sfxBase][voiceKey]sidechaincompress=threshold=0.08:ratio=2.2:attack=15:release=180[sfxDuck];[voiceOut][sfxDuck]amix=inputs=2:duration=first:dropout_transition=2:normalize=0${normTail}[outa]`
@@ -427,7 +428,7 @@ export async function compositeHydrogenFinalMp4({
       }
 
       const mapAudioArgs = probe.hasAudio
-        ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000']
+        ? ['-map', '[outa]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
         : [];
 
       ffArgs.push(
@@ -436,7 +437,9 @@ export async function compositeHydrogenFinalMp4({
         ...mapAudioArgs,
         '-vsync', 'cfr',
         '-r', String(fps),
+        '-g', String(fps * 2),
         ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high' }),
+        '-t', String(duration),
         '-movflags', '+faststart',
         absOutputPath
       );

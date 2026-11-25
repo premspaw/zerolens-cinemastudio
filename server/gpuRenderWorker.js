@@ -92,14 +92,8 @@ app.post(
       });
 
       const mp4Buf = fs.readFileSync(result.outMp4Path);
-      if (result.thumbnailPath && fs.existsSync(result.thumbnailPath)) {
-        try {
-          const thumbBuf = fs.readFileSync(result.thumbnailPath);
-          if (thumbBuf.length > 0 && thumbBuf.length < 180_000) {
-            res.setHeader('x-thumbnail-b64', thumbBuf.toString('base64'));
-          }
-        } catch (_) {}
-      }
+      // Never put base64 thumbnails in HTTP headers: Node's 16 KB header limit and Modal's 64 KB
+      // aiohttp line limit reject large x-thumbnail-b64 headers with Header overflow / 500.
       res.setHeader('Content-Type', 'video/mp4');
       res.setHeader('Content-Length', mp4Buf.length);
       res.setHeader('x-render-ms', String(Date.now() - startedAt));

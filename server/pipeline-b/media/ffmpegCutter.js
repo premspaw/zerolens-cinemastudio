@@ -225,7 +225,7 @@ export async function buildCleanCutVideo({
         // Studio voice polish AFTER cutting (ASR already ran on raw audio):
         // 80 Hz high-pass rumble removal -> light FFT denoise -> gentle 2.5:1 speech compression -> -14 LUFS loudnorm
         filterLines.push(
-          `[a_cat]highpass=f=80,afftdn=nf=-25:nr=10,acompressor=threshold=-18dB:ratio=2.5:attack=15:release=180:makeup=2,loudnorm=I=-14:TP=-1.5:LRA=11[outa]`
+          `[a_cat]highpass=f=80,afftdn=nf=-25:nr=10,acompressor=threshold=-18dB:ratio=2.5:attack=15:release=180:makeup=2,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[outa]`
         );
       } else {
         filterLines.push(`${concatInputs.join('')}concat=n=${n}:v=1:a=${aCount}[outv][outa]`);
@@ -249,8 +249,9 @@ export async function buildCleanCutVideo({
       ...(hasAudio ? ['-map', '[outa]'] : []),
       '-vsync', 'cfr',
       '-r', String(targetFps),
-      ...getH264VideoEncodeArgs({ preset: 'fast', crf: 20, profile: 'high', threads: process.env.FFMPEG_THREADS || '2' }),
-      ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : []),
+      '-g', String(targetFps * 2),
+      ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high', threads: process.env.FFMPEG_THREADS || '2' }),
+      ...(hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : []),
       '-movflags', '+faststart',
       outputPath,
     ];
