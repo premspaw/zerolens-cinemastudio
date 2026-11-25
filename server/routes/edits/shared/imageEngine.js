@@ -5,10 +5,51 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import fs from 'fs';
 import path from 'path';
+import { GoogleAuth } from 'google-auth-library';
 import { parseDataUri } from './llmParsers.js';
 import { buildTokenUsage, estimateTokensFromText } from './tokenUsage.js';
 
 export { parseDataUri };
+
+let _cachedFallbackVertexToken = '';
+let _cachedFallbackVertexExp = 0;
+
+async function resolveVertexTokenForImage(deps = {}) {
+  if (typeof deps?.getVertexToken === 'function') {
+    const t = await deps.getVertexToken();
+    if (t) return t;
+  }
+  if (_cachedFallbackVertexToken && Date.now() < _cachedFallbackVertexExp) {
+    return _cachedFallbackVertexToken;
+  }
+  const rawJson = (
+    process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS_J ||
+    process.env.NEW_GOOGLE_APPLICATION_CREDENTIALS_JSON ||
+    ''
+  ).trim();
+  const keyFilePath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(process.cwd(), 'new-zerolens-api.json');
+  let authOpts = null;
+  if (rawJson) {
+    try {
+      const creds = JSON.parse(rawJson.replace(/^['"]|['"]$/g, ''));
+      if (creds.private_key) creds.private_key = creds.private_key.replace(/\\n/g, '\n');
+      authOpts = { credentials: creds, scopes: ['https://www.googleapis.com/auth/cloud-platform'] };
+    } catch (_) {}
+  } else if (fs.existsSync(keyFilePath)) {
+    authOpts = { keyFilename: keyFilePath, scopes: ['https://www.googleapis.com/auth/cloud-platform'] };
+  }
+  if (!authOpts) return '';
+  const auth = new GoogleAuth(authOpts);
+  const client = await auth.getClient();
+  const tokRes = await client.getAccessToken();
+  const tok = tokRes?.token || tokRes || '';
+  if (tok) {
+    _cachedFallbackVertexToken = tok;
+    _cachedFallbackVertexExp = Date.now() + 45 * 60 * 1000;
+  }
+  return tok;
+}
 
 export async function generateSceneImageNanoBanana({
   deps = {},
@@ -43,12 +84,11 @@ export async function generateSceneImageNanoBanana({
     ? `Maintain exact visual character consistency, facial features, hairstyle, outfit, color palette, and illustration style with the attached reference image. Generate a ${composition}: ${prompt}. Masterpiece illustration, cinematic lighting, rich environment depth, strictly NO text, NO captions, NO watermarks, NO speech bubbles.`
     : `Generate a ${composition}: ${prompt}. Masterpiece illustration, consistent character proportions, cinematic lighting, rich atmospheric depth, strictly NO text, NO captions, NO watermarks, NO speech bubbles.`;
 
+  // Verified live Vertex AI publisher models (ordered fastest -> highest fidelity; dead -preview 404 IDs removed)
   const defaultNbModels = [
-    'gemini-3.1-flash-image',
-    'gemini-3.1-flash-image-preview',
-    'gemini-3-pro-image-preview',
-    'gemini-2.5-flash-image',
     'gemini-3.1-flash-lite-image',
+    'gemini-2.5-flash-image',
+    'gemini-3.1-flash-image',
   ];
   const nbModels = imageModel
     ? [imageModel, ...defaultNbModels.filter((m) => m !== imageModel)]
@@ -106,10 +146,10 @@ export async function generateSceneImageNanoBanana({
   let modelUsed = 'nano-banana-2';
   let imageUsageMetadata = null;
 
-  // 1. Try Vertex AI Nano Banana 2 (gemini-3.1-flash-image) first
-  if (typeof deps.getVertexToken === 'function') {
-    try {
-      const token = await deps.getVertexToken();
+  // 1. Try Vertex AI Nano Banana models first (self-resolves token even if caller omitted deps.getVertexToken)
+  try {
+    const token = await resolveVertexTokenForImage(deps);
+    if (token) {
       const projectId = deps.VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
 
       for (const modelId of nbModels) {
@@ -123,9 +163,16 @@ export async function generateSceneImageNanoBanana({
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify(buildGeminiImagePayload(useRef)),
-              signal: AbortSignal.timeout(90000),
+              signal: AbortSignal.timeout(45000),
             });
-            if (!res.ok) continue;
+            if (!res.ok) {
+              const errSnippet = await res.text().catch(() => '');
+              console.warn(`[NanoBanana Vertex ${modelId}] HTTP ${res.status} (ref=${useRef}): ${errSnippet.slice(0, 160)}`);
+              if (res.status === 429 || res.status === 503) {
+                await new Promise((r) => setTimeout(r, 1200));
+              }
+              continue;
+            }
             const data = await res.json();
             const extracted = extractBase64FromGeminiResponse(data);
             if (extracted?.base64) {
@@ -135,15 +182,16 @@ export async function generateSceneImageNanoBanana({
               modelUsed = `${modelId} (${isLite ? 'nano-banana-2-lite' : 'nano-banana-2'})`;
               break;
             }
+            console.warn(`[NanoBanana Vertex ${modelId}] HTTP 200 but no inlineData image (finishReason=${data?.candidates?.[0]?.finishReason || 'unknown'})`);
           } catch (err) {
             console.warn(`[NanoBanana2 Vertex ${modelId}] attempt failed:`, err?.message);
           }
         }
         if (generatedBase64) break;
       }
-    } catch (e) {
-      console.warn('[NanoBanana2 Vertex token] error:', e?.message);
     }
+  } catch (e) {
+    console.warn('[NanoBanana2 Vertex token] error:', e?.message);
   }
 
   // 2. Try Google AI Studio API Key with Nano Banana 2 models

@@ -450,8 +450,8 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
       fs.writeFileSync(path.join(projectDir, 'word_timestamps.json'), JSON.stringify(wordTimestamps, null, 2), 'utf-8');
     }
 
-    // 4. Parallel Nano Banana Lite 1:1 image generation (batches of 4 + per-image 55s timeout; no artificial inter-batch sleep unless retrying)
-    const BATCH_SIZE = 4;
+    // 4. Parallel Nano Banana Lite 1:1 image generation (batches of 3 to avoid Vertex 429 spikes + 75s timeout)
+    const BATCH_SIZE = 3;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const frameResults = new Array(sb.beats.length).fill(null);
     let generatedImageCount = 0;
@@ -484,7 +484,7 @@ export async function handleStoryBeatReel(req, res, deps = {}) {
               aspectRatio: '1:1',
               imageModel: 'gemini-3.1-flash-lite-image',
             }),
-            55000,
+            75000,
             `Nano Banana Lite beat ${beatNum}`
           );
           if (gen?.filePath && fs.existsSync(gen.filePath)) {
