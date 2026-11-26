@@ -8,8 +8,9 @@ import { resolveRedisUrl, isRedisReachable, createBullRedisConnection } from '..
 
 const HIGGSFIELD_MAGI2_ENDPOINT = 'https://api.higgsfield.ai/sand/magi-2/reference-to-video';
 const MAGI2_QUEUE_NAME = 'magi2-video-jobs';
-const POLL_INTERVAL_MS = 3500;
-const MAX_POLL_DURATION_MS = 15 * 60 * 1000; // 15 min ceiling for up to 30s 1080p clips
+const POLL_INTERVAL_MS = 8000; // Gentle 8s polling interval so we never hammer Higgsfield
+const MAX_POLL_DURATION_MS = 30 * 60 * 1000; // 30 min ceiling for queued / 30s 1080p renders
+const MAX_CONSECUTIVE_POLL_ERRORS = 10; // Tolerate transient network/5xx/429 hiccups
 const JOB_TTL_MS = 4 * 60 * 60 * 1000; // retain completed/failed state for 4h
 
 function sleep(ms) {
@@ -101,6 +102,8 @@ export class Magi2JobQueue {
         {
           connection: this.redisClient,
           concurrency: 1, // Strict Higgsfield MAGI-2 account concurrency limit = 1
+          lockDuration: 35 * 60 * 1000, // Keep lock alive for up to 35m long Higgsfield renders
+          stalledInterval: 120000,
         }
       );
 
@@ -137,6 +140,7 @@ export class Magi2JobQueue {
         statusUrl: record.statusUrl || null,
         cancelUrl: record.cancelUrl || null,
         videoUrl: record.videoUrl || null,
+        savedOnServer: Boolean(record.savedOnServer),
         error: record.error || null,
         aspectRatio: record.payload?.aspect_ratio || '16:9',
         duration: record.payload?.duration || 5,
@@ -349,24 +353,42 @@ export class Magi2JobQueue {
         throw new Error('Higgsfield MAGI-2 did not return a request_id or status_url.');
       }
 
-      // 2. Poll until terminal status
+      // 2. Poll patiently until terminal status (8s interval, up to 30m, tolerant of transient hiccups)
       const deadline = Date.now() + MAX_POLL_DURATION_MS;
+      let consecutiveErrors = 0;
       while (Date.now() < deadline) {
         if (record.canceled || record.status === 'canceled') return;
         await sleep(POLL_INTERVAL_MS);
         if (record.canceled || record.status === 'canceled') return;
 
-        const pollRes = await fetch(statusUrl, {
-          method: 'GET',
-          headers: { 'Authorization': `Key ${creds}` },
-        });
+        let pollRes;
+        try {
+          pollRes = await fetch(statusUrl, {
+            method: 'GET',
+            headers: { 'Authorization': `Key ${creds}` },
+          });
+        } catch (netErr) {
+          consecutiveErrors += 1;
+          console.warn(`[MAGI2-QUEUE] Transient poll network error (${consecutiveErrors}/${MAX_CONSECUTIVE_POLL_ERRORS}):`, netErr?.message || netErr);
+          if (consecutiveErrors >= MAX_CONSECUTIVE_POLL_ERRORS) {
+            throw new Error(`MAGI-2 status polling failed after ${MAX_CONSECUTIVE_POLL_ERRORS} network errors.`);
+          }
+          continue;
+        }
 
         if (!pollRes.ok) {
-          if (pollRes.status === 404 || pollRes.status >= 500) continue;
+          if (pollRes.status === 404 || pollRes.status === 429 || pollRes.status >= 500) {
+            consecutiveErrors += 1;
+            if (consecutiveErrors < MAX_CONSECUTIVE_POLL_ERRORS) {
+              if (pollRes.status === 429) await sleep(5000);
+              continue;
+            }
+          }
           const errTxt = await pollRes.text().catch(() => '');
           throw new Error(`MAGI-2 status check failed (${pollRes.status}): ${errTxt.slice(0, 180)}`);
         }
 
+        consecutiveErrors = 0;
         const pollJson = await pollRes.json();
         const st = String(pollJson?.status || '').toLowerCase();
 
@@ -407,7 +429,8 @@ export class Magi2JobQueue {
 
   async _finalizeSuccess(record, remoteVideoUrl) {
     let finalUrl = remoteVideoUrl;
-    // Persist generated MP4 permanently to R2 / Supabase storage if available
+    let savedOnServer = false;
+    // Persist generated 1080p MP4 permanently under users/<userId>/cinema/ & Supabase assets table
     try {
       if (typeof this._deps.uploadVideoToSupabase === 'function') {
         const dlRes = await fetch(remoteVideoUrl);
@@ -417,23 +440,31 @@ export class Magi2JobQueue {
           const storedUrl = await this._deps.uploadVideoToSupabase(
             buf,
             record.userId || 'anon',
-            'video/mp4',
-            record.projectId || 'default',
-            'cinema',
             record.payload?.aspect_ratio || '16:9',
-            record.payload?.prompt || 'MAGI-2 Reference Video'
+            'cinema',
+            record.payload?.prompt || 'MAGI-2 Reference Video',
+            'MAGI-2',
+            {
+              projectId: record.projectId || 'default',
+              project_id: record.projectId || 'default',
+              jobId: record.jobId,
+              requestId: record.requestId || null,
+              duration: record.payload?.duration || 5,
+            }
           );
           if (storedUrl && typeof storedUrl === 'string') {
             finalUrl = storedUrl;
+            savedOnServer = true;
           }
         }
       }
     } catch (persistErr) {
-      console.warn('[MAGI2-QUEUE] Video R2 persist fallback to provider URL:', persistErr?.message || persistErr);
+      console.warn('[MAGI2-QUEUE] Video storage persist fallback to provider URL:', persistErr?.message || persistErr);
     }
 
     record.status = 'completed';
     record.videoUrl = finalUrl;
+    record.savedOnServer = savedOnServer;
     record.updatedAt = Date.now();
     await this._syncRecordToRedis(record);
   }

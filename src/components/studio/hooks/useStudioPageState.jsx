@@ -794,8 +794,9 @@ export function useStudioPageState() {
   // Poll Seedance generation task until completed
   const pollMagi2Task = async (jobId, activePrompt, activeRatio, tempId) => {
     const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
-    for (let i = 0; i < 300; i++) {
-      await new Promise((r) => setTimeout(r, 4000));
+    // Patient 7s polling up to ~42 minutes (Higgsfield MAGI-2 queue + 1080p render takes time)
+    for (let i = 0; i < 360; i++) {
+      await new Promise((r) => setTimeout(r, 7000));
       try {
         const res = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`));
         if (!res.ok) continue;
@@ -840,21 +841,23 @@ export function useStudioPageState() {
               projectId: targetProj,
             };
             setGallery((prev) => prev.map((item) => (item.id === tempId ? completedAsset : item)));
-            try {
-              fetch(getApiUrl('/api/save-asset'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  url: completedAsset.url,
-                  type: 'video',
-                  prompt: completedAsset.prompt,
-                  engine: 'MAGI-2',
-                  aspect: completedAsset.aspectRatio,
-                  projectId: targetProj,
-                  userId,
-                }),
-              }).catch(() => {});
-            } catch (_) {}
+            if (!json.savedOnServer) {
+              try {
+                fetch(getApiUrl('/api/save-asset'), {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    url: completedAsset.url,
+                    type: 'video',
+                    prompt: completedAsset.prompt,
+                    engine: 'MAGI-2',
+                    aspect: completedAsset.aspectRatio,
+                    projectId: targetProj,
+                    userId,
+                  }),
+                }).catch(() => {});
+              } catch (_) {}
+            }
             try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (_) {}
             try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (_) {}
             if (typeof refreshShorts === 'function') refreshShorts(userId);

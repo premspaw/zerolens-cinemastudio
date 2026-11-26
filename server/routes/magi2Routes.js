@@ -248,6 +248,7 @@ export default function createMagi2Router(deps = {}) {
         queueMode: job.queueMode,
         videoUrl: job.videoUrl || null,
         url: job.videoUrl || null,
+        savedOnServer: Boolean(job.savedOnServer),
         error: job.error || null,
         engine: 'MAGI-2',
       });
