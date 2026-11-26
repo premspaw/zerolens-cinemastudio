@@ -30,7 +30,8 @@ export function SeedanceTab({
   updateCursorState,
   textareaRef,
   showRefBoard,
-  setShowRefBoard
+  setShowRefBoard,
+  renderPromptStudio
 }) {
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
   const maxImages = panelTab === 'seedance-2.5' ? 30 : 9;
@@ -268,85 +269,44 @@ export function SeedanceTab({
         )}
       </div>
 
-      {/* Prompt Card */}
-      <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] flex-1 flex flex-col gap-2 min-h-[170px] relative z-0">
-        <div className="flex items-center justify-between gap-2 shrink-0">
-          <label className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-            <Sparkles className="size-3.5 text-[#c8f135]" />
-            <span>Scene Prompt</span>
-          </label>
-          <div className="flex items-center gap-1.5 shrink-0">
+      {/* Prompt Card with inline @tag highlights & live @ mention autocomplete */}
+      {renderPromptStudio ? (
+        <div className="flex-1 flex flex-col gap-1.5 min-h-0">
+          {renderPromptStudio(
+            'Describe what happens in your scene. Type @ to tag loaded images, videos, or audio'
+          )}
+          <div className="flex items-center justify-between px-1 text-[10px]">
             <button
               type="button"
-              onClick={handleAiWritePrompt}
-              disabled={isAiWriting}
-              title={
-                String(localPrompt || '').trim()
-                  ? "Expand your basic prompt with AI"
-                  : "Type a short idea or basic prompt first, then click Write with AI"
-              }
-              className={cn(
-                "px-2.5 py-1 rounded-full bg-neutral-950/90 hover:bg-neutral-800 border text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50",
-                String(localPrompt || '').trim()
-                  ? "border-[#c8f135]/35 text-neutral-100 hover:text-white hover:border-[#c8f135]/60"
-                  : "border-white/[0.08] text-neutral-400 hover:text-neutral-200"
-              )}
+              onClick={() => setShowRefBoard(!showRefBoard)}
+              className="font-mono text-neutral-400 hover:text-[#c8f135] transition-colors cursor-pointer"
             >
-              {isAiWriting ? (
-                <>
-                  <Loader2 className="size-2.5 animate-spin text-[#c8f135]" />
-                  <span>Writing…</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="size-2.5 text-[#c8f135]" />
-                  <span>Write with AI</span>
-                </>
-              )}
+              @ Reference Vault
             </button>
-            {isMobileKeyboardOpen && (
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  textareaRef?.current?.blur();
-                  if (document.activeElement && typeof document.activeElement.blur === 'function') {
-                    document.activeElement.blur();
-                  }
-                }}
-                className="md:hidden px-2.5 py-1 rounded-full bg-[#c8f135] text-black text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Check className="size-2.5 stroke-[3]" />
-                <span>Done</span>
-              </button>
-            )}
           </div>
         </div>
-
-        <textarea
-          ref={textareaRef}
-          value={localPrompt}
-          onChange={handlePromptChange}
-          onBlur={handlePromptBlur}
-          onSelect={updateCursorState}
-          onKeyUp={updateCursorState}
-          onMouseUp={updateCursorState}
-          placeholder="Describe what happens in your scene. Type @ to tag loaded images, videos, or audio"
-          rows={5}
-          className="w-full flex-1 bg-neutral-950/85 border border-white/[0.08] focus:border-[#c8f135]/70 rounded-xl p-2.5 text-[16px] md:text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed caret-[#c8f135] min-h-[120px] select-text touch-manipulation transition-colors"
-        />
-
-        <div className="flex items-center justify-between text-[10px]">
-          <button
-            type="button"
-            onClick={() => setShowRefBoard(!showRefBoard)}
-            className="font-mono text-neutral-400 hover:text-[#c8f135] transition-colors cursor-pointer"
-          >
-            @ Reference Vault
-          </button>
-          <span className="font-mono text-neutral-500 tabular-nums">{localPrompt.length}</span>
+      ) : (
+        <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] flex-1 flex flex-col gap-2 min-h-[170px] relative z-0">
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <label className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
+              <Sparkles className="size-3.5 text-[#c8f135]" />
+              <span>Scene Prompt</span>
+            </label>
+          </div>
+          <textarea
+            ref={textareaRef}
+            value={localPrompt}
+            onChange={handlePromptChange}
+            onBlur={handlePromptBlur}
+            onSelect={updateCursorState}
+            onKeyUp={updateCursorState}
+            onMouseUp={updateCursorState}
+            placeholder="Describe what happens in your scene. Type @ to tag loaded images, videos, or audio"
+            rows={5}
+            className="w-full flex-1 bg-neutral-950/85 border border-white/[0.08] focus:border-[#c8f135]/70 rounded-xl p-2.5 text-[16px] md:text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed caret-[#c8f135] min-h-[120px] select-text touch-manipulation transition-colors"
+          />
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -179,6 +179,7 @@ export const SidePanel = React.memo((props) => {
             setGenerateAudio={setGenerateAudio}
             showRefBoard={showRefBoard}
             setShowRefBoard={setShowRefBoard}
+            renderPromptStudio={renderPromptStudioWrapper}
           />
         ) : panelTab === 'omni-multi' ? (
           <OmniMultiTab
