@@ -63,17 +63,17 @@ export function PromptStudio({
       if (!isTag) return <React.Fragment key={idx}>{part}</React.Fragment>;
       const isLoaded = loadedTagSet.has(part.toLowerCase());
       return (
-        <mark
+        <span
           key={idx}
           className={cn(
-            'rounded-[4px] bg-transparent text-transparent',
+            'rounded-[3px] px-[1px] -mx-[1px]',
             isLoaded
-              ? 'bg-[#c8f135]/22 ring-1 ring-[#c8f135]/55'
-              : 'bg-amber-400/20 ring-1 ring-amber-400/45'
+              ? 'bg-[#c8f135]/[0.12] text-[#d9ff52] shadow-[inset_0_-1px_0_rgba(200,241,53,0.45)]'
+              : 'bg-amber-400/[0.10] text-amber-300 shadow-[inset_0_-1px_0_rgba(251,191,36,0.4)]'
           )}
         >
           {part}
-        </mark>
+        </span>
       );
     });
   }, [localPrompt, loadedTagSet]);
@@ -217,11 +217,11 @@ export function PromptStudio({
 
         <div className="relative w-full flex-1 flex flex-col rounded-xl bg-neutral-950/85 border border-white/[0.08] focus-within:border-[#c8f135]/70 transition-colors overflow-hidden">
           <div className="relative w-full flex-1 min-h-[116px] flex flex-col">
-            {/* Synchronized inline tag highlight backdrop */}
+            {/* Synchronized inline tag highlight layer (matches dark studio surface seamlessly) */}
             <div
               ref={highlightBackdropRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 overflow-hidden p-2.5 text-[16px] md:text-xs leading-relaxed whitespace-pre-wrap break-words text-transparent select-none"
+              className="pointer-events-none absolute inset-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2.5 text-[16px] md:text-xs leading-relaxed whitespace-pre-wrap break-words text-neutral-100 select-none"
             >
               {highlightedNodes}
               {'\n'}
@@ -237,7 +237,7 @@ export function PromptStudio({
               onMouseUp={updateCursorState}
               placeholder={placeholderText}
               rows={5}
-              className="relative z-10 w-full flex-1 bg-transparent p-2.5 text-[16px] md:text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed caret-[#c8f135] selection:bg-[#c8f135]/30 selection:text-white min-h-[116px] select-text touch-manipulation"
+              className="relative z-10 w-full flex-1 bg-transparent p-2.5 text-[16px] md:text-xs text-transparent placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed caret-[#c8f135] selection:bg-[#c8f135]/25 selection:text-transparent min-h-[116px] select-text touch-manipulation"
             />
           </div>
 
