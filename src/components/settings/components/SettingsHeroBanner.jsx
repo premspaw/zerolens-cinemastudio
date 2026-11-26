@@ -23,9 +23,9 @@ export default function SettingsHeroBanner({
 
   return (
     <section className="rounded-2xl border border-white/[0.08] bg-[#11131A] p-4 sm:px-6 sm:py-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start justify-between gap-3 sm:items-center">
         {/* Identity */}
-        <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
           <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#D5FF40]/35 bg-[#171A24] sm:size-12">
             {profile?.avatar_url ? (
               <img
@@ -87,18 +87,16 @@ export default function SettingsHeroBanner({
           </div>
         </div>
 
-        {/* Admin Audit Action (Shorts balance & Buy Shorts now live inside the Shorts Energy Card) */}
+        {/* Admin Audit Action — tucked inline at top-right on mobile & desktop */}
         {isAdmin && (
-          <div className="flex items-center justify-end">
-            <button
-              type="button"
-              onClick={() => setShowAuditModal(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-[#181C26] px-3 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-red-400/40 hover:text-red-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
-            >
-              <Shield className="size-3.5" />
-              <span>Audit</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowAuditModal(true)}
+            className="inline-flex shrink-0 min-h-[34px] sm:min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-[#181C26] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-zinc-200 transition-colors hover:border-red-400/40 hover:text-red-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+          >
+            <Shield className="size-3.5" />
+            <span>Audit</span>
+          </button>
         )}
       </div>
     </section>
