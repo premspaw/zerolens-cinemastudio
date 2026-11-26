@@ -158,7 +158,8 @@ export async function fetchReferenceVideoFromUrl(rawUrl) {
 export async function directReference({ analyze, beats, video }) {
   if (!Array.isArray(beats) || !beats.length) throw Error('Empty script');
   const preferredModels = [...new Set([
-    process.env.ARGON_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-argon',
+    process.env.PRIMARY_MODEL || 'gemini-4-hydrogen',
+    process.env.VIDEO_DIRECTOR_MODEL || 'gemini-4-neon',
     process.env.GEMINI_VISION_MODEL || 'gemini-3.1-pro-preview',
     process.env.GEMINI_2_5_FLASH_MODEL || 'gemini-2.5-flash',
   ].filter(Boolean))];

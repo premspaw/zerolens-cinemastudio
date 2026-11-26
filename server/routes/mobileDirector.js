@@ -181,7 +181,7 @@ export function mountMobileDirector(router, { root, getSession, updateSession, a
     try {
       const { callVertexGenerateContent } = await import('../lib/vertexClient.js');
 
-      const masterBrainModel = process.env.ARGON_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-argon';
+      const masterBrainModel = process.env.PRIMARY_MODEL || 'gemini-4-hydrogen';
 
       const prompt = `You are Aragon 4, Master Brain and Executive Director of ZeroLens.
 You are actively directing a performer on camera in real-time for Beat ${(Number(beatIndex) || 0) + 1}.

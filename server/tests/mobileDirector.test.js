@@ -24,7 +24,7 @@ function makeHarness({ analyze, project = 'test-proj', location = 'us-central1',
     root,
     getSession,
     updateSession,
-    analyze: analyze || (async () => ({ text: '{"cues":[]}', modelUsed: 'gemini-4-argon' })),
+    analyze: analyze || (async () => ({ text: '{"cues":[]}', modelUsed: 'gemini-4-hydrogen' })),
     project,
     location,
   });
@@ -56,7 +56,7 @@ async function withServer(app, fn) {
   }
 }
 
-test('directReference uses Aragon model, preserves beat order/timing, and validates cues', async () => {
+test('directReference uses Hydrogen primary model, preserves beat order/timing, and validates cues', async () => {
   const seenModels = [];
   const beats = [
     { id: 1, spokenLine: 'नमस्ते दोस्तों', deliveryCue: 'Warm smile', durationSec: 3 },
@@ -78,7 +78,7 @@ test('directReference uses Aragon model, preserves beat order/timing, and valida
       };
     },
   });
-  assert.equal(seenModels[0], process.env.ARGON_MODEL || process.env.PRIMARY_MODEL || 'gemini-4-argon');
+  assert.equal(seenModels[0], process.env.PRIMARY_MODEL || 'gemini-4-hydrogen');
   assert.equal(cues.length, 2);
   assert.deepEqual(cues.map((c) => [c.start, c.end]), [[0, 3], [3, 8]]);
   assert.equal(cues[0].pose, 'center');
