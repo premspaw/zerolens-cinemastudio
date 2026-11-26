@@ -242,23 +242,26 @@ export function PromptStudio({
           </div>
 
           <div className="px-3 py-1.5 bg-black/30 border-t border-white/[0.05] flex items-center justify-between gap-2 text-[10px] select-none">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               {detectedTags.length > 0 ? (
-                detectedTags.map((t) => (
-                  <span
-                    key={t.label.toLowerCase()}
-                    title={t.loaded ? `${t.label} linked to uploaded reference` : `${t.label} referenced in prompt (upload matching asset)`}
-                    className={cn(
-                      'inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold shrink-0 border',
-                      t.loaded
-                        ? 'bg-[#c8f135]/15 text-[#d9ff52] border-[#c8f135]/40'
-                        : 'bg-amber-500/12 text-amber-300 border-amber-400/35'
-                    )}
-                  >
-                    <span className={cn('size-1.5 rounded-full', t.loaded ? 'bg-[#c8f135]' : 'bg-amber-400')} />
-                    <span>{t.label}</span>
-                  </span>
-                ))
+                (() => {
+                  const linkedCount = detectedTags.filter((t) => t.loaded).length;
+                  const allLinked = linkedCount === detectedTags.length;
+                  return (
+                    <span
+                      title={detectedTags.map((t) => t.label).join(', ')}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 font-mono text-[10px] font-medium truncate',
+                        allLinked ? 'text-[#c8f135]/90' : 'text-amber-300/90'
+                      )}
+                    >
+                      <span className={cn('size-1.5 rounded-full shrink-0', allLinked ? 'bg-[#c8f135]' : 'bg-amber-400')} />
+                      <span>
+                        {linkedCount}/{detectedTags.length} {detectedTags.length === 1 ? 'ref' : 'refs'} linked
+                      </span>
+                    </span>
+                  );
+                })()
               ) : (
                 <>
                   {firstPreview && (
