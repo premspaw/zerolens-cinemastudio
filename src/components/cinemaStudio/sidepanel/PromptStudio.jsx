@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Sparkles, Loader2, Wand2, Video, Music, Check } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
+
+const TAG_REGEX = /(@(?:image|video|audio)\d+|@(?:first_frame|last_frame)|<(?:FIRST_FRAME|LAST_FRAME|START_FRAME|IMAGE_REF_\d+)>)/gi;
 
 export function PromptStudio({
   placeholderText,
@@ -23,6 +25,65 @@ export function PromptStudio({
   insertTagAtCursor
 }) {
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
+  const highlightBackdropRef = useRef(null);
+
+  const loadedTagSet = useMemo(() => {
+    const set = new Set();
+    (availableMentionItems || []).forEach((item) => {
+      if (item?.name && item?.imageUrl) {
+        const clean = String(item.name).toLowerCase();
+        set.add(clean.startsWith('@') || clean.startsWith('<') ? clean : `@${clean}`);
+      }
+    });
+    return set;
+  }, [availableMentionItems]);
+
+  const detectedTags = useMemo(() => {
+    const text = String(localPrompt || '');
+    const seen = new Map();
+    let match;
+    const re = new RegExp(TAG_REGEX.source, 'gi');
+    while ((match = re.exec(text)) !== null) {
+      const raw = match[0];
+      const key = raw.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, { label: raw, loaded: loadedTagSet.has(key) });
+      }
+    }
+    return Array.from(seen.values());
+  }, [localPrompt, loadedTagSet]);
+
+  const highlightedNodes = useMemo(() => {
+    const text = String(localPrompt || '');
+    if (!text) return null;
+    const parts = text.split(TAG_REGEX);
+    return parts.map((part, idx) => {
+      if (!part) return null;
+      const isTag = new RegExp(`^${TAG_REGEX.source}$`, 'i').test(part);
+      if (!isTag) return <React.Fragment key={idx}>{part}</React.Fragment>;
+      const isLoaded = loadedTagSet.has(part.toLowerCase());
+      return (
+        <mark
+          key={idx}
+          className={cn(
+            'rounded-[4px] bg-transparent text-transparent',
+            isLoaded
+              ? 'bg-[#c8f135]/22 ring-1 ring-[#c8f135]/55'
+              : 'bg-amber-400/20 ring-1 ring-amber-400/45'
+          )}
+        >
+          {part}
+        </mark>
+      );
+    });
+  }, [localPrompt, loadedTagSet]);
+
+  const syncScroll = (e) => {
+    if (highlightBackdropRef.current) {
+      highlightBackdropRef.current.scrollTop = e.target.scrollTop;
+      highlightBackdropRef.current.scrollLeft = e.target.scrollLeft;
+    }
+  };
 
   return (
     <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] flex-1 flex flex-col gap-2 min-h-[170px]">
@@ -155,37 +216,69 @@ export function PromptStudio({
         )}
 
         <div className="relative w-full flex-1 flex flex-col rounded-xl bg-neutral-950/85 border border-white/[0.08] focus-within:border-[#c8f135]/70 transition-colors overflow-hidden">
-          <textarea
-            ref={textareaRef}
-            value={localPrompt}
-            onChange={handlePromptChange}
-            onBlur={handlePromptBlur}
-            onSelect={updateCursorState}
-            onKeyUp={updateCursorState}
-            onMouseUp={updateCursorState}
-            placeholder={placeholderText}
-            rows={5}
-            className="w-full flex-1 bg-transparent p-2.5 text-[16px] md:text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed caret-[#c8f135] selection:bg-[#c8f135]/30 selection:text-white min-h-[116px] select-text touch-manipulation"
-          />
+          <div className="relative w-full flex-1 min-h-[116px] flex flex-col">
+            {/* Synchronized inline tag highlight backdrop */}
+            <div
+              ref={highlightBackdropRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden p-2.5 text-[16px] md:text-xs leading-relaxed whitespace-pre-wrap break-words text-transparent select-none"
+            >
+              {highlightedNodes}
+              {'\n'}
+            </div>
+            <textarea
+              ref={textareaRef}
+              value={localPrompt}
+              onChange={handlePromptChange}
+              onBlur={handlePromptBlur}
+              onScroll={syncScroll}
+              onSelect={updateCursorState}
+              onKeyUp={updateCursorState}
+              onMouseUp={updateCursorState}
+              placeholder={placeholderText}
+              rows={5}
+              className="relative z-10 w-full flex-1 bg-transparent p-2.5 text-[16px] md:text-xs text-white placeholder-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed caret-[#c8f135] selection:bg-[#c8f135]/30 selection:text-white min-h-[116px] select-text touch-manipulation"
+            />
+          </div>
 
-          <div className="px-3 py-1.5 bg-black/30 border-t border-white/[0.05] flex items-center justify-between text-[10px] select-none">
-            <div className="flex items-center gap-2 truncate">
-              {firstPreview && (
-                <span className="flex items-center gap-1 text-cyan-300 font-medium">
-                  <span className="size-1.5 rounded-full bg-cyan-400" />
-                  <span>Start Frame</span>
-                </span>
-              )}
-              {lastPreview && (
-                <span className="flex items-center gap-1 text-[#c8f135] font-medium">
-                  <span className="size-1.5 rounded-full bg-[#c8f135]" />
-                  <span>End Frame</span>
-                </span>
-              )}
-              {!lastPreview && !firstPreview && (
-                <span className="text-neutral-500 truncate">
-                  Type <code className="text-[#c8f135] font-mono">@</code> to tag references
-                </span>
+          <div className="px-3 py-1.5 bg-black/30 border-t border-white/[0.05] flex items-center justify-between gap-2 text-[10px] select-none">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+              {detectedTags.length > 0 ? (
+                detectedTags.map((t) => (
+                  <span
+                    key={t.label.toLowerCase()}
+                    title={t.loaded ? `${t.label} linked to uploaded reference` : `${t.label} referenced in prompt (upload matching asset)`}
+                    className={cn(
+                      'inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold shrink-0 border',
+                      t.loaded
+                        ? 'bg-[#c8f135]/15 text-[#d9ff52] border-[#c8f135]/40'
+                        : 'bg-amber-500/12 text-amber-300 border-amber-400/35'
+                    )}
+                  >
+                    <span className={cn('size-1.5 rounded-full', t.loaded ? 'bg-[#c8f135]' : 'bg-amber-400')} />
+                    <span>{t.label}</span>
+                  </span>
+                ))
+              ) : (
+                <>
+                  {firstPreview && (
+                    <span className="flex items-center gap-1 text-cyan-300 font-medium shrink-0">
+                      <span className="size-1.5 rounded-full bg-cyan-400" />
+                      <span>Start Frame</span>
+                    </span>
+                  )}
+                  {lastPreview && (
+                    <span className="flex items-center gap-1 text-[#c8f135] font-medium shrink-0">
+                      <span className="size-1.5 rounded-full bg-[#c8f135]" />
+                      <span>End Frame</span>
+                    </span>
+                  )}
+                  {!lastPreview && !firstPreview && (
+                    <span className="text-neutral-500 truncate">
+                      Type <code className="text-[#c8f135] font-mono">@</code> to tag references
+                    </span>
+                  )}
+                </>
               )}
             </div>
             <span className="text-neutral-500 shrink-0 font-mono tabular-nums">
