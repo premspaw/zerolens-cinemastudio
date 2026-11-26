@@ -16,6 +16,8 @@ export function GalleryPickerModal({
   handlePickSeedanceImage,
   handlePickRemixImage,
   handlePickSeedanceVideo,
+  handlePickMagi2Image,
+  handlePickMagi2Video,
   handlePickMotionSubject,
   handlePickMotionVideo,
   handlePickGalleryImage,
@@ -23,8 +25,8 @@ export function GalleryPickerModal({
 }) {
   if (!galleryPickerSlot) return null;
 
-  const isImg = galleryPickerSlot.type === 'image' || galleryPickerSlot.type === 'seedance_image' || galleryPickerSlot.type === 'remix_image' || galleryPickerSlot.type === 'first' || galleryPickerSlot.type === 'seedance_first' || galleryPickerSlot.type === 'last' || galleryPickerSlot.type === 'seedance_last' || galleryPickerSlot.type === 'motion_subject';
-  const isMotionVideo = galleryPickerSlot.type === 'motion_video';
+  const isImg = galleryPickerSlot.type === 'image' || galleryPickerSlot.type === 'seedance_image' || galleryPickerSlot.type === 'magi2_image' || galleryPickerSlot.type === 'remix_image' || galleryPickerSlot.type === 'first' || galleryPickerSlot.type === 'seedance_first' || galleryPickerSlot.type === 'last' || galleryPickerSlot.type === 'seedance_last' || galleryPickerSlot.type === 'motion_subject';
+  const isMotionVideo = galleryPickerSlot.type === 'motion_video' || galleryPickerSlot.type === 'magi2_video';
   const isSeedanceVid = galleryPickerSlot.type === 'seedance_video';
 
   const items = gallery.filter(item => isImg ? item.type === 'image' : item.type === 'video');
@@ -122,6 +124,10 @@ export function GalleryPickerModal({
                           handlePickSeedanceLastFrame(item);
                         } else if (galleryPickerSlot.type === 'seedance_image') {
                           handlePickSeedanceImage(item, galleryPickerSlot.slotIdx);
+                        } else if (galleryPickerSlot.type === 'magi2_image') {
+                          handlePickMagi2Image?.(item);
+                        } else if (galleryPickerSlot.type === 'magi2_video') {
+                          handlePickMagi2Video?.(item);
                         } else if (galleryPickerSlot.type === 'remix_image') {
                           handlePickRemixImage(item, galleryPickerSlot.slotIdx);
                         } else if (galleryPickerSlot.type === 'seedance_video') {

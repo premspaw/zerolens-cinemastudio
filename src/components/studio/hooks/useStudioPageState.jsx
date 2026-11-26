@@ -792,6 +792,92 @@ export function useStudioPageState() {
   const canGenerate = userCredits >= requiredCredits;
 
   // Poll Seedance generation task until completed
+  const pollMagi2Task = async (jobId, activePrompt, activeRatio, tempId) => {
+    const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      try {
+        const res = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`));
+        if (!res.ok) continue;
+        const json = await res.json();
+        const st = String(json.status || '').toLowerCase();
+
+        if (st === 'queued' && json.queuePosition > 0) {
+          setGallery((prev) =>
+            prev.map((item) =>
+              item.id === tempId
+                ? { ...item, statusLabel: `Queued (#${json.queuePosition})` }
+                : item
+            )
+          );
+        } else if (st === 'in_progress') {
+          setGallery((prev) =>
+            prev.map((item) =>
+              item.id === tempId
+                ? { ...item, statusLabel: 'Rendering 1080p' }
+                : item
+            )
+          );
+        }
+
+        if (st === 'completed') {
+          const url = json.videoUrl || json.url;
+          if (url) {
+            const completedAsset = {
+              id: tempId || `magi2_${Date.now()}`,
+              type: 'video',
+              url,
+              prompt: activePrompt || 'MAGI-2 Reference Video',
+              name: activePrompt?.slice(0, 30) || 'MAGI-2 Video',
+              engine: 'MAGI-2',
+              aspectRatio: activeRatio,
+              aspect: activeRatio,
+              timestamp: Date.now(),
+              createdAt: Date.now(),
+              status: 'completed',
+              folder: 'studio',
+              category: 'generation',
+              projectId: targetProj,
+            };
+            setGallery((prev) => prev.map((item) => (item.id === tempId ? completedAsset : item)));
+            try {
+              fetch(getApiUrl('/api/save-asset'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  url: completedAsset.url,
+                  type: 'video',
+                  prompt: completedAsset.prompt,
+                  engine: 'MAGI-2',
+                  aspect: completedAsset.aspectRatio,
+                  projectId: targetProj,
+                  userId,
+                }),
+              }).catch(() => {});
+            } catch (_) {}
+            try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (_) {}
+            try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (_) {}
+            if (typeof refreshShorts === 'function') refreshShorts(userId);
+            useAppStore.getState().showToast?.('MAGI-2 1080p video rendered!', 'success');
+            return;
+          }
+        }
+
+        if (st === 'failed' || st === 'canceled') {
+          const errMsg = sanitizeUserErrorMessage(json.error || 'MAGI-2 generation failed.');
+          setGallery((prev) =>
+            prev.map((item) =>
+              item.id === tempId ? { ...item, loading: false, status: 'failed', error: errMsg } : item
+            )
+          );
+          if (typeof refreshShorts === 'function') refreshShorts(userId);
+          useAppStore.getState().showToast?.(errMsg, 'error');
+          return;
+        }
+      } catch (_) {}
+    }
+  };
+
   const pollSeedanceTask = async (taskId, activePrompt, activeRatio, engine, tempId) => {
     const engineLabel = (engine.includes('vortex') || engine.includes('wan') || engine.includes('flash-pro'))
       ? 'Flash Pro'
@@ -1745,6 +1831,49 @@ export function useStudioPageState() {
             if (showToast) showToast("Motion Control Easy video rendered successfully!", "success");
             return;
           }
+        }
+
+        if (engineToUse === 'magi-2') {
+          const resp = await fetch(getApiUrl('/api/magi2/generate'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: promptToUse || '',
+              image_urls: customOptions?.image_urls || [],
+              video_urls: customOptions?.video_urls || [],
+              audio_urls: customOptions?.audio_urls || [],
+              duration: Math.max(4, Math.min(30, Number(activeDuration) || 5)),
+              aspect_ratio: activeRatio || '16:9',
+              generate_audio: activeAudio !== false,
+              seed: customOptions?.seed,
+              userId,
+              projectId: activeProjectId || 'default',
+            }),
+          });
+
+          if (!resp.ok) {
+            const errText = await resp.text();
+            let parsedError = `MAGI-2 failed (${resp.status})`;
+            try {
+              const parsed = JSON.parse(errText);
+              if (parsed.error) parsedError = parsed.error;
+            } catch (_) {}
+            throw new Error(parsedError);
+          }
+
+          const data = await resp.json();
+          if (typeof refreshShorts === 'function') refreshShorts(userId);
+          if (data.jobId) {
+            if (showToast) {
+              const qMsg = data.queuePosition > 0
+                ? `MAGI-2 queued (#${data.queuePosition} in FIFO queue).`
+                : 'MAGI-2 1080p generation started!';
+              showToast(qMsg, 'success');
+            }
+            pollMagi2Task(data.jobId, promptToUse, activeRatio, tempId);
+            return;
+          }
+          throw new Error('MAGI-2 did not return a jobId.');
         }
 
         if (isSeedance) {

@@ -55,6 +55,17 @@ export function SidePanelTabs({
       },
     },
     {
+      id: 'magi-2',
+      label: 'MAGI-2',
+      onClick: () => {
+        setPanelTab('magi-2');
+        setActiveTab('video');
+        setActiveEngine('magi-2');
+        setResolution('1080p');
+        if (duration < 4 || duration > 30) setDuration(5);
+      },
+    },
+    {
       id: 'transition',
       label: 'Transition',
       onClick: () => {

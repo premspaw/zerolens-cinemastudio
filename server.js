@@ -1834,6 +1834,7 @@ import createImageRouter from './server/routes/imageRoutes.js';
 import createVideoRouter from './server/routes/videoRoutes.js';
 import createOmniRouter from './server/routes/omniRoutes.js';
 import createSeedanceRouter from './server/routes/seedanceRoutes.js';
+import createMagi2Router from './server/routes/magi2Routes.js';
 import createUgcRouter from './server/routes/ugcRoutes.js';
 import createForgeRouter from './server/routes/forgeRoutes.js';
 import createCarouselRouter from './server/routes/carouselRoutes.js';
@@ -1966,6 +1967,9 @@ app.use('/api', createOmniRouter(deps));
 // ── Seedance ─────────────────────────────────────────────────────────────────
 app.use('/api/seedance', createSeedanceRouter(deps)); // frontend: /api/seedance/*
 app.use('/api', createSeedanceRouter(deps));          // legacy: /api/seedance-* or direct
+
+// ── MAGI-2 (Higgsfield Reference-to-Video, BullMQ concurrency: 1) ────────────
+app.use('/api/magi2', createMagi2Router(deps));
 
 // ── UGC Studio ───────────────────────────────────────────────────────────────
 app.use('/api/ugc', createUgcRouter(deps));           // frontend: /api/ugc/*

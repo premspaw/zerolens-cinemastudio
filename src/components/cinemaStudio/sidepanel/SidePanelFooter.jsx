@@ -14,8 +14,10 @@ export function SidePanelFooter({
   triggerGenerateOmni,
   triggerGenerateRemix,
   triggerGenerateSeedance,
+  triggerGenerateMagi2,
   triggerGenerateMotion,
   triggerGenerateVeo,
+  magi2RefCount = 0,
   motionRefVideoPreview,
   motionRefVideo,
   videoPreview,
@@ -34,7 +36,9 @@ export function SidePanelFooter({
 }) {
   const isDisabled =
     isCooldown || isBusy || (
-      panelTab === 'remix'
+      panelTab === 'magi-2'
+        ? (magi2RefCount === 0 || userCredits < calculatedCredits)
+        : panelTab === 'remix'
         ? (!motionRefVideoPreview && !motionRefVideo && !videoPreview) || (!promptText && !omniPromptText && !localPrompt)
         : panelTab === 'motion'
         ? (!motionSubjectPreview && !motionSubjectImage) || (!motionRefVideoPreview && !motionRefVideo)
@@ -46,11 +50,13 @@ export function SidePanelFooter({
         : !canGenerate
     );
 
-  const isSeedanceTab = panelTab === 'seedance' || panelTab === 'seedance-2.5';
+  const isSeedanceTab = panelTab === 'seedance' || panelTab === 'seedance-2.5' || panelTab === 'magi-2';
 
   const handleClick = () => {
     if (isDisabled) return;
-    if (panelTab === 'omni-multi' && (extensionSourceVideo || useAppStore.getState().extensionSourceVideo)) {
+    if (panelTab === 'magi-2') {
+      triggerGenerateMagi2?.();
+    } else if (panelTab === 'omni-multi' && (extensionSourceVideo || useAppStore.getState().extensionSourceVideo)) {
       triggerGenerateOmni();
     } else if (panelTab === 'remix') {
       triggerGenerateRemix();

@@ -215,6 +215,135 @@ export function useSidePanelState(props) {
     if (storeSetRemixEngine) storeSetRemixEngine(val);
   }, [storeSetRemixEngine]);
 
+  // ── MAGI-2 MULTIMODAL REFERENCE STATES (10 Images, 5 Videos 2-30s, 5 Audios 2-30s, Optional Seed) ──
+  const [magi2Images, setMagi2Images] = useState([]);
+  const [magi2Videos, setMagi2Videos] = useState([]);
+  const [magi2Audios, setMagi2Audios] = useState([]);
+  const [magi2Seed, setMagi2Seed] = useState('');
+  const magi2ImageInputRef = useRef(null);
+  const magi2VideoInputRef = useRef(null);
+  const magi2AudioInputRef = useRef(null);
+
+  const handleMagi2ImageSelect = (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    const showToast = useAppStore.getState().showToast;
+    const remaining = Math.max(0, 10 - magi2Images.length);
+    const toAdd = files.slice(0, remaining);
+    const urls = [];
+    for (const file of toAdd) {
+      if (file.size > 30 * 1024 * 1024) {
+        showToast?.(`"${file.name}" exceeds 30 MB image limit.`, 'error');
+        continue;
+      }
+      urls.push(URL.createObjectURL(file));
+    }
+    if (urls.length > 0) {
+      setMagi2Images((prev) => [...prev, ...urls].slice(0, 10));
+      showToast?.(`Added ${urls.length} MAGI-2 image reference${urls.length > 1 ? 's' : ''}.`, 'success');
+    }
+  };
+
+  const handleMagi2VideoSelect = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const showToast = useAppStore.getState().showToast;
+    if (magi2Videos.length >= 5) {
+      showToast?.('MAGI-2 supports up to 5 reference videos.', 'error');
+      return;
+    }
+    if (file.size > 200 * 1024 * 1024) {
+      showToast?.('Reference video must be 200 MB or smaller.', 'error');
+      return;
+    }
+    const objUrl = URL.createObjectURL(file);
+    const probe = document.createElement('video');
+    probe.preload = 'metadata';
+    probe.src = objUrl;
+    probe.onloadedmetadata = () => {
+      const dur = Math.round((probe.duration || 0) * 10) / 10;
+      const existingTotal = magi2Videos.reduce((acc, v) => acc + (Number(v.duration) || 0), 0);
+      if (dur > 0 && (dur < 2 || dur > 30)) {
+        URL.revokeObjectURL(objUrl);
+        showToast?.(`MAGI-2 reference videos must be 2–30s (${dur}s detected).`, 'error');
+        return;
+      }
+      if (existingTotal + dur > 30.5) {
+        URL.revokeObjectURL(objUrl);
+        showToast?.(`Total reference video duration cannot exceed 30s (${Math.round((existingTotal + dur) * 10) / 10}s).`, 'error');
+        return;
+      }
+      setMagi2Videos((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, 5));
+      showToast?.(`Added MAGI-2 reference video (${dur || '?'}s).`, 'success');
+    };
+    probe.onerror = () => {
+      setMagi2Videos((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, 5));
+    };
+  };
+
+  const handleMagi2AudioSelect = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const showToast = useAppStore.getState().showToast;
+    if (magi2Audios.length >= 5) {
+      showToast?.('MAGI-2 supports up to 5 reference audio clips.', 'error');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      showToast?.('Reference audio must be 15 MB or smaller (MP3/WAV).', 'error');
+      return;
+    }
+    const objUrl = URL.createObjectURL(file);
+    const probe = document.createElement('audio');
+    probe.preload = 'metadata';
+    probe.src = objUrl;
+    probe.onloadedmetadata = () => {
+      const dur = Math.round((probe.duration || 0) * 10) / 10;
+      const existingTotal = magi2Audios.reduce((acc, a) => acc + (Number(a.duration) || 0), 0);
+      if (dur > 0 && (dur < 2 || dur > 30)) {
+        URL.revokeObjectURL(objUrl);
+        showToast?.(`MAGI-2 audio clips must be 2–30s (${dur}s detected).`, 'error');
+        return;
+      }
+      if (existingTotal + dur > 30.5) {
+        URL.revokeObjectURL(objUrl);
+        showToast?.(`Total reference audio duration cannot exceed 30s (${Math.round((existingTotal + dur) * 10) / 10}s).`, 'error');
+        return;
+      }
+      setMagi2Audios((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, 5));
+      showToast?.(`Added MAGI-2 audio clip (${dur || '?'}s).`, 'success');
+    };
+    probe.onerror = () => {
+      setMagi2Audios((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, 5));
+    };
+  };
+
+  const handleRemoveMagi2Image = (idx) => setMagi2Images((prev) => prev.filter((_, i) => i !== idx));
+  const handleRemoveMagi2Video = (idx) => setMagi2Videos((prev) => prev.filter((_, i) => i !== idx));
+  const handleRemoveMagi2Audio = (idx) => setMagi2Audios((prev) => prev.filter((_, i) => i !== idx));
+
+  const handlePickMagi2Image = (item) => {
+    if (!item?.url) return;
+    setMagi2Images((prev) => (prev.length < 10 ? [...prev, item.url] : prev));
+    setGalleryPickerSlot(null);
+    useAppStore.getState().showToast?.('Added gallery image to MAGI-2!', 'success');
+  };
+
+  const handlePickMagi2Video = (item) => {
+    if (!item?.url) return;
+    const dur = Number(item.duration) || 5;
+    if (dur > 30.5) {
+      useAppStore.getState().showToast?.(`MAGI-2 reference videos must be 30s or shorter (${dur}s).`, 'error');
+      return;
+    }
+    setMagi2Videos((prev) => (prev.length < 5 ? [...prev, { url: item.url, duration: dur, name: item.name || 'Video' }] : prev));
+    setGalleryPickerSlot(null);
+    useAppStore.getState().showToast?.('Added gallery video to MAGI-2!', 'success');
+  };
+
   // ── SEEDANCE MULTIMODAL STATES (Supports up to 30 Images, 3 Videos, 3 Audios, First/Last Frame) ──
   const [seedanceSubModel, setSeedanceSubModel] = useState('seedance-fast');
   const [seedanceImages, setSeedanceImages] = useState(Array(30).fill(''));
@@ -1630,6 +1759,46 @@ export function useSidePanelState(props) {
     });
   };
 
+  const triggerGenerateMagi2 = async () => {
+    if (isCooldown || isBusy) return;
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    const showToast = useAppStore.getState().showToast;
+
+    if (magi2Images.length === 0 && magi2Videos.length === 0 && magi2Audios.length === 0) {
+      showToast?.('Attach at least one reference image, video, or audio clip for MAGI-2.', 'error');
+      return;
+    }
+
+    const resolvedImages = (await Promise.all(
+      magi2Images.map((img) => resolveBlobToBase64(img))
+    )).filter(Boolean);
+
+    const resolvedVideos = (await Promise.all(
+      magi2Videos.map((v) => resolveBlobToBase64(typeof v === 'string' ? v : v.url))
+    )).filter(Boolean);
+
+    const resolvedAudios = (await Promise.all(
+      magi2Audios.map((a) => resolveBlobToBase64(typeof a === 'string' ? a : a.url))
+    )).filter(Boolean);
+
+    startCooldown(8);
+    setPromptText(localPrompt);
+    setActiveTab('video');
+    setActiveEngine('magi-2');
+
+    handleGenerate(localPrompt, 'magi-2', {
+      image_urls: resolvedImages,
+      video_urls: resolvedVideos,
+      audio_urls: resolvedAudios,
+      duration: Math.max(4, Math.min(30, Number(duration) || 5)),
+      resolution: '1080p',
+      aspectRatio: aspectRatio || '16:9',
+      generateAudio,
+      seed: magi2Seed !== '' ? Number(magi2Seed) : undefined,
+      creditCost: calculatedCredits,
+    });
+  };
+
   const triggerGenerateMotion = async () => {
     if (isCooldown || isBusy) return;
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
@@ -2585,7 +2754,24 @@ export function useSidePanelState(props) {
     transitionModelOptions,
     transitionSubTab,
     triggerGenerateMotion,
+    triggerGenerateMagi2,
     triggerGenerateOmni,
+    magi2Images,
+    magi2Videos,
+    magi2Audios,
+    magi2Seed,
+    setMagi2Seed,
+    magi2ImageInputRef,
+    magi2VideoInputRef,
+    magi2AudioInputRef,
+    handleMagi2ImageSelect,
+    handleMagi2VideoSelect,
+    handleMagi2AudioSelect,
+    handleRemoveMagi2Image,
+    handleRemoveMagi2Video,
+    handleRemoveMagi2Audio,
+    handlePickMagi2Image,
+    handlePickMagi2Video,
     triggerGenerateRemix,
     triggerGenerateSeedance,
     triggerGenerateVeo,

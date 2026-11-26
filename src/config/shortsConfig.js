@@ -279,6 +279,12 @@ export function calculateEngineCredits(engineId, options = {}) {
         return getOmniFlashRatePerSec(resLower) * remixDur;
     }
 
+    // 4.4. MAGI-2 (Higgsfield Reference-to-Video, 1080p + audio included: $0.08/sec => 10 Shorts/sec)
+    if (panelTab === 'magi-2' || engLower === 'magi-2' || engLower.includes('magi-2')) {
+        const magiDur = Math.max(4, Math.min(30, Math.round(dur || 5)));
+        return magiDur * 10;
+    }
+
     // 4.5. Flash Pro (Wan 3.0 via Higgsfield with +20% margin @ ₹96)
     const isVortex = engLower.includes('vortex') || engLower.includes('wan') || engLower.includes('flash-pro') || options.multiRefEngine === 'vortex-3.0';
     if (isVortex) {

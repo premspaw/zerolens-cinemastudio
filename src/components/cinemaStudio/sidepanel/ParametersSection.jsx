@@ -223,6 +223,45 @@ export function ParametersSection({
           />
           {sfxPill}
         </>
+      ) : panelTab === 'magi-2' ? (
+        <>
+          <span className="h-8 px-2.5 rounded-full bg-[#c8f135]/12 border border-[#c8f135]/35 text-[#d9ff52] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+            <Monitor className="size-3 shrink-0" />
+            <span>1080p</span>
+          </span>
+          <DropUpSelect
+            compact
+            value={['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'].includes(aspectRatio) ? aspectRatio : '16:9'}
+            onChange={setAspectRatio}
+            options={[
+              { value: '16:9', label: '16:9 Wide', shortLabel: '16:9' },
+              { value: '9:16', label: '9:16 Vertical', shortLabel: '9:16' },
+              { value: '1:1', label: '1:1 Square', shortLabel: '1:1' },
+              { value: '21:9', label: '21:9 Cinema', shortLabel: '21:9' },
+              { value: '4:3', label: '4:3 Classic', shortLabel: '4:3' },
+              { value: '3:4', label: '3:4 Portrait', shortLabel: '3:4' },
+            ]}
+            accentColor="lime"
+            menuTitle="Aspect Ratio"
+            triggerIcon={ratioIcon(aspectRatio || '16:9')}
+            minMenuWidth={200}
+          />
+          <DropUpSelect
+            compact
+            value={Math.max(4, Math.min(30, Number(duration) || 5))}
+            onChange={(val) => setDuration(Number(val))}
+            options={[4, 5, 8, 10, 15, 20, 30].map((s) => ({
+              value: s,
+              label: `${s} seconds`,
+              shortLabel: `${s}s`,
+            }))}
+            accentColor="cyan"
+            menuTitle="Clip Duration (4–30s)"
+            triggerIcon={<Clock className="size-3 text-cyan-400" />}
+            minMenuWidth={190}
+          />
+          {sfxPill}
+        </>
       ) : panelTab === 'seedance-2.5' ? (
         <>
           <DropUpSelect

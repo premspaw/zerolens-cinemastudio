@@ -6,6 +6,7 @@ import { useSidePanelState } from './sidepanel/hooks/useSidePanelState';
 import { SidePanelTabs } from './sidepanel/SidePanelTabs';
 import { PromptStudio } from './sidepanel/PromptStudio';
 import { SeedanceTab } from './sidepanel/SeedanceTab';
+import { Magi2Tab } from './sidepanel/Magi2Tab';
 import { OmniMultiTab } from './sidepanel/OmniMultiTab';
 import { RemixTab } from './sidepanel/RemixTab';
 import { MotionControlTab } from './sidepanel/MotionControlTab';
@@ -126,9 +127,37 @@ export const SidePanel = React.memo((props) => {
         <input key={`seedance_aud_in_${idx}`} type="file" ref={ref} accept="audio/*" className="hidden" onChange={(e) => state.handleSeedanceAudioSelect(e, idx)} />
       ))}
 
+      {/* Hidden Inputs for MAGI-2 Reference Images, Videos, Audio */}
+      <input type="file" ref={state.magi2ImageInputRef} accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={state.handleMagi2ImageSelect} />
+      <input type="file" ref={state.magi2VideoInputRef} accept="video/mp4,video/quicktime" className="hidden" onChange={state.handleMagi2VideoSelect} />
+      <input type="file" ref={state.magi2AudioInputRef} accept="audio/mpeg,audio/mp3,audio/wav" className="hidden" onChange={state.handleMagi2AudioSelect} />
+
       {/* 2. Scrollable Body Controls */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-2 flex flex-col gap-2.5 custom-scrollbar">
-        {(panelTab === 'seedance' || panelTab === 'seedance-2.5') ? (
+        {panelTab === 'magi-2' ? (
+          <Magi2Tab
+            magi2Images={state.magi2Images}
+            magi2Videos={state.magi2Videos}
+            magi2Audios={state.magi2Audios}
+            magi2Seed={state.magi2Seed}
+            setMagi2Seed={state.setMagi2Seed}
+            magi2ImageInputRef={state.magi2ImageInputRef}
+            magi2VideoInputRef={state.magi2VideoInputRef}
+            magi2AudioInputRef={state.magi2AudioInputRef}
+            handleRemoveMagi2Image={state.handleRemoveMagi2Image}
+            handleRemoveMagi2Video={state.handleRemoveMagi2Video}
+            handleRemoveMagi2Audio={state.handleRemoveMagi2Audio}
+            setGalleryPickerSlot={state.setGalleryPickerSlot}
+            insertTagAtCursor={state.insertTagAtCursor}
+            handleAiWritePrompt={state.handleAiWritePrompt}
+            isAiWriting={state.isAiWriting}
+            localPrompt={state.localPrompt}
+            handlePromptChange={state.handlePromptChange}
+            handlePromptBlur={state.handlePromptBlur}
+            updateCursorState={state.updateCursorState}
+            textareaRef={state.textareaRef}
+          />
+        ) : (panelTab === 'seedance' || panelTab === 'seedance-2.5') ? (
           <SeedanceTab
             panelTab={panelTab}
             activeSeedanceItems={state.activeSeedanceItems}
@@ -322,6 +351,8 @@ export const SidePanel = React.memo((props) => {
           triggerGenerateOmni={state.triggerGenerateOmni}
           triggerGenerateRemix={state.triggerGenerateRemix}
           triggerGenerateSeedance={state.triggerGenerateSeedance}
+          triggerGenerateMagi2={state.triggerGenerateMagi2}
+          magi2RefCount={(state.magi2Images?.length || 0) + (state.magi2Videos?.length || 0) + (state.magi2Audios?.length || 0)}
           triggerGenerateMotion={state.triggerGenerateMotion}
           triggerGenerateVeo={state.triggerGenerateVeo}
           motionRefVideoPreview={state.motionRefVideoPreview}
@@ -355,6 +386,8 @@ export const SidePanel = React.memo((props) => {
         handlePickSeedanceImage={state.handlePickSeedanceImage}
         handlePickRemixImage={state.handlePickRemixImage}
         handlePickSeedanceVideo={state.handlePickSeedanceVideo}
+        handlePickMagi2Image={state.handlePickMagi2Image}
+        handlePickMagi2Video={state.handlePickMagi2Video}
         handlePickMotionSubject={state.handlePickMotionSubject}
         handlePickMotionVideo={state.handlePickMotionVideo}
         handlePickGalleryImage={state.handlePickGalleryImage}
