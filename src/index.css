@@ -742,6 +742,37 @@ img {
   to { transform: rotate(0deg); }
 }
 
+@keyframes zl-wave-drift {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+@keyframes zl-ripple-pulse {
+  0% { transform: translate(-50%, -50%) scale(0.82); opacity: 0.42; }
+  70% { opacity: 0.14; }
+  100% { transform: translate(-50%, -50%) scale(1.28); opacity: 0; }
+}
+
+.zl-wave-drift {
+  animation: zl-wave-drift 14s linear infinite;
+  will-change: transform;
+}
+
+.zl-wave-drift-slow {
+  animation: zl-wave-drift 22s linear infinite reverse;
+  will-change: transform;
+}
+
+.zl-wave-drift-fast {
+  animation: zl-wave-drift 9s linear infinite;
+  will-change: transform;
+}
+
+.zl-ripple-pulse {
+  animation: zl-ripple-pulse 5.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
 .zl-perspective-grid {
   animation: zl-grid-drift 4.5s linear infinite;
   will-change: transform;
@@ -779,6 +810,10 @@ img {
   .zl-card-float-alt,
   .zl-sheen-sweep,
   .zl-ring-reverse,
+  .zl-wave-drift,
+  .zl-wave-drift-slow,
+  .zl-wave-drift-fast,
+  .zl-ripple-pulse,
   .animate-spin-slow {
     animation: none !important;
   }
