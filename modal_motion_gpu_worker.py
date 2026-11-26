@@ -23,7 +23,7 @@ Deploy:
   5) Set MODAL_DEPTH_WORKER_URL=<deployed-modal-url> in .env.local / Railway
 """
 
-# pyright: reportMissingImports=false
+# pyright: reportMissingImports=false, reportMissingModuleSource=false
 
 from __future__ import annotations
 
@@ -32,13 +32,14 @@ import os
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from pathlib import Path
 from typing import Any
 
 import modal  # type: ignore[import-not-found]
 
 ENCODER = os.environ.get("DEPTH_ENCODER", "vitg").strip().lower()
+if ENCODER not in ("vits", "vitb", "vitl", "vitg"):
+    ENCODER = "vitg"
 
 MODEL_CONFIGS: dict[str, dict[str, Any]] = {
     "vits": {"encoder": "vits", "features": 64, "out_channels": [48, 96, 192, 384]},
@@ -66,20 +67,39 @@ CHECKPOINT_URLS: dict[str, list[str]] = {
 WEIGHTS_DIR = "/opt/weights"
 
 
-def _download_giant_weights() -> None:
+def _download_depth_weights() -> None:
+    import httpx  # type: ignore[import-not-found]
+
     os.makedirs(WEIGHTS_DIR, exist_ok=True)
-    target = os.path.join(WEIGHTS_DIR, "depth_anything_v2_vitg.pth")
-    if os.path.exists(target) and os.path.getsize(target) > 100_000_000:
+    enc = ENCODER if ENCODER in CHECKPOINT_URLS else "vitg"
+    filename = f"depth_anything_v2_{enc}.pth"
+    target = os.path.join(WEIGHTS_DIR, filename)
+    min_bytes = 50_000_000 if enc == "vits" else 100_000_000
+    if os.path.exists(target) and os.path.getsize(target) > min_bytes:
         return
     last_err: Exception | None = None
-    for url in CHECKPOINT_URLS["vitg"]:
+    tmp_target = f"{target}.tmp"
+    headers = {"User-Agent": "ZeroLens-MotionWorker/1.0"}
+    for url in CHECKPOINT_URLS[enc]:
         try:
-            urllib.request.urlretrieve(url, target)
-            if os.path.exists(target) and os.path.getsize(target) > 100_000_000:
+            with httpx.Client(follow_redirects=True, timeout=600.0, headers=headers) as client:
+                with client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    with open(tmp_target, "wb") as fh:
+                        for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                            if chunk:
+                                fh.write(chunk)
+            if os.path.exists(tmp_target) and os.path.getsize(tmp_target) > min_bytes:
+                os.replace(tmp_target, target)
                 return
         except Exception as exc:
             last_err = exc
-    raise RuntimeError(f"Failed to download depth_anything_v2_vitg.pth: {last_err}")
+            if os.path.exists(tmp_target):
+                try:
+                    os.remove(tmp_target)
+                except OSError:
+                    pass
+    raise RuntimeError(f"Failed to download {filename}: {last_err}")
 
 
 image = (
@@ -93,7 +113,7 @@ image = (
         "httpx>=0.27.0",
         "fastapi[standard]>=0.115.0",
     )
-    .run_function(_download_giant_weights, timeout=1800)
+    .run_function(_download_depth_weights, timeout=1800)
     .add_local_dir("./vendor/depth_anything_v2", remote_path="/app/depth_anything_v2")
 )
 
@@ -119,11 +139,11 @@ class MotionGpuService:
 
         if "/app" not in sys.path:
             sys.path.insert(0, "/app")
-        from depth_anything_v2.dpt import DepthAnythingV2
+        from depth_anything_v2.dpt import DepthAnythingV2  # type: ignore[import-not-found]
 
-        self.encoder = "vitg"
+        self.encoder = ENCODER if ENCODER in MODEL_CONFIGS else "vitg"
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        weights_path = os.path.join(WEIGHTS_DIR, "depth_anything_v2_vitg.pth")
+        weights_path = os.path.join(WEIGHTS_DIR, f"depth_anything_v2_{self.encoder}.pth")
 
         model = DepthAnythingV2(**MODEL_CONFIGS[self.encoder])
         state_dict = torch.load(weights_path, map_location="cpu", weights_only=True)
@@ -191,7 +211,7 @@ class MotionGpuService:
                 src_mp4 = tmp_dir / "src.mp4"
                 out_mp4 = tmp_dir / "depth.mp4"
 
-                async with httpx.AsyncClient(timeout=120.0) as client:
+                async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
                     resp = await client.get(body.video_url)
                     if resp.status_code != 200:
                         raise HTTPException(status_code=400, detail=f"Could not download video ({resp.status_code})")
@@ -263,11 +283,18 @@ class MotionGpuService:
                         "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                         str(out_mp4),
                     ]
-                    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+                    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
                     assert p.stdin is not None
-                    for gf in gray_frames:
-                        p.stdin.write(gf.tobytes())
-                    p.stdin.close()
+                    try:
+                        for gf in gray_frames:
+                            p.stdin.write(gf.tobytes())
+                    except BrokenPipeError:
+                        return False
+                    finally:
+                        try:
+                            p.stdin.close()
+                        except OSError:
+                            pass
                     return p.wait() == 0 and out_mp4.exists()
 
                 encoded = _encode_gray_frames(gray_outputs, ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "21"])
