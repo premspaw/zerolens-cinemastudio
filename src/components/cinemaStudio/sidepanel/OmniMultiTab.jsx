@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ImageIcon, Plus, Trash2, Video, X, ChevronDown } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
 import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 
@@ -44,18 +45,13 @@ export function OmniMultiTab({
             <span>Image References</span>
             <span className="text-[10px] font-mono text-neutral-500">({loadedImageCount}/4)</span>
           </label>
-          {hasGalleryImages && (
-            <button
-              type="button"
-              onClick={() => {
-                const emptySlot = omniMultiImages.findIndex(img => !img);
-                setGalleryPickerSlot({ type: 'image', slotIdx: emptySlot !== -1 ? emptySlot : 0 });
-              }}
-              className="text-[10px] font-semibold text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/30 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
-            >
-              + Gallery
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => useAppStore.getState().openProjectVault('character')}
+            className="text-[10px] font-bold text-[#c8f135] bg-[#c8f135]/12 hover:bg-[#c8f135]/22 border border-[#c8f135]/35 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
+          >
+            + Project Box
+          </button>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5">

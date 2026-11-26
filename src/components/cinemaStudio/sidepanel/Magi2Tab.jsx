@@ -190,12 +190,12 @@ export function Magi2Tab({
                       disabled={magi2Images.length >= MAX_IMAGES}
                       onClick={() => {
                         setAddMenuOpen(false);
-                        setGalleryPickerSlot({ type: 'magi2_image', slotIdx: magi2Images.length });
+                        useAppStore.getState().openProjectVault('character');
                       }}
-                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-neutral-200 hover:text-white hover:bg-white/[0.07] disabled:opacity-40 flex items-center gap-2 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-semibold text-[#d9ff52] hover:text-white hover:bg-[#c8f135]/15 disabled:opacity-40 flex items-center gap-2 transition-colors cursor-pointer"
                     >
-                      <Film size={13} className="text-amber-400" />
-                      <span>Image from Gallery</span>
+                      <Film size={13} className="text-[#c8f135]" />
+                      <span>Pick from Project Box</span>
                     </button>
                     <button
                       type="button"

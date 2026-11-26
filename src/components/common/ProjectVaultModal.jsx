@@ -166,7 +166,9 @@ export function ProjectVaultModal() {
         setProjects(data.projects || []);
         showToast?.('Project renamed.', 'success');
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[ProjectBox] Rename error:', err);
+    }
     setRenamingId(null);
   };
 
@@ -185,7 +187,9 @@ export function ProjectVaultModal() {
         }
         showToast?.(`Deleted "${projectTitle}".`, 'success');
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[ProjectBox] Delete project error:', err);
+    }
   };
 
   const targetUploadCategory = activeCategory === 'all' ? 'character' : activeCategory;
@@ -275,7 +279,9 @@ export function ProjectVaultModal() {
       if (res.ok) {
         setProjects(data.projects || []);
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[ProjectBox] Delete item error:', err);
+    }
   };
 
   const handleUseReference = (item) => {
