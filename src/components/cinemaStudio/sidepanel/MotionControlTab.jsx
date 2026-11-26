@@ -150,7 +150,7 @@ export function MotionControlTab({
               onClick={() => motionImageInputRef.current?.click()}
               className={cn(
                 "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/60 bg-gradient-to-b from-[#1D2218] via-[#131612] to-[#0A0C0A] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-[#e6ff70] p-2 cursor-pointer",
-                hasAnyUpload ? "aspect-[4/3]" : "h-28"
+                hasAnyUpload ? "aspect-[4/3]" : "h-32"
               )}
             >
               <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-[#c8f135]/10 group-hover:bg-[#c8f135]/20 blur-xl transition-colors" />
@@ -222,7 +222,7 @@ export function MotionControlTab({
               onClick={() => motionVideoInputRef.current?.click()}
               className={cn(
                 "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#132533] via-[#0E1620] to-[#080C12] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-cyan-200 p-2 cursor-pointer",
-                hasAnyUpload ? "aspect-[4/3]" : "h-28"
+                hasAnyUpload ? "aspect-[4/3]" : "h-32"
               )}
             >
               <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-cyan-500/10 group-hover:bg-cyan-500/20 blur-xl transition-colors" />

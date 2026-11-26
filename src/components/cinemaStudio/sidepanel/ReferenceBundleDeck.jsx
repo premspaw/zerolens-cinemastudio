@@ -12,7 +12,7 @@ function Premium3DMediaIcon({ compact = false }) {
       fill="none"
       className={cn(
         'shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]',
-        compact ? 'size-7' : 'size-10'
+        compact ? 'size-8' : 'size-12'
       )}
       aria-hidden="true"
     >
@@ -107,6 +107,8 @@ export function ReferenceBundleDeck({
   items = [],
   maxTotal = 20,
   emptyLabel = 'Add Reference',
+  emptySubtitle = 'Images · Video · Audio · Project Box',
+  countsSummary = null,
   bundleOpen = false,
   setBundleOpen,
   onAddClick,
@@ -134,32 +136,26 @@ export function ReferenceBundleDeck({
           transition={SPRING}
           onClick={onAddClick}
           aria-label={emptyLabel}
-          className="group relative w-full h-[68px] rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.45)] flex items-center justify-between px-3.5 text-left transition-all cursor-pointer"
+          className="group relative w-full h-[132px] rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_28px_rgba(0,0,0,0.48)] flex flex-col items-center justify-center gap-2 px-4 text-center transition-all cursor-pointer"
         >
           {/* Ambient studio rim glow on hover */}
-          <div className="pointer-events-none absolute -right-6 -top-8 size-28 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
-          <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+          <div className="pointer-events-none absolute -right-6 -top-8 size-32 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
+          <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
 
-          <div className="relative z-10 flex items-center gap-3 min-w-0">
-            <motion.div
-              className="shrink-0"
-              whileHover={{ rotate: -3, scale: 1.05 }}
-              transition={SPRING}
-            >
-              <Premium3DMediaIcon />
-            </motion.div>
-            <div className="min-w-0">
-              <div className="text-[12.5px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] transition-colors truncate">
-                {emptyLabel}
-              </div>
-              <div className="text-[10px] font-medium text-neutral-400 truncate mt-0.5">
-                Images · Video · Audio · Project Box
-              </div>
+          <motion.div
+            className="relative z-10 shrink-0"
+            whileHover={{ rotate: -4, scale: 1.06 }}
+            transition={SPRING}
+          >
+            <Premium3DMediaIcon />
+          </motion.div>
+          <div className="relative z-10 min-w-0">
+            <div className="text-[13px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] transition-colors">
+              {emptyLabel}
             </div>
-          </div>
-
-          <div className="relative z-10 size-7 rounded-xl bg-white/[0.06] group-hover:bg-[#c8f135] border border-white/[0.1] group-hover:border-[#c8f135] flex items-center justify-center text-neutral-300 group-hover:text-black transition-all shrink-0 shadow-inner">
-            <Plus size={14} strokeWidth={2.5} />
+            <div className="text-[10px] font-medium text-neutral-400 mt-0.5 tabular-nums">
+              {emptySubtitle}
+            </div>
           </div>
         </motion.button>
       ) : (
@@ -175,7 +171,7 @@ export function ReferenceBundleDeck({
                 transition={SPRING}
                 onClick={() => onInsertTag?.(item.tag)}
                 title={`Click to insert ${item.tag} in prompt`}
-                className="relative aspect-square w-full group overflow-hidden border border-white/15 bg-neutral-950 flex items-center justify-center cursor-pointer transition-colors hover:border-[#c8f135]/65 rounded-xl"
+                className="relative aspect-[4/5] w-full group overflow-hidden border border-white/15 bg-neutral-950 flex items-center justify-center cursor-pointer transition-colors hover:border-[#c8f135]/65 rounded-xl"
               >
                 <ThumbContent item={item} />
 
@@ -210,7 +206,7 @@ export function ReferenceBundleDeck({
               onMouseLeave={() => setStackHovered(false)}
               onClick={() => setBundleOpen?.((v) => !v)}
               title={`View all ${totalLoaded} references`}
-              className="relative aspect-square w-full cursor-pointer focus-visible:outline-none overflow-visible"
+              className="relative aspect-[4/5] w-full cursor-pointer focus-visible:outline-none overflow-visible"
             >
               {/* Back Card 2 (deepest) */}
               <motion.div
@@ -281,7 +277,7 @@ export function ReferenceBundleDeck({
               transition={SPRING}
               onClick={onAddClick}
               aria-label="Add Reference"
-              className="group relative aspect-square w-full rounded-xl overflow-hidden border border-white/[0.14] hover:border-[#c8f135]/65 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-0.5 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+              className="group relative aspect-[4/5] w-full rounded-xl overflow-hidden border border-white/[0.14] hover:border-[#c8f135]/65 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-white transition-colors cursor-pointer"
             >
               <Premium3DMediaIcon compact />
               <span className="text-[8.5px] font-bold tracking-wide text-neutral-300 group-hover:text-[#e6ff70] leading-none">
@@ -289,6 +285,13 @@ export function ReferenceBundleDeck({
               </span>
             </motion.button>
           )}
+        </div>
+      )}
+
+      {totalLoaded > 0 && countsSummary && (
+        <div className="mt-1.5 px-1 flex items-center justify-between text-[9.5px] font-mono tabular-nums text-neutral-400">
+          <span>{countsSummary}</span>
+          <span className="text-[#c8f135]/85 font-semibold">{totalLoaded} loaded</span>
         </div>
       )}
 

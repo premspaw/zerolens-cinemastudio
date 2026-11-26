@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ImageIcon, Trash2, Video, ChevronDown, RefreshCw, Plus } from 'lucide-react';
+import { Trash2, Video, ChevronDown, RefreshCw, Plus } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
 import { KeyframeStart3DIcon, KeyframeEnd3DIcon, VideoReel3DIcon } from './Studio3DIcons';
@@ -83,18 +83,8 @@ export function KeyframeTab({
         </div>
       )}
 
-      {/* Start / End Keyframes Card */}
-      <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
-            <ImageIcon className="size-3.5 text-[#c8f135]" />
-            <span>Keyframes</span>
-          </label>
-          <span className="text-[10px] font-mono tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-full border border-[#c8f135]/25">
-            0s → {duration}s
-          </span>
-        </div>
-
+      {/* Start / End Keyframes Card — No redundant top label */}
+      <div className="p-2 rounded-2xl bg-neutral-900/75 border border-white/[0.08]">
         <div className="grid grid-cols-2 gap-2">
           {/* Start Frame */}
           <div className="rounded-xl bg-neutral-950/70 border border-white/[0.08] p-2 space-y-1.5 flex flex-col">
@@ -155,7 +145,7 @@ export function KeyframeTab({
                 onClick={() => startFrameInputRef.current?.click()}
                 className={cn(
                   "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-violet-400/60 bg-gradient-to-b from-[#1E1930] via-[#13111E] to-[#0B0A12] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-violet-200 cursor-pointer",
-                  hasAnyFrame ? "aspect-video" : "h-24"
+                  hasAnyFrame ? "aspect-video" : "h-32"
                 )}
               >
                 <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-violet-500/15 group-hover:bg-violet-500/25 blur-xl transition-colors" />
@@ -224,7 +214,7 @@ export function KeyframeTab({
                 onClick={() => endFrameInputRef.current?.click()}
                 className={cn(
                   "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#132533] via-[#0E1620] to-[#080C12] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-cyan-200 cursor-pointer",
-                  hasAnyFrame ? "aspect-video" : "h-24"
+                  hasAnyFrame ? "aspect-video" : "h-32"
                 )}
               >
                 <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-cyan-500/15 group-hover:bg-cyan-500/25 blur-xl transition-colors" />

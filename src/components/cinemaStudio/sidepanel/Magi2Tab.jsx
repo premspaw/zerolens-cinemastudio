@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Sparkles, Video, Music, Image as ImageIcon, Film, Hash
+  Video, Music, Image as ImageIcon, Film, Hash
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
@@ -57,46 +57,24 @@ export function Magi2Tab({
     })),
   ];
 
-  const totalLoaded = items.length;
   const maxTotal = MAX_IMAGES + MAX_VIDEOS + MAX_AUDIOS;
 
   return (
     <div className="flex-1 flex flex-col gap-2.5 min-h-0">
-      {/* Reference Assets Card — Strict 4-Col Framer Stack Deck (never overflows horizontally or vertically) */}
+      {/* Reference Assets Card — Zero redundant header text, full height dedicated to 3D Deck */}
       <div
         className={cn(
-          'p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 relative transition-all shrink-0',
+          'p-2 rounded-2xl bg-neutral-900/75 border border-white/[0.08] relative transition-all shrink-0',
           addMenuOpen || bundleOpen ? 'z-30' : 'z-10'
         )}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5 truncate">
-            <Sparkles className="size-3.5 text-[#c8f135] shrink-0" />
-            <span className="truncate">MAGI-2 References</span>
-          </span>
-          <span className="text-[10px] font-mono tabular-nums text-neutral-400 shrink-0">
-            {totalLoaded > 0 ? `${totalLoaded} loaded` : 'Min 1 required'}
-          </span>
-        </div>
-
-        {/* Limits summary strip */}
-        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-neutral-400 tabular-nums">
-          <span className={cn('px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07]', magi2Images.length > 0 && 'text-amber-300 border-amber-400/30')}>
-            Img {magi2Images.length}/{MAX_IMAGES}
-          </span>
-          <span className={cn('px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07]', magi2Videos.length > 0 && 'text-cyan-300 border-cyan-400/30')}>
-            Vid {magi2Videos.length}/{MAX_VIDEOS}
-          </span>
-          <span className={cn('px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07]', magi2Audios.length > 0 && 'text-emerald-300 border-emerald-400/30')}>
-            Aud {magi2Audios.length}/{MAX_AUDIOS}
-          </span>
-        </div>
-
         {/* Strict 4-Column Framer Stacked Deck */}
         <ReferenceBundleDeck
           items={items}
           maxTotal={maxTotal}
           emptyLabel="Add Reference"
+          emptySubtitle={`Up to ${MAX_IMAGES} images · ${MAX_VIDEOS} videos · ${MAX_AUDIOS} audio`}
+          countsSummary={`Img ${magi2Images.length}/${MAX_IMAGES} · Vid ${magi2Videos.length}/${MAX_VIDEOS} · Aud ${magi2Audios.length}/${MAX_AUDIOS}`}
           bundleOpen={bundleOpen}
           setBundleOpen={setBundleOpen}
           onInsertTag={(tag) => insertTagAtCursor?.(tag)}

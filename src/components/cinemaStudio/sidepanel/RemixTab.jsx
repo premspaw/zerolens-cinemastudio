@@ -56,26 +56,13 @@ export function RemixTab({
 
   return (
     <div className="flex-1 flex flex-col gap-2.5 min-h-0">
-      {/* Source Video Card */}
-      <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5 truncate">
-            <Video className="size-3.5 text-[#c8f135] shrink-0" />
-            <span className="truncate">Source Video</span>
-            <span className="text-[10px] font-mono text-[#c8f135]/80">@video1</span>
-          </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {hasGalleryVideos && (
-              <button
-                type="button"
-                onClick={() => setGalleryPickerSlot({ type: 'motion_video' })}
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-full text-[#c8f135] bg-[#c8f135]/10 hover:bg-[#c8f135]/20 border border-[#c8f135]/30 cursor-pointer"
-              >
-                + Gallery
-              </button>
-            )}
-            {sourceVideo && (
-              <>
+      {/* Source Video Card — Clean full-height 3D holder without redundant label row when empty */}
+      <div className="p-2 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 relative">
+        {sourceVideo ? (
+          <>
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[11px] font-mono font-bold text-[#c8f135]">@video1</span>
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => motionVideoInputRef.current?.click()}
@@ -92,49 +79,57 @@ export function RemixTab({
                 >
                   <Trash2 size={11} />
                 </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {sourceVideo ? (
-          <div className="w-full max-h-48 rounded-xl overflow-hidden bg-neutral-950 border border-[#c8f135]/40 relative flex items-center justify-center">
-            <video
-              src={sourceVideo}
-              className="w-full max-h-48 h-auto object-contain"
-              muted
-              loop
-              autoPlay
-              playsInline
-              controls
-            />
-          </div>
+              </div>
+            </div>
+            <div className="w-full max-h-48 rounded-xl overflow-hidden bg-neutral-950 border border-[#c8f135]/40 relative flex items-center justify-center">
+              <video
+                src={sourceVideo}
+                className="w-full max-h-48 h-auto object-contain"
+                muted
+                loop
+                autoPlay
+                playsInline
+                controls
+              />
+            </div>
+          </>
         ) : (
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.012, y: -1 }}
-            whileTap={{ scale: 0.985 }}
-            transition={SPRING}
-            onClick={() => motionVideoInputRef.current?.click()}
-            className="group relative h-[68px] w-full rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.45)] transition-colors flex items-center justify-between px-3.5 text-left cursor-pointer"
-          >
-            <div className="pointer-events-none absolute -right-6 -top-8 size-28 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
-            <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-            <div className="relative z-10 flex items-center gap-3 min-w-0">
-              <VideoRemix3DIcon />
-              <div className="min-w-0">
-                <div className="text-[12.5px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] truncate">
+          <div className="relative">
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.012, y: -1 }}
+              whileTap={{ scale: 0.985 }}
+              transition={SPRING}
+              onClick={() => motionVideoInputRef.current?.click()}
+              className="group relative h-[132px] w-full rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_28px_rgba(0,0,0,0.48)] transition-colors flex flex-col items-center justify-center gap-2 px-4 text-center cursor-pointer"
+            >
+              <div className="pointer-events-none absolute -right-6 -top-8 size-32 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
+              <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+              <div className="relative z-10">
+                <VideoRemix3DIcon className="size-12" />
+              </div>
+              <div className="relative z-10 min-w-0">
+                <div className="text-[13px] font-bold tracking-tight text-white group-hover:text-[#e6ff70]">
                   Upload Video to Remix
                 </div>
-                <div className="text-[10px] font-medium text-neutral-400 truncate mt-0.5">
+                <div className="text-[10px] font-medium text-neutral-400 mt-0.5">
                   4–30s · MP4 or MOV
                 </div>
               </div>
-            </div>
-            <div className="relative z-10 size-7 rounded-xl bg-white/[0.06] group-hover:bg-[#c8f135] border border-white/[0.1] group-hover:border-[#c8f135] flex items-center justify-center text-neutral-300 group-hover:text-black transition-all shrink-0">
-              <Plus size={14} strokeWidth={2.5} />
-            </div>
-          </motion.button>
+            </motion.button>
+            {hasGalleryVideos && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setGalleryPickerSlot({ type: 'motion_video' });
+                }}
+                className="absolute top-2.5 right-2.5 z-20 text-[10px] font-bold px-2.5 py-1 rounded-full text-[#c8f135] bg-black/60 hover:bg-[#c8f135]/20 border border-[#c8f135]/35 cursor-pointer backdrop-blur-sm"
+              >
+                + Gallery
+              </button>
+            )}
+          </div>
         )}
       </div>
 

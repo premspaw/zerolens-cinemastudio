@@ -1,12 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { Sparkles, Info, X, Zap } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 
+const TAB_SPRING = { type: 'spring', stiffness: 460, damping: 30, mass: 0.65 };
+
 export function SidePanelTabs({
-  showDocs,
-  setShowDocs,
-  onClose,
   panelTab,
   setPanelTab,
   setActiveTab,
@@ -21,7 +20,6 @@ export function SidePanelTabs({
   remixEngine = 'omni',
   setRemixEngine,
   motionEngine,
-  userCredits = 0
 }) {
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
   const tabRefs = useRef({});
@@ -112,74 +110,36 @@ export function SidePanelTabs({
   ];
 
   return (
-    <>
-      {/* Desktop Header */}
-      <div className="hidden md:flex h-12 px-3.5 border-b border-white/[0.08] items-center justify-between shrink-0 bg-neutral-950/90 backdrop-blur-md">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="size-7 rounded-lg bg-[#c8f135]/15 border border-[#c8f135]/30 flex items-center justify-center shrink-0">
-            <Sparkles className="size-3.5 text-[#c8f135]" />
-          </div>
-          <h2 className="text-xs font-semibold text-neutral-100 tracking-tight truncate">
-            Studio Generator
-          </h2>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums">
-            <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
-            <span>{userCredits}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowDocs(!showDocs)}
-            aria-label="Engine Docs"
-            className={cn(
-              "p-1.5 rounded-lg text-neutral-400 hover:text-neutral-100 transition-colors border border-transparent hover:border-white/10 hover:bg-white/[0.05] cursor-pointer focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none",
-              showDocs && "bg-white/[0.08] text-[#c8f135] border-white/15"
-            )}
-            title="Engine Info"
-          >
-            <Info size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Panel"
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.08] transition-colors border border-transparent hover:border-white/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-[#c8f135]/60 focus-visible:outline-none"
-            title="Close Panel"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      </div>
-
-      {/* Mode Switcher Tabs — Clearly Divided Distinct Pills (hidden on mobile while keypad is active) */}
-      <div className={cn(
-        "px-2 py-1.5 border-b border-white/[0.08] bg-neutral-950/95 shrink-0",
-        isMobileKeyboardOpen && "hidden md:block"
-      )}>
-        <div className="flex items-center justify-between gap-1.5 w-full overflow-x-auto no-scrollbar scroll-smooth">
+    <div className={cn(
+      "px-2.5 pt-3 pb-2.5 border-b border-white/[0.08] bg-neutral-950/95 shrink-0",
+      isMobileKeyboardOpen && "hidden md:block"
+    )}>
+      <div className="p-1 rounded-2xl bg-[#090B10] border border-white/[0.09] shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]">
+        <div className="flex items-center gap-1.5 w-full overflow-x-auto no-scrollbar scroll-smooth">
           {modeTabs.map((tab) => {
             const isActive = panelTab === tab.id;
             return (
-              <button
+              <motion.button
                 key={tab.id}
                 ref={(el) => { tabRefs.current[tab.id] = el; }}
                 type="button"
+                whileHover={{ y: -0.75 }}
+                whileTap={{ y: 0.75, scale: 0.97 }}
+                transition={TAB_SPRING}
                 onClick={tab.onClick}
                 className={cn(
-                  "flex-1 min-w-fit py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors text-center select-none cursor-pointer whitespace-nowrap border",
+                  "relative flex-1 min-w-fit py-1.5 px-2.5 rounded-xl text-[11px] font-bold tracking-tight transition-colors text-center select-none cursor-pointer whitespace-nowrap border",
                   isActive
-                    ? "bg-[#c8f135]/15 text-[#d9ff52] border-[#c8f135]/50 shadow-sm"
-                    : "bg-neutral-900/90 text-neutral-400 hover:text-neutral-100 border-white/[0.08] hover:border-white/20"
+                    ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_12px_rgba(200,241,53,0.16),0_2px_0_rgba(0,0,0,0.65)]"
+                    : "bg-gradient-to-b from-[#1A1D27] to-[#11131B] text-neutral-300 hover:text-white border-white/[0.1] hover:border-white/[0.22] shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_2px_4px_rgba(0,0,0,0.45)]"
                 )}
               >
                 {tab.label}
-              </button>
+              </motion.button>
             );
           })}
         </div>
       </div>
-    </>
+    </div>
   );
 }

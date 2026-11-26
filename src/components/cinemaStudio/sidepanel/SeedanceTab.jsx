@@ -37,27 +37,17 @@ export function SeedanceTab({
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
   const maxImages = panelTab === 'seedance-2.5' ? 30 : 9;
   const maxTotal = panelTab === 'seedance-2.5' ? 38 : 17;
-  const hasAssets = activeSeedanceItems.length > 0;
-
   return (
     <div className="flex-1 flex flex-col gap-2.5 min-h-0">
-      {/* Reference Assets Card — Strict 4-Col Framer Stack Deck (never overflows horizontally or vertically) */}
-      <div className={cn("p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 relative transition-all shrink-0", (seedanceAddMenuOpen || bundleOpen) ? "z-30" : "z-10")}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5 truncate">
-            <Sparkles className="size-3.5 text-[#c8f135] shrink-0" />
-            <span className="truncate">{panelTab === 'seedance-2.5' ? 'Multimodal References' : 'Reference Assets'}</span>
-          </span>
-          <span className="text-[10px] font-mono tabular-nums text-neutral-400 shrink-0">
-            {hasAssets ? `${activeSeedanceItems.length} loaded` : 'Optional'}
-          </span>
-        </div>
-
+      {/* Reference Assets Card — Zero redundant header text, full height dedicated to 3D Deck */}
+      <div className={cn("p-2 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 relative transition-all shrink-0", (seedanceAddMenuOpen || bundleOpen) ? "z-30" : "z-10")}>
         {/* Strict 4-Column Framer Stacked Deck */}
         <ReferenceBundleDeck
           items={activeSeedanceItems}
           maxTotal={maxTotal}
-          emptyLabel="Add Assets"
+          emptyLabel="Add Reference"
+          emptySubtitle={`Up to ${maxImages} images · 3 videos · 3 audio`}
+          countsSummary={`Img ${seedanceImages.filter(Boolean).length}/${maxImages} · Vid ${seedanceVideos.filter(Boolean).length}/3 · Aud ${seedanceAudios.filter(Boolean).length}/3`}
           bundleOpen={bundleOpen}
           setBundleOpen={setBundleOpen}
           onInsertTag={(tag) => insertTagAtCursor(tag)}

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ImageIcon, Plus, Trash2, Video, X, ChevronDown } from 'lucide-react';
+import { Trash2, Video, X, ChevronDown, Film } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
@@ -32,32 +32,15 @@ export function OmniMultiTab({
   const [videoRefsExpanded, setVideoRefsExpanded] = useState(false);
 
   const hasAnyImage = omniMultiImages.some(Boolean);
-  const loadedImageCount = omniMultiImages.filter(Boolean).length;
   const hasAnyVideo = omniMultiVideos.some(Boolean);
   const loadedVideoCount = omniMultiVideos.filter(Boolean).length;
   const isVideoSectionOpen = videoRefsExpanded || hasAnyVideo;
-  const hasGalleryImages = gallery.some(i => i.type === 'image' || (!i.type && !i.url?.includes('.mp4')));
   const hasGalleryVideos = gallery.some(i => i.type === 'video' || i.url?.includes('.mp4'));
 
   return (
     <div className="flex-1 flex flex-col gap-2.5 min-h-0">
-      {/* Image References Card */}
-      <div className="p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5 tabular-nums">
-            <ImageIcon className="size-3.5 text-[#c8f135]" />
-            <span>Image References</span>
-            <span className="text-[10px] font-mono text-neutral-500">({loadedImageCount}/4)</span>
-          </label>
-          <button
-            type="button"
-            onClick={() => useAppStore.getState().openProjectVault('character')}
-            className="text-[10px] font-bold text-[#c8f135] bg-[#c8f135]/12 hover:bg-[#c8f135]/22 border border-[#c8f135]/35 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
-          >
-            + Project Box
-          </button>
-        </div>
-
+      {/* Image References Card — Zero wasted header line, full height for 3D holder */}
+      <div className="p-2 rounded-2xl bg-neutral-900/75 border border-white/[0.08] relative">
         {/* Hidden file inputs for all 4 slots */}
         {[0, 1, 2, 3].map((slotIdx) => (
           <input
@@ -71,32 +54,42 @@ export function OmniMultiTab({
         ))}
 
         {!hasAnyImage ? (
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.012, y: -1 }}
-            whileTap={{ scale: 0.985 }}
-            transition={SPRING}
-            onClick={() => multiImageRefs[0]?.current?.click()}
-            aria-label="Add Multi-Ref Images"
-            className="group relative w-full h-[68px] rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.45)] flex items-center justify-between px-3.5 text-left transition-all cursor-pointer"
-          >
-            <div className="pointer-events-none absolute -right-6 -top-8 size-28 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
-            <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-            <div className="relative z-10 flex items-center gap-3 min-w-0">
-              <PhotoStack3DIcon />
-              <div className="min-w-0">
-                <div className="text-[12.5px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] transition-colors truncate">
+          <div className="relative">
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.012, y: -1 }}
+              whileTap={{ scale: 0.985 }}
+              transition={SPRING}
+              onClick={() => multiImageRefs[0]?.current?.click()}
+              aria-label="Add Multi-Ref Images"
+              className="group relative w-full h-[132px] rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_28px_rgba(0,0,0,0.48)] flex flex-col items-center justify-center gap-2 px-4 text-center transition-all cursor-pointer"
+            >
+              <div className="pointer-events-none absolute -right-6 -top-8 size-32 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
+              <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+              <div className="relative z-10">
+                <PhotoStack3DIcon className="size-12" />
+              </div>
+              <div className="relative z-10 min-w-0">
+                <div className="text-[13px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] transition-colors">
                   Add Reference Images
                 </div>
-                <div className="text-[10px] font-medium text-neutral-400 truncate mt-0.5">
+                <div className="text-[10px] font-medium text-neutral-400 mt-0.5">
                   Up to 4 images · @image1 – @image4
                 </div>
               </div>
-            </div>
-            <div className="relative z-10 size-7 rounded-xl bg-white/[0.06] group-hover:bg-[#c8f135] border border-white/[0.1] group-hover:border-[#c8f135] flex items-center justify-center text-neutral-300 group-hover:text-black transition-all shrink-0">
-              <Plus size={14} strokeWidth={2.5} />
-            </div>
-          </motion.button>
+            </motion.button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                useAppStore.getState().openProjectVault('character');
+              }}
+              className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 text-[10px] font-bold text-[#c8f135] bg-black/60 hover:bg-[#c8f135]/20 border border-[#c8f135]/35 px-2.5 py-1 rounded-full transition-colors cursor-pointer backdrop-blur-sm"
+            >
+              <Film size={10} />
+              <span>Project Box</span>
+            </button>
+          </div>
         ) : (
           <div className="grid grid-cols-4 gap-1.5">
             {[0, 1, 2, 3].map((slotIdx) => {
@@ -105,7 +98,7 @@ export function OmniMultiTab({
               return (
                 <div key={slotIdx} className="min-w-0">
                   {imgUrl ? (
-                    <div className="relative group rounded-xl overflow-hidden border border-[#c8f135]/45 aspect-square bg-neutral-950 flex items-center justify-center">
+                    <div className="relative group rounded-xl overflow-hidden border border-[#c8f135]/45 aspect-[4/5] bg-neutral-950 flex items-center justify-center">
                       <img src={imgUrl} className="w-full h-full object-cover" alt={`Ref ${slotIdx + 1}`} />
                       <button
                         type="button"
@@ -133,7 +126,7 @@ export function OmniMultiTab({
                       transition={SPRING}
                       onClick={() => multiImageRefs[slotIdx]?.current?.click()}
                       aria-label={`Upload ${tag}`}
-                      className="group w-full aspect-square rounded-xl border border-white/[0.13] hover:border-[#c8f135]/60 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] transition-colors flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-[#e6ff70] cursor-pointer"
+                      className="group w-full aspect-[4/5] rounded-xl border border-white/[0.13] hover:border-[#c8f135]/60 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-[#e6ff70] cursor-pointer"
                     >
                       <PhotoStack3DIcon compact />
                       <span className="text-[8px] font-mono font-bold truncate">{tag}</span>
