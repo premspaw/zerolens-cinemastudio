@@ -1,4 +1,4 @@
-import { FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, ShieldCheck, VideoCamera, Coins, Megaphone, UserFocus, MicrophoneStage, UsersThree, ChatCircle, Microphone, Palette, Cpu, ArrowsClockwise, Sparkle, Scissors, Lightning, Image as ImageIcon } from '@phosphor-icons/react'
+import { FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, ShieldCheck, VideoCamera, Coins, Megaphone, UserFocus, Fingerprint, UsersThree, ChatCircle, Microphone, Palette, Cpu, ArrowsClockwise, Sparkle, Scissors, Lightning, Image as ImageIcon } from '@phosphor-icons/react'
 
 import logo from '../../assets/acs-icon.svg'
 import BrandLogo from '../common/BrandLogo'
@@ -170,7 +170,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
         { id: 'remix', label: 'Remix Studio', icon: ArrowsClockwise, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_15px_rgba(212,255,0,0.25)]' },
         { id: 'motion-transfer', label: 'Motion Transfer', icon: Lightning, color: 'text-[#C8FF00]', bgColor: 'bg-[#C8FF00]', hoverColor: 'group-hover/navitem:text-[#C8FF00]', glow: 'shadow-[0_0_18px_rgba(200,255,0,0.35)]' },
         { id: 'mcp-connection', label: 'MCP Connection', icon: Cpu, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.25)]' },
-        { id: 'brand-voice', label: 'Brand Voice', icon: MicrophoneStage, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_15px_rgba(212,255,0,0.15)]' },
+        { id: 'brand-voice', label: 'Brand Voice', icon: Fingerprint, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_15px_rgba(212,255,0,0.18)]' },
         { id: 'yourvoice', label: 'Your Voice', icon: Microphone, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)] sidebar-glow-pulse' },
         { id: 'assets', label: 'Assets Library', icon: FolderOpen, color: 'text-[#AADD00]', bgColor: 'bg-[#AADD00]', hoverColor: 'group-hover/navitem:text-[#AADD00]', glow: 'shadow-[0_0_15px_rgba(96,165,250,0.1)]' },
         { id: 'admin', label: 'Admin', icon: ShieldCheck, color: 'text-red-500', bgColor: 'bg-red-500', hoverColor: 'group-hover/navitem:text-red-500', glow: 'shadow-[0_0_15px_rgba(248,113,113,0.1)]' },
