@@ -71,6 +71,7 @@ export function ProjectVaultModal() {
   // Gallery image picker overlay inside Project Box (images ONLY, zero videos)
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
+  const [addedIds, setAddedIds] = useState([]);
 
   const fileInputRef = useRef(null);
 
@@ -99,6 +100,7 @@ export function ProjectVaultModal() {
     if (!isOpen) return;
     setActiveCategory(initialCategory && CATEGORIES.some((c) => c.id === initialCategory) ? initialCategory : 'all');
     setShowGalleryPicker(false);
+    setAddedIds([]);
     void loadProjects();
   }, [isOpen, initialCategory, loadProjects]);
 
@@ -288,7 +290,8 @@ export function ProjectVaultModal() {
     if (!item?.url) return;
     if (typeof selectCallback === 'function') {
       selectCallback(item);
-      closeVault();
+      setAddedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+      showToast?.(`Attached "${item.name}"! Keep picking or click Done.`, 'success');
       return;
     }
     window.dispatchEvent(
@@ -301,8 +304,8 @@ export function ProjectVaultModal() {
         },
       })
     );
+    setAddedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
     showToast?.(`Attached "${item.name}" to Studio references!`, 'success');
-    closeVault();
   };
 
   const handleCopyUrl = (item) => {
@@ -315,15 +318,19 @@ export function ProjectVaultModal() {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[500] flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-5">
-        <div className="fixed inset-0" onClick={closeVault} />
+      <div className="fixed inset-0 z-[500] flex items-stretch justify-end pointer-events-none">
+        {/* Mobile dim backdrop (on desktop left SidePanel stays clearly visible and interactive) */}
+        <div
+          className="fixed inset-0 bg-black/65 md:bg-transparent pointer-events-auto md:pointer-events-none"
+          onClick={closeVault}
+        />
 
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 10 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full max-w-5xl h-[88dvh] max-h-[780px] rounded-3xl border border-[#D5FF40]/25 bg-gradient-to-br from-[#111622] via-[#0B0D14] to-[#07080C] shadow-[0_32px_100px_rgba(0,0,0,0.9),0_0_60px_rgba(213,255,64,0.08)] flex flex-col overflow-hidden text-white font-sans"
+          initial={{ opacity: 0, x: 40 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 40 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="pointer-events-auto relative z-10 w-full md:w-[calc(100vw-380px)] md:max-w-[780px] h-dvh md:border-l border-[#D5FF40]/25 bg-gradient-to-br from-[#111622] via-[#0B0D14] to-[#07080C] shadow-[-24px_0_80px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden text-white font-sans"
         >
           {/* Ambient studio glow accent */}
           <div
@@ -366,14 +373,26 @@ export function ProjectVaultModal() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={closeVault}
-              aria-label="Close Project Box"
-              className="size-9 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.12] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer shrink-0"
-            >
-              <X className="size-4 stroke-[2.5]" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {addedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={closeVault}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-black cursor-pointer"
+                >
+                  <Check className="size-3.5 stroke-[3]" />
+                  <span>Done ({addedIds.length})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={closeVault}
+                aria-label="Close Project Box"
+                className="size-9 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.12] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                <X className="size-4 stroke-[2.5]" />
+              </button>
+            </div>
           </div>
 
           {/* Body: Sidebar (Projects) + Main Canvas (Categories & Reference Grid) */}
@@ -753,10 +772,24 @@ export function ProjectVaultModal() {
                               <button
                                 type="button"
                                 onClick={() => handleUseReference(item)}
-                                className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] text-[11px] font-black uppercase tracking-wide shadow-[0_4px_14px_rgba(213,255,64,0.22)] cursor-pointer"
+                                className={cn(
+                                  'shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all cursor-pointer',
+                                  addedIds.includes(item.id)
+                                    ? 'bg-[#00FF87]/20 border border-[#00FF87]/50 text-[#00FF87]'
+                                    : 'bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] shadow-[0_4px_14px_rgba(213,255,64,0.22)]'
+                                )}
                               >
-                                <Sparkles className="size-3" />
-                                <span>Use</span>
+                                {addedIds.includes(item.id) ? (
+                                  <>
+                                    <Check className="size-3 stroke-[3]" />
+                                    <span>Added</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Sparkles className="size-3" />
+                                    <span>Use</span>
+                                  </>
+                                )}
                               </button>
                             </div>
                           </div>
