@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import {
   Sparkles, Zap, Image as ImageIcon, Video, Upload, X, Loader2,
-  Trash2, Wand2, Plus, Building, ChevronRight, LayoutGrid, Volume2, VolumeX, Clock, Layers, Check, Slash, Palette
+  Trash2, Wand2, Plus, Building, ChevronRight, LayoutGrid, Volume2, VolumeX, Clock, Layers, Check, Slash, Palette, Copy, ScanEye
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
@@ -71,6 +71,16 @@ export function MarketingGeneratorSidebar({ studio }) {
     logoInputRef,
     marketingCampaignType, setMarketingCampaignType,
     handleCampaignTypeChange,
+    isSkillBackedCampaign,
+    campaignPlan, setCampaignPlan,
+    isPlanningCampaign,
+    campaignSlideCount, setCampaignSlideCount,
+    referenceRole, setReferenceRole,
+    useBrandVault, setUseBrandVault,
+    savedBrandIdentity,
+    handlePlanCampaign,
+    handleUpdateSlidePrompt,
+    pollMsg,
     promptText, setPromptText,
     selectedTemplate, setSelectedTemplate,
     activeCategory,
@@ -139,7 +149,37 @@ export function MarketingGeneratorSidebar({ studio }) {
   const activeRatioCode = activeSizeObj?.ratio || '1:1';
   const activeCampaignMeta = MARKETING_CAMPAIGN_TYPES.find(t => t.id === marketingCampaignType) || MARKETING_CAMPAIGN_TYPES[0];
   const activeAdsCredits = (ADS_STUDIO_ENGINES.find(e => e.id === adsEngine)?.cost || 3) * adsBatchSize;
-  const activeMarketingCredits = getRequiredCredits(generateMode === 'image' ? imageEngine : videoEngine);
+  const isDirectedImageRun =
+    generateMode === 'image' &&
+    isSkillBackedCampaign &&
+    !activeCampaignSlashCmd &&
+    activeCategory !== 'realestate' &&
+    activeCategory !== 'medical';
+  const effectiveSlideTotal = isDirectedImageRun ? Math.max(1, campaignSlideCount || 1) : 1;
+  const activeMarketingCredits =
+    getRequiredCredits(generateMode === 'image' ? imageEngine : videoEngine) * effectiveSlideTotal;
+  const [expandedPlanSlide, setExpandedPlanSlide] = useState(0);
+  const [copiedCaption, setCopiedCaption] = useState(false);
+
+  const slideUnitLabel =
+    marketingCampaignType === 'product'
+      ? 'Shot'
+      : marketingCampaignType === 'brand_story'
+        ? 'Beat'
+        : 'Slide';
+  const slideCountChoices =
+    marketingCampaignType === 'offer' ? [1, 3, 5] : [1, 3, 5, 7];
+
+  const handleCopyCaption = async () => {
+    if (!campaignPlan?.captionText) return;
+    try {
+      await navigator.clipboard.writeText(campaignPlan.captionText);
+      setCopiedCaption(true);
+      setTimeout(() => setCopiedCaption(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const workspaceModeOptions = [
     {
@@ -598,6 +638,116 @@ export function MarketingGeneratorSidebar({ studio }) {
                 minMenuWidth={280}
                 triggerClassName="bg-neutral-950/85 border-white/[0.09] hover:border-white/20"
               />
+
+              {/* Skill-Directed Campaign Controls (Slide/Shot Count + Upload Scan Role + Saved Brand) */}
+              {isSkillBackedCampaign && !activeCampaignSlashCmd && (
+                <div className="pt-2 border-t border-white/[0.07] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-neutral-400">
+                      {slideUnitLabel}s
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {slideCountChoices.map((count) => {
+                        const active = campaignSlideCount === count;
+                        return (
+                          <button
+                            key={count}
+                            type="button"
+                            onClick={() => {
+                              setCampaignSlideCount(count);
+                              if (campaignPlan && campaignPlan.slides?.length !== count) {
+                                setCampaignPlan(null);
+                              }
+                            }}
+                            className={cn(
+                              "h-6 min-w-[30px] px-2 rounded-lg text-[11px] font-bold tabular-nums border transition-all cursor-pointer",
+                              active
+                                ? "bg-[#c8f135] text-black border-[#c8f135] shadow-[0_2px_8px_rgba(200,241,53,0.25)]"
+                                : "bg-neutral-950/80 text-neutral-400 border-white/[0.08] hover:border-white/20 hover:text-neutral-200"
+                            )}
+                          >
+                            {count}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {referenceImages.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-neutral-400 shrink-0">
+                        Scan Upload As
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[
+                          { id: 'auto', label: 'Auto' },
+                          { id: 'product', label: 'Product' },
+                          { id: 'meme_reference', label: 'Meme / Ref' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setReferenceRole(opt.id)}
+                            className={cn(
+                              "h-6 px-2 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer",
+                              referenceRole === opt.id
+                                ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/45"
+                                : "bg-neutral-950/75 text-neutral-400 border-white/[0.08] hover:text-neutral-200"
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {savedBrandIdentity?.brandName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUseBrandVault(prev => !prev);
+                        setCampaignPlan(null);
+                      }}
+                      className={cn(
+                        "w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer text-left",
+                        useBrandVault
+                          ? "bg-neutral-950/90 border-emerald-500/35 hover:border-emerald-400/55"
+                          : "bg-neutral-950/50 border-white/[0.07] hover:border-white/15 opacity-70"
+                      )}
+                      title="Toggle whether your saved Brand Vault is included in AI campaign direction"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={cn(
+                            "size-4 rounded-md border flex items-center justify-center shrink-0 transition-colors",
+                            useBrandVault
+                              ? "bg-emerald-500 border-emerald-400 text-black"
+                              : "bg-neutral-900 border-white/20 text-transparent"
+                          )}
+                        >
+                          <Check className="size-2.5 stroke-[3]" />
+                        </span>
+                        <span
+                          className="size-2.5 rounded-full shrink-0 border border-white/20"
+                          style={{ backgroundColor: savedBrandIdentity.brandColor || '#c8f135' }}
+                        />
+                        <span className="text-[10.5px] font-semibold text-neutral-200 truncate">
+                          Brand Vault: {savedBrandIdentity.brandName}
+                        </span>
+                      </div>
+                      <span
+                        className={cn(
+                          "text-[9.5px] font-bold uppercase tracking-wider shrink-0",
+                          useBrandVault ? "text-emerald-400" : "text-neutral-500"
+                        )}
+                      >
+                        {useBrandVault ? 'Included' : 'Off'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Prompt Card — Single-Line Colorful Chips Above Input */}
@@ -607,6 +757,27 @@ export function MarketingGeneratorSidebar({ studio }) {
                   Prompt
                 </label>
                 <div className="flex items-center gap-1.5 min-w-0">
+                  {isSkillBackedCampaign && !activeCampaignSlashCmd && (
+                    <button
+                      type="button"
+                      disabled={isPlanningCampaign || isGenerating}
+                      onClick={() => handlePlanCampaign()}
+                      className={cn(
+                        "px-2.5 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 transition-all cursor-pointer touch-manipulation shrink-0",
+                        isPlanningCampaign
+                          ? "bg-cyan-500/20 text-cyan-200 border-cyan-400/40 cursor-wait"
+                          : "bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/40"
+                      )}
+                      title="Scan uploaded images and direct structured per-slide prompts before generating"
+                    >
+                      {isPlanningCampaign ? (
+                        <Loader2 className="size-2.5 animate-spin" />
+                      ) : (
+                        <ScanEye className="size-2.5" />
+                      )}
+                      <span>{isPlanningCampaign ? 'Scanning...' : 'Scan & Direct'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -696,6 +867,118 @@ export function MarketingGeneratorSidebar({ studio }) {
                 />
               </div>
             </div>
+
+            {/* Directed Campaign Blueprint Preview (Scanned Assets + Per-Slide Prompts + Caption) */}
+            {campaignPlan && Array.isArray(campaignPlan.slides) && campaignPlan.slides.length > 0 && (
+              <div className="p-3 rounded-2xl bg-neutral-900/85 border border-cyan-400/25 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles className="size-3.5 text-cyan-300 shrink-0" />
+                      <span className="text-xs font-bold text-white truncate">
+                        Campaign Blueprint ({campaignPlan.slides.length} {slideUnitLabel}{campaignPlan.slides.length > 1 ? 's' : ''})
+                      </span>
+                    </div>
+                    {campaignPlan.summary?.title && (
+                      <p className="text-[11px] text-neutral-300 mt-0.5 line-clamp-2 leading-snug">
+                        {campaignPlan.summary.title}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCampaignPlan(null)}
+                    aria-label="Clear campaign plan"
+                    className="size-6 rounded-lg bg-white/[0.05] hover:bg-white/10 flex items-center justify-center text-neutral-400 hover:text-white shrink-0 cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+
+                {/* Scanned Asset Vision Summary + Extracted Swatches */}
+                {(campaignPlan.scanned_assets?.product_summary || (campaignPlan.summary?.palette?.length > 0)) && (
+                  <div className="p-2 rounded-xl bg-neutral-950/80 border border-white/[0.07] space-y-1.5">
+                    {campaignPlan.scanned_assets?.product_summary && (
+                      <p className="text-[10.5px] text-cyan-200/90 leading-snug">
+                        <span className="font-bold text-cyan-300">Scanned Asset: </span>
+                        {campaignPlan.scanned_assets.product_summary}
+                      </p>
+                    )}
+                    {campaignPlan.summary?.palette?.length > 0 && (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-semibold text-neutral-400">Palette:</span>
+                        {campaignPlan.summary.palette.map((hex) => (
+                          <span
+                            key={hex}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[9.5px] font-mono text-neutral-300"
+                          >
+                            <span className="size-2.5 rounded-full border border-white/20" style={{ backgroundColor: hex }} />
+                            {hex}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Per-Slide Editable Prompts */}
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                  {campaignPlan.slides.map((slide, idx) => {
+                    const isOpen = expandedPlanSlide === idx;
+                    return (
+                      <div
+                        key={slide.index || idx}
+                        className="rounded-xl bg-neutral-950/85 border border-white/[0.08] overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setExpandedPlanSlide(isOpen ? -1 : idx)}
+                          className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="px-1.5 py-0.5 rounded bg-[#c8f135]/15 text-[#c8f135] text-[9.5px] font-bold uppercase shrink-0">
+                              {idx + 1} · {slide.role || slideUnitLabel}
+                            </span>
+                            <span className="text-[11px] font-medium text-neutral-200 truncate">
+                              {slide.headline || slide.image_prompt?.slice(0, 48)}
+                            </span>
+                          </div>
+                          <ChevronRight className={cn("size-3 text-neutral-500 shrink-0 transition-transform", isOpen && "rotate-90")} />
+                        </button>
+                        {isOpen && (
+                          <div className="px-2.5 pb-2.5 pt-1 border-t border-white/[0.06] space-y-1.5">
+                            {slide.support && (
+                              <p className="text-[10.5px] text-neutral-400">
+                                <span className="text-neutral-300 font-semibold">Copy: </span>
+                                {slide.support}
+                              </p>
+                            )}
+                            <textarea
+                              value={slide.image_prompt || ''}
+                              onChange={(e) => handleUpdateSlidePrompt(idx, e.target.value)}
+                              rows={3}
+                              className="w-full bg-neutral-900/90 border border-white/[0.08] focus:border-cyan-400/60 rounded-lg p-2 text-[11px] text-neutral-200 outline-none resize-none leading-relaxed"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Copy Caption & Hashtags */}
+                {campaignPlan.captionText && (
+                  <button
+                    type="button"
+                    onClick={handleCopyCaption}
+                    className="w-full h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[11px] font-semibold text-neutral-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {copiedCaption ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3 text-neutral-400" />}
+                    <span>{copiedCaption ? 'Caption Copied!' : 'Copy Post Caption & Hashtags'}</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Real Estate Property Details */}
             {activeCategory === 'realestate' && (
@@ -1022,12 +1305,20 @@ export function MarketingGeneratorSidebar({ studio }) {
             {isGenerating ? (
               <>
                 <Loader2 className="size-4 shrink-0 animate-spin" />
-                <span>Rendering {generateMode === 'video' ? 'Video' : 'Image'}</span>
+                <span className="truncate">
+                  {pollMsg || `Rendering ${generateMode === 'video' ? 'Video' : 'Image'}`}
+                </span>
               </>
             ) : (
               <>
                 {generateMode === 'video' ? <Video className="size-4 shrink-0" /> : <Wand2 className="size-4 shrink-0" />}
-                <span>Generate {generateMode === 'video' ? 'Video' : 'Image'}</span>
+                <span>
+                  {generateMode === 'video'
+                    ? 'Generate Video'
+                    : effectiveSlideTotal > 1
+                      ? `Generate ${effectiveSlideTotal} ${slideUnitLabel}s`
+                      : 'Generate Image'}
+                </span>
                 <span
                   className={cn(
                     "px-2 py-0.5 rounded-full text-xs font-mono font-bold tabular-nums",

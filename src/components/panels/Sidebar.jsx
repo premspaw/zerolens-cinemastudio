@@ -1,9 +1,29 @@
-import { FilmSlate, GearSix, CaretLeft, CaretRight, FolderOpen, ShieldCheck, VideoCamera, Coins, Megaphone, UserFocus, Fingerprint, UsersThree, ChatCircle, Microphone, Palette, Cpu, ArrowsClockwise, Sparkle, Scissors, Lightning, Image as ImageIcon } from '@phosphor-icons/react'
+import { CaretLeft, CaretRight } from '@phosphor-icons/react'
+import {
+    Icon3DEdits,
+    Icon3DAI,
+    Icon3DImage,
+    Icon3DUGC,
+    Icon3DAvatar,
+    Icon3DLivingAvatar,
+    Icon3DCinema,
+    Icon3DStudio,
+    Icon3DMarketing,
+    Icon3DTemplates,
+    Icon3DRemix,
+    Icon3DMotionTransfer,
+    Icon3DMCP,
+    Icon3DBrandVoice,
+    Icon3DYourVoice,
+    Icon3DAssets,
+    Icon3DAdmin,
+    Icon3DShorts,
+    Icon3DSettings,
+} from './Sidebar3DIcons'
 
-import logo from '../../assets/acs-icon.svg'
 import BrandLogo from '../common/BrandLogo'
 import { cn } from '../../lib/utils'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useAppStore } from '../../store'
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
 import { supabase } from '../../lib/supabase'
@@ -21,12 +41,12 @@ function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY, on
         const bounds = ref.current.getBoundingClientRect();
         const center = bounds.y + bounds.height / 2;
         const dist = Math.abs(val - center);
-        const t = Math.max(0, 1 - dist / 100); // 100px falloff range
+        const t = Math.max(0, 1 - dist / 95); // 95px falloff range
         const power = 1 - (1 - t) ** 2;
-        return 1 + (isCollapsedRef.current ? 0.75 : 0.22) * power;
+        return 1 + (isCollapsedRef.current ? 0.36 : 0.14) * power;
     });
 
-    const scale = useSpring(scaleSync, { mass: 0.1, stiffness: 200, damping: 20 });
+    const scale = useSpring(scaleSync, { mass: 0.1, stiffness: 220, damping: 20 });
 
     const zIndexSync = useTransform(mouseY, (val) => {
         if (!ref.current || val === Infinity) return 1;
@@ -39,11 +59,12 @@ function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY, on
     const zIndexRounded = useTransform(zIndex, Math.round);
 
     const isActive = activeTab === item.id;
+    const Icon3D = item.icon;
 
     return (
         <motion.button
             ref={ref}
-            whileTap={{ scale: 0.95 }}
+            whileTap={{ scale: 0.94 }}
             style={{
                 scale,
                 zIndex: zIndexRounded,
@@ -56,30 +77,47 @@ function SidebarNavItem({ item, activeTab, setActiveTab, isCollapsed, mouseY, on
                 if (onItemClick) onItemClick();
             }}
             className={cn(
-                "w-full flex items-center py-2.5 rounded-xl border-[1px] border-transparent group/navitem overflow-visible relative transition-[background-color,border-color,color,opacity] duration-300",
+                "w-full flex items-center py-2 rounded-xl border-[1px] group/navitem overflow-visible relative transition-[background-color,border-color,color,box-shadow,opacity] duration-300",
                 isActive
-                    ? `bg-white/5 border-white/20 ${item.glow}`
-                    : "text-white/40 hover:text-white",
-                isCollapsed ? "justify-center px-0 gap-0" : "px-2 gap-2"
+                    ? `bg-white/[0.08] border-white/20 ${item.glow}`
+                    : "border-transparent text-white/60 hover:text-white hover:bg-white/[0.04] hover:border-white/[0.08]",
+                isCollapsed ? "justify-center px-0 gap-0" : "px-2 gap-2.5"
             )}
             title={isCollapsed ? item.label : ''}
         >
-            {/* Remove colored overlay as it is not aligned correctly */}
+            {/* Active Left Accent Pill */}
+            {isActive && (
+                <span
+                    aria-hidden="true"
+                    className={cn(
+                        "absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full transition-all",
+                        item.bgColor
+                    )}
+                />
+            )}
 
-            <item.icon 
-                weight="duotone"
-                className={cn(
-                    "w-4.5 h-4.5 min-w-[18px] transition-all duration-300 z-10 shrink-0",
-                    isActive ? item.color : `group-hover/navitem:rotate-12 ${item.hoverColor}`
-                )} 
-            />
+            {/* Sculpted 3D Icon */}
+            <div className={cn(
+                "relative flex items-center justify-center shrink-0 transition-transform duration-300",
+                isActive
+                    ? "scale-105"
+                    : "group-hover/navitem:scale-110 group-hover/navitem:-translate-y-[1px] group-hover/navitem:-rotate-2"
+            )}>
+                <Icon3D
+                    active={isActive}
+                    className={cn(
+                        "transition-all duration-300 z-10",
+                        isCollapsed ? "w-7 h-7 min-w-[28px]" : "w-6 h-6 min-w-[24px]"
+                    )}
+                />
+            </div>
 
             <span className={cn(
                 "text-[11px] font-bold uppercase tracking-wider transition-all z-10 whitespace-nowrap",
                 isActive ? item.color : item.hoverColor,
                 isCollapsed
                     ? "opacity-0 -translate-x-2 pointer-events-none duration-150 delay-0 w-0 overflow-hidden"
-                    : "opacity-100 translate-x-0 duration-200 delay-[220ms] ml-2"
+                    : "opacity-100 translate-x-0 duration-200 delay-[200ms]"
             )}>
                 {item.label}
             </span>
@@ -157,23 +195,23 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
     }, [checkRuntimeMode]);
 
     const navItems = [
-        { id: 'edits', label: 'AI Reel Editor', icon: Scissors, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.35)]' },
-        { id: 'ai', label: 'AI', icon: Sparkle, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_18px_rgba(200,241,53,0.35)]' },
-        { id: 'image', label: 'Image', icon: ImageIcon, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_18px_rgba(213,255,64,0.35)]' },
-        { id: 'ugc', label: 'UGC Engine', icon: UsersThree, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.1)]' },
-        { id: 'avatar', label: 'Avatar Studio', icon: UserFocus, color: 'text-emerald-400', bgColor: 'bg-emerald-400', hoverColor: 'group-hover/navitem:text-emerald-400', glow: 'shadow-[0_0_15px_rgba(52,211,153,0.1)]' },
-        { id: 'living-avatar', label: 'Living Avatar', icon: ChatCircle, color: 'text-[#00FFFF]', bgColor: 'bg-[#00FFFF]', hoverColor: 'group-hover/navitem:text-[#00FFFF]', glow: 'shadow-[0_0_15px_rgba(0,255,255,0.15)]' },
-        { id: 'cinematic-studio', label: 'Cinema Studio', icon: FilmSlate, color: 'text-fuchsia-400', bgColor: 'bg-fuchsia-400', hoverColor: 'group-hover/navitem:text-fuchsia-400', glow: 'shadow-[0_0_15px_rgba(232,121,249,0.15)]' },
-        { id: 'studio', label: 'Studio Generator', icon: VideoCamera, color: 'text-violet-400', bgColor: 'bg-violet-400', hoverColor: 'group-hover/navitem:text-violet-400', glow: 'shadow-[0_0_15px_rgba(167,139,250,0.25)]' },
-        { id: 'marketing', label: 'Marketing', icon: Megaphone, color: 'text-rose-400', bgColor: 'bg-rose-400', hoverColor: 'group-hover/navitem:text-rose-400', glow: 'shadow-[0_0_15px_rgba(251,113,133,0.1)]' },
-        { id: 'templates', label: '9:16 Templates', icon: Sparkle, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)]' },
-        { id: 'remix', label: 'Remix Studio', icon: ArrowsClockwise, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_15px_rgba(212,255,0,0.25)]' },
-        { id: 'motion-transfer', label: 'Motion Transfer', icon: Lightning, color: 'text-[#C8FF00]', bgColor: 'bg-[#C8FF00]', hoverColor: 'group-hover/navitem:text-[#C8FF00]', glow: 'shadow-[0_0_18px_rgba(200,255,0,0.35)]' },
-        { id: 'mcp-connection', label: 'MCP Connection', icon: Cpu, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.25)]' },
-        { id: 'brand-voice', label: 'Brand Voice', icon: Fingerprint, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_15px_rgba(212,255,0,0.18)]' },
-        { id: 'yourvoice', label: 'Your Voice', icon: Microphone, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_15px_rgba(200,241,53,0.3)] sidebar-glow-pulse' },
-        { id: 'assets', label: 'Assets Library', icon: FolderOpen, color: 'text-[#AADD00]', bgColor: 'bg-[#AADD00]', hoverColor: 'group-hover/navitem:text-[#AADD00]', glow: 'shadow-[0_0_15px_rgba(96,165,250,0.1)]' },
-        { id: 'admin', label: 'Admin', icon: ShieldCheck, color: 'text-red-500', bgColor: 'bg-red-500', hoverColor: 'group-hover/navitem:text-red-500', glow: 'shadow-[0_0_15px_rgba(248,113,113,0.1)]' },
+        { id: 'edits', label: 'AI Reel Editor', icon: Icon3DEdits, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_20px_rgba(213,255,64,0.32)]' },
+        { id: 'ai', label: 'AI', icon: Icon3DAI, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_20px_rgba(200,241,53,0.32)]' },
+        { id: 'image', label: 'Image', icon: Icon3DImage, color: 'text-[#D5FF40]', bgColor: 'bg-[#D5FF40]', hoverColor: 'group-hover/navitem:text-[#D5FF40]', glow: 'shadow-[0_0_20px_rgba(213,255,64,0.32)]' },
+        { id: 'ugc', label: 'UGC Engine', icon: Icon3DUGC, color: 'text-amber-400', bgColor: 'bg-amber-400', hoverColor: 'group-hover/navitem:text-amber-400', glow: 'shadow-[0_0_18px_rgba(251,191,36,0.22)]' },
+        { id: 'avatar', label: 'Avatar Studio', icon: Icon3DAvatar, color: 'text-emerald-400', bgColor: 'bg-emerald-400', hoverColor: 'group-hover/navitem:text-emerald-400', glow: 'shadow-[0_0_18px_rgba(52,211,153,0.22)]' },
+        { id: 'living-avatar', label: 'Living Avatar', icon: Icon3DLivingAvatar, color: 'text-[#00FFFF]', bgColor: 'bg-[#00FFFF]', hoverColor: 'group-hover/navitem:text-[#00FFFF]', glow: 'shadow-[0_0_18px_rgba(0,255,255,0.24)]' },
+        { id: 'cinematic-studio', label: 'Cinema Studio', icon: Icon3DCinema, color: 'text-fuchsia-400', bgColor: 'bg-fuchsia-400', hoverColor: 'group-hover/navitem:text-fuchsia-400', glow: 'shadow-[0_0_18px_rgba(232,121,249,0.24)]' },
+        { id: 'studio', label: 'Studio Generator', icon: Icon3DStudio, color: 'text-violet-400', bgColor: 'bg-violet-400', hoverColor: 'group-hover/navitem:text-violet-400', glow: 'shadow-[0_0_18px_rgba(167,139,250,0.28)]' },
+        { id: 'marketing', label: 'Marketing', icon: Icon3DMarketing, color: 'text-rose-400', bgColor: 'bg-rose-400', hoverColor: 'group-hover/navitem:text-rose-400', glow: 'shadow-[0_0_18px_rgba(251,113,133,0.24)]' },
+        { id: 'templates', label: '9:16 Templates', icon: Icon3DTemplates, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_18px_rgba(200,241,53,0.3)]' },
+        { id: 'remix', label: 'Remix Studio', icon: Icon3DRemix, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_18px_rgba(212,255,0,0.28)]' },
+        { id: 'motion-transfer', label: 'Motion Transfer', icon: Icon3DMotionTransfer, color: 'text-[#C8FF00]', bgColor: 'bg-[#C8FF00]', hoverColor: 'group-hover/navitem:text-[#C8FF00]', glow: 'shadow-[0_0_20px_rgba(200,255,0,0.34)]' },
+        { id: 'mcp-connection', label: 'MCP Connection', icon: Icon3DMCP, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_18px_rgba(200,241,53,0.28)]' },
+        { id: 'brand-voice', label: 'Brand Voice', icon: Icon3DBrandVoice, color: 'text-[#D4FF00]', bgColor: 'bg-[#D4FF00]', hoverColor: 'group-hover/navitem:text-[#D4FF00]', glow: 'shadow-[0_0_18px_rgba(212,255,0,0.24)]' },
+        { id: 'yourvoice', label: 'Your Voice', icon: Icon3DYourVoice, color: 'text-[#c8f135]', bgColor: 'bg-[#c8f135]', hoverColor: 'group-hover/navitem:text-[#c8f135]', glow: 'shadow-[0_0_18px_rgba(200,241,53,0.3)] sidebar-glow-pulse' },
+        { id: 'assets', label: 'Assets Library', icon: Icon3DAssets, color: 'text-[#AADD00]', bgColor: 'bg-[#AADD00]', hoverColor: 'group-hover/navitem:text-[#AADD00]', glow: 'shadow-[0_0_18px_rgba(170,221,0,0.22)]' },
+        { id: 'admin', label: 'Admin', icon: Icon3DAdmin, color: 'text-red-400', bgColor: 'bg-red-500', hoverColor: 'group-hover/navitem:text-red-400', glow: 'shadow-[0_0_18px_rgba(248,113,113,0.24)]' },
     ]
 
     const { shorts, refresh } = useShorts()
@@ -229,7 +267,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
             }}
             className={cn(
                 "border-r border-white/10 surface-glass flex flex-col z-50 relative h-full min-h-0 overflow-hidden transition-[width] duration-[350ms] ease-[cubic-bezier(0.4,0,0.2,1)]",
-                isCollapsed ? "w-12" : "w-48"
+                isCollapsed ? "w-14" : "w-52"
             )}>
 
             {/* Header — shrink-0 so it never compresses */}
@@ -282,10 +320,10 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                         <button
                             type="button"
                             onClick={() => setActiveTab('pricing')}
-                            className="w-8 h-8 rounded-xl bg-[#D5FF40]/10 hover:bg-[#D5FF40]/20 border border-[#D5FF40]/25 text-[#D5FF40] flex items-center justify-center transition-all cursor-pointer"
+                            className="w-9 h-9 rounded-xl bg-[#D5FF40]/10 hover:bg-[#D5FF40]/20 border border-[#D5FF40]/25 text-[#D5FF40] flex items-center justify-center transition-all cursor-pointer hover:scale-105"
                             title={`${formattedShorts} Shorts — Top Up`}
                         >
-                            <Lightning weight="duotone" className="w-4 h-4" />
+                            <Icon3DShorts active className="w-5 h-5" />
                         </button>
 
                         <button
@@ -322,7 +360,7 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                         {/* Clean Shorts Balance Row */}
                         <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                             <div className="flex items-center gap-1.5 min-w-0">
-                                <Lightning weight="duotone" className="w-3.5 h-3.5 text-[#D5FF40] shrink-0" />
+                                <Icon3DShorts active className="w-[18px] h-[18px] shrink-0" />
                                 <span className="text-[11px] font-extrabold text-white tabular-nums">{formattedShorts}</span>
                                 <span className="text-[9px] text-zinc-400 font-semibold uppercase tracking-wider">Shorts</span>
                             </div>
@@ -375,11 +413,11 @@ export function Sidebar({ activeTab, setActiveTab, isCollapsed, toggleCollapse, 
                                 </div>
                             </div>
 
-                            <GearSix
-                                weight="duotone"
+                            <Icon3DSettings
+                                active={activeTab === 'settings'}
                                 className={cn(
-                                    "w-4 h-4 text-zinc-400 group-hover/prof:text-white group-hover/prof:rotate-45 transition-all shrink-0",
-                                    activeTab === 'settings' && "text-[#D5FF40]"
+                                    "w-5 h-5 group-hover/prof:rotate-45 transition-transform duration-300 shrink-0",
+                                    activeTab === 'settings' && "scale-105"
                                 )}
                             />
                         </button>

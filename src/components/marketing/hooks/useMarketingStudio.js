@@ -7,6 +7,7 @@ import { saveMediaToGallery } from '../../../features/ZeroEdits/utils/mobileGall
 import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
 import { buildSeedanceContentArray } from '../../cinemaStudio/SeedanceEngine';
 import { expandSlashPrompt } from '../../../constants/slashCommands';
+import { getBrandIdentity } from '../../../lib/brandIdentity';
 import {
   ENGINES,
   IMAGE_ENGINES,
@@ -261,14 +262,23 @@ export function useMarketingStudio({ initialWorkspace = 'marketing' } = {}) {
     const [zoomedIndex, setZoomedIndex] = useState(null);
     const [inpaintOpen, setInpaintOpen] = useState(false);
     const [upscalingItems, setUpscalingItems] = useState({});
+    const SKILL_CAMPAIGN_TYPES = ['carousel', 'offer', 'product', 'brand_story'];
     const [marketingCampaignType, setMarketingCampaignType] = useState('carousel');
+    const [campaignPlan, setCampaignPlan] = useState(null);
+    const [isPlanningCampaign, setIsPlanningCampaign] = useState(false);
+    const [campaignSlideCount, setCampaignSlideCount] = useState(1);
+    const [referenceRole, setReferenceRole] = useState('auto'); // 'auto' | 'product' | 'meme_reference'
+    const [useBrandVault, setUseBrandVault] = useState(true);
     const handleCampaignTypeChange = useCallback((nextTypeId) => {
         setMarketingCampaignType(nextTypeId);
+        setCampaignPlan(null);
         const nextMeta = MARKETING_CAMPAIGN_TYPES.find(t => t.id === nextTypeId);
         if (nextMeta) {
             setPromptText(nextMeta.starterPrompt || '');
         }
     }, []);
+    const isSkillBackedCampaign = SKILL_CAMPAIGN_TYPES.includes(marketingCampaignType);
+    const savedBrandIdentity = useMemo(() => getBrandIdentity(userProfile), [userProfile]);
     const [showGeneratorPanel, setShowGeneratorPanel] = useState(true);
     const [showTemplatePanel, setShowTemplatePanel] = useState(false);
     const [customTemplates, setCustomTemplates] = useState({ food: [], restaurant: [], realestate: [], medical: [], other: [] });
@@ -1094,14 +1104,88 @@ Any written text, characters, letters, numbers, and labels inside the image must
         }
     };
 
+    const getAspectRatioFromSize = (sz) => {
+        if (sz === '1024x1792') return '9:16';
+        if (sz === '1792x1024') return '16:9';
+        if (sz === '1080x1350') return '4:5';
+        if (sz === '1024x1365') return '3:4';
+        if (sz === '1024x1536') return '2:3';
+        if (sz === '1536x1024') return '3:2';
+        return '1:1';
+    };
+
+    const handlePlanCampaign = async ({ targetSlideCount, silent = false } = {}) => {
+        if (!SKILL_CAMPAIGN_TYPES.includes(marketingCampaignType)) {
+            return null;
+        }
+        const effectiveSlideCount = Math.max(1, Math.min(10, Number(targetSlideCount || campaignSlideCount) || 1));
+        setIsPlanningCampaign(true);
+        try {
+            const resp = await fetch(getApiUrl('/api/marketing/plan-campaign'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    campaignType: marketingCampaignType,
+                    prompt: promptText.trim(),
+                    aspectRatio: getAspectRatioFromSize(imageSize),
+                    slideCount: effectiveSlideCount,
+                    referenceImages: referenceImages.slice(0, 4).map(img => img.base64 || img.url),
+                    logoImage: logoImage || (useBrandVault ? savedBrandIdentity?.logoUrl : null) || null,
+                    colorPaletteImage: colorPaletteImage || null,
+                    referenceRole,
+                    brandIdentity: useBrandVault ? (savedBrandIdentity || null) : null,
+                    brandColors,
+                    selectedStyle,
+                }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data?.plan) {
+                throw new Error(data?.error || 'Campaign planning failed.');
+            }
+            setCampaignPlan(data.plan);
+            return data.plan;
+        } catch (err) {
+            console.error('[MarketingDirector] plan failed:', err);
+            if (!silent) {
+                alert('Campaign Director failed: ' + (err?.message || 'Please try again.'));
+            }
+            throw err;
+        } finally {
+            setIsPlanningCampaign(false);
+        }
+    };
+
+    const handleUpdateSlidePrompt = useCallback((slideIdx, nextPrompt) => {
+        setCampaignPlan(prev => {
+            if (!prev || !Array.isArray(prev.slides)) return prev;
+            return {
+                ...prev,
+                slides: prev.slides.map((s, i) => (i === slideIdx ? { ...s, image_prompt: nextPrompt } : s)),
+            };
+        });
+    }, []);
+
     const handleGenerate = async () => {
         if (!selectedTemplate && !promptText.trim() && referenceImages.length === 0) {
             alert('Please select a template, upload an image, or enter a prompt first.');
             return;
         }
 
-        const requiredCredits = getRequiredCredits(generateMode === 'image' ? imageEngine : videoEngine);
+        const matchedSlashAtStart = expandSlashPrompt(promptText?.trim() || '', {
+            hasReferenceImage: referenceImages.length > 0 || Boolean(logoImage),
+            scope: 'marketing',
+        }).matchedCommand;
+        const shouldUseSkillDirector =
+            generateMode === 'image' &&
+            SKILL_CAMPAIGN_TYPES.includes(marketingCampaignType) &&
+            !matchedSlashAtStart &&
+            activeCategory !== 'realestate' &&
+            activeCategory !== 'medical';
+
         const costKey = generateMode === 'image' ? imageEngine : videoEngine;
+        const perItemCredits = getRequiredCredits(costKey);
+        const plannedSlideTotal = shouldUseSkillDirector ? Math.max(1, Math.min(10, campaignSlideCount)) : 1;
+        const requiredCredits = perItemCredits * plannedSlideTotal;
 
         if (!canAfford(costKey, requiredCredits)) {
             alert(`Insufficient Shorts! You need ${requiredCredits}⚡, but you only have ${userCredits}⚡. Redirecting to Pricing...`);
@@ -1593,6 +1677,145 @@ Any written text, characters, letters, numbers, and labels inside the image must
                 ? [marketingSystemPrompt, textPrompt].filter(Boolean).join('\n\n').trim()
                 : [textPrompt, colorPaletteDirective].filter(Boolean).join('\n\n').trim();
 
+            if (shouldUseSkillDirector) {
+                let renderedCount = 0;
+                try {
+                    let activePlan = campaignPlan;
+                    const planMatches =
+                        activePlan &&
+                        activePlan.campaignType === marketingCampaignType &&
+                        Array.isArray(activePlan.slides) &&
+                        activePlan.slides.length >= plannedSlideTotal;
+
+                    if (!planMatches) {
+                        setPollMsg(
+                            referenceImages.length > 0 || logoImage || colorPaletteImage
+                                ? 'Scanning uploaded assets & directing campaign...'
+                                : 'Directing campaign creative & prompts...'
+                        );
+                        activePlan = await handlePlanCampaign({ targetSlideCount: plannedSlideTotal, silent: true });
+                    }
+
+                    const slidesToRender = (activePlan?.slides || []).slice(0, plannedSlideTotal);
+                    if (slidesToRender.length === 0) {
+                        throw new Error('No slide prompts returned by campaign director.');
+                    }
+
+                    const paletteLockNote =
+                        activePlan?.summary?.palette?.length > 0
+                            ? `Locked Brand Color Palette: ${activePlan.summary.palette.join(', ')}.`
+                            : '';
+
+                    for (let idx = 0; idx < slidesToRender.length; idx++) {
+                        const slide = slidesToRender[idx];
+                        const roleLabel = slide.role ? slide.role.toUpperCase() : `SLIDE ${idx + 1}`;
+                        setPollMsg(
+                            slidesToRender.length > 1
+                                ? `Rendering slide ${idx + 1} of ${slidesToRender.length} (${roleLabel})...`
+                                : `Rendering directed visual (${roleLabel})...`
+                        );
+
+                        const overlayTextNote = slide.headline
+                            ? `On-image typography copy (render crisp, legible, zero typos): Headline "${slide.headline}"${slide.support ? ` · Support "${slide.support}"` : ''}.`
+                            : '';
+
+                        const slidePromptBody = [
+                            slide.image_prompt,
+                            overlayTextNote,
+                            slide.layout_notes ? `Composition & Layout: ${slide.layout_notes}` : '',
+                            paletteLockNote,
+                            referenceDirective,
+                            logoDirective,
+                            colorPaletteDirective,
+                        ].filter(Boolean).join('\n');
+
+                        const slideFinalPrompt = isOpenAIModel
+                            ? [marketingSystemPrompt, slidePromptBody].filter(Boolean).join('\n\n').trim()
+                            : slidePromptBody;
+
+                        const slidePayload = {
+                            model: imageEngine,
+                            prompt: slideFinalPrompt,
+                            systemInstruction: marketingSystemPrompt,
+                            quality: isNanoBanana2 ? 'medium' : quality,
+                            aspectRatio: resolvedAspectRatio,
+                            aspect_ratio: resolvedAspectRatio,
+                            size: isOpenAIModel ? (openAISizeMap[imageSize] || '1024x1024') : imageSize,
+                            userId: currentUserId,
+                            image: imageToSend,
+                            secondImage: secondImageToSend,
+                            logoImage: logoImage || undefined,
+                            colorPaletteImage: colorPaletteImage || undefined,
+                            referenceImages: payloadReferenceImages,
+                            folder: 'marketing',
+                            campaignType: marketingCampaignType,
+                            ...(isNanoBanana2 ? {
+                                imageSize: '2K',
+                                resolution: '2K',
+                            } : {
+                                output_format: imageFormat,
+                                background: imageBackground,
+                            })
+                        };
+
+                        const resp = await fetch(getApiUrl('/api/generate-image'), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(slidePayload)
+                        });
+
+                        let data;
+                        try { data = await resp.json(); }
+                        catch { throw new Error(`Server returned non-JSON (status ${resp.status})`); }
+
+                        if (!resp.ok) throw new Error(data?.error || data?.message || `Server error ${resp.status}`);
+
+                        const newUrl = data.url || data.imageUrl;
+                        if (!newUrl) throw new Error('No image URL in response: ' + JSON.stringify(data));
+
+                        renderedCount += 1;
+                        setGeneratedImage(newUrl);
+                        const imgAsset = {
+                            url: newUrl,
+                            ts: Date.now() + idx,
+                            size: imageSize,
+                            aspect: getGeminiAspectRatio(imageSize),
+                            type: 'image',
+                            folder: 'marketing',
+                            prompt: slide.image_prompt,
+                            headline: slide.headline || undefined,
+                            slideIndex: idx + 1,
+                            slideTotal: slidesToRender.length,
+                            slideRole: slide.role || undefined,
+                            campaignType: marketingCampaignType
+                        };
+                        useAppStore.getState().addUnifiedAsset(imgAsset);
+                        setGenerationHistory(prev => {
+                            const next = [imgAsset, ...prev.filter(x => x.url !== newUrl)].slice(0, 50);
+                            try { if (mktLSKey) localStorage.setItem(mktLSKey, JSON.stringify(next)); } catch (_) { /* ignore */ }
+                            return next;
+                        });
+                    }
+
+                    if (window.innerWidth < 768) {
+                        setShowGeneratorPanel(false);
+                    }
+                    return;
+                } catch (dirError) {
+                    const unrenderedCount = Math.max(0, plannedSlideTotal - renderedCount);
+                    if (unrenderedCount > 0) {
+                        await refund(costKey, perItemCredits * unrenderedCount);
+                    }
+                    console.error('Directed campaign generation failed:', dirError?.message || dirError);
+                    alert('Generation failed: ' + (dirError?.message || 'Unknown error — check console'));
+                    return;
+                } finally {
+                    setPollMsg('');
+                    refreshShorts();
+                    setIsGenerating(false);
+                }
+            }
+
             const payload = {
                 model: imageEngine,
                 prompt: finalPrompt,
@@ -1780,6 +2003,19 @@ Any written text, characters, letters, numbers, and labels inside the image must
     setUpscalingItems,
     marketingCampaignType,
     setMarketingCampaignType,
+    isSkillBackedCampaign,
+    campaignPlan,
+    setCampaignPlan,
+    isPlanningCampaign,
+    campaignSlideCount,
+    setCampaignSlideCount,
+    referenceRole,
+    setReferenceRole,
+    useBrandVault,
+    setUseBrandVault,
+    savedBrandIdentity,
+    handlePlanCampaign,
+    handleUpdateSlidePrompt,
     showGeneratorPanel,
     setShowGeneratorPanel,
     showTemplatePanel,

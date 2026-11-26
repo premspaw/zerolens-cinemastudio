@@ -1,16 +1,16 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  VideoCamera,
-  Megaphone,
-  UsersThree,
-  GearSix,
-  ArrowsClockwise,
-  MagicWand,
-  NotePencil,
-  Palette,
-  Image as ImageIcon,
-  Microphone,
-} from '@phosphor-icons/react';
+  Icon3DEdits,
+  Icon3DAI,
+  Icon3DImage,
+  Icon3DYourVoice,
+  Icon3DTemplates,
+  Icon3DRemix,
+  Icon3DUGC,
+  Icon3DStudio,
+  Icon3DMarketing,
+  Icon3DSettings,
+} from './Sidebar3DIcons';
 import { cn } from '../../lib/utils';
 import { motion } from 'framer-motion';
 
@@ -20,16 +20,16 @@ export function MobileNav({ activeTab, setActiveTab }) {
   const dragRef = useRef({ isDown: false, startX: 0, scrollLeft: 0, dragged: false });
 
   const mainNavItems = [
-    { id: 'edits', label: 'EDITS', icon: NotePencil, color: 'text-[#E4491B]', glow: 'rgba(228,73,27,0.35)' },
-    { id: 'ai', label: 'AI', icon: MagicWand, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
-    { id: 'image', label: 'Image', icon: ImageIcon, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
-    { id: 'yourvoice', label: 'Voice', icon: Microphone, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
-    { id: 'templates', label: 'Templates', icon: Palette, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
-    { id: 'remix', label: 'Remix', icon: ArrowsClockwise, color: 'text-[#D4FF00]', glow: 'rgba(212,255,0,0.35)' },
-    { id: 'ugc', label: 'UGC', icon: UsersThree, color: 'text-amber-400', glow: 'rgba(251,191,36,0.15)' },
-    { id: 'studio', label: 'Studio', icon: VideoCamera, color: 'text-violet-400', glow: 'rgba(167,139,250,0.25)' },
-    { id: 'marketing', label: 'Marketing', icon: Megaphone, color: 'text-rose-400', glow: 'rgba(251,113,133,0.25)' },
-    { id: 'settings', label: 'Settings', icon: GearSix, color: 'text-neutral-300', glow: 'rgba(163,163,163,0.2)' },
+    { id: 'edits', label: 'EDITS', icon: Icon3DEdits, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
+    { id: 'ai', label: 'AI', icon: Icon3DAI, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
+    { id: 'image', label: 'Image', icon: Icon3DImage, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
+    { id: 'yourvoice', label: 'Voice', icon: Icon3DYourVoice, color: 'text-[#D5FF40]', glow: 'rgba(213,255,64,0.35)' },
+    { id: 'templates', label: 'Templates', icon: Icon3DTemplates, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.35)' },
+    { id: 'remix', label: 'Remix', icon: Icon3DRemix, color: 'text-[#D4FF00]', glow: 'rgba(212,255,0,0.35)' },
+    { id: 'ugc', label: 'UGC', icon: Icon3DUGC, color: 'text-amber-400', glow: 'rgba(251,191,36,0.22)' },
+    { id: 'studio', label: 'Studio', icon: Icon3DStudio, color: 'text-violet-400', glow: 'rgba(167,139,250,0.28)' },
+    { id: 'marketing', label: 'Marketing', icon: Icon3DMarketing, color: 'text-rose-400', glow: 'rgba(251,113,133,0.28)' },
+    { id: 'settings', label: 'Settings', icon: Icon3DSettings, color: 'text-neutral-300', glow: 'rgba(213,255,64,0.2)' },
   ];
 
   useEffect(() => {
@@ -87,6 +87,7 @@ export function MobileNav({ activeTab, setActiveTab }) {
       >
         {mainNavItems.map((item) => {
           const isActive = activeTab === item.id;
+          const Icon3D = item.icon;
           return (
             <button
               key={item.id}
@@ -98,20 +99,20 @@ export function MobileNav({ activeTab, setActiveTab }) {
                 if (dragRef.current.dragged) return;
                 setActiveTab(item.id);
               }}
-              className="flex-1 shrink-0 min-w-[52px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 transition-all duration-200 relative select-none cursor-pointer group"
+              className="flex-1 shrink-0 min-w-[54px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 transition-all duration-200 relative select-none cursor-pointer group"
             >
               <div
                 className={cn(
                   'p-1 rounded-xl transition-all duration-200 relative',
-                  isActive ? cn('bg-white/5', item.color) : 'text-white/75 group-hover:text-white'
+                  isActive ? cn('bg-white/[0.08] border border-white/15', item.color) : 'text-white/75 group-hover:text-white'
                 )}
                 style={isActive ? { boxShadow: `0 0 20px ${item.glow}` } : {}}
               >
-                <item.icon
-                  weight="duotone"
+                <Icon3D
+                  active={isActive}
                   className={cn(
-                    'w-4.5 h-4.5 transition-transform duration-200',
-                    isActive && 'scale-110'
+                    'w-[22px] h-[22px] transition-transform duration-200',
+                    isActive ? 'scale-110' : 'group-hover:scale-105'
                   )}
                 />
               </div>
