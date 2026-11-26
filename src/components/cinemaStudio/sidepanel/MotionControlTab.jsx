@@ -1,6 +1,10 @@
 import React from 'react';
-import { Zap, Sparkles, Image as ImageIcon, Film, Trash2, Upload, Loader2, RefreshCw } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Zap, Sparkles, Image as ImageIcon, Film, Trash2, Loader2, RefreshCw } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { SubjectPortrait3DIcon, MotionDriver3DIcon } from './Studio3DIcons';
+
+const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
 
 const MOTION_DIRECTIVE_CHIPS = [
   {
@@ -138,21 +142,25 @@ export function MotionControlTab({
               <img src={subjectImg} alt="Subject Reference" className="w-full h-full object-cover" />
             </div>
           ) : (
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.02, y: -1 }}
+              whileTap={{ scale: 0.97 }}
+              transition={SPRING}
               onClick={() => motionImageInputRef.current?.click()}
               className={cn(
-                "w-full rounded-xl border border-dashed border-white/15 hover:border-[#c8f135]/60 bg-neutral-950/60 hover:bg-neutral-900 transition-colors flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-neutral-100 p-2 cursor-pointer",
+                "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/60 bg-gradient-to-b from-[#1D2218] via-[#131612] to-[#0A0C0A] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-[#e6ff70] p-2 cursor-pointer",
                 hasAnyUpload ? "aspect-[4/3]" : "h-28"
               )}
             >
+              <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-[#c8f135]/10 group-hover:bg-[#c8f135]/20 blur-xl transition-colors" />
               {isUploadingMotionImage ? (
-                <Loader2 size={14} className="text-[#c8f135] animate-spin" />
+                <Loader2 size={18} className="text-[#c8f135] animate-spin" />
               ) : (
-                <Upload size={14} className="text-[#c8f135]/80" />
+                <SubjectPortrait3DIcon />
               )}
-              <span className="text-[10px] font-semibold text-neutral-200">Subject Photo</span>
-            </button>
+              <span className="text-[10.5px] font-bold tracking-tight text-white group-hover:text-[#e6ff70]">Subject Photo</span>
+            </motion.button>
           )}
         </div>
 
@@ -206,23 +214,27 @@ export function MotionControlTab({
               )}
             </div>
           ) : (
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.02, y: -1 }}
+              whileTap={{ scale: 0.97 }}
+              transition={SPRING}
               onClick={() => motionVideoInputRef.current?.click()}
               className={cn(
-                "w-full rounded-xl border border-dashed border-white/15 hover:border-cyan-400/55 bg-neutral-950/60 hover:bg-neutral-900 transition-colors flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-neutral-100 p-2 cursor-pointer",
+                "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#132533] via-[#0E1620] to-[#080C12] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-cyan-200 p-2 cursor-pointer",
                 hasAnyUpload ? "aspect-[4/3]" : "h-28"
               )}
             >
+              <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-cyan-500/10 group-hover:bg-cyan-500/20 blur-xl transition-colors" />
               {isUploadingMotionVideo ? (
-                <Loader2 size={14} className="text-cyan-400 animate-spin" />
+                <Loader2 size={18} className="text-cyan-400 animate-spin" />
               ) : (
-                <Upload size={14} className="text-cyan-400/80" />
+                <MotionDriver3DIcon />
               )}
-              <span className="text-[10px] font-semibold text-neutral-200">
+              <span className="text-[10.5px] font-bold tracking-tight text-white group-hover:text-cyan-200">
                 {motionEngine === 'easy' ? '10s Video' : '3–30s Video'}
               </span>
-            </button>
+            </motion.button>
           )}
         </div>
       </div>

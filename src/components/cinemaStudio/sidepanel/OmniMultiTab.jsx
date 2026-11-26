@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { ImageIcon, Plus, Trash2, Video, X, ChevronDown } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
 import { resolveUrl } from '../../../config/apiConfig';
 import { getOmniFlashRatePerSec } from '../../../config/shortsConfig';
+import { PhotoStack3DIcon, VideoReel3DIcon } from './Studio3DIcons';
+
+const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
 
 export function OmniMultiTab({
   omniMultiImages = [],
@@ -54,60 +58,92 @@ export function OmniMultiTab({
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1.5">
-          {[0, 1, 2, 3].map((slotIdx) => {
-            const imgUrl = omniMultiImages[slotIdx];
-            const tag = `@image${slotIdx + 1}`;
-            return (
-              <div key={slotIdx} className="min-w-0">
-                {imgUrl ? (
-                  <div className="relative group rounded-xl overflow-hidden border border-[#c8f135]/45 aspect-[4/5] bg-neutral-950 flex items-center justify-center">
-                    <img src={imgUrl} className="w-full h-full object-cover" alt={`Ref ${slotIdx + 1}`} />
-                    <button
-                      type="button"
-                      onClick={() => handleClearMultiImage(slotIdx)}
-                      aria-label={`Remove ${tag}`}
-                      className="absolute top-1 right-1 size-5 rounded-full bg-black/80 text-white hover:bg-rose-600 flex items-center justify-center transition-colors cursor-pointer z-10"
-                      title={`Remove ${tag}`}
-                    >
-                      <X size={10} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertTagAtCursor(tag)}
-                      className="absolute bottom-1 inset-x-1 py-0.5 px-1 rounded-md bg-black/80 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors text-[8px] font-mono font-bold text-center truncate cursor-pointer"
-                      title={`Insert ${tag}`}
-                    >
-                      {tag}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => multiImageRefs[slotIdx]?.current?.click()}
-                    aria-label={`Upload ${tag}`}
-                    className={cn(
-                      "w-full rounded-xl border border-dashed border-white/15 hover:border-[#c8f135]/60 bg-neutral-950/60 hover:bg-neutral-900 transition-all flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-neutral-100 cursor-pointer",
-                      hasAnyImage ? "aspect-[4/5]" : "h-20 sm:h-24"
-                    )}
-                  >
-                    <div className="size-6 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center">
-                      <Plus size={13} className="text-neutral-300" />
-                    </div>
-                    <span className="text-[9.5px] font-mono font-semibold truncate">{tag}</span>
-                  </button>
-                )}
-                <input
-                  type="file"
-                  ref={multiImageRefs[slotIdx]}
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleMultiImageSelect(e, slotIdx)}
-                />
+        {/* Hidden file inputs for all 4 slots */}
+        {[0, 1, 2, 3].map((slotIdx) => (
+          <input
+            key={`multi_img_input_${slotIdx}`}
+            type="file"
+            ref={multiImageRefs[slotIdx]}
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => handleMultiImageSelect(e, slotIdx)}
+          />
+        ))}
+
+        {!hasAnyImage ? (
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.012, y: -1 }}
+            whileTap={{ scale: 0.985 }}
+            transition={SPRING}
+            onClick={() => multiImageRefs[0]?.current?.click()}
+            aria-label="Add Multi-Ref Images"
+            className="group relative w-full h-[68px] rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.45)] flex items-center justify-between px-3.5 text-left transition-all cursor-pointer"
+          >
+            <div className="pointer-events-none absolute -right-6 -top-8 size-28 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
+            <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+            <div className="relative z-10 flex items-center gap-3 min-w-0">
+              <PhotoStack3DIcon />
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] transition-colors truncate">
+                  Add Reference Images
+                </div>
+                <div className="text-[10px] font-medium text-neutral-400 truncate mt-0.5">
+                  Up to 4 images · @image1 – @image4
+                </div>
               </div>
-            );
-          })}
-        </div>
+            </div>
+            <div className="relative z-10 size-7 rounded-xl bg-white/[0.06] group-hover:bg-[#c8f135] border border-white/[0.1] group-hover:border-[#c8f135] flex items-center justify-center text-neutral-300 group-hover:text-black transition-all shrink-0">
+              <Plus size={14} strokeWidth={2.5} />
+            </div>
+          </motion.button>
+        ) : (
+          <div className="grid grid-cols-4 gap-1.5">
+            {[0, 1, 2, 3].map((slotIdx) => {
+              const imgUrl = omniMultiImages[slotIdx];
+              const tag = `@image${slotIdx + 1}`;
+              return (
+                <div key={slotIdx} className="min-w-0">
+                  {imgUrl ? (
+                    <div className="relative group rounded-xl overflow-hidden border border-[#c8f135]/45 aspect-square bg-neutral-950 flex items-center justify-center">
+                      <img src={imgUrl} className="w-full h-full object-cover" alt={`Ref ${slotIdx + 1}`} />
+                      <button
+                        type="button"
+                        onClick={() => handleClearMultiImage(slotIdx)}
+                        aria-label={`Remove ${tag}`}
+                        className="absolute top-1 right-1 size-4 rounded-full bg-black/85 text-white hover:bg-rose-600 flex items-center justify-center transition-colors cursor-pointer z-10"
+                        title={`Remove ${tag}`}
+                      >
+                        <X size={9} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertTagAtCursor(tag)}
+                        className="absolute bottom-1 inset-x-1 py-0.5 px-1 rounded-md bg-black/80 text-[#c8f135] hover:bg-[#c8f135] hover:text-black transition-colors text-[7.5px] font-mono font-bold text-center truncate cursor-pointer"
+                        title={`Insert ${tag}`}
+                      >
+                        {tag}
+                      </button>
+                    </div>
+                  ) : (
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.04, y: -1 }}
+                      whileTap={{ scale: 0.95 }}
+                      transition={SPRING}
+                      onClick={() => multiImageRefs[slotIdx]?.current?.click()}
+                      aria-label={`Upload ${tag}`}
+                      className="group w-full aspect-square rounded-xl border border-white/[0.13] hover:border-[#c8f135]/60 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] transition-colors flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-[#e6ff70] cursor-pointer"
+                    >
+                      <PhotoStack3DIcon compact />
+                      <span className="text-[8px] font-mono font-bold truncate">{tag}</span>
+                    </motion.button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Driving / Reference Video Section — Expandable Optional Accordion */}
@@ -234,18 +270,21 @@ export function OmniMultiTab({
                           </button>
                         </div>
                       ) : (
-                        <button
+                        <motion.button
                           type="button"
+                          whileHover={{ scale: 1.03, y: -1 }}
+                          whileTap={{ scale: 0.96 }}
+                          transition={SPRING}
                           onClick={() => multiVideoRefs[slotIdx]?.current?.click()}
                           aria-label={`Upload ${tag}`}
                           className={cn(
-                            "w-full rounded-xl border border-dashed border-white/15 hover:border-cyan-400/55 bg-neutral-950/60 hover:bg-neutral-900 transition-all flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-neutral-100 cursor-pointer",
+                            "w-full rounded-xl border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#17212E] to-[#0B0F17] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] transition-colors flex flex-col items-center justify-center gap-0.5 text-neutral-300 hover:text-cyan-200 cursor-pointer",
                             hasAnyVideo ? "aspect-[4/3]" : "h-16"
                           )}
                         >
-                          <Video size={11} className="text-cyan-400/80" />
-                          <span className="text-[9px] font-mono font-semibold truncate">{tag}</span>
-                        </button>
+                          <VideoReel3DIcon compact />
+                          <span className="text-[8.5px] font-mono font-bold truncate">{tag}</span>
+                        </motion.button>
                       )}
                       <input
                         type="file"

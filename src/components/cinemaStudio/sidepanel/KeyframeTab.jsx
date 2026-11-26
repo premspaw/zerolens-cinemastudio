@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { ImageIcon, Trash2, Upload, Video, ChevronDown, RefreshCw } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { ImageIcon, Trash2, Video, ChevronDown, RefreshCw, Plus } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { resolveUrl } from '../../../config/apiConfig';
+import { KeyframeStart3DIcon, KeyframeEnd3DIcon, VideoReel3DIcon } from './Studio3DIcons';
+
+const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
 
 export function KeyframeTab({
   panelTab,
@@ -143,17 +147,21 @@ export function KeyframeTab({
                 </div>
               </div>
             ) : (
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.02, y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                transition={SPRING}
                 onClick={() => startFrameInputRef.current?.click()}
                 className={cn(
-                  "w-full rounded-lg border border-dashed border-white/15 hover:border-violet-400/55 bg-white/[0.01] hover:bg-violet-500/[0.05] transition-colors flex flex-col items-center justify-center gap-1.5 text-neutral-400 hover:text-violet-300 cursor-pointer",
+                  "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-violet-400/60 bg-gradient-to-b from-[#1E1930] via-[#13111E] to-[#0B0A12] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-violet-200 cursor-pointer",
                   hasAnyFrame ? "aspect-video" : "h-24"
                 )}
               >
-                <Upload size={13} className="text-violet-400/80" />
-                <span className="text-[10px] font-semibold">Start Frame</span>
-              </button>
+                <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-violet-500/15 group-hover:bg-violet-500/25 blur-xl transition-colors" />
+                <KeyframeStart3DIcon />
+                <span className="text-[10.5px] font-bold tracking-tight">Start Frame</span>
+              </motion.button>
             )}
           </div>
 
@@ -208,17 +216,21 @@ export function KeyframeTab({
                 </div>
               </div>
             ) : (
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.02, y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                transition={SPRING}
                 onClick={() => endFrameInputRef.current?.click()}
                 className={cn(
-                  "w-full rounded-lg border border-dashed border-white/15 hover:border-cyan-400/55 bg-white/[0.01] hover:bg-cyan-500/[0.05] transition-colors flex flex-col items-center justify-center gap-1.5 text-neutral-400 hover:text-cyan-300 cursor-pointer",
+                  "group relative w-full rounded-xl overflow-hidden border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#132533] via-[#0E1620] to-[#080C12] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_18px_rgba(0,0,0,0.45)] transition-colors flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-cyan-200 cursor-pointer",
                   hasAnyFrame ? "aspect-video" : "h-24"
                 )}
               >
-                <Upload size={13} className="text-cyan-400/80" />
-                <span className="text-[10px] font-semibold">End Frame</span>
-              </button>
+                <div className="pointer-events-none absolute -top-6 -right-6 size-16 rounded-full bg-cyan-500/15 group-hover:bg-cyan-500/25 blur-xl transition-colors" />
+                <KeyframeEnd3DIcon />
+                <span className="text-[10.5px] font-bold tracking-tight">End Frame</span>
+              </motion.button>
             )}
           </div>
         </div>
@@ -273,14 +285,25 @@ export function KeyframeTab({
                   <video src={resolveUrl(omniRefVideoPreview)} className="w-full h-full object-cover" muted autoPlay loop playsInline />
                 </div>
               ) : (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ scale: 1.012, y: -1 }}
+                  whileTap={{ scale: 0.985 }}
+                  transition={SPRING}
                   onClick={() => videoInputRef.current?.click()}
-                  className="h-14 w-full rounded-xl border border-dashed border-white/15 hover:border-cyan-400/55 bg-neutral-950/60 hover:bg-neutral-900 transition-colors flex items-center justify-center gap-2 text-neutral-400 hover:text-cyan-300 cursor-pointer"
+                  className="group relative h-[62px] w-full rounded-2xl overflow-hidden border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#162330] via-[#101620] to-[#090C12] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_20px_rgba(0,0,0,0.45)] transition-colors flex items-center justify-between px-3 text-left cursor-pointer"
                 >
-                  <Upload size={13} className="text-cyan-400/80" />
-                  <span className="text-xs font-semibold">Upload Driving Video (Max 15s)</span>
-                </button>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <VideoReel3DIcon compact />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white group-hover:text-cyan-200 truncate">Upload Driving Video</div>
+                      <div className="text-[10px] text-neutral-400 truncate">Max 15s · MP4 or MOV</div>
+                    </div>
+                  </div>
+                  <div className="size-6 rounded-lg bg-white/[0.06] group-hover:bg-cyan-400 border border-white/[0.1] flex items-center justify-center text-neutral-300 group-hover:text-black transition-all shrink-0">
+                    <Plus size={13} strokeWidth={2.5} />
+                  </div>
+                </motion.button>
               )}
             </div>
           )}

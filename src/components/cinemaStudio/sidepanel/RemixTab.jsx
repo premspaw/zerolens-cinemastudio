@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { Video, Trash2, Upload, Sparkles, Plus, ChevronDown, RefreshCw, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Video, Trash2, Sparkles, Plus, ChevronDown, RefreshCw, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { VideoRemix3DIcon, PhotoStack3DIcon } from './Studio3DIcons';
+
+const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
 
 const EDIT_STYLE_CHIPS = [
   {
@@ -106,15 +110,31 @@ export function RemixTab({
             />
           </div>
         ) : (
-          <button
+          <motion.button
             type="button"
+            whileHover={{ scale: 1.012, y: -1 }}
+            whileTap={{ scale: 0.985 }}
+            transition={SPRING}
             onClick={() => motionVideoInputRef.current?.click()}
-            className="h-28 w-full rounded-xl border border-dashed border-white/15 bg-neutral-950/60 hover:border-[#c8f135]/60 hover:bg-neutral-900 transition-colors flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-neutral-100 cursor-pointer px-3 text-center"
+            className="group relative h-[68px] w-full rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.45)] transition-colors flex items-center justify-between px-3.5 text-left cursor-pointer"
           >
-            <Upload size={15} className="text-[#c8f135]/85" />
-            <span className="text-xs font-semibold text-neutral-200">Upload Video to Edit (4–30s)</span>
-            <span className="text-[10px] text-neutral-500">MP4 or MOV</span>
-          </button>
+            <div className="pointer-events-none absolute -right-6 -top-8 size-28 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
+            <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+            <div className="relative z-10 flex items-center gap-3 min-w-0">
+              <VideoRemix3DIcon />
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] truncate">
+                  Upload Video to Remix
+                </div>
+                <div className="text-[10px] font-medium text-neutral-400 truncate mt-0.5">
+                  4–30s · MP4 or MOV
+                </div>
+              </div>
+            </div>
+            <div className="relative z-10 size-7 rounded-xl bg-white/[0.06] group-hover:bg-[#c8f135] border border-white/[0.1] group-hover:border-[#c8f135] flex items-center justify-center text-neutral-300 group-hover:text-black transition-all shrink-0">
+              <Plus size={14} strokeWidth={2.5} />
+            </div>
+          </motion.button>
         )}
       </div>
 
@@ -186,24 +206,27 @@ export function RemixTab({
                   </button>
                 </div>
               ) : (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ scale: 1.03, y: -1 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING}
                   onClick={() => setGalleryPickerSlot({ type: 'remix_image', slotIdx: 0 })}
                   className={cn(
-                    "w-full rounded-xl border border-dashed border-white/15 hover:border-cyan-400/55 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-cyan-300 transition-colors cursor-pointer",
-                    loadedImgCount > 0 ? "aspect-[4/5]" : "h-20"
+                    "w-full rounded-xl border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-0.5 text-neutral-300 hover:text-cyan-200 transition-colors cursor-pointer",
+                    loadedImgCount > 0 ? "aspect-square" : "h-[62px]"
                   )}
                 >
-                  <Plus size={12} />
-                  <span className="text-[8.5px] font-mono font-semibold">@image1</span>
-                </button>
+                  <PhotoStack3DIcon compact />
+                  <span className="text-[8px] font-mono font-bold">@image1</span>
+                </motion.button>
               )}
 
               {[0, 1, 2].map((slotIdx) => {
                 const img = seedanceImages[slotIdx];
                 const tag = `@image${slotIdx + 2}`;
                 return img ? (
-                  <div key={slotIdx} className="relative aspect-[4/5] rounded-xl overflow-hidden border border-cyan-400/45 bg-neutral-950">
+                  <div key={slotIdx} className="relative aspect-square rounded-xl overflow-hidden border border-cyan-400/45 bg-neutral-950">
                     <img src={img} alt={`Image ${slotIdx + 2}`} className="w-full h-full object-cover" />
                     <span className="absolute bottom-1 inset-x-1 py-0.5 rounded-md bg-black/80 text-[8px] font-mono font-bold text-cyan-300 text-center">
                       {tag}
@@ -218,18 +241,21 @@ export function RemixTab({
                     </button>
                   </div>
                 ) : (
-                  <button
+                  <motion.button
                     key={slotIdx}
                     type="button"
+                    whileHover={{ scale: 1.03, y: -1 }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={SPRING}
                     onClick={() => setGalleryPickerSlot({ type: 'remix_image', slotIdx: slotIdx + 1 })}
                     className={cn(
-                      "w-full rounded-xl border border-dashed border-white/15 hover:border-cyan-400/55 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-0.5 text-neutral-400 hover:text-cyan-300 transition-colors cursor-pointer",
-                      loadedImgCount > 0 ? "aspect-[4/5]" : "h-20"
+                      "w-full rounded-xl border border-white/[0.12] hover:border-cyan-400/60 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-0.5 text-neutral-300 hover:text-cyan-200 transition-colors cursor-pointer",
+                      loadedImgCount > 0 ? "aspect-square" : "h-[62px]"
                     )}
                   >
-                    <Plus size={12} />
-                    <span className="text-[8.5px] font-mono font-semibold">{tag}</span>
-                  </button>
+                    <PhotoStack3DIcon compact />
+                    <span className="text-[8px] font-mono font-bold">{tag}</span>
+                  </motion.button>
                 );
               })}
             </div>

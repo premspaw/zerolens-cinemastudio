@@ -140,36 +140,6 @@ export function PromptStudio({
         </div>
       </div>
 
-      {/* Single-Line Quick Tag Strip Above Prompt for Multi-Ref */}
-      {panelTab === 'omni-multi' && (
-        <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar pb-0.5">
-          {[
-            { label: '@image1', tag: '@image1', loaded: !!omniMultiImages[0] },
-            { label: '@image2', tag: '@image2', loaded: !!omniMultiImages[1] },
-            { label: '@image3', tag: '@image3', loaded: !!omniMultiImages[2] },
-            { label: '@image4', tag: '@image4', loaded: !!omniMultiImages[3] },
-            { label: '@video1', tag: '@video1', loaded: !!omniMultiVideos[0] },
-            { label: '@video2', tag: '@video2', loaded: !!omniMultiVideos[1] },
-            { label: '@video3', tag: '@video3', loaded: !!omniMultiVideos[2] },
-          ].map((chip) => (
-            <button
-              key={chip.tag}
-              type="button"
-              onClick={() => insertTagAtCursor(chip.tag)}
-              className={cn(
-                "shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold transition-colors cursor-pointer border flex items-center gap-1",
-                chip.loaded
-                  ? "bg-[#c8f135]/15 text-[#d9ff52] border-[#c8f135]/45 hover:bg-[#c8f135]/25"
-                  : "bg-neutral-950/70 text-neutral-400 hover:text-white border-white/[0.08]"
-              )}
-            >
-              {chip.loaded && <span className="size-1.5 rounded-full bg-[#c8f135]" />}
-              <span>{chip.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Responsive Prompt Box with Floating Autocomplete */}
       <div className="relative w-full flex-1 flex flex-col min-h-0">
         {mentionSearch !== null && (
