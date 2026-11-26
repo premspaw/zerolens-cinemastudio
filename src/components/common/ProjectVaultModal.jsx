@@ -317,8 +317,18 @@ export function ProjectVaultModal() {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 10 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full max-w-5xl h-[88dvh] max-h-[760px] rounded-3xl border border-white/[0.1] bg-[#0B0D13] shadow-[0_30px_90px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-white"
+          className="relative z-10 w-full max-w-5xl h-[88dvh] max-h-[780px] rounded-3xl border border-[#D5FF40]/25 bg-gradient-to-br from-[#111622] via-[#0B0D14] to-[#07080C] shadow-[0_32px_100px_rgba(0,0,0,0.9),0_0_60px_rgba(213,255,64,0.08)] flex flex-col overflow-hidden text-white font-sans"
         >
+          {/* Ambient studio glow accent */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 right-12 w-[420px] h-[220px] rounded-full opacity-70"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(213, 255, 64, 0.16) 0%, rgba(0, 255, 135, 0.05) 45%, transparent 72%)',
+            }}
+          />
+
           {/* Hidden image-only file uploader */}
           <input
             ref={fileInputRef}
@@ -330,22 +340,22 @@ export function ProjectVaultModal() {
           />
 
           {/* Top Bar */}
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/[0.08] bg-[#0E111A] shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="size-9 rounded-xl bg-[#D5FF40]/15 border border-[#D5FF40]/35 flex items-center justify-center shrink-0">
-                <Clapperboard className="size-4 text-[#D5FF40]" />
+          <div className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-white/[0.09] bg-[#0C0F18]/90 shrink-0">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="size-11 rounded-2xl bg-gradient-to-br from-[#E9FF8A]/35 via-[#D5FF40]/20 to-emerald-950/50 border border-[#D5FF40]/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.4),0_8px_22px_rgba(213,255,64,0.24)] flex items-center justify-center shrink-0">
+                <Clapperboard className="size-5 text-[#D5FF40]" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white leading-none">
                     Project Box
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-[#D5FF40]/12 border border-[#D5FF40]/30 font-mono text-[9.5px] font-bold uppercase text-[#D5FF40]">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#D5FF40]/15 border border-[#D5FF40]/40 text-[10px] font-extrabold uppercase tracking-wider text-[#D5FF40]">
                     Reference Images Only
                   </span>
                 </div>
-                <p className="text-[11px] text-neutral-400 truncate hidden sm:block">
-                  Organize movie characters, character sheets, locations & props in cloud storage for instant Studio use.
+                <p className="mt-1 text-xs font-medium text-neutral-300 truncate hidden sm:block">
+                  Your movie vault for characters, character sheets, locations & props — synced to cloud storage.
                 </p>
               </div>
             </div>
@@ -354,9 +364,9 @@ export function ProjectVaultModal() {
               type="button"
               onClick={closeVault}
               aria-label="Close Project Box"
-              className="size-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer shrink-0"
+              className="size-9 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.12] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer shrink-0"
             >
-              <X className="size-4" />
+              <X className="size-4 stroke-[2.5]" />
             </button>
           </div>
 
@@ -365,15 +375,15 @@ export function ProjectVaultModal() {
             {/* Projects Column */}
             <aside className="w-full md:w-64 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0D1018] p-3 flex flex-col gap-2.5 shrink-0 max-h-[200px] md:max-h-none overflow-y-auto custom-scrollbar">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                <span className="text-xs font-black uppercase tracking-wider text-neutral-300">
                   Movie Projects ({projects.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowCreateForm((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-[11px] font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] text-xs font-black tracking-tight shadow-[0_6px_18px_rgba(213,255,64,0.25)] transition-all cursor-pointer"
                 >
-                  <Plus className="size-3 stroke-[2.5]" />
+                  <Plus className="size-3.5 stroke-[3]" />
                   <span>New</span>
                 </button>
               </div>
@@ -443,10 +453,10 @@ export function ProjectVaultModal() {
                           }
                         }}
                         className={cn(
-                          'group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors cursor-pointer shrink-0 md:shrink',
+                          'group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-all cursor-pointer shrink-0 md:shrink',
                           active
-                            ? 'bg-[#D5FF40]/12 border-[#D5FF40]/45 text-white'
-                            : 'bg-white/[0.02] border-white/[0.06] text-neutral-300 hover:bg-white/[0.05] hover:text-white'
+                            ? 'bg-gradient-to-r from-[#D5FF40]/18 via-[#D5FF40]/8 to-transparent border-[#D5FF40]/55 text-white shadow-[0_8px_24px_rgba(213,255,64,0.12)]'
+                            : 'bg-white/[0.03] border-white/[0.07] text-neutral-300 hover:bg-white/[0.06] hover:text-white'
                         )}
                       >
                         {isRenaming ? (
@@ -512,30 +522,34 @@ export function ProjectVaultModal() {
                   <div className="size-14 rounded-2xl bg-[#D5FF40]/12 border border-[#D5FF40]/30 flex items-center justify-center">
                     <FolderPlus className="size-6 text-[#D5FF40]" />
                   </div>
-                  <div className="space-y-1 max-w-sm">
-                    <h3 className="text-base font-extrabold text-white">Create Your First Movie Project Box</h3>
-                    <p className="text-xs text-neutral-400 leading-relaxed">
-                      Keep all character sheets, heroes, locations, and props for your short film saved in one cloud box — ready to click and use in Studio Generator or Cinema Studio anytime.
+                  <div className="space-y-1.5 max-w-md">
+                    <h3 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                      Create Your First Movie Project Box
+                    </h3>
+                    <p className="text-xs sm:text-sm font-medium text-neutral-300 leading-relaxed">
+                      Save your short film’s characters, character sheets, locations, and props in one cloud box — ready to tap and inject into Studio Generator or Cinema Studio anytime.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowCreateForm(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-extrabold cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D5FF40] via-[#E5FF7A] to-[#00FF87] hover:brightness-105 text-[#06090B] text-xs sm:text-sm font-black tracking-tight shadow-[0_10px_28px_rgba(213,255,64,0.28)] cursor-pointer"
                   >
-                    <Plus className="size-4 stroke-[2.5]" />
+                    <Plus className="size-4 stroke-[3]" />
                     <span>New Movie Project</span>
                   </button>
                 </div>
               ) : (
                 <>
                   {/* Category Tabs + Add Actions */}
-                  <div className="px-4 py-3 border-b border-white/[0.07] bg-[#0D1018]/80 flex flex-col gap-2.5 shrink-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-4 sm:px-5 py-3.5 border-b border-white/[0.08] bg-gradient-to-r from-[#121724] via-[#0D1018] to-[#0A0D14] flex flex-col gap-3 shrink-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="min-w-0">
-                        <h3 className="text-sm font-extrabold text-white truncate">{activeProject.title}</h3>
+                        <h3 className="text-lg sm:text-xl font-black tracking-tight text-white truncate">
+                          {activeProject.title}
+                        </h3>
                         {activeProject.description && (
-                          <p className="text-[11px] text-neutral-400 truncate">{activeProject.description}</p>
+                          <p className="text-xs font-medium text-neutral-300 truncate">{activeProject.description}</p>
                         )}
                       </div>
 
@@ -544,19 +558,19 @@ export function ProjectVaultModal() {
                           type="button"
                           disabled={uploading}
                           onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] text-xs font-black tracking-tight shadow-[0_6px_20px_rgba(213,255,64,0.24)] transition-all cursor-pointer disabled:opacity-50"
                         >
-                          {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+                          {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5 stroke-[2.5]" />}
                           <span>Upload Image</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setShowGalleryPicker((v) => !v)}
                           className={cn(
-                            'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
+                            'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer',
                             showGalleryPicker
-                              ? 'bg-white/15 border-[#D5FF40]/50 text-[#D5FF40]'
-                              : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-neutral-200'
+                              ? 'bg-[#D5FF40]/15 border-[#D5FF40]/55 text-[#D5FF40]'
+                              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.12] text-white'
                           )}
                         >
                           <ImageIcon className="size-3.5" />
@@ -580,15 +594,17 @@ export function ProjectVaultModal() {
                             type="button"
                             onClick={() => setActiveCategory(cat.id)}
                             className={cn(
-                              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors shrink-0 cursor-pointer border',
+                              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all shrink-0 cursor-pointer border',
                               isSelected
-                                ? 'bg-[#D5FF40]/15 text-[#D5FF40] border-[#D5FF40]/45'
-                                : 'bg-white/[0.03] text-neutral-400 hover:text-white border-white/[0.07]'
+                                ? 'bg-[#D5FF40] text-[#08090C] border-[#D5FF40] shadow-[0_4px_14px_rgba(213,255,64,0.25)]'
+                                : 'bg-white/[0.04] text-neutral-300 hover:text-white border-white/[0.08] hover:border-white/20'
                             )}
                           >
-                            <CatIcon className="size-3" />
+                            <CatIcon className="size-3.5" />
                             <span>{cat.label}</span>
-                            <span className="font-mono text-[10px] opacity-75 tabular-nums">{count}</span>
+                            <span className={cn('font-mono text-[10.5px] font-black tabular-nums', isSelected ? 'text-black/75' : 'text-neutral-500')}>
+                              {count}
+                            </span>
                           </button>
                         );
                       })}
@@ -677,7 +693,7 @@ export function ProjectVaultModal() {
                         {filteredItems.map((item) => (
                           <div
                             key={item.id}
-                            className="group relative rounded-2xl overflow-hidden border border-white/[0.09] hover:border-[#D5FF40]/60 bg-[#121520] flex flex-col transition-all"
+                            className="group relative rounded-2xl overflow-hidden border border-white/[0.1] hover:border-[#D5FF40]/70 bg-[#121622] flex flex-col transition-all duration-200 hover:-translate-y-1 shadow-[0_10px_28px_rgba(0,0,0,0.5)]"
                           >
                             <div
                               onClick={() => handleUseReference(item)}
@@ -689,7 +705,7 @@ export function ProjectVaultModal() {
                                 loading="lazy"
                                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                               />
-                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 border border-white/15 text-[9.5px] font-mono font-bold uppercase text-[#D5FF40]">
+                              <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-black/80 border border-[#D5FF40]/40 text-[10px] font-extrabold uppercase tracking-wide text-[#D5FF40]">
                                 {item.category.replace('_', ' ')}
                               </span>
                               <div className="absolute top-2 right-2 flex items-center gap-1">
@@ -700,13 +716,13 @@ export function ProjectVaultModal() {
                                     handleCopyUrl(item);
                                   }}
                                   aria-label="Copy reference URL"
-                                  className="size-6 rounded-lg bg-black/75 hover:bg-black text-neutral-200 flex items-center justify-center border border-white/15 cursor-pointer"
+                                  className="size-7 rounded-lg bg-black/80 hover:bg-black text-neutral-100 flex items-center justify-center border border-white/20 cursor-pointer"
                                   title="Copy image URL"
                                 >
                                   {copiedId === item.id ? (
-                                    <Check className="size-3 text-[#00FF87]" />
+                                    <Check className="size-3.5 text-[#00FF87]" />
                                   ) : (
-                                    <Copy className="size-3" />
+                                    <Copy className="size-3.5" />
                                   )}
                                 </button>
                                 <button
@@ -716,20 +732,22 @@ export function ProjectVaultModal() {
                                     handleDeleteItem(item.id);
                                   }}
                                   aria-label="Remove reference"
-                                  className="size-6 rounded-lg bg-black/75 hover:bg-rose-600 text-neutral-200 hover:text-white flex items-center justify-center border border-white/15 cursor-pointer"
+                                  className="size-7 rounded-lg bg-black/80 hover:bg-rose-600 text-neutral-100 hover:text-white flex items-center justify-center border border-white/20 cursor-pointer"
                                   title="Remove from project"
                                 >
-                                  <Trash2 className="size-3" />
+                                  <Trash2 className="size-3.5" />
                                 </button>
                               </div>
                             </div>
 
-                            <div className="p-2.5 flex items-center justify-between gap-2 bg-[#10131C]">
-                              <p className="text-xs font-bold text-neutral-100 truncate">{item.name}</p>
+                            <div className="p-3 flex items-center justify-between gap-2 bg-gradient-to-r from-[#131724] to-[#0E111B]">
+                              <p className="text-xs sm:text-[13px] font-black tracking-tight text-white truncate">
+                                {item.name}
+                              </p>
                               <button
                                 type="button"
                                 onClick={() => handleUseReference(item)}
-                                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-[10.5px] font-extrabold cursor-pointer"
+                                className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] text-[11px] font-black uppercase tracking-wide shadow-[0_4px_14px_rgba(213,255,64,0.22)] cursor-pointer"
                               >
                                 <Sparkles className="size-3" />
                                 <span>Use</span>
