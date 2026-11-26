@@ -149,13 +149,7 @@ export const SidePanel = React.memo((props) => {
             handleRemoveMagi2Audio={state.handleRemoveMagi2Audio}
             setGalleryPickerSlot={state.setGalleryPickerSlot}
             insertTagAtCursor={state.insertTagAtCursor}
-            handleAiWritePrompt={state.handleAiWritePrompt}
-            isAiWriting={state.isAiWriting}
-            localPrompt={state.localPrompt}
-            handlePromptChange={state.handlePromptChange}
-            handlePromptBlur={state.handlePromptBlur}
-            updateCursorState={state.updateCursorState}
-            textareaRef={state.textareaRef}
+            renderPromptStudio={renderPromptStudioWrapper}
           />
         ) : (panelTab === 'seedance' || panelTab === 'seedance-2.5') ? (
           <SeedanceTab

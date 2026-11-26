@@ -240,7 +240,9 @@ export function useSidePanelState(props) {
       urls.push(URL.createObjectURL(file));
     }
     if (urls.length > 0) {
+      const startIdx = magi2Images.length;
       setMagi2Images((prev) => [...prev, ...urls].slice(0, 10));
+      urls.forEach((_, offset) => autoTagIfMissing(`@image${startIdx + offset + 1}`));
       showToast?.(`Added ${urls.length} MAGI-2 image reference${urls.length > 1 ? 's' : ''}.`, 'success');
     }
   };
@@ -275,11 +277,15 @@ export function useSidePanelState(props) {
         showToast?.(`Total reference video duration cannot exceed 30s (${Math.round((existingTotal + dur) * 10) / 10}s).`, 'error');
         return;
       }
+      const nextIdx = magi2Videos.length + 1;
       setMagi2Videos((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, 5));
+      autoTagIfMissing(`@video${nextIdx}`);
       showToast?.(`Added MAGI-2 reference video (${dur || '?'}s).`, 'success');
     };
     probe.onerror = () => {
+      const nextIdx = magi2Videos.length + 1;
       setMagi2Videos((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, 5));
+      autoTagIfMissing(`@video${nextIdx}`);
     };
   };
 
@@ -313,11 +319,15 @@ export function useSidePanelState(props) {
         showToast?.(`Total reference audio duration cannot exceed 30s (${Math.round((existingTotal + dur) * 10) / 10}s).`, 'error');
         return;
       }
+      const nextIdx = magi2Audios.length + 1;
       setMagi2Audios((prev) => [...prev, { url: objUrl, duration: dur || 5, name: file.name }].slice(0, 5));
+      autoTagIfMissing(`@audio${nextIdx}`);
       showToast?.(`Added MAGI-2 audio clip (${dur || '?'}s).`, 'success');
     };
     probe.onerror = () => {
+      const nextIdx = magi2Audios.length + 1;
       setMagi2Audios((prev) => [...prev, { url: objUrl, duration: 5, name: file.name }].slice(0, 5));
+      autoTagIfMissing(`@audio${nextIdx}`);
     };
   };
 
@@ -327,9 +337,11 @@ export function useSidePanelState(props) {
 
   const handlePickMagi2Image = (item) => {
     if (!item?.url) return;
+    const nextIdx = magi2Images.length + 1;
     setMagi2Images((prev) => (prev.length < 10 ? [...prev, item.url] : prev));
+    if (nextIdx <= 10) autoTagIfMissing(`@image${nextIdx}`);
     setGalleryPickerSlot(null);
-    useAppStore.getState().showToast?.('Added gallery image to MAGI-2!', 'success');
+    useAppStore.getState().showToast?.(`Added @image${nextIdx} to MAGI-2!`, 'success');
   };
 
   const handlePickMagi2Video = (item) => {
@@ -339,9 +351,11 @@ export function useSidePanelState(props) {
       useAppStore.getState().showToast?.(`MAGI-2 reference videos must be 30s or shorter (${dur}s).`, 'error');
       return;
     }
+    const nextIdx = magi2Videos.length + 1;
     setMagi2Videos((prev) => (prev.length < 5 ? [...prev, { url: item.url, duration: dur, name: item.name || 'Video' }] : prev));
+    if (nextIdx <= 5) autoTagIfMissing(`@video${nextIdx}`);
     setGalleryPickerSlot(null);
-    useAppStore.getState().showToast?.('Added gallery video to MAGI-2!', 'success');
+    useAppStore.getState().showToast?.(`Added @video${nextIdx} to MAGI-2!`, 'success');
   };
 
   // ── SEEDANCE MULTIMODAL STATES (Supports up to 30 Images, 3 Videos, 3 Audios, First/Last Frame) ──
@@ -2227,7 +2241,16 @@ export function useSidePanelState(props) {
       return remixSlots;
     }
 
-    if (panelTab === 'seedance') {
+    if (panelTab === 'magi-2') {
+      const magi2Slots = [
+        ...magi2Images.map((img, idx) => ({ name: `image${idx + 1}`, category: `Image ${idx + 1}`, imageUrl: img })),
+        ...magi2Videos.map((vid, idx) => ({ name: `video${idx + 1}`, category: `Video ${idx + 1}`, isVideo: true, imageUrl: typeof vid === 'string' ? vid : vid.url })),
+        ...magi2Audios.map((aud, idx) => ({ name: `audio${idx + 1}`, category: `Audio ${idx + 1}`, isAudio: true, imageUrl: typeof aud === 'string' ? aud : aud.url })),
+      ];
+      return [...magi2Slots, ...(allRefItems || []), ...galleryHistoryItems];
+    }
+
+    if (panelTab === 'seedance' || panelTab === 'seedance-2.5') {
       return [...seedanceSlots, ...(allRefItems || []), ...galleryHistoryItems];
     }
 
@@ -2262,7 +2285,7 @@ export function useSidePanelState(props) {
       ...(allRefItems || []),
       ...galleryHistoryItems
     ];
-  }, [panelTab, firstFramePreview, lastFramePreview, firstFrameImage, lastFrameImage, omniFirstFramePreview, omniLastFramePreview, omniFirstFrameImage, omniLastFrameImage, omniRefPreviews, videoPreview, omniMultiImages, omniMultiVideos, seedanceFirstFrame, seedanceLastFrame, seedanceImages, seedanceVideos, seedanceAudios, allRefItems, gallery, motionRefVideoPreview, motionRefVideo, motionSubjectPreview, motionSubjectImage]);
+  }, [panelTab, firstFramePreview, lastFramePreview, firstFrameImage, lastFrameImage, omniFirstFramePreview, omniLastFramePreview, omniFirstFrameImage, omniLastFrameImage, omniRefPreviews, videoPreview, omniMultiImages, omniMultiVideos, seedanceFirstFrame, seedanceLastFrame, seedanceImages, seedanceVideos, seedanceAudios, magi2Images, magi2Videos, magi2Audios, allRefItems, gallery, motionRefVideoPreview, motionRefVideo, motionSubjectPreview, motionSubjectImage]);
 
   const handlePromptChange = useCallback((e) => {
     const val = e.target.value;

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Sparkles, Video, Music, Image as ImageIcon, Film,
-  Plus, X, Loader2, Wand2, Hash
+  Plus, X, Hash
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAppStore } from '../../../store';
@@ -24,13 +24,7 @@ export function Magi2Tab({
   handleRemoveMagi2Audio,
   setGalleryPickerSlot,
   insertTagAtCursor,
-  handleAiWritePrompt,
-  isAiWriting,
-  localPrompt,
-  handlePromptChange,
-  handlePromptBlur,
-  updateCursorState,
-  textareaRef,
+  renderPromptStudio,
 }) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const isMobileKeyboardOpen = useAppStore((s) => s.isMobileKeyboardOpen);
@@ -251,34 +245,27 @@ export function Magi2Tab({
         </p>
       </div>
 
-      {/* Prompt Input Card */}
-      <div className="flex-1 flex flex-col p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 min-h-[130px]">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-neutral-200">Prompt (Optional)</span>
-          {handleAiWritePrompt && (
+      {/* Quick-Insert Reference Tag Pills (click any loaded tag to insert into prompt) */}
+      {items.length > 0 && (
+        <div className="flex items-center flex-nowrap gap-1 overflow-x-auto no-scrollbar px-0.5">
+          {items.map((item) => (
             <button
+              key={`pill_${item.id}`}
               type="button"
-              onClick={handleAiWritePrompt}
-              disabled={isAiWriting}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#c8f135]/12 hover:bg-[#c8f135]/20 border border-[#c8f135]/35 text-[10px] font-semibold text-[#d9ff52] transition-colors cursor-pointer disabled:opacity-50"
+              onClick={() => insertTagAtCursor?.(item.tag)}
+              className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#c8f135]/15 text-[#d9ff52] border border-[#c8f135]/40 hover:bg-[#c8f135]/25 transition-colors cursor-pointer flex items-center gap-1"
             >
-              {isAiWriting ? <Loader2 className="size-3 animate-spin" /> : <Wand2 className="size-3" />}
-              <span>AI Write</span>
+              <span className="size-1.5 rounded-full bg-[#c8f135]" />
+              <span>{item.tag}</span>
             </button>
-          )}
+          ))}
         </div>
-        <textarea
-          ref={textareaRef}
-          value={localPrompt}
-          onChange={handlePromptChange}
-          onBlur={handlePromptBlur}
-          onSelect={updateCursorState}
-          onKeyUp={updateCursorState}
-          maxLength={15000}
-          placeholder="Describe camera motion, dialogue in quotes, lighting, and how references should blend..."
-          className="flex-1 w-full min-h-[84px] bg-neutral-950/70 border border-white/[0.08] focus:border-[#c8f135]/50 rounded-xl p-2.5 text-xs text-neutral-100 placeholder:text-neutral-500 outline-none resize-none custom-scrollbar leading-relaxed"
-        />
-      </div>
+      )}
+
+      {/* Scene Prompt Box with Live @ Mention Autocomplete */}
+      {renderPromptStudio?.(
+        'Describe camera motion, dialogue in quotes, and type @ to tag @image1, @video1, @audio1...'
+      )}
 
       {/* Optional Seed Control (hidden while mobile soft keyboard is open) */}
       {!isMobileKeyboardOpen && (
