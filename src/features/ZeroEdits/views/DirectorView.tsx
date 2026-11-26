@@ -690,20 +690,20 @@ export default function DirectorView({
   const activeLearnedCue = learnedCues[simActiveIndex];
 
   return (
-    <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#0A0B0E] text-white">
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2 px-2.5 pb-2.5 pt-2 lg:pt-[68px] sm:px-4 sm:pb-3">
-        {/* MOBILE ONLY (< lg): TOP HEADER BAR ALIGNED NEXT TO TOP-LEFT APPLE DOCK */}
-        <div className="flex shrink-0 items-center gap-1.5 pl-[60px] lg:hidden">
-          <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#2A2E3D] bg-[#14161D] p-1">
+    <div className="oks-dotted-stage flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#080A0F] text-white">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-1 flex-col gap-2.5 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 lg:pt-[68px] sm:px-4 sm:pb-3">
+        {/* MOBILE ONLY (< lg): RECESSED 3D TOP HEADER BAR ALIGNED NEXT TO TOP-LEFT APPLE DOCK */}
+        <div className="flex shrink-0 items-center gap-2 pl-[56px] lg:hidden">
+          <div className="grid h-[40px] flex-1 grid-cols-2 gap-1 rounded-2xl border border-white/[0.1] bg-[#0B0D14] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]">
             <button
               type="button"
               onClick={() => setMobilePane("script")}
               aria-pressed={mobilePane === "script"}
               className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+                "inline-flex items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-bold transition-all cursor-pointer border",
                 mobilePane === "script"
-                  ? "bg-[#D5FF40] text-[#0A0B0E]"
-                  : "text-[#C0C2B8] hover:text-white"
+                  ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
+                  : "border-transparent text-neutral-400 hover:text-white"
               )}
             >
               <Icon3DScript className="size-3.5" />
@@ -714,10 +714,10 @@ export default function DirectorView({
               onClick={() => setMobilePane("preview")}
               aria-pressed={mobilePane === "preview"}
               className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+                "inline-flex items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-bold transition-all cursor-pointer border",
                 mobilePane === "preview"
-                  ? "bg-[#D5FF40] text-[#0A0B0E]"
-                  : "text-[#C0C2B8] hover:text-white"
+                  ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
+                  : "border-transparent text-neutral-400 hover:text-white"
               )}
             >
               <Icon3DSparkles className="size-3.5" />
@@ -730,7 +730,7 @@ export default function DirectorView({
             onClick={handleLaunchTeleprompter}
             disabled={launching || !beats.length}
             aria-label="Open Teleprompter and Record"
-            className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#D5FF40] px-3 text-xs font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
+            className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#dcff57] to-[#b2db1d] px-3.5 text-xs font-extrabold text-[#090B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_6px_16px_rgba(200,241,53,0.28)] transition hover:brightness-105 enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
           >
             {launching ? <Loader2 size={13} className="animate-spin" /> : <Icon3DCamera className="size-3.5" />}
             <span>Record</span>
@@ -780,15 +780,15 @@ export default function DirectorView({
 
         {/* FULL-HEIGHT 12-COLUMN SPLIT COCKPIT FROM TOP EDGE */}
         <section className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-hidden lg:grid-cols-12 sm:gap-3">
-          {/* LEFT PANEL (7 cols): TITLE, UNIFIED STYLE BAR & SCRIPT EDITOR */}
+          {/* LEFT PANEL (7 cols): TITLE, UNIFIED 3D STYLE BAR & SCRIPT EDITOR */}
           <div
             className={cn(
-              "min-h-0 flex-col rounded-2xl border border-[#2A2E3D] bg-[#14161D] p-2.5 sm:p-3 lg:col-span-7 lg:flex",
+              "min-h-0 flex-col rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#161A25] via-[#11141E] to-[#0B0D14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_16px_40px_rgba(0,0,0,0.6)] p-2.5 sm:p-3.5 lg:col-span-7 lg:flex",
               mobilePane === "script" ? "flex flex-1" : "hidden"
             )}
           >
             {/* Row A: Shoot Title + Script Room Link */}
-            <div className="flex shrink-0 items-center justify-between gap-2 pb-2">
+            <div className="flex shrink-0 items-center justify-between gap-2 pb-2.5">
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <div className="hidden shrink-0 sm:block">
                   <Pip
@@ -805,7 +805,7 @@ export default function DirectorView({
                   onChange={(e) => setTitle(e.target.value)}
                   aria-label="Shoot title"
                   placeholder="Untitled Shoot"
-                  className="h-8 min-w-0 flex-1 max-w-[320px] rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 font-serif text-base md:text-sm text-white placeholder-[#7E828E] outline-none transition-colors focus:border-[#D5FF40]"
+                  className="h-8.5 min-w-0 flex-1 max-w-[340px] rounded-xl border border-white/[0.1] bg-[#090B11] px-3 font-serif text-base md:text-sm text-white placeholder-[#7E828E] shadow-[inset_0_2px_6px_rgba(0,0,0,0.6)] outline-none transition-colors focus:border-[#c8f135]/60"
                 />
               </div>
 
@@ -814,7 +814,7 @@ export default function DirectorView({
                   type="button"
                   onClick={() => onSwitchToTab("script")}
                   title="Open Script Room"
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] px-2.5 text-[11px] font-semibold text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1D212E] to-[#11141D] px-2.5 text-[11px] font-bold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_4px_10px_rgba(0,0,0,0.4)] transition hover:border-[#c8f135]/55 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
                 >
                   <Icon3DBook className="size-3.5" />
                   <span className="hidden sm:inline">Script Room</span>
@@ -822,9 +822,9 @@ export default function DirectorView({
               )}
             </div>
 
-            {/* Row B: Unified Shoot Styles (Single Scrollable Row on Mobile) */}
-            <div className="flex shrink-0 items-center border-t border-[#2A2E3D] pt-2 pb-1.5">
-              <div className="flex w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-0.5 sm:inline-flex sm:w-auto">
+            {/* Row B: Recessed 3D Shoot Styles (Single Scrollable Row on Mobile) */}
+            <div className="flex shrink-0 items-center border-t border-white/[0.07] pt-2.5 pb-2">
+              <div className="flex w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-white/[0.09] bg-[#090B11] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)] sm:inline-flex sm:w-auto">
                 {DIRECTOR_TEMPLATES.map((tpl) => {
                   const active = tpl.id === templateId;
                   return (
@@ -844,10 +844,10 @@ export default function DirectorView({
                       aria-pressed={active}
                       title={tpl.hint}
                       className={cn(
-                        "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-center text-[11px] font-semibold transition-[background-color,color,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] enabled:active:scale-[0.96] sm:flex-none sm:py-1 cursor-pointer",
+                        "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-center text-[11px] font-bold transition-all active:scale-[0.96] sm:flex-none sm:py-1 cursor-pointer border",
                         active
-                          ? "bg-[#D5FF40] text-[#0A0B0E]"
-                          : "text-[#C0C2B8] hover:text-white"
+                          ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_10px_rgba(200,241,53,0.16)]"
+                          : "border-transparent text-neutral-400 hover:text-white hover:bg-white/[0.04]"
                       )}
                     >
                       <SketchStyleIcon styleId={tpl.id} className="size-3.5 shrink-0" />
@@ -858,18 +858,18 @@ export default function DirectorView({
               </div>
             </div>
 
-            {/* Row C: Script / Beats Tab + Single-Line Polish Chips */}
-            <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-[#2A2E3D] pb-2">
-              <div className="inline-flex shrink-0 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-0.5">
+            {/* Row C: Script / Beats Tab + Single-Line 3D Polish Chips */}
+            <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] pb-2">
+              <div className="inline-flex shrink-0 gap-1 rounded-xl border border-white/[0.09] bg-[#090B11] p-0.5 shadow-[inset_0_2px_6px_rgba(0,0,0,0.7)]">
                 <button
                   type="button"
                   onClick={() => setScriptViewMode("text")}
                   aria-pressed={scriptViewMode === "text"}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-[10px] px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer",
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border",
                     scriptViewMode === "text"
-                      ? "bg-[#D5FF40] text-[#0A0B0E]"
-                      : "text-[#C0C2B8] hover:text-white"
+                      ? "bg-gradient-to-b from-[#2A3318] to-[#141A0C] text-[#e6ff70] border-[#c8f135]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                      : "border-transparent text-neutral-400 hover:text-white"
                   )}
                 >
                   <Icon3DScript className="size-3.5" />
@@ -880,10 +880,10 @@ export default function DirectorView({
                   onClick={() => setScriptViewMode("cards")}
                   aria-pressed={scriptViewMode === "cards"}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-[10px] px-2.5 py-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer",
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer border",
                     scriptViewMode === "cards"
-                      ? "bg-[#D5FF40] text-[#0A0B0E]"
-                      : "text-[#C0C2B8] hover:text-white"
+                      ? "bg-gradient-to-b from-[#2A3318] to-[#141A0C] text-[#e6ff70] border-[#c8f135]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                      : "border-transparent text-neutral-400 hover:text-white"
                   )}
                 >
                   <Icon3DBeats className="size-3.5" />
@@ -891,11 +891,11 @@ export default function DirectorView({
                 </button>
               </div>
 
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-1 overflow-x-auto">
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-x-auto no-scrollbar">
                 <button
                   type="button"
                   onClick={() => handleApplyScriptPreset("punchy")}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 text-[11px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
                 >
                   <Icon3DFlame className="size-3.5" />
                   <span>Punchier</span>
@@ -903,7 +903,7 @@ export default function DirectorView({
                 <button
                   type="button"
                   onClick={() => handleApplyScriptPreset("eyeline")}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 text-[11px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
                 >
                   <Icon3DEye className="size-3.5" />
                   <span>Eye Cues</span>
@@ -911,7 +911,7 @@ export default function DirectorView({
                 <button
                   type="button"
                   onClick={() => handleApplyScriptPreset("shorten")}
-                  className="hidden sm:inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 text-[11px] font-medium text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  className="hidden sm:inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 text-[11px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-[#e6ff70] active:scale-95 cursor-pointer"
                 >
                   <Icon3DClock className="size-3.5" />
                   <span>Trim 3</span>
@@ -926,7 +926,7 @@ export default function DirectorView({
                   }}
                   aria-label="Reset sample script"
                   title="Reset Sample"
-                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#2A2E3D] bg-[#0A0B0E] px-2 font-mono text-[10px] font-semibold text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.1] bg-gradient-to-b from-[#1C202D] to-[#11141D] px-2 font-mono text-[10px] font-semibold text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] transition hover:border-[#c8f135]/50 hover:text-white active:scale-95 cursor-pointer"
                 >
                   <RotateCcw size={10} />
                   <span className="hidden sm:inline">Reset</span>
@@ -935,7 +935,7 @@ export default function DirectorView({
                   <button
                     type="button"
                     onClick={handleAddBeat}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#D5FF40]/40 bg-[#D5FF40]/15 px-2.5 text-[11px] font-bold text-[#D5FF40] transition-colors hover:bg-[#D5FF40] hover:text-[#0A0B0E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-b from-[#dcff57] to-[#b2db1d] px-2.5 text-[11px] font-bold text-[#090B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.4)] transition active:scale-95 cursor-pointer"
                   >
                     <Plus size={12} />
                     <span>Add</span>
@@ -1091,15 +1091,15 @@ export default function DirectorView({
             )}
           </div>
 
-          {/* RIGHT PANEL (5 cols): PHONE QR / WEB LAUNCH + AI REEL CHOREOGRAPHER SKILL */}
+          {/* RIGHT PANEL (5 cols): 3D PHONE QR / WEB LAUNCH + AI REEL CHOREOGRAPHER SKILL */}
           <div
             className={cn(
-              "min-h-0 flex-col gap-2.5 rounded-2xl border border-[#2A2E3D] bg-[#14161D] p-2.5 sm:p-3 lg:col-span-5 lg:flex",
+              "min-h-0 flex-col gap-2.5 rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#161A25] via-[#11141E] to-[#0B0D14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_16px_40px_rgba(0,0,0,0.6)] p-2.5 sm:p-3.5 lg:col-span-5 lg:flex",
               mobilePane === "preview" ? "flex flex-1" : "hidden"
             )}
           >
             {/* Shoot Anywhere Dock: Scannable QR + Shareable Phone Link + Open on Phone / Web */}
-            <div className="flex shrink-0 flex-col gap-2 rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-2.5">
+            <div className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#090B11] p-3 shadow-[inset_0_2px_8px_rgba(0,0,0,0.65)]">
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -1107,12 +1107,12 @@ export default function DirectorView({
                   disabled={!beats.length}
                   aria-label="Enlarge phone teleprompter QR code"
                   title="Tap to enlarge QR for phone"
-                  className="shrink-0 rounded-xl bg-white p-1.5 shadow-sm outline outline-1 outline-white/15 transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] disabled:opacity-40 cursor-pointer"
+                  className="shrink-0 rounded-xl bg-white p-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.55)] ring-1 ring-white/20 transition-transform hover:scale-[1.04] active:scale-95 disabled:opacity-40 cursor-pointer"
                 >
                   <img
                     src={qrSvgDataUri}
                     alt="Scan to open teleprompter on phone"
-                    className="size-20 rounded-sm"
+                    className="size-18 sm:size-20 rounded-sm"
                   />
                 </button>
 
@@ -1121,8 +1121,8 @@ export default function DirectorView({
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="truncate text-xs font-bold text-white">Shoot Anywhere</span>
                       {waitingForPhone && (
-                        <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold text-[#00FF87]">
-                          <span className="size-1.5 animate-pulse rounded-full bg-[#00FF87]" />
+                        <span className="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold text-emerald-400">
+                          <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
                           Listening
                         </span>
                       )}
@@ -1131,48 +1131,22 @@ export default function DirectorView({
                       type="button"
                       onClick={handleOpenQrModal}
                       disabled={!beats.length}
-                      className="text-[10px] font-mono font-semibold text-[#D5FF40] hover:underline disabled:opacity-40 cursor-pointer shrink-0"
+                      className="text-[10px] font-mono font-semibold text-[#c8f135] hover:underline disabled:opacity-40 cursor-pointer shrink-0"
                     >
                       Enlarge QR
                     </button>
                   </div>
 
-                  <p className="text-[10.5px] text-[#C0C2B8] leading-snug">
-                    Scan QR with phone camera, share the link, or open directly on your phone/browser.
+                  <p className="text-[10.5px] text-neutral-400 leading-snug">
+                    Scan QR with phone camera, share the link, or record right here.
                   </p>
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={handleCopyPhoneLink}
-                      disabled={!beats.length}
-                      title="Copy Phone Link"
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 font-mono text-[10px] font-semibold text-white transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] disabled:opacity-40 cursor-pointer"
-                    >
-                      {copiedPhoneLink ? (
-                        <Check size={11} className="text-[#00FF87]" />
-                      ) : (
-                        <Copy size={11} />
-                      )}
-                      <span>{copiedPhoneLink ? "Copied" : "Copy Link"}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleSharePhoneLink}
-                      disabled={!beats.length}
-                      title="Share Phone Link"
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2 font-mono text-[10px] font-semibold text-white transition-colors hover:border-[#D5FF40] hover:text-[#D5FF40] disabled:opacity-40 cursor-pointer"
-                    >
-                      <Smartphone size={11} />
-                      <span>Share</span>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={handleLaunchTeleprompter}
                       disabled={launching || !beats.length}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-[#D5FF40] px-2.5 text-[10.5px] font-bold text-[#0A0B0E] transition-[background-color,transform] hover:bg-[#C0EC2B] enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
+                      className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#dcff57] to-[#b2db1d] px-2.5 text-[10.5px] font-extrabold text-[#090B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(200,241,53,0.25)] transition hover:brightness-105 enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
                     >
                       {launching ? (
                         <Loader2 size={12} className="animate-spin" />
@@ -1180,6 +1154,32 @@ export default function DirectorView({
                         <Icon3DCamera className="size-3.5" />
                       )}
                       <span>Open Camera</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyPhoneLink}
+                      disabled={!beats.length}
+                      title="Copy Phone Link"
+                      className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-white/[0.12] bg-gradient-to-b from-[#1D212E] to-[#11141D] px-2 font-mono text-[10px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition hover:border-[#c8f135]/55 hover:text-[#e6ff70] active:scale-95 disabled:opacity-40 cursor-pointer"
+                    >
+                      {copiedPhoneLink ? (
+                        <Check size={11} className="text-emerald-400" />
+                      ) : (
+                        <Copy size={11} />
+                      )}
+                      <span>{copiedPhoneLink ? "Copied" : "Copy"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSharePhoneLink}
+                      disabled={!beats.length}
+                      title="Share Phone Link"
+                      className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-white/[0.12] bg-gradient-to-b from-[#1D212E] to-[#11141D] px-2 font-mono text-[10px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition hover:border-[#c8f135]/55 hover:text-[#e6ff70] active:scale-95 disabled:opacity-40 cursor-pointer"
+                    >
+                      <Smartphone size={11} />
+                      <span>Share</span>
                     </button>
                   </div>
                 </div>
@@ -1190,22 +1190,22 @@ export default function DirectorView({
                 type="button"
                 onClick={handleCopyPhoneLink}
                 aria-label="Copy shareable phone teleprompter link"
-                className="flex w-full items-center gap-1.5 rounded-lg border border-[#2A2E3D] bg-[#14161D] px-2.5 py-1.5 text-left transition-colors hover:border-[#D5FF40]/60 cursor-pointer"
+                className="flex w-full items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#121520] px-2.5 py-1.5 text-left transition-colors hover:border-[#c8f135]/50 cursor-pointer"
               >
-                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#D5FF40] shrink-0">
+                <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#c8f135] shrink-0">
                   Phone Link
                 </span>
-                <span className="min-w-0 flex-1 font-mono text-[10px] text-[#C0C2B8] truncate">
+                <span className="min-w-0 flex-1 font-mono text-[10px] text-neutral-400 truncate">
                   {qrUrl}
                 </span>
-                <span className="text-[9.5px] font-semibold text-[#D5FF40] shrink-0">
+                <span className="text-[9.5px] font-semibold text-[#c8f135] shrink-0">
                   {copiedPhoneLink ? "Copied" : "Copy"}
                 </span>
               </button>
             </div>
 
             {/* AI Reel Choreographer & Guiding Skill Panel */}
-            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl border border-[#2A2E3D] bg-[#0A0B0E] p-2.5">
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.09] bg-[#090B11] p-3 shadow-[inset_0_2px_8px_rgba(0,0,0,0.65)]">
               <div className="flex shrink-0 items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <Icon3DSparkles className="size-4" />
@@ -1278,11 +1278,11 @@ export default function DirectorView({
                 </div>
               </div>
 
-              {/* Extracted or Default Guiding Skill Matrix with Hand-Drawn Visual Diagrams */}
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+              {/* Extracted or Default Guiding Skill Matrix with 3D Beveled Cards */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-[#D5FF40]">
+                    <p className="font-mono text-[9px] font-bold uppercase text-[#c8f135]">
                       Camera &amp; Angle
                     </p>
                     <p className="mt-0.5 text-[11px] font-semibold text-white">
@@ -1293,7 +1293,7 @@ export default function DirectorView({
                             ? "Medium Tight (Chest Up)"
                             : "Medium Close-Up (Eye Level)")}
                     </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
                       {styleBlueprint?.camera?.angle
                         ? `${styleBlueprint.camera.angle} · ${styleBlueprint.camera.distanceHint || "4-6 ft"}`
                         : templateId === "travel_vlog"
@@ -1304,15 +1304,15 @@ export default function DirectorView({
                   <SketchCameraAngle className="h-11 w-14 shrink-0" />
                 </div>
 
-                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-[#00FF87]">
+                    <p className="font-mono text-[9px] font-bold uppercase text-emerald-400">
                       Lighting &amp; Depth
                     </p>
                     <p className="mt-0.5 text-[11px] font-semibold text-white">
                       {styleBlueprint?.lighting?.keyDirection || "45° Soft Key Light"}
                     </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
                       {styleBlueprint?.lighting?.backgroundDepth ||
                         "Face window/key light · 3+ ft off wall"}
                     </p>
@@ -1320,9 +1320,9 @@ export default function DirectorView({
                   <SketchLightingDepth className="h-11 w-14 shrink-0" />
                 </div>
 
-                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-[#D5FF40]">
+                    <p className="font-mono text-[9px] font-bold uppercase text-[#c8f135]">
                       0-2s Hook Action
                     </p>
                     <p className="mt-0.5 text-[11px] font-semibold text-white">
@@ -1333,7 +1333,7 @@ export default function DirectorView({
                             ? "Motion Reveal + Walk-In"
                             : "Lean-In + Eye Lock")}
                     </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
                       {styleBlueprint?.hookAction?.executionCue ||
                         "Start mid-motion on beat 1 with expressive hands"}
                     </p>
@@ -1341,15 +1341,15 @@ export default function DirectorView({
                   <SketchHookMotion className="h-11 w-14 shrink-0" />
                 </div>
 
-                <div className="flex items-start justify-between gap-2 rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+                <div className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-[9px] font-bold uppercase text-[#00FF87]">
+                    <p className="font-mono text-[9px] font-bold uppercase text-emerald-400">
                       Blocking &amp; Energy
                     </p>
                     <p className="mt-0.5 text-[11px] font-semibold text-white">
                       {styleBlueprint?.blocking?.primaryZone || "Upper-Third Eye Line"}
                     </p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-[#C0C2B8]">
+                    <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
                       {styleBlueprint?.gestureProfile?.dominantGestures?.length
                         ? styleBlueprint.gestureProfile.dominantGestures.slice(0, 2).join(" · ")
                         : "Keep hands in chest box · 10% headroom"}
@@ -1360,12 +1360,12 @@ export default function DirectorView({
               </div>
 
               {/* Phase 1 Live Director Coaching & Hands-Free Voice Commands */}
-              <div className="rounded-lg border border-[#2A2E3D] bg-[#14161D] p-2">
+              <div className="rounded-xl border border-white/[0.1] bg-gradient-to-b from-[#1A1E2B] to-[#11141E] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_14px_rgba(0,0,0,0.4)] p-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[9px] font-bold uppercase text-[#C0C2B8]">
-                    Live Gemini 3.8 AI Teleprompter
+                  <span className="font-mono text-[9px] font-bold uppercase text-neutral-300">
+                    Live AI Teleprompter
                   </span>
-                  <span className="font-mono text-[9px] text-[#00FF87]">
+                  <span className="font-mono text-[9px] text-emerald-400">
                     Hands-Free Voice Ready
                   </span>
                 </div>
@@ -1401,20 +1401,24 @@ export default function DirectorView({
         </section>
       </div>
 
-      {/* ENLARGED QR CODE MODAL */}
+      {/* ENLARGED 3D QR CODE MODAL */}
       {showQrModal && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Shoot on Your Phone QR"
-          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-[#0A0B0E]/85 p-4 backdrop-blur-md"
+          onClick={() => setShowQrModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/85 p-4 backdrop-blur-xl"
         >
-          <div className="relative w-full max-w-sm rounded-3xl border border-[#2A2E3D] bg-[#14161D] p-5 text-center shadow-2xl">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-sm rounded-3xl border border-white/[0.12] bg-gradient-to-b from-[#171B26] via-[#10131C] to-[#090B10] p-5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_28px_80px_rgba(0,0,0,0.9)]"
+          >
             <button
               type="button"
               onClick={() => setShowQrModal(false)}
               aria-label="Close QR modal"
-              className="absolute right-4 top-4 grid size-8 place-items-center rounded-full border border-[#2A2E3D] text-[#C0C2B8] transition-colors hover:border-[#D5FF40] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] cursor-pointer"
+              className="absolute right-4 top-4 grid size-8 place-items-center rounded-xl border border-white/15 bg-gradient-to-b from-[#232736] to-[#131620] text-neutral-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition hover:border-[#c8f135] hover:text-white active:scale-95 cursor-pointer"
             >
               <X size={15} />
             </button>
