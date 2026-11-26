@@ -61,6 +61,7 @@ export default function SettingsPage() {
               userCredits={studio.userCredits}
               currentTier={studio.currentTier}
               handlePurchasePack={studio.handlePurchasePack}
+              handleTopUpRenew={studio.handleTopUpRenew}
               billingHistory={studio.billingHistory}
             />
           )}
