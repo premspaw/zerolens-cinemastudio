@@ -406,9 +406,9 @@ export function ProjectVaultModal() {
                 <button
                   type="button"
                   onClick={() => setShowCreateForm((v) => !v)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] text-xs font-black tracking-tight shadow-[0_6px_18px_rgba(213,255,64,0.25)] transition-all cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] active:scale-[0.98] text-[#0A0C10] text-xs font-bold tracking-tight transition-all cursor-pointer"
                 >
-                  <Plus className="size-3.5 stroke-[3]" />
+                  <Plus className="size-3.5 stroke-[2.5]" />
                   <span>New</span>
                 </button>
               </div>
@@ -558,9 +558,9 @@ export function ProjectVaultModal() {
                   <button
                     type="button"
                     onClick={() => setShowCreateForm(true)}
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D5FF40] via-[#E5FF7A] to-[#00FF87] hover:brightness-105 text-[#06090B] text-xs sm:text-sm font-black tracking-tight shadow-[0_10px_28px_rgba(213,255,64,0.28)] cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] active:scale-[0.98] text-[#0A0C10] text-xs sm:text-sm font-bold tracking-tight transition-all cursor-pointer"
                   >
-                    <Plus className="size-4 stroke-[3]" />
+                    <Plus className="size-4 stroke-[2.5]" />
                     <span>New Movie Project</span>
                   </button>
                 </div>
@@ -583,9 +583,9 @@ export function ProjectVaultModal() {
                           type="button"
                           disabled={uploading}
                           onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] text-xs font-black tracking-tight shadow-[0_6px_20px_rgba(213,255,64,0.24)] transition-all cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] active:scale-[0.98] text-[#0A0C10] text-xs font-bold tracking-tight transition-all cursor-pointer disabled:opacity-50"
                         >
-                          {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5 stroke-[2.5]" />}
+                          {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5 stroke-[2.2]" />}
                           <span>Upload Image</span>
                         </button>
                         <button
@@ -765,28 +765,28 @@ export function ProjectVaultModal() {
                               </div>
                             </div>
 
-                            <div className="p-3 flex items-center justify-between gap-2 bg-gradient-to-r from-[#131724] to-[#0E111B]">
-                              <p className="text-xs sm:text-[13px] font-black tracking-tight text-white truncate">
+                            <div className="p-2.5 flex items-center justify-between gap-2 bg-[#10131C] border-t border-white/[0.06]">
+                              <p className="text-xs font-bold tracking-tight text-neutral-100 truncate">
                                 {item.name}
                               </p>
                               <button
                                 type="button"
                                 onClick={() => handleUseReference(item)}
                                 className={cn(
-                                  'shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wide transition-all cursor-pointer',
+                                  'shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all active:scale-[0.97] cursor-pointer border',
                                   addedIds.includes(item.id)
-                                    ? 'bg-[#00FF87]/20 border border-[#00FF87]/50 text-[#00FF87]'
-                                    : 'bg-gradient-to-r from-[#D5FF40] to-[#00FF87] hover:brightness-105 text-[#06090B] shadow-[0_4px_14px_rgba(213,255,64,0.22)]'
+                                    ? 'bg-[#D5FF40]/15 border-[#D5FF40]/45 text-[#D5FF40]'
+                                    : 'bg-white/[0.08] hover:bg-[#D5FF40] border-white/[0.14] hover:border-[#D5FF40] text-white hover:text-[#0A0C10]'
                                 )}
                               >
                                 {addedIds.includes(item.id) ? (
                                   <>
-                                    <Check className="size-3 stroke-[3]" />
+                                    <Check className="size-3 stroke-[2.5]" />
                                     <span>Added</span>
                                   </>
                                 ) : (
                                   <>
-                                    <Sparkles className="size-3" />
+                                    <Plus className="size-3 stroke-[2.5]" />
                                     <span>Use</span>
                                   </>
                                 )}
