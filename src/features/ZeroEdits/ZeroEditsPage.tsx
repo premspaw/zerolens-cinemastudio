@@ -842,27 +842,27 @@ export default function ZeroEditsPage() {
             }}
           />
 
-          {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) */}
-          <div className="lg:hidden shrink-0 pt-2 pb-1.5 px-2.5 bg-[#0A0B0E] border-b border-[#222736] z-30 flex items-center">
-            <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#242938] bg-[#12141C] p-1">
+          {/* MOBILE ONLY (< lg): Recessed 3D Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) */}
+          <div className="lg:hidden shrink-0 pt-2.5 pb-2 px-3 bg-[#080A0F]/95 backdrop-blur-md border-b border-white/[0.07] z-30 flex items-center">
+            <div className="grid h-[42px] flex-1 grid-cols-2 gap-1.5 rounded-2xl border border-white/[0.09] bg-[#0B0D14] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]">
               <button
                 type="button"
                 onClick={() => setMobileEditTab("chat")}
                 aria-pressed={mobileEditTab === "chat"}
-                className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                className={`h-full rounded-xl text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer border ${
                   mobileEditTab === "chat"
-                    ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs"
-                    : "text-[#949EBA] hover:text-white"
+                    ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
+                    : "border-transparent text-neutral-400 hover:text-white"
                 }`}
               >
-                <MessageSquare size={12} />
+                <MessageSquare size={13} />
                 <span>Chat &amp; Edit</span>
                 {studio.currentBeats.length > 0 && (
                   <span
-                    className={`mono text-[9px] px-1.5 py-0.2 rounded-full ${
+                    className={`mono text-[9.5px] px-1.5 py-0.5 rounded-full ${
                       mobileEditTab === "chat"
-                        ? "bg-[#0A0B0E]/15 text-[#0A0B0E]"
-                        : "bg-[#1C1F2B] text-[#D5FF40]"
+                        ? "bg-[#c8f135]/20 text-[#e6ff70]"
+                        : "bg-white/[0.07] text-neutral-300"
                     }`}
                   >
                     {studio.currentBeats.length}
@@ -874,13 +874,13 @@ export default function ZeroEditsPage() {
                 type="button"
                 onClick={() => setMobileEditTab("preview")}
                 aria-pressed={mobileEditTab === "preview"}
-                className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                className={`h-full rounded-xl text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer border ${
                   mobileEditTab === "preview"
-                    ? "bg-[#D5FF40] text-[#0A0B0E] shadow-xs"
-                    : "text-[#949EBA] hover:text-white"
+                    ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
+                    : "border-transparent text-neutral-400 hover:text-white"
                 }`}
               >
-                <Film size={12} />
+                <Film size={13} />
                 <span>Preview &amp; Gallery</span>
                 {(studio.hasBeats ||
                   studio.activeMessage?.sparkCode ||
@@ -901,8 +901,8 @@ export default function ZeroEditsPage() {
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
                       mobileEditTab === "preview"
-                        ? "bg-[#0A0B0E]"
-                        : "bg-[#00FF87] animate-pulse"
+                        ? "bg-[#c8f135]"
+                        : "bg-emerald-400 animate-pulse"
                     }`}
                   />
                 )}
@@ -1017,10 +1017,10 @@ export default function ZeroEditsPage() {
               } flex-[1_1_0%] flex-col min-w-0 min-h-0 h-full relative overflow-hidden`}
               style={{
                 backgroundImage:
-                  "radial-gradient(ellipse 62% 340px at 50% 100%, rgba(213,255,64,0.12) 0%, rgba(213,255,64,0.04) 45%, transparent 72%), linear-gradient(rgba(148,158,186,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(148,158,186,0.04) 1px, transparent 1px)",
-                backgroundSize: "100% 340px, 20px 20px, 20px 20px",
-                backgroundPosition: "50% 100%, 0 0, 0 0",
-                backgroundRepeat: "no-repeat, repeat, repeat",
+                  "radial-gradient(ellipse 60% 260px at 50% 100%, rgba(200,241,53,0.06) 0%, transparent 72%), radial-gradient(circle, rgba(255,255,255,0.03) 1px, transparent 1px)",
+                backgroundSize: "100% 260px, 24px 24px",
+                backgroundPosition: "50% 100%, 0 0",
+                backgroundRepeat: "no-repeat, repeat",
               }}
             >
               <StudioChatStream

@@ -80,9 +80,9 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
 
   return (
     <div className="relative flex items-center justify-between gap-2 pb-2">
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar w-full py-0.5">
         <div
-          className="h-8 rounded-full border border-[#2A2E3D] overflow-hidden flex items-center bg-[#14161D]"
+          className="p-0.5 rounded-xl border border-white/[0.1] bg-[#090B11] shadow-[inset_0_2px_6px_rgba(0,0,0,0.7)] flex items-center gap-1 shrink-0"
           role="tablist"
           aria-label="Studio mode"
         >
@@ -95,10 +95,10 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
               onClearPopover();
             }}
             title="Z Animator — skill-aware animation & SFX agent"
-            className={`h-full px-3 sm:px-4 flex items-center gap-1.5 mono text-[11px] sm:text-[12px] font-bold transition active:scale-95 cursor-pointer ${
+            className={`h-7 sm:h-7.5 px-2.5 sm:px-3.5 rounded-lg flex items-center gap-1.5 mono text-[10.5px] sm:text-[11.5px] font-bold transition active:scale-95 cursor-pointer whitespace-nowrap border ${
               studioMode === "create"
-                ? "bg-sky-500/20 text-sky-200 border-r border-sky-400/40"
-                : "text-[#C0C2B8] hover:text-white hover:bg-[#0A0B0E]"
+                ? "bg-gradient-to-b from-[#1B2C3E] to-[#111B27] text-sky-200 border-sky-400/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_3px_10px_rgba(56,189,248,0.18)]"
+                : "border-transparent text-neutral-400 hover:text-white hover:bg-white/[0.04]"
             }`}
           >
             <Icon3DClapper className="size-3.5 shrink-0" />
@@ -113,10 +113,10 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
               onClearPopover();
             }}
             title="Z Editor — raw video to edited reel"
-            className={`h-full px-3 sm:px-4 flex items-center gap-1.5 mono text-[11px] sm:text-[12px] font-bold transition active:scale-95 cursor-pointer ${
+            className={`h-7 sm:h-7.5 px-2.5 sm:px-3.5 rounded-lg flex items-center gap-1.5 mono text-[10.5px] sm:text-[11.5px] font-bold transition active:scale-95 cursor-pointer whitespace-nowrap border ${
               studioMode === "autoEdit"
-                ? "bg-rose-500/20 text-rose-200 border-l border-rose-400/40"
-                : "text-[#C0C2B8] hover:text-white hover:bg-[#0A0B0E]"
+                ? "bg-gradient-to-b from-[#3A1B27] to-[#210F17] text-rose-200 border-rose-400/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_3px_10px_rgba(244,63,94,0.18)]"
+                : "border-transparent text-neutral-400 hover:text-white hover:bg-white/[0.04]"
             }`}
           >
             <Icon3DScissors className="size-3.5 shrink-0" />
@@ -220,7 +220,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
             type="button"
             onClick={onOpenTemplateHouse}
             title={selectedTemplateLabel ? `Template: ${selectedTemplateLabel}` : "Choose Template"}
-            className="h-7 sm:h-8 px-2.5 rounded-full border border-[#D5FF40]/40 bg-[#14161D] hover:bg-[#D5FF40]/12 hover:border-[#D5FF40]/70 text-[#D5FF40] font-mono text-[10px] sm:text-[10.5px] font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-xl border border-[#c8f135]/35 hover:border-[#c8f135]/70 bg-gradient-to-b from-[#1E2315] to-[#11140C] text-[#e6ff70] font-mono text-[10px] sm:text-[10.5px] font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_10px_rgba(0,0,0,0.4)] flex items-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
           >
             <TemplateHouseIcon className="w-3.5 h-3.5 text-[#D5FF40] shrink-0" />
             <span>Template</span>
@@ -232,7 +232,7 @@ export const ConsoleModeSwitch: React.FC<ConsoleModeSwitchProps> = ({
             type="button"
             onClick={onOpenCapsuleLab}
             title="CapsuleMotion Sandbox Lab — test fast MSSIM motion predictor & Viterbi smoothing without touching Pipeline B"
-            className="h-7 sm:h-8 px-2.5 rounded-full border border-emerald-400/45 bg-[#101B18] hover:bg-emerald-400/15 hover:border-emerald-300 text-emerald-300 font-mono text-[10px] sm:text-[10.5px] font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-xl border border-emerald-400/35 hover:border-emerald-300/70 bg-gradient-to-b from-[#12241F] to-[#0B1512] text-emerald-300 font-mono text-[10px] sm:text-[10.5px] font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_10px_rgba(0,0,0,0.4)] flex items-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Activity className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
             <span>Capsule Lab</span>

@@ -71,13 +71,13 @@ export default function StudioPreviewSidebar({
   handleRecreateSingleScene,
 }: StudioPreviewSidebarProps) {
   return (
-    <aside className="hidden lg:flex w-[396px] shrink-0 border-l border-[#2A2E3D] bg-gradient-to-b from-[#0E1015] via-[#14161D] to-[#0A0B0E] flex-col items-center h-full overflow-y-auto scrollbar-none shadow-[-4px_0_24px_-12px_rgba(0,0,0,0.5)] z-30">
-      <div className="py-1.5 px-2.5 w-full max-w-[372px] flex flex-col">
-        <div className="flex items-center justify-between mb-1.5 px-0.5">
-          <div className="flex items-center gap-1.5 mono text-[10px] uppercase tracking-widest text-[#C0C2B8] font-semibold">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#D5FF40] animate-pulse" />
+    <aside className="hidden lg:flex w-[396px] shrink-0 border-l border-white/[0.08] bg-gradient-to-b from-[#10131C] via-[#0B0D14] to-[#080A0F] flex-col items-center h-full overflow-y-auto scrollbar-none shadow-[-8px_0_32px_-12px_rgba(0,0,0,0.65)] z-30">
+      <div className="py-2.5 px-3 w-full max-w-[376px] flex flex-col">
+        <div className="flex items-center justify-between mb-2 px-1">
+          <div className="flex items-center gap-1.5 mono text-[10px] uppercase tracking-widest text-neutral-300 font-bold">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#c8f135] animate-pulse" />
             <span>
-              Live Preview |{" "}
+              Live Preview ·{" "}
               {activeMessage?.aspectRatio ||
                 activeMessage?.audioStory?.aspectRatio ||
                 aspectRatio}
@@ -93,7 +93,7 @@ export default function StudioPreviewSidebar({
                     disabled={isGenerating || isGeneratingCode}
                     aria-label="Retake full animation"
                     title="Retake full animation (uses Shorts credits)"
-                    className="h-6 px-2 rounded-full bg-[#14161D] border border-[#2A2E3D] text-[#C0C2B8] hover:text-[#D5FF40] hover:border-[#D5FF40]/40 text-[9.5px] font-semibold inline-flex items-center gap-1 transition active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed mr-0.5"
+                    className="h-6.5 px-2.5 rounded-lg bg-gradient-to-b from-[#1D212E] to-[#11141D] border border-white/[0.12] hover:border-[#c8f135]/50 text-neutral-300 hover:text-[#e6ff70] text-[9.5px] font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_6px_rgba(0,0,0,0.45)] inline-flex items-center gap-1 transition active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed mr-0.5"
                   >
                     <RefreshCw size={10} className={isGeneratingCode ? "animate-spin" : ""} />
                     <span>Retake</span>
@@ -104,12 +104,12 @@ export default function StudioPreviewSidebar({
                 disabled={activeBeat <= 0}
                 aria-label="Previous scene"
                 title="Previous scene"
-                className="w-6 h-6 rounded-full bg-[#14161D] border border-[#2A2E3D] grid place-items-center hover:bg-[#1C1F2B] hover:border-[#D5FF40]/40 transition active:scale-95 shadow-xs cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                className="w-6.5 h-6.5 rounded-lg bg-gradient-to-b from-[#1D212E] to-[#11141D] border border-white/[0.12] hover:border-[#c8f135]/50 grid place-items-center transition active:scale-95 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_6px_rgba(0,0,0,0.45)] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <SkipBack size={11} className="text-white" />
               </button>
               {currentBeats.length > 0 && (
-                <span className="mono text-[9.5px] text-[#A2A8B4] px-1 font-medium select-none">
+                <span className="mono text-[9.5px] text-neutral-400 px-1 font-semibold select-none tabular-nums">
                   {activeBeat + 1}/{currentBeats.length}
                 </span>
               )}
@@ -125,7 +125,7 @@ export default function StudioPreviewSidebar({
                 }
                 aria-label="Next scene"
                 title="Next scene"
-                className="w-6 h-6 rounded-full bg-[#14161D] border border-[#2A2E3D] grid place-items-center hover:bg-[#1C1F2B] hover:border-[#D5FF40]/40 transition active:scale-95 shadow-xs cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                className="w-6.5 h-6.5 rounded-lg bg-gradient-to-b from-[#1D212E] to-[#11141D] border border-white/[0.12] hover:border-[#c8f135]/50 grid place-items-center transition active:scale-95 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_6px_rgba(0,0,0,0.45)] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 <SkipForward size={11} className="text-white" />
               </button>

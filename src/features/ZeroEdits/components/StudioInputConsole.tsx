@@ -195,7 +195,7 @@ export default function StudioInputConsole({
       className={
         compactContainer
           ? "shrink-0 mt-auto relative z-20 px-0 pt-0.5 pb-0 bg-transparent"
-          : "shrink-0 mt-auto relative z-20 px-2 sm:px-3 lg:px-8 pb-0 pt-1.5 lg:pt-2 bg-[#0A0B0E] lg:bg-[#0A0B0E]/95 border-t border-[#2A2E3D]/60 lg:border-[#2A2E3D]/35 overflow-visible"
+          : "shrink-0 mt-auto relative z-20 px-2.5 sm:px-4 lg:px-8 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:pb-3 pt-1.5 lg:pt-2 bg-[#080A0F]/95 backdrop-blur-md border-t border-white/[0.06] overflow-visible"
       }
     >
       <div className={`${alignRight ? "ml-auto mr-0" : "mx-auto"} ${compactContainer ? "w-full max-w-[840px]" : "max-w-[780px]"}`}>
@@ -235,15 +235,10 @@ export default function StudioInputConsole({
             />
           )}
 
-          {/* Structured, Aligned Studio Input Console (Highlighted Dock) */}
-          <div className="oks-chat-dock-highlight rounded-[20px] border-[1.5px] border-[#D5FF40]/75 bg-gradient-to-br from-[#1F2538] via-[#141827] to-[#101420] shadow-[0_0_24px_rgba(213,255,64,0.18),0_16px_42px_rgba(0,0,0,0.85)] transition-all overflow-hidden">
-            {/* Top Luminous Phosphor Highlight Ribbon */}
-            <div
-              className="h-[2.5px] w-full"
-              style={{
-                background: "linear-gradient(90deg, #D5FF40 0%, #00FF87 55%, #ffdada 100%)",
-              }}
-            />
+          {/* Minimal 3D Beveled Obsidian Input Dock */}
+          <div className="relative rounded-2xl border border-white/[0.12] focus-within:border-[#c8f135]/55 bg-gradient-to-b from-[#171B26] via-[#11141E] to-[#0B0D14] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_16px_42px_rgba(0,0,0,0.75)] transition-colors overflow-hidden">
+            {/* Subtle top specular rim highlight */}
+            <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
             {/* Compact Single-Row Status Strip inside Chat Bar (Template 1-2 words + Uploaded Media) */}
             {studioMode === "create" &&
               ((!hideSelectedTemplateBadge && currentFormat) ||
@@ -485,7 +480,7 @@ export default function StudioInputConsole({
             </div>
 
             {/* Bottom Toolbar */}
-            <div className={`${stackedToolbar ? "px-2.5 sm:px-3 py-2 bg-[#0D1018] border-t border-[#242938]" : seamlessToolbar ? "px-2.5 sm:px-3 pt-1 pb-2 bg-transparent" : "px-2.5 sm:px-3 py-1.5 sm:py-2 bg-[#0A0B0E]/95 border-t border-[#2A2E3D]"} flex items-center justify-between gap-2 flex-nowrap`}>
+            <div className={`${stackedToolbar ? "px-2.5 sm:px-3 py-2 bg-[#0B0E16]/90 border-t border-white/[0.07]" : seamlessToolbar ? "px-2.5 sm:px-3 pt-1 pb-2 bg-transparent" : "px-2.5 sm:px-3 py-2 bg-[#090B12]/90 border-t border-white/[0.07]"} flex items-center justify-between gap-2 flex-nowrap`}>
               <div className={stackedToolbar ? "min-w-0 flex-1 overflow-x-auto no-scrollbar" : noToolbarScroll ? "min-w-0 flex-1" : "min-w-0 flex-1 overflow-x-auto no-scrollbar"}>
                 <ConsoleToolbarPills
                 hideTimingPill={hideTimingPill}
@@ -548,10 +543,10 @@ export default function StudioInputConsole({
                     : !input.trim() && !editScript.trim() && !referenceImageName)
                 }
                 aria-label="Generate Reel"
-                className="h-8 sm:h-8.5 px-3.5 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#C0EC2B] text-[#0A0B0E] font-bold text-[13px] flex items-center gap-1.5 shadow-[0_0_20px_rgba(213,255,64,0.35)] disabled:opacity-40 disabled:shadow-none hover:scale-[1.02] active:scale-[0.98] transition shrink-0 ml-auto cursor-pointer"
+                className="h-9 px-3.5 sm:px-4 rounded-xl bg-gradient-to-b from-[#dcff57] to-[#b2db1d] hover:from-[#e4ff73] hover:to-[#bce426] text-[#090B0E] font-bold text-[12px] sm:text-[13px] flex items-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_6px_18px_rgba(200,241,53,0.28)] disabled:opacity-40 disabled:shadow-none hover:scale-[1.02] active:scale-[0.97] transition shrink-0 ml-auto cursor-pointer"
               >
                 {!hidePip ? (
-                  <div className="shrink-0">
+                  <div className="hidden sm:block shrink-0">
                     <Pip
                       mood={
                         isGenerating || isGeneratingCode

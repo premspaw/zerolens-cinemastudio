@@ -130,11 +130,11 @@ export default function StudioChatStream({
           );
         } catch {}
       }}
-      className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 lg:px-2.5 pt-2 lg:pt-14 space-y-2.5 lg:space-y-5 pb-2 lg:pb-6"
+      className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 lg:px-4 pt-3 lg:pt-5 space-y-3 lg:space-y-4 pb-3 lg:pb-6"
     >
       {/* Active Locked Project / Series Identity Banner (desktop only for clean mobile chat) */}
       {activeProject && (
-        <div className="hidden lg:flex w-full max-w-[780px] mx-auto rounded-[20px] border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] via-[#181B24] to-[#14161D] p-2.5 lg:p-3 shadow-[0_4px_16px_rgba(0,0,0,0.5)] flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+        <div className="hidden lg:flex w-full max-w-[780px] mx-auto rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171B26] to-[#0E1119] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_28px_rgba(0,0,0,0.5)] flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-[#D5FF40] text-[#0A0B0E] grid place-items-center shrink-0">
               <Lock size={13} />
@@ -181,7 +181,7 @@ export default function StudioChatStream({
 
       {/* Zee Welcome Banner (only shown before any storyboard/reel exists so it never duplicates the Storyboard status box) */}
       <div
-        className={`w-full max-w-[780px] mx-auto rounded-[20px] border border-[#2A2E3D] bg-gradient-to-r from-[#14161D] via-[#181B24] to-[#14161D] p-3 sm:p-4 shadow-[0_4px_18px_rgba(0,0,0,0.5)] ${
+        className={`w-full max-w-[780px] mx-auto rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#171B26] to-[#0E1119] p-3.5 sm:p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_30px_rgba(0,0,0,0.55)] ${
           messages.some((m) => m.role === "assistant") ? "hidden" : ""
         }`}
       >
