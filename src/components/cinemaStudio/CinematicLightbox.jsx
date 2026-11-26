@@ -32,34 +32,26 @@ export function CinematicLightbox(props) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xl flex items-center justify-center p-2 sm:p-4 font-sans"
+      className="fixed inset-0 z-[9999] bg-black/88 backdrop-blur-xl flex items-center justify-center p-2 sm:p-4 font-sans"
       onClick={() => setLightboxItem(null)}
     >
-      {/* Desktop Viewport Close Button */}
-      <button
-        onClick={() => setLightboxItem(null)}
-        className="hidden sm:flex fixed top-4 right-5 z-[100005] items-center gap-1.5 px-3.5 py-1.5 bg-[#0C0C0E]/95 hover:bg-[#D5FF40] text-white hover:text-black border border-white/20 hover:border-[#D5FF40] rounded-full shadow-[0_4px_30px_rgba(0,0,0,0.9)] backdrop-blur-xl transition-all cursor-pointer font-sans select-none group"
-        title="Close Lightbox (Esc)"
-        aria-label="Close"
-      >
-        <span className="text-[11px] font-black uppercase tracking-wider">Close</span>
-        <X size={14} className="transition-transform group-hover:rotate-90 duration-200" />
-      </button>
-
       <motion.div
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
-        className="relative max-w-6xl w-full max-h-[96vh] md:max-h-[92vh] flex flex-col md:flex-row bg-[#0C0C0E] border border-white/10 rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl animate-glass-glow"
+        initial={{ scale: 0.94, opacity: 0, y: 12 }}
+        animate={{ scale: 1, opacity: 1, y: 0 }}
+        exit={{ scale: 0.94, opacity: 0, y: 12 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+        className="relative max-w-6xl w-full max-h-[96vh] md:max-h-[92vh] flex flex-col md:flex-row bg-gradient-to-b from-[#141722] via-[#0C0E15] to-[#08090E] border border-white/[0.12] rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_32px_90px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.14)]"
         onClick={e => e.stopPropagation()}
       >
-        {/* Modal Header Close Button */}
+        {/* Single Crisp 3D Close Button */}
         <button
+          type="button"
           onClick={() => setLightboxItem(null)}
-          className="absolute top-3 right-3 sm:top-4 sm:right-4 z-50 w-8 h-8 sm:w-9 sm:h-9 bg-[#0C0C0E]/90 hover:bg-[#D5FF40] border border-white/20 hover:border-[#D5FF40] rounded-full flex items-center justify-center text-white hover:text-black transition-all shadow-xl cursor-pointer"
+          className="absolute top-3 right-3 z-50 size-8 rounded-xl bg-gradient-to-b from-[#232736] to-[#131620] hover:from-[#c8f135] hover:to-[#9cc418] border border-white/15 hover:border-[#c8f135] flex items-center justify-center text-neutral-300 hover:text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_14px_rgba(0,0,0,0.6)] transition-all cursor-pointer active:scale-95"
           title="Close (Esc)"
+          aria-label="Close Lightbox"
         >
-          <X size={15} />
+          <X size={15} strokeWidth={2.5} />
         </button>
 
         {/* Media Content Area (Left) */}

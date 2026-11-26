@@ -26,7 +26,7 @@ export function LightboxMediaViewer({
   } = mediaState;
 
   return (
-    <div className="flex-1 bg-black flex items-center justify-center overflow-hidden relative min-h-[220px] sm:min-h-[340px] md:min-h-[520px]">
+    <div className="flex-1 bg-[#07080C] bg-[radial-gradient(circle_at_center,rgba(200,241,53,0.055),transparent_65%)] flex items-center justify-center overflow-hidden relative min-h-[220px] sm:min-h-[340px] md:min-h-[540px]">
       {lightboxItem.type === 'image' ? (
         <div ref={gridContainerRef} className="relative w-full h-full flex items-center justify-center p-4">
           <img
