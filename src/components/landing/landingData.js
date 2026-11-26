@@ -124,10 +124,12 @@ export const LENS_CATEGORIES = [
 ];
 
 export const STUDIO_STATS = [
-  { value: '1 Click', label: 'Idea to Output' },
-  { value: '60 Sec', label: 'Average Gen Time' },
-  { value: 'Zero', label: 'Crew or Studio' },
-  { value: '∞', label: 'Creative Variations' },
+  { value: '1 Click', label: 'Idea to Output', detail: 'Prompt to export' },
+  { value: '60 Sec', label: 'Average Gen Time', detail: 'Fast cloud render' },
+  { value: 'Zero', label: 'Crew or Studio', detail: '100% in browser' },
+  { value: '∞', label: 'Creative Variations', detail: 'Reels, ads & posts' },
+  { value: '4K', label: 'Cinema & Shoots', detail: 'Studio-grade light' },
+  { icon: 'platforms', label: 'Every Platform', detail: 'Reels & widescreen' },
 ];
 
 export const DIFFERENTIATORS = [

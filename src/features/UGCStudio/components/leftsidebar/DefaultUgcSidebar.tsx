@@ -10,6 +10,12 @@ import { resolveUrl } from '../../../../config/apiConfig';
 export function DefaultUgcSidebar() {
   const {
     isMobile,
+    setMobileTab,
+    gallery,
+    isGeneratingImage,
+    isGeneratingVideo,
+    isGeneratingMontageImg,
+    thIsGeneratingImg,
     getImageCost,
     characterImg,
     setCharacterImg,
@@ -71,17 +77,34 @@ export function DefaultUgcSidebar() {
   ].filter(Boolean).length;
 
   const uploadedRefCount = [characterImg, productImg, locationImg].filter(Boolean).length;
+  const isGalleryBusy = Boolean(isGeneratingImage || isGeneratingVideo || isGeneratingMontageImg || thIsGeneratingImg);
 
   return (
     <div className="space-y-1.5 md:space-y-3 font-sans">
       <section className="rounded-xl md:rounded-2xl border border-white/[0.07] bg-neutral-900/70 p-2 md:p-3">
-      <div className="flex items-center justify-between w-full mb-1.5 md:mb-2">
+      <div className="flex items-center justify-between w-full mb-1.5 md:mb-2 gap-2">
         <h2 className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5">
           <Camera className="size-3.5 text-[#c8f135]" /> Reference Assets
         </h2>
-        <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
-          {isMobile ? `${uploadedRefCount}/3` : getImageCost()}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[10px] font-medium tabular-nums text-[#c8f135] bg-[#c8f135]/10 px-2 py-0.5 rounded-md border border-[#c8f135]/20 font-mono">
+            {isMobile ? `${uploadedRefCount}/3` : getImageCost()}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileTab('gallery')}
+            className="md:hidden inline-flex items-center gap-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] px-3 py-1.5 text-[11px] font-extrabold tracking-tight text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer shrink-0"
+          >
+            <Film className="size-3.5 stroke-[2.4]" />
+            <span>Gallery</span>
+            {isGalleryBusy && <span className="size-2 rounded-full bg-emerald-600 animate-ping" />}
+            {gallery?.length > 0 && (
+              <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                {gallery.length}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
       {!isMobile && (

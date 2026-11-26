@@ -86,50 +86,6 @@ export default function MarketingStudio({ initialWorkspace = 'marketing' }) {
       />
 
       <div className="h-full flex flex-col bg-neutral-950 text-neutral-100 overflow-hidden relative">
-        {/* Mobile Top Switcher: Studio & Vault only — hidden when Templates drawer or mobile keyboard is open */}
-        {!showTemplatePanel && !isMobileKeyboardOpen && (
-        <div className="md:hidden flex items-center gap-2 bg-neutral-950/95 border-b border-white/[0.08] px-3 py-2 shrink-0 z-30">
-          <div className="flex items-center gap-1 bg-neutral-900/90 p-1 rounded-xl flex-1 border border-white/[0.08]">
-            <button
-              type="button"
-              onClick={() => { setShowGeneratorPanel(true); setShowTemplatePanel(false); }}
-              className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                showGeneratorPanel && !showTemplatePanel ? "bg-[#c8f135] text-black shadow-sm" : "text-neutral-400 hover:text-neutral-100"
-              )}
-            >
-              <Wand2 className="size-3.5" />
-              <span>Studio</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(false); }}
-              className={cn(
-                "flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                !showGeneratorPanel && !showTemplatePanel ? "bg-[#c8f135] text-black shadow-sm" : "text-neutral-400 hover:text-neutral-100"
-              )}
-            >
-              <Layers className="size-3.5" />
-              <span>Vault</span>
-              {generationHistory.length > 0 && (
-                <span className={cn(
-                  "text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-full",
-                  !showGeneratorPanel && !showTemplatePanel ? "bg-black/15 text-black" : "bg-white/[0.08] text-neutral-300"
-                )}>
-                  {generationHistory.length}
-                </span>
-              )}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-white/[0.08] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums shrink-0">
-            <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
-            <span>{userCredits}</span>
-          </div>
-        </div>
-        )}
-
         {/* Desktop Split & Workspaces */}
         <div className="flex-1 flex overflow-hidden relative">
           {/* Section 1: Generator Sidebar (Left) */}

@@ -196,6 +196,28 @@ export function useUGCStudio() {
     setTimeout(() => setToast(null), 2400);
   };
 
+  // Hydrate quick-create UGC draft from LandingPage (Product + Selfie + Auto Language + 8s Talking Script)
+  const pendingLandingUgcDraft = useAppStore((s: any) => s.pendingLandingUgcDraft);
+  const clearPendingLandingUgcDraft = useAppStore((s: any) => s.clearPendingLandingUgcDraft);
+  useEffect(() => {
+    if (!pendingLandingUgcDraft) return;
+    const draft = pendingLandingUgcDraft;
+    if (draft.productDataUrl) setProductImg(draft.productDataUrl);
+    if (draft.selfieDataUrl) setCharacterImg(draft.selfieDataUrl);
+    if (draft.languageCode && draft.languageCode !== 'auto') {
+      useAppStore.getState().setSelectedLanguage?.(draft.languageCode);
+    }
+    setScriptDuration('8 seconds');
+    const langText = draft.language || 'English';
+    const nextPrompt = draft.prompt
+      ? `${draft.prompt} (8s realistic natural talking-head UGC in ${langText}, authentic creator delivery)`
+      : `Create a realistic 8-second talking-head UGC product video in ${langText} showcasing the product naturally.`;
+    setUserPrompt(nextPrompt);
+    clearPendingLandingUgcDraft?.();
+    showToast('Product & selfie loaded for your 8s UGC ad!', 'success');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingLandingUgcDraft]);
+
   const handleApiError = (e: any, context: string) => {
     const errorDetails = {
       message: e?.message || (typeof e === 'string' ? e : ''),

@@ -842,74 +842,6 @@ export default function ZeroEditsPage() {
             }}
           />
 
-          {/* MOBILE ONLY (< lg): Recessed 3D Top 2-Tab Switcher (Chat & Edit vs Preview & Gallery) */}
-          <div className="lg:hidden shrink-0 pt-2.5 pb-2 px-3 bg-[#080A0F]/95 backdrop-blur-md border-b border-white/[0.07] z-30 flex items-center">
-            <div className="grid h-[42px] flex-1 grid-cols-2 gap-1.5 rounded-2xl border border-white/[0.09] bg-[#0B0D14] p-1 shadow-[inset_0_2px_6px_rgba(0,0,0,0.75)]">
-              <button
-                type="button"
-                onClick={() => setMobileEditTab("chat")}
-                aria-pressed={mobileEditTab === "chat"}
-                className={`h-full rounded-xl text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer border ${
-                  mobileEditTab === "chat"
-                    ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
-                    : "border-transparent text-neutral-400 hover:text-white"
-                }`}
-              >
-                <MessageSquare size={13} />
-                <span>Chat &amp; Edit</span>
-                {studio.currentBeats.length > 0 && (
-                  <span
-                    className={`mono text-[9.5px] px-1.5 py-0.5 rounded-full ${
-                      mobileEditTab === "chat"
-                        ? "bg-[#c8f135]/20 text-[#e6ff70]"
-                        : "bg-white/[0.07] text-neutral-300"
-                    }`}
-                  >
-                    {studio.currentBeats.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMobileEditTab("preview")}
-                aria-pressed={mobileEditTab === "preview"}
-                className={`h-full rounded-xl text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer border ${
-                  mobileEditTab === "preview"
-                    ? "bg-gradient-to-b from-[#2A3318] via-[#1C2310] to-[#12170B] text-[#e6ff70] border-[#c8f135]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(200,241,53,0.16)]"
-                    : "border-transparent text-neutral-400 hover:text-white"
-                }`}
-              >
-                <Film size={13} />
-                <span>Preview &amp; Gallery</span>
-                {(studio.hasBeats ||
-                  studio.activeMessage?.sparkCode ||
-                  studio.activeMessage?.proceduralStory ||
-                  studio.activeMessage?.videoUrl ||
-                  studio.activeMessage?.finalDownloadUrl ||
-                  studio.activeMessage?.audioStory ||
-                  studio.messages.some(
-                    (m) =>
-                      m.role === "assistant" &&
-                      (m.beats?.length ||
-                        m.sparkCode ||
-                        m.videoUrl ||
-                        m.finalDownloadUrl ||
-                        m.audioStory ||
-                        m.proceduralStory)
-                  )) && (
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      mobileEditTab === "preview"
-                        ? "bg-[#c8f135]"
-                        : "bg-emerald-400 animate-pulse"
-                    }`}
-                  />
-                )}
-              </button>
-            </div>
-          </div>
-
           {/* Main Studio Viewport (Edit) */}
           <div className="mx-auto max-w-[1600px] w-full flex-1 min-h-0 h-full flex flex-col lg:flex-row overflow-hidden">
             {/* Left History Sidebar */}
@@ -1023,6 +955,24 @@ export default function ZeroEditsPage() {
                 backgroundRepeat: "no-repeat, repeat",
               }}
             >
+              {/* Compact Floating Sturdy 3D Mobile Preview Button (zero vertical header waste) */}
+              <button
+                type="button"
+                onClick={() => setMobileEditTab("preview")}
+                aria-label="Open Preview and Gallery"
+                className="lg:hidden absolute top-2.5 right-3 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+              >
+                <Film size={13} className="stroke-[2.4]" />
+                <span>Preview</span>
+                {(studio.hasBeats ||
+                  studio.activeMessage?.sparkCode ||
+                  studio.activeMessage?.proceduralStory ||
+                  studio.activeMessage?.videoUrl ||
+                  studio.activeMessage?.finalDownloadUrl ||
+                  studio.activeMessage?.audioStory) && (
+                  <span className="size-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                )}
+              </button>
               <StudioChatStream
                 chatContainerRef={studio.chatContainerRef}
                 latestMessageRef={studio.latestMessageRef}

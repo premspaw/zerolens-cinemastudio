@@ -240,6 +240,20 @@ export default function StudioMobilePreviewGalleryTab({
 
   return (
     <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-[#08090D] overflow-hidden px-3 pt-2.5 pb-3 gap-2.5 relative">
+      {/* Compact Back to Chat & Edit Header */}
+      <div className="flex items-center justify-between gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onSwitchToChatTab}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
+        >
+          <span>← Chat &amp; Edit</span>
+        </button>
+        <span className="truncate font-mono text-[10.5px] text-white/55">
+          {activeTitle}
+        </span>
+      </div>
+
       {/* 1. VIDEO PREVIEW STAGE */}
       <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
         <div

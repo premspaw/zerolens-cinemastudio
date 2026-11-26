@@ -48,7 +48,9 @@ const ADS_VARIATION_OPTIONS = [
 export function MarketingGeneratorSidebar({ studio }) {
   const {
     showGeneratorPanel,
+    setShowGeneratorPanel,
     showTemplatePanel, setShowTemplatePanel,
+    generationHistory = [],
     setTemplateTab,
     workspaceMode, setWorkspaceMode,
     generateMode, setGenerateMode,
@@ -238,38 +240,55 @@ export function MarketingGeneratorSidebar({ studio }) {
         </div>
       </div>
 
-      {/* Image / Video Sub-mode Switcher */}
+      {/* Image / Video Sub-mode Switcher (+ Compact Mobile Vault Button) */}
       {workspaceMode === 'marketing' && (
         <div className={cn(
           "px-3 py-2 border-b border-white/[0.07] bg-neutral-950/70 shrink-0",
           isMobileKeyboardOpen && "hidden md:block"
         )}>
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900/90 border border-white/[0.08]">
+          <div className="flex items-center gap-1.5">
+            <div className="grid flex-1 grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900/90 border border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => setGenerateMode('image')}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
+                  generateMode === 'image'
+                    ? "bg-white/[0.12] text-white shadow-sm"
+                    : "text-neutral-400 hover:text-neutral-100"
+                )}
+              >
+                <ImageIcon className="size-3.5" />
+                <span>Image &amp; Carousels</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGenerateMode('video')}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400",
+                  generateMode === 'video'
+                    ? "bg-rose-500/85 text-white shadow-sm"
+                    : "text-neutral-400 hover:text-neutral-100"
+                )}
+              >
+                <Video className="size-3.5" />
+                <span>Video Studio</span>
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setGenerateMode('image')}
-              className={cn(
-                "flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8f135]",
-                generateMode === 'image'
-                  ? "bg-white/[0.12] text-white shadow-sm"
-                  : "text-neutral-400 hover:text-neutral-100"
-              )}
+              onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(false); }}
+              aria-label="Open Asset Vault"
+              className="md:hidden shrink-0 inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
             >
-              <ImageIcon className="size-3.5" />
-              <span>Image & Carousels</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setGenerateMode('video')}
-              className={cn(
-                "flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400",
-                generateMode === 'video'
-                  ? "bg-rose-500/85 text-white shadow-sm"
-                  : "text-neutral-400 hover:text-neutral-100"
+              <Layers className="size-3.5 stroke-[2.4]" />
+              <span>Vault</span>
+              {generationHistory.length > 0 && (
+                <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                  {generationHistory.length}
+                </span>
               )}
-            >
-              <Video className="size-3.5" />
-              <span>Video Studio</span>
             </button>
           </div>
         </div>
@@ -281,19 +300,35 @@ export function MarketingGeneratorSidebar({ studio }) {
           <>
             {/* Product Photos */}
             <div className="p-3 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-neutral-200 tabular-nums">
                   Product Photos ({adsImages.length}/10)
                 </label>
-                {adsImages.length > 0 && (
+                <div className="flex items-center gap-2">
+                  {adsImages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAdsImages([])}
+                      className="text-[11px] font-medium text-rose-400 hover:text-rose-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 rounded px-1"
+                    >
+                      Clear
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setAdsImages([])}
-                    className="text-[11px] font-medium text-rose-400 hover:text-rose-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 rounded px-1"
+                    onClick={() => { setShowGeneratorPanel(false); setShowTemplatePanel(false); }}
+                    aria-label="Open Asset Vault"
+                    className="md:hidden shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
                   >
-                    Clear
+                    <Layers className="size-3.5 stroke-[2.4]" />
+                    <span>Vault</span>
+                    {generationHistory.length > 0 && (
+                      <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                        {generationHistory.length}
+                      </span>
+                    )}
                   </button>
-                )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1260,7 +1295,14 @@ export function MarketingGeneratorSidebar({ studio }) {
           )}
         </div>
 
-        {/* Big Primary Generate CTA Fixed at Bottom */}
+        {/* Big Primary Generate CTA Fixed at Bottom (with compact Shorts balance indicator like Remix) */}
+        <div className="flex items-center justify-between px-1 pb-0.5 text-[10.5px] font-mono text-neutral-400 md:hidden">
+          <span>Balance</span>
+          <span className="inline-flex items-center gap-1 font-bold text-[#c8f135] tabular-nums">
+            <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
+            <span>{userCredits} Shorts</span>
+          </span>
+        </div>
         {workspaceMode === 'ads-studio' ? (
           <button
             type="button"

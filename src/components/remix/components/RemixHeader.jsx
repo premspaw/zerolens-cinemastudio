@@ -16,7 +16,7 @@ export function RemixHeader({ studio }) {
   } = studio;
 
   return (
-    <div className="h-12 border-b border-white/10 px-3 sm:px-5 flex items-center justify-between gap-2.5 bg-[#08080c]/90 backdrop-blur-xl z-20 shrink-0">
+    <div className="hidden lg:flex h-12 border-b border-white/10 px-3 sm:px-5 items-center justify-between gap-2.5 bg-[#08080c]/90 backdrop-blur-xl z-20 shrink-0">
       {/* Left: Remix Controls & Gallery Switcher at the very top */}
       <div className="flex lg:hidden items-center gap-1 bg-black/60 p-1 rounded-xl border border-white/10 flex-1 max-w-md">
         <button

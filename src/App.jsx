@@ -507,6 +507,16 @@ function App() {
     }
   };
 
+  const handleQuickUgc = (draft) => {
+    useAppStore.getState().setPendingLandingUgcDraft(draft);
+    if (user) {
+      setActiveTab('ugc');
+      return;
+    }
+    useAppStore.getState().showToast?.('Sign in to claim your free 8s UGC video & auto-script your product.', 'info');
+    setShowingAuthModal(true);
+  };
+
   const handleAuthSuccess = (authUser) => {
     setUser(authUser);
     let hasPendingCheckout = false;
@@ -523,6 +533,10 @@ function App() {
       useAppStore.getState().showToast?.('Signed in! Select your Shorts pack to complete payment.', 'success');
       return;
     }
+    if (useAppStore.getState().pendingLandingUgcDraft) {
+      setActiveTab('ugc');
+      return;
+    }
     setActiveTab('image');
   };
 
@@ -531,7 +545,13 @@ function App() {
   const renderTabContent = () => {
     switch (activeTab) {
       case 'home':
-        return <LandingPage onEnter={handleEnterStudio} onPricing={() => setActiveTab('pricing')} />;
+        return (
+          <LandingPage
+            onEnter={handleEnterStudio}
+            onPricing={() => setActiveTab('pricing')}
+            onQuickUgc={handleQuickUgc}
+          />
+        );
       case 'auth':
         return <AuthPage onAuthSuccess={handleAuthSuccess} />;
       case 'assets':
@@ -683,7 +703,9 @@ function App() {
                   onAuthSuccess={(u) => {
                     setShowingAuthModal(false);
                     setUser(u);
-                    if (activeTab === 'home' || activeTab === 'auth') {
+                    if (useAppStore.getState().pendingLandingUgcDraft) {
+                      setActiveTab('ugc');
+                    } else if (activeTab === 'home' || activeTab === 'auth') {
                       setActiveTab('image');
                     }
                   }}

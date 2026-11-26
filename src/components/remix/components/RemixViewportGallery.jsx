@@ -55,6 +55,20 @@ export function RemixViewportGallery({ studio }) {
           isMobile ? (mobileTab === 'gallery' ? "flex flex-1 w-full h-full min-h-0" : "hidden") : "flex"
         )}>
           
+          {/* Mobile Back to Controls Bar */}
+          <div className="flex lg:hidden items-center justify-between gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileTab('controls')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
+            >
+              <span>← Controls</span>
+            </button>
+            <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+              {historyList.length} {historyList.length === 1 ? 'item' : 'items'}
+            </span>
+          </div>
+
           {/* Main Display Stage (Compact preview area) */}
           <div className="w-full h-[280px] sm:h-[360px] shrink-0 rounded-2xl border border-white/10 bg-black/90 backdrop-blur-xl relative overflow-hidden flex items-center justify-center shadow-2xl">
             

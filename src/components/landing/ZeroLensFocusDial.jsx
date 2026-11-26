@@ -343,16 +343,6 @@ export default function ZeroLensFocusDial({
         }}
         className="hidden lg:flex relative z-20 h-[calc(100dvh-205px)] min-h-[540px] max-h-[760px] w-[212px] xl:w-[232px] shrink-0 flex-col justify-between select-none focus-visible:outline-none"
       >
-        {/* Subtle floating scrim so overlaid lens typography stays razor-sharp against showcase edge */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-y-4 -left-4 -right-10 -z-10"
-          style={{
-            background:
-              'linear-gradient(90deg, rgba(7,8,11,0.94) 0%, rgba(7,8,11,0.8) 72%, rgba(7,8,11,0) 100%)',
-          }}
-        />
-
         {/* Minimal bare top optical readout + rotate-up chevron */}
         <div className="relative z-20 flex items-center justify-between pr-3 pt-1">
           <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45 tabular-nums">

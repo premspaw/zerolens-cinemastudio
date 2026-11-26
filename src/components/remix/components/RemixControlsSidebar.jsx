@@ -90,6 +90,8 @@ export function RemixControlsSidebar({ studio }) {
     handleModeChange,
     isMobile,
     mobileTab,
+    setMobileTab,
+    historyList = [],
     isInfluencerMode,
     isSwapMode,
     fileInputVideoRef,
@@ -162,8 +164,9 @@ export function RemixControlsSidebar({ studio }) {
           {/* Scrollable Form Area */}
           <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3 min-h-0 pb-4">
             
-            {/* Mode Pill Toggle (Motion Transfer vs Objects Swap vs AI Influencer) */}
-            <div className="grid grid-cols-3 gap-1 bg-black/50 p-1 rounded-xl border border-white/10">
+            {/* Mode Pill Toggle + Compact Sturdy Mobile Gallery Button */}
+            <div className="flex items-center gap-1.5">
+              <div className="grid flex-1 grid-cols-3 gap-1 bg-black/50 p-1 rounded-xl border border-white/10">
               <button
                 type="button"
                 onClick={() => handleModeChange('motion-transfer')}
@@ -199,6 +202,23 @@ export function RemixControlsSidebar({ studio }) {
               >
                 <UserFocus size={14} weight={activeMode === 'ai-influencer' ? "bold" : "regular"} className={activeMode === 'ai-influencer' ? "text-[#D4FF00]" : ""} />
                 <span>AI Influencer</span>
+              </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMobileTab('gallery')}
+                aria-label="Open Remix Gallery"
+                className="lg:hidden shrink-0 inline-flex items-center gap-1.5 h-[38px] px-3 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold tracking-tight shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+              >
+                <VideoCamera size={14} weight="bold" />
+                <span>Gallery</span>
+                {isGenerating && <span className="size-2 rounded-full bg-emerald-600 animate-ping" />}
+                {historyList.length > 0 && (
+                  <span className="rounded-md bg-[#08090C] px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                    {historyList.length}
+                  </span>
+                )}
               </button>
             </div>
 

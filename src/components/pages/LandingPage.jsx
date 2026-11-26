@@ -7,6 +7,8 @@ import {
   Clapperboard,
   Film,
   Maximize2,
+  RectangleHorizontal,
+  RectangleVertical,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -20,6 +22,7 @@ import LandingShowcaseCard from '../landing/LandingShowcaseCard';
 import LandingVideoModal from '../landing/LandingVideoModal';
 import LiveShowcaseMarquee from '../landing/LiveShowcaseMarquee';
 import ZeroLensFocusDial from '../landing/ZeroLensFocusDial';
+import LandingUgcQuickBar from '../landing/LandingUgcQuickBar';
 import {
   DIFFERENTIATORS,
   HERO_HIGHLIGHTS,
@@ -30,13 +33,15 @@ import {
   resolveLandingAsset,
 } from '../landing/landingData';
 
-export default function LandingPage({ onEnter, onPricing }) {
+export default function LandingPage({ onEnter, onPricing, onQuickUgc }) {
   const [assets, setAssets] = useState(INITIAL_ASSETS);
   const [playingVideo, setPlayingVideo] = useState(null);
   const [cinemaMuted, setCinemaMuted] = useState(true);
   const [showAllUgc, setShowAllUgc] = useState(false);
   const [activeLensIdx, setActiveLensIdx] = useState(0);
   const [lensUserInteracted, setLensUserInteracted] = useState(false);
+  const [showQuickBar, setShowQuickBar] = useState(false);
+  const scrollContainerRef = React.useRef(null);
 
   const userProfile = useAppStore((state) => state.userProfile);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
@@ -142,6 +147,11 @@ export default function LandingPage({ onEnter, onPricing }) {
 
   return (
     <div
+      ref={scrollContainerRef}
+      onScroll={(e) => {
+        const top = e.currentTarget.scrollTop;
+        setShowQuickBar(top > 240);
+      }}
       data-testid="LandingPage"
       className="h-full w-full overflow-y-auto overflow-x-hidden bg-[#07080B] text-[#F5F6F8] selection:bg-[#D5FF40] selection:text-[#08090C] custom-scrollbar"
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
@@ -155,12 +165,18 @@ export default function LandingPage({ onEnter, onPricing }) {
           .zl-highlights-track {
             animation: zl-highlights-scroll 24s linear infinite;
           }
+          .zl-stats-track {
+            animation: zl-highlights-scroll 30s linear infinite;
+          }
           .zl-highlights-host:hover .zl-highlights-track,
-          .zl-highlights-host:active .zl-highlights-track {
+          .zl-highlights-host:active .zl-highlights-track,
+          .zl-stats-host:hover .zl-stats-track,
+          .zl-stats-host:active .zl-stats-track {
             animation-play-state: paused;
           }
           @media (prefers-reduced-motion: reduce) {
-            .zl-highlights-track {
+            .zl-highlights-track,
+            .zl-stats-track {
               animation: none !important;
             }
           }
@@ -186,7 +202,7 @@ export default function LandingPage({ onEnter, onPricing }) {
         </header>
 
         {/* 1. HERO SECTION */}
-        <section className="relative pt-1 pb-6 sm:pt-3 sm:pb-14 md:pt-4 lg:flex lg:min-h-[calc(100dvh-116px)] lg:items-center lg:py-5">
+        <section aria-labelledby="hero-heading" className="relative pt-1 pb-6 sm:pt-3 sm:pb-14 md:pt-4 lg:flex lg:min-h-[calc(100dvh-116px)] lg:items-center lg:py-5">
           {/* Restrained luxury optical studio backdrop vignette */}
           <div
             aria-hidden="true"
@@ -216,6 +232,7 @@ export default function LandingPage({ onEnter, onPricing }) {
 
               {/* Commanding Luxury Display Headline (Outfit geometric + refined Playfair italic accent) */}
               <h1
+                id="hero-heading"
                 className="mt-3 text-[1.95rem] font-bold leading-[1.06] tracking-[-0.035em] text-white text-balance sm:mt-4 sm:text-[3.15rem] sm:leading-[1.03] lg:text-[3.35rem] xl:text-[3.95rem]"
                 style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
               >
@@ -354,35 +371,59 @@ export default function LandingPage({ onEnter, onPricing }) {
           </div>
         </section>
 
-        {/* 2. STUDIO IMPACT STATS BAR */}
-        <section aria-label="Studio performance highlights" className="py-1.5 sm:py-4">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl sm:rounded-2xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-4">
-            {STUDIO_STATS.map((stat) => (
-              <div
-                key={stat.label}
-                className="flex flex-col items-start justify-center bg-[#0E1016] px-3 py-3 sm:px-6 sm:py-5"
-              >
-                <span
-                  className="text-lg font-extrabold text-[#D5FF40] tabular-nums sm:text-3xl"
-                  style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+        {/* 2. STUDIO IMPACT STATS BAR — Compact Continuous Running Ticker */}
+        <section aria-label="Studio performance highlights" className="py-1 sm:py-2">
+          <div
+            className="zl-stats-host relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#0B0D13]/90 py-2 sm:rounded-2xl sm:py-2.5"
+            style={{
+              maskImage: 'linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%)',
+            }}
+          >
+            <div className="zl-stats-track flex w-max items-center">
+              {[...STUDIO_STATS, ...STUDIO_STATS].map((stat, idx) => (
+                <div
+                  key={`${stat.label}-${idx}`}
+                  className="flex shrink-0 items-center gap-3 border-r border-white/[0.08] px-4 py-0.5 sm:gap-3.5 sm:px-7"
                 >
-                  {stat.value}
-                </span>
-                <span className="mt-0.5 sm:mt-1 font-mono text-[9px] font-medium uppercase tracking-wide text-[#989EB0] sm:text-[11px]">
-                  {stat.label}
-                </span>
-              </div>
-            ))}
+                  {stat.icon === 'platforms' ? (
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex items-center gap-1.5 text-[#D5FF40]"
+                    >
+                      <RectangleVertical className="size-4 sm:size-5" strokeWidth={2.2} />
+                      <RectangleHorizontal className="size-4 sm:size-5" strokeWidth={2.2} />
+                    </span>
+                  ) : (
+                    <span
+                      className="text-base font-extrabold leading-none tracking-tight text-[#D5FF40] tabular-nums sm:text-xl"
+                      style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                    >
+                      {stat.value}
+                    </span>
+                  )}
+                  <div className="flex flex-col leading-tight">
+                    <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-white/90 sm:text-[10.5px]">
+                      {stat.label}
+                    </span>
+                    <span className="mt-0.5 text-[9.5px] font-medium text-[#8C93A6] sm:text-[10px]">
+                      {stat.detail}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
         {/* 3. WHY ZEROLENS — CORE DIFFERENTIATORS (Compact 2-Col Mobile Studio Grid -> 3-Col Desktop) */}
-        <section className="py-7 sm:py-14">
+        <section aria-labelledby="features-heading" className="py-7 sm:py-14">
           <div className="max-w-2xl">
             <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
               Built Different
             </p>
             <h2
+              id="features-heading"
               className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
               style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
             >
@@ -446,13 +487,14 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* 4. UGC FACTORY (PRESERVED ORIGINAL SHOWCASE, MOBILE-STUDIO PROPORTIONS) */}
-        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+        <section aria-labelledby="ugc-heading" className="border-t border-white/[0.08] py-7 sm:py-14">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div className="max-w-2xl">
               <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 UGC Factory
               </p>
               <h2
+                id="ugc-heading"
                 className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
                 style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
               >
@@ -509,13 +551,14 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* 5. PRODUCT & PHOTO STUDIO (MOBILE-STUDIO PROPORTIONS) */}
-        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+        <section aria-labelledby="product-heading" className="border-t border-white/[0.08] py-7 sm:py-14">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div className="max-w-2xl">
               <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 Product &amp; Photo Studio
               </p>
               <h2
+                id="product-heading"
                 className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
                 style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
               >
@@ -542,13 +585,14 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* 6. CINEMA DIRECTOR (MOBILE-STUDIO PROPORTIONS) */}
-        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+        <section aria-labelledby="cinema-heading" className="border-t border-white/[0.08] py-7 sm:py-14">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between">
             <div className="max-w-2xl">
               <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 Cinema Director
               </p>
               <h2
+                id="cinema-heading"
                 className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
                 style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
               >
@@ -612,13 +656,14 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* 7. GENERATED IN STUDIO (OUTPUT GALLERY) */}
-        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+        <section aria-labelledby="gallery-heading" className="border-t border-white/[0.08] py-7 sm:py-14">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between sm:gap-2">
             <div className="max-w-xl">
               <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 Output Gallery
               </p>
               <h2
+                id="gallery-heading"
                 className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
                 style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
               >
@@ -645,11 +690,12 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* 8. CLOSING BRAND STATEMENT */}
-        <section className="border-t border-white/[0.08] py-9 text-center sm:py-16">
+        <section aria-labelledby="closing-heading" className="border-t border-white/[0.08] py-9 text-center sm:py-16">
           <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
             ZeroLens Studio
           </p>
           <h2
+            id="closing-heading"
             className="mx-auto mt-2.5 max-w-3xl text-[1.6rem] font-extrabold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-3 sm:text-5xl"
             style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
           >
@@ -673,41 +719,126 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* FOOTER */}
-        <footer className="border-t border-white/[0.08] pt-8 pb-4">
-          <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-2.5">
-              <BrandLogo size={26} className="size-[26px] shrink-0" />
-              <div>
-                <p className="text-sm font-extrabold uppercase text-white">ZeroLens</p>
-                <p className="text-xs text-[#8D93A5]">A Synthcore Product</p>
+        <footer className="relative border-t border-white/[0.08] pt-9 pb-6 sm:pt-12 sm:pb-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-[#D5FF40]/35 to-transparent"
+          />
+
+          <div className="grid grid-cols-1 gap-8 sm:grid-cols-12 sm:gap-8">
+            {/* Brand Column */}
+            <div className="sm:col-span-5 lg:col-span-6">
+              <div className="flex items-center gap-2.5">
+                <BrandLogo size={30} className="size-[30px] shrink-0" />
+                <div>
+                  <p
+                    className="text-base font-extrabold uppercase tracking-tight text-white leading-none"
+                    style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                  >
+                    ZeroLens
+                  </p>
+                  <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#8D93A5]">
+                    Direct without a camera
+                  </p>
+                </div>
+              </div>
+
+              <p className="mt-3.5 max-w-sm text-xs leading-relaxed text-[#989EB0] text-pretty sm:text-[13px]">
+                All-in-one AI creative studio for viral reels, UGC video ads, trending carousels, AI avatars, and cinematic films.
+              </p>
+
+              <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#0E1117] px-3 py-1">
+                <span className="size-1.5 rounded-full bg-[#00FF87]" aria-hidden="true" />
+                <span className="font-mono text-[10px] font-medium text-[#C8CEDE]">
+                  Pay As You Go · No Lock-In
+                </span>
               </div>
             </div>
 
-            <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5 text-xs font-medium text-[#A7ADBC]">
-              <button
-                type="button"
-                onClick={onPricing}
-                className="transition-colors duration-150 hover:text-[#D5FF40] cursor-pointer"
-              >
-                Pricing
-              </button>
-              <a href="/privacy.html" className="transition-colors duration-150 hover:text-[#D5FF40]">
-                Privacy
-              </a>
-              <a href="/terms.html" className="transition-colors duration-150 hover:text-[#D5FF40]">
-                Terms
-              </a>
-              <a href="/support.html" className="transition-colors duration-150 hover:text-[#D5FF40]">
-                Support
-              </a>
-            </nav>
+            {/* Navigation Columns */}
+            <div className="grid grid-cols-2 gap-6 sm:col-span-7 lg:col-span-6">
+              <nav aria-label="Studio workflows">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
+                  Studios
+                </p>
+                <ul className="mt-3 space-y-2 text-xs font-medium text-[#A7ADBC] sm:text-[13px]">
+                  {[
+                    { id: 'edits', label: 'AI Reel Editor' },
+                    { id: 'ugc', label: 'UGC Video Ads' },
+                    { id: 'cinematic-studio', label: 'Cinema Studio' },
+                    { id: 'marketing', label: 'Marketing & Carousels' },
+                    { id: 'image', label: '4K Image Studio' },
+                  ].map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleFeatureClick(item.id)}
+                        className="transition-colors duration-150 hover:text-white cursor-pointer"
+                      >
+                        {item.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+
+              <nav aria-label="Company and legal">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
+                  Company
+                </p>
+                <ul className="mt-3 space-y-2 text-xs font-medium text-[#A7ADBC] sm:text-[13px]">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={onPricing}
+                      className="transition-colors duration-150 hover:text-white cursor-pointer"
+                    >
+                      Pricing
+                    </button>
+                  </li>
+                  <li>
+                    <a href="/privacy.html" className="transition-colors duration-150 hover:text-white">
+                      Privacy Policy
+                    </a>
+                  </li>
+                  <li>
+                    <a href="/terms.html" className="transition-colors duration-150 hover:text-white">
+                      Terms of Service
+                    </a>
+                  </li>
+                  <li>
+                    <a href="/support.html" className="transition-colors duration-150 hover:text-white">
+                      Support
+                    </a>
+                  </li>
+                </ul>
+              </nav>
+            </div>
           </div>
 
-          <p className="mt-6 text-[11px] text-[#6D7385]">
-            © 2026 ZeroLens. All rights reserved.
-          </p>
+          {/* Bottom Legal Strip */}
+          <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-white/[0.06] pt-5 sm:flex-row sm:items-center">
+            <p className="text-[11px] text-[#767C8F]">
+              © 2026 ZeroLens · A Synthcore Product. All rights reserved.
+            </p>
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#767C8F]">
+              9:16 Reels · 16:9 Cinema · 4K Studio
+            </p>
+          </div>
         </footer>
       </div>
+
+      {/* Scroll-Triggered 3D Floating "Create Now" UGC Quick-Create Bar */}
+      <LandingUgcQuickBar
+        visible={showQuickBar && !playingVideo}
+        onSubmit={(draft) => {
+          if (typeof onQuickUgc === 'function') {
+            onQuickUgc(draft);
+          } else {
+            onEnter?.();
+          }
+        }}
+      />
 
       {/* Video Lightbox Modal */}
       <LandingVideoModal

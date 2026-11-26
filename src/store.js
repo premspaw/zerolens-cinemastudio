@@ -73,6 +73,11 @@ export const useAppStore = create((set, get) => ({
     setRemixInitialData: (data) => set({ remixInitialData: data }),
     clearRemixInitialData: () => set({ remixInitialData: null }),
 
+    // Landing Page Quick UGC Handoff Draft (Product + Selfie + Auto Language + 8s Talking Script)
+    pendingLandingUgcDraft: null,
+    setPendingLandingUgcDraft: (draft) => set({ pendingLandingUgcDraft: draft }),
+    clearPendingLandingUgcDraft: () => set({ pendingLandingUgcDraft: null }),
+
     // Projects
     projects: (() => {
         try {

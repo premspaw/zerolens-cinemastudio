@@ -104,6 +104,8 @@ export const SidePanel = React.memo((props) => {
         setRemixEngine={state.setRemixEngine}
         motionEngine={state.motionEngine}
         userCredits={state.userCredits}
+        galleryCount={gallery?.length || 0}
+        isBusy={isBusy}
       />
 
       {/* Hidden File Inputs */}

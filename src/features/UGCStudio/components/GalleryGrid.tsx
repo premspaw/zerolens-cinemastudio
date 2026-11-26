@@ -113,6 +113,7 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     setAttachedRefImages,
     setShowTemplates,
     showToast,
+    setMobileTab,
   } = useUGC();
 
   const isGeneratingImg = isGeneratingImage || thIsGeneratingImg || isGeneratingMontageImg || isRegeneratingImage;
@@ -141,6 +142,13 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     <div id="tour-script" className="flex-1 min-w-0 flex flex-col overflow-hidden min-h-0 bg-neutral-950">
       {/* Filter tabs & Scene Templates drawer trigger */}
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/[0.06] bg-neutral-950 shrink-0">
+        <button
+          type="button"
+          onClick={() => setMobileTab('controls')}
+          className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#c8f135] text-neutral-950 active:scale-95 transition cursor-pointer shrink-0"
+        >
+          <span>← Create</span>
+        </button>
         {realItems.length > 0 ? (
           <div className="flex items-center gap-1.5">
             {(['all', 'image', 'video'] as const).map(t => (

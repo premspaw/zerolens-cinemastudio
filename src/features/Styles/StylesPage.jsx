@@ -224,72 +224,6 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
 
   const workspaceView = (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#0a0b0e] text-white lg:flex-row">
-      {/* MOBILE ONLY (< lg): Top 2-Tab Switcher (hidden while soft keyboard is open so prompt & chat dock have full space) */}
-      {!mobileKeyboardOpen && (
-      <div className="lg:hidden shrink-0 pt-2 pb-1.5 px-2.5 bg-[#0A0B0E] border-b border-[#222736] z-30 flex items-center gap-2">
-        <div className="grid h-[38px] flex-1 grid-cols-2 gap-1 rounded-xl border border-[#242938] bg-[#12141C] p-1">
-          <button
-            type="button"
-            onClick={() => setMobileAiTab('chat')}
-            aria-pressed={mobileAiTab === 'chat'}
-            className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              mobileAiTab === 'chat'
-                ? 'bg-[#D5FF40] text-[#0A0B0E] shadow-xs'
-                : 'text-[#949EBA] hover:text-white'
-            }`}
-          >
-            <MessageSquare size={12} />
-            <span>Chat &amp; Edit</span>
-            {beats.length > 0 && (
-              <span
-                className={`mono text-[9px] px-1.5 py-0.2 rounded-full ${
-                  mobileAiTab === 'chat'
-                    ? 'bg-[#0A0B0E]/15 text-[#0A0B0E]'
-                    : 'bg-[#1C1F2B] text-[#D5FF40]'
-                }`}
-              >
-                {beats.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileAiTab('preview');
-              if (!savedStories.length && !savedStoriesLoading) {
-                void openSavedStories();
-              }
-            }}
-            aria-pressed={mobileAiTab === 'preview'}
-            className={`h-full rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              mobileAiTab === 'preview'
-                ? 'bg-[#D5FF40] text-[#0A0B0E] shadow-xs'
-                : 'text-[#949EBA] hover:text-white'
-            }`}
-          >
-            <Film size={12} />
-            <span>Preview &amp; Gallery</span>
-            {activePreviewItem && (
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  mobileAiTab === 'preview'
-                    ? 'bg-[#0A0B0E]'
-                    : 'bg-[#00FF87] animate-pulse'
-                }`}
-              />
-            )}
-          </button>
-        </div>
-        <span
-          className="shrink-0 h-[38px] inline-flex items-center rounded-xl border border-white/10 bg-[#12141C] px-2.5 font-mono text-[11px] font-bold text-[#d2ff58]"
-          title="Available Shorts Credits"
-        >
-          {shorts}⚡
-        </span>
-      </div>
-      )}
-
       {/* DESKTOP ONLY (lg+): Left Assets & Templates Sidebar */}
       <aside className="hidden lg:flex w-full shrink-0 flex-col border-b border-white/[.08] bg-[#0d0e12] lg:max-h-none lg:w-[232px] lg:border-b-0 lg:border-r xl:w-[260px] 2xl:w-[280px]">
         <div className="flex h-[54px] shrink-0 items-center justify-between border-b border-white/[.08] px-3.5">
@@ -424,6 +358,18 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
       {/* MOBILE ONLY (< lg): Tab 2 — Video + Download + History Drop-up */}
       {mobileAiTab === 'preview' && (
         <div className="lg:hidden flex-1 min-h-0 flex flex-col bg-[#08090D] overflow-hidden px-3 pt-2.5 pb-3 gap-2.5 relative">
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileAiTab('chat')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] text-[#08090C] text-[11.5px] font-extrabold shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06] active:translate-y-[2px] transition-all cursor-pointer"
+            >
+              <span>← Chat &amp; Edit</span>
+            </button>
+            <span className="truncate font-mono text-[10.5px] text-white/55">
+              {workspace.topic || 'Preview & Gallery'}
+            </span>
+          </div>
           {/* 1. VIDEO PREVIEW STAGE */}
           <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-[#222736] bg-[#0B0D13] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.65)]">
             <div className="relative w-full mx-auto flex-1 min-h-0 rounded-xl overflow-hidden border border-[#1E2330] bg-[#050608] flex items-center justify-center">
@@ -814,6 +760,13 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             sceneEditFor={sceneEditFor}
             updateSceneEdit={updateSceneEdit}
             applyStoryboardCuts={applyStoryboardCuts}
+            onOpenMobilePreview={() => {
+              setMobileAiTab('preview');
+              if (!savedStories.length && !savedStoriesLoading) {
+                void openSavedStories();
+              }
+            }}
+            hasPreviewReady={Boolean(activePreviewItem)}
           />}
         </div>
         <div className="shrink-0 border-t border-white/[.08] bg-[#0b0c10]/95 px-2.5 sm:px-3.5 pt-2 pb-2">

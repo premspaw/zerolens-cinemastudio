@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Bot, Check, FilePlus2, FolderOpen, Loader2, MapPin, Plus, Square, Trash2 } from 'lucide-react';
+import { AlertCircle, Bot, Check, FilePlus2, Film, FolderOpen, Loader2, MapPin, Plus, Square, Trash2 } from 'lucide-react';
 import {
   Icon3DCamera,
   Icon3DClapper,
@@ -71,6 +71,8 @@ export default function PipelineCStoryboard({
   savedStoriesError = '',
   openingStoryId = '',
   onOpenStory,
+  onOpenMobilePreview,
+  hasPreviewReady = false,
 }) {
   const [showSavedToast, setShowSavedToast] = useState(false);
   const currentTemplateId = workspace.templateId !== undefined ? workspace.templateId : selectedTemplate;
@@ -201,6 +203,18 @@ export default function PipelineCStoryboard({
               >
                 {deletingStoryId && deletingStoryId === workspace.activeStoryId ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={12} />}
                 <span className="hidden sm:inline">Delete</span>
+              </button>
+            )}
+            {onOpenMobilePreview && (
+              <button
+                type="button"
+                onClick={onOpenMobilePreview}
+                aria-label="Open Preview and Gallery"
+                className="lg:hidden inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#EAFF8A]/70 bg-gradient-to-b from-[#DDFB58] via-[#C8F135] to-[#94BC12] px-3 text-[11px] font-extrabold tracking-tight text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_3px_0_#5C7A06,0_6px_16px_rgba(200,241,53,0.28)] active:translate-y-[2px] active:shadow-[0_1px_0_#5C7A06] transition-all cursor-pointer"
+              >
+                <Film size={12} className="stroke-[2.4]" />
+                <span>Preview</span>
+                {hasPreviewReady && <span className="size-1.5 rounded-full bg-emerald-600 animate-pulse" />}
               </button>
             )}
           </div>

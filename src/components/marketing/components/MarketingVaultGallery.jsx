@@ -14,6 +14,8 @@ export function MarketingVaultGallery({ studio }) {
   const {
     showTemplatePanel,
     showGeneratorPanel,
+    setShowGeneratorPanel,
+    setShowTemplatePanel,
     workspaceMode,
     adsAspectRatio,
     upscalingItems = {},
@@ -33,8 +35,15 @@ export function MarketingVaultGallery({ studio }) {
                 )}>
                     {/* Vault Header Bar */}
                     <div className="h-12 border-b border-white/[0.08] px-3 sm:px-4 flex items-center justify-between shrink-0 bg-neutral-950/90 backdrop-blur-md">
-                        <div className="flex items-center gap-2.5">
-                            <Layers className="size-4 text-neutral-400" />
+                        <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => { setShowGeneratorPanel(true); setShowTemplatePanel(false); }}
+                              className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#c8f135] text-black active:scale-95 transition cursor-pointer shrink-0"
+                            >
+                              <span>← Studio</span>
+                            </button>
+                            <Layers className="hidden sm:block size-4 text-neutral-400" />
                             <h2 className="text-xs font-semibold tracking-tight text-neutral-100 text-balance">Asset Vault</h2>
                             <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.07] text-neutral-400 tabular-nums">
                                 {generationHistory.length} Assets
