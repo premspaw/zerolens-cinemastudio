@@ -665,15 +665,22 @@ export function ProjectVaultModal() {
                                   disabled={alreadyIn || uploading}
                                   onClick={() => handleAddFromGallery(img)}
                                   className={cn(
-                                    'group relative aspect-square rounded-2xl overflow-hidden border text-left transition-all cursor-pointer',
+                                    'group rounded-2xl overflow-hidden border bg-[#10131C] flex flex-col text-left transition-all cursor-pointer',
                                     alreadyIn
-                                      ? 'border-[#00FF87]/50 opacity-60 cursor-default'
+                                      ? 'border-[#00FF87]/45 opacity-70 cursor-default'
                                       : 'border-white/10 hover:border-[#D5FF40]/70 hover:-translate-y-0.5'
                                   )}
                                 >
-                                  <img src={img.url} alt={img.name || 'Gallery'} className="w-full h-full object-cover" />
-                                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2">
-                                    <span className="text-[10.5px] font-bold text-white line-clamp-1">
+                                  <div className="aspect-square w-full overflow-hidden bg-black">
+                                    <img
+                                      src={img.url}
+                                      alt={img.name || 'Gallery'}
+                                      loading="lazy"
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                  <div className="px-2.5 py-2 border-t border-white/[0.06] flex items-center justify-between">
+                                    <span className={cn('text-[11px] font-bold line-clamp-1', alreadyIn ? 'text-[#00FF87]' : 'text-neutral-200 group-hover:text-[#D5FF40]')}>
                                       {alreadyIn ? 'Saved in Project ✓' : '+ Save to Project'}
                                     </span>
                                   </div>
@@ -718,79 +725,81 @@ export function ProjectVaultModal() {
                         {filteredItems.map((item) => (
                           <div
                             key={item.id}
-                            className="group relative rounded-2xl overflow-hidden border border-white/[0.1] hover:border-[#D5FF40]/70 bg-[#121622] flex flex-col transition-all duration-200 hover:-translate-y-1 shadow-[0_10px_28px_rgba(0,0,0,0.5)]"
+                            className="group rounded-2xl overflow-hidden border border-white/[0.1] hover:border-[#D5FF40]/70 bg-[#121622] flex flex-col transition-all duration-200 hover:-translate-y-0.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
                           >
+                            {/* Pure, unobstructed image preview — zero overlays */}
                             <div
                               onClick={() => handleUseReference(item)}
-                              className="relative aspect-square w-full overflow-hidden cursor-pointer bg-black"
+                              className="aspect-square w-full overflow-hidden cursor-pointer bg-black"
                             >
                               <img
                                 src={item.url}
                                 alt={item.name}
                                 loading="lazy"
-                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                               />
-                              <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-black/80 border border-[#D5FF40]/40 text-[10px] font-extrabold uppercase tracking-wide text-[#D5FF40]">
-                                {item.category.replace('_', ' ')}
-                              </span>
-                              <div className="absolute top-2 right-2 flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleCopyUrl(item);
-                                  }}
-                                  aria-label="Copy reference URL"
-                                  className="size-7 rounded-lg bg-black/80 hover:bg-black text-neutral-100 flex items-center justify-center border border-white/20 cursor-pointer"
-                                  title="Copy image URL"
-                                >
-                                  {copiedId === item.id ? (
-                                    <Check className="size-3.5 text-[#00FF87]" />
-                                  ) : (
-                                    <Copy className="size-3.5" />
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDeleteItem(item.id);
-                                  }}
-                                  aria-label="Remove reference"
-                                  className="size-7 rounded-lg bg-black/80 hover:bg-rose-600 text-neutral-100 hover:text-white flex items-center justify-center border border-white/20 cursor-pointer"
-                                  title="Remove from project"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </button>
-                              </div>
                             </div>
 
-                            <div className="p-2.5 flex items-center justify-between gap-2 bg-[#10131C] border-t border-white/[0.06]">
-                              <p className="text-xs font-bold tracking-tight text-neutral-100 truncate">
-                                {item.name}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => handleUseReference(item)}
-                                className={cn(
-                                  'shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all active:scale-[0.97] cursor-pointer border',
-                                  addedIds.includes(item.id)
-                                    ? 'bg-[#D5FF40]/15 border-[#D5FF40]/45 text-[#D5FF40]'
-                                    : 'bg-white/[0.08] hover:bg-[#D5FF40] border-white/[0.14] hover:border-[#D5FF40] text-white hover:text-[#0A0C10]'
-                                )}
-                              >
-                                {addedIds.includes(item.id) ? (
-                                  <>
-                                    <Check className="size-3 stroke-[2.5]" />
-                                    <span>Added</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Plus className="size-3 stroke-[2.5]" />
-                                    <span>Use</span>
-                                  </>
-                                )}
-                              </button>
+                            {/* Clean metadata & action bar below image */}
+                            <div className="p-2.5 flex flex-col gap-2 bg-[#10131C] border-t border-white/[0.06]">
+                              <div className="min-w-0 flex items-center justify-between gap-1.5">
+                                <p className="text-xs font-bold tracking-tight text-neutral-100 truncate">
+                                  {item.name}
+                                </p>
+                                <span className="shrink-0 text-[9.5px] font-mono uppercase tracking-wide text-neutral-400">
+                                  {item.category.replace('_', ' ')}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyUrl(item)}
+                                    aria-label="Copy reference URL"
+                                    className="size-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-neutral-300 hover:text-white flex items-center justify-center border border-white/[0.08] transition-colors cursor-pointer"
+                                    title="Copy image URL"
+                                  >
+                                    {copiedId === item.id ? (
+                                      <Check className="size-3.5 text-[#00FF87]" />
+                                    ) : (
+                                      <Copy className="size-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteItem(item.id)}
+                                    aria-label="Remove reference"
+                                    className="size-7 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 flex items-center justify-center border border-white/[0.08] hover:border-rose-500/35 transition-colors cursor-pointer"
+                                    title="Remove from project"
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleUseReference(item)}
+                                  className={cn(
+                                    'shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all active:scale-[0.97] cursor-pointer border',
+                                    addedIds.includes(item.id)
+                                      ? 'bg-[#D5FF40]/15 border-[#D5FF40]/45 text-[#D5FF40]'
+                                      : 'bg-white/[0.08] hover:bg-[#D5FF40] border-white/[0.14] hover:border-[#D5FF40] text-white hover:text-[#0A0C10]'
+                                  )}
+                                >
+                                  {addedIds.includes(item.id) ? (
+                                    <>
+                                      <Check className="size-3 stroke-[2.5]" />
+                                      <span>Added</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus className="size-3 stroke-[2.5]" />
+                                      <span>Use</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         ))}
