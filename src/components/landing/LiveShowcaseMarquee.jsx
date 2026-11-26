@@ -101,7 +101,7 @@ export default function LiveShowcaseMarquee({
       {/* Tablet & Desktop: Continuous Opposing-Direction Vertical Reel Wall */}
       <div
         className={cn(
-          'zl-marquee-host relative hidden h-[440px] overflow-hidden sm:grid sm:grid-cols-2 sm:gap-3.5 lg:h-[calc(100dvh-205px)] lg:min-h-[540px] lg:max-h-[760px] lg:grid-cols-3',
+          'zl-marquee-host relative hidden h-[440px] overflow-hidden sm:grid sm:grid-cols-2 sm:gap-3.5 lg:h-[calc(100dvh-205px)] lg:min-h-[540px] lg:max-h-[760px] xl:grid-cols-3',
           previewPaused && 'zl-marquee-paused'
         )}
         style={{
@@ -142,8 +142,8 @@ export default function LiveShowcaseMarquee({
           </div>
         </div>
 
-        {/* Column 3 (desktop lg+) — scrolls up slower */}
-        <div className="hidden overflow-hidden lg:block">
+        {/* Column 3 (wide desktop xl+) — scrolls up slower */}
+        <div className="hidden overflow-hidden xl:block">
           <div className="zl-marquee-track zl-marquee-y-up-slow flex flex-col gap-3">
             {desktopColumns[2].map((reel, idx) => (
               <LandingShowcaseCard

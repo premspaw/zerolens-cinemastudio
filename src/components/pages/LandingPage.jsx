@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
+  ArrowUpRight,
   Check,
   Clapperboard,
   Film,
   Maximize2,
-  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -18,9 +19,11 @@ import { cn } from '../../lib/utils';
 import LandingShowcaseCard from '../landing/LandingShowcaseCard';
 import LandingVideoModal from '../landing/LandingVideoModal';
 import LiveShowcaseMarquee from '../landing/LiveShowcaseMarquee';
+import ZeroLensFocusDial from '../landing/ZeroLensFocusDial';
 import {
   DIFFERENTIATORS,
   HERO_HIGHLIGHTS,
+  LENS_CATEGORIES,
   STUDIO_STATS,
   UGC_STEPS,
   normalizeMediaList,
@@ -32,9 +35,20 @@ export default function LandingPage({ onEnter, onPricing }) {
   const [playingVideo, setPlayingVideo] = useState(null);
   const [cinemaMuted, setCinemaMuted] = useState(true);
   const [showAllUgc, setShowAllUgc] = useState(false);
+  const [activeLensIdx, setActiveLensIdx] = useState(0);
+  const [lensUserInteracted, setLensUserInteracted] = useState(false);
 
   const userProfile = useAppStore((state) => state.userProfile);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
+
+  // Subtle auto-rotation of the ZeroLens Focus Dial until the visitor scrolls/clicks it
+  useEffect(() => {
+    if (lensUserInteracted || playingVideo) return undefined;
+    const timer = window.setInterval(() => {
+      setActiveLensIdx((prev) => (prev + 1) % LENS_CATEGORIES.length);
+    }, 5200);
+    return () => window.clearInterval(timer);
+  }, [lensUserInteracted, playingVideo]);
 
   // Preserve dynamic asset sync with Admin Asset Manager
   useEffect(() => {
@@ -86,6 +100,32 @@ export default function LandingPage({ onEnter, onPricing }) {
     return list[0] || null;
   }, [assets?.cinemaAssets]);
 
+  const activeLens = LENS_CATEGORIES[activeLensIdx] || LENS_CATEGORIES[0];
+
+  // Segment-aware reel pool for the Hero Right Showcase Wall (ready for per-segment videos while keeping existing gallery lush today)
+  const heroLensReels = useMemo(() => {
+    const dedupe = (list) => {
+      const seen = new Set();
+      return list.filter((item) => {
+        if (!item?.src || seen.has(item.src)) return false;
+        seen.add(item.src);
+        return true;
+      });
+    };
+
+    let primary = galleryVideos;
+    if (activeLens.id === 'ugc') {
+      primary = [...ugcVideos, ...galleryVideos];
+    } else if (activeLens.id === 'marketing' || activeLens.id === 'image') {
+      primary = [...productVideos, ...galleryVideos];
+    } else if (activeLens.id === 'cinema') {
+      primary = cinemaVideo ? [cinemaVideo, ...galleryVideos] : galleryVideos;
+    } else {
+      primary = [...galleryVideos, ...ugcVideos];
+    }
+    return dedupe(primary);
+  }, [activeLens.id, cinemaVideo, galleryVideos, productVideos, ugcVideos]);
+
   const visibleUgcVideos = showAllUgc ? ugcVideos : ugcVideos.slice(0, 6);
 
   const handleFeatureClick = (featureId) => {
@@ -107,109 +147,228 @@ export default function LandingPage({ onEnter, onPricing }) {
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
     >
       <div className="mx-auto w-full max-w-[1680px] px-4 pb-24 sm:px-6 md:px-8 md:pb-16 xl:px-12">
+        <style>{`
+          @keyframes zl-highlights-scroll {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-50%, 0, 0); }
+          }
+          .zl-highlights-track {
+            animation: zl-highlights-scroll 24s linear infinite;
+          }
+          .zl-highlights-host:hover .zl-highlights-track,
+          .zl-highlights-host:active .zl-highlights-track {
+            animation-play-state: paused;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .zl-highlights-track {
+              animation: none !important;
+            }
+          }
+        `}</style>
         {/* Minimal Mobile Brand Bar — Sidebar already shows brand on desktop (md+) */}
-        <header className="flex items-center justify-between py-4 md:hidden">
-          <div className="flex items-center gap-2.5">
-            <BrandLogo size={32} className="size-8 shrink-0" />
+        <header className="flex items-center justify-between py-2.5 md:hidden">
+          <div className="flex items-center gap-2">
+            <BrandLogo size={28} className="size-7 shrink-0" />
             <div className="flex flex-col">
-              <span className="text-base font-extrabold uppercase leading-none text-white sm:text-lg">
+              <span className="text-[15px] font-extrabold uppercase leading-none text-white sm:text-lg">
                 ZeroLens
               </span>
-              <span className="mt-0.5 text-[11px] font-medium text-[#8E94A6]">
+              <span className="mt-0.5 text-[10px] font-medium text-[#8E94A6]">
                 Direct without a camera
               </span>
             </div>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#11131A] px-3 py-1 font-mono text-[10px] font-medium uppercase text-[#C4C9D6]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#11131A] px-2.5 py-1 font-mono text-[9.5px] font-medium uppercase text-[#C4C9D6]">
             <span className="size-1.5 rounded-full bg-[#00FF87]" aria-hidden="true" />
             AI Studio
           </span>
         </header>
 
         {/* 1. HERO SECTION */}
-        <section className="pt-2 pb-10 sm:pt-6 sm:pb-14 md:pt-8 lg:flex lg:min-h-[calc(100dvh-132px)] lg:items-center lg:py-8">
-          <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10 xl:gap-12">
-            {/* Hero Left Copy */}
-            <div className="lg:col-span-5">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/25 bg-[#121611] px-3 py-1.5">
-                <Sparkles className="size-3.5 text-[#D5FF40]" />
-                <span className="font-mono text-[11px] font-semibold text-[#D5FF40]">
-                  One-Click AI Video &amp; Photo Studio
+        <section className="relative pt-1 pb-6 sm:pt-3 sm:pb-14 md:pt-4 lg:flex lg:min-h-[calc(100dvh-116px)] lg:items-center lg:py-5">
+          {/* Restrained luxury optical studio backdrop vignette */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-20 left-1/4 h-[380px] w-[520px] rounded-full opacity-40 blur-[120px]"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(213,255,64,0.12) 0%, rgba(56,189,248,0.05) 45%, transparent 72%)',
+            }}
+          />
+
+          <div className="relative z-10 grid w-full grid-cols-1 items-center gap-5 sm:gap-8 lg:grid-cols-[minmax(0,4.55fr)_minmax(0,7.45fr)] lg:gap-4 xl:gap-5">
+            {/* Hero Left Copy — Pulled higher with steady, architectural luxury typography */}
+            <div className="min-w-0 lg:-mt-4">
+              {/* Sleek Architectural Studio Eyebrow */}
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.11] bg-gradient-to-r from-[#141720] via-[#11151C] to-[#121611] px-3 py-1 sm:gap-2.5 sm:px-3.5 sm:py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                <span className="relative flex size-1.5 sm:size-2 shrink-0">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#D5FF40] opacity-55" />
+                  <span className="relative inline-flex size-1.5 sm:size-2 rounded-full bg-[#D5FF40]" />
+                </span>
+                <span
+                  className="font-mono text-[9.5px] sm:text-[10.5px] font-medium uppercase tracking-[0.16em] sm:tracking-[0.18em] text-[#E6EAF2]"
+                  style={{ fontFamily: "'DM Mono', monospace" }}
+                >
+                  AI Film, Reel &amp; Photo Studio
                 </span>
               </div>
 
-              <h1 className="mt-4 text-[2.15rem] font-extrabold leading-[1.04] text-white text-balance sm:text-5xl lg:text-[3.5rem] xl:text-[4.15rem]">
-                Create Reels, Ads &amp; Shoots in{' '}
-                <span className="text-[#D5FF40]">One Click</span>
+              {/* Commanding Luxury Display Headline (Outfit geometric + refined Playfair italic accent) */}
+              <h1
+                className="mt-3 text-[1.95rem] font-bold leading-[1.06] tracking-[-0.035em] text-white text-balance sm:mt-4 sm:text-[3.15rem] sm:leading-[1.03] lg:text-[3.35rem] xl:text-[3.95rem]"
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+              >
+                <span className="bg-gradient-to-b from-white via-white to-[#C6CBD8] bg-clip-text text-transparent">
+                  Direct Reels, Ads &amp; Cinema in
+                </span>{' '}
+                <span
+                  className="inline-block italic font-semibold text-[#D5FF40] tracking-[-0.015em]"
+                  style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+                >
+                  One Click.
+                </span>
               </h1>
 
-              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-[#A7ADBC] text-pretty sm:mt-5 sm:text-lg">
-                Auto-edit talking-head videos, generate studio product photos, produce UGC video ads, and direct cinema scenes from one browser workspace.
+              <p className="mt-2.5 max-w-[33rem] text-[13.5px] leading-[1.55] text-[#9EA5B7] text-pretty sm:mt-4 sm:text-[16.5px] sm:leading-[1.65]">
+                Just talk and AI edits your reels, builds viral UGC ads, trending carousels, AI avatars, and cinematic movies in one click. Realistic visuals with zero tech skills needed.
               </p>
 
-              {/* Two Side-by-Side Primary Action Buttons on Mobile & Desktop */}
-              <div className="mt-6 grid grid-cols-2 gap-2.5 sm:mt-7 sm:flex sm:items-center sm:gap-3">
+              {/* Primary & Secondary Action Buttons */}
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-7 sm:flex sm:items-center sm:gap-3.5">
                 <button
                   type="button"
                   onClick={onEnter}
-                  className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-[#D5FF40] px-4 py-3 text-[13px] font-extrabold text-[#08090C] transition-transform duration-150 ease-out hover:bg-[#C4F02E] active:scale-[0.98] sm:px-7 sm:text-[15px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080B]"
+                  className="group inline-flex min-h-[44px] sm:min-h-[50px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-gradient-to-b from-[#E2FF6A] to-[#C8F135] px-4 py-2.5 text-[13px] font-bold tracking-[-0.01em] text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_10px_28px_rgba(213,255,64,0.24)] transition-all duration-200 ease-out hover:brightness-105 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_14px_34px_rgba(213,255,64,0.34)] active:scale-[0.98] sm:px-7 sm:py-3 sm:text-[15px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080B]"
+                  style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
                 >
                   <span className="truncate">Start Creating</span>
-                  <ArrowRight className="size-4 shrink-0" />
+                  <ArrowRight className="size-3.5 sm:size-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
                 </button>
 
                 <button
                   type="button"
                   onClick={onPricing}
-                  className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/15 bg-[#11131A] px-4 py-3 text-[13px] font-semibold text-white transition-colors duration-150 hover:border-[#D5FF40]/45 hover:bg-[#171B24] active:scale-[0.98] sm:px-7 sm:text-[15px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                  className="inline-flex min-h-[44px] sm:min-h-[50px] items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.03] px-4 py-2.5 text-[13px] font-semibold tracking-[-0.01em] text-white/90 backdrop-blur-md transition-all duration-200 hover:border-white/30 hover:bg-white/[0.07] hover:text-white active:scale-[0.98] sm:px-7 sm:py-3 sm:text-[15px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                  style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
                 >
                   <span className="truncate">View Pricing</span>
                 </button>
               </div>
 
-              {/* Balanced Differentiator Highlights (Pay As You Go is one clean point among others) */}
-              <ul className="mt-6 grid grid-cols-2 gap-x-3 gap-y-2 text-xs font-medium text-[#C0C5D3] sm:flex sm:flex-wrap sm:gap-x-5 sm:text-[13px]">
-                {HERO_HIGHLIGHTS.map((item) => (
-                  <li key={item} className="flex items-center gap-1.5">
-                    <Check className="size-3.5 shrink-0 text-[#00FF87]" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Hero Right Live Reel Showcase (Continuous Auto-Scroll) */}
-            <div className="lg:col-span-7">
-              <div className="mb-2.5 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase text-[#8D93A5]">
-                  <span className="size-1.5 rounded-full bg-[#D5FF40]" aria-hidden="true" />
-                  Live Studio Showcase
-                </span>
-                <span className="text-xs text-[#8D93A5]">Tap any reel</span>
+              {/* MOBILE (< sm): Sleek Continuous Running Ticker Banner (borderless, no button pills) */}
+              <div
+                className="zl-highlights-host relative -mx-4 mt-4 overflow-hidden border-y border-white/[0.08] bg-[#0C0E14]/90 py-2 sm:hidden"
+                style={{
+                  maskImage: 'linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%)',
+                  WebkitMaskImage: 'linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%)',
+                }}
+              >
+                <div className="zl-highlights-track flex w-max items-center">
+                  {[...HERO_HIGHLIGHTS, ...HERO_HIGHLIGHTS].map((item, idx) => (
+                    <div
+                      key={`${item}-${idx}`}
+                      className="inline-flex shrink-0 items-center text-[11.5px] font-medium tracking-[0.01em] text-[#D8DDE9]"
+                    >
+                      <Check className="mr-1.5 size-3.5 shrink-0 text-[#D5FF40]" strokeWidth={2.75} />
+                      <span className="whitespace-nowrap">{item}</span>
+                      <span
+                        aria-hidden="true"
+                        className="mx-4 size-1 shrink-0 rounded-full bg-[#D5FF40]/45"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              <LiveShowcaseMarquee
-                reels={galleryVideos}
-                onPlay={setPlayingVideo}
-                previewPaused={Boolean(playingVideo)}
-              />
+              {/* TABLET & DESKTOP (sm+): Architectural 6-Item Capability Grid */}
+              <div className="mt-7 hidden border-t border-white/[0.08] pt-5 sm:block">
+                <ul className="grid grid-cols-2 gap-x-5 gap-y-3 text-[13.5px] font-medium text-[#D6DBE8]">
+                  {HERO_HIGHLIGHTS.map((item) => (
+                    <li key={item} className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-[#D5FF40]/35 bg-[#D5FF40]/[0.11] text-[#D5FF40] shadow-[0_0_12px_rgba(213,255,64,0.16)]"
+                      >
+                        <Check className="size-3" strokeWidth={2.75} />
+                      </span>
+                      <span className="leading-snug">{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Hero Right Stage: ZeroLens Optical Focus Dial + Live Opposing-Scroll Reel Wall */}
+            <div className="min-w-0 lg:-ml-2 xl:-ml-4">
+              {/* Viewfinder Live Optical HUD Bar */}
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="size-1.5 shrink-0 rounded-full bg-[#D5FF40] shadow-[0_0_8px_#D5FF40]" aria-hidden="true" />
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={activeLens.id}
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -5 }}
+                      transition={{ duration: 0.2 }}
+                      className="truncate font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C8CEDE] tabular-nums"
+                    >
+                      <span className="text-[#D5FF40]">{activeLens.focal}</span>
+                      <span className="mx-1.5 text-white/30">·</span>
+                      <span>{activeLens.label}</span>
+                    </motion.span>
+                  </AnimatePresence>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleFeatureClick(activeLens.featureId)}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-white/70 transition hover:border-[#D5FF40]/45 hover:text-[#D5FF40] cursor-pointer"
+                >
+                  <span>Open {activeLens.label.split(' ')[0]}</span>
+                  <ArrowUpRight className="size-3" />
+                </button>
+              </div>
+
+              {/* Frameless Optical Lens Rail Merged Directly Into the Live Vertical Showcase Wall */}
+              <div className="relative flex flex-col lg:flex-row lg:items-stretch">
+                <ZeroLensFocusDial
+                  categories={LENS_CATEGORIES}
+                  activeIndex={activeLensIdx}
+                  onChangeIndex={setActiveLensIdx}
+                  onOpenFeature={handleFeatureClick}
+                  onInteract={() => setLensUserInteracted(true)}
+                />
+
+                <div className="min-w-0 flex-1 lg:-ml-4">
+                  <LiveShowcaseMarquee
+                    key={activeLens.id}
+                    reels={heroLensReels}
+                    onPlay={setPlayingVideo}
+                    previewPaused={Boolean(playingVideo)}
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </section>
 
         {/* 2. STUDIO IMPACT STATS BAR */}
-        <section aria-label="Studio performance highlights" className="py-2 sm:py-4">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-4">
+        <section aria-label="Studio performance highlights" className="py-1.5 sm:py-4">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl sm:rounded-2xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-4">
             {STUDIO_STATS.map((stat) => (
               <div
                 key={stat.label}
-                className="flex flex-col items-start justify-center bg-[#0E1016] px-4 py-4 sm:px-6 sm:py-5"
+                className="flex flex-col items-start justify-center bg-[#0E1016] px-3 py-3 sm:px-6 sm:py-5"
               >
-                <span className="text-xl font-extrabold text-[#D5FF40] tabular-nums sm:text-3xl">
+                <span
+                  className="text-lg font-extrabold text-[#D5FF40] tabular-nums sm:text-3xl"
+                  style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                >
                   {stat.value}
                 </span>
-                <span className="mt-1 font-mono text-[10px] font-medium uppercase text-[#989EB0] sm:text-[11px]">
+                <span className="mt-0.5 sm:mt-1 font-mono text-[9px] font-medium uppercase tracking-wide text-[#989EB0] sm:text-[11px]">
                   {stat.label}
                 </span>
               </div>
@@ -217,30 +376,33 @@ export default function LandingPage({ onEnter, onPricing }) {
           </div>
         </section>
 
-        {/* 3. WHY ZEROLENS — CORE DIFFERENTIATORS */}
-        <section className="py-10 sm:py-14">
+        {/* 3. WHY ZEROLENS — CORE DIFFERENTIATORS (Compact 2-Col Mobile Studio Grid -> 3-Col Desktop) */}
+        <section className="py-7 sm:py-14">
           <div className="max-w-2xl">
-            <p className="font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+            <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
               Built Different
             </p>
-            <h2 className="mt-2 text-2xl font-bold text-white text-balance sm:text-4xl">
+            <h2
+              className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
+              style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+            >
               Everything You Need in One Creative Flow
             </h2>
-            <p className="mt-2.5 text-sm leading-relaxed text-[#A7ADBC] text-pretty sm:text-base">
+            <p className="mt-1.5 text-xs leading-relaxed text-[#A7ADBC] text-pretty sm:mt-2.5 sm:text-base">
               Skip juggling five separate editing, photo, and video tools. Go from raw concept to finished assets with one-click studio workflows.
             </p>
           </div>
 
-          <div className="mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-4">
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-7 sm:gap-3.5 lg:grid-cols-3 lg:gap-4">
             {DIFFERENTIATORS.map((feature) => (
               <button
                 key={feature.id}
                 type="button"
                 onClick={() => handleFeatureClick(feature.id)}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#11131A] text-left transition-colors duration-150 hover:border-[#D5FF40]/40 hover:bg-[#151822] active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                className="group flex flex-col overflow-hidden rounded-xl sm:rounded-2xl border border-white/[0.08] bg-[#11131A] text-left transition-colors duration-150 hover:border-[#D5FF40]/40 hover:bg-[#151822] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
               >
                 {/* Real Studio Visual Preview */}
-                <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0D0F15]">
+                <div className="relative aspect-[16/11] sm:aspect-[16/10] w-full overflow-hidden bg-[#0D0F15]">
                   <img
                     src={feature.imageSrc}
                     alt={feature.imageAlt}
@@ -254,25 +416,28 @@ export default function LandingPage({ onEnter, onPricing }) {
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#11131A] via-transparent to-black/25"
                   />
-                  <span className="absolute top-3 left-3 rounded-md border border-[#D5FF40]/35 bg-black/75 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#D5FF40]">
+                  <span className="absolute top-2 left-2 sm:top-3 sm:left-3 rounded-md border border-[#D5FF40]/35 bg-black/75 px-1.5 py-0.5 sm:px-2.5 font-mono text-[8.5px] sm:text-[10px] font-semibold uppercase text-[#D5FF40]">
                     {feature.tag}
                   </span>
                 </div>
 
-                {/* Card Copy */}
-                <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
+                {/* Compact Mobile Studio Card Copy */}
+                <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-5">
                   <div>
-                    <h3 className="text-base font-bold text-white">
+                    <h3
+                      className="text-[12.5px] font-bold leading-snug text-white sm:text-base"
+                      style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                    >
                       {feature.title}
                     </h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[#9FA5B5] text-pretty">
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#9FA5B5] text-pretty sm:mt-1.5 sm:line-clamp-none sm:text-sm sm:leading-relaxed">
                       {feature.description}
                     </p>
                   </div>
 
-                  <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#D5FF40]">
+                  <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#D5FF40] sm:mt-4 sm:gap-1.5 sm:text-xs">
                     <span>{feature.id === 'pricing' ? 'See Options' : 'Try Now'}</span>
-                    <ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
+                    <ArrowRight className="size-3 sm:size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
                   </span>
                 </div>
               </button>
@@ -280,33 +445,36 @@ export default function LandingPage({ onEnter, onPricing }) {
           </div>
         </section>
 
-        {/* 4. UGC FACTORY (PRESERVED ORIGINAL SHOWCASE, MOBILE-FIRST UPGRADE) */}
-        <section className="border-t border-white/[0.08] py-10 sm:py-14">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        {/* 4. UGC FACTORY (PRESERVED ORIGINAL SHOWCASE, MOBILE-STUDIO PROPORTIONS) */}
+        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div className="max-w-2xl">
-              <p className="font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+              <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 UGC Factory
               </p>
-              <h2 className="mt-2 text-2xl font-bold text-white text-balance sm:text-4xl">
+              <h2
+                className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+              >
                 5 Clicks. <span className="text-[#D5FF40]">60 Seconds.</span> Full Ad.
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#A7ADBC] text-pretty sm:text-base">
+              <p className="mt-1.5 text-xs leading-relaxed text-[#A7ADBC] text-pretty sm:mt-2 sm:text-base">
                 Upload a character, drop your product, pick a format, and render ready-to-post creator videos automatically.
               </p>
             </div>
           </div>
 
           {/* 5-step horizontal scrollable pill stepper */}
-          <div className="mt-5 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+          <div className="mt-3.5 sm:mt-5 flex gap-1.5 sm:gap-2 overflow-x-auto pb-1 no-scrollbar">
             {UGC_STEPS.map((step) => (
               <div
                 key={step.n}
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-white/[0.08] bg-[#11131A] px-3 py-2"
+                className="inline-flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl border border-white/[0.08] bg-[#11131A] px-2.5 py-1.5 sm:px-3 sm:py-2"
               >
-                <span className="font-mono text-[10px] font-bold text-[#D5FF40] tabular-nums">
+                <span className="font-mono text-[9.5px] sm:text-[10px] font-bold text-[#D5FF40] tabular-nums">
                   {step.n}
                 </span>
-                <span className="text-xs font-semibold text-[#DCE0EA]">
+                <span className="text-[11px] sm:text-xs font-semibold text-[#DCE0EA]">
                   {step.label}
                 </span>
               </div>
@@ -314,7 +482,7 @@ export default function LandingPage({ onEnter, onPricing }) {
           </div>
 
           {/* UGC Video Grid */}
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="mt-4 sm:mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
             {visibleUgcVideos.map((reel) => (
               <LandingShowcaseCard
                 key={reel.id}
@@ -328,11 +496,11 @@ export default function LandingPage({ onEnter, onPricing }) {
           </div>
 
           {ugcVideos.length > 6 && (
-            <div className="mt-5 flex justify-center">
+            <div className="mt-4 sm:mt-5 flex justify-center">
               <button
                 type="button"
                 onClick={() => setShowAllUgc((prev) => !prev)}
-                className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-white/15 bg-[#11131A] px-5 py-2 text-xs font-semibold text-white transition-colors duration-150 hover:border-[#D5FF40]/45 sm:text-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                className="inline-flex min-h-[38px] sm:min-h-[42px] items-center justify-center rounded-xl border border-white/15 bg-[#11131A] px-4 py-2 text-xs font-semibold text-white transition-colors duration-150 hover:border-[#D5FF40]/45 sm:px-5 sm:text-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
               >
                 {showAllUgc ? 'Show Fewer UGC Ads' : `View All ${ugcVideos.length} UGC Examples`}
               </button>
@@ -340,23 +508,26 @@ export default function LandingPage({ onEnter, onPricing }) {
           )}
         </section>
 
-        {/* 5. PRODUCT & PHOTO STUDIO (PRESERVED ORIGINAL SHOWCASE, MOBILE-FIRST UPGRADE) */}
-        <section className="border-t border-white/[0.08] py-10 sm:py-14">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        {/* 5. PRODUCT & PHOTO STUDIO (MOBILE-STUDIO PROPORTIONS) */}
+        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div className="max-w-2xl">
-              <p className="font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+              <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 Product &amp; Photo Studio
               </p>
-              <h2 className="mt-2 text-2xl font-bold text-white text-balance sm:text-4xl">
+              <h2
+                className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+              >
                 Drop a Product or Wardrobe. <span className="text-[#D5FF40]">Get a Full Shoot.</span>
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#A7ADBC] text-pretty sm:text-base">
+              <p className="mt-1.5 text-xs leading-relaxed text-[#A7ADBC] text-pretty sm:mt-2 sm:text-base">
                 One product photo generates studio photography, macro details, lifestyle angles, and full video commercials in seconds.
               </p>
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="mt-4 sm:mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
             {productVideos.map((reel) => (
               <LandingShowcaseCard
                 key={reel.id}
@@ -370,27 +541,30 @@ export default function LandingPage({ onEnter, onPricing }) {
           </div>
         </section>
 
-        {/* 6. CINEMA DIRECTOR (PRESERVED ORIGINAL WIDESCREEN SHOWCASE) */}
-        <section className="border-t border-white/[0.08] py-10 sm:py-14">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        {/* 6. CINEMA DIRECTOR (MOBILE-STUDIO PROPORTIONS) */}
+        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between">
             <div className="max-w-2xl">
-              <p className="font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+              <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 Cinema Director
               </p>
-              <h2 className="mt-2 text-2xl font-bold text-white text-balance sm:text-4xl">
+              <h2
+                className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+              >
                 Set the Scene. <span className="text-[#D5FF40]">Roll Camera.</span>
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#A7ADBC] text-pretty sm:text-base">
+              <p className="mt-1.5 text-xs leading-relaxed text-[#A7ADBC] text-pretty sm:mt-2 sm:text-base">
                 Full cinematic previs in widescreen. Choose lens, angle, and lighting while AI frames every shot.
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 self-start rounded-xl border border-white/10 bg-[#11131A] px-3 py-1.5 font-mono text-[11px] font-semibold text-[#C4C9D6] sm:self-auto">
-              <Clapperboard className="size-3.5 text-[#D5FF40]" />
+            <span className="inline-flex items-center gap-1.5 self-start rounded-lg sm:rounded-xl border border-white/10 bg-[#11131A] px-2.5 py-1 sm:px-3 sm:py-1.5 font-mono text-[10px] sm:text-[11px] font-semibold text-[#C4C9D6] sm:self-auto">
+              <Clapperboard className="size-3 sm:size-3.5 text-[#D5FF40]" />
               <span>16:9 Widescreen</span>
             </span>
           </div>
 
-          <div className="relative mt-6 overflow-hidden rounded-2xl border border-white/10 bg-[#0D0F15] aspect-video">
+          <div className="relative mt-4 sm:mt-6 overflow-hidden rounded-xl sm:rounded-2xl border border-white/10 bg-[#0D0F15] aspect-video">
             {cinemaVideo?.src ? (
               <ViewportVideo
                 key={cinemaVideo.src}
@@ -438,22 +612,25 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* 7. GENERATED IN STUDIO (OUTPUT GALLERY) */}
-        <section className="border-t border-white/[0.08] py-10 sm:py-14">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <section className="border-t border-white/[0.08] py-7 sm:py-14">
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between sm:gap-2">
             <div className="max-w-xl">
-              <p className="font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+              <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
                 Output Gallery
               </p>
-              <h2 className="mt-2 text-2xl font-bold text-white text-balance sm:text-4xl">
+              <h2
+                className="mt-1.5 text-[1.35rem] font-bold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-2 sm:text-4xl"
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+              >
                 Generated in Studio
               </h2>
             </div>
-            <p className="max-w-md text-sm leading-relaxed text-[#A7ADBC] text-pretty">
+            <p className="max-w-md text-xs leading-relaxed text-[#A7ADBC] text-pretty sm:text-sm">
               Every frame below was produced inside the ZeroLens pipeline. No crew, no physical set.
             </p>
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 lg:gap-4">
+          <div className="mt-4 sm:mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 lg:gap-4">
             {galleryVideos.map((reel) => (
               <LandingShowcaseCard
                 key={reel.id}
@@ -468,22 +645,26 @@ export default function LandingPage({ onEnter, onPricing }) {
         </section>
 
         {/* 8. CLOSING BRAND STATEMENT */}
-        <section className="border-t border-white/[0.08] py-12 text-center sm:py-16">
-          <p className="font-mono text-xs font-semibold uppercase text-[#D5FF40]">
+        <section className="border-t border-white/[0.08] py-9 text-center sm:py-16">
+          <p className="font-mono text-[10px] sm:text-xs font-semibold uppercase tracking-[0.16em] text-[#D5FF40]">
             ZeroLens Studio
           </p>
-          <h2 className="mx-auto mt-3 max-w-3xl text-3xl font-extrabold leading-tight text-white text-balance sm:text-5xl">
+          <h2
+            className="mx-auto mt-2.5 max-w-3xl text-[1.6rem] font-extrabold leading-tight tracking-[-0.025em] text-white text-balance sm:mt-3 sm:text-5xl"
+            style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+          >
             Zero Crew. Zero Studio.{' '}
             <span className="text-[#D5FF40]">Infinite Creativity.</span>
           </h2>
-          <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-[#A7ADBC] text-pretty sm:text-base">
+          <p className="mx-auto mt-2.5 max-w-lg text-xs leading-relaxed text-[#A7ADBC] text-pretty sm:mt-3 sm:text-base">
             Start creating videos, product shoots, auto-edited reels, and visuals in minutes.
           </p>
-          <div className="mt-7 flex justify-center">
+          <div className="mt-5 sm:mt-7 flex justify-center">
             <button
               type="button"
               onClick={onEnter}
-              className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-[#D5FF40] px-8 py-3.5 text-sm font-extrabold text-[#08090C] transition-transform duration-150 ease-out hover:bg-[#C4F02E] active:scale-[0.98] sm:text-[15px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080B]"
+              className="inline-flex min-h-[46px] sm:min-h-[50px] items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#E2FF6A] to-[#C8F135] px-7 py-3 text-[13.5px] font-bold text-[#08090C] shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_10px_28px_rgba(213,255,64,0.22)] transition-transform duration-150 ease-out hover:brightness-105 active:scale-[0.98] sm:px-8 sm:py-3.5 sm:text-[15px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40] focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080B]"
+              style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
             >
               <span>Open the Studio</span>
               <ArrowRight className="size-4" />

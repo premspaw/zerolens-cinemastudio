@@ -67,10 +67,60 @@ export function normalizeMediaList(items, fallbackTag, prefix) {
 }
 
 export const HERO_HIGHLIGHTS = [
-  'One-Click Creation',
-  'Auto AI Reel Edits',
-  '4K Photo & Video',
-  'Pay As You Go',
+  'Just Talk, AI Edits Your Reels',
+  'Instant Viral Reels & UGC Ads',
+  'Trending Carousels & Brand Kit',
+  'Make Cinematic Movies & Avatars',
+  'Zero Tech Skills, Just Clicks',
+  'Pay As You Go Freedom',
+];
+
+export const LENS_CATEGORIES = [
+  {
+    id: 'reels',
+    focal: '18mm',
+    aperture: 'f/1.4',
+    label: 'Viral Reels & Shorts',
+    shortDesc: 'Auto-cut 9:16 hooks & captions',
+    featureId: 'edits',
+    assetKey: 'gallery',
+  },
+  {
+    id: 'ugc',
+    focal: '24mm',
+    aperture: 'f/1.8',
+    label: 'UGC Video Ads',
+    shortDesc: 'Creator demos & ad hooks',
+    featureId: 'ugc',
+    assetKey: 'ugcAssets',
+  },
+  {
+    id: 'cinema',
+    focal: '35mm',
+    aperture: 'f/1.4',
+    label: 'Cinema Studio',
+    shortDesc: 'Widescreen previs & camera moves',
+    featureId: 'cinematic-studio',
+    assetKey: 'cinemaAssets',
+  },
+  {
+    id: 'marketing',
+    focal: '50mm',
+    aperture: 'f/1.2',
+    label: 'Marketing & Brand',
+    shortDesc: 'Commercials & product promos',
+    featureId: 'marketing',
+    assetKey: 'productAssets',
+  },
+  {
+    id: 'image',
+    focal: '85mm',
+    aperture: 'f/1.4',
+    label: '4K Image Studio',
+    shortDesc: 'Editorial shoots & packshots',
+    featureId: 'image',
+    assetKey: 'productAssets',
+  },
 ];
 
 export const STUDIO_STATS = [
