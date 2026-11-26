@@ -12,11 +12,21 @@ dotenv.config();
 dotenv.config({ path: path.resolve(__dirname, '.env.local'), override: true });
 
 import fs from 'fs';
-const localGcpCreds = path.resolve(__dirname, 'new-zerolens-api.json');
-if (fs.existsSync(localGcpCreds)) {
-    process.env.GOOGLE_APPLICATION_CREDENTIALS = localGcpCreds;
-    if (!process.env.GOOGLE_PROJECT_ID) process.env.GOOGLE_PROJECT_ID = 'new-zerolens-api';
-    process.env.GOOGLE_LOCATION = 'global';
+const preferredGcpCreds = [
+    process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    path.resolve(__dirname, 'zerolensai-sa.json'),
+    path.resolve(__dirname, 'new-zerolens-api.json')
+].filter(Boolean).find((p) => fs.existsSync(p));
+if (preferredGcpCreds) {
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = preferredGcpCreds;
+    if (!process.env.GOOGLE_PROJECT_ID) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(preferredGcpCreds, 'utf8'));
+            if (parsed.project_id) process.env.GOOGLE_PROJECT_ID = parsed.project_id;
+        } catch (_) {}
+    }
+    if (!process.env.GOOGLE_PROJECT_ID) process.env.GOOGLE_PROJECT_ID = 'zerolensai';
+    if (!process.env.GOOGLE_LOCATION) process.env.GOOGLE_LOCATION = 'global';
 }
 
 console.log(`[STARTUP-ENV-CHECK] GOOGLE_API_KEY configured: ${Boolean(process.env.GOOGLE_API_KEY)}`);
@@ -292,14 +302,16 @@ function getCredentials(fileName, envKey) {
     return null;
 }
 
-const GCS_KEY = getCredentials('new-zerolens-api.json', 'GOOGLE_APPLICATION_CREDENTIALS_JSON');
+const GCS_KEY = getCredentials('zerolensai-sa.json', 'GOOGLE_APPLICATION_CREDENTIALS_JSON')
+    || getCredentials('new-zerolens-api.json', 'GOOGLE_APPLICATION_CREDENTIALS_JSON');
 const storage = new Storage({ 
     ...(typeof GCS_KEY === 'string' ? { keyFilename: GCS_KEY } : { credentials: GCS_KEY })
 });
 
 const BUCKET_NAME = process.env.GCS_BUCKET_NAME || 'zerolensbucket-cdn';
 
-const VERTEX_KEY = getCredentials('new-zerolens-api.json', 'GOOGLE_APPLICATION_CREDENTIALS_JSON');
+const VERTEX_KEY = getCredentials('zerolensai-sa.json', 'GOOGLE_APPLICATION_CREDENTIALS_JSON')
+    || getCredentials('new-zerolens-api.json', 'GOOGLE_APPLICATION_CREDENTIALS_JSON');
 
 let resolvedProjectId = '';
 if (VERTEX_KEY) {

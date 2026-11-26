@@ -398,12 +398,44 @@ export default function createRouter(deps) {
             }
 
             // Client-supplied credit amounts never override server pricing.
+            // Exception: Honor the 1-time Free Trial Sample Video (50⚡ welcome video grant) for FREE-tier users
+            // on <=10s <=720p image/prompt-to-video clips when their 50⚡ free_video_credits grant is still unused.
+            let effectiveCreditReason = req.body.creditReason || 'cinematic_video_generation';
+            const isFreeTrialSampleCandidate =
+                !isAdmin &&
+                (effectiveCreditReason === 'free_trial_sample_video' || req.body.freeTrialSample === true) &&
+                validDuration <= 10 &&
+                validResolution !== '1080p' &&
+                validResolution !== '4k' &&
+                !hasAnyVideo;
+
+            if (isFreeTrialSampleCandidate && targetUserId) {
+                const dbClient = deps.supabaseAdmin || deps.supabase;
+                if (dbClient) {
+                    const { data: trialProfile } = await dbClient
+                        .from('profiles')
+                        .select('tier, shorts_balance, brand_voice')
+                        .eq('id', targetUserId)
+                        .maybeSingle();
+                    const tierUpper = String(trialProfile?.tier || 'FREE').toUpperCase();
+                    const freeVidAvail = trialProfile
+                        ? Number(trialProfile.brand_voice?.free_video_credits ?? 50)
+                        : 50;
+                    if (tierUpper === 'FREE' && freeVidAvail >= 50) {
+                        requiredCredits = 50;
+                        effectiveCreditReason = 'free_trial_sample_video';
+                    }
+                } else if (process.env.NODE_ENV !== 'production') {
+                    requiredCredits = 50;
+                    effectiveCreditReason = 'free_trial_sample_video';
+                }
+            }
 
             if (targetUserId) {
-                const creditReason = req.body.creditReason || 'cinematic_video_generation';
-                console.log(`[OMNI-I2V] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (reason: ${creditReason})`);
-                await claimOrCreateSpend(targetUserId, requiredCredits, creditReason);
+                console.log(`[OMNI-I2V] Consuming/Claiming ${requiredCredits} credits for user: ${targetUserId} (reason: ${effectiveCreditReason})`);
+                await claimOrCreateSpend(targetUserId, requiredCredits, effectiveCreditReason);
                 req.omniCreditsCharged = requiredCredits;
+                req.omniCreditReason = effectiveCreditReason;
             }
 
             const taskId = nodeId ? `veo-${nodeId}` : `veo-${targetUserId}-${Date.now()}`;
@@ -1381,12 +1413,13 @@ export default function createRouter(deps) {
             const chargedCredits = Number(req.omniCreditsCharged) || 0;
             let refundApplied = false;
             if (targetUser && chargedCredits > 0) {
+                const refundReason = req.omniCreditReason ? `${req.omniCreditReason}_refund` : 'omni_video_generation_refund';
                 try {
                     if (typeof refundCredits === 'function') {
-                        await refundCredits(targetUser, chargedCredits, 'omni_generation_refund', { detail: `Refund: ${error.message?.substring(0, 100)}` });
+                        await refundCredits(targetUser, chargedCredits, refundReason, { detail: `Refund: ${error.message?.substring(0, 100)}` });
                         refundApplied = true;
                     } else if (typeof consumeCredits === 'function') {
-                        await consumeCredits(targetUser, -chargedCredits, 'omni_generation_refund');
+                        await consumeCredits(targetUser, -chargedCredits, refundReason);
                         refundApplied = true;
                     } else if (deps.supabaseAdmin || deps.supabase) {
                         const dbClient = deps.supabaseAdmin || deps.supabase;

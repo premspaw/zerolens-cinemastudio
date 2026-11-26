@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  Layers, Image as ImageIcon, Wand2
+  Layers, Image as ImageIcon, Wand2, Sparkles, ArrowRight
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '../../../lib/utils';
@@ -107,15 +107,87 @@ export function MarketingVaultGallery({ studio }) {
                                         ))}
                                     </div>
                                 ) : (
-                                    <div className="w-full h-full flex flex-col items-center justify-center gap-3 select-none min-h-[300px] text-center px-4">
-                                        <div className="size-12 rounded-2xl bg-neutral-900 border border-white/[0.07] flex items-center justify-center">
-                                            <ImageIcon className="size-6 text-neutral-500" />
+                                    <div className="relative w-full h-full min-h-[420px] flex flex-col items-center justify-center px-5 py-10 text-center select-none overflow-hidden rounded-3xl bg-gradient-to-b from-[#111520] via-[#0A0D14] to-[#06080C] border border-white/[0.08] shadow-[0_24px_70px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.1)]">
+                                        {/* 3D Studio Ambient Spotlight & Perspective Floor Grid */}
+                                        <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
+                                            <div
+                                                className="absolute -top-24 left-1/2 -translate-x-1/2 w-[620px] h-[260px] rounded-full opacity-75"
+                                                style={{
+                                                    background:
+                                                        'radial-gradient(ellipse at center, rgba(213,255,64,0.14) 0%, rgba(244,63,94,0.05) 45%, transparent 72%)',
+                                                }}
+                                            />
+                                            <div
+                                                className="absolute inset-x-[-20%] bottom-[-35%] h-[70%] opacity-[0.14]"
+                                                style={{
+                                                    transform: 'perspective(740px) rotateX(68deg)',
+                                                    backgroundImage:
+                                                        'linear-gradient(to right, rgba(213,255,64,0.38) 1px, transparent 1px), linear-gradient(to bottom, rgba(213,255,64,0.28) 1px, transparent 1px)',
+                                                    backgroundSize: '56px 56px',
+                                                    maskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                                                    WebkitMaskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                                                }}
+                                            />
                                         </div>
-                                        <div className="space-y-1">
-                                            <p className="text-sm font-medium text-neutral-200 text-balance">No Generated Assets Yet</p>
-                                            <p className="text-xs text-neutral-400 text-pretty max-w-xs">
-                                                {selectedTemplate ? `Selected template: ${selectedTemplate.name}. ` : ''}Choose a campaign format and enter a prompt to generate clean visuals.
+
+                                        <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
+                                            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#121622] border border-[#D5FF40]/35 shadow-[0_6px_20px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.1)]">
+                                                <Sparkles className="size-3.5 text-[#D5FF40]" />
+                                                <span className="text-[11px] font-bold tracking-wide text-[#D5FF40]">
+                                                    {workspaceMode === 'ads-studio' ? 'Performance Ads Engine' : 'Campaign & Carousel Engine'}
+                                                </span>
+                                            </div>
+
+                                            <h1 className="mt-4 text-3xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight leading-[1.1] text-white text-balance">
+                                                {workspaceMode === 'ads-studio' ? (
+                                                    <>
+                                                        Launch High-Converting
+                                                        <span className="block text-[#D5FF40] mt-1">Ad Creatives in Seconds.</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        Design Campaigns That
+                                                        <span className="block text-[#D5FF40] mt-1">Stop The Scroll.</span>
+                                                    </>
+                                                )}
+                                            </h1>
+
+                                            <p className="mt-3.5 text-sm sm:text-base font-medium text-[#D1D5DB] max-w-xl leading-relaxed text-pretty">
+                                                {selectedTemplate
+                                                    ? `Template ready: ${selectedTemplate.name}. Customize your brand references and generate agency-grade visuals.`
+                                                    : 'Turn product photos, brand logos, and hooks into multi-slide carousels, flash promos, and studio-grade ad sets.'}
                                             </p>
+
+                                            <div className="mt-6 w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
+                                                {[
+                                                    { num: '01', title: 'Add Brand & Product', sub: 'Upload photos, logo & palette' },
+                                                    { num: '02', title: 'Choose Format & Hook', sub: 'Carousel, promo, or ad batch' },
+                                                    { num: '03', title: 'Publish Ready Assets', sub: 'Crisp high-res campaign visuals' },
+                                                ].map((step, idx) => (
+                                                    <div
+                                                        key={step.num}
+                                                        className="p-3.5 rounded-2xl bg-gradient-to-b from-[#161B28] to-[#0D1018] border border-white/[0.09] shadow-[0_5px_0_#06080D,0_14px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.09)]"
+                                                    >
+                                                        <div className="flex items-center justify-between">
+                                                            <span className="text-[11px] font-mono font-bold text-[#D5FF40] tabular-nums">
+                                                                {step.num}
+                                                            </span>
+                                                            {idx < 2 && <ArrowRight className="size-3.5 text-white/25 hidden sm:block" />}
+                                                        </div>
+                                                        <p className="mt-1.5 text-xs font-bold text-white">{step.title}</p>
+                                                        <p className="mt-0.5 text-[11px] text-[#8E95A8]">{step.sub}</p>
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowTemplatePanel(true)}
+                                                className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-b from-[#E5FF73] via-[#D5FF40] to-[#BCE826] hover:brightness-105 text-[#090B0F] border-t border-white/65 shadow-[0_4px_0_#6E8B10,0_14px_30px_rgba(213,255,64,0.25)] active:translate-y-[2px] text-xs font-extrabold transition-all cursor-pointer"
+                                            >
+                                                <Layers className="size-4" />
+                                                <span>Browse Templates</span>
+                                            </button>
                                         </div>
                                     </div>
                                 )}

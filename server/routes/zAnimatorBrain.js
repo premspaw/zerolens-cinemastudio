@@ -453,10 +453,12 @@ export function buildZAnimatorPromptContext({
   format = 'paperCard',
   hasReferenceImage = false,
   hasAudio = false,
+  engine = '',
 } = {}) {
   const skills = scanAllZAnimatorSkills();
   const memory = loadZAnimatorMemory();
   const lowerPrompt = `${prompt} ${format}`.toLowerCase();
+  const isHyperframesEngine = String(engine || '').toLowerCase() === 'hyperframes';
 
   // Score skills by relevance to the current format & prompt
   const scoredSkills = skills
@@ -465,12 +467,20 @@ export function buildZAnimatorPromptContext({
       const idLower = skill.id.toLowerCase();
       const textLower = `${skill.name} ${skill.description}`.toLowerCase();
 
-      // Core motion-as-code & animation skills are always high priority for Z Animator
+      // Core motion-as-code & animation skills are always high priority for Z Animator.
+      // Gate GSAP/HTML-only hyperframes* skills to HyperFrames engine so they never inject
+      // banned `gsap` / `<div class="clip">` syntax into React TSX prompts.
       if (idLower === 'zerolens-motion-as-code') score += 10;
-      if (idLower === 'hyperframes-animation') score += 9;
       if (idLower === 'kinetic-typography-pop') score += 8;
-      if (idLower === 'hyperframes-creative') score += 7;
-      if (idLower === 'hyperframes-media') score += 7;
+      if (idLower.startsWith('hyperframes')) {
+        if (isHyperframesEngine) {
+          if (idLower === 'hyperframes-animation') score += 25;
+          else if (idLower === 'hyperframes-creative' || idLower === 'hyperframes-media') score += 15;
+          else score += 10;
+        } else {
+          score -= 50;
+        }
+      }
 
       if (format === 'clay3d') {
         if (idLower === 'clay-reel-director') score += 100;
@@ -572,15 +582,32 @@ export function buildZAnimatorPromptContext({
         if (idLower === 'z8-motion-design') score += 100;
         if (idLower === 'threejs-motion-craft') score += 92;
       }
+      if (format === 'blackNeon') {
+        if (idLower === 'zerolens-motion-as-code') score += 100;
+        if (/motion-graphics|ui-ux|neon|cyber/.test(idLower + ' ' + textLower)) score += 20;
+      }
+      if (format === 'glass') {
+        if (idLower === 'zerolens-motion-as-code') score += 100;
+        if (idLower === 'ui-ux-pro-max' || idLower === 'apple-keynote-motion') score += 35;
+      }
+      if (format === 'cutout') {
+        if (idLower === 'kinetic-typography-pop') score += 100;
+        if (idLower === 'kinetic-typography' || idLower === 'short-form-video') score += 35;
+      }
+      if (format === 'minimal') {
+        if (idLower === 'zerolens-motion-as-code') score += 100;
+        if (idLower === 'apple-keynote-motion' || idLower === 'motion-art-direction') score += 38;
+      }
+      if (format === 'fable_cutout_story') {
+        if (idLower === 'paper-cut-shadowbox') score += 100;
+        if (idLower === 'layered-story-lite' || idLower === 'shot-composition' || idLower === 'color-motion') score += 45;
+      }
       if (
         idLower === 'threejs-motion-craft' &&
-        (format === 'glass' ||
-          format === 'blackNeon' ||
-          /\b(three\.?js|webgl|3d|silicon|titanium|hardware|turntable|chip|iphone|macbook|metallic|product\s+spin|orbit)\b/.test(lowerPrompt))
+        /\b(three\.?js|webgl|3d\s+(?:scene|world|model|product|camera|orbit|room|city|planet|character|motion|render)|silicon|titanium|hardware|turntable|chip|iphone|macbook|metallic|product\s+spin|orbit)\b/.test(lowerPrompt)
       ) {
         score += 88;
       }
-      if (format === 'blackNeon' && /motion-as-code|motion-graphics|ui-ux|neon/.test(idLower + ' ' + textLower)) score += 25;
 
       // Custom user-added skills in data/z-animator/skills get automatic priority boost!
       if (skill.filePath.includes('z-animator')) score += 20;
@@ -721,12 +748,21 @@ export function buildPipelineBMotionBankContext({
 
   return picked
     .map((s) => {
-      const compact = s.summary
+      const cliNoiseRx =
+        /\b(?:node\s+<skill>|scripts\/(?:transcribe|render|compare-timing)|npm\s+i\b|playwright-core|whisper\.cpp|ELEVENLABS_API_KEY|Work in a folder|Below,\s*`<skill>`|Make it in one go|The recording is never cut|##\s*1\.\s*Transcribe|##\s*3\.\s*Build the page|##\s*4\.\s*Check it|##\s*5\.\s*Render and deliver)\b/i;
+      const lines = s.summary
         .split('\n')
-        .filter((l) => l && !l.startsWith('```'))
-        .slice(0, 18)
+        .filter((l) => l && !l.startsWith('```') && !cliNoiseRx.test(l));
+      // For talking-head-b-roll, jump directly to visual treatments, timing, and surface craft rules
+      let startIdx = 0;
+      if (s.id.toLowerCase() === 'talking-head-b-roll') {
+        const planIdx = lines.findIndex((l) => /^##\s*2\.\s*Plan|###\s*Visual timing/i.test(l));
+        if (planIdx >= 0) startIdx = planIdx;
+      }
+      const compact = lines
+        .slice(startIdx, startIdx + 24)
         .join(' | ')
-        .slice(0, 900);
+        .slice(0, 1150);
       return `• [${s.id}]: ${compact}`;
     })
     .join('\n');

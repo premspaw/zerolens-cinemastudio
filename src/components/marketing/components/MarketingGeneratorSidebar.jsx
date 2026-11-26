@@ -216,37 +216,21 @@ export function MarketingGeneratorSidebar({ studio }) {
           : "hidden"
       )}
     >
-      {/* Desktop Header */}
-      <div className="hidden md:flex h-12 px-4 border-b border-white/[0.08] items-center justify-between shrink-0 bg-neutral-950/90 backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          <div
-            className={cn(
-              "size-7 rounded-lg flex items-center justify-center transition-colors",
-              workspaceMode === 'ads-studio'
-                ? "bg-rose-500/15 border border-rose-500/30 text-rose-400"
-                : "bg-[#c8f135]/15 border border-[#c8f135]/30 text-[#c8f135]"
-            )}
-          >
-            <Sparkles className="size-3.5" />
-          </div>
-          <h2 className="text-xs font-semibold tracking-tight text-neutral-100 text-balance">
-            {workspaceMode === 'ads-studio' ? 'Ads Studio' : 'Marketing Studio'}
-          </h2>
-        </div>
-
-        <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums">
-          <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
-          <span>{userCredits}</span>
-        </div>
-      </div>
-
-      {/* Image / Video Sub-mode Switcher (+ Compact Mobile Vault Button) */}
-      {workspaceMode === 'marketing' && (
+      {/* Image / Video Sub-mode Switcher (+ Left-side Credits Pill & Compact Mobile Vault Button) */}
+      {workspaceMode === 'marketing' ? (
         <div className={cn(
           "px-3 py-2 border-b border-white/[0.07] bg-neutral-950/70 shrink-0",
           isMobileKeyboardOpen && "hidden md:block"
         )}>
           <div className="flex items-center gap-1.5">
+            <div
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums shrink-0"
+              title="Available Shorts Credits"
+            >
+              <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
+              <span>{userCredits}</span>
+            </div>
+
             <div className="grid flex-1 grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900/90 border border-white/[0.08]">
               <button
                 type="button"
@@ -290,6 +274,19 @@ export function MarketingGeneratorSidebar({ studio }) {
                 </span>
               )}
             </button>
+          </div>
+        </div>
+      ) : (
+        <div className={cn(
+          "px-3 py-2 border-b border-white/[0.07] bg-neutral-950/70 shrink-0 flex items-center justify-start",
+          isMobileKeyboardOpen && "hidden md:flex"
+        )}>
+          <div
+            className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-neutral-900 border border-white/[0.09] text-[#c8f135] text-[11px] font-mono font-semibold tabular-nums"
+            title="Available Shorts Credits"
+          >
+            <Zap className="size-3 fill-[#c8f135] text-[#c8f135]" />
+            <span>{userCredits}</span>
           </div>
         </div>
       )}

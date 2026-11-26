@@ -9,7 +9,8 @@ import { handleAudioStoryMedia, renderClayReelToMp4, buildClayReelHtml, logGener
 import { spliceSparkCodeBeats } from '../spark/spliceBeats.js';
 import { EDITS_PIPELINES } from '../pipelineRegistry.js';
 import { editsRenderQueue } from '../../../lib/editsQueue.js';
-import { getH264VideoEncodeArgs } from '../../../lib/gpuAcceleration.js';
+import { getH264VideoEncodeArgs, detectGpuCapabilities } from '../../../lib/gpuAcceleration.js';
+import { isHyperframesAvailable } from '../../../lib/hyperframesRenderer.js';
 
 // Helper: HTTP 206 Partial Content streaming
 export const streamFileWithRange = (filePath, req, res, contentType = 'video/mp4') => {
@@ -89,6 +90,21 @@ export function createRenderExportRouter(ctx) {
 
   router.get('/edits/queue-status', (_req, res) => {
     return res.json({ success: true, data: editsRenderQueue.getStats() });
+  });
+
+  router.get('/edits/render-capabilities', async (_req, res) => {
+    const hyperframes = await isHyperframesAvailable();
+    const gpu = detectGpuCapabilities();
+    return res.json({
+      success: true,
+      data: {
+        esbuildPretranspile: true,
+        cdnCacheOverlayCompositor: true,
+        ffmpegFpsModeCfr: true,
+        hyperframes,
+        gpu,
+      },
+    });
   });
 
   const resolvePipelineBAudioForRemux = (runIdParam, cleanUrlParam, sfxUrlParam = '') => {
@@ -904,52 +920,62 @@ export function createRenderExportRouter(ctx) {
           const isLandscape = aspectRatio === '16:9';
           const hasExternalAudio = normalizedAudioTracks.length > 0 || (soundEffectsEnabled && Boolean(soundEffectsUrl));
 
-          const rendered = await renderClayReelToMp4({
-            html: reelHtml || undefined,
-            sparkCode: sparkCode || undefined,
-            storyboard: effectiveStoryboard,
-            mixWavPath: hasExternalAudio ? null : mixWavPath,
-            width: isLandscape ? 1920 : 1080,
-            height: isLandscape ? 1080 : 1920,
-            fps,
-            duration: durNum,
-            mobileFriendly,
-            onProgress: (p) => notifyProgress(hasExternalAudio ? p * 0.92 : p),
-          });
+          // Pre-fetch voiceover & SFX tracks in parallel WITH the GPU/Chromium video render so
+          // audio inputs are already on disk in 0ms the instant video rendering finishes.
+          const prefetchTempDir = hasExternalAudio
+            ? fs.mkdtempSync(path.join(os.tmpdir(), 'zl-rv-audio-'))
+            : null;
+          const prefetchedAudioPromise = hasExternalAudio
+            ? (async () => {
+                const voicePromises = normalizedAudioTracks.map((t, i) =>
+                  resolveAudioToTempFile(t.url, prefetchTempDir, `v-${i}`)
+                    .then((f) => (f && fs.existsSync(f) ? { path: f, start: t.start, kind: 'voice' } : null))
+                    .catch(() => null)
+                );
+                const sfxPromise =
+                  soundEffectsEnabled && soundEffectsUrl
+                    ? resolveAudioToTempFile(soundEffectsUrl, prefetchTempDir, 'sfx')
+                        .then((sf) => (sf && fs.existsSync(sf) ? { path: sf, start: 0, kind: 'sfx' } : null))
+                        .catch(() => null)
+                    : Promise.resolve(mixWavPath ? { path: mixWavPath, start: 0, kind: 'sfx' } : null);
+                const [voices, sfxItem] = await Promise.all([Promise.all(voicePromises), sfxPromise]);
+                const resolvedInputs = voices.filter(Boolean);
+                if (sfxItem) resolvedInputs.push(sfxItem);
+                return resolvedInputs;
+              })()
+            : Promise.resolve([]);
+
+          const [rendered, resolvedInputs] = await Promise.all([
+            renderClayReelToMp4({
+              html: reelHtml || undefined,
+              sparkCode: sparkCode || undefined,
+              storyboard: effectiveStoryboard,
+              mixWavPath: hasExternalAudio ? null : mixWavPath,
+              width: isLandscape ? 1920 : 1080,
+              height: isLandscape ? 1080 : 1920,
+              fps,
+              duration: durNum,
+              mobileFriendly,
+              onProgress: (p) => notifyProgress(hasExternalAudio ? p * 0.92 : p),
+            }),
+            prefetchedAudioPromise,
+          ]);
 
           if (!rendered?.outMp4Path || !fs.existsSync(rendered.outMp4Path)) {
+            if (prefetchTempDir) {
+              try { fs.rmSync(prefetchTempDir, { recursive: true, force: true }); } catch (_) {}
+            }
             throw new Error('Renderer did not produce an MP4 output file.');
           }
 
           const workDirToClean = path.dirname(rendered.outMp4Path);
           let finalMp4Path = rendered.outMp4Path;
-          const tempAudioFiles = [];
           let muxedOutPath = null;
 
           try {
             if (hasExternalAudio) {
               try {
                 const tempDir = workDirToClean;
-                const resolvedInputs = [];
-
-                for (let i = 0; i < normalizedAudioTracks.length; i++) {
-                  const t = normalizedAudioTracks[i];
-                  const f = await resolveAudioToTempFile(t.url, tempDir, `v-${i}`).catch(() => null);
-                  if (f && fs.existsSync(f)) {
-                    if (f.startsWith(tempDir)) tempAudioFiles.push(f);
-                    resolvedInputs.push({ path: f, start: t.start, kind: 'voice' });
-                  }
-                }
-
-                if (soundEffectsEnabled && soundEffectsUrl) {
-                  const sf = await resolveAudioToTempFile(soundEffectsUrl, tempDir, 'sfx').catch(() => null);
-                  if (sf && fs.existsSync(sf)) {
-                    if (sf.startsWith(tempDir)) tempAudioFiles.push(sf);
-                    resolvedInputs.push({ path: sf, start: 0, kind: 'sfx' });
-                  }
-                } else if (mixWavPath) {
-                  resolvedInputs.push({ path: mixWavPath, start: 0, kind: 'sfx' });
-                }
 
                 if (resolvedInputs.length > 0) {
                   muxedOutPath = path.join(tempDir, 'out_muxed.mp4');
@@ -1028,7 +1054,9 @@ export function createRenderExportRouter(ctx) {
               } catch (muxErr) {
                 console.warn('[/api/render-video] Audio mux warning (returning video):', muxErr?.message);
               } finally {
-                tempAudioFiles.forEach((f) => { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} });
+                if (prefetchTempDir) {
+                  try { fs.rmSync(prefetchTempDir, { recursive: true, force: true }); } catch (_) {}
+                }
               }
             }
 
@@ -1044,20 +1072,29 @@ export function createRenderExportRouter(ctx) {
             } catch (_) {}
           }
 
-          let uploadedR2Url = null;
+          // Archive to Cloudflare R2 asynchronously in the background so the finished local MP4
+          // is marked `ready` and streamed to the user immediately (saves 3–10s of upload wait).
           if (typeof storage?.isR2Configured === 'function' && storage.isR2Configured() && typeof storage?.uploadToR2 === 'function') {
-            try {
-              uploadedR2Url = await storage.uploadToR2(
-                fs.createReadStream(cachedMp4Path),
-                `renders/${renderHash}.mp4`,
-                'video/mp4'
-              );
-            } catch (r2Err) {
-              console.warn('[/api/render-video] R2 upload skipped:', r2Err?.message);
-            }
+            (async () => {
+              try {
+                const uploadedR2Url = await storage.uploadToR2(
+                  fs.createReadStream(cachedMp4Path),
+                  `renders/${renderHash}.mp4`,
+                  'video/mp4'
+                );
+                if (uploadedR2Url) {
+                  const existingSt = renderStatusCache.get(renderHash);
+                  if (existingSt && existingSt.status === 'ready') {
+                    renderStatusCache.set(renderHash, { ...existingSt, r2Url: uploadedR2Url, updatedAt: Date.now() });
+                  }
+                }
+              } catch (r2Err) {
+                console.warn('[/api/render-video] Background R2 upload skipped:', r2Err?.message);
+              }
+            })();
           }
 
-          return { outFilePath: cachedMp4Path, r2Url: uploadedR2Url };
+          return { outFilePath: cachedMp4Path, r2Url: null };
         },
         { onQueuePosition: notifyQueue }
       )

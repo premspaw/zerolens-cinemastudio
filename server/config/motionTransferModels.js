@@ -61,7 +61,7 @@ export const MOTION_TRANSFER_ENGINES = Object.freeze({
 export function getMotionTransferModelMap() {
   return {
     // Slot 1: Full 4-30s video motion, camera, lighting & beat choreography analysis
-    videoVision: process.env.MT_MODEL_VIDEO_VISION || 'gemini-4-carbon',
+    videoVision: process.env.MT_MODEL_VIDEO_VISION || 'gemini-4-hydrogen',
 
     // Slot 2: Face / subject / object photo forensics & identity lock extraction
     subjectInspector: process.env.MT_MODEL_SUBJECT_INSPECTOR || 'gemini-4-neon',

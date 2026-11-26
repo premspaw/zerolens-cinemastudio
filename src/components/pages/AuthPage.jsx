@@ -7,6 +7,8 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../../lib/supabase';
 import BrandLogo from '../common/BrandLogo';
+import { useAppStore } from '../../store';
+import { hasPendingLandingDraftFlag } from '../../utils/landingDraftStorage';
 
 // ─── DESIGN TOKENS ────────────────────────────────────────────
 const T = {
@@ -73,7 +75,9 @@ function StarField() {
 }
 
 export default function AuthPage({ onAuthSuccess, isModal = false }) {
-    const [isLogin, setIsLogin] = useState(true);
+    const pendingLandingUgcDraft = useAppStore((s) => s.pendingLandingUgcDraft);
+    const isSampleTrialFlow = Boolean(pendingLandingUgcDraft || hasPendingLandingDraftFlag());
+    const [isLogin, setIsLogin] = useState(() => !isSampleTrialFlow);
     const [fullName, setFullName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -320,6 +324,79 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                         backdropFilter: 'blur(10px)',
                     }}>
 
+                        {/* Free Trial Sample Video Context Banner (when launched from Home Landing Chat Bar) */}
+                        {isSampleTrialFlow && (
+                            <div style={{
+                                marginBottom: 14,
+                                padding: '12px 14px',
+                                borderRadius: 16,
+                                border: '1px solid rgba(200, 241, 53, 0.35)',
+                                background: 'linear-gradient(180deg, rgba(200, 241, 53, 0.12) 0%, rgba(16, 20, 12, 0.85) 100%)',
+                                textAlign: 'left',
+                            }}>
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
+                                    marginBottom: 4,
+                                }}>
+                                    <span style={{
+                                        fontFamily: "'DM Mono',monospace",
+                                        fontSize: 10,
+                                        fontWeight: 700,
+                                        letterSpacing: '0.14em',
+                                        color: T.lime,
+                                        textTransform: 'uppercase',
+                                    }}>
+                                        FREE TRIAL · 1 SAMPLE VIDEO
+                                    </span>
+                                    <span style={{
+                                        fontFamily: "'DM Mono',monospace",
+                                        fontSize: 9.5,
+                                        color: '#08090C',
+                                        background: T.lime,
+                                        padding: '2px 7px',
+                                        borderRadius: 999,
+                                        fontWeight: 700,
+                                    }}>
+                                        0₹ FREE
+                                    </span>
+                                </div>
+                                <p style={{
+                                    fontFamily: "'Syne',sans-serif",
+                                    fontSize: 12.5,
+                                    lineHeight: 1.45,
+                                    color: 'rgba(240,237,232,0.92)',
+                                    margin: 0,
+                                }}>
+                                    Please sign in or create a free account to generate your sample video. Your uploaded assets are saved and ready!
+                                </p>
+                                {(pendingLandingUgcDraft?.productDataUrl || pendingLandingUgcDraft?.locationDataUrl || pendingLandingUgcDraft?.selfieDataUrl) && (
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                                        {pendingLandingUgcDraft?.productDataUrl && (
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(200,241,53,0.3)', fontSize: 10, fontFamily: "'DM Mono',monospace", color: T.lime }}>
+                                                <img src={pendingLandingUgcDraft.productDataUrl} alt="" style={{ width: 14, height: 14, borderRadius: 4, objectFit: 'cover' }} />
+                                                Image ✓
+                                            </span>
+                                        )}
+                                        {pendingLandingUgcDraft?.locationDataUrl && (
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(245,158,11,0.35)', fontSize: 10, fontFamily: "'DM Mono',monospace", color: '#FDE68A' }}>
+                                                <img src={pendingLandingUgcDraft.locationDataUrl} alt="" style={{ width: 14, height: 14, borderRadius: 4, objectFit: 'cover' }} />
+                                                Location ✓
+                                            </span>
+                                        )}
+                                        {pendingLandingUgcDraft?.selfieDataUrl && (
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(56,189,248,0.35)', fontSize: 10, fontFamily: "'DM Mono',monospace", color: '#BAE6FD' }}>
+                                                <img src={pendingLandingUgcDraft.selfieDataUrl} alt="" style={{ width: 14, height: 14, borderRadius: 4, objectFit: 'cover' }} />
+                                                Selfie ✓
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         {/* Mode Toggle Switcher */}
                         {!isForgotPassword && (
                             <div style={{
@@ -489,7 +566,13 @@ export default function AuthPage({ onAuthSuccess, isModal = false }) {
                                     boxShadow: `0 0 30px rgba(200,241,53,0.15)`
                                 }}
                             >
-                                {loading ? 'AUTHENTICATING...' : (isForgotPassword ? 'SEND RESET LINK →' : (isLogin ? 'ENTER STUDIO →' : 'INITIALIZE ACCOUNT →'))}
+                                {loading
+                                    ? 'AUTHENTICATING...'
+                                    : isForgotPassword
+                                        ? 'SEND RESET LINK →'
+                                        : isSampleTrialFlow
+                                            ? (isLogin ? 'SIGN IN & GENERATE SAMPLE VIDEO →' : 'SIGN UP & GENERATE SAMPLE VIDEO →')
+                                            : (isLogin ? 'ENTER STUDIO →' : 'INITIALIZE ACCOUNT →')}
                             </motion.button>
 
                             {isForgotPassword && (

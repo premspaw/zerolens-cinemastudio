@@ -3,9 +3,50 @@
 // Works in Remotion Studio, <Player> (live preview in your app) and renders.
 
 import React, { useMemo } from 'react';
-import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { buildPages, Word } from './pages';
 import { CAPTION_STYLES, CaptionStyleId } from './styles';
+
+function interpolate(
+  val: number,
+  input: readonly [number, number],
+  output: readonly [number, number],
+  opts?: { extrapolateLeft?: 'clamp'; extrapolateRight?: 'clamp' }
+): number {
+  const [inMin, inMax] = input;
+  const [outMin, outMax] = output;
+  if (inMax === inMin) return outMax;
+  let t = (val - inMin) / (inMax - inMin);
+  if (opts?.extrapolateLeft === 'clamp' && t < 0) t = 0;
+  if (opts?.extrapolateRight === 'clamp' && t > 1) t = 1;
+  return outMin + t * (outMax - outMin);
+}
+
+function spring({
+  frame,
+  fps,
+  config = {},
+}: {
+  frame: number;
+  fps: number;
+  config?: { damping?: number; stiffness?: number; mass?: number };
+}): number {
+  if (frame <= 0 || fps <= 0) return 0;
+  const t = frame / fps;
+  const damping = config.damping ?? 12;
+  const stiffness = config.stiffness ?? 200;
+  const mass = config.mass ?? 1;
+  const omega0 = Math.sqrt(stiffness / Math.max(0.01, mass));
+  const zeta = damping / (2 * Math.sqrt(stiffness * Math.max(0.01, mass)));
+  if (zeta >= 1) {
+    return 1 - (1 + omega0 * t) * Math.exp(-omega0 * t);
+  }
+  const omegaD = omega0 * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * omega0 * t) * (Math.cos(omegaD * t) + ((zeta * omega0) / omegaD) * Math.sin(omegaD * t));
+}
+
+const AbsoluteFill: React.FC<{ style?: React.CSSProperties; children?: React.ReactNode }> = ({ style, children }) => (
+  <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', ...style }}>{children}</div>
+);
 
 export interface CaptionLayerProps {
   words: Word[];
@@ -13,6 +54,10 @@ export interface CaptionLayerProps {
   yRatio?: number; // override vertical position (0 = top, 1 = bottom)
   sizeScale?: number; // 1 = default, 1.2 = 20% bigger
   accentColors?: string[]; // override the active-word colour cycle
+  frame?: number;
+  fps?: number;
+  width?: number;
+  height?: number;
 }
 
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
@@ -23,9 +68,11 @@ export const CaptionLayer: React.FC<CaptionLayerProps> = ({
   yRatio,
   sizeScale = 1,
   accentColors,
+  frame = 0,
+  fps = 30,
+  width = 1080,
+  height = 1920,
 }) => {
-  const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
   const cfg = CAPTION_STYLES[styleId];
 
   const fontFamily = useMemo(() => cfg.loadFont(), [cfg]);

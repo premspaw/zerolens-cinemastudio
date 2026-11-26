@@ -10,6 +10,7 @@ import {
   Sparkle,
   ShieldCheck,
   Broom,
+  FolderOpen,
 } from '@phosphor-icons/react';
 import {
   LOCATION_STYLES,
@@ -33,48 +34,67 @@ export function LocationModePanel({
   setLocationDesc,
   locationName,
   setLocationName,
+  onPickFromProjectBox,
 }) {
   return (
     <div className="space-y-4 font-sans">
-      {/* 1. Reference Image */}
-      <div className="space-y-1.5">
+      {/* 1. Mood Reference */}
+      <section className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+          <span className="text-xs font-bold text-white flex items-center gap-1.5">
             <ImageSquare weight="duotone" className="size-4 text-[#D5FF40]" />
-            Mood Reference
+            <span>Mood Reference</span>
           </span>
-          <span className="text-[11px] text-[#9CA3AF]">Optional</span>
+          <button
+            type="button"
+            onClick={() => onPickFromProjectBox?.('location')}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#D5FF40] hover:text-[#E5FF73] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D5FF40] rounded"
+          >
+            <FolderOpen weight="bold" className="size-3.5" />
+            <span>Pick from Project Box</span>
+          </button>
         </div>
 
         {locationRefPreview ? (
-          <div className="relative w-full h-28 rounded-2xl border border-[#D5FF40]/70 bg-[#0A0B0E] overflow-hidden">
+          <div className="relative w-full h-28 rounded-2xl border border-[#D5FF40]/60 bg-[#07090D] overflow-hidden shadow-[0_6px_18px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.18)]">
             <img
               src={locationRefPreview}
               alt="Location Reference"
               className="w-full h-full object-cover"
             />
-            <button
-              type="button"
-              onClick={() => {
-                setLocationRefPreview('');
-                setLocationRefUrl('');
-                studio.uploadRef(null, 'character');
-              }}
-              aria-label="Remove location reference"
-              className="absolute top-2 right-2 size-7 rounded-lg bg-black/80 hover:bg-red-600 text-white flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Trash weight="bold" className="size-3.5" />
-            </button>
+            <div className="absolute top-2 right-2 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onPickFromProjectBox?.('location')}
+                aria-label="Replace location reference from Project Box"
+                title="Replace from Project Box"
+                className="size-7 rounded-lg bg-black/80 hover:bg-[#D5FF40] text-white hover:text-[#090B0F] border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <FolderOpen weight="bold" className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocationRefPreview('');
+                  setLocationRefUrl('');
+                  studio.uploadRef(null, 'character');
+                }}
+                aria-label="Remove location reference"
+                className="size-7 rounded-lg bg-black/80 hover:bg-red-600 text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <Trash weight="bold" className="size-3.5" />
+              </button>
+            </div>
           </div>
         ) : (
-          <label className="w-full border border-dashed border-[#2E3446] hover:border-[#D5FF40]/60 bg-[#12141C] hover:bg-[#181C26] rounded-2xl flex items-center gap-3 p-3.5 cursor-pointer transition-colors group">
-            <div className="size-9 rounded-xl bg-[#D5FF40]/10 text-[#D5FF40] flex items-center justify-center shrink-0">
+          <label className="w-full rounded-2xl bg-gradient-to-b from-[#171B26] to-[#0E1119] hover:from-[#1D2230] hover:to-[#121621] border border-white/[0.09] hover:border-[#D5FF40]/55 shadow-[0_4px_0_#06080C,0_10px_22px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[1px] active:shadow-[0_2px_0_#06080C] flex items-center gap-3 p-3.5 cursor-pointer transition-all group">
+            <div className="size-9 rounded-xl bg-[#090B10] border border-[#D5FF40]/30 shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)] text-[#D5FF40] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
               <UploadSimple weight="bold" className="size-4" />
             </div>
             <div className="min-w-0">
-              <span className="text-xs font-semibold text-white block">Upload Mood Image</span>
-              <span className="text-[11px] text-[#9CA3AF] block truncate">
-                Guide architecture, color, or atmosphere
+              <span className="text-xs font-bold text-white block">Upload Mood Frame</span>
+              <span className="text-[11px] text-[#8E95A8] block truncate">
+                Match architecture, color grade, and lighting
               </span>
             </div>
             <input
@@ -85,74 +105,75 @@ export function LocationModePanel({
             />
           </label>
         )}
-      </div>
+      </section>
 
-      {/* 2. Render Style */}
-      <div className="space-y-1.5">
-        <label
-          htmlFor="location-style-select"
-          className="text-xs font-semibold text-white flex items-center gap-1.5"
-        >
-          <FilmSlate weight="duotone" className="size-4 text-[#D5FF40]" />
-          Visual Style
-        </label>
-        <div className="relative">
-          <select
-            id="location-style-select"
-            value={locationStyle}
-            onChange={(e) => setLocationStyle(e.target.value)}
-            className="w-full bg-[#12141C] border border-[#242836] hover:border-[#3A4056] rounded-xl px-3.5 py-2.5 pr-9 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
+      {/* 2. Visual Style & Lighting Grid */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-white/[0.06]">
+        <div className="space-y-1.5">
+          <label
+            htmlFor="location-style-select"
+            className="text-xs font-bold text-white flex items-center gap-1.5"
           >
-            {LOCATION_STYLES.map((style) => (
-              <option key={style.id} value={style.id} className="bg-[#12141C] text-white">
-                {style.label} - {style.desc}
-              </option>
-            ))}
-          </select>
-          <CaretDown
-            weight="bold"
-            className="size-4 text-[#9CA3AF] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-          />
+            <FilmSlate weight="duotone" className="size-3.5 text-[#D5FF40]" />
+            <span>Visual Style</span>
+          </label>
+          <div className="relative">
+            <select
+              id="location-style-select"
+              value={locationStyle}
+              onChange={(e) => setLocationStyle(e.target.value)}
+              className="w-full bg-[#07090D] border border-white/[0.09] hover:border-white/20 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3 py-2.5 pr-8 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
+            >
+              {LOCATION_STYLES.map((style) => (
+                <option key={style.id} value={style.id} className="bg-[#12141C] text-white">
+                  {style.label}
+                </option>
+              ))}
+            </select>
+            <CaretDown
+              weight="bold"
+              className="size-3.5 text-[#8E95A8] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            />
+          </div>
         </div>
-      </div>
 
-      {/* 3. Lighting Mood */}
-      <div className="space-y-1.5">
-        <label
-          htmlFor="location-lighting-select"
-          className="text-xs font-semibold text-white flex items-center gap-1.5"
-        >
-          <SunHorizon weight="duotone" className="size-4 text-[#D5FF40]" />
-          Lighting Mood
-        </label>
-        <div className="relative">
-          <select
-            id="location-lighting-select"
-            value={locationLighting}
-            onChange={(e) => setLocationLighting(e.target.value)}
-            className="w-full bg-[#12141C] border border-[#242836] hover:border-[#3A4056] rounded-xl px-3.5 py-2.5 pr-9 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
+        <div className="space-y-1.5">
+          <label
+            htmlFor="location-lighting-select"
+            className="text-xs font-bold text-white flex items-center gap-1.5"
           >
-            {LOCATION_LIGHTING_CHOICES.map((mood) => (
-              <option key={mood.id} value={mood.id} className="bg-[#12141C] text-white">
-                {mood.label}
-              </option>
-            ))}
-          </select>
-          <CaretDown
-            weight="bold"
-            className="size-4 text-[#9CA3AF] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-          />
+            <SunHorizon weight="duotone" className="size-3.5 text-[#D5FF40]" />
+            <span>Lighting Mood</span>
+          </label>
+          <div className="relative">
+            <select
+              id="location-lighting-select"
+              value={locationLighting}
+              onChange={(e) => setLocationLighting(e.target.value)}
+              className="w-full bg-[#07090D] border border-white/[0.09] hover:border-white/20 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3 py-2.5 pr-8 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
+            >
+              {LOCATION_LIGHTING_CHOICES.map((mood) => (
+                <option key={mood.id} value={mood.id} className="bg-[#12141C] text-white">
+                  {mood.label}
+                </option>
+              ))}
+            </select>
+            <CaretDown
+              weight="bold"
+              className="size-3.5 text-[#8E95A8] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            />
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* 4. Preset Inspiration */}
-      <div className="space-y-1.5">
+      {/* 3. Location Preset */}
+      <section className="space-y-1.5">
         <label
           htmlFor="location-preset-select"
-          className="text-xs font-semibold text-white flex items-center gap-1.5"
+          className="text-xs font-bold text-white flex items-center gap-1.5"
         >
-          <MapTrifold weight="duotone" className="size-4 text-[#D5FF40]" />
-          Location Preset
+          <MapTrifold weight="duotone" className="size-3.5 text-[#D5FF40]" />
+          <span>Scene Preset</span>
         </label>
         <div className="relative">
           <select
@@ -172,10 +193,10 @@ export function LocationModePanel({
                 }
               }
             }}
-            className="w-full bg-[#12141C] border border-[#242836] hover:border-[#3A4056] rounded-xl px-3.5 py-2.5 pr-9 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
+            className="w-full bg-[#07090D] border border-white/[0.09] hover:border-white/20 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3.5 py-2.5 pr-9 text-xs text-white appearance-none cursor-pointer focus:outline-none focus:border-[#D5FF40] transition-colors"
           >
             <option value="" className="bg-[#12141C] text-[#9CA3AF]">
-              Custom Prompt
+              Custom Location Prompt
             </option>
             {LOCATION_QUICK_INSPIRATIONS.map((item) => (
               <option key={item.name} value={item.name} className="bg-[#12141C] text-white">
@@ -185,32 +206,34 @@ export function LocationModePanel({
           </select>
           <CaretDown
             weight="bold"
-            className="size-4 text-[#9CA3AF] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="size-4 text-[#8E95A8] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
           />
         </div>
-      </div>
+      </section>
 
-      {/* 5. Location Prompt */}
-      <div className="space-y-1.5">
+      {/* 4. Location Prompt */}
+      <section className="space-y-1.5 pt-1 border-t border-white/[0.06]">
         <div className="flex items-center justify-between">
           <label
             htmlFor="location-prompt-input"
-            className="text-xs font-semibold text-white flex items-center gap-1.5"
+            className="text-xs font-bold text-white flex items-center gap-1.5"
           >
-            <Sparkle weight="duotone" className="size-4 text-[#D5FF40]" />
-            Location Prompt
+            <Sparkle weight="duotone" className="size-3.5 text-[#D5FF40]" />
+            <span>Location Prompt</span>
           </label>
-          <button
-            type="button"
-            onClick={() => {
-              setLocationDesc('');
-              setSelectedLocationPreset('');
-            }}
-            className="text-xs text-[#9CA3AF] hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
-          >
-            <Broom weight="bold" className="size-3.5" />
-            Clear
-          </button>
+          {locationDesc && (
+            <button
+              type="button"
+              onClick={() => {
+                setLocationDesc('');
+                setSelectedLocationPreset('');
+              }}
+              className="text-xs text-[#8E95A8] hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              <Broom weight="bold" className="size-3.5" />
+              <span>Clear</span>
+            </button>
+          )}
         </div>
 
         <textarea
@@ -220,32 +243,32 @@ export function LocationModePanel({
             setLocationDesc(e.target.value);
             if (selectedLocationPreset) setSelectedLocationPreset('');
           }}
-          placeholder="Describe the environment, architecture, weather, and lighting"
+          placeholder="Describe architecture, spatial depth, weather, and atmosphere"
           rows={4}
-          className="w-full bg-[#12141C] border border-[#242836] rounded-xl p-3 text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#D5FF40] transition-colors resize-none leading-relaxed"
+          className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] rounded-xl p-3 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors resize-none leading-relaxed text-pretty"
         />
-      </div>
+      </section>
 
       {/* Location Title */}
-      <div className="space-y-1.5">
-        <label htmlFor="location-title-input" className="text-xs font-semibold text-white">
-          Location Name <span className="text-[#9CA3AF] font-normal">(Optional)</span>
+      <section className="space-y-1.5">
+        <label htmlFor="location-title-input" className="text-xs font-bold text-white">
+          Location Name <span className="text-[#8E95A8] font-normal">(Optional)</span>
         </label>
         <input
           id="location-title-input"
           type="text"
           value={locationName}
           onChange={(e) => setLocationName(e.target.value)}
-          placeholder="e.g. Neo-Tokyo Rain Alley"
-          className="w-full bg-[#12141C] border border-[#242836] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-[#6B7280] focus:outline-none focus:border-[#D5FF40] transition-colors"
+          placeholder="Neo-Tokyo Rain Alley"
+          className="w-full bg-[#07090D] border border-white/[0.09] shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-[#5B6275] focus:outline-none focus:border-[#D5FF40] transition-colors"
         />
-      </div>
+      </section>
 
-      {/* Protocol Info */}
-      <div className="p-3.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 flex items-start gap-2.5 text-xs">
-        <ShieldCheck weight="fill" className="size-4 text-emerald-400 shrink-0 mt-0.5" />
-        <p className="text-emerald-100/80 leading-relaxed">
-          Clean establishing shot mode: generates pure environments with no people or silhouettes.
+      {/* Clean Establishing Shot Info */}
+      <div className="p-3 rounded-2xl bg-gradient-to-b from-[#151924] to-[#0E1119] border border-emerald-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] flex items-center gap-2.5 text-xs">
+        <ShieldCheck weight="fill" className="size-4 text-[#00FF87] shrink-0" />
+        <p className="text-[#C0C2B8] leading-snug text-pretty">
+          Renders clean 16:9 establishing plates with zero people or silhouettes.
         </p>
       </div>
     </div>

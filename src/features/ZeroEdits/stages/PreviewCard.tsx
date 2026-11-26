@@ -192,9 +192,8 @@ export default function PreviewCard({
 
     let cancelled = false;
     const controller = new AbortController();
-    // If SFX is enabled on a fresh reel and hasn't arrived yet, wait up to 12s
-    // so we don't occupy a server Chromium slot with a no-SFX pre-render before SFX lands.
-    const delayMs = soundEffectsEnabled && !soundEffectsUrl && beats.length > 0 ? 12000 : 1200;
+    // Give in-flight SFX a brief 4.5s window to land before pre-bundling MP4 (instead of sitting idle for 12s)
+    const delayMs = soundEffectsEnabled && !soundEffectsUrl && beats.length > 0 ? 4500 : 800;
     const timer = setTimeout(() => {
       lastPreparedKeyRef.current = key;
       void (async () => {

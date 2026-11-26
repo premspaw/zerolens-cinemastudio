@@ -445,18 +445,6 @@ export const AI_MODELS = [
         modelId: 'gemini-3-pro-image-preview'
     },
     {
-        id: 'veo', name: 'Google Veo 3.1', provider: 'Google', type: 'video',
-        description: 'Native 2K High-Definition video generation (Preview)',
-        credits: 5, available: true, icon: Video,
-        modelId: 'veo-3.1-generate-preview'
-    },
-    {
-        id: 'veo-fast', name: 'Google Veo 3.1 Fast', provider: 'Google', type: 'video',
-        description: 'Faster video generation without audio (Preview)',
-        credits: 3, available: true, icon: FastForward,
-        modelId: 'veo-3.1-fast-generate-preview'
-    },
-    {
         id: 'kling-2.6', name: 'Kling 2.6', provider: 'Kling', type: 'video',
         description: 'V2.6 High-Performance Video Model',
         credits: 8, available: true, icon: Zap,

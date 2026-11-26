@@ -4,6 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { probeMediaExact } from './media/mediaProbe.js';
+import { warmGpuWorker } from '../lib/gpuAcceleration.js';
 import { analyzeVideoWithArgon } from './brain/argonDirector.js';
 import { buildCleanCutVideo, normalizeIngestMedia } from './media/ffmpegCutter.js';
 import { auditPipelineBRun } from './media/qaAuditor.js';
@@ -67,6 +68,9 @@ export async function executePipelineBRun({
   const logEvent = (event, meta = {}) => {
     logEntries.push({ timestamp: new Date().toISOString(), event, meta });
   };
+
+  // Pre-warm scale-to-zero GPU worker while ingest + ASR + Argon director run (~12–20s head start)
+  warmGpuWorker();
 
   // Stage 0: Ingest Probe, Server-Side Length Cap & CFR 30 fps + 16 kHz WAV Normalization
   onProgress('ANALYZING_MEDIA', 15);

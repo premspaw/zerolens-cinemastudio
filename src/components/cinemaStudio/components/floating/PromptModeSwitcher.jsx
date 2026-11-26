@@ -31,7 +31,8 @@ export default function PromptModeSwitcher({
         type="button"
         onClick={() => {
           setActiveTab('video');
-          const lastVid = localStorage.getItem('cs_lastVideoEngine') || 'veo-3.1-lite-generate-preview';
+          const rawLastVid = localStorage.getItem('cs_lastVideoEngine');
+          const lastVid = (!rawLastVid || rawLastVid.startsWith('veo')) ? 'kling-2.6' : rawLastVid;
           setActiveEngine(lastVid);
         }}
         className={cn(

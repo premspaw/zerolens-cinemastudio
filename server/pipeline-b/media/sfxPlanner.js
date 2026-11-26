@@ -667,7 +667,7 @@ export function mixVideoWithSfx({ cleanPath, sfxPath, outputPath, assPath = null
       '-filter_complex', filterComplex,
       '-map', '[vout]',
       ...(hasSfx || hasAudio ? ['-map', '[aout]'] : ['-an']),
-      '-vsync', 'cfr',
+      '-fps_mode', 'cfr',
       '-r', '30',
       ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high' }),
       '-c:a', 'aac',

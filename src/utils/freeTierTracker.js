@@ -45,8 +45,20 @@ export const consumeFreeImage = (userId) => {
   }
 };
 
-export const hasFreeVideoAvailable = (userId) => {
+export const hasFreeVideoAvailable = (userId, userProfile = null) => {
   try {
+    if (userProfile && typeof userProfile === 'object') {
+      const tier = String(userProfile.tier || 'FREE').toUpperCase();
+      if (tier !== 'FREE') return false;
+      const serverFreeVideoCredits = userProfile.brand_voice?.free_video_credits;
+      if (typeof serverFreeVideoCredits === 'number') {
+        return serverFreeVideoCredits >= 50;
+      }
+    }
+    // Guests on the landing page haven't signed in yet — they are eligible upon sign-in
+    if (!userId || userId === 'anon' || userId === 'local_guest' || userId === 'local_user') {
+      return true;
+    }
     const raw = localStorage.getItem(getStorageKey(FREE_VIDEO_KEY_PREFIX, userId));
     return raw !== 'true' && raw !== '1';
   } catch {
@@ -56,9 +68,23 @@ export const hasFreeVideoAvailable = (userId) => {
 
 export const consumeFreeVideo = (userId) => {
   try {
-    localStorage.setItem(getStorageKey(FREE_VIDEO_KEY_PREFIX, userId), 'true');
+    if (userId && userId !== 'anon' && userId !== 'local_guest' && userId !== 'local_user') {
+      localStorage.setItem(getStorageKey(FREE_VIDEO_KEY_PREFIX, userId), 'true');
+    }
     window.dispatchEvent(new CustomEvent('zerolens_freetier_updated', { detail: { type: 'video', used: true } }));
     return false;
+  } catch {
+    return false;
+  }
+};
+
+export const resetFreeVideo = (userId) => {
+  try {
+    if (userId && userId !== 'anon' && userId !== 'local_guest' && userId !== 'local_user') {
+      localStorage.removeItem(getStorageKey(FREE_VIDEO_KEY_PREFIX, userId));
+    }
+    window.dispatchEvent(new CustomEvent('zerolens_freetier_updated', { detail: { type: 'video', used: false } }));
+    return true;
   } catch {
     return false;
   }

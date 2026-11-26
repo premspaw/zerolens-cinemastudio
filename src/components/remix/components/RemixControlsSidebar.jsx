@@ -22,6 +22,7 @@ import {
   Tag as TagIcon,
   X,
   User,
+  CaretDown,
 } from '@phosphor-icons/react';
 import { cn } from '../../../lib/utils';
 
@@ -33,52 +34,24 @@ const RESOLUTION_OPTIONS = [
 
 function ResolutionPicker({ resolution, setResolution }) {
   return (
-    <div
-      role="radiogroup"
-      aria-label="Quality and resolution"
-      className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#11131b] border border-white/15"
-    >
-      {RESOLUTION_OPTIONS.map((opt) => {
-        const isSelected = opt.value === resolution;
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={isSelected}
-            onClick={() => setResolution(opt.value)}
-            className={cn(
-              'relative flex flex-col items-center justify-center gap-0.5 py-2.5 px-2 rounded-xl border transition-all cursor-pointer touch-manipulation active:scale-[0.98] text-center',
-              isSelected
-                ? 'bg-[#D4FF00] text-black border-[#D4FF00] shadow-[0_0_18px_rgba(212,255,0,0.28)]'
-                : 'bg-[#181b26] hover:bg-[#1f2331] text-white border-white/10 hover:border-white/25'
-            )}
-          >
-            <div className="flex items-center gap-1">
-              <span className="font-mono text-xs font-black tracking-tight">
-                {opt.badge}
-              </span>
-              {isSelected && <Check size={12} weight="bold" className="text-black shrink-0" />}
-            </div>
-            <span
-              className={cn(
-                'text-[10px] font-semibold leading-tight truncate max-w-full',
-                isSelected ? 'text-black/80' : 'text-zinc-300'
-              )}
-            >
-              {opt.title}
-            </span>
-            <span
-              className={cn(
-                'text-[9.5px] font-mono font-bold leading-tight',
-                isSelected ? 'text-black/75' : 'text-[#D4FF00]'
-              )}
-            >
-              {opt.rate}
-            </span>
-          </button>
-        );
-      })}
+    <div className="relative">
+      <select
+        aria-label="Quality and resolution"
+        value={resolution}
+        onChange={(e) => setResolution(e.target.value)}
+        className="w-full appearance-none rounded-xl bg-[#07090D] border border-white/[0.12] hover:border-white/25 focus:border-[#D4FF00] shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] px-3.5 py-2.5 pr-9 text-xs font-bold text-white cursor-pointer focus:outline-none transition-colors"
+      >
+        {RESOLUTION_OPTIONS.map((opt) => (
+          <option key={opt.value} value={opt.value} className="bg-[#11131b] text-white">
+            {opt.badge} · {opt.title} ({opt.rate} Shorts)
+          </option>
+        ))}
+      </select>
+      <CaretDown
+        size={14}
+        weight="bold"
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#D4FF00]"
+      />
     </div>
   );
 }
@@ -166,11 +139,11 @@ export function RemixControlsSidebar({ studio }) {
             
             {/* Mode Pill Toggle + Compact Sturdy Mobile Gallery Button */}
             <div className="flex items-center gap-1.5">
-              <div className="grid flex-1 grid-cols-3 gap-1 bg-black/50 p-1 rounded-xl border border-white/10">
+              <div className="grid flex-1 grid-cols-2 gap-1 bg-black/50 p-1 rounded-xl border border-white/10">
               <button
                 type="button"
                 onClick={() => handleModeChange('motion-transfer')}
-                className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all ${
+                className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   activeMode === 'motion-transfer'
                     ? 'bg-zinc-800 text-white border border-white/20 shadow-md'
                     : 'text-zinc-400 hover:text-white'
@@ -182,7 +155,7 @@ export function RemixControlsSidebar({ studio }) {
               <button
                 type="button"
                 onClick={() => handleModeChange('object-swap')}
-                className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all ${
+                className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                   activeMode === 'object-swap'
                     ? 'bg-zinc-800 text-white border border-white/20 shadow-md'
                     : 'text-zinc-400 hover:text-white'
@@ -190,18 +163,6 @@ export function RemixControlsSidebar({ studio }) {
               >
                 <Cube size={14} weight={activeMode === 'object-swap' ? "bold" : "regular"} className={activeMode === 'object-swap' ? "text-[#D4FF00]" : ""} />
                 <span>Object Swap</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('ai-influencer')}
-                className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all relative ${
-                  activeMode === 'ai-influencer'
-                    ? 'bg-gradient-to-r from-amber-500/20 to-[#D4FF00]/20 text-[#D4FF00] border border-[#D4FF00]/40 shadow-md'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <UserFocus size={14} weight={activeMode === 'ai-influencer' ? "bold" : "regular"} className={activeMode === 'ai-influencer' ? "text-[#D4FF00]" : ""} />
-                <span>AI Influencer</span>
               </button>
               </div>
 

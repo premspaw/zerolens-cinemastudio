@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, ChevronDown, Globe, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Globe, Lock, Sparkles, Wand2, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 const LANGUAGE_OPTIONS = [
@@ -13,6 +13,14 @@ const LANGUAGE_OPTIONS = [
   { id: 'ar-AE', label: 'Arabic', flag: '🇦🇪' },
   { id: 'fr-FR', label: 'French', flag: '🇫🇷' },
 ];
+
+const SAMPLE_PRESET = {
+  productUrl: '/media/landing/features/photo-studio.jpg',
+  productName: 'Sample Skincare Serum',
+  selfieUrl: '/media/landing/features/ugc-ads.jpg',
+  selfieName: 'Sample Creator',
+  prompt: 'Show this glowing skincare serum in natural sunlight and explain how fast it hydrates skin in 10 seconds',
+};
 
 const RATIO_CYCLE = [
   { id: '9:16', title: 'Vertical Reel (9:16)' },
@@ -154,12 +162,22 @@ function readImageAsDataUrl(file) {
   });
 }
 
-export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
-  const [minimized, setMinimized] = useState(false);
+export default function LandingUgcQuickBar({
+  visible = true,
+  scrollUpOpenTick = 0,
+  scrollDownCloseTick = 0,
+  isSignedIn = false,
+  hasFreeTrial = true,
+  onSubmit,
+}) {
+  // Starts as the small Free tag toast pill on Landing Page; opens on click OR scroll-up, hides back to pill on scroll-down
+  const [minimized, setMinimized] = useState(true);
+  const [inputFocused, setInputFocused] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState('en-US');
   const [ratioIdx, setRatioIdx] = useState(0); // Default 0 => '9:16'
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [stepHint, setStepHint] = useState('');
 
   const [productImg, setProductImg] = useState(null);
   const [productName, setProductName] = useState('');
@@ -171,7 +189,29 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
   const productInputRef = useRef(null);
   const selfieInputRef = useRef(null);
   const locationInputRef = useRef(null);
+  const promptInputRef = useRef(null);
   const langRef = useRef(null);
+  const manualOpenAtRef = useRef(0);
+
+  // Scroll UP -> automatically open the full chat box
+  useEffect(() => {
+    if (!scrollUpOpenTick) return;
+    setMinimized(false);
+  }, [scrollUpOpenTick]);
+
+  // Scroll DOWN -> hide the full chat box back into the small Free tag toast pill
+  useEffect(() => {
+    if (!scrollDownCloseTick) return;
+    if (Date.now() - manualOpenAtRef.current < 450) return;
+    if (inputFocused || langMenuOpen) return;
+    setMinimized(true);
+  }, [scrollDownCloseTick, inputFocused, langMenuOpen]);
+
+  useEffect(() => {
+    if (!visible) {
+      setLangMenuOpen(false);
+    }
+  }, [visible]);
 
   useEffect(() => {
     if (!langMenuOpen) return undefined;
@@ -188,6 +228,7 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
     if (!file) return;
     try {
       const dataUrl = await readImageAsDataUrl(file);
+      setStepHint('');
       if (type === 'product') {
         setProductImg(dataUrl);
         setProductName(file.name || 'Product');
@@ -203,14 +244,40 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
     }
   };
 
+  const handleLoadSamplePreset = () => {
+    setProductImg(SAMPLE_PRESET.productUrl);
+    setProductName(SAMPLE_PRESET.productName);
+    setSelfieImg(SAMPLE_PRESET.selfieUrl);
+    setSelfieName(SAMPLE_PRESET.selfieName);
+    setPrompt(SAMPLE_PRESET.prompt);
+    setStepHint('');
+  };
+
   const activeLangObj = LANGUAGE_OPTIONS.find((l) => l.id === language) || LANGUAGE_OPTIONS[0];
   const activeRatio = RATIO_CYCLE[ratioIdx] || RATIO_CYCLE[0];
+
+  // Determine current guided step (1 -> Product/Image, 2 -> Selfie/Creator, 3 -> Location, 4 -> Direction & Sign In / Generate)
+  const currentStep = !productImg
+    ? 1
+    : !locationImg && !selfieImg
+      ? 2
+      : !locationImg
+        ? 3
+        : 4;
+
+  const hasAnyInput = Boolean(productImg || selfieImg || locationImg || prompt.trim());
 
   const handleCycleRatio = () => {
     setRatioIdx((prev) => (prev + 1) % RATIO_CYCLE.length);
   };
 
   const handleGenerateClick = () => {
+    if (!hasAnyInput) {
+      setStepHint('Step 1: Upload an image & optional location (or tap "Try Sample") — then sign in to generate your free sample video!');
+      productInputRef.current?.focus?.();
+      return;
+    }
+    setStepHint('');
     onSubmit?.({
       productDataUrl: productImg,
       productName,
@@ -222,121 +289,233 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
       languageCode: language,
       aspectRatio: activeRatio.id,
       prompt: prompt.trim(),
-      durationSec: 8,
-      mode: 'talking_ugc_8s',
+      durationSec: 10,
+      mode: 'talking_ugc_sample',
+      autoGenerateSample: true,
     });
   };
 
+  const guideMessage = !productImg
+    ? 'Step 1/4: Upload your product or subject image (or tap Try Sample)'
+    : !locationImg
+      ? 'Step 2/4: Add a location/background photo (or creator selfie) to set the scene'
+      : !prompt.trim()
+        ? 'Step 3/4: Add a quick style note or leave blank for auto AI script'
+        : !isSignedIn
+          ? 'Step 4/4: Ready! Sign in for your Free Trial to generate this sample video'
+          : 'Step 4/4: Ready! Click to generate your free sample video now';
+
+  const attachedThumbs = [productImg, locationImg, selfieImg].filter(Boolean);
+  const shouldShow = visible || inputFocused || langMenuOpen;
+
   return (
     <AnimatePresence>
-      {visible && (
-        <motion.div
-          initial={{ opacity: 0, y: 34, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 28, scale: 0.96 }}
-          transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.78 }}
-          className="pointer-events-none fixed inset-x-0 bottom-[66px] z-[80] px-2.5 sm:px-4 md:bottom-5"
-        >
-          <input
-            ref={productInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              void handleFileChange(e.target.files?.[0], 'product');
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={selfieInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              void handleFileChange(e.target.files?.[0], 'selfie');
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={locationInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              void handleFileChange(e.target.files?.[0], 'location');
-              e.target.value = '';
-            }}
-          />
+      {shouldShow && (
+        <>
+          {/* Non-blocking soft bottom dark gradient mask so background cards don't create visual clutter */}
+          {!minimized && (
+            <motion.div
+              key="quickbar-bottom-fade"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-x-0 bottom-0 z-[78] h-52 sm:h-56 bg-gradient-to-t from-[#050609] via-[#07080B]/92 to-transparent"
+            />
+          )}
 
-          {minimized ? (
-            <div className="mx-auto flex w-fit justify-center">
-              <button
-                type="button"
-                onClick={() => setMinimized(false)}
-                className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/45 bg-gradient-to-b from-[#1B202C] to-[#0C0E14] px-4 py-2 text-xs font-bold text-white shadow-[0_14px_40px_rgba(0,0,0,0.85),0_0_20px_rgba(213,255,64,0.2)] transition hover:border-[#D5FF40] cursor-pointer"
-                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
-              >
-                <Sparkles className="size-3.5 text-[#D5FF40]" />
-                <span>Create Now · Free 8s UGC</span>
-              </button>
-            </div>
-          ) : (
-            <div className="pointer-events-auto relative mx-auto w-full max-w-[880px]">
-              {/* "Create Now" Floating 3D Tab sitting right above the chat bar */}
-              <div className="mb-1 flex items-center justify-between px-1.5">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/30 bg-[#10131C]/95 px-2.5 py-0.5 shadow-[0_6px_18px_rgba(0,0,0,0.65)] backdrop-blur-md">
-                  <span className="size-1.5 rounded-full bg-[#D5FF40] animate-pulse" aria-hidden="true" />
-                  <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-[#D5FF40]">
-                    Create Now
-                  </span>
-                  <span className="hidden sm:inline text-[10px] font-medium text-white/65">
-                    · Sign in for 1 free 8s realistic talking UGC
-                  </span>
-                </div>
+          <motion.div
+            initial={{ opacity: 0, y: 38, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 38, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 340, damping: 30, mass: 0.78 }}
+            className="pointer-events-none fixed inset-x-0 bottom-[66px] z-[80] px-2.5 sm:px-4 md:bottom-5"
+          >
+            <input
+              ref={productInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                void handleFileChange(e.target.files?.[0], 'product');
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={selfieInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                void handleFileChange(e.target.files?.[0], 'selfie');
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={locationInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                void handleFileChange(e.target.files?.[0], 'location');
+                e.target.value = '';
+              }}
+            />
 
-                <button
-                  type="button"
-                  onClick={() => setMinimized(true)}
-                  aria-label="Minimize Create Now bar"
-                  className="inline-flex size-5 items-center justify-center rounded-full border border-white/10 bg-[#10131C]/90 text-white/55 transition hover:text-white cursor-pointer"
+            <AnimatePresence mode="wait" initial={false}>
+              {minimized ? (
+                <motion.div
+                  key="free-tag-pill"
+                  initial={{ opacity: 0, y: 16, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 12, scale: 0.95 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+                  className="mx-auto flex w-fit justify-center"
                 >
-                  <ChevronDown className="size-3" />
-                </button>
-              </div>
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => {
+                      manualOpenAtRef.current = Date.now();
+                      setMinimized(false);
+                    }}
+                    className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#D5FF40]/50 bg-[#0D1017]/95 px-3.5 py-2 sm:px-4 sm:py-2 text-xs font-bold text-white shadow-[0_14px_38px_rgba(0,0,0,0.9),0_0_22px_rgba(213,255,64,0.22)] backdrop-blur-xl transition hover:border-[#D5FF40] cursor-pointer"
+                    style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                  >
+                    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#D5FF40]/15 text-[#D5FF40]">
+                      <Sparkles className="size-3.5" />
+                    </span>
+                    {attachedThumbs.length > 0 && (
+                      <span className="flex -space-x-1.5">
+                        {attachedThumbs.map((src, idx) => (
+                          <img
+                            key={idx}
+                            src={src}
+                            alt=""
+                            className="size-4 rounded-full border border-[#0D1017] object-cover"
+                          />
+                        ))}
+                      </span>
+                    )}
+                    <span className="whitespace-nowrap">
+                      {attachedThumbs.length > 0
+                        ? 'Continue Sample Video'
+                        : !isSignedIn
+                          ? 'Try 1 Sample Video'
+                          : hasFreeTrial
+                            ? 'Generate Sample Video'
+                            : 'Quick Create UGC'}
+                    </span>
+                    <span className="rounded-full bg-[#D5FF40] px-2 py-0.5 font-mono text-[9.5px] font-extrabold uppercase tracking-wider text-[#08090C] shadow-[0_0_10px_rgba(213,255,64,0.35)]">
+                      {!isSignedIn || hasFreeTrial ? 'FREE' : 'OPEN'}
+                    </span>
+                    <ChevronUp className="size-3.5 text-white/70" />
+                  </motion.button>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="expanded-chat-bar"
+                  initial={{ opacity: 0, y: 26, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 22, scale: 0.97 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                  className="pointer-events-auto relative mx-auto w-full max-w-[900px]"
+                >
+                  {/* Floating Top Status + Step-by-Step Guide Strip */}
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 px-1.5">
+                    <div className="inline-flex max-w-[calc(100%-34px)] items-center gap-2 rounded-full border border-[#D5FF40]/35 bg-[#0E1119]/95 px-3 py-1 shadow-[0_6px_18px_rgba(0,0,0,0.72)] backdrop-blur-md">
+                      <span className="size-1.5 shrink-0 rounded-full bg-[#D5FF40] animate-pulse" aria-hidden="true" />
+                      <span className="shrink-0 font-mono text-[9.5px] font-bold uppercase tracking-[0.13em] text-[#D5FF40]">
+                        {!isSignedIn ? '1 Free Trial Video' : hasFreeTrial ? 'Free Trial Active' : 'Quick Create'}
+                      </span>
+                      <span className="truncate text-[10.5px] font-medium text-white/80">
+                        · {!isSignedIn ? `${guideMessage} — Sign in to generate sample video` : guideMessage}
+                      </span>
+                    </div>
 
-              {/* Compact 3D Beveled Obsidian Chat Box: Left 2-Row Composer + Right Full-Height Generate Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLangMenuOpen(false);
+                        setMinimized(true);
+                      }}
+                      aria-label="Minimize Create Now bar"
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#10131C]/90 text-white/60 transition hover:text-white cursor-pointer"
+                    >
+                      <ChevronDown className="size-3.5" />
+                    </button>
+                  </div>
+
+              {/* Validation / Step Nudge Banner */}
+              <AnimatePresence>
+                {stepHint && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 6 }}
+                    className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-[#D5FF40]/45 bg-[#19200E]/95 px-3 py-1.5 text-[11.5px] font-medium text-[#EAFF8A] shadow-lg backdrop-blur-md"
+                  >
+                    <span>{stepHint}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleLoadSamplePreset}
+                        className="rounded-lg bg-[#D5FF40] px-2 py-0.5 text-[10.5px] font-bold text-[#08090C] hover:brightness-105 cursor-pointer"
+                      >
+                        Try Sample
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStepHint('')}
+                        aria-label="Dismiss hint"
+                        className="text-white/60 hover:text-white cursor-pointer"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Compact 3D Beveled Obsidian Chat Box: Left 2-Row Guided Composer + Right Full-Height Generate Button */}
               <div className="relative rounded-2xl border border-white/[0.15] border-b-white/[0.06] bg-gradient-to-b from-[#1B202C] via-[#12151E] to-[#0A0C12] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),inset_0_-2px_0_rgba(0,0,0,0.65),0_24px_64px_rgba(0,0,0,0.9),0_0_28px_rgba(213,255,64,0.12)] backdrop-blur-2xl">
                 {/* Top specular glass rim */}
                 <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
 
-                <div className="flex items-stretch gap-2">
-                  {/* LEFT COLUMN: Top row compact low-height pills + Bottom row prompt input */}
+                <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
+                  {/* LEFT COLUMN: Top row numbered guided pills + Bottom row prompt input */}
                   <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-                    {/* Top Row: Compact low-height pills (Product · Selfie · Location (opt) · Language · Ratio Symbol) */}
+                    {/* Top Row: Numbered Step-by-Step Pills (1. Image · 2. Location · 3. Selfie · Language · Ratio · Try Sample) */}
                     <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
-                      {/* 1. Product Pill */}
+                      {/* STEP 1: Product / Subject Image Pill */}
                       <div className="relative">
                         <button
                           type="button"
                           onClick={() => productInputRef.current?.click()}
-                          title={productImg ? `Product: ${productName}` : 'Add product photo'}
+                          title={productImg ? `Image: ${productName}` : 'Step 1: Upload product or subject image'}
                           className={cn(
                             'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold leading-none transition active:scale-95 cursor-pointer',
                             productImg
-                              ? 'border-[#D5FF40]/55 bg-[#1A2210] text-[#D5FF40]'
-                              : 'border-white/[0.11] bg-[#161A25] text-white/85 hover:border-[#D5FF40]/45'
+                              ? 'border-[#D5FF40]/60 bg-[#1A2210] text-[#D5FF40]'
+                              : currentStep === 1
+                                ? 'border-[#D5FF40]/65 bg-[#182012] text-white shadow-[0_0_14px_rgba(213,255,64,0.22)] hover:border-[#D5FF40]'
+                                : 'border-white/[0.11] bg-[#161A25] text-white/85 hover:border-[#D5FF40]/45'
                           )}
                         >
                           {productImg ? (
                             <img
                               src={productImg}
-                              alt="Uploaded product"
+                              alt="Uploaded subject"
                               className="size-4 rounded object-cover border border-white/20"
                             />
                           ) : (
                             <Mini3DProductIcon className="size-4 shrink-0" />
                           )}
-                          <span className="whitespace-nowrap">{productImg ? 'Product ✓' : 'Product'}</span>
+                          <span className="whitespace-nowrap">
+                            {productImg ? '1. Image ✓' : '1. Add Image'}
+                          </span>
                         </button>
                         {productImg && (
                           <button
@@ -353,46 +532,7 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                         )}
                       </div>
 
-                      {/* 2. Selfie Pill */}
-                      <div className="relative">
-                        <button
-                          type="button"
-                          onClick={() => selfieInputRef.current?.click()}
-                          title={selfieImg ? `Selfie: ${selfieName}` : 'Upload or take a selfie'}
-                          className={cn(
-                            'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold leading-none transition active:scale-95 cursor-pointer',
-                            selfieImg
-                              ? 'border-sky-400/55 bg-[#10202C] text-sky-200'
-                              : 'border-white/[0.11] bg-[#161A25] text-white/85 hover:border-sky-400/45'
-                          )}
-                        >
-                          {selfieImg ? (
-                            <img
-                              src={selfieImg}
-                              alt="Uploaded selfie"
-                              className="size-4 rounded object-cover border border-white/20"
-                            />
-                          ) : (
-                            <MiniSelfieIcon className="size-4 shrink-0" />
-                          )}
-                          <span className="whitespace-nowrap">{selfieImg ? 'Selfie ✓' : 'Selfie'}</span>
-                        </button>
-                        {selfieImg && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelfieImg(null);
-                              setSelfieName('');
-                            }}
-                            aria-label="Remove selfie"
-                            className="absolute -top-1 -right-1 grid size-3.5 place-items-center rounded-full bg-[#08090C] border border-white/25 text-white/80 hover:bg-rose-500 hover:text-white cursor-pointer"
-                          >
-                            <X className="size-2" />
-                          </button>
-                        )}
-                      </div>
-
-                      {/* 3. Optional Location Pill */}
+                      {/* STEP 2: Location / Background Pill */}
                       <div className="relative">
                         <button
                           type="button"
@@ -400,13 +540,15 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                           title={
                             locationImg
                               ? `Location: ${locationName}`
-                              : 'Optional: upload a background/location photo'
+                              : 'Step 2: Upload a location or background photo'
                           }
                           className={cn(
                             'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold leading-none transition active:scale-95 cursor-pointer',
                             locationImg
-                              ? 'border-amber-400/55 bg-[#241B0E] text-amber-200'
-                              : 'border-dashed border-white/[0.13] bg-[#141822] text-white/70 hover:border-amber-400/45 hover:text-white/90'
+                              ? 'border-amber-400/60 bg-[#241B0E] text-amber-200'
+                              : productImg && !locationImg
+                                ? 'border-amber-400/55 bg-[#1F1910] text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.18)] hover:border-amber-300'
+                                : 'border-dashed border-white/[0.15] bg-[#141822] text-white/80 hover:border-amber-400/45 hover:text-white'
                           )}
                         >
                           {locationImg ? (
@@ -418,10 +560,9 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                           ) : (
                             <MiniLocationIcon className="size-3.5 shrink-0" />
                           )}
-                          <span className="whitespace-nowrap">{locationImg ? 'Location ✓' : 'Location'}</span>
-                          {!locationImg && (
-                            <span className="hidden sm:inline text-[9px] font-normal text-white/40">opt</span>
-                          )}
+                          <span className="whitespace-nowrap">
+                            {locationImg ? '2. Location ✓' : '2. Location'}
+                          </span>
                         </button>
                         {locationImg && (
                           <button
@@ -431,6 +572,50 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                               setLocationName('');
                             }}
                             aria-label="Remove location photo"
+                            className="absolute -top-1 -right-1 grid size-3.5 place-items-center rounded-full bg-[#08090C] border border-white/25 text-white/80 hover:bg-rose-500 hover:text-white cursor-pointer"
+                          >
+                            <X className="size-2" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* STEP 3: Creator Selfie (Optional — uses AI Creator if skipped) */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => selfieInputRef.current?.click()}
+                          title={selfieImg ? `Selfie: ${selfieName}` : 'Step 3 (Optional): Upload creator selfie or let AI cast a creator'}
+                          className={cn(
+                            'inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold leading-none transition active:scale-95 cursor-pointer',
+                            selfieImg
+                              ? 'border-sky-400/55 bg-[#10202C] text-sky-200'
+                              : 'border-white/[0.11] bg-[#161A25] text-white/80 hover:border-sky-400/45 hover:text-white'
+                          )}
+                        >
+                          {selfieImg ? (
+                            <img
+                              src={selfieImg}
+                              alt="Uploaded selfie"
+                              className="size-4 rounded object-cover border border-white/20"
+                            />
+                          ) : (
+                            <MiniSelfieIcon className="size-4 shrink-0" />
+                          )}
+                          <span className="whitespace-nowrap">
+                            {selfieImg ? '3. Selfie ✓' : '3. Selfie'}
+                          </span>
+                          {!selfieImg && (
+                            <span className="hidden md:inline text-[9px] font-normal text-sky-300/70">or AI</span>
+                          )}
+                        </button>
+                        {selfieImg && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelfieImg(null);
+                              setSelfieName('');
+                            }}
+                            aria-label="Remove selfie"
                             className="absolute -top-1 -right-1 grid size-3.5 place-items-center rounded-full bg-[#08090C] border border-white/25 text-white/80 hover:bg-rose-500 hover:text-white cursor-pointer"
                           >
                             <X className="size-2" />
@@ -454,7 +639,7 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                         {langMenuOpen && (
                           <div className="absolute bottom-full left-0 mb-2 z-50 w-44 rounded-2xl border border-white/[0.14] bg-[#10121A]/[.98] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.92)] backdrop-blur-2xl">
                             <div className="px-2.5 pt-0.5 pb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-white/45">
-                              Language
+                              Spoken Language
                             </div>
                             <div className="max-h-52 overflow-y-auto custom-scrollbar space-y-0.5">
                               {LANGUAGE_OPTIONS.map((opt) => {
@@ -477,6 +662,7 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                                     <span>
                                       {opt.flag} {opt.label}
                                     </span>
+                                    {active && <Check className="size-3" />}
                                   </button>
                                 );
                               })}
@@ -507,29 +693,61 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                           </motion.span>
                         </AnimatePresence>
                       </motion.button>
+
+                      {/* Quick 1-Click Sample Preset for instant testing */}
+                      {!productImg && (
+                        <button
+                          type="button"
+                          onClick={handleLoadSamplePreset}
+                          title="Load a sample product & creator to test the free video flow in 1 click"
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 text-[10.5px] font-medium text-[#D5FF40]/90 transition hover:border-[#D5FF40]/40 hover:bg-[#D5FF40]/10 cursor-pointer"
+                        >
+                          <Wand2 className="size-3 shrink-0" />
+                          <span className="whitespace-nowrap">Try Sample</span>
+                        </button>
+                      )}
                     </div>
 
-                    {/* Bottom Row: Sleek Compact Prompt Input */}
+                    {/* Bottom Row: Step-Guided Prompt Input */}
                     <input
+                      ref={promptInputRef}
                       type="text"
                       value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
+                      onFocus={() => setInputFocused(true)}
+                      onBlur={() => setInputFocused(false)}
+                      onChange={(e) => {
+                        setPrompt(e.target.value);
+                        if (stepHint) setStepHint('');
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           handleGenerateClick();
                         }
                       }}
-                      placeholder="Describe product or leave blank for 8s talking UGC..."
+                      placeholder={
+                        !productImg
+                          ? 'Step 1: Upload image + location above, or describe your sample video...'
+                          : !isSignedIn
+                            ? 'Add style/script direction (optional) → Sign in to generate free sample video...'
+                            : 'Add style/script direction (optional) → Press Enter to generate sample video...'
+                      }
                       className="h-9 w-full min-w-0 rounded-xl border border-white/[0.09] bg-black/40 px-3 text-[12.5px] sm:text-[13px] text-white placeholder:text-white/40 outline-none transition focus:border-[#D5FF40]/50"
                     />
                   </div>
 
-                  {/* RIGHT COLUMN: Full-Inner-Height Rectangular 3D Generate UGC Button */}
+                  {/* RIGHT COLUMN: Full-Inner-Height Rectangular 3D Free Trial CTA Button */}
                   <button
                     type="button"
                     onClick={handleGenerateClick}
-                    className="group relative inline-flex self-stretch min-w-[108px] sm:min-w-[158px] shrink-0 items-center justify-center gap-1.5 sm:gap-2 overflow-hidden rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] px-3.5 sm:px-5 text-[12.5px] sm:text-[14.5px] font-extrabold tracking-[-0.015em] text-[#07090B] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.78),0_4px_0_#5D7D05,0_12px_30px_rgba(213,255,64,0.38)] transition-all duration-150 hover:brightness-105 hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.85),0_4px_0_#5D7D05,0_16px_38px_rgba(213,255,64,0.52)] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_2px_0_#5D7D05,0_6px_16px_rgba(213,255,64,0.28)] cursor-pointer"
+                    title={
+                      !isSignedIn
+                        ? 'Free Trial: Please sign in to generate your free sample video'
+                        : hasFreeTrial
+                          ? 'Generate your 1 Free Trial Sample Video'
+                          : 'Open in UGC Studio to generate video'
+                    }
+                    className="group relative inline-flex min-h-[42px] sm:self-stretch sm:min-w-[192px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[#F0FF9E]/80 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] px-4 py-1.5 sm:px-5 text-[#07090B] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.78),0_4px_0_#5D7D05,0_12px_30px_rgba(213,255,64,0.38)] transition-all duration-150 hover:brightness-105 hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.85),0_4px_0_#5D7D05,0_16px_38px_rgba(213,255,64,0.52)] active:translate-y-[2px] active:shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_2px_0_#5D7D05,0_6px_16px_rgba(213,255,64,0.28)] cursor-pointer"
                     style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
                   >
                     {/* Subtle metallic sheen sweep */}
@@ -537,18 +755,39 @@ export default function LandingUgcQuickBar({ visible = false, onSubmit }) {
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[340%]"
                     />
-                    <Sparkles className="relative z-10 size-4 shrink-0 text-[#07090B]" strokeWidth={2.4} />
-                    <span className="relative z-10 whitespace-nowrap">Generate UGC</span>
-                    <ArrowRight
-                      className="relative z-10 hidden sm:block size-4 shrink-0 transition-transform duration-150 group-hover:translate-x-1"
-                      strokeWidth={2.5}
-                    />
+                    <span className="relative z-10 inline-flex items-center gap-1.5 text-[12.5px] sm:text-[13.5px] font-extrabold tracking-[-0.015em] leading-tight">
+                      {!isSignedIn ? (
+                        <Lock className="size-3.5 shrink-0 text-[#07090B]" strokeWidth={2.5} />
+                      ) : (
+                        <Sparkles className="size-3.5 shrink-0 text-[#07090B]" strokeWidth={2.4} />
+                      )}
+                      <span className="whitespace-nowrap">
+                        {!isSignedIn
+                          ? 'Sign In · Sample Video'
+                          : hasFreeTrial
+                            ? 'Generate Free Sample'
+                            : 'Generate Video'}
+                      </span>
+                      <ArrowRight
+                        className="size-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                        strokeWidth={2.5}
+                      />
+                    </span>
+                    <span className="relative z-10 mt-0.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-[#07090B]/75">
+                      {!isSignedIn
+                        ? 'Free Trial · 1 Sample Video'
+                        : hasFreeTrial
+                          ? '1 Free Trial Video · 0₹'
+                          : 'Studio · Uses Shorts'}
+                    </span>
                   </button>
                 </div>
               </div>
-            </div>
-          )}
-        </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        </>
       )}
     </AnimatePresence>
   );

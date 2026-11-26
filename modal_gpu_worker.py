@@ -36,7 +36,7 @@ image = modal.Image.from_dockerfile(
     memory=16384,
     min_containers=0,
     max_containers=1,
-    scaledown_window=30,
+    scaledown_window=120,
     timeout=600,
     secrets=[modal.Secret.from_name("zerolens-gpu-worker-secret")],
 )

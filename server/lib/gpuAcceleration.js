@@ -152,6 +152,27 @@ export function isRemoteGpuWorkerConfigured() {
   return Boolean(getRemoteGpuWorkerUrl());
 }
 
+let _lastWarmupAt = 0;
+
+/**
+ * Non-blocking fire-and-forget wakeup ping to the scale-to-zero GPU worker (`/health`).
+ * Call at the start of AI codegen / audio analysis so container cold-start (12–20s)
+ * overlaps completely with LLM generation and costs 0ms when actual rendering begins.
+ */
+export function warmGpuWorker() {
+  const baseUrl = getRemoteGpuWorkerUrl();
+  if (!baseUrl) return;
+  const now = Date.now();
+  if (now - _lastWarmupAt < 20000) return;
+  _lastWarmupAt = now;
+  const secret = String(process.env.GPU_RENDER_WORKER_SECRET || '').trim();
+  fetch(`${baseUrl}/health`, {
+    method: 'GET',
+    headers: secret ? { 'x-gpu-worker-secret': secret } : {},
+    signal: AbortSignal.timeout(75000),
+  }).catch(() => {});
+}
+
 /**
  * Calls the scale-to-zero Cloud Run GPU worker with automatic cold-start retry.
  * Returns the parsed Response on 2xx, or null if unavailable (so callers fall back to local CPU).

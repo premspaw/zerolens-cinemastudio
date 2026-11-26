@@ -1,11 +1,12 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { Bot, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Layout } from './components/pages/Layout';
 import { supabase } from './lib/supabase';
 import { initFaviconAnimation } from './utils/favicon';
 import { Toast } from './components/common/Toast';
 import ClaimFreeCreditsModal from './components/common/ClaimFreeCreditsModal';
 import { useAppStore } from './store';
+import { hasPendingLandingDraftFlag, loadPendingLandingDraft } from './utils/landingDraftStorage';
 
 // Helper for lazy imports that automatically retries/reloads on deployment chunk mismatches
 function lazyWithRetry(componentImport) {
@@ -82,46 +83,6 @@ const PrismLabPage = lazyWithRetry(() => import('./features/PrismLab/PrismLabPag
 const ScriptWriterPage = lazyWithRetry(() => import('./components/pages/ScriptWriterPage'));
 
 
-
-// Beautiful, futuristic stand-by placeholder for the new Avatar Studio
-function AvatarPlaceholder() {
-  return (
-    <div className="h-full w-full flex flex-col items-center justify-center bg-[#0a0a0a] text-white p-6 relative font-sans overflow-hidden">
-      {/* Background radial glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none -z-10" />
-      
-      <div className="max-w-md w-full text-center space-y-6 z-10">
-        <div className="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-xl shadow-emerald-950/50 animate-pulse">
-          <Bot className="w-10 h-10 text-white" />
-        </div>
-        
-        <div className="space-y-2">
-          <span className="text-[10px] font-black uppercase tracking-[0.25em] bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 px-3 py-1 rounded-full">
-            System Standby
-          </span>
-          <h2 className="text-3xl font-black italic uppercase tracking-tighter bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 bg-clip-text text-transparent mt-2">
-            Avatar Studio
-          </h2>
-          <p className="text-white/40 text-xs leading-relaxed max-w-sm mx-auto font-medium">
-            ForgeView has been successfully deleted. The system is fully primed and waiting for your command to create the new Avatar and Character Creator!
-          </p>
-        </div>
-        
-        {/* Futuristic Status Bar */}
-        <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-4 flex items-center justify-between text-left">
-          <div>
-            <p className="text-[9px] font-black uppercase text-white/20 tracking-wider">Awaiting Directives</p>
-            <p className="text-[11px] font-bold text-white/60 mt-0.5">Ready to execute blueprint</p>
-          </div>
-          <span className="flex h-2 w-2 relative">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // Sleek, futuristic dark loader fallback for lazy components
 function StudioLoader() {
@@ -445,7 +406,21 @@ function App() {
           const { data: { session } } = await supabase.auth.getSession();
           if (session?.user && mounted) {
             setUser(session.user);
+            if (!useAppStore.getState().userProfile?.id) {
+              useAppStore.getState().setUserProfile({
+                id: session.user.id,
+                email: session.user.email || '',
+                tier: 'FREE',
+              });
+            }
             useAppStore.getState().fetchUserProfile(session.user.id);
+            if (!useAppStore.getState().pendingLandingUgcDraft && hasPendingLandingDraftFlag()) {
+              const restored = await loadPendingLandingDraft();
+              if (restored && mounted) {
+                useAppStore.getState().setPendingLandingUgcDraft(restored);
+                setActiveTab('ugc');
+              }
+            }
           } else if (IS_LOCALHOST && mounted && !useAppStore.getState().userProfile) {
             useAppStore.getState().fetchUserProfile('local_admin');
           }
@@ -513,12 +488,25 @@ function App() {
       setActiveTab('ugc');
       return;
     }
-    useAppStore.getState().showToast?.('Sign in to claim your free 8s UGC video & auto-script your product.', 'info');
+    useAppStore.getState().showToast?.(
+      'Free Trial: Please sign in to generate your free sample video!',
+      'info'
+    );
     setShowingAuthModal(true);
   };
 
-  const handleAuthSuccess = (authUser) => {
+  const routeAfterSignIn = async (authUser) => {
     setUser(authUser);
+    if (authUser?.id && !useAppStore.getState().userProfile?.id) {
+      useAppStore.getState().setUserProfile({
+        id: authUser.id,
+        email: authUser.email || '',
+        tier: 'FREE',
+      });
+    }
+    if (authUser?.id) {
+      void useAppStore.getState().fetchUserProfile(authUser.id, { force: true });
+    }
     let hasPendingCheckout = false;
     try {
       if (sessionStorage.getItem('zerolens_pending_checkout')) {
@@ -533,11 +521,24 @@ function App() {
       useAppStore.getState().showToast?.('Signed in! Select your Shorts pack to complete payment.', 'success');
       return;
     }
-    if (useAppStore.getState().pendingLandingUgcDraft) {
+    let draft = useAppStore.getState().pendingLandingUgcDraft;
+    if (!draft && hasPendingLandingDraftFlag()) {
+      draft = await loadPendingLandingDraft();
+      if (draft) {
+        useAppStore.getState().setPendingLandingUgcDraft(draft);
+      }
+    }
+    if (draft) {
       setActiveTab('ugc');
       return;
     }
-    setActiveTab('image');
+    if (activeTab === 'home' || activeTab === 'auth') {
+      setActiveTab('image');
+    }
+  };
+
+  const handleAuthSuccess = (authUser) => {
+    void routeAfterSignIn(authUser);
   };
 
   if (!authChecked) return <StudioLoader />;
@@ -550,6 +551,7 @@ function App() {
             onEnter={handleEnterStudio}
             onPricing={() => setActiveTab('pricing')}
             onQuickUgc={handleQuickUgc}
+            isSignedIn={Boolean(user)}
           />
         );
       case 'auth':
@@ -628,7 +630,7 @@ function App() {
 
 
   const getContainerClass = () => {
-    if (activeTab === 'settings' || activeTab === 'pricing' || activeTab === 'brand-voice' || activeTab === 'auth' || activeTab === 'mcp-connection') {
+    if (activeTab === 'settings' || activeTab === 'pricing' || activeTab === 'auth' || activeTab === 'mcp-connection') {
       return 'h-full w-full overflow-y-auto'
     }
     return FULL_HEIGHT_TABS.has(activeTab) ? 'h-full w-full' : 'p-4'
@@ -702,12 +704,7 @@ function App() {
                 <AuthPage
                   onAuthSuccess={(u) => {
                     setShowingAuthModal(false);
-                    setUser(u);
-                    if (useAppStore.getState().pendingLandingUgcDraft) {
-                      setActiveTab('ugc');
-                    } else if (activeTab === 'home' || activeTab === 'auth') {
-                      setActiveTab('image');
-                    }
+                    void routeAfterSignIn(u);
                   }}
                   isModal={true}
                 />

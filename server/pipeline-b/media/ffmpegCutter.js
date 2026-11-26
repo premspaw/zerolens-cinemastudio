@@ -247,7 +247,7 @@ export async function buildCleanCutVideo({
       ...(useScriptFile ? ['-filter_complex_script', scriptPath] : ['-filter_complex', fullFilter]),
       '-map', '[outv]',
       ...(hasAudio ? ['-map', '[outa]'] : []),
-      '-vsync', 'cfr',
+      '-fps_mode', 'cfr',
       '-r', String(targetFps),
       '-g', String(targetFps * 2),
       ...getH264VideoEncodeArgs({ preset: 'fast', crf: 18, profile: 'high', threads: process.env.FFMPEG_THREADS || '2' }),

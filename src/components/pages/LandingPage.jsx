@@ -23,6 +23,7 @@ import LandingVideoModal from '../landing/LandingVideoModal';
 import LiveShowcaseMarquee from '../landing/LiveShowcaseMarquee';
 import ZeroLensFocusDial from '../landing/ZeroLensFocusDial';
 import LandingUgcQuickBar from '../landing/LandingUgcQuickBar';
+import { hasFreeVideoAvailable } from '../../utils/freeTierTracker';
 import {
   DIFFERENTIATORS,
   HERO_HIGHLIGHTS,
@@ -33,15 +34,18 @@ import {
   resolveLandingAsset,
 } from '../landing/landingData';
 
-export default function LandingPage({ onEnter, onPricing, onQuickUgc }) {
+export default function LandingPage({ onEnter, onPricing, onQuickUgc, isSignedIn }) {
   const [assets, setAssets] = useState(INITIAL_ASSETS);
   const [playingVideo, setPlayingVideo] = useState(null);
   const [cinemaMuted, setCinemaMuted] = useState(true);
   const [showAllUgc, setShowAllUgc] = useState(false);
   const [activeLensIdx, setActiveLensIdx] = useState(0);
   const [lensUserInteracted, setLensUserInteracted] = useState(false);
-  const [showQuickBar, setShowQuickBar] = useState(false);
+  const [scrollUpOpenTick, setScrollUpOpenTick] = useState(0);
+  const [scrollDownCloseTick, setScrollDownCloseTick] = useState(0);
   const scrollContainerRef = React.useRef(null);
+  const lastScrollTopRef = React.useRef(0);
+  const scrollAccumRef = React.useRef(0);
 
   const userProfile = useAppStore((state) => state.userProfile);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
@@ -150,13 +154,40 @@ export default function LandingPage({ onEnter, onPricing, onQuickUgc }) {
       ref={scrollContainerRef}
       onScroll={(e) => {
         const top = e.currentTarget.scrollTop;
-        setShowQuickBar(top > 240);
+        const stepDelta = top - lastScrollTopRef.current;
+        lastScrollTopRef.current = top;
+
+        // At the very top of Hero, collapse back to the small Free tag toast pill
+        if (top < 60 && stepDelta < 0) {
+          scrollAccumRef.current = 0;
+          setScrollDownCloseTick((prev) => prev + 1);
+          return;
+        }
+
+        // Reset accumulator immediately when scroll direction reverses
+        if (
+          (stepDelta > 0 && scrollAccumRef.current < 0) ||
+          (stepDelta < 0 && scrollAccumRef.current > 0)
+        ) {
+          scrollAccumRef.current = 0;
+        }
+        scrollAccumRef.current += stepDelta;
+
+        if (scrollAccumRef.current > 14) {
+          // Scrolling down -> collapse chat box back to small Free tag toast pill
+          setScrollDownCloseTick((prev) => prev + 1);
+          scrollAccumRef.current = 0;
+        } else if (scrollAccumRef.current < -14 && top >= 120) {
+          // Scrolling up -> open full chat box automatically
+          setScrollUpOpenTick((prev) => prev + 1);
+          scrollAccumRef.current = 0;
+        }
       }}
       data-testid="LandingPage"
       className="h-full w-full overflow-y-auto overflow-x-hidden bg-[#07080B] text-[#F5F6F8] selection:bg-[#D5FF40] selection:text-[#08090C] custom-scrollbar"
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
     >
-      <div className="mx-auto w-full max-w-[1680px] px-4 pb-24 sm:px-6 md:px-8 md:pb-16 xl:px-12">
+      <div className="mx-auto w-full max-w-[1680px] px-4 pb-28 sm:px-6 md:px-8 md:pb-24 xl:px-12">
         <style>{`
           @keyframes zl-highlights-scroll {
             0% { transform: translate3d(0, 0, 0); }
@@ -828,9 +859,13 @@ export default function LandingPage({ onEnter, onPricing, onQuickUgc }) {
         </footer>
       </div>
 
-      {/* Scroll-Triggered 3D Floating "Create Now" UGC Quick-Create Bar */}
+      {/* Landing-Only Bottom Free Tag Toast Pill -> Opens on Click OR Scroll Up, Hides to Pill on Scroll Down */}
       <LandingUgcQuickBar
-        visible={showQuickBar && !playingVideo}
+        visible={!playingVideo}
+        scrollUpOpenTick={scrollUpOpenTick}
+        scrollDownCloseTick={scrollDownCloseTick}
+        isSignedIn={typeof isSignedIn === 'boolean' ? isSignedIn : Boolean(userProfile?.id && userProfile.id !== 'local_admin')}
+        hasFreeTrial={hasFreeVideoAvailable(userProfile?.id, userProfile)}
         onSubmit={(draft) => {
           if (typeof onQuickUgc === 'function') {
             onQuickUgc(draft);

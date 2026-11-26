@@ -50,6 +50,7 @@ import {
 import {
   hasFreeVideoAvailable,
   consumeFreeVideo,
+  resetFreeVideo,
   getFreeImagesRemaining,
   consumeFreeImage,
   isGptImageModel
@@ -75,14 +76,18 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
       }
     }
 
-    const unitCost = getCurrentCost(false);
+    const unitCost = getCurrentCost(false, targetDuration);
     const spendReason = videoGenMode === 'seedance-2.5' ? 'seedance_2_5' : videoGenMode === 'seedance-fast' ? 'seedance_fast' : 'veo_fast';
-    const isFreeVideoEligible = !isAdmin && !isGlobalAdmin && hasFreeVideoAvailable(currentUserId) && videoGenMode === 'omni-flash-1.2';
+    const isFreeVideoEligible =
+      !isAdmin &&
+      !isGlobalAdmin &&
+      hasFreeVideoAvailable(currentUserId, ctxRef.current.userProfile) &&
+      videoGenMode === 'omni-flash-1.2';
     if (!isAdmin && !isGlobalAdmin) {
       if (isFreeVideoEligible) {
         consumeFreeVideo(currentUserId);
         setFreeVideoActive(false);
-        showToast('🎁 Free 10s UGC Video Trial Active! Enjoy your free render without any credit deduction.', 'success');
+        showToast('🎁 Free Trial Sample Video Active! Generating your sample video with zero paid credit cost.', 'success');
       } else {
         const spendRes = await spend(spendReason as any, unitCost as any);
         if (!spendRes || !spendRes.success) {
@@ -233,7 +238,9 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
 
       setVideoProgressMsg('✨ Creator Studio is preparing your video…');
       const resolvedAspectRatio = activeTab === 'talking-head' ? thAspectRatio : (aspectRatio === '1:1' ? '9:16' : aspectRatio as any);
-      const resolvedDuration = activeTab === 'talking-head' ? parseInt(thDuration) : parseInt(durationSeconds);
+      const rawDuration = targetDuration || (activeTab === 'talking-head' ? parseInt(thDuration) : parseInt(durationSeconds));
+      const resolvedDuration = isFreeVideoEligible ? Math.min(10, rawDuration || 10) : rawDuration;
+      const resolvedResolution = isFreeVideoEligible ? '720p' : videoResolution;
       const resolvedIncludeAudio = activeTab === 'talking-head' ? true : includeAudio;
 
       let imageToSend = '';
@@ -424,18 +431,19 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
           motionPrompt: cleanedMotionPrompt,
           duration: resolvedDuration,
           aspectRatio: resolvedAspectRatio,
-          resolution: videoResolution,
+          resolution: resolvedResolution,
           model: 'gemini-omni-1.2-flash',
           userId: currentUserId,
           generateAudio: resolvedIncludeAudio,
-          creditReason: 'veo_fast',
+          creditReason: isFreeVideoEligible ? 'free_trial_sample_video' : 'veo_fast',
+          freeTrialSample: isFreeVideoEligible,
           ref_images: refImagesList,
           audio: audioToSend
         })
       });
 
       const data = await resp.json();
-      if (!resp.ok) throw new Error('Creator Studio could not create your video. Please try again.');
+      if (!resp.ok) throw new Error(data?.error || 'Creator Studio could not create your video. Please try again.');
       if (!data.videoUrl) throw new Error('Creator Studio could not create your video. Please try again.');
 
       setGeneratedVideo(data.videoUrl);
@@ -444,12 +452,21 @@ export function createUGCVideoGenerationActions(ctxRef: React.MutableRefObject<U
         loading: false,
         prompt: promptText.substring(0, 1000)
       });
+      if (currentUserId && currentUserId !== 'local_user' && currentUserId !== 'anon') {
+        void useAppStore.getState().fetchBalance(currentUserId);
+      }
       setIsGeneratingVideo(false);
       setVideoProgressMsg('');
       showToast('Your video is ready in Creator Studio.', 'success');
       return;
     } catch (e: any) {
-      if (!isAdmin && !isGlobalAdmin) refund(spendReason as any, unitCost as any);
+      if (!isAdmin && !isGlobalAdmin) {
+        if (isFreeVideoEligible) {
+          resetFreeVideo(currentUserId);
+          setFreeVideoActive(true);
+        }
+        refund(spendReason as any, unitCost as any);
+      }
       const engineContext = videoGenMode.startsWith('seedance') ? 'seedance' : 'google-omni';
       handleApiError(e, engineContext);
       const displayError = sanitizeUserErrorMessage(e, engineContext);

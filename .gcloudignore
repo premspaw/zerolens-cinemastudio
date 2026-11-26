@@ -9,6 +9,7 @@
 .npm-cache/
 .temp/
 .temp_zeroedits_ref/
+%TEMP%/
 
 /node_modules/
 /dist/

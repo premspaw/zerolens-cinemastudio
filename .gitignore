@@ -49,6 +49,8 @@ gen-lang-client-*.json
 src/output.css
 
 # GCP service account credentials
+zerolensai-sa.json
+*-sa.json
 *-api-*.json
 new-zerolens-*.json
 freeeapi-*.json
@@ -79,6 +81,7 @@ public/assets/*.mp4
 data/
 .temp_zeroedits_ref/
 supabase/.temp/
+%TEMP%/
 __pycache__/
 *.pyc
 zerolens-ai-studio-*.zip

@@ -1,5 +1,39 @@
+import { transformSync } from 'esbuild';
+
+function cleanSparkSource(raw = '') {
+  return String(raw || '')
+    .trim()
+    .replace(/^```(?:tsx|jsx|typescript|javascript)?\s*\r?\n/i, '')
+    .replace(/\r?\n```\s*$/, '')
+    .replace(/[\u201C\u201D\u201E]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim();
+}
+
+function pretranspileSparkTsx(rawCode = '') {
+  const cleaned = cleanSparkSource(rawCode);
+  if (!cleaned) return { code: null, cleaned };
+  try {
+    const out = transformSync(cleaned, {
+      loader: 'tsx',
+      format: 'cjs',
+      jsx: 'transform',
+      jsxFactory: 'React.createElement',
+      jsxFragment: 'React.Fragment',
+      target: 'es2020',
+      sourcefile: 'reel.tsx',
+    });
+    return { code: out.code || null, cleaned };
+  } catch {
+    return { code: null, cleaned };
+  }
+}
+
 export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, background = '#0B0C10', ink = '#FFFFFF' } = {}) {
-  const safeCode = JSON.stringify(sparkCode || '');
+  const { code: precompiledJs, cleaned: cleanedSource } = pretranspileSparkTsx(sparkCode);
+  const safeCode = JSON.stringify(precompiledJs || cleanedSource || '');
+  const isPrecompiled = Boolean(precompiledJs);
   const usesThree = /\bTHREE\b|from\s+['"]three['"]|require\(\s*['"]three['"]\s*\)/.test(String(sparkCode || ''));
   return `<!doctype html>
 <html>
@@ -19,7 +53,7 @@ export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, 
     .catch(function(){ return import('https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.1/three.module.min.js'); })
     .then(function(mod){ window.THREE = mod; return mod; });
   </script>` : ''}
-  <script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
+  ${isPrecompiled ? '' : '<script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>'}
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -181,18 +215,21 @@ export function buildSparkRenderHtml({ sparkCode = '', duration = 15, fps = 30, 
     function bootSparkReel() {
       try {
         const rawCode = ${safeCode};
-        const cleaned = rawCode.trim()
-          .replace(new RegExp('^' + String.fromCharCode(96, 96, 96) + '(?:tsx|jsx|typescript|javascript)?\\\\s*\\\\r?\\\\n', 'i'), '')
-          .replace(new RegExp('\\\\r?\\\\n' + String.fromCharCode(96, 96, 96) + '\\\\s*$', ''), '')
-          .replace(/[\\u201C\\u201D\\u201E]/g, '"')
-          .replace(/[\\u2018\\u2019]/g, "'")
-          .replace(new RegExp("[\\\\u200B-\\\\u200D\\\\uFEFF]", "g"), "")
-          .trim();
-
-        const transformed = Babel.transform(cleaned, {
-          presets: [['env', { modules: 'commonjs' }], ['react', { runtime: 'classic' }], 'typescript'],
-          filename: 'reel.tsx'
-        }).code;
+        const transformed = ${isPrecompiled}
+          ? rawCode
+          : Babel.transform(
+              rawCode.trim()
+                .replace(new RegExp('^' + String.fromCharCode(96, 96, 96) + '(?:tsx|jsx|typescript|javascript)?\\\\s*\\\\r?\\\\n', 'i'), '')
+                .replace(new RegExp('\\\\r?\\\\n' + String.fromCharCode(96, 96, 96) + '\\\\s*$', ''), '')
+                .replace(/[\\u201C\\u201D\\u201E]/g, '"')
+                .replace(/[\\u2018\\u2019]/g, "'")
+                .replace(new RegExp("[\\\\u200B-\\\\u200D\\\\uFEFF]", "g"), "")
+                .trim(),
+              {
+                presets: [['env', { modules: 'commonjs' }], ['react', { runtime: 'classic' }], 'typescript'],
+                filename: 'reel.tsx'
+              }
+            ).code;
 
         const module = { exports: {} };
         new Function('React', 'require', 'module', 'exports', transformed)(window.React, requireModule, module, module.exports);

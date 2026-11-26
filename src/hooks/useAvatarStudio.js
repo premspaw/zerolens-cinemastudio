@@ -244,6 +244,7 @@ export function useAvatarStudio(userId = 'anon') {
                 // Sync gallery
                 fetchGallery();
                 useAppStore.getState().fetchUnifiedGallery(userId);
+                return result.outputUrl;
             }
         } catch (err) {
             console.error('[Avatar generate-board failed]:', err);
@@ -252,6 +253,7 @@ export function useAvatarStudio(userId = 'anon') {
             refreshShorts();
             setGenerating(false);
         }
+        return null;
     };
 
     // --- ACTION UTILITIES ---

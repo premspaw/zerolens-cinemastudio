@@ -9,7 +9,10 @@
  */
 
 import fs from 'fs';
+import path from 'path';
 import { Storage } from '@google-cloud/storage';
+import { GoogleGenAI } from '@google/genai';
+import { GoogleAuth } from 'google-auth-library';
 import { callVertexGenerateContent, getVertexGenAIClient, getVertexAccessToken } from '../lib/vertexClient.js';
 import {
   VIDEO_VISION_SYSTEM_PROMPT,
@@ -78,6 +81,71 @@ function resolveVertexImageModel(slotModel) {
   return slotModel;
 }
 
+/**
+ * Resolves the active paid Vertex AI OAuth2 Service Account JSON.
+ * Prefers `zerolensai-sa.json` (the new paid Vertex project in `.env`) over legacy `new-zerolens-api.json`.
+ */
+function resolveMotionVertexServiceAccount() {
+  const candidates = [
+    path.join(process.cwd(), 'zerolensai-sa.json'),
+    process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    path.join(process.cwd(), 'new-zerolens-api.json'),
+  ].filter(Boolean);
+
+  for (const keyFile of candidates) {
+    if (fs.existsSync(keyFile)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
+        if (parsed?.project_id) {
+          return { keyFile, projectId: parsed.project_id };
+        }
+      } catch (_) {}
+    }
+  }
+  return { keyFile: null, projectId: process.env.GOOGLE_PROJECT_ID || 'zerolensai' };
+}
+
+/**
+ * Creates a Vertex AI OAuth2 GoogleGenAI client bound strictly to the resolved paid service account
+ * (`zerolensai-sa.json`), avoiding both API-key 401s and legacy project billing 403s.
+ */
+async function getMotionVertexClient({ model, locationOverride = null, timeoutMs = 180000 } = {}) {
+  const { keyFile, projectId } = resolveMotionVertexServiceAccount();
+  const location = locationOverride || (model === 'gemini-2.5-flash' || model === 'gemini-2.5-flash-image' ? 'us-central1' : 'global');
+
+  if (keyFile) {
+    const client = new GoogleGenAI({
+      vertexai: true,
+      project: projectId,
+      location,
+      googleAuthOptions: { keyFilename: keyFile },
+      ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+        ? { httpOptions: { timeout: Number(timeoutMs) } }
+        : {}),
+    });
+    return { client, projectId, keyFile, location, authMode: 'vertex-oauth2-sa' };
+  }
+
+  const res = await getVertexGenAIClient({ model, locationOverride, timeoutMs });
+  return { client: res.client, projectId: res.projectId, keyFile: null, location: res.location, authMode: 'vertex-default-sa' };
+}
+
+async function getMotionVertexAccessToken() {
+  const { keyFile, projectId } = resolveMotionVertexServiceAccount();
+  if (keyFile) {
+    const auth = new GoogleAuth({
+      keyFile,
+      scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+    });
+    const client = await auth.getClient();
+    const tokenRes = await client.getAccessToken();
+    const token = tokenRes?.token || tokenRes;
+    if (token) return { token, projectId, keyFile };
+  }
+  const token = await getVertexAccessToken();
+  return { token, projectId, keyFile };
+}
+
 export function createMotionTransferAdapter(deps = {}) {
   const { uploadToR2OrGcs } = deps;
 
@@ -90,7 +158,7 @@ export function createMotionTransferAdapter(deps = {}) {
       `Divide 0.0 to ${durationSec.toFixed(1)}s into contiguous 2-4s mechanical beats, select optimal clean_plate_timestamps, ` +
       `and call submit_motion_analysis with the complete structured telemetry.`;
 
-    const { client } = await getVertexGenAIClient({ model, timeoutMs: 240000 });
+    const { client } = await getMotionVertexClient({ model, timeoutMs: 240000 });
     const response = await client.models.generateContent({
       model,
       contents: [
@@ -181,7 +249,7 @@ export function createMotionTransferAdapter(deps = {}) {
       text: `Inspect these ${imageItems.length} reference photos for ZeroLens mode="${mode}". Call submit_subject_forensics with the complete Identity/Object Lock.`,
     });
 
-    const { client } = await getVertexGenAIClient({ model, timeoutMs: 120000 });
+    const { client } = await getMotionVertexClient({ model, timeoutMs: 120000 });
     const response = await client.models.generateContent({
       model,
       contents: [{ role: 'user', parts }],
@@ -253,7 +321,7 @@ export function createMotionTransferAdapter(deps = {}) {
     for (const vertexModel of candidates) {
       try {
         const locationOverride = vertexModel === 'gemini-2.5-flash-image' ? 'us-central1' : 'global';
-        const { client } = await getVertexGenAIClient({
+        const { client } = await getMotionVertexClient({
           model: vertexModel,
           locationOverride,
           timeoutMs: 120000,
@@ -477,7 +545,7 @@ export function createMotionTransferAdapter(deps = {}) {
     for (const candidateModel of candidates) {
       try {
         const locationOverride = candidateModel === 'gemini-2.5-flash' ? 'us-central1' : 'global';
-        const { client } = await getVertexGenAIClient({ model: candidateModel, locationOverride, timeoutMs: 120000 });
+        const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 120000 });
         const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
         response = await client.models.generateContent({
           model: candidateModel,
@@ -500,11 +568,56 @@ export function createMotionTransferAdapter(deps = {}) {
       } catch (err) {
         lastErr = err;
         console.warn(`[MOTION-TRANSFER] Prompt compiler model ${candidateModel} failed (status=${err?.status || 'err'}), trying fallback:`, err.message);
+        if (err?.status === 429) {
+          await new Promise((r) => setTimeout(r, 2500));
+        }
       }
     }
 
     if (!response) {
-      throw lastErr || new Error('All prompt compiler models failed.');
+      // Unbreakable Stage 4 fallback: synthesize the @Video1/@ImageN timed brief directly from Stage 2 telemetry
+      console.warn('[MOTION-TRANSFER] All Vertex compiler models rate-limited; using deterministic Stage 4 director-brief synthesizer:', lastErr?.message);
+      const tokens = Object.keys(assetManifest || {});
+      const imgTokens = tokens.filter((t) => t.startsWith('@Image'));
+      const firstImg = imgTokens[0] || '@Image1';
+      const idImg = imgTokens[1] || firstImg;
+      const plateTokens = imgTokens.slice(2).join('-') || idImg;
+
+      const lockSummary = subjectForensics?.identity_lock
+        ? [
+            subjectForensics.identity_lock.facial_structure_and_features,
+            subjectForensics.identity_lock.hair,
+            subjectForensics.identity_lock.wardrobe_or_surface,
+            subjectForensics.identity_lock.product_label_and_finish,
+          ]
+            .filter((v) => v && v !== 'N/A')
+            .join('; ')
+        : 'preserve exact subject appearance from reference images';
+
+      const lead =
+        guideType === 'depth_video'
+          ? `@Video1 is a geometric depth-motion guide ONLY — follow its exact body pose, limb timing, and camera trajectory while rendering 100% photorealistic skin, fabric, and lighting (never render depth-map grayscale). Start from ${firstImg} and lock subject identity to ${idImg} (${lockSummary}) inside environment ${plateTokens}.`
+          : mode === 'object_swap'
+          ? `Using @Video1 as base footage and ${firstImg} as the locked starting frame, REPLACE only the target object with ${idImg} (${lockSummary}). Keep actor, hands, finger occlusion, lighting, and background identical to @Video1.`
+          : mode === 'location_swap'
+          ? `Using @Video1 for exact choreography and camera trajectory, start from ${firstImg}, REPLACE the performer with ${idImg} (${lockSummary}), and place them inside the new environment ${plateTokens} with matched perspective and lighting.`
+          : `Using @Video1 for exact choreography, timing, and camera trajectory, start from ${firstImg}, REPLACE the performer completely with ${idImg} (${lockSummary}), and preserve the background set and lighting from ${plateTokens}.`;
+
+      const beats = Array.isArray(motionAnalysis?.beats) && motionAnalysis.beats.length
+        ? motionAnalysis.beats
+            .map(
+              (b) =>
+                `${Number(b.start_sec || 0).toFixed(1)}-${Number(b.end_sec || durationSec).toFixed(1)}s: [${b.framing || 'medium'}] ${b.body_mechanics || 'Follow @Video1 motion'}. Camera: ${b.camera_move || 'match @Video1'}. Physics: ${b.secondary_physics || 'natural cloth inertia and grounded contact shadows'}.`
+            )
+            .join(' ')
+        : `0.0-${Number(durationSec || 8).toFixed(1)}s: Follow the exact body motion, weight shifts, and camera movement of @Video1 with natural cloth inertia and grounded contact shadows.`;
+
+      const light = motionAnalysis?.lighting_profile?.key_direction
+        ? ` Lighting: ${motionAnalysis.lighting_profile.key_direction}, ${motionAnalysis.lighting_profile.color_temp || 'natural'}.`
+        : '';
+      const brief = creativeBrief ? ` Creative direction: ${creativeBrief}.` : '';
+
+      return `${lead} ${beats}${light}${brief}`.trim();
     }
 
     const respParts = response?.candidates?.[0]?.content?.parts || [];
@@ -669,8 +782,7 @@ export function createMotionTransferAdapter(deps = {}) {
     resolution = '720p',
     aspectRatio = 'auto',
   }) {
-    const token = await getVertexAccessToken();
-    const projectId = process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+    const { token, projectId, keyFile } = await getMotionVertexAccessToken();
     const endpoint = `https://aiplatform.googleapis.com/v1beta1/projects/${encodeURIComponent(projectId)}/locations/global/interactions`;
 
     const contentParts = [];
@@ -774,7 +886,7 @@ export function createMotionTransferAdapter(deps = {}) {
               const [bucketName, ...blobParts] = part.uri.slice('gs://'.length).split('/');
               const blobName = blobParts.join('/');
               const gcs = new Storage({
-                keyFilename: process.env.GOOGLE_APPLICATION_CREDENTIALS || undefined,
+                keyFilename: keyFile || process.env.GOOGLE_APPLICATION_CREDENTIALS || undefined,
               });
               const [bytes] = await gcs.bucket(bucketName).file(blobName).download();
               return { videoBuffer: bytes, mimeType };

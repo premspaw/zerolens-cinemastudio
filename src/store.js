@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { applyNodeChanges, applyEdgeChanges, addEdge } from 'reactflow';
 import { getApiUrl } from './config/apiConfig';
 import { supabase } from './lib/supabase';
+import { savePendingLandingDraft, clearPendingLandingDraftStorage } from './utils/landingDraftStorage';
 
 const _profileCache = {};
 const _profileCacheAt = {};
@@ -73,10 +74,20 @@ export const useAppStore = create((set, get) => ({
     setRemixInitialData: (data) => set({ remixInitialData: data }),
     clearRemixInitialData: () => set({ remixInitialData: null }),
 
-    // Landing Page Quick UGC Handoff Draft (Product + Selfie + Auto Language + 8s Talking Script)
+    // Landing Page Quick UGC Handoff Draft (Product + Selfie + Location + Auto Language + Free Trial Sample Video)
     pendingLandingUgcDraft: null,
-    setPendingLandingUgcDraft: (draft) => set({ pendingLandingUgcDraft: draft }),
-    clearPendingLandingUgcDraft: () => set({ pendingLandingUgcDraft: null }),
+    setPendingLandingUgcDraft: (draft) => {
+        if (draft) {
+            void savePendingLandingDraft(draft);
+        } else {
+            void clearPendingLandingDraftStorage();
+        }
+        set({ pendingLandingUgcDraft: draft });
+    },
+    clearPendingLandingUgcDraft: () => {
+        void clearPendingLandingDraftStorage();
+        set({ pendingLandingUgcDraft: null });
+    },
 
     // Projects
     projects: (() => {

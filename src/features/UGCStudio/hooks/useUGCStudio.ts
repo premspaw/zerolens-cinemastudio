@@ -54,6 +54,28 @@ import {
   consumeFreeImage,
   isGptImageModel
 } from '../../../utils/freeTierTracker';
+import {
+  hasPendingLandingDraftFlag,
+  loadPendingLandingDraft,
+} from '../../../utils/landingDraftStorage';
+
+async function sourceToImageAsset(
+  src: string | null | undefined,
+  fallbackName: string
+): Promise<{ url: string; file: File } | null> {
+  if (!src || typeof src !== 'string') return null;
+  try {
+    const resp = await fetch(src);
+    const blob = await resp.blob();
+    const mime = blob.type || 'image/jpeg';
+    const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+    const safeBase = fallbackName.replace(/\.[^.]+$/, '') || 'asset';
+    const file = new File([blob], `${safeBase}.${ext}`, { type: mime });
+    return { url: src, file };
+  } catch {
+    return null;
+  }
+}
 
 import { useUGCAssets } from './useUGCAssets';
 import { useUGCAudio } from './useUGCAudio';
@@ -196,34 +218,15 @@ export function useUGCStudio() {
     setTimeout(() => setToast(null), 2400);
   };
 
-  // Hydrate quick-create UGC draft from LandingPage (Product + Selfie + Optional Location + Language + Ratio + 8s Talking Script)
+  // Landing Page Quick-Create Free Trial Sample Video state
   const pendingLandingUgcDraft = useAppStore((s: any) => s.pendingLandingUgcDraft);
   const clearPendingLandingUgcDraft = useAppStore((s: any) => s.clearPendingLandingUgcDraft);
-  useEffect(() => {
-    if (!pendingLandingUgcDraft) return;
-    const draft = pendingLandingUgcDraft;
-    if (draft.productDataUrl) setProductImg(draft.productDataUrl);
-    if (draft.selfieDataUrl) setCharacterImg(draft.selfieDataUrl);
-    if (draft.locationDataUrl) setLocationImg(draft.locationDataUrl);
-    if (draft.aspectRatio === '9:16' || draft.aspectRatio === '16:9' || draft.aspectRatio === '1:1') {
-      setAspectRatio(draft.aspectRatio);
-      if (draft.aspectRatio === '9:16' || draft.aspectRatio === '16:9') {
-        setThAspectRatio(draft.aspectRatio);
-      }
-    }
-    if (draft.languageCode && draft.languageCode !== 'auto') {
-      useAppStore.getState().setSelectedLanguage?.(draft.languageCode);
-    }
-    setScriptDuration('8 seconds');
-    const langText = draft.language || 'English';
-    const nextPrompt = draft.prompt
-      ? `${draft.prompt} (8s realistic natural talking-head UGC in ${langText}, authentic creator delivery)`
-      : `Create a realistic 8-second talking-head UGC product video in ${langText} showcasing the product naturally.`;
-    setUserPrompt(nextPrompt);
-    clearPendingLandingUgcDraft?.();
-    showToast('Assets loaded for your 8s UGC ad!', 'success');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingLandingUgcDraft]);
+  const [landingTrialStatus, setLandingTrialStatus] = useState<{
+    active: boolean;
+    step: 1 | 2 | 3 | 4;
+    message: string;
+  } | null>(null);
+  const landingDraftHandledRef = useRef<string | null>(null);
 
   const handleApiError = (e: any, context: string) => {
     const errorDetails = {
@@ -406,17 +409,18 @@ export function useUGCStudio() {
   const setUserShorts = useAppStore(state => state.setUserShorts);
   const [adminPassword, setAdminPassword] = useState('');
 
-  const [freeVideoActive, setFreeVideoActive] = useState(() => hasFreeVideoAvailable(currentUserId));
+  const [freeVideoActive, setFreeVideoActive] = useState(() => hasFreeVideoAvailable(currentUserId, userProfile));
   const [freeImagesLeft, setFreeImagesLeft] = useState(() => getFreeImagesRemaining(currentUserId));
 
   useEffect(() => {
     const handleUpdate = () => {
-      setFreeVideoActive(hasFreeVideoAvailable(currentUserId));
+      setFreeVideoActive(hasFreeVideoAvailable(currentUserId, userProfile));
       setFreeImagesLeft(getFreeImagesRemaining(currentUserId));
     };
+    handleUpdate();
     window.addEventListener('zerolens_freetier_updated', handleUpdate);
     return () => window.removeEventListener('zerolens_freetier_updated', handleUpdate);
-  }, [currentUserId]);
+  }, [currentUserId, userProfile]);
 
   const [trainedStrategy, setTrainedStrategy] = useState<string>(() => {
     return localStorage.getItem('ugc_trained_strategy') || '';
@@ -1084,6 +1088,204 @@ export function useUGCStudio() {
     generateVideo,
   };
 
+  // Automated Step-by-Step Guided Sample Video Pipeline when arriving from Home Landing Chat Bar
+  useEffect(() => {
+    let cancelled = false;
+
+    const runLandingSamplePipeline = async () => {
+      if (!currentUserId || currentUserId === 'local_user' || currentUserId === 'anon') {
+        return;
+      }
+
+      let draft = pendingLandingUgcDraft;
+      if (!draft && hasPendingLandingDraftFlag()) {
+        draft = await loadPendingLandingDraft();
+      }
+      if (!draft || cancelled) return;
+
+      const draftFingerprint = `${draft.savedAt || ''}_${draft.productName || ''}_${draft.locationName || ''}_${draft.prompt || ''}`;
+      if (landingDraftHandledRef.current === draftFingerprint) return;
+      landingDraftHandledRef.current = draftFingerprint;
+
+      clearPendingLandingUgcDraft?.();
+
+      setLandingTrialStatus({
+        active: true,
+        step: 1,
+        message: 'Step 1/3 · Loading & scanning your uploaded image and location...',
+      });
+
+      const validRatio: '9:16' | '16:9' | '1:1' =
+        draft.aspectRatio === '16:9' || draft.aspectRatio === '1:1' ? draft.aspectRatio : '9:16';
+      const thRatio: '9:16' | '16:9' = validRatio === '16:9' ? '16:9' : '9:16';
+      const langLabel = draft.language || 'English';
+
+      setAspectRatio(validRatio);
+      setThAspectRatio(thRatio);
+      setScriptDuration('10 seconds');
+      setDurationSeconds('10');
+      setVideoResolution('720p');
+      setVideoGenMode('omni-flash-1.2');
+      setLanguage(langLabel);
+      if (draft.languageCode && draft.languageCode !== 'auto') {
+        useAppStore.getState().setSelectedLanguage?.(draft.languageCode);
+      }
+
+      ugcCtxRef.current.aspectRatio = validRatio;
+      ugcCtxRef.current.thAspectRatio = thRatio;
+      ugcCtxRef.current.scriptDuration = '10 seconds';
+      ugcCtxRef.current.durationSeconds = '10';
+      ugcCtxRef.current.videoResolution = '720p';
+      ugcCtxRef.current.videoGenMode = 'omni-flash-1.2';
+      ugcCtxRef.current.language = langLabel;
+
+      // Convert Base64 / URLs into genuine { url, file } ImageAssets so Sidebar, Product Scan & Omni Video work cleanly
+      const [prodAsset, charAsset, locAsset] = await Promise.all([
+        sourceToImageAsset(draft.productDataUrl, draft.productName || 'product'),
+        sourceToImageAsset(draft.selfieDataUrl, draft.selfieName || 'creator'),
+        sourceToImageAsset(draft.locationDataUrl, draft.locationName || 'location'),
+      ]);
+      if (cancelled) return;
+
+      if (prodAsset) {
+        setProductImg(prodAsset);
+        ugcCtxRef.current.productImg = prodAsset;
+      }
+      if (charAsset) {
+        setCharacterImg(charAsset);
+        ugcCtxRef.current.characterImg = charAsset;
+      }
+      if (locAsset) {
+        setLocationImg(locAsset);
+        ugcCtxRef.current.locationImg = locAsset;
+      }
+
+      // Step 1: Analyze Product & Location in parallel
+      const [prodScanRes, locScanRes] = await Promise.allSettled([
+        prodAsset ? runProductAnalysis(prodAsset) : Promise.resolve(null),
+        locAsset ? analyzeLocation(locAsset.file) : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+
+      const scannedLocText =
+        locScanRes.status === 'fulfilled' && typeof locScanRes.value === 'string'
+          ? locScanRes.value.trim()
+          : '';
+      const scannedProdObj =
+        prodScanRes.status === 'fulfilled' && prodScanRes.value ? prodScanRes.value : null;
+      const formattedProdText = scannedProdObj
+        ? formatProductKnowledge(scannedProdObj, ugcCtxRef.current.productDetails || '')
+        : ugcCtxRef.current.productDetails || '';
+
+      if (formattedProdText) {
+        ugcCtxRef.current.productDetails = formattedProdText;
+      }
+      if (scannedLocText) {
+        setLocationDetails(scannedLocText);
+        ugcCtxRef.current.locationDetails = scannedLocText;
+      }
+
+      // Step 2: Generate tailored 10-second spoken script & visual cue
+      const baseBrief = draft.prompt
+        ? `${draft.prompt}.`
+        : 'Create a realistic, high-converting 10-second talking-head UGC sample video naturally showcasing the product.';
+      const locDirective = scannedLocText
+        ? ` Setting / Location: ${scannedLocText}.`
+        : locAsset
+          ? ' Place the creator naturally inside the uploaded location background.'
+          : '';
+      const enrichedUserPrompt = `${baseBrief}${locDirective} Deliver naturally in ${langLabel} within one 10-second clip.`;
+
+      setUserPrompt(enrichedUserPrompt);
+      ugcCtxRef.current.userPrompt = enrichedUserPrompt;
+
+      setLandingTrialStatus({
+        active: true,
+        step: 2,
+        message: `Step 2/3 · Writing 10s ${langLabel} script & scene direction...`,
+      });
+
+      try {
+        await generateScript();
+      } catch (err) {
+        console.warn('[LandingSamplePipeline] Script generation fallback:', err);
+      }
+      if (cancelled) return;
+
+      // Ensure fallback dialogue & scene prompt if script generation returned empty
+      const latestScenes = ugcCtxRef.current.scenes || [];
+      if (!latestScenes[0]?.text && !ugcCtxRef.current.script) {
+        const prodTitle = scannedProdObj?.productName || draft.productName || 'this product';
+        const fallbackDialogue = draft.prompt
+          ? draft.prompt.slice(0, 160)
+          : `Honestly, ${prodTitle} completely upgraded my daily routine — look at the quality right out of the box, you have to try it!`;
+        const fallbackVisual = `Natural handheld smartphone UGC shot of a relatable creator showcasing ${prodTitle}${scannedLocText ? ` in ${scannedLocText}` : ''}, speaking directly to camera with authentic energy.`;
+        const fallbackScene: Scene = {
+          id: '1',
+          text: fallbackDialogue,
+          prompt: fallbackVisual,
+          visualCue: fallbackVisual,
+          isApproved: true,
+          timestamp: '[0:00 - 0:10]',
+          label: 'HOOK',
+        };
+        setScript(fallbackDialogue);
+        setScenes([fallbackScene]);
+        setVideoPrompt(fallbackVisual);
+        ugcCtxRef.current.script = fallbackDialogue;
+        ugcCtxRef.current.scenes = [fallbackScene];
+        ugcCtxRef.current.videoPrompt = fallbackVisual;
+      }
+
+      // Step 3: Auto-render the 1 Free Trial Sample Video (only when eligible so we never auto-spend paid credits)
+      const latestProfile = useAppStore.getState().userProfile || ugcCtxRef.current.userProfile;
+      const canAutoRenderFreeSample =
+        isAdmin ||
+        isGlobalAdmin ||
+        hasFreeVideoAvailable(currentUserId, latestProfile);
+
+      if (draft.autoGenerateSample !== false && canAutoRenderFreeSample) {
+        setLandingTrialStatus({
+          active: true,
+          step: 3,
+          message: 'Step 3/3 · Rendering your Free Trial Sample Video (10s · 0₹)...',
+        });
+        if (ugcCtxRef.current.isMobile) {
+          setMobileTab('gallery');
+        }
+        const sceneZeroPrompt =
+          ugcCtxRef.current.scenes?.[0]?.prompt ||
+          ugcCtxRef.current.videoPrompt ||
+          enrichedUserPrompt;
+        const sampleMotionPrompt = `${sceneZeroPrompt}${scannedLocText ? ` Location Setting: ${scannedLocText}.` : locAsset ? ' Keep the background strictly consistent with the uploaded location reference image.' : ''}`;
+
+        await generateVideo(sampleMotionPrompt, undefined, 10);
+        if (cancelled) return;
+
+        setLandingTrialStatus({
+          active: false,
+          step: 4,
+          message: 'Your Free Trial Sample Video is ready below!',
+        });
+        setTimeout(() => {
+          setLandingTrialStatus((prev) => (prev?.step === 4 ? null : prev));
+        }, 10000);
+      } else {
+        setLandingTrialStatus({
+          active: false,
+          step: 4,
+          message: 'Assets & 10s script loaded! Click Generate Video to render with Shorts.',
+        });
+      }
+    };
+
+    void runLandingSamplePipeline();
+    return () => {
+      cancelled = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingLandingUgcDraft, currentUserId]);
+
   const contextValue: UGCContextType = {
     currentUserId,
     isGlobalAdmin,
@@ -1410,7 +1612,9 @@ export function useUGCStudio() {
     setIsTimelineOpen,
     isExtractingPrompts,
     generateScript,
-    generateVoice
+    generateVoice,
+    landingTrialStatus,
+    setLandingTrialStatus,
   };
 }
 

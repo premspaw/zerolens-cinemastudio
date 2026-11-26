@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { resolveUrl } from '../../../../config/apiConfig';
 import {
-  SHOWCASE_CHARACTERS,
   LOADING_STATUSES,
   LOCATION_LOADING_STATUSES,
   PROP_LOADING_STATUSES,
@@ -15,7 +14,6 @@ export function useTurntableState({
   gallery = [],
 }) {
   const [stageView, setStageView] = useState('spatial');
-  const [orbitSource, setOrbitSource] = useState('gallery');
   const [activeCardIndex, setActiveCardIndex] = useState(0);
   const [isExpanded, setIsExpanded] = useState(false);
   const [inpaintOpen, setInpaintOpen] = useState(false);
@@ -24,14 +22,15 @@ export function useTurntableState({
   const [statusIndex, setStatusIndex] = useState(0);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
 
-  const activeStatuses = activeMode === 'location'
-    ? LOCATION_LOADING_STATUSES
-    : activeMode === 'prop'
-    ? PROP_LOADING_STATUSES
-    : LOADING_STATUSES;
+  const activeStatuses =
+    activeMode === 'location'
+      ? LOCATION_LOADING_STATUSES
+      : activeMode === 'prop'
+      ? PROP_LOADING_STATUSES
+      : LOADING_STATUSES;
 
   useEffect(() => {
-    if (!generating) return;
+    if (!generating) return undefined;
     setStatusIndex(0);
     const interval = setInterval(() => {
       setStatusIndex((prev) => (prev + 1) % activeStatuses.length);
@@ -39,35 +38,55 @@ export function useTurntableState({
     return () => clearInterval(interval);
   }, [generating, activeStatuses]);
 
-  const userGalleryItems = (gallery && gallery.length > 0)
-    ? gallery.map((item, idx) => ({
-        id: item.id || `gallery-item-${idx}`,
-        name: item.character_name || (item.type === 'location' ? 'Cinematic Location' : item.type === 'prop' ? 'Studio Prop' : 'Character Sheet'),
-        role: item.style || (item.type === 'location' ? '16:9 Establishing Shot' : item.type === 'prop' ? 'Isolated Studio Finish' : '3-Panel Turnaround'),
-        archetype: (item.type || 'SHEET').toUpperCase(),
-        image: resolveUrl(item.output_url),
-        prompt: item.prompt || '',
-        isUserGen: true
-      }))
-    : [];
+  const activeOrbitCards =
+    gallery && gallery.length > 0
+      ? gallery
+          .filter((item) => item?.output_url)
+          .slice(0, 12)
+          .map((item, idx) => ({
+            id: item.id || `gallery-item-${idx}`,
+            name:
+              item.character_name ||
+              (item.type === 'LOCATION'
+                ? 'Cinematic Location'
+                : item.type === 'OBJECT'
+                ? 'Studio Prop'
+                : 'Character Sheet'),
+            role:
+              item.style ||
+              (item.type === 'LOCATION'
+                ? '16:9 Establishing Plate'
+                : item.type === 'OBJECT'
+                ? 'Isolated Studio Prop'
+                : '3-Panel Turnaround'),
+            archetype: (item.type || 'SHEET').toUpperCase(),
+            image: resolveUrl(item.output_url),
+            prompt: item.prompt || '',
+            isUserGen: true,
+          }))
+      : [];
 
-  const activeOrbitCards = (orbitSource === 'gallery' && userGalleryItems.length > 0)
-    ? userGalleryItems.slice(0, 8)
-    : SHOWCASE_CHARACTERS;
+  const cardCount = activeOrbitCards.length;
 
-  const cardCount = activeOrbitCards.length || 4;
+  useEffect(() => {
+    if (activeCardIndex >= cardCount && cardCount > 0) {
+      setActiveCardIndex(0);
+    }
+  }, [cardCount, activeCardIndex]);
 
   const handlePrevCard = () => {
+    if (cardCount <= 1) return;
     setActiveCardIndex((prev) => (prev > 0 ? prev - 1 : cardCount - 1));
   };
 
   const handleNextCard = () => {
+    if (cardCount <= 1) return;
     setActiveCardIndex((prev) => (prev < cardCount - 1 ? prev + 1 : 0));
   };
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (generatedImage || generating) return;
+      if (generatedImage || generating || cardCount <= 1) return;
       if (e.key === 'ArrowLeft') {
         setActiveCardIndex((prev) => (prev > 0 ? prev - 1 : cardCount - 1));
       }
@@ -89,8 +108,8 @@ export function useTurntableState({
   const handleMouseMove = (e) => {
     if (!generatedImage) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width - 0.5) * 12;
-    const y = ((e.clientY - rect.top) / rect.height - 0.5) * -12;
+    const x = ((e.clientX - rect.left) / rect.width - 0.5) * 9;
+    const y = ((e.clientY - rect.top) / rect.height - 0.5) * -9;
     setTilt({ x, y });
   };
 
@@ -101,8 +120,6 @@ export function useTurntableState({
   return {
     stageView,
     setStageView,
-    orbitSource,
-    setOrbitSource,
     activeCardIndex,
     setActiveCardIndex,
     isExpanded,
@@ -115,7 +132,6 @@ export function useTurntableState({
     statusIndex,
     tilt,
     activeStatuses,
-    userGalleryItems,
     activeOrbitCards,
     cardCount,
     handlePrevCard,

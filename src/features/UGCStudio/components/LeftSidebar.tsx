@@ -35,8 +35,8 @@ export default function LeftSidebar() {
         className={cn(
           "h-full flex flex-col relative z-[45]",
           isMobile
-            ? "w-full flex-1 min-h-0 overflow-hidden bg-neutral-950"
-            : "w-auto overflow-hidden border-r border-white/[0.07] bg-neutral-900/90"
+            ? "w-full flex-1 min-h-0 overflow-hidden bg-[#080A0F]"
+            : "w-auto overflow-hidden border-r border-white/[0.09] bg-gradient-to-b from-[#111520] to-[#0A0C12] shadow-[12px_0_36px_rgba(0,0,0,0.45)]"
         )}
         style={{ minWidth: 0, willChange: isMobile ? 'opacity' : 'width, opacity', transform: 'translateZ(0)' }}
       >

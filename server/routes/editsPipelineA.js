@@ -86,6 +86,7 @@ import { renderServerSideStoryMp4 } from './edits/storyteller/storytellerRender.
 export { renderServerSideStoryMp4 };
 import { estimateTokensFromText, buildTokenUsage, addTokenUsage } from './edits/shared/tokenUsage.js';
 import { calculateVertexShortsCost, Z_STUDIO_MARGIN_MULTIPLIER } from '../lib/vertexTokenPricing.js';
+import { warmGpuWorker } from '../lib/gpuAcceleration.js';
 
 export { estimateTokensFromText, buildTokenUsage, addTokenUsage };
 import {
@@ -1147,16 +1148,26 @@ export async function handleGenerateSparkCode(req, res, deps = {}) {
       format: resolvedFormat,
     });
 
+    // Pre-warm the scale-to-zero GPU render worker while the LLM writes the animation TSX (~20–35s head start)
+    warmGpuWorker();
+
     const isEditorialNoCharFormat =
       resolvedFormat === 'newsroom' ||
       resolvedFormat === 'minimal' ||
       req.body?.customStyle?.decorativePolicy === 'none';
+
+    // Stage 1 (/api/generate) already runs deepResearchCharacterAndWorld and stores either an
+    // object or explicit `null` on `storyboard.characterBible`. Only run research here when
+    // `/api/code` was called standalone without a Stage-1 storyboard check (saves 4–9s).
+    const stage1AlreadyCheckedCharacter = Boolean(
+      storyboard && typeof storyboard === 'object' && Object.prototype.hasOwnProperty.call(storyboard, 'characterBible')
+    );
     const hasExistingCharacterBible = Boolean(
       storyboard?.characterBible && typeof storyboard.characterBible === 'object'
     );
     const characterBible = hasExistingCharacterBible
       ? storyboard.characterBible
-      : isEditorialNoCharFormat
+      : (isEditorialNoCharFormat || stage1AlreadyCheckedCharacter)
       ? null
       : await deepResearchCharacterAndWorld({
           deps,

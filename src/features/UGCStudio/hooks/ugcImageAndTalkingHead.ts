@@ -50,6 +50,7 @@ import {
 import {
   hasFreeVideoAvailable,
   consumeFreeVideo,
+  resetFreeVideo,
   getFreeImagesRemaining,
   consumeFreeImage,
   isGptImageModel
@@ -866,7 +867,7 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
     if (!thScript.trim()) { showToast('Add a script / hook for the talking head.', 'error'); return; }
 
     const unitCost = getCurrentCost(false);
-    const isFreeVideoEligible = !isAdmin && !isGlobalAdmin && hasFreeVideoAvailable(currentUserId);
+    const isFreeVideoEligible = !isAdmin && !isGlobalAdmin && hasFreeVideoAvailable(currentUserId, ctxRef.current.userProfile);
     if (!isAdmin && !isGlobalAdmin) {
       if (isFreeVideoEligible) {
         consumeFreeVideo(currentUserId);
@@ -946,13 +947,14 @@ export function createUGCImageAndTalkingHeadActions(ctxRef: React.MutableRefObje
             image: imageToSend || undefined,
             audio: audioToSend,
             motionPrompt: talkingPrompt,
-            duration: parseInt(thDuration),
+            duration: isFreeVideoEligible ? Math.min(10, parseInt(thDuration) || 10) : parseInt(thDuration),
             aspectRatio: thAspectRatio,
-            resolution: videoResolution,
+            resolution: isFreeVideoEligible ? '720p' : videoResolution,
             model: 'gemini-omni-1.2-flash',
             userId: currentUserId,
             generateAudio: true,
-            creditReason: 'veo_fast'
+            creditReason: isFreeVideoEligible ? 'free_trial_sample_video' : 'veo_fast',
+            freeTrialSample: isFreeVideoEligible
           })
         });
 

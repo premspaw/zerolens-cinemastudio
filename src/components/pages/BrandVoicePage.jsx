@@ -1,9 +1,25 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  Check, Upload, X, Sparkles, Copy, Download, Globe, Instagram,
-  MapPin, Phone, User, Palette, Fingerprint, Save, Loader2, Wand2
+  Check,
+  Upload,
+  X,
+  Copy,
+  Download,
+  Globe,
+  Instagram,
+  MapPin,
+  Phone,
+  User,
+  Palette,
+  Save,
+  Loader2,
+  Wand2,
+  SlidersHorizontal,
+  Eye,
+  Store,
+  Sparkles,
 } from 'lucide-react';
+import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
 import { supabase } from '../../lib/supabase';
 import { getApiUrl } from '../../config/apiConfig';
@@ -13,57 +29,31 @@ import {
   normalizeBrandIdentity,
 } from '../../lib/brandIdentity';
 
-const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
-
-const TONE_PRESETS = [
-  'Bold & Cinematic',
-  'Minimal & Luxury',
-  'Warm & Authentic',
-  'Playful & Viral',
-  'Editorial & Sharp',
+const SPEAKING_STYLES = [
+  'Friendly & Warm',
+  'Clean & Modern',
+  'Bold & Energetic',
+  'Luxury & Premium',
+  'Fun & Casual',
+  'Professional & Clear',
 ];
 
-const COLOR_PRESETS = [
-  { hex: '#C8F135', label: 'Studio Lime' },
-  { hex: '#D4AF37', label: 'Gold' },
-  { hex: '#38BDF8', label: 'Electric Blue' },
-  { hex: '#FF6B35', label: 'Coral' },
-  { hex: '#A855F7', label: 'Violet' },
-  { hex: '#10B981', label: 'Emerald' },
-  { hex: '#F43F5E', label: 'Rose' },
-  { hex: '#F59E0B', label: 'Amber' },
+const COLOR_SWATCHES = [
+  { hex: '#D5FF40', label: 'Lime' },
+  { hex: '#38BDF8', label: 'Sky Blue' },
+  { hex: '#10B981', label: 'Green' },
+  { hex: '#F59E0B', label: 'Gold' },
+  { hex: '#F43F5E', label: 'Coral Red' },
+  { hex: '#A855F7', label: 'Purple' },
+  { hex: '#FF6B35', label: 'Orange' },
+  { hex: '#FFFFFF', label: 'White' },
 ];
-
-function CompactField({ label, done, children, className = '' }) {
-  return (
-    <div
-      className={`rounded-xl border p-2.5 bg-gradient-to-b from-[#161A26] via-[#11141E] to-[#0C0E16] shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_6px_16px_rgba(0,0,0,0.4)] transition-colors ${
-        done ? 'border-[#c8f135]/40' : 'border-white/[0.09]'
-      } ${className}`}
-    >
-      <div className="flex items-center justify-between mb-1.5 gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-neutral-300 truncate">
-          {label}
-        </span>
-        <span
-          className={`size-4 rounded-full border flex items-center justify-center shrink-0 transition-all ${
-            done
-              ? 'border-[#c8f135] bg-[#c8f135] text-black'
-              : 'border-white/20 bg-white/[0.03]'
-          }`}
-        >
-          {done && <Check className="size-2.5" strokeWidth={3} />}
-        </span>
-      </div>
-      {children}
-    </div>
-  );
-}
 
 export default function BrandVoicePage() {
   const { userProfile } = useAppStore();
   const fileInputRef = useRef(null);
 
+  const [mobilePane, setMobilePane] = useState('edit');
   const [brandName, setBrandName] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [logoPreview, setLogoPreview] = useState('');
@@ -104,7 +94,8 @@ export default function BrandVoicePage() {
           const cr = Math.max(0, Math.min(255, Math.round(r / 24) * 24));
           const cg = Math.max(0, Math.min(255, Math.round(g / 24) * 24));
           const cb = Math.max(0, Math.min(255, Math.round(b / 24) * 24));
-          const hex = '#' + ((1 << 24) + (cr << 16) + (cg << 8) + cb).toString(16).slice(1).toUpperCase();
+          const hex =
+            '#' + ((1 << 24) + (cr << 16) + (cg << 8) + cb).toString(16).slice(1).toUpperCase();
           colorsMap.set(hex, (colorsMap.get(hex) || 0) + 1);
         }
         const sorted = Array.from(colorsMap.entries())
@@ -112,7 +103,7 @@ export default function BrandVoicePage() {
           .map((e) => e[0]);
         setScannedPalette(sorted.slice(0, 6));
       } catch {
-        // Cross-origin canvas taint safe ignore
+        // Ignore cross-origin canvas error
       }
     };
 
@@ -147,25 +138,9 @@ export default function BrandVoicePage() {
     if (bv.website) setWebsite(bv.website);
   }, [userProfile]);
 
-  const doneBrandName = brandName.trim().length > 0;
-  const doneLogo = logoUrl.length > 0;
-  const doneTagline = tagline.trim().length > 0;
-  const doneTone = tone.trim().length > 0;
-  const doneFounderName = founderName.trim().length > 0;
-  const donePhoneNumber = phoneNumber.trim().length > 0;
-  const doneAddress = address.trim().length > 0;
-  const doneWhatTheyDo = whatTheyDo.trim().length > 10;
-  const doneBrandColor = /^#([0-9A-Fa-f]{6})$/.test(brandColor.trim());
-  const doneInstagram = instagramHandle.trim().length > 0;
-  const doneWebsite = website.trim().length > 0;
-
-  const activeAccent = doneBrandColor ? brandColor.trim().toUpperCase() : '#C8F135';
-
-  const completedCount = [
-    doneBrandName, doneLogo, doneTagline, doneTone, doneFounderName,
-    donePhoneNumber, doneAddress, doneWhatTheyDo, doneBrandColor, doneInstagram, doneWebsite
-  ].filter(Boolean).length;
-  const progress = Math.round((completedCount / 11) * 100);
+  const hasBrandName = brandName.trim().length > 0;
+  const validHexColor = /^#([0-9A-Fa-f]{6})$/.test(brandColor.trim());
+  const activeAccent = validHexColor ? brandColor.trim().toUpperCase() : '#D5FF40';
 
   const liveBrand = useMemo(
     () =>
@@ -182,15 +157,35 @@ export default function BrandVoicePage() {
         instagramHandle,
         website,
       }),
-    [brandName, tagline, logoUrl, brandColor, whatTheyDo, tone, founderName, phoneNumber, address, instagramHandle, website]
+    [
+      brandName,
+      tagline,
+      logoUrl,
+      brandColor,
+      whatTheyDo,
+      tone,
+      founderName,
+      phoneNumber,
+      address,
+      instagramHandle,
+      website,
+    ]
   );
 
   const promptVariable = useMemo(() => buildBrandPromptVariable(liveBrand), [liveBrand]);
 
+  // Include any previously saved custom tone so the user sees it selected
+  const styleChoices = useMemo(() => {
+    if (tone && !SPEAKING_STYLES.includes(tone)) {
+      return [tone, ...SPEAKING_STYLES];
+    }
+    return SPEAKING_STYLES;
+  }, [tone]);
+
   const handleExtractFromWebsite = async () => {
     const targetUrl = website.trim();
     if (!targetUrl) {
-      useAppStore.getState().showToast?.('Enter a website URL first (e.g. zerolens.in)', 'info');
+      useAppStore.getState().showToast?.('Type your website link first (for example: myshop.com)', 'info');
       return;
     }
     setExtracting(true);
@@ -202,7 +197,7 @@ export default function BrandVoicePage() {
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.success) {
-        throw new Error(data.error || 'Could not extract brand info from website.');
+        throw new Error(data.error || 'Could not read brand details from that website.');
       }
       const b = data.brand || {};
       if (b.brandName) setBrandName(b.brandName);
@@ -216,9 +211,11 @@ export default function BrandVoicePage() {
         setLogoUrl(b.logoUrl);
         setLogoPreview(b.logoUrl);
       }
-      useAppStore.getState().showToast?.(`Extracted brand details from ${b.brandName || targetUrl}!`, 'success');
+      useAppStore
+        .getState()
+        .showToast?.(`Imported details from ${b.brandName || targetUrl}`, 'success');
     } catch (err) {
-      useAppStore.getState().showToast?.(err?.message || 'Website extraction failed.', 'error');
+      useAppStore.getState().showToast?.(err?.message || 'Website import failed.', 'error');
     } finally {
       setExtracting(false);
     }
@@ -248,11 +245,16 @@ export default function BrandVoicePage() {
       console.error('Logo upload failed:', err);
     } finally {
       setUploading(false);
+      e.target.value = '';
     }
   };
 
   const handleSave = async () => {
     if (!userProfile?.id) return;
+    if (!hasBrandName) {
+      useAppStore.getState().showToast?.('Enter your brand or business name first.', 'warning');
+      return;
+    }
     setSaving(true);
     const payload = {
       ...(userProfile.brand_voice || {}),
@@ -280,263 +282,206 @@ export default function BrandVoicePage() {
         metadata: { ...(userProfile.metadata || {}), brand_voice: payload },
       });
       setSaved(true);
-      useAppStore.getState().showToast?.('Brand Identity saved & ready as variable!', 'success');
+      useAppStore.getState().showToast?.('Brand saved! Ready across all studios.', 'success');
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       console.error('Save failed:', err);
-      useAppStore.getState().showToast?.(`Save failed: ${err.message}`, 'error');
+      useAppStore.getState().showToast?.(`Could not save: ${err.message}`, 'error');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleCopyVariable = async () => {
+  const handleCopySummary = async () => {
     if (!promptVariable) return;
     try {
       await navigator.clipboard.writeText(promptVariable);
       setCopiedVar(true);
-      useAppStore.getState().showToast?.('Brand prompt variable copied!', 'success');
+      useAppStore.getState().showToast?.('Brand summary copied.', 'success');
       setTimeout(() => setCopiedVar(false), 2200);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
   };
 
-  const inputClass =
-    'w-full bg-[#090B11] border border-white/[0.1] focus:border-[#c8f135]/60 rounded-lg px-2.5 py-1.5 text-[16px] sm:text-xs text-white placeholder-neutral-500 outline-none shadow-[inset_0_2px_5px_rgba(0,0,0,0.6)] transition-colors';
+  const inputStyle =
+    'w-full bg-[#07090D] border border-white/[0.1] focus:border-[#D5FF40]/70 rounded-xl px-3.5 py-2.5 text-base sm:text-xs text-white placeholder:text-[#6B7280] outline-none shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] transition-colors';
 
   return (
-    <div className="relative min-h-full lg:h-[calc(100vh-56px)] lg:overflow-hidden w-full bg-[#07080D] text-white font-sans flex flex-col">
-      {/* 3D Perspective Studio Backdrop */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        <div
-          className="absolute -top-24 left-1/2 -translate-x-1/2 w-[720px] h-[340px] rounded-full blur-[130px] opacity-[0.15] transition-colors duration-700"
-          style={{ backgroundColor: activeAccent }}
-        />
-        <div
-          className="absolute bottom-0 inset-x-0 h-[40vh] opacity-25"
-          style={{
-            backgroundImage: 'radial-gradient(circle, rgba(255,255,255,0.16) 1px, transparent 1px)',
-            backgroundSize: '24px 24px',
-            transform: 'perspective(680px) rotateX(62deg)',
-            transformOrigin: 'bottom center',
-            maskImage: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
-            WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
-          }}
-        />
+    <div className="flex flex-col h-full bg-[#080A0F] text-white overflow-hidden font-sans">
+      {/* Mobile Switcher (< lg): Edit Brand | Live Card */}
+      <div className="lg:hidden px-3 py-2 border-b border-white/[0.08] bg-[#0B0D14] shrink-0">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">
+          <button
+            type="button"
+            onClick={() => setMobilePane('edit')}
+            className={cn(
+              'py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+              mobilePane === 'edit'
+                ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#769412]'
+                : 'text-[#9CA3AF] hover:text-white'
+            )}
+          >
+            <SlidersHorizontal className="size-4" />
+            <span>Edit Brand</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('preview')}
+            className={cn(
+              'py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
+              mobilePane === 'preview'
+                ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#769412]'
+                : 'text-[#9CA3AF] hover:text-white'
+            )}
+          >
+            <Eye className="size-4" />
+            <span>Live Card</span>
+          </button>
+        </div>
       </div>
 
-      {/* Single-Screen Desktop Cockpit Container */}
-      <div className="relative z-10 max-w-[1380px] w-full mx-auto flex-1 min-h-0 flex flex-col px-4 sm:px-5 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:pb-4 gap-3">
-        {/* TOP HEADER BAR — Big White Title + Progress + Save */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="size-10 rounded-2xl bg-gradient-to-b from-[#252D14] to-[#13170B] border border-[#c8f135]/45 flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_8px_20px_rgba(200,241,53,0.16)] shrink-0">
-              <Fingerprint className="size-5 text-[#d9ff52]" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-none truncate">
-                Define your brand DNA.
-              </h1>
-              <p className="text-[11px] sm:text-xs text-neutral-400 mt-1 truncate">
-                Paste your website to auto-extract or customize your live{' '}
-                <span className="font-mono text-[#e6ff70]">BRAND_IDENTITY</span> variable.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="hidden sm:block px-3 py-1.5 rounded-xl border border-white/[0.1] bg-[#10131C] min-w-[140px]">
-              <div className="flex items-center justify-between text-[9.5px] font-mono font-bold uppercase text-neutral-400 mb-1">
-                <span>Strength</span>
-                <span className="text-[#e6ff70] tabular-nums">{progress}%</span>
+      {/* Main Split Studio Layout */}
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
+        {/* LEFT PANEL: Simple, Plain-Language Brand Setup */}
+        <aside
+          className={cn(
+            mobilePane === 'edit' ? 'flex' : 'hidden',
+            'lg:flex w-full lg:w-[440px] border-r border-white/[0.08] bg-gradient-to-b from-[#10131D] to-[#0A0C12] shadow-[12px_0_36px_rgba(0,0,0,0.45)] flex-col flex-1 lg:flex-none min-h-0 shrink-0 z-10'
+          )}
+        >
+          {/* Scrollable Form */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 custom-scrollbar">
+            {/* 1. Quick Import From Website */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label htmlFor="bv-website-input" className="text-xs font-bold text-white">
+                  Import From Your Website
+                </label>
+                <span className="text-[11px] text-[#8E95A8]">Fastest way</span>
               </div>
-              <div className="h-1 w-full rounded-full bg-black/70 overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-500"
-                  style={{ width: `${progress}%`, backgroundColor: activeAccent }}
-                />
-              </div>
-            </div>
 
-            <motion.button
-              type="button"
-              whileHover={{ y: -1, scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              transition={SPRING}
-              onClick={handleSave}
-              disabled={saving || !doneBrandName}
-              className={`h-10 px-5 rounded-xl font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer w-full sm:w-auto ${
-                doneBrandName
-                  ? 'bg-gradient-to-b from-[#dcff57] to-[#b2db1d] text-[#090B0E] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_8px_22px_rgba(200,241,53,0.28)]'
-                  : 'bg-white/[0.06] border border-white/10 text-neutral-500 cursor-not-allowed'
-              }`}
-            >
-              {saving ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : saved ? (
-                <Check className="size-3.5" strokeWidth={3} />
-              ) : (
-                <Save className="size-3.5" />
-              )}
-              <span>{saved ? 'Saved!' : saving ? 'Saving...' : 'Save Brand'}</span>
-            </motion.button>
-          </div>
-        </div>
-
-        {/* MAIN 12-COL ONE-PAGE GRID (ZERO SCROLL ON DESKTOP) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 flex-1 min-h-0">
-          {/* LEFT 7 COLS: WEBSITE EXTRACTOR + COMPACT 3D FORM COCKPIT */}
-          <div className="lg:col-span-7 flex flex-col gap-2.5 min-h-0">
-            {/* Smart Website Auto-Extract Bar */}
-            <div className="rounded-2xl border border-[#c8f135]/30 bg-gradient-to-r from-[#1A2013] via-[#131722] to-[#11141E] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.45)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-              <div className="relative flex-1 min-w-0">
-                <Globe className="size-3.5 text-[#c8f135] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="url"
-                  value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleExtractFromWebsite();
-                    }
-                  }}
-                  placeholder="Enter your website URL (e.g. zerolens.in) to auto-extract brand data..."
-                  className="w-full h-9 bg-[#090B11] border border-white/[0.12] focus:border-[#c8f135]/65 rounded-xl pl-8 pr-3 text-[16px] sm:text-xs text-white placeholder-neutral-400 outline-none shadow-[inset_0_2px_6px_rgba(0,0,0,0.65)]"
-                />
-              </div>
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.97 }}
-                transition={SPRING}
-                onClick={handleExtractFromWebsite}
-                disabled={extracting || !website.trim()}
-                className="h-9 px-4 rounded-xl bg-gradient-to-b from-[#dcff57] to-[#b2db1d] text-[#090B0E] font-extrabold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_14px_rgba(200,241,53,0.25)] disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                {extracting ? (
-                  <>
-                    <Loader2 className="size-3.5 animate-spin" />
-                    <span>Scanning...</span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="size-3.5" />
-                    <span>Extract Brand</span>
-                  </>
-                )}
-              </motion.button>
-            </div>
-
-            {/* Row 1: Brand Name + Tagline */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
-              <CompactField label="Brand Name" done={doneBrandName}>
-                <input
-                  type="text"
-                  value={brandName}
-                  onChange={(e) => setBrandName(e.target.value)}
-                  placeholder="e.g. ZeroLens"
-                  className={inputClass}
-                />
-              </CompactField>
-              <CompactField label="Tagline" done={doneTagline}>
-                <input
-                  type="text"
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                  placeholder="e.g. Direct without a camera"
-                  className={inputClass}
-                />
-              </CompactField>
-            </div>
-
-            {/* Row 2: What You Do (flex-1 so it fills neatly) */}
-            <CompactField label="What Your Brand Does" done={doneWhatTheyDo} className="shrink-0">
-              <textarea
-                value={whatTheyDo}
-                onChange={(e) => setWhatTheyDo(e.target.value)}
-                placeholder="Paste your website above to auto-fill, or describe your product & audience in 1–2 sentences..."
-                rows={2}
-                className={`${inputClass} resize-none leading-relaxed`}
-              />
-            </CompactField>
-
-            {/* Row 3: Brand Voice & Tone */}
-            <CompactField label="Voice & Tone" done={doneTone} className="shrink-0">
-              <div className="flex flex-wrap gap-1.5">
-                {TONE_PRESETS.map((preset) => {
-                  const active = tone === preset;
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setTone(preset)}
-                      className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition active:scale-95 cursor-pointer ${
-                        active
-                          ? 'bg-gradient-to-b from-[#2A3318] to-[#141A0C] text-[#e6ff70] border-[#c8f135]/60'
-                          : 'bg-[#090B11] border-white/[0.1] text-neutral-300 hover:text-white hover:border-white/25'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  );
-                })}
-              </div>
-            </CompactField>
-
-            {/* Row 4: Logo + Brand Color */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
-              <CompactField label="Brand Logo" done={doneLogo}>
-                <div className="flex items-center gap-2.5">
-                  {logoPreview ? (
-                    <div className="relative size-11 rounded-lg overflow-hidden border border-white/15 shrink-0 bg-[#090B11]">
-                      <img src={logoPreview} alt="Logo" className="w-full h-full object-contain p-1" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLogoUrl('');
-                          setLogoPreview('');
-                        }}
-                        aria-label="Remove logo"
-                        className="absolute top-0.5 right-0.5 size-3.5 rounded-full bg-black/80 hover:bg-rose-600 flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="size-2 text-white" />
-                      </button>
-                    </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Globe className="size-4 text-[#D5FF40] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="bv-website-input"
+                    type="url"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleExtractFromWebsite();
+                      }
+                    }}
+                    placeholder="yourwebsite.com"
+                    className={`${inputStyle} pl-10`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExtractFromWebsite}
+                  disabled={extracting || !website.trim()}
+                  className="h-11 sm:h-auto px-4 rounded-xl bg-gradient-to-b from-[#1E2538] to-[#131826] hover:border-[#D5FF40]/60 border border-white/[0.12] text-xs font-bold text-white hover:text-[#D5FF40] shadow-[0_3px_0_#06080C] active:translate-y-[1px] disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-all"
+                >
+                  {extracting ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin text-[#D5FF40]" />
+                      <span>Importing</span>
+                    </>
                   ) : (
-                    <div className="size-11 rounded-lg border border-dashed border-white/20 flex items-center justify-center shrink-0 bg-[#090B11]">
-                      <Upload className="size-4 text-neutral-500" />
-                    </div>
+                    <>
+                      <Wand2 className="size-3.5 text-[#D5FF40]" />
+                      <span>Import</span>
+                    </>
                   )}
+                </button>
+              </div>
+            </section>
+
+            {/* 2. Logo & Brand Color */}
+            <section className="space-y-3 pt-4 border-t border-white/[0.06]">
+              <span className="block text-xs font-bold text-white">Logo & Brand Color</span>
+
+              <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)]">
+                {logoPreview ? (
+                  <div className="relative size-14 rounded-xl overflow-hidden border border-[#D5FF40]/50 bg-[#0D1018] shrink-0">
+                    <img src={logoPreview} alt="Brand logo" className="w-full h-full object-contain p-1.5" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLogoUrl('');
+                        setLogoPreview('');
+                      }}
+                      aria-label="Remove logo"
+                      className="absolute top-1 right-1 size-5 rounded-full bg-black/85 hover:bg-red-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="size-3 text-white" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Upload logo"
+                    className="size-14 rounded-xl border border-dashed border-white/20 hover:border-[#D5FF40]/60 bg-[#0D1018] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Upload className="size-5 text-[#8E95A8]" />
+                  </button>
+                )}
+
+                <div className="flex-1 min-w-0 space-y-1">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploading}
-                    className="flex-1 h-9 rounded-lg border border-white/[0.12] bg-gradient-to-b from-[#1E2230] to-[#11141D] hover:border-[#c8f135]/60 text-[11px] font-bold text-neutral-200 hover:text-[#e6ff70] transition active:scale-95 cursor-pointer"
+                    className="w-full py-2 px-3 rounded-xl bg-gradient-to-b from-[#1B2030] to-[#111520] hover:border-[#D5FF40]/50 border border-white/[0.1] text-xs font-bold text-white shadow-[0_2px_0_#05070B] active:translate-y-[1px] cursor-pointer transition-all"
                   >
-                    {uploading ? 'Uploading...' : logoPreview ? 'Change Logo' : 'Upload Logo'}
+                    {uploading ? 'Uploading Logo' : logoPreview ? 'Change Logo' : 'Upload Logo'}
                   </button>
-                  <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} />
+                  <p className="text-[11px] text-[#8E95A8] truncate">
+                    PNG, JPG, or SVG · Auto-picks your colors
+                  </p>
                 </div>
-              </CompactField>
 
-              <CompactField label="Primary Color" done={doneBrandColor}>
-                <div className="flex items-center gap-1.5 mb-2">
-                  <div
-                    className="size-7 rounded-lg border border-white/15 shrink-0"
-                    style={{ backgroundColor: doneBrandColor ? brandColor : '#161924' }}
-                  />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleLogoUpload}
+                />
+              </div>
+
+              {/* Color Picker Row */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <label
+                    aria-label="Pick custom brand color"
+                    className="relative size-10 rounded-xl border border-white/20 shrink-0 overflow-hidden cursor-pointer shadow-md"
+                    style={{ backgroundColor: validHexColor ? brandColor : '#D5FF40' }}
+                  >
+                    <input
+                      type="color"
+                      value={validHexColor ? brandColor : '#D5FF40'}
+                      onChange={(e) => setBrandColor(e.target.value.toUpperCase())}
+                      className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
+                    />
+                  </label>
+
                   <input
                     type="text"
                     value={brandColor}
                     onChange={(e) => setBrandColor(e.target.value)}
-                    placeholder="#C8F135"
-                    className={`${inputClass} font-mono py-1`}
+                    placeholder="#D5FF40"
+                    aria-label="Brand color hex code"
+                    className={`${inputStyle} font-mono flex-1`}
                   />
-                  <label className="h-7 px-2 rounded-lg border border-white/[0.12] bg-[#141824] hover:border-[#c8f135]/50 text-[10px] font-bold text-neutral-300 hover:text-white cursor-pointer flex items-center gap-1 shrink-0">
-                    <Palette className="size-3 text-[#c8f135]" />
-                    <span>Scan</span>
+
+                  <label className="h-10 px-3 rounded-xl border border-white/[0.1] bg-[#141824] hover:border-[#D5FF40]/50 text-xs font-semibold text-[#D1D5DB] hover:text-white cursor-pointer flex items-center gap-1.5 shrink-0">
+                    <Palette className="size-3.5 text-[#D5FF40]" />
+                    <span>From Photo</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -544,200 +489,384 @@ export default function BrandVoicePage() {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) extractPalette(file);
+                        e.target.value = '';
                       }}
                     />
                   </label>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(scannedPalette.length > 0 ? scannedPalette.map((hex) => ({ hex, label: hex })) : COLOR_PRESETS).map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      onClick={() => setBrandColor(c.hex)}
-                      className={`size-5 rounded-full border transition cursor-pointer ${
-                        brandColor.toUpperCase() === c.hex ? 'border-white scale-110 ring-2 ring-[#c8f135]' : 'border-white/15 hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: c.hex }}
-                      title={c.label}
-                    />
-                  ))}
-                </div>
-              </CompactField>
-            </div>
 
-            {/* Row 5: Instagram + Founder + Phone + Location (4-col compact row on desktop) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 shrink-0">
-              <CompactField label="Instagram" done={doneInstagram}>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {(scannedPalette.length > 0
+                    ? scannedPalette.map((hex) => ({ hex, label: hex }))
+                    : COLOR_SWATCHES
+                  ).map((c) => {
+                    const isSelected = brandColor.toUpperCase() === c.hex.toUpperCase();
+                    return (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => setBrandColor(c.hex)}
+                        title={c.label}
+                        aria-label={`Select color ${c.label}`}
+                        className={cn(
+                          'size-7 rounded-full border-2 transition-transform cursor-pointer',
+                          isSelected
+                            ? 'border-white scale-110 ring-2 ring-[#D5FF40]'
+                            : 'border-white/20 hover:scale-105'
+                        )}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Business Info */}
+            <section className="space-y-3 pt-4 border-t border-white/[0.06]">
+              <span className="block text-xs font-bold text-white">About Your Business</span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="bv-brand-name" className="text-xs font-medium text-[#9CA3AF]">
+                    Business or Brand Name *
+                  </label>
+                  <input
+                    id="bv-brand-name"
+                    type="text"
+                    value={brandName}
+                    onChange={(e) => setBrandName(e.target.value)}
+                    placeholder="My Brand"
+                    className={inputStyle}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="bv-tagline" className="text-xs font-medium text-[#9CA3AF]">
+                    Short Tagline
+                  </label>
+                  <input
+                    id="bv-tagline"
+                    type="text"
+                    value={tagline}
+                    onChange={(e) => setTagline(e.target.value)}
+                    placeholder="Fresh skincare made daily"
+                    className={inputStyle}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="bv-what" className="text-xs font-medium text-[#9CA3AF]">
+                  What Do You Sell or Offer?
+                </label>
+                <textarea
+                  id="bv-what"
+                  value={whatTheyDo}
+                  onChange={(e) => setWhatTheyDo(e.target.value)}
+                  placeholder="Tell us what you sell and who buys from you in 1 or 2 simple sentences"
+                  rows={3}
+                  className={`${inputStyle} resize-none leading-relaxed`}
+                />
+              </div>
+            </section>
+
+            {/* 4. Speaking Style */}
+            <section className="space-y-2.5 pt-4 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white">How Should Your Ads Sound?</span>
+                {tone && (
+                  <button
+                    type="button"
+                    onClick={() => setTone('')}
+                    className="text-[11px] text-[#8E95A8] hover:text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {styleChoices.map((style) => {
+                  const active = tone === style;
+                  return (
+                    <button
+                      key={style}
+                      type="button"
+                      onClick={() => setTone(style)}
+                      className={cn(
+                        'py-2 px-3 rounded-xl text-xs font-bold border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5',
+                        active
+                          ? 'bg-[#D5FF40]/15 border-[#D5FF40] text-[#D5FF40] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                          : 'bg-[#0C0F17] border-white/[0.08] text-[#D1D5DB] hover:text-white hover:border-white/20'
+                      )}
+                    >
+                      <span className="truncate">{style}</span>
+                      {active && <Check className="size-3.5 text-[#D5FF40] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 5. Optional Contact Info */}
+            <section className="space-y-3 pt-4 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white">Social & Contact</span>
+                <span className="text-[11px] text-[#8E95A8]">Optional</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="relative">
-                  <Instagram className="size-3 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Instagram className="size-3.5 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={instagramHandle}
                     onChange={(e) => setInstagramHandle(e.target.value)}
-                    placeholder="@brand"
-                    className={`${inputClass} pl-7`}
+                    placeholder="@instagram"
+                    aria-label="Instagram handle"
+                    className={`${inputStyle} pl-9`}
                   />
                 </div>
-              </CompactField>
 
-              <CompactField label="Founder" done={doneFounderName}>
                 <div className="relative">
-                  <User className="size-3 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <User className="size-3.5 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={founderName}
                     onChange={(e) => setFounderName(e.target.value)}
-                    placeholder="Name"
-                    className={`${inputClass} pl-7`}
+                    placeholder="Owner or Founder"
+                    aria-label="Owner or Founder name"
+                    className={`${inputStyle} pl-9`}
                   />
                 </div>
-              </CompactField>
 
-              <CompactField label="Phone" done={donePhoneNumber}>
                 <div className="relative">
-                  <Phone className="size-3 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Phone className="size-3.5 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
-                    type="text"
+                    type="tel"
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
-                    placeholder="+91 ..."
-                    className={`${inputClass} pl-7`}
+                    placeholder="Phone number"
+                    aria-label="Phone number"
+                    className={`${inputStyle} pl-9`}
                   />
                 </div>
-              </CompactField>
 
-              <CompactField label="Location" done={doneAddress}>
                 <div className="relative">
-                  <MapPin className="size-3 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <MapPin className="size-3.5 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="City"
-                    className={`${inputClass} pl-7`}
+                    aria-label="City"
+                    className={`${inputStyle} pl-9`}
                   />
                 </div>
-              </CompactField>
-            </div>
+              </div>
+            </section>
           </div>
 
-          {/* RIGHT 5 COLS: LIVE 3D BRAND PASS + REUSABLE BRAND VARIABLE (FITS IN SINGLE SCREEN) */}
-          <div className="lg:col-span-5 flex flex-col gap-3 min-h-0">
-            {/* Live Interactive 3D Brand Pass Card */}
-            <motion.div
-              whileHover={{ y: -3, rotateX: 2, rotateY: -2 }}
-              transition={SPRING}
-              className="relative rounded-2xl overflow-hidden border border-white/[0.14] bg-gradient-to-br from-[#1C2130] via-[#11141E] to-[#090B11] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_20px_50px_rgba(0,0,0,0.7)] shrink-0"
+          {/* Sticky Bottom Save Button (Always visible on mobile & desktop) */}
+          <div className="p-3.5 sm:p-4 border-t border-white/[0.08] bg-gradient-to-b from-[#11141E] to-[#090B10] shadow-[0_-10px_30px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.07)] shrink-0">
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className={cn(
+                'w-full py-3 px-4 rounded-xl text-sm font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer',
+                hasBrandName
+                  ? 'bg-gradient-to-b from-[#E5FF73] via-[#D5FF40] to-[#BCE826] hover:brightness-105 text-[#090B0F] border-t border-white/65 shadow-[0_4px_0_#6E8B10,0_12px_28px_rgba(213,255,64,0.28)] active:translate-y-[2px] active:shadow-[0_2px_0_#6E8B10]'
+                  : 'bg-gradient-to-b from-[#1D2333] to-[#131722] text-white border border-white/[0.12] shadow-[0_3px_0_#06080C]'
+              )}
             >
-              <div
-                className="pointer-events-none absolute -top-14 -right-14 size-44 rounded-full blur-3xl opacity-25 transition-colors duration-500"
-                style={{ backgroundColor: activeAccent }}
-              />
-              <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+              {saving ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Saving Brand</span>
+                </>
+              ) : saved ? (
+                <>
+                  <Check className="size-4" strokeWidth={3} />
+                  <span>Brand Saved</span>
+                </>
+              ) : (
+                <>
+                  <Save className="size-4" />
+                  <span>{hasBrandName ? 'Save Brand' : 'Enter Brand Name to Save'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </aside>
 
-              <div className="relative z-10 space-y-3.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="size-12 rounded-2xl border border-white/15 bg-[#0A0C12] flex items-center justify-center overflow-hidden shrink-0"
-                      style={{ boxShadow: `0 6px 20px ${activeAccent}22` }}
-                    >
-                      {logoPreview ? (
-                        <img src={logoPreview} alt="Brand Logo" className="w-full h-full object-contain p-1.5" />
-                      ) : (
-                        <Fingerprint className="size-6 text-neutral-500" />
-                      )}
+        {/* RIGHT PANEL: 3D Live Brand Card Stage */}
+        <main
+          className={cn(
+            mobilePane === 'preview' ? 'flex' : 'hidden',
+            'lg:flex flex-1 flex-col min-h-0 bg-[#06080C] p-3 sm:p-5 overflow-y-auto custom-scrollbar'
+          )}
+        >
+          <div className="flex-1 flex flex-col items-center justify-center rounded-3xl relative overflow-hidden bg-gradient-to-b from-[#111520] via-[#0B0E15] to-[#06080D] border border-white/[0.1] shadow-[0_24px_70px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.12)] px-4 py-8 sm:p-8 min-h-[480px]">
+            {/* 3D Studio Ambient Spotlight & Floor Grid */}
+            <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
+              <div
+                className="absolute -top-28 left-1/2 -translate-x-1/2 w-[640px] h-[280px] rounded-full opacity-75 transition-colors duration-500"
+                style={{
+                  background: `radial-gradient(ellipse at center, ${activeAccent}26 0%, transparent 70%)`,
+                }}
+              />
+              <div
+                className="absolute inset-x-[-25%] bottom-[-32%] h-[70%] opacity-[0.14]"
+                style={{
+                  transform: 'perspective(760px) rotateX(68deg)',
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(213,255,64,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(213,255,64,0.25) 1px, transparent 1px)',
+                  backgroundSize: '56px 56px',
+                  maskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                  WebkitMaskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                }}
+              />
+            </div>
+
+            <div className="relative z-10 w-full max-w-xl mx-auto flex flex-col items-center">
+              {/* Plain-Language Hero Heading */}
+              <div className="text-center mb-6">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121622] border border-white/[0.12] text-[11px] font-bold text-[#D5FF40]">
+                  <Sparkles className="size-3.5" />
+                  <span>Your Brand Profile</span>
+                </div>
+                <h1 className="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight leading-[1.12] text-white text-balance">
+                  Save Your Brand Once.
+                  <span className="block mt-1" style={{ color: activeAccent }}>
+                    Use It Across Every Ad & Video.
+                  </span>
+                </h1>
+                <p className="mt-2.5 text-xs sm:text-sm text-[#9CA3AF] max-w-md mx-auto leading-relaxed text-pretty">
+                  Everything you add here is remembered automatically when you create posters, carousels, and UGC videos.
+                </p>
+              </div>
+
+              {/* Live 3D Business Card */}
+              <div className="w-full rounded-3xl overflow-hidden border border-white/[0.14] bg-gradient-to-br from-[#1B2132] via-[#111521] to-[#090B11] shadow-[0_24px_60px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.2)]">
+                {/* Top Brand Color Accent Bar */}
+                <div className="h-2 w-full transition-colors duration-300" style={{ backgroundColor: activeAccent }} />
+
+                <div className="p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="size-14 sm:size-16 rounded-2xl border border-white/15 bg-[#080A10] flex items-center justify-center overflow-hidden shrink-0 shadow-inner">
+                        {logoPreview ? (
+                          <img src={logoPreview} alt="Logo" className="w-full h-full object-contain p-2" />
+                        ) : (
+                          <Store className="size-6 text-[#6B7280]" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="text-lg sm:text-xl font-extrabold text-white truncate">
+                          {brandName.trim() || 'Your Business Name'}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[#9CA3AF] truncate mt-0.5">
+                          {tagline.trim() || 'Your short tagline appears here'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-lg font-black tracking-tight text-white truncate">
-                        {brandName.trim() || 'Your Brand Name'}
-                      </div>
-                      <div className="text-[11px] text-neutral-300 truncate mt-0.5">
-                        {tagline.trim() || 'Your signature brand tagline'}
-                      </div>
+
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span
+                        className="size-6 rounded-full border-2 border-white/30 shadow-md"
+                        style={{ backgroundColor: activeAccent }}
+                        title={`Brand Color: ${activeAccent}`}
+                      />
+                      <span className="text-[10px] font-mono text-[#8E95A8]">{activeAccent}</span>
                     </div>
                   </div>
+
+                  <div className="p-3.5 rounded-2xl bg-black/40 border border-white/[0.07]">
+                    <p className="text-xs sm:text-sm text-[#D1D5DB] leading-relaxed text-pretty">
+                      {whatTheyDo.trim() ||
+                        'Tell us what you sell or paste your website link on the left, and your summary will show up right here.'}
+                    </p>
+                  </div>
+
+                  {/* Badges for Style & Contact */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {tone && (
+                      <span
+                        className="px-3 py-1 rounded-xl font-bold border"
+                        style={{
+                          color: activeAccent,
+                          borderColor: `${activeAccent}55`,
+                          backgroundColor: `${activeAccent}15`,
+                        }}
+                      >
+                        {tone}
+                      </span>
+                    )}
+                    {instagramHandle && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.06] border border-white/[0.1] text-[#E5E7EB]">
+                        <Instagram className="size-3.5 text-[#9CA3AF]" />
+                        <span>{instagramHandle}</span>
+                      </span>
+                    )}
+                    {website && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.06] border border-white/[0.1] text-[#E5E7EB] max-w-[190px] truncate">
+                        <Globe className="size-3.5 text-[#9CA3AF] shrink-0" />
+                        <span className="truncate">{website.replace(/^https?:\/\//, '')}</span>
+                      </span>
+                    )}
+                    {address && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.06] border border-white/[0.1] text-[#E5E7EB]">
+                        <MapPin className="size-3.5 text-[#9CA3AF]" />
+                        <span>{address}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Where This Helps You (Plain English) */}
+              <div className="mt-4 w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
+                {[
+                  { title: 'Posters & Carousels', sub: 'Uses your logo & color' },
+                  { title: 'Video Scripts', sub: 'Matches your speaking style' },
+                  { title: 'Promo End-Cards', sub: 'Adds your contact info' },
+                ].map((item) => (
                   <div
-                    className="size-5 rounded-full border-2 border-white/25 shrink-0"
-                    style={{ backgroundColor: activeAccent }}
-                    title={activeAccent}
-                  />
-                </div>
-
-                <p className="text-[11.5px] text-neutral-300 leading-relaxed bg-black/35 border border-white/[0.07] rounded-xl p-3 line-clamp-3">
-                  {whatTheyDo.trim() || 'Paste your website URL on the left to automatically extract what your brand does, its logo, tagline, and voice.'}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                  {tone && (
-                    <span
-                      className="px-2 py-0.5 rounded-full font-bold border"
-                      style={{
-                        color: activeAccent,
-                        borderColor: `${activeAccent}55`,
-                        backgroundColor: `${activeAccent}15`,
-                      }}
-                    >
-                      {tone}
-                    </span>
-                  )}
-                  {instagramHandle && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-neutral-200 font-mono">
-                      <Instagram className="size-2.5 text-neutral-400" />
-                      {instagramHandle}
-                    </span>
-                  )}
-                  {website && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-neutral-200 font-mono max-w-[160px] truncate">
-                      <Globe className="size-2.5 text-neutral-400 shrink-0" />
-                      <span className="truncate">{website.replace(/^https?:\/\//, '')}</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-
-            {/* Reusable Brand Identity Variable Card (fills remaining height cleanly) */}
-            <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-white/[0.1] bg-gradient-to-b from-[#141824] to-[#0B0D14] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_12px_30px_rgba(0,0,0,0.5)] gap-2.5">
-              <div className="flex items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Sparkles className="size-3.5 text-[#c8f135] shrink-0" />
-                  <span className="text-xs font-bold text-white truncate">
-                    Brand Identity Variable
-                  </span>
-                </div>
-                <span className="text-[10px] font-mono text-neutral-400 shrink-0">
-                  brandIdentity.js
-                </span>
+                    key={item.title}
+                    className="p-3 rounded-2xl bg-[#0D1018]/90 border border-white/[0.08] shadow-[0_4px_0_#06080D]"
+                  >
+                    <p className="text-xs font-bold text-white">{item.title}</p>
+                    <p className="text-[11px] text-[#8E95A8] mt-0.5">{item.sub}</p>
+                  </div>
+                ))}
               </div>
 
-              <pre className="flex-1 min-h-[100px] overflow-auto custom-scrollbar rounded-xl bg-[#07090E] border border-white/[0.08] p-3 text-[10.5px] font-mono text-neutral-300 leading-relaxed whitespace-pre-wrap select-all">
-                {promptVariable || '[BRAND_IDENTITY]\nPaste your website or fill your brand details to generate a reusable prompt variable.\n[/BRAND_IDENTITY]'}
-              </pre>
-
-              <div className="grid grid-cols-2 gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleCopyVariable}
-                  disabled={!promptVariable}
-                  className="h-9 rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1F2433] to-[#12151F] hover:border-[#c8f135]/60 text-xs font-bold text-white hover:text-[#e6ff70] flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-40 cursor-pointer"
-                >
-                  {copiedVar ? <Check className="size-3.5 text-[#c8f135]" /> : <Copy className="size-3.5" />}
-                  <span>{copiedVar ? 'Copied' : 'Copy Variable'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadBrandIdentityJson(liveBrand)}
-                  disabled={!liveBrand.isConfigured}
-                  className="h-9 rounded-xl border border-white/[0.12] bg-gradient-to-b from-[#1F2433] to-[#12151F] hover:border-cyan-400/60 text-xs font-bold text-white hover:text-cyan-200 flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-40 cursor-pointer"
-                >
-                  <Download className="size-3.5" />
-                  <span>Export JSON</span>
-                </button>
-              </div>
+              {/* Optional Copy / Backup Actions */}
+              {liveBrand.isConfigured && (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCopySummary}
+                    className="px-4 py-2 rounded-xl bg-[#141926] hover:bg-[#1B2233] border border-white/[0.12] text-xs font-bold text-white flex items-center gap-1.5 shadow-[0_3px_0_#05070B] active:translate-y-[1px] cursor-pointer"
+                  >
+                    {copiedVar ? <Check className="size-3.5 text-[#00FF87]" /> : <Copy className="size-3.5 text-[#D5FF40]" />}
+                    <span>{copiedVar ? 'Copied' : 'Copy Brand Summary'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadBrandIdentityJson(liveBrand)}
+                    className="px-4 py-2 rounded-xl bg-[#141926] hover:bg-[#1B2233] border border-white/[0.12] text-xs font-bold text-white flex items-center gap-1.5 shadow-[0_3px_0_#05070B] active:translate-y-[1px] cursor-pointer"
+                  >
+                    <Download className="size-3.5 text-[#D5FF40]" />
+                    <span>Download Backup</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
-        </div>
+        </main>
       </div>
     </div>
   );

@@ -1,9 +1,11 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { useUGC } from '../context/UGCContext';
 import { motion } from 'motion/react';
-import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers } from 'lucide-react';
+import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers, ArrowRight, Sparkles, Zap } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
 import { PremiumGeneratingBackdrop } from '../../../components/common/PremiumGeneratingScene';
+import { useShorts } from '../../../hooks/useShorts';
+import { useAppStore } from '../../../store';
 import type { GalleryItem } from '../context/UGCContext';
 
 // Resolve a numeric timestamp from a gallery item
@@ -115,6 +117,9 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     showToast,
     setMobileTab,
   } = useUGC();
+  const { shorts } = useShorts();
+  const storeShorts = useAppStore((s: any) => s.userShorts);
+  const userCredits = shorts ?? storeShorts ?? 0;
 
   const isGeneratingImg = isGeneratingImage || thIsGeneratingImg || isGeneratingMontageImg || isRegeneratingImage;
   const imageMsg = isRegeneratingImage
@@ -139,49 +144,60 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
     .sort((a, b) => getItemTimestamp(b) - getItemTimestamp(a));
 
   return (
-    <div id="tour-script" className="flex-1 min-w-0 flex flex-col overflow-hidden min-h-0 bg-neutral-950">
+    <div id="tour-script" className="flex-1 min-w-0 flex flex-col overflow-hidden min-h-0 bg-[#06080C] relative">
       {/* Filter tabs & Scene Templates drawer trigger */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/[0.06] bg-neutral-950 shrink-0">
+      <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.08] bg-gradient-to-b from-[#111520]/90 to-[#0A0D14]/90 backdrop-blur-xl shrink-0">
         <button
           type="button"
           onClick={() => setMobileTab('controls')}
-          className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#c8f135] text-neutral-950 active:scale-95 transition cursor-pointer shrink-0"
+          className="md:hidden inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#6E8B10] active:translate-y-[1px] transition cursor-pointer shrink-0"
         >
           <span>← Create</span>
         </button>
         {realItems.length > 0 ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8)]">
             {(['all', 'image', 'video'] as const).map(t => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setGalleryTab(t)}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium capitalize transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-xl text-[11px] font-bold capitalize transition-all cursor-pointer ${
                   galleryTab === t
-                    ? 'bg-white text-neutral-950 font-semibold'
-                    : 'text-neutral-400 border border-white/[0.08] bg-neutral-900 hover:text-white'
+                    ? 'bg-gradient-to-b from-[#E5FF73] to-[#C8F135] text-[#090B0F] shadow-[0_2px_0_#6E8B10]'
+                    : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
                 {t}
-                {t === 'all' && <span className="ml-1.5 font-mono tabular-nums opacity-65">{realItems.length}</span>}
+                {t === 'all' && <span className="ml-1.5 font-mono tabular-nums opacity-70">{realItems.length}</span>}
               </button>
             ))}
           </div>
         ) : (
-          <span className="text-[11px] font-medium text-neutral-400">Gallery</span>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E95A8]">Preview Stage</span>
         )}
-        <button
-          type="button"
-          onClick={() => setShowTemplates(true)}
-          className="ml-auto flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium border border-white/[0.08] bg-neutral-900 text-neutral-300 hover:text-white hover:border-white/20 transition-colors cursor-pointer shrink-0"
-        >
-          <Layers className="size-3 text-[#c8f135]" />
-          <span>Scene Templates</span>
-        </button>
+        <div className="ml-auto flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowTemplates(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border border-white/[0.12] bg-gradient-to-b from-[#1B2030] to-[#111520] hover:from-[#232A3E] hover:to-[#161B29] text-white shadow-[0_3px_0_#06080C,inset_0_1px_0_rgba(255,255,255,0.12)] active:translate-y-[1px] transition-all cursor-pointer shrink-0"
+          >
+            <Layers className="size-3.5 text-[#D5FF40]" />
+            <span>Scene Templates</span>
+          </button>
+
+          <div
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#07090D] border border-white/[0.08] shadow-[inset_0_2px_5px_rgba(0,0,0,0.8),0_1px_0_rgba(255,255,255,0.05)] shrink-0"
+            title="Available Shorts Credits"
+          >
+            <Zap className="size-3.5 text-[#D5FF40] fill-[#D5FF40] shrink-0" />
+            <span className="text-xs font-bold text-white tabular-nums">{userCredits}</span>
+            <span className="text-[11px] text-[#8E95A8] hidden sm:inline">Shorts</span>
+          </div>
+        </div>
       </div>
 
-      {/* Grid */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar bg-neutral-950" style={{ paddingBottom: '120px', minHeight: 0 }}>
+      {/* Grid / 3D Preview Stage */}
+      <div className="flex-1 overflow-y-auto custom-scrollbar bg-[#06080C] relative" style={{ paddingBottom: '210px', minHeight: 0 }}>
         {(isGeneratingVideo || isGeneratingImg) && realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
           <div className="w-full h-full flex items-center justify-center p-4 min-h-[340px]">
             <div className="relative w-full max-w-[260px] aspect-[9/16] rounded-3xl border border-[#D5FF40]/45 overflow-hidden shadow-[0_16px_48px_rgba(213,255,64,0.16)] flex flex-col justify-between p-4">
@@ -207,20 +223,77 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
             </div>
           </div>
         ) : realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
-          <div className="w-full flex flex-col items-center justify-center gap-2.5 min-h-[300px] p-6 text-center select-none">
-            <div className="size-12 rounded-2xl bg-neutral-900 border border-white/[0.07] flex items-center justify-center">
-              <Film className="size-5 text-neutral-500" />
+          <div className="relative w-full min-h-[420px] flex flex-col items-center justify-center px-5 py-10 text-center select-none overflow-hidden">
+            {/* Subtle 3D Studio Ambient Spotlight & Perspective Floor Grid */}
+            <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
+              <div
+                className="absolute -top-24 left-1/2 -translate-x-1/2 w-[620px] h-[260px] rounded-full opacity-75"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at center, rgba(213,255,64,0.14) 0%, rgba(0,255,135,0.04) 45%, transparent 72%)',
+                }}
+              />
+              <div
+                className="absolute inset-x-[-20%] bottom-[-35%] h-[70%] opacity-[0.14]"
+                style={{
+                  transform: 'perspective(740px) rotateX(68deg)',
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(213,255,64,0.38) 1px, transparent 1px), linear-gradient(to bottom, rgba(213,255,64,0.28) 1px, transparent 1px)',
+                  backgroundSize: '56px 56px',
+                  maskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                  WebkitMaskImage: 'radial-gradient(ellipse at 50% 25%, black 18%, transparent 72%)',
+                }}
+              />
             </div>
-            <p className="text-xs font-semibold text-neutral-300">Generated assets appear here</p>
-            <p className="text-[11px] text-neutral-500">Generate an image or video from Studio Setup to get started</p>
-            <button
-              type="button"
-              onClick={() => setShowTemplates(true)}
-              className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/[0.08] bg-neutral-900 text-xs font-medium text-neutral-200 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
-            >
-              <Layers className="size-3.5 text-[#c8f135]" />
-              <span>Browse Scene Templates</span>
-            </button>
+
+            <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#121622] border border-[#D5FF40]/35 shadow-[0_6px_20px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.1)]">
+                <Sparkles className="size-3.5 text-[#D5FF40]" />
+                <span className="text-[11px] font-bold tracking-wide text-[#D5FF40]">
+                  UGC Video Studio
+                </span>
+              </div>
+
+              <h1 className="mt-4 text-3xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight leading-[1.1] text-white text-balance">
+                Create Scroll-Stopping
+                <span className="block text-[#D5FF40] mt-1">UGC Product Videos.</span>
+              </h1>
+
+              <p className="mt-3.5 text-sm sm:text-base font-medium text-[#D1D5DB] max-w-xl leading-relaxed text-pretty">
+                Turn any product photo and creator into high-converting talking-head ads, multi-shot reels, and viral hooks.
+              </p>
+
+              <div className="mt-6 w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
+                {[
+                  { num: '01', title: 'Upload Product & Creator', sub: 'Lock framing and brand look' },
+                  { num: '02', title: 'Write or Auto-Script', sub: 'Pick voice, tone, and language' },
+                  { num: '03', title: 'Render UGC Video', sub: 'Ready-to-post 9:16 ads' },
+                ].map((step, idx) => (
+                  <div
+                    key={step.num}
+                    className="p-3.5 rounded-2xl bg-gradient-to-b from-[#161B28] to-[#0D1018] border border-white/[0.09] shadow-[0_5px_0_#06080D,0_14px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.09)]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-mono font-bold text-[#D5FF40] tabular-nums">
+                        {step.num}
+                      </span>
+                      {idx < 2 && <ArrowRight className="size-3.5 text-white/25 hidden sm:block" />}
+                    </div>
+                    <p className="mt-1.5 text-xs font-bold text-white">{step.title}</p>
+                    <p className="mt-0.5 text-[11px] text-[#8E95A8]">{step.sub}</p>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowTemplates(true)}
+                className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-b from-[#1E2538] to-[#121724] hover:from-[#262F47] hover:to-[#171D2E] border border-[#D5FF40]/45 text-xs font-extrabold text-white shadow-[0_4px_0_#06080C,0_12px_26px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)] active:translate-y-[1px] transition-all cursor-pointer"
+              >
+                <Layers className="size-4 text-[#D5FF40]" />
+                <span>Browse Scene Templates</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="p-2.5 sm:p-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">

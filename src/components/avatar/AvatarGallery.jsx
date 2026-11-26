@@ -9,6 +9,7 @@ import {
   ClockCounterClockwise,
   UserCircle,
   Images,
+  FolderPlus,
 } from '@phosphor-icons/react';
 import { resolveUrl, getApiUrl } from '../../config/apiConfig';
 
@@ -18,6 +19,7 @@ export default function AvatarGallery({
   gallery = [],
   onLoadGeneration,
   onSelect,
+  onSaveToProjectBox,
 }) {
   const [filterType, setFilterType] = useState('all'); // 'all' | 'sheet' | 'scene'
   const [brokenIds, setBrokenIds] = useState(new Set());
@@ -230,6 +232,20 @@ export default function AvatarGallery({
 
                           {/* Always-accessible Quick Actions */}
                           <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                            {onSaveToProjectBox && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSaveToProjectBox(item);
+                                }}
+                                aria-label="Save to Project Box"
+                                title="Save to Project Box"
+                                className="size-8 rounded-lg bg-black/80 hover:bg-[#D5FF40] border border-white/15 text-white hover:text-[#0A0B0E] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <FolderPlus weight="bold" className="size-4" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(e) =>

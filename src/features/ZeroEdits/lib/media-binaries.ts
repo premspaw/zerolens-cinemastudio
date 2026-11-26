@@ -18,24 +18,29 @@ function findOnPath(command: "ffmpeg" | "ffprobe"): string | null {
   return null;
 }
 
-function findBundledRemotionBinary(command: "ffmpeg" | "ffprobe"): string | null {
-  if (process.platform !== "win32") return null;
+import { createRequire } from "module";
 
-  const executable = path.join(
-    process.cwd(),
-    "node_modules",
-    "@remotion",
-    "compositor-win32-x64-msvc",
-    `${command}.exe`
-  );
+const requireCjs = typeof import.meta?.url === "string" ? createRequire(import.meta.url) : null;
 
-  return fs.existsSync(executable) ? executable : null;
+function findBundledStaticBinary(command: "ffmpeg" | "ffprobe"): string | null {
+  try {
+    if (!requireCjs) return null;
+    if (command === "ffmpeg") {
+      const p = requireCjs("ffmpeg-static");
+      return typeof p === "string" && fs.existsSync(p) ? p : null;
+    }
+    const mod = requireCjs("ffprobe-static");
+    const p = typeof mod === "string" ? mod : mod?.path;
+    return typeof p === "string" && fs.existsSync(p) ? p : null;
+  } catch {
+    return null;
+  }
 }
 
 export function getFfmpegPath(): string {
-  return findOnPath("ffmpeg") || findBundledRemotionBinary("ffmpeg") || "ffmpeg";
+  return findOnPath("ffmpeg") || findBundledStaticBinary("ffmpeg") || "ffmpeg";
 }
 
 export function getFfprobePath(): string {
-  return findOnPath("ffprobe") || findBundledRemotionBinary("ffprobe") || "ffprobe";
+  return findOnPath("ffprobe") || findBundledStaticBinary("ffprobe") || "ffprobe";
 }

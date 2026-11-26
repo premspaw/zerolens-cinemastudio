@@ -115,7 +115,14 @@ export default function createRouter(deps) {
             // 1. Charge credits conditionally (5 credits for Nano Banana Pro, 2 for Nano Banana 2, 3 for GPT Image 2)
             const isBananaPro = model === 'banana' || model === 'banana-pro';
             const isBanana2 = model === 'banana2' || model === 'banana-2' || model === 'nb2' || model === 'nano-banana-2-lite';
-            const requiredCredits = isBananaPro ? 5 : isBanana2 ? 2 : 3;
+            const isSeedream = model === 'seedream5' || model === 'seedream-5-pro';
+            const requiredCredits = isSeedream ? 4 : isBananaPro ? 5 : isBanana2 ? 2 : 3;
+
+            const seedreamRefs = [refImageUrl, leftProfileRefUrl, rightProfileRefUrl, wardrobeRefUrl, propRefUrl]
+                .filter((u) => u && !['null', 'undefined', 'none'].includes(String(u).trim().toLowerCase()));
+            if (isSeedream && seedreamRefs.length === 0) {
+                return res.status(400).json({ error: 'Seedream 5.0 Pro edits reference images. Add at least one reference image or choose another model.' });
+            }
 
             const isFreeTier = Boolean(req.body.isFreeTier && isBanana2 && !isBananaPro);
             if (isFreeTier) {
@@ -175,7 +182,68 @@ export default function createRouter(deps) {
 
             let r2Url = '';
 
-            if (isBananaPro || isBanana2) {
+            if (isSeedream) {
+                const hfCredentials = process.env.HF_CREDENTIALS || process.env.HF_KEY;
+                if (!hfCredentials) {
+                    throw new Error('Higgsfield credentials (HF_CREDENTIALS / HF_KEY) are not configured on the server.');
+                }
+
+                const { config: hfConfig, higgsfield } = await import('@higgsfield/client/v2');
+                hfConfig({
+                    credentials: hfCredentials,
+                    baseURL: 'https://api.higgsfield.ai',
+                });
+
+                const publicRefs = [];
+                for (const src of seedreamRefs.slice(0, 10)) {
+                    if (/^https?:\/\//i.test(src)) {
+                        publicRefs.push(src);
+                        continue;
+                    }
+                    const resolved = await resolveImageToBuffer(src);
+                    if (!resolved) continue;
+                    const refKey = `avatars/${userId}/${uuidv4()}.png`;
+                    publicRefs.push(await storageService.uploadToGCS(resolved.buffer, refKey, 'image/png'));
+                }
+
+                if (publicRefs.length === 0) {
+                    throw new Error('Seedream 5.0 Pro requires at least one valid reference image.');
+                }
+
+                const allowedRatios = ['auto', '1:1', '4:3', '16:9', '3:2', '21:9', '3:4', '9:16', '2:3'];
+                const targetRatio = allowedRatios.includes(aspectRatio) ? aspectRatio : '16:9';
+
+                console.log(`[Avatar Board] Calling Higgsfield Seedream 5.0 Pro with ${publicRefs.length} reference(s) (${targetRatio}, 2k)...`);
+                const hfResult = await higgsfield.subscribe('bytedance/seedream/v5.0/pro/edit', {
+                    input: {
+                        prompt,
+                        image_urls: publicRefs,
+                        resolution: '2k',
+                        aspect_ratio: targetRatio,
+                    },
+                    withPolling: true,
+                });
+
+                const outUrl =
+                    hfResult?.images?.[0]?.url ||
+                    (typeof hfResult?.images?.[0] === 'string' ? hfResult.images[0] : '') ||
+                    hfResult?.result?.images?.[0]?.url ||
+                    hfResult?.data?.images?.[0]?.url ||
+                    '';
+                if (!outUrl) {
+                    console.error('[Avatar Board] Seedream 5.0 Pro unexpected response:', JSON.stringify(hfResult).slice(0, 400));
+                    throw new Error('Seedream 5.0 Pro returned no image.');
+                }
+
+                const sdResp = await fetch(outUrl);
+                if (!sdResp.ok) {
+                    throw new Error(`Failed to download Seedream 5.0 Pro output (${sdResp.status}).`);
+                }
+                const sdBuffer = await sdResp.buffer();
+                const outputFileName = `outputs/boards/${userId}/${uuidv4()}.png`;
+                console.log(`[Avatar Board] Transferring Seedream 5.0 Pro image to R2: ${outputFileName}`);
+                r2Url = await storageService.uploadToGCS(sdBuffer, outputFileName, 'image/png');
+            } else if (isBananaPro || isBanana2) {
                 const apiKey = await resolveGoogleApiKey(req, userId, true);
                 const activeModel = isBananaPro ? 'gemini-3-pro-image-preview' : 'gemini-nano-banana-2.1';
 
@@ -556,6 +624,262 @@ Limit the entire description to under 300 words. Do not refer to the images as "
                 }
             }
             res.status(err.status || 500).json({ error: err.message });
+        }
+    });
+
+    // ── AI Influencer (Higgsfield higgsfield/ai-influencer) ────────────────────
+    const AI_INFLUENCER_TIERS = new Set([
+        'normal', 'freak', 'total',
+        'insects', 'frogs', 'cats', 'dogs', 'capybaras', 'birds'
+    ]);
+    const AI_INFLUENCER_HUMAN_TIERS = new Set(['normal', 'freak', 'total']);
+    let aiInfluencerOptionsCache = { data: null, fetchedAt: 0 };
+    const AI_INFLUENCER_CACHE_TTL_MS = 10 * 60 * 1000;
+
+    /**
+     * GET /api/ai-influencer/options
+     * Proxies and caches the live Higgsfield AI Influencer appearance catalog
+     */
+    router.get('/ai-influencer/options', async (req, res) => {
+        try {
+            const forceRefresh = req.query?.refresh === '1';
+            const now = Date.now();
+            if (
+                !forceRefresh &&
+                aiInfluencerOptionsCache.data &&
+                now - aiInfluencerOptionsCache.fetchedAt < AI_INFLUENCER_CACHE_TTL_MS
+            ) {
+                return res.json({ success: true, ...aiInfluencerOptionsCache.data });
+            }
+
+            const hfCredentials = process.env.HF_CREDENTIALS || process.env.HF_KEY || '';
+            const headers = { Accept: 'application/json' };
+            if (hfCredentials) {
+                headers['Authorization'] = `Key ${hfCredentials}`;
+            }
+
+            const resp = await fetch('https://api.higgsfield.ai/models/higgsfield/ai-influencer/options', {
+                method: 'GET',
+                headers,
+            });
+            if (!resp.ok) {
+                const errText = await resp.text().catch(() => '');
+                throw new Error(`Higgsfield options unavailable (${resp.status}): ${errText.slice(0, 200)}`);
+            }
+            const data = await resp.json();
+            aiInfluencerOptionsCache = { data, fetchedAt: now };
+            return res.json({ success: true, ...data });
+        } catch (err) {
+            console.error('[AI Influencer options error]:', err.message);
+            if (aiInfluencerOptionsCache.data) {
+                return res.json({ success: true, stale: true, ...aiInfluencerOptionsCache.data });
+            }
+            return res.status(502).json({ error: err.message || 'Failed to load AI Influencer options.' });
+        }
+    });
+
+    /**
+     * POST /api/ai-influencer/generate
+     * Generates one 2K 16:9 AI Influencer character reference sheet via higgsfield/ai-influencer
+     */
+    router.post('/ai-influencer/generate', utilityAuth, async (req, res) => {
+        const userId = req.utilityUser?.id || req.body?.userId;
+        let creditsCharged = 0;
+        const REQUIRED_CREDITS = 2;
+
+        try {
+            if (!userId) {
+                return res.status(401).json({ error: 'User must be authenticated to generate.' });
+            }
+
+            const hfCredentials = process.env.HF_CREDENTIALS || process.env.HF_KEY;
+            if (!hfCredentials) {
+                return res.status(503).json({
+                    error: 'Higgsfield credentials (HF_CREDENTIALS / HF_KEY) are not configured on the server.',
+                });
+            }
+
+            const rawTier = String(req.body?.tier || 'normal').trim().toLowerCase();
+            if (!AI_INFLUENCER_TIERS.has(rawTier)) {
+                return res.status(400).json({ error: `Invalid character tier "${rawTier}".` });
+            }
+            const isHuman = AI_INFLUENCER_HUMAN_TIERS.has(rawTier);
+
+            const brief = String(req.body?.brief || '').trim().slice(0, 4000);
+
+            // Parse optional seed (1..1000000 or null)
+            let seed = null;
+            if (req.body?.seed !== null && req.body?.seed !== undefined && req.body?.seed !== '') {
+                const parsedSeed = Number(req.body.seed);
+                if (Number.isInteger(parsedSeed) && parsedSeed >= 1 && parsedSeed <= 1000000) {
+                    seed = parsedSeed;
+                }
+            }
+
+            // Variation index: human tiers require 0; animal tiers accept 0..2147483647
+            let variation_index = 0;
+            if (!isHuman && req.body?.variation_index !== undefined && req.body?.variation_index !== null) {
+                const parsedIdx = Number(req.body.variation_index);
+                if (Number.isInteger(parsedIdx) && parsedIdx >= 0 && parsedIdx <= 2147483647) {
+                    variation_index = parsedIdx;
+                }
+            }
+
+            // Animal body_color (#RRGGBB) — human tiers require null
+            let body_color = null;
+            if (!isHuman && typeof req.body?.body_color === 'string') {
+                const trimmedColor = req.body.body_color.trim();
+                if (/^#[0-9a-fA-F]{6}$/.test(trimmedColor)) {
+                    body_color = trimmedColor;
+                }
+            }
+
+            // Insect pinned_species (1..64 chars) — only supported for tier === 'insects'
+            let pinned_species = null;
+            if (rawTier === 'insects' && typeof req.body?.pinned_species === 'string') {
+                const trimmedSpecies = req.body.pinned_species.trim().slice(0, 64);
+                if (trimmedSpecies.length >= 1) {
+                    pinned_species = trimmedSpecies;
+                }
+            }
+
+            // Sanitize selection object (max 18 categories, non-empty string arrays)
+            const selection = {};
+            if (req.body?.selection && typeof req.body.selection === 'object' && !Array.isArray(req.body.selection)) {
+                const entries = Object.entries(req.body.selection).slice(0, 18);
+                for (const [catKey, vals] of entries) {
+                    if (!catKey || !Array.isArray(vals)) continue;
+                    const cleanVals = vals
+                        .map((v) => String(v || '').trim())
+                        .filter(Boolean);
+                    if (cleanVals.length > 0) {
+                        selection[catKey] = cleanVals;
+                    }
+                }
+            }
+
+            // Helper to upload data URLs to R2 or pass through public http(s) URLs
+            const resolvePublicImageUrl = async (src, folderTag) => {
+                if (!src || typeof src !== 'string') return null;
+                const trimmed = src.trim();
+                if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
+                if (/^https?:\/\//i.test(trimmed)) return trimmed.slice(0, 2083);
+                const resolved = await resolveImageToBuffer(trimmed);
+                if (!resolved) return null;
+                const ext = resolved.mimeType?.includes('jpeg') ? 'jpg' : resolved.mimeType?.includes('webp') ? 'webp' : 'png';
+                const key = `ai-influencer/${userId}/${folderTag}_${uuidv4()}.${ext}`;
+                return await storageService.uploadToGCS(resolved.buffer, key, resolved.mimeType || 'image/png');
+            };
+
+            // Charge credits before external inference
+            console.log(`[AI Influencer] Consuming ${REQUIRED_CREDITS} credits for user: ${userId} (tier: ${rawTier})`);
+            await consumeCredits(userId, REQUIRED_CREDITS, 'ai_influencer_sheet');
+            creditsCharged = REQUIRED_CREDITS;
+
+            const image_url = await resolvePublicImageUrl(req.body?.image_url, 'identity');
+            const rawItems = Array.isArray(req.body?.item_image_urls) ? req.body.item_image_urls.slice(0, 3) : [];
+            const item_image_urls = [];
+            for (let i = 0; i < rawItems.length; i++) {
+                const url = await resolvePublicImageUrl(rawItems[i], `item_${i + 1}`);
+                if (url) item_image_urls.push(url);
+            }
+
+            const inputPayload = {
+                seed,
+                tier: rawTier,
+                brief,
+                image_url,
+                selection,
+                body_color,
+                pinned_species,
+                trait_variants: null,
+                item_image_urls,
+                variation_index,
+            };
+
+            const { config: hfConfig, higgsfield } = await import('@higgsfield/client/v2');
+            hfConfig({
+                credentials: hfCredentials,
+                baseURL: 'https://api.higgsfield.ai',
+            });
+
+            console.log(`[AI Influencer] Calling higgsfield/ai-influencer (tier: ${rawTier}, items: ${item_image_urls.length}, identity: ${Boolean(image_url)})...`);
+            const hfResult = await higgsfield.subscribe('higgsfield/ai-influencer', {
+                input: inputPayload,
+                withPolling: true,
+            });
+
+            const outUrl =
+                hfResult?.images?.[0]?.url ||
+                (typeof hfResult?.images?.[0] === 'string' ? hfResult.images[0] : '') ||
+                hfResult?.result?.images?.[0]?.url ||
+                hfResult?.data?.images?.[0]?.url ||
+                '';
+
+            if (!outUrl) {
+                console.error('[AI Influencer] Unexpected Higgsfield response:', JSON.stringify(hfResult).slice(0, 400));
+                throw new Error('AI Influencer returned no image.');
+            }
+
+            const imgResp = await fetch(outUrl);
+            if (!imgResp.ok) {
+                throw new Error(`Failed to download AI Influencer sheet (${imgResp.status}).`);
+            }
+            const imgBuffer = await imgResp.buffer();
+            const outputKey = `outputs/ai-influencer/${userId}/${uuidv4()}.png`;
+            console.log(`[AI Influencer] Uploading 2K sheet to R2: ${outputKey}`);
+            const r2Url = await storageService.uploadToGCS(imgBuffer, outputKey, 'image/png');
+
+            // Log generation in Supabase avatar_generations for History drawer
+            const client = supabaseAdmin || supabase;
+            if (client) {
+                const labelName = String(req.body?.characterName || '').trim() || `AI Influencer (${rawTier})`;
+                const { error: dbErr } = await client.from('avatar_generations').insert({
+                    user_id: userId,
+                    type: 'AI_INFLUENCER',
+                    character_name: labelName,
+                    style: `AI Influencer · ${rawTier}`,
+                    ref_image_url: image_url || item_image_urls[0] || '',
+                    output_url: r2Url,
+                    prompt: brief || `AI Influencer ${rawTier} sheet`,
+                    metadata: {
+                        model: 'higgsfield/ai-influencer',
+                        tier: rawTier,
+                        seed,
+                        variation_index,
+                        body_color,
+                        pinned_species,
+                        selection,
+                        image_url,
+                        item_image_urls,
+                    },
+                });
+                if (dbErr) {
+                    console.warn('[AI Influencer] Supabase log warning:', dbErr.message);
+                }
+            }
+
+            return res.json({
+                success: true,
+                outputUrl: r2Url,
+                tier: rawTier,
+                seed,
+                variation_index,
+            });
+        } catch (err) {
+            console.error('[AI Influencer generate error]:', err);
+            if (creditsCharged > 0 && userId) {
+                try {
+                    if (typeof refundCredits === 'function') {
+                        await refundCredits(userId, creditsCharged, 'ai_influencer_refund');
+                    } else if (typeof consumeCredits === 'function') {
+                        await consumeCredits(userId, -creditsCharged, 'ai_influencer_refund');
+                    }
+                } catch (refErr) {
+                    console.warn('[AI Influencer] Refund failed:', refErr.message);
+                }
+            }
+            return res.status(err.status || 500).json({ error: err.message || 'AI Influencer generation failed.' });
         }
     });
 

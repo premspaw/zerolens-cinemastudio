@@ -142,7 +142,7 @@ export const EDITS_PIPELINES = {
   fable_cutout_story: {
     label: 'Fable Cutout Story',
     kind: 'spark-code',
-    skill: 'zerolens-fable-story-animation-SKILL.md',
+    skill: '.agents/skills/paper-cut-shadowbox/SKILL.md',
     files: [
       'server/routes/edits/spark/templateDefinitions.js',
       'server/routes/edits/spark/templateFallback.js',
