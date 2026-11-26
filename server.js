@@ -1836,6 +1836,7 @@ import createOmniRouter from './server/routes/omniRoutes.js';
 import createSeedanceRouter from './server/routes/seedanceRoutes.js';
 import createMagi2Router from './server/routes/magi2Routes.js';
 import createProjectBoxRouter from './server/routes/projectBoxRoutes.js';
+import createBrandRouter from './server/routes/brandRoutes.js';
 import createUgcRouter from './server/routes/ugcRoutes.js';
 import createForgeRouter from './server/routes/forgeRoutes.js';
 import createCarouselRouter from './server/routes/carouselRoutes.js';
@@ -1974,6 +1975,9 @@ app.use('/api/magi2', createMagi2Router(deps));
 
 // ── Project Box (Cloud R2 per-movie reference images for Studio & Cinema Studio)
 app.use('/api/project-box', createProjectBoxRouter(deps));
+
+// ── Brand Identity Website Extractor ─────────────────────────────────────────
+app.use('/api/brand', createBrandRouter(deps));
 
 // ── UGC Studio ───────────────────────────────────────────────────────────────
 app.use('/api/ugc', createUgcRouter(deps));           // frontend: /api/ugc/*
