@@ -1,665 +1,750 @@
-import React, { useState, useMemo, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
-  FolderKanban, Sparkles, User, Sword, Castle, Shirt,
-  Film, Plus, X, Search, Trash2, Download, Check, ArrowRight,
-  Upload, ExternalLink, Image as ImageIcon, Video, Filter,
-  Layers, ChevronDown, CheckCircle2, Wand2, Copy, Eye
+  Clapperboard,
+  FolderPlus,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  MapPin,
+  Package,
+  Pencil,
+  Plus,
+  Shirt,
+  Sparkles,
+  Trash2,
+  Upload,
+  User,
+  Users,
+  X,
+  Check,
+  Copy,
 } from 'lucide-react';
+import { cn } from '../../lib/utils';
 import { useAppStore } from '../../store';
-import { resolveUrl } from '../../config/apiConfig';
-import { downloadDirect } from '../../lib/videoUtils';
+import { getApiUrl } from '../../config/apiConfig';
 
 const CATEGORIES = [
-  { id: 'character', label: 'Characters', icon: User, color: 'text-purple-400', glow: 'rgba(168,85,247,0.25)', border: 'border-purple-500/30' },
-  { id: 'prop', label: 'Props', icon: Sword, color: 'text-amber-400', glow: 'rgba(251,191,36,0.25)', border: 'border-amber-500/30' },
-  { id: 'location', label: 'Locations', icon: Castle, color: 'text-emerald-400', glow: 'rgba(52,211,153,0.25)', border: 'border-emerald-500/30' },
-  { id: 'wardrobe', label: 'Wardrobe', icon: Shirt, color: 'text-pink-400', glow: 'rgba(244,114,182,0.25)', border: 'border-pink-500/30' },
-  { id: 'generation', label: 'Generations', icon: Film, color: 'text-[#c8f135]', glow: 'rgba(200,241,53,0.25)', border: 'border-[#c8f135]/30' },
+  { id: 'all', label: 'All', icon: Layers },
+  { id: 'character', label: 'Characters', icon: User },
+  { id: 'character_sheet', label: 'Character Sheets', icon: Users },
+  { id: 'location', label: 'Locations', icon: MapPin },
+  { id: 'prop', label: 'Props', icon: Package },
+  { id: 'wardrobe', label: 'Wardrobe', icon: Shirt },
 ];
 
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v|avi|mkv)(\?|$)/i;
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 export function ProjectVaultModal() {
-  const isOpen = useAppStore(state => state.isProjectVaultOpen);
-  const closeVault = useAppStore(state => state.closeProjectVault);
-  const initialCategory = useAppStore(state => state.projectVaultInitialCategory);
-  const selectCallback = useAppStore(state => state.projectVaultSelectCallback);
+  const isOpen = useAppStore((s) => s.isProjectVaultOpen);
+  const closeVault = useAppStore((s) => s.closeProjectVault);
+  const initialCategory = useAppStore((s) => s.projectVaultInitialCategory);
+  const selectCallback = useAppStore((s) => s.projectVaultSelectCallback);
+  const userProfile = useAppStore((s) => s.userProfile);
+  const unifiedGallery = useAppStore((s) => s.unifiedGallery || []);
+  const showToast = useAppStore((s) => s.showToast);
 
-  const projects = useAppStore(state => state.projects || [{ id: 'default', name: 'Default Project' }]);
-  const activeProjectId = useAppStore(state => state.activeProjectId || 'default');
-  const setActiveProjectId = useAppStore(state => state.setActiveProjectId);
-  const createProject = useAppStore(state => state.createProject);
-  const deleteProject = useAppStore(state => state.deleteProject);
+  const userId = userProfile?.id || 'local_creator';
 
-  const projectAssets = useAppStore(state => state.projectAssets || {});
-  const addProjectAsset = useAppStore(state => state.addProjectAsset);
-  const removeProjectAsset = useAppStore(state => state.removeProjectAsset);
-  const updateProjectAssetCategory = useAppStore(state => state.updateProjectAssetCategory);
+  const [projects, setProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [activeCategory, setActiveCategory] = useState('all');
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState(initialCategory || 'character');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showNewProjectModal, setShowNewProjectModal] = useState(false);
-  const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectDesc, setNewProjectDesc] = useState('');
-  const [showProjectDropdown, setShowProjectDropdown] = useState(false);
-  const [selectedAssetForPreview, setSelectedAssetForPreview] = useState(null);
-  const [showAddAssetDialog, setShowAddAssetDialog] = useState(false);
-  const [manualAssetUrl, setManualAssetUrl] = useState('');
-  const [manualAssetName, setManualAssetName] = useState('');
-  const [manualAssetCategory, setManualAssetCategory] = useState('character');
+  // Create / Rename project inline states
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newNotes, setNewNotes] = useState('');
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameText, setRenameText] = useState('');
+
+  // Gallery image picker overlay inside Project Box (images ONLY, zero videos)
+  const [showGalleryPicker, setShowGalleryPicker] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+
   const fileInputRef = useRef(null);
 
-  // Sync initial tab when modal opens
-  React.useEffect(() => {
-    if (initialCategory) {
-      setActiveTab(initialCategory);
+  const loadProjects = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    try {
+      const res = await fetch(getApiUrl(`/api/project-box?userId=${encodeURIComponent(userId)}`));
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data.projects) ? data.projects : [];
+        setProjects(list);
+        setSelectedProjectId((prev) => {
+          if (prev && list.some((p) => p.id === prev)) return prev;
+          return list[0]?.id || '';
+        });
+      }
+    } catch (err) {
+      console.warn('[ProjectBox] Load error:', err);
+    } finally {
+      setLoading(false);
     }
-  }, [initialCategory, isOpen]);
+  }, [userId]);
 
-  const activeProject = useMemo(() => {
-    return projects.find(p => p.id === activeProjectId) || projects[0] || { id: 'default', name: 'Default Project' };
-  }, [projects, activeProjectId]);
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveCategory(initialCategory && CATEGORIES.some((c) => c.id === initialCategory) ? initialCategory : 'all');
+    setShowGalleryPicker(false);
+    void loadProjects();
+  }, [isOpen, initialCategory, loadProjects]);
 
-  const rawAssets = useMemo(() => {
-    return projectAssets[activeProjectId] || [];
-  }, [projectAssets, activeProjectId]);
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) || projects[0] || null,
+    [projects, selectedProjectId]
+  );
 
-  // Asset counts per category
-  const counts = useMemo(() => {
-    const c = { character: 0, prop: 0, location: 0, wardrobe: 0, generation: 0, all: rawAssets.length };
-    rawAssets.forEach(item => {
-      const cat = (item.category || 'generation').toLowerCase();
-      if (c[cat] !== undefined) c[cat]++;
-      else c.generation++;
+  const filteredItems = useMemo(() => {
+    const items = Array.isArray(activeProject?.items) ? activeProject.items : [];
+    if (activeCategory === 'all') return items;
+    return items.filter((it) => it.category === activeCategory);
+  }, [activeProject, activeCategory]);
+
+  // Only generated IMAGES from gallery (strictly excluding videos)
+  const galleryImagesOnly = useMemo(() => {
+    const seen = new Set();
+    return (unifiedGallery || []).filter((item) => {
+      if (!item?.url) return false;
+      if (item.type === 'video' || VIDEO_EXT_RE.test(item.url)) return false;
+      if (item.loading || item.status === 'failed' || item.status === 'error') return false;
+      if (seen.has(item.url)) return false;
+      seen.add(item.url);
+      return true;
     });
-    return c;
-  }, [rawAssets]);
+  }, [unifiedGallery]);
 
-  // Filtered assets
-  const filteredAssets = useMemo(() => {
-    return rawAssets.filter(item => {
-      const matchesCategory = activeTab === 'all' || item.category === activeTab;
-      if (!matchesCategory) return false;
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return (item.name || '').toLowerCase().includes(q) || (item.prompt || '').toLowerCase().includes(q);
-    });
-  }, [rawAssets, activeTab, searchQuery]);
-
-  if (!isOpen) return null;
-
-  const handleCreateProject = (e) => {
+  const handleCreateProject = async (e) => {
     e?.preventDefault();
-    if (!newProjectName.trim()) return;
-    createProject(newProjectName.trim(), newProjectDesc.trim());
-    setNewProjectName('');
-    setNewProjectDesc('');
-    setShowNewProjectModal(false);
+    const title = newTitle.trim();
+    if (!title) return;
+    try {
+      const res = await fetch(getApiUrl('/api/project-box/projects'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, title, description: newNotes.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not create project');
+      setProjects(data.projects || []);
+      if (data.project?.id) setSelectedProjectId(data.project.id);
+      setNewTitle('');
+      setNewNotes('');
+      setShowCreateForm(false);
+      showToast?.(`Created "${title}" project box!`, 'success');
+    } catch (err) {
+      showToast?.(err.message || 'Failed to create project', 'error');
+    }
   };
 
-  const handleSelectAsset = (item) => {
+  const handleRenameProject = async (projectId) => {
+    const title = renameText.trim();
+    if (!title) {
+      setRenamingId(null);
+      return;
+    }
+    try {
+      const res = await fetch(getApiUrl(`/api/project-box/projects/${encodeURIComponent(projectId)}`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, title }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setProjects(data.projects || []);
+        showToast?.('Project renamed.', 'success');
+      }
+    } catch (_) {}
+    setRenamingId(null);
+  };
+
+  const handleDeleteProject = async (projectId, projectTitle) => {
+    try {
+      const res = await fetch(
+        getApiUrl(`/api/project-box/projects/${encodeURIComponent(projectId)}?userId=${encodeURIComponent(userId)}`),
+        { method: 'DELETE' }
+      );
+      const data = await res.json();
+      if (res.ok) {
+        const nextList = data.projects || [];
+        setProjects(nextList);
+        if (selectedProjectId === projectId) {
+          setSelectedProjectId(nextList[0]?.id || '');
+        }
+        showToast?.(`Deleted "${projectTitle}".`, 'success');
+      }
+    } catch (_) {}
+  };
+
+  const targetUploadCategory = activeCategory === 'all' ? 'character' : activeCategory;
+
+  const handleUploadFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length || !activeProject) return;
+
+    setUploading(true);
+    let added = 0;
+    try {
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) {
+          showToast?.(`Skipped "${file.name}" — reference images only (no videos).`, 'error');
+          continue;
+        }
+        const imageData = await readFileAsDataUrl(file);
+        const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 60);
+        const res = await fetch(
+          getApiUrl(`/api/project-box/projects/${encodeURIComponent(activeProject.id)}/items`),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId,
+              imageData,
+              name: cleanName,
+              category: targetUploadCategory,
+            }),
+          }
+        );
+        const data = await res.json();
+        if (res.ok && data.projects) {
+          setProjects(data.projects);
+          added += 1;
+        } else if (data.error) {
+          showToast?.(data.error, 'error');
+        }
+      }
+      if (added > 0) {
+        showToast?.(`Saved ${added} reference image${added > 1 ? 's' : ''} to "${activeProject.title}".`, 'success');
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleAddFromGallery = async (galleryItem) => {
+    if (!activeProject || !galleryItem?.url) return;
+    setUploading(true);
+    try {
+      const res = await fetch(
+        getApiUrl(`/api/project-box/projects/${encodeURIComponent(activeProject.id)}/items`),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId,
+            url: galleryItem.url,
+            name: (galleryItem.name || galleryItem.prompt || 'Reference Image').slice(0, 60),
+            category: targetUploadCategory,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not add image');
+      setProjects(data.projects || []);
+      showToast?.(`Saved to "${activeProject.title}" (${targetUploadCategory.replace('_', ' ')}).`, 'success');
+    } catch (err) {
+      showToast?.(err.message || 'Failed to add image', 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDeleteItem = async (itemId) => {
+    if (!activeProject) return;
+    try {
+      const res = await fetch(
+        getApiUrl(
+          `/api/project-box/projects/${encodeURIComponent(activeProject.id)}/items/${encodeURIComponent(itemId)}?userId=${encodeURIComponent(userId)}`
+        ),
+        { method: 'DELETE' }
+      );
+      const data = await res.json();
+      if (res.ok) {
+        setProjects(data.projects || []);
+      }
+    } catch (_) {}
+  };
+
+  const handleUseReference = (item) => {
+    if (!item?.url) return;
     if (typeof selectCallback === 'function') {
       selectCallback(item);
       closeVault();
-    } else {
-      setSelectedAssetForPreview(item);
+      return;
     }
+    window.dispatchEvent(
+      new CustomEvent('zerolens:project-box-use-ref', {
+        detail: {
+          url: item.url,
+          name: item.name,
+          category: item.category,
+          projectTitle: activeProject?.title || '',
+        },
+      })
+    );
+    showToast?.(`Attached "${item.name}" to Studio references!`, 'success');
+    closeVault();
   };
 
-  const handleManualAdd = (e) => {
-    e?.preventDefault();
-    if (!manualAssetUrl.trim()) return;
-    addProjectAsset({
-      url: manualAssetUrl.trim(),
-      name: manualAssetName.trim() || `${manualAssetCategory.toUpperCase()} Asset`,
-      category: manualAssetCategory,
-      type: manualAssetUrl.toLowerCase().includes('.mp4') ? 'video' : 'image'
-    });
-    setManualAssetUrl('');
-    setManualAssetName('');
-    setShowAddAssetDialog(false);
+  const handleCopyUrl = (item) => {
+    navigator.clipboard?.writeText(item.url).catch(() => {});
+    setCopiedId(item.id);
+    setTimeout(() => setCopiedId(null), 1500);
   };
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const b64 = ev.target?.result;
-      if (b64) {
-        addProjectAsset({
-          url: b64,
-          name: file.name.replace(/\.[^/.]+$/, ''),
-          category: activeTab === 'all' ? 'character' : activeTab,
-          type: file.type.startsWith('video') ? 'video' : 'image'
-        });
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
+  if (!isOpen) return null;
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100050] flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-black/85 backdrop-blur-2xl">
-        {/* Prism liquid border wrapper - Compact sleek container */}
+      <div className="fixed inset-0 z-[500] flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-5">
+        <div className="fixed inset-0" onClick={closeVault} />
+
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-3xl md:max-w-4xl h-[78vh] max-h-[82vh] rounded-2xl md:rounded-3xl overflow-hidden flex flex-col p-[1.5px] bg-gradient-to-br from-white/20 via-white/5 to-white/10 shadow-[0_0_60px_rgba(168,85,247,0.2)]"
+          exit={{ opacity: 0, scale: 0.96, y: 10 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-10 w-full max-w-5xl h-[88dvh] max-h-[760px] rounded-3xl border border-white/[0.1] bg-[#0B0D13] shadow-[0_30px_90px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-white"
         >
-          {/* Inner Liquid Glass Prism Container */}
-          <div className="relative w-full h-full bg-[#0a0a0f]/95 rounded-[15px] md:rounded-[23px] overflow-hidden flex flex-col backdrop-blur-3xl border border-white/5">
-            
-            {/* Top Header / Project Switcher */}
-            <div className="px-4 py-2.5 sm:py-3 border-b border-white/10 bg-gradient-to-r from-white/[0.04] via-transparent to-white/[0.02] flex items-center justify-between gap-3 flex-wrap flex-none">
-              
-              {/* Left Brand Badge & Project Selector */}
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-pink-500 p-[1px] shadow-md shadow-purple-500/20 shrink-0">
-                  <div className="w-full h-full bg-[#0d0d14] rounded-[11px] flex items-center justify-center">
-                    <FolderKanban className="w-4 h-4 text-purple-300" />
-                  </div>
+          {/* Hidden image-only file uploader */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            className="hidden"
+            onChange={handleUploadFiles}
+          />
+
+          {/* Top Bar */}
+          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/[0.08] bg-[#0E111A] shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="size-9 rounded-xl bg-[#D5FF40]/15 border border-[#D5FF40]/35 flex items-center justify-center shrink-0">
+                <Clapperboard className="size-4 text-[#D5FF40]" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
+                    Project Box
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-[#D5FF40]/12 border border-[#D5FF40]/30 font-mono text-[9.5px] font-bold uppercase text-[#D5FF40]">
+                    Reference Images Only
+                  </span>
                 </div>
+                <p className="text-[11px] text-neutral-400 truncate hidden sm:block">
+                  Organize movie characters, character sheets, locations & props in cloud storage for instant Studio use.
+                </p>
+              </div>
+            </div>
 
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[8.5px] font-black tracking-[0.2em] uppercase text-purple-400">
-                      PROJECT VAULT
-                    </span>
-                    <span className="text-[7.5px] px-1.5 py-0.2 rounded bg-white/10 font-mono text-white/60">
-                      {counts.all} ASSETS
-                    </span>
-                  </div>
+            <button
+              type="button"
+              onClick={closeVault}
+              aria-label="Close Project Box"
+              className="size-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
 
-                  {/* Project Dropdown Selector */}
-                  <div className="relative z-40">
-                    <button
-                      onClick={() => setShowProjectDropdown(prev => !prev)}
-                      className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-white hover:text-purple-300 transition-colors group cursor-pointer"
-                    >
-                      <span className="truncate max-w-[160px] sm:max-w-[260px] drop-shadow-sm">
-                        {activeProject.name}
-                      </span>
-                      <ChevronDown className="w-3.5 h-3.5 text-white/40 group-hover:text-purple-300 transition-transform" />
-                    </button>
-
-                    {/* Dropdown Menu */}
-                    {showProjectDropdown && (
-                      <div className="absolute top-full left-0 mt-1.5 w-64 bg-[#12121a]/95 border border-white/15 rounded-xl shadow-2xl backdrop-blur-2xl p-1.5 z-50 animate-in fade-in zoom-in-95">
-                        <div className="px-2.5 py-1 text-[8.5px] font-black uppercase tracking-widest text-white/30 border-b border-white/5 mb-1 flex items-center justify-between">
-                          <span>Projects</span>
-                          <button
-                            onClick={() => { setShowProjectDropdown(false); setShowNewProjectModal(true); }}
-                            className="text-purple-400 hover:text-purple-300 flex items-center gap-1 font-bold lowercase tracking-normal"
-                          >
-                            <Plus className="w-3 h-3" /> new
-                          </button>
-                        </div>
-
-                        <div className="max-h-48 overflow-y-auto custom-scrollbar space-y-0.5">
-                          {projects.map((proj) => {
-                            const isSelected = proj.id === activeProjectId;
-                            const assetCount = (projectAssets[proj.id] || []).length;
-                            return (
-                              <button
-                                key={proj.id}
-                                onClick={() => {
-                                  setActiveProjectId(proj.id);
-                                  setShowProjectDropdown(false);
-                                }}
-                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-all ${
-                                  isSelected ? 'bg-purple-500/20 text-white border border-purple-500/40' : 'text-white/60 hover:text-white hover:bg-white/5'
-                                }`}
-                              >
-                                <span className="text-xs font-semibold truncate">{proj.name}</span>
-                                <span className="text-[9px] font-mono text-white/30">{assetCount}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
+          {/* Body: Sidebar (Projects) + Main Canvas (Categories & Reference Grid) */}
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+            {/* Projects Column */}
+            <aside className="w-full md:w-64 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0D1018] p-3 flex flex-col gap-2.5 shrink-0 max-h-[200px] md:max-h-none overflow-y-auto custom-scrollbar">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                  Movie Projects ({projects.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateForm((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  <Plus className="size-3 stroke-[2.5]" />
+                  <span>New</span>
+                </button>
               </div>
 
-              {/* Action Buttons: Search, + Add Asset, + New Project, Close */}
-              <div className="flex items-center gap-2">
-                {/* Search Bar */}
-                <div className="relative hidden sm:block">
-                  <Search className="w-3 h-3 absolute left-2.5 top-1/2 -translate-y-1/2 text-white/40" />
+              {showCreateForm && (
+                <form
+                  onSubmit={handleCreateProject}
+                  className="p-2.5 rounded-xl bg-[#141926] border border-[#D5FF40]/35 space-y-2"
+                >
                   <input
                     type="text"
-                    placeholder="Filter assets…"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-36 md:w-48 bg-white/5 border border-white/10 rounded-lg pl-7 pr-2.5 py-1 text-[11px] text-white placeholder:text-white/30 outline-none focus:border-purple-400/50 transition-colors"
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder="Movie / Short Film Title"
+                    autoFocus
+                    className="w-full rounded-lg bg-[#0A0D14] border border-white/10 focus:border-[#D5FF40]/60 px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-500 outline-none"
                   />
-                  {searchQuery && (
-                    <button onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-white/40 hover:text-white">
-                      <X className="w-2.5 h-2.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* + New Project Button */}
-                <button
-                  onClick={() => setShowNewProjectModal(true)}
-                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-sm hover:border-purple-400/40"
-                  title="Create a new project folder"
-                >
-                  <Plus className="w-3 h-3 text-purple-400" />
-                  <span className="hidden sm:inline">Project</span>
-                </button>
-
-                {/* + Upload Asset Button */}
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-md shadow-purple-600/30 transition-all cursor-pointer active:scale-95"
-                  title="Upload an asset image or video into this project"
-                >
-                  <Upload className="w-3 h-3" />
-                  <span>Upload</span>
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,video/*"
-                  className="hidden"
-                  onChange={handleFileUpload}
-                />
-
-                {/* Close Button */}
-                <button
-                  onClick={closeVault}
-                  className="w-7 h-7 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-white/60 hover:text-white transition-colors cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Category Navigation Bar (Liquid Tabs) */}
-            <div className="px-3.5 py-2 border-b border-white/5 bg-black/30 flex items-center justify-between gap-2 overflow-x-auto custom-scrollbar flex-none">
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setActiveTab('all')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                    activeTab === 'all'
-                      ? 'bg-white/15 text-white border border-white/20 shadow-sm'
-                      : 'text-white/40 hover:text-white hover:bg-white/5 border border-transparent'
-                  }`}
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>All</span>
-                  <span className="text-[9px] opacity-60 font-mono">({counts.all})</span>
-                </button>
-
-                {CATEGORIES.map(cat => {
-                  const Icon = cat.icon;
-                  const isActive = activeTab === cat.id;
-                  const count = counts[cat.id] || 0;
-                  return (
+                  <input
+                    type="text"
+                    value={newNotes}
+                    onChange={(e) => setNewNotes(e.target.value)}
+                    placeholder="Optional notes (genre, style)"
+                    className="w-full rounded-lg bg-[#0A0D14] border border-white/10 focus:border-[#D5FF40]/60 px-2.5 py-1.5 text-xs text-white placeholder:text-neutral-500 outline-none"
+                  />
+                  <div className="flex items-center gap-1.5">
                     <button
-                      key={cat.id}
-                      onClick={() => setActiveTab(cat.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                        isActive
-                          ? `bg-white/10 text-white ${cat.border} shadow-sm shadow-purple-500/10`
-                          : 'text-white/40 hover:text-white hover:bg-white/5 border border-transparent'
-                      }`}
+                      type="submit"
+                      disabled={!newTitle.trim()}
+                      className="flex-1 py-1.5 rounded-lg bg-[#D5FF40] text-[#08090C] text-[11px] font-bold disabled:opacity-40 cursor-pointer"
                     >
-                      <Icon className={`w-3 h-3 ${isActive ? cat.color : ''}`} />
-                      <span>{cat.label}</span>
-                      <span className={`text-[9px] font-mono ${isActive ? cat.color : 'opacity-40'}`}>
-                        ({count})
-                      </span>
+                      Create
                     </button>
-                  );
-                })}
-              </div>
-
-              {/* Selection Mode Notice */}
-              {typeof selectCallback === 'function' && (
-                <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#c8f135] bg-[#c8f135]/10 border border-[#c8f135]/30 px-2.5 py-0.5 rounded-full shrink-0">
-                  <Sparkles className="w-3 h-3" />
-                  <span>Select reference</span>
-                </div>
-              )}
-            </div>
-
-            {/* Grid Canvas Area - Compact Asset Previews */}
-            <div className="flex-1 overflow-y-auto p-3 sm:p-4 custom-scrollbar bg-gradient-to-b from-transparent via-black/20 to-black/60">
-              {filteredAssets.length === 0 ? (
-                <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6">
-                  <div className="w-12 h-12 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-center mb-3 text-white/20">
-                    <FolderKanban className="w-6 h-6" />
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateForm(false)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-neutral-300 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
                   </div>
-                  <h3 className="text-sm font-bold text-white mb-1">
-                    No {activeTab === 'all' ? 'assets' : activeTab + 's'} in {activeProject.name}
-                  </h3>
-                  <p className="text-[11px] text-white/40 max-w-sm mb-4 leading-relaxed">
-                    Assets generated across Cinema Studio, Studio Generator, Avatar Studio, and Inpaint will automatically save here!
+                </form>
+              )}
+
+              {loading && projects.length === 0 ? (
+                <div className="py-6 flex items-center justify-center text-neutral-500">
+                  <Loader2 className="size-4 animate-spin text-[#D5FF40]" />
+                </div>
+              ) : projects.length === 0 ? (
+                <div className="p-3 rounded-xl border border-dashed border-white/10 bg-white/[0.02] text-center space-y-1.5">
+                  <p className="text-xs font-semibold text-neutral-300">No projects yet</p>
+                  <p className="text-[10.5px] text-neutral-500">
+                    Click <strong>New</strong> to create a short-film project box.
                   </p>
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-md shadow-purple-600/30 cursor-pointer"
-                  >
-                    <Upload className="w-3 h-3" /> Upload {activeTab === 'all' ? 'Asset' : activeTab}
-                  </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-2.5">
-                  {filteredAssets.map((asset) => {
-                    const isVideo = asset.type === 'video' || asset.url?.includes('.mp4');
-                    const categoryObj = CATEGORIES.find(c => c.id === asset.category) || CATEGORIES[0];
-                    const CategoryIcon = categoryObj.icon;
-
+                <div className="flex md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible no-scrollbar">
+                  {projects.map((proj) => {
+                    const active = proj.id === activeProject?.id;
+                    const isRenaming = renamingId === proj.id;
                     return (
-                      <motion.div
-                        key={asset.id}
-                        layout
-                        initial={{ opacity: 0, scale: 0.92 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.92 }}
-                        className="group relative aspect-[4/5] bg-white/[0.02] border border-white/10 hover:border-purple-400/50 rounded-xl overflow-hidden transition-all duration-200 flex flex-col shadow-sm hover:shadow-lg hover:shadow-purple-500/20 cursor-pointer"
-                        onClick={() => handleSelectAsset(asset)}
+                      <div
+                        key={proj.id}
+                        onClick={() => {
+                          if (!isRenaming) {
+                            setSelectedProjectId(proj.id);
+                            setShowGalleryPicker(false);
+                          }
+                        }}
+                        className={cn(
+                          'group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors cursor-pointer shrink-0 md:shrink',
+                          active
+                            ? 'bg-[#D5FF40]/12 border-[#D5FF40]/45 text-white'
+                            : 'bg-white/[0.02] border-white/[0.06] text-neutral-300 hover:bg-white/[0.05] hover:text-white'
+                        )}
                       >
-                        {/* Media display */}
-                        <div className="absolute inset-0 bg-black">
-                          {isVideo ? (
-                            <video
-                              src={resolveUrl(asset.url)}
-                              className="w-full h-full object-cover brightness-90 group-hover:brightness-100 transition-all duration-300"
-                              muted
-                              loop
-                              onMouseEnter={(e) => e.target.play().catch(() => {})}
-                              onMouseLeave={(e) => { e.target.pause(); e.target.currentTime = 0; }}
-                            />
-                          ) : (
-                            <img
-                              src={resolveUrl(asset.url)}
-                              alt={asset.name}
-                              loading="lazy"
-                              className="w-full h-full object-cover brightness-90 group-hover:brightness-100 group-hover:scale-105 transition-all duration-300"
-                            />
-                          )}
-                        </div>
-
-                        {/* Top Category Badge */}
-                        <div className="absolute top-1.5 left-1.5 z-10 flex items-center gap-1">
-                          <span className={`text-[7.5px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md border ${categoryObj.border} ${categoryObj.color} flex items-center gap-0.5`}>
-                            <CategoryIcon className="w-2 h-2" />
-                            {categoryObj.label}
-                          </span>
-                        </div>
-
-                        {/* Top Actions: Delete / Quick Tag */}
-                        <div className="absolute top-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedAssetForPreview(asset);
+                        {isRenaming ? (
+                          <input
+                            type="text"
+                            value={renameText}
+                            autoFocus
+                            onChange={(e) => setRenameText(e.target.value)}
+                            onBlur={() => handleRenameProject(proj.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleRenameProject(proj.id);
+                              if (e.key === 'Escape') setRenamingId(null);
                             }}
-                            className="w-5 h-5 rounded-md bg-black/80 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors"
-                            title="Preview / Details"
-                          >
-                            <Eye className="w-2.5 h-2.5" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              downloadDirect(asset.url, `${asset.name || 'asset'}.png`);
-                            }}
-                            className="w-5 h-5 rounded-md bg-black/80 hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center transition-colors"
-                            title="Download"
-                          >
-                            <Download className="w-2.5 h-2.5" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeProjectAsset(asset.id, activeProjectId);
-                            }}
-                            className="w-5 h-5 rounded-md bg-black/80 hover:bg-red-500/80 text-white/80 hover:text-white flex items-center justify-center transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-2.5 h-2.5" />
-                          </button>
-                        </div>
-
-                        {/* Bottom Info & CTA */}
-                        <div className="absolute inset-x-0 bottom-0 p-2 pt-6 bg-gradient-to-t from-black/95 via-black/70 to-transparent z-10 flex flex-col justify-end">
-                          <p className="text-[10px] font-bold text-white truncate drop-shadow-md">
-                            {asset.name}
-                          </p>
-
-                          {/* Quick Category Changer Dropdown */}
-                          <div className="mt-1 flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity pt-1 border-t border-white/10">
-                            <select
-                              value={asset.category}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => {
-                                e.stopPropagation();
-                                updateProjectAssetCategory(asset.id, e.target.value, activeProjectId);
-                              }}
-                              className="text-[8px] font-bold bg-black/80 text-white/80 border border-white/15 rounded px-1 py-0.2 outline-none cursor-pointer"
-                            >
-                              <option value="character">Char</option>
-                              <option value="prop">Prop</option>
-                              <option value="location">Loc</option>
-                              <option value="wardrobe">Ward</option>
-                              <option value="generation">Gen</option>
-                            </select>
-
-                            {/* Select CTA */}
-                            <span className="text-[8px] font-black text-[#c8f135] flex items-center gap-0.5 uppercase tracking-wider">
-                              Use <ArrowRight className="w-2 h-2" />
-                            </span>
-                          </div>
-                        </div>
-                      </motion.div>
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full bg-[#090B10] border border-[#D5FF40]/50 rounded px-1.5 py-0.5 text-xs text-white outline-none"
+                          />
+                        ) : (
+                          <>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold truncate">{proj.title}</p>
+                              <p className="text-[10px] font-mono text-neutral-500 tabular-nums">
+                                {(proj.items || []).length} ref{(proj.items || []).length === 1 ? '' : 's'}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-0.5 opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRenamingId(proj.id);
+                                  setRenameText(proj.title);
+                                }}
+                                aria-label="Rename project"
+                                className="p-1 rounded-md hover:bg-white/10 text-neutral-400 hover:text-white cursor-pointer"
+                              >
+                                <Pencil className="size-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteProject(proj.id, proj.title);
+                                }}
+                                aria-label="Delete project"
+                                className="p-1 rounded-md hover:bg-rose-500/20 text-neutral-400 hover:text-rose-400 cursor-pointer"
+                              >
+                                <Trash2 className="size-3" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
               )}
-            </div>
+            </aside>
 
-            {/* Bottom Footer Stats */}
-            <div className="px-4 py-2 border-t border-white/5 bg-black/40 flex items-center justify-between text-[11px] text-white/40 flex-none">
-              <div className="flex items-center gap-2">
-                <span className="flex items-center gap-1.5">
-                  <FolderKanban className="w-3 h-3 text-purple-400" />
-                  <strong className="text-white text-xs">{activeProject.name}</strong>
-                </span>
-                <span>·</span>
-                <span>{rawAssets.length} items</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-[10px]">
-                <span className="text-white/20">Studio Vault</span>
-              </div>
+            {/* Main Reference Image Workspace */}
+            <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#090B10]">
+              {!activeProject ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+                  <div className="size-14 rounded-2xl bg-[#D5FF40]/12 border border-[#D5FF40]/30 flex items-center justify-center">
+                    <FolderPlus className="size-6 text-[#D5FF40]" />
+                  </div>
+                  <div className="space-y-1 max-w-sm">
+                    <h3 className="text-base font-extrabold text-white">Create Your First Movie Project Box</h3>
+                    <p className="text-xs text-neutral-400 leading-relaxed">
+                      Keep all character sheets, heroes, locations, and props for your short film saved in one cloud box — ready to click and use in Studio Generator or Cinema Studio anytime.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateForm(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-extrabold cursor-pointer"
+                  >
+                    <Plus className="size-4 stroke-[2.5]" />
+                    <span>New Movie Project</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Category Tabs + Add Actions */}
+                  <div className="px-4 py-3 border-b border-white/[0.07] bg-[#0D1018]/80 flex flex-col gap-2.5 shrink-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-extrabold text-white truncate">{activeProject.title}</h3>
+                        {activeProject.description && (
+                          <p className="text-[11px] text-neutral-400 truncate">{activeProject.description}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={uploading}
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+                          <span>Upload Image</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowGalleryPicker((v) => !v)}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
+                            showGalleryPicker
+                              ? 'bg-white/15 border-[#D5FF40]/50 text-[#D5FF40]'
+                              : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-neutral-200'
+                          )}
+                        >
+                          <ImageIcon className="size-3.5" />
+                          <span>{showGalleryPicker ? 'Back to Box' : 'Add from Gallery'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Category Filter Pills */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                      {CATEGORIES.map((cat) => {
+                        const CatIcon = cat.icon;
+                        const isSelected = activeCategory === cat.id;
+                        const count =
+                          cat.id === 'all'
+                            ? (activeProject.items || []).length
+                            : (activeProject.items || []).filter((i) => i.category === cat.id).length;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setActiveCategory(cat.id)}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors shrink-0 cursor-pointer border',
+                              isSelected
+                                ? 'bg-[#D5FF40]/15 text-[#D5FF40] border-[#D5FF40]/45'
+                                : 'bg-white/[0.03] text-neutral-400 hover:text-white border-white/[0.07]'
+                            )}
+                          >
+                            <CatIcon className="size-3" />
+                            <span>{cat.label}</span>
+                            <span className="font-mono text-[10px] opacity-75 tabular-nums">{count}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Grid Area: Either Gallery Image Picker OR Project Reference Grid */}
+                  <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4">
+                    {showGalleryPicker ? (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold text-neutral-200">
+                            Pick Generated Images to save into{' '}
+                            <span className="text-[#D5FF40]">{targetUploadCategory.replace('_', ' ')}</span>
+                          </p>
+                          <span className="text-[11px] text-neutral-500 font-mono">
+                            {galleryImagesOnly.length} images
+                          </span>
+                        </div>
+
+                        {galleryImagesOnly.length === 0 ? (
+                          <div className="py-16 text-center text-xs text-neutral-500">
+                            No generated images found in your gallery yet. Use Upload Image above instead.
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                            {galleryImagesOnly.map((img) => {
+                              const alreadyIn = (activeProject.items || []).some((it) => it.url === img.url);
+                              return (
+                                <button
+                                  key={img.id || img.url}
+                                  type="button"
+                                  disabled={alreadyIn || uploading}
+                                  onClick={() => handleAddFromGallery(img)}
+                                  className={cn(
+                                    'group relative aspect-square rounded-2xl overflow-hidden border text-left transition-all cursor-pointer',
+                                    alreadyIn
+                                      ? 'border-[#00FF87]/50 opacity-60 cursor-default'
+                                      : 'border-white/10 hover:border-[#D5FF40]/70 hover:-translate-y-0.5'
+                                  )}
+                                >
+                                  <img src={img.url} alt={img.name || 'Gallery'} className="w-full h-full object-cover" />
+                                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2">
+                                    <span className="text-[10.5px] font-bold text-white line-clamp-1">
+                                      {alreadyIn ? 'Saved in Project ✓' : '+ Save to Project'}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : filteredItems.length === 0 ? (
+                      <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center gap-3 p-6 border border-dashed border-white/[0.08] rounded-2xl bg-white/[0.015]">
+                        <ImageIcon className="size-8 text-neutral-600" />
+                        <div className="space-y-1 max-w-xs">
+                          <p className="text-sm font-bold text-neutral-200">
+                            No {activeCategory === 'all' ? 'reference images' : activeCategory.replace('_', ' ') + 's'} yet
+                          </p>
+                          <p className="text-xs text-neutral-500">
+                            Upload JPG/PNG/WebP reference images or pull generated images from your gallery.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D5FF40] text-[#08090C] text-xs font-bold cursor-pointer"
+                          >
+                            <Upload className="size-3.5" />
+                            <span>Upload Image</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowGalleryPicker(true)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-neutral-200 cursor-pointer"
+                          >
+                            <ImageIcon className="size-3.5" />
+                            <span>From Gallery</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                        {filteredItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="group relative rounded-2xl overflow-hidden border border-white/[0.09] hover:border-[#D5FF40]/60 bg-[#121520] flex flex-col transition-all"
+                          >
+                            <div
+                              onClick={() => handleUseReference(item)}
+                              className="relative aspect-square w-full overflow-hidden cursor-pointer bg-black"
+                            >
+                              <img
+                                src={item.url}
+                                alt={item.name}
+                                loading="lazy"
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              />
+                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 border border-white/15 text-[9.5px] font-mono font-bold uppercase text-[#D5FF40]">
+                                {item.category.replace('_', ' ')}
+                              </span>
+                              <div className="absolute top-2 right-2 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCopyUrl(item);
+                                  }}
+                                  aria-label="Copy reference URL"
+                                  className="size-6 rounded-lg bg-black/75 hover:bg-black text-neutral-200 flex items-center justify-center border border-white/15 cursor-pointer"
+                                  title="Copy image URL"
+                                >
+                                  {copiedId === item.id ? (
+                                    <Check className="size-3 text-[#00FF87]" />
+                                  ) : (
+                                    <Copy className="size-3" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteItem(item.id);
+                                  }}
+                                  aria-label="Remove reference"
+                                  className="size-6 rounded-lg bg-black/75 hover:bg-rose-600 text-neutral-200 hover:text-white flex items-center justify-center border border-white/15 cursor-pointer"
+                                  title="Remove from project"
+                                >
+                                  <Trash2 className="size-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="p-2.5 flex items-center justify-between gap-2 bg-[#10131C]">
+                              <p className="text-xs font-bold text-neutral-100 truncate">{item.name}</p>
+                              <button
+                                type="button"
+                                onClick={() => handleUseReference(item)}
+                                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#08090C] text-[10.5px] font-extrabold cursor-pointer"
+                              >
+                                <Sparkles className="size-3" />
+                                <span>Use</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </motion.div>
-
-        {/* Modal: Full Asset Preview Lightbox */}
-        {selectedAssetForPreview && (
-          <div
-            className="fixed inset-0 z-[100070] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
-            onClick={() => setSelectedAssetForPreview(null)}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-md bg-[#101018] border border-white/15 rounded-2xl p-4 shadow-2xl space-y-3"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                    {selectedAssetForPreview.category || 'Asset'}
-                  </span>
-                  <h4 className="text-xs font-bold text-white truncate">
-                    {selectedAssetForPreview.name}
-                  </h4>
-                </div>
-                <button
-                  onClick={() => setSelectedAssetForPreview(null)}
-                  className="w-6 h-6 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white/50 hover:text-white transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Media Container */}
-              <div className="w-full max-h-[46vh] bg-black/60 rounded-xl overflow-hidden flex items-center justify-center border border-white/10 relative">
-                {selectedAssetForPreview.type === 'video' || selectedAssetForPreview.url?.includes('.mp4') ? (
-                  <video
-                    src={resolveUrl(selectedAssetForPreview.url)}
-                    className="max-h-[46vh] w-full object-contain"
-                    controls
-                    autoPlay
-                    loop
-                  />
-                ) : (
-                  <img
-                    src={resolveUrl(selectedAssetForPreview.url)}
-                    alt={selectedAssetForPreview.name}
-                    className="max-h-[46vh] w-full object-contain"
-                  />
-                )}
-              </div>
-
-              {/* Prompt info if available */}
-              {selectedAssetForPreview.prompt && (
-                <div className="p-2 rounded-lg bg-white/[0.03] border border-white/5 text-[10px] text-white/60 font-mono line-clamp-2">
-                  {selectedAssetForPreview.prompt}
-                </div>
-              )}
-
-              {/* Action Toolbar */}
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => {
-                      downloadDirect(selectedAssetForPreview.url, `${selectedAssetForPreview.name || 'asset'}.png`);
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white text-[11px] font-medium flex items-center gap-1 transition-colors"
-                  >
-                    <Download className="w-3 h-3" /> Download
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (navigator.clipboard) {
-                        navigator.clipboard.writeText(selectedAssetForPreview.url);
-                        alert('Asset URL copied to clipboard');
-                      }
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white text-[11px] font-medium flex items-center gap-1 transition-colors"
-                  >
-                    <Copy className="w-3 h-3" /> Copy URL
-                  </button>
-                </div>
-
-                {typeof selectCallback === 'function' ? (
-                  <button
-                    onClick={() => {
-                      selectCallback(selectedAssetForPreview);
-                      setSelectedAssetForPreview(null);
-                      closeVault();
-                    }}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#c8f135] hover:bg-[#b8e125] text-black text-[11px] font-black flex items-center gap-1 shadow-md shadow-[#c8f135]/20 cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3" /> Select As Reference
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => {
-                      removeProjectAsset(selectedAssetForPreview.id, activeProjectId);
-                      setSelectedAssetForPreview(null);
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-[11px] font-medium flex items-center gap-1 transition-colors"
-                  >
-                    <Trash2 className="w-3 h-3" /> Delete
-                  </button>
-                )}
-              </div>
-            </motion.div>
-          </div>
-        )}
-
-        {/* Modal: Create New Project */}
-        {showNewProjectModal && (
-          <div className="fixed inset-0 z-[100060] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-            <div className="w-full max-w-md bg-[#111118] border border-white/15 rounded-3xl p-6 shadow-2xl space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-black text-white uppercase tracking-wider flex items-center gap-2">
-                  <FolderKanban className="w-4 h-4 text-purple-400" /> New Project Folder
-                </h3>
-                <button
-                  onClick={() => setShowNewProjectModal(false)}
-                  className="w-7 h-7 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white/50 hover:text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-xs text-white/50 leading-relaxed">
-                Create a distinct project box to organize characters, props, locations, and wardrobe for your short movie or commercial.
-              </p>
-
-              <form onSubmit={handleCreateProject} className="space-y-3">
-                <div>
-                  <label className="text-[10px] font-bold text-white/50 uppercase tracking-widest block mb-1">
-                    Project Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Short Movie Dragon, Cyberpunk 2099…"
-                    value={newProjectName}
-                    onChange={(e) => setNewProjectName(e.target.value)}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-white/25 outline-none focus:border-purple-400/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] font-bold text-white/50 uppercase tracking-widest block mb-1">
-                    Description <span className="text-white/20 font-normal">(optional)</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Short description or visual style…"
-                    value={newProjectDesc}
-                    onChange={(e) => setNewProjectDesc(e.target.value)}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-white/25 outline-none focus:border-purple-400/60 resize-none"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowNewProjectModal(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold text-white/50 hover:text-white"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!newProjectName.trim()}
-                    className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-purple-600/30"
-                  >
-                    Create Project
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
       </div>
     </AnimatePresence>
   );

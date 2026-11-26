@@ -48,32 +48,8 @@ export function AvatarStudioHeader({
         })}
       </div>
 
-      {/* Right side actions: Project Box, History, Shorts */}
+      {/* Right side actions: History, Shorts (Project Box lives exclusively in Studio Generator & Cinema Studio) */}
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            if (openProjectVault) {
-              const targetCat =
-                activeMode === 'character'
-                  ? 'avatar'
-                  : activeMode === 'location'
-                  ? 'location'
-                  : 'prop';
-              openProjectVault(targetCat);
-            }
-          }}
-          aria-label="Open Project Box"
-          title="Open Project Box"
-          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-[#242836] bg-[#12141C] hover:bg-[#181C26] hover:border-[#D5FF40]/40 text-white transition-colors cursor-pointer"
-        >
-          <Folders weight="duotone" className="size-4 text-[#D5FF40] shrink-0" />
-          <span className="text-xs font-medium hidden md:inline">Project Box</span>
-          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-[#D5FF40]/15 text-[#D5FF40] tabular-nums">
-            {projectAssetCount}
-          </span>
-        </button>
-
         <button
           type="button"
           onClick={() => setIsGalleryOpen(true)}

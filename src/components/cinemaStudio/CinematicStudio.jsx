@@ -7,6 +7,7 @@
 
 import React from 'react';
 import { AnimatePresence } from 'framer-motion';
+import { useAppStore } from '../../store';
 import { useCinematicStudio } from './hooks/useCinematicStudio';
 import { CinematicHeader } from './components/CinematicHeader';
 import { CinematicGallery } from './components/CinematicGallery';
@@ -46,7 +47,7 @@ export default function CinematicStudio() {
         setActiveProjectId={studio.setActiveProjectId}
         filteredGalleryCount={studio.filteredGallery.length}
         onClearGallery={studio.handleClearGallery}
-        onOpenProjectVault={() => studio.setShowProjectVaultModal?.(true)}
+        onOpenProjectVault={() => useAppStore.getState().openProjectVault('character')}
         onOpenNewProjectModal={() => studio.setShowNewProjectModal(true)}
         onToggleSidePanel={() => studio.setShowSidePanel(prev => !prev)}
       />
@@ -136,7 +137,7 @@ export default function CinematicStudio() {
           setMentionSearch={studio.setMentionSearch}
           mentionField={studio.mentionField}
           onOpenRefBoard={() => studio.setShowRefBoard(true)}
-          onOpenProjectVault={() => studio.setShowProjectVaultModal?.(true)}
+          onOpenProjectVault={() => useAppStore.getState().openProjectVault('character')}
           onOpenAnglesModal={() => studio.setShowAnglesModal(true)}
           onOpenPayloadModal={() => studio.setShowPayloadModal(true)}
           requiredCredits={studio.requiredCredits}

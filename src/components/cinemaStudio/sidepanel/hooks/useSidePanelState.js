@@ -358,6 +358,51 @@ export function useSidePanelState(props) {
     useAppStore.getState().showToast?.(`Added @video${nextIdx} to MAGI-2!`, 'success');
   };
 
+  // Listen for 1-click "Use" from Project Box and attach reference image directly into active Studio tab
+  useEffect(() => {
+    const onProjectBoxUseRef = (e) => {
+      const url = e?.detail?.url;
+      if (!url) return;
+      if (panelTab === 'magi-2') {
+        setMagi2Images((prev) => {
+          if (prev.length >= 10 || prev.includes(url)) return prev;
+          const next = [...prev, url];
+          autoTagIfMissing(`@image${next.length}`);
+          return next;
+        });
+      } else if (panelTab === 'seedance' || panelTab === 'seedance-2.5') {
+        setSeedanceImages((prev) => {
+          const emptyIdx = prev.findIndex((x) => !x);
+          if (emptyIdx === -1) return prev;
+          const next = [...prev];
+          next[emptyIdx] = url;
+          autoTagIfMissing(`@image${emptyIdx + 1}`);
+          return next;
+        });
+      } else if (panelTab === 'omni-multi') {
+        setOmniMultiImages((prev) => {
+          const emptyIdx = prev.findIndex((x) => !x);
+          if (emptyIdx === -1) return prev;
+          const next = [...prev];
+          next[emptyIdx] = url;
+          autoTagIfMissing(`@image${emptyIdx + 1}`);
+          return next;
+        });
+      } else if (panelTab === 'motion') {
+        setMotionSubjectImage(url);
+        setMotionSubjectPreview(url);
+      } else {
+        setSeedanceFirstFrame(url);
+        if (setFirstFramePreview) setFirstFramePreview(url);
+        if (setFirstFrameImage) setFirstFrameImage(url);
+        if (setOmniFirstFramePreview) setOmniFirstFramePreview(url);
+        if (setOmniFirstFrameImage) setOmniFirstFrameImage(url);
+      }
+    };
+    window.addEventListener('zerolens:project-box-use-ref', onProjectBoxUseRef);
+    return () => window.removeEventListener('zerolens:project-box-use-ref', onProjectBoxUseRef);
+  }, [panelTab]);
+
   // ── SEEDANCE MULTIMODAL STATES (Supports up to 30 Images, 3 Videos, 3 Audios, First/Last Frame) ──
   const [seedanceSubModel, setSeedanceSubModel] = useState('seedance-fast');
   const [seedanceImages, setSeedanceImages] = useState(Array(30).fill(''));
