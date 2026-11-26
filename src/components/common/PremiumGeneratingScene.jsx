@@ -8,7 +8,7 @@ import { cn } from '../../lib/utils';
  *
  * Uses pure SVG + CSS transform/opacity only (zero WebGL overhead, silky smooth on mobile & desktop).
  */
-export function PremiumGeneratingBackdrop({ variant = 'studio', className }) {
+export function PremiumGeneratingBackdrop({ variant = 'studio', className = '' }) {
   if (variant === 'ugc') {
     return (
       <div
