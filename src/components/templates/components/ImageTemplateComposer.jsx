@@ -554,30 +554,35 @@ export function ImageTemplateComposer({
             }}
           />
         )}
-      <div className="rounded-[18px] border-[1.5px] border-[#D5FF40]/75 bg-gradient-to-br from-[#1F2538] via-[#141827] to-[#101420] shadow-[0_0_20px_rgba(213,255,64,0.16),0_12px_32px_rgba(0,0,0,0.8)] px-2 sm:px-3 py-1.5 flex items-center gap-1.5 sm:gap-2">
+      <div className="rounded-2xl border-[1.5px] border-[#D5FF40]/70 bg-gradient-to-b from-[#1E2436] via-[#131726] to-[#0D101B] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_0_24px_rgba(213,255,64,0.14),0_16px_40px_rgba(0,0,0,0.85)] px-2.5 sm:px-3.5 py-2 sm:py-2.5 flex items-center gap-2 sm:gap-2.5">
         <button
           type="button"
           disabled={isPreparingPhotos || userPhotos.length >= MAX_USER_REFERENCE_IMAGES}
           onClick={() => fileInputRef.current?.click()}
           title="Add reference photo"
-          className="h-7 sm:h-8 px-2 sm:px-2.5 rounded-full border border-dashed border-emerald-400/45 bg-emerald-500/10 hover:border-[#D5FF40]/70 hover:bg-emerald-500/20 text-emerald-200 text-[10px] sm:text-[11px] font-bold flex items-center gap-1 shrink-0 transition-all cursor-pointer touch-manipulation active:scale-95 disabled:opacity-50"
+          className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-dashed border-emerald-400/50 bg-emerald-500/12 hover:border-[#D5FF40]/75 hover:bg-emerald-500/20 text-emerald-200 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shrink-0 transition-all cursor-pointer touch-manipulation active:scale-95 disabled:opacity-50"
         >
           {isPreparingPhotos ? (
-            <Loader2 size={11} className="animate-spin text-[#D5FF40]" />
+            <Loader2 size={13} className="animate-spin text-[#D5FF40]" />
           ) : (
-            <Plus size={11} className="stroke-[2.5] text-[#D5FF40]" />
+            <Plus size={13} className="stroke-[2.5] text-[#D5FF40]" />
           )}
           <span>Image</span>
         </button>
 
         <textarea
           ref={chatInputRef}
-          rows={1}
+          rows={2}
           value={userPrompt}
           onChange={(e) => {
             setUserPrompt(e.target.value);
             setSlashDismissedValue(null);
             if (!e.target.value.startsWith('/')) setSlashManualOpen(false);
+          }}
+          onInput={(e) => {
+            const el = e.currentTarget;
+            el.style.height = 'auto';
+            el.style.height = `${Math.min(Math.max(el.scrollHeight, 42), 116)}px`;
           }}
           onFocus={() => setOpenDropdown(null)}
           onKeyDown={(e) => {
@@ -591,17 +596,17 @@ export function ImageTemplateComposer({
           }}
           placeholder={
             reEditTarget
-              ? 'Describe tweak...'
-              : placeholder || 'Type prompt...'
+              ? 'Describe the tweak you want on this image...'
+              : placeholder || 'Type / for prompts, or describe your image in detail...'
           }
-          className="flex-1 min-w-0 h-7 max-h-[72px] bg-transparent text-[16px] sm:text-sm text-white placeholder-[#C0C2B8]/60 focus:outline-none resize-none leading-7 py-0 overflow-y-auto no-scrollbar select-text touch-manipulation"
+          className="flex-1 min-w-0 min-h-[42px] sm:min-h-[46px] max-h-[116px] bg-transparent text-[16px] sm:text-[14px] text-white placeholder-[#C0C2B8]/60 focus:outline-none resize-none leading-[1.42] py-1 overflow-y-auto no-scrollbar select-text touch-manipulation"
         />
 
         {isGenerating ? (
           <button
             type="button"
             onClick={() => handleCancelTurn(activeTurnId)}
-            className="h-8 sm:h-9 px-3 sm:px-4 rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-200 hover:text-white border border-red-500/45 font-black text-[11px] sm:text-xs uppercase tracking-wide flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
+            className="h-10 sm:h-11 px-3.5 sm:px-4.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 hover:text-white border border-red-500/45 font-black text-[11.5px] sm:text-xs uppercase tracking-wide flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
           >
             <Square size={10} className="fill-current" />
             <span>Cancel</span>
@@ -613,11 +618,11 @@ export function ImageTemplateComposer({
           <button
             type="submit"
             disabled={isPreparingPhotos}
-            className="h-8 sm:h-9 px-3 sm:px-4 rounded-full bg-[#D5FF40] hover:bg-[#BEE830] text-[#0A0B0E] font-black text-[11px] sm:text-xs uppercase tracking-wide flex items-center justify-center gap-1 shadow-[0_0_18px_rgba(213,255,64,0.3)] active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-50 shrink-0"
+            className="h-10 sm:h-11 px-4 sm:px-5 rounded-xl border border-[#F0FF9E]/75 bg-gradient-to-b from-[#EBFF80] via-[#D5FF40] to-[#98C90E] text-[#08090C] font-black text-[12px] sm:text-[13px] tracking-tight flex items-center justify-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_3px_0_#5D7D05,0_10px_24px_rgba(213,255,64,0.34)] hover:brightness-105 active:translate-y-[2px] active:shadow-[0_1px_0_#5D7D05] transition-all cursor-pointer touch-manipulation disabled:opacity-50 shrink-0"
           >
-            <Send size={11} className="stroke-[2.5] hidden min-[420px]:block" />
+            <Send size={12} className="stroke-[2.5] hidden min-[420px]:block" />
             <span>{reEditTarget ? 'Apply' : 'Generate'}</span>
-            <span className="text-[10px] font-mono font-bold opacity-80">
+            <span className="text-[10px] font-mono font-extrabold bg-black/15 px-1.5 py-0.5 rounded-md">
               {resolvedCost}⚡
             </span>
           </button>

@@ -156,7 +156,7 @@ export default function YourVoiceSettingsModal({
                         : 'text-[#C0C2B8] hover:text-white'
                     }`}
                   >
-                    {eng.id === 'gemini' ? 'Google TTS' : '11Labs'}
+                    {eng.id === 'gemini' ? 'Google' : '11Labs'}
                   </button>
                 ))}
               </div>

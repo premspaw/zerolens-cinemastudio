@@ -5,7 +5,6 @@ import {
   Icon3DClock,
   Icon3DSoundWave,
   Icon3DMute,
-  Icon3DUpload,
   Icon3DScript,
   Icon3DCamera,
 } from "../SketchDirectorIcons";
@@ -31,6 +30,8 @@ interface ConsoleToolbarPillsProps {
   hideScriptPill?: boolean;
   solidPills?: boolean;
   noToolbarScroll?: boolean;
+  leadingPills?: React.ReactNode;
+  referencePillLabel?: string;
   composerAccessory?: React.ReactNode;
   studioMode: "create" | "autoEdit";
   activePopover: "format" | "engine" | "timing" | "voice" | null;
@@ -78,6 +79,8 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
   hideScriptPill = false,
   solidPills = false,
   noToolbarScroll = false,
+  leadingPills,
+  referencePillLabel = "Style Ref",
   composerAccessory,
   studioMode,
   activePopover,
@@ -240,6 +243,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
 
   return (
     <div className={noToolbarScroll ? "flex items-center gap-1.5 flex-nowrap min-w-0 py-0.5" : "flex items-center gap-2 flex-nowrap overflow-x-auto scrollbar-none min-w-0 py-0.5"}>
+      {leadingPills}
       {/* 1. Format / Template Selector Pill */}
       {!hideFormatPill && <button
         type="button"
@@ -287,40 +291,9 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
         />
       </button>}
 
-      {/* PIPELINE B / AUTO-EDIT SPECIFIC: Upload Video and Script placed directly NEXT to Template Selector */}
+      {/* PIPELINE B / AUTO-EDIT SPECIFIC: Hidden Video Input + Aspect Ratio Dropdown (Upload moved to + icon in chat input) */}
       {studioMode === "autoEdit" && (
         <>
-          {/* 2. Upload Video Pill â€” immediately next to template/yapping selector */}
-          <button
-            type="button"
-            onClick={() => {
-              setIsRatioOpen(false);
-              editFileInputRef?.current?.click();
-            }}
-            title={
-              editVideoName
-                ? `Uploaded: ${editVideoName}`
-                : "Upload your talking video"
-            }
-            className={`h-7 px-2 sm:px-2.5 rounded-full border flex items-center gap-1 mono text-[10px] sm:text-[10.5px] font-bold leading-none transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer ${
-              editVideoName
-                ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/50"
-                : "bg-[#14161D] border-[#2A2E3D] text-white hover:border-emerald-400/40"
-            }`}
-          >
-            {editVideoName ? (
-              <Check size={11} className="text-emerald-300" />
-            ) : (
-              <Icon3DUpload className="size-3.5 shrink-0" />
-            )}
-            <span>
-              {editVideoName
-                ? editVideoDuration
-                  ? `${Math.round(editVideoDuration)}s`
-                  : "Ready"
-                : "Upload"}
-            </span>
-          </button>
           <input
             ref={editFileInputRef as React.RefObject<HTMLInputElement>}
             type="file"
@@ -332,7 +305,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
             }}
           />
 
-          {/* 4. Aspect Ratio Dropdown in Auto-Edit Mode */}
+          {/* Aspect Ratio Dropdown in Auto-Edit Mode */}
           {renderRatioDropdown()}
         </>
       )}
@@ -625,7 +598,7 @@ export const ConsoleToolbarPills: React.FC<ConsoleToolbarPillsProps> = ({
               }`}
             >
               <Film size={12} className="shrink-0 text-fuchsia-300" />
-              <span>{referenceImageName ? "Style Ref ✓" : "Style Ref"}</span>
+              <span>{referenceImageName ? `${referencePillLabel} ✓` : referencePillLabel}</span>
             </button>
             {referenceImageName && handleClearReferenceImage && (
               <button

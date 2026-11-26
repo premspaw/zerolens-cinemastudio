@@ -154,7 +154,7 @@ export default function YourVoiceComposer({
                 isSfx
                   ? 'Describe any sound effect...'
                   : isGoogleTts
-                  ? 'Type script for Google TTS (supports 10 languages & [tags])...'
+                  ? 'Type script for Google speech (supports 10 languages & [tags])...'
                   : 'Type script for ElevenLabs speech...'
               }
               rows={2}
@@ -195,7 +195,7 @@ export default function YourVoiceComposer({
                         <div className="flex items-center justify-between border-b border-white/5 pb-2">
                           <span className="text-[10px] font-black uppercase tracking-wider text-white/50 flex items-center gap-1.5">
                             <Mic className="w-3 h-3 text-[#D5FF40]" />
-                            {isGoogleTts ? 'Google TTS Voices' : 'ElevenLabs Voices'}
+                            {isGoogleTts ? 'Google Voices' : 'ElevenLabs Voices'}
                           </span>
                           <span className="text-[9px] font-mono text-[#D5FF40]">
                             {isGoogleTts
@@ -582,7 +582,7 @@ export default function YourVoiceComposer({
             {!isSfx && (
               <div
                 className="flex items-center bg-black/70 p-0.5 rounded-xl border border-white/15 text-[9.5px] font-bold shrink-0 sm:w-full"
-                title="Switch between ElevenLabs TTS and Google TTS"
+                title="Switch between ElevenLabs and Google"
               >
                 <button
                   type="button"
@@ -612,7 +612,7 @@ export default function YourVoiceComposer({
                       : 'text-[#C0C2B8] hover:text-white'
                   }`}
                 >
-                  Google TTS
+                  Google
                 </button>
               </div>
             )}

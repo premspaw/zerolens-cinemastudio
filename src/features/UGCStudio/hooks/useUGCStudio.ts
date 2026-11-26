@@ -196,7 +196,7 @@ export function useUGCStudio() {
     setTimeout(() => setToast(null), 2400);
   };
 
-  // Hydrate quick-create UGC draft from LandingPage (Product + Selfie + Auto Language + 8s Talking Script)
+  // Hydrate quick-create UGC draft from LandingPage (Product + Selfie + Optional Location + Language + Ratio + 8s Talking Script)
   const pendingLandingUgcDraft = useAppStore((s: any) => s.pendingLandingUgcDraft);
   const clearPendingLandingUgcDraft = useAppStore((s: any) => s.clearPendingLandingUgcDraft);
   useEffect(() => {
@@ -204,6 +204,13 @@ export function useUGCStudio() {
     const draft = pendingLandingUgcDraft;
     if (draft.productDataUrl) setProductImg(draft.productDataUrl);
     if (draft.selfieDataUrl) setCharacterImg(draft.selfieDataUrl);
+    if (draft.locationDataUrl) setLocationImg(draft.locationDataUrl);
+    if (draft.aspectRatio === '9:16' || draft.aspectRatio === '16:9' || draft.aspectRatio === '1:1') {
+      setAspectRatio(draft.aspectRatio);
+      if (draft.aspectRatio === '9:16' || draft.aspectRatio === '16:9') {
+        setThAspectRatio(draft.aspectRatio);
+      }
+    }
     if (draft.languageCode && draft.languageCode !== 'auto') {
       useAppStore.getState().setSelectedLanguage?.(draft.languageCode);
     }
@@ -214,7 +221,7 @@ export function useUGCStudio() {
       : `Create a realistic 8-second talking-head UGC product video in ${langText} showcasing the product naturally.`;
     setUserPrompt(nextPrompt);
     clearPendingLandingUgcDraft?.();
-    showToast('Product & selfie loaded for your 8s UGC ad!', 'success');
+    showToast('Assets loaded for your 8s UGC ad!', 'success');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingLandingUgcDraft]);
 

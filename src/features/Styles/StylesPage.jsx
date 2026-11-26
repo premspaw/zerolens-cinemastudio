@@ -1068,56 +1068,30 @@ export default function StylesPage({ layoutMode = 'styles' } = {}) {
             hideStorytellerBanner
             stackedToolbar
             hideScriptPill
-            inputAccessory={
-              (manualScriptText.trim() || agentMode || selectedTemplate === 'productAd' || selectedTemplate === null || productPhotoUrl) ? (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {manualScriptText.trim() && (
-                    <div className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-amber-400/55 bg-amber-500/15 pl-2 pr-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setManualScriptOpen(true)}
-                        title="Edit attached script"
-                        className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 hover:text-amber-100 cursor-pointer"
-                      >
-                        <Icon3DScript className="h-3 w-3 shrink-0" />
-                        <span className="max-w-[92px] truncate">
-                          {manualScriptFileName || `${manualImportMode === 'script' ? 'Script' : 'Board'} ~${estimateScriptDurationSec(manualScriptText)}s`}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setManualScriptText(''); setManualScriptFileName(''); }}
-                        title="Remove attached script"
-                        aria-label="Remove attached script"
-                        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#0A0B0E] text-white/80 hover:bg-rose-500 hover:text-white transition cursor-pointer"
-                      >
-                        <X size={9} />
-                      </button>
-                    </div>
-                  )}
-                  {(agentMode || selectedTemplate === 'productAd' || selectedTemplate === null || productPhotoUrl) && (
-                    productPhotoUrl ? (
-                      <div className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-[#D5FF40]/55 bg-[#1B2410] pl-1.5 pr-1.5">
-                        <img src={productPhotoUrl} alt={productPhotoName || 'Product photo'} className="h-5 w-5 rounded-md object-cover border border-white/20" />
-                        <span className="max-w-[68px] truncate text-[10px] font-bold text-[#D5FF40]">
-                          {productPhotoName || 'Product'}
-                        </span>
-                        <button type="button" onClick={clearProductPhoto} title="Remove product photo" aria-label="Remove product photo" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#0A0B0E] text-white/80 hover:bg-rose-500 hover:text-white transition cursor-pointer">
-                          <X size={9} />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => productPhotoInputRef.current?.click()}
-                        title="Upload product or style reference image"
-                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-[#10241D] px-2.5 text-[10px] font-bold leading-none text-emerald-200 transition hover:border-[#D5FF40]/75 hover:bg-[#153328] cursor-pointer"
-                      >
-                        <Plus className="h-3 w-3 text-[#D5FF40] shrink-0" />
-                        <span>{selectedTemplate === 'productAd' ? 'Product' : 'Image'}</span>
-                      </button>
-                    )
-                  )}
+            referencePillLabel={selectedTemplate === 'productAd' ? 'Product' : 'Ref Image'}
+            leadingPills={
+              manualScriptText.trim() ? (
+                <div className="relative flex h-7 shrink-0 items-center gap-1 rounded-full border border-amber-400/55 bg-amber-500/15 pl-2 pr-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setManualScriptOpen(true)}
+                    title="Edit attached script"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 hover:text-amber-100 cursor-pointer"
+                  >
+                    <Icon3DScript className="h-3 w-3 shrink-0" />
+                    <span className="max-w-[92px] truncate">
+                      {manualScriptFileName || `${manualImportMode === 'script' ? 'Script' : 'Board'} ~${estimateScriptDurationSec(manualScriptText)}s`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setManualScriptText(''); setManualScriptFileName(''); }}
+                    title="Remove attached script"
+                    aria-label="Remove attached script"
+                    className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#0A0B0E] text-white/80 hover:bg-rose-500 hover:text-white transition cursor-pointer"
+                  >
+                    <X size={9} />
+                  </button>
                 </div>
               ) : null
             }

@@ -33,8 +33,8 @@ export default function YourVoiceHeader({
 }) {
   return (
     <header className="shrink-0 w-full max-w-full overflow-x-hidden border-b border-white/[0.08] bg-[#0C0C0E] z-20 font-['Poppins',sans-serif]">
-      {/* Top Bar */}
-      <div className="min-h-12 sm:h-14 px-3 py-1.5 sm:px-6 flex items-center justify-between gap-2">
+      {/* Desktop Top Bar (hidden on mobile to eliminate wasted 'Voice Studio' header lane) */}
+      <div className="hidden sm:flex sm:h-14 px-6 items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#D5FF40]/20 to-neutral-900 border border-[#D5FF40]/40 flex items-center justify-center shrink-0 shadow-inner">
             <Volume2 className="w-4 h-4 text-[#D5FF40]" />
@@ -45,18 +45,18 @@ export default function YourVoiceHeader({
               <h1 className="text-sm sm:text-base font-black uppercase tracking-tight text-white truncate">
                 Voice Studio
               </h1>
-              <span className="hidden sm:inline-flex text-[8px] font-black uppercase tracking-widest bg-[#D5FF40]/15 text-[#D5FF40] px-2 py-0.5 rounded-full border border-[#D5FF40]/30">
-                {studioMode === 'tts' && ttsEngine === 'gemini' ? 'Google TTS' : 'ElevenLabs'}
+              <span className="inline-flex text-[8px] font-black uppercase tracking-widest bg-[#D5FF40]/15 text-[#D5FF40] px-2 py-0.5 rounded-full border border-[#D5FF40]/30">
+                {studioMode === 'tts' && ttsEngine === 'gemini' ? 'Google' : 'ElevenLabs'}
               </span>
             </div>
-            <p className="text-[10px] text-[#C0C2B8] truncate hidden sm:block">
+            <p className="text-[10px] text-[#C0C2B8] truncate">
               ElevenLabs TTS, instant voice cloning, voice changer, SFX & audio isolator
             </p>
           </div>
         </div>
 
         {/* Right header controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           {/* Active Voice Pill */}
           <button
             onClick={() => setIsSettingsOpen(true)}
@@ -87,8 +87,8 @@ export default function YourVoiceHeader({
         </div>
       </div>
 
-      {/* Compact Single-Lane Studio Mode Pills */}
-      <div className="px-2.5 sm:px-6 pb-2 flex items-center flex-nowrap gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
+      {/* Compact Single-Lane Studio Mode Pills (serves as the sole top bar on mobile) */}
+      <div className="px-2.5 sm:px-6 py-2 sm:pt-0 sm:pb-2 flex items-center flex-nowrap gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
         {STUDIO_MODES.map((m) => {
           const Icon = MODE_ICONS[m.id] || Mic;
           const active = studioMode === m.id;
@@ -116,6 +116,17 @@ export default function YourVoiceHeader({
             </button>
           );
         })}
+
+        {/* Mobile inline Settings trigger so removing the mobile header lane loses zero controls */}
+        <button
+          type="button"
+          onClick={() => setIsSettingsOpen(true)}
+          className="sm:hidden ml-auto w-7 h-7 rounded-lg bg-white/5 hover:bg-[#D5FF40]/20 hover:text-[#D5FF40] border border-white/10 text-white/75 flex items-center justify-center shrink-0 transition-all cursor-pointer"
+          title="Voice Settings"
+          aria-label="Open Voice Settings"
+        >
+          <Settings2 className="w-3.5 h-3.5" />
+        </button>
 
         {!elevenLabsConfigured && (
           <div className="ml-auto hidden lg:flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-400/30 text-amber-300 text-[9.5px] font-semibold shrink-0">

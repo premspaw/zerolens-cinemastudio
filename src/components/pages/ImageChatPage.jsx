@@ -137,66 +137,111 @@ export default function ImageChatPage() {
     [turns]
   );
 
+  const hasGeneratedTurns = turns.length > 0;
+
   return (
     <div className="h-full w-full bg-[#07080B] text-white flex flex-col relative overflow-hidden">
-      {/* Layered 3D-feel studio backdrop: volumetric ambient glow + 3D perspective dot floor + top dot matrix */}
+      {/* Studio Backdrop: Hero 3D dotted stage on first visit -> clean darkroom gallery canvas once images appear */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {/* Volumetric studio ambient light fields */}
+        {/* 1. First-Time Empty-State 3D Dotted Floor & Lime Stage Glow (fades smoothly once images arrive) */}
         <div
-          className="zl-orb-breathe absolute -top-24 left-1/2 -translate-x-1/2 w-[140%] sm:w-[920px] h-[420px] sm:h-[520px] rounded-full"
-          style={{
-            background:
-              'radial-gradient(50% 50% at 50% 45%, rgba(213, 255, 64, 0.14) 0%, rgba(0, 255, 135, 0.06) 38%, rgba(7, 8, 11, 0) 74%)',
-          }}
-        />
-        <div
-          className="absolute -bottom-32 left-1/2 -translate-x-1/2 w-[130%] sm:w-[980px] h-[380px] rounded-full opacity-90"
-          style={{
-            background:
-              'radial-gradient(55% 55% at 50% 60%, rgba(99, 102, 241, 0.12) 0%, rgba(213, 255, 64, 0.05) 42%, rgba(7, 8, 11, 0) 75%)',
-          }}
-        />
-
-        {/* Subtle overhead dot-matrix veil */}
-        <div
-          className="absolute inset-0 opacity-[0.18]"
-          style={{
-            backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
-            backgroundSize: '24px 24px',
-            maskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
-            WebkitMaskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
-          }}
-        />
-
-        {/* 3D Perspective Studio Floor Grid — creates subtle spatial depth on desktop & mobile */}
-        <div
-          className="absolute inset-x-[-20%] bottom-[-8%] h-[58%] sm:h-[62%]"
-          style={{
-            maskImage:
-              'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
-          }}
+          className={`absolute inset-0 transition-opacity duration-700 ${
+            hasGeneratedTurns ? 'opacity-0' : 'opacity-100'
+          }`}
         >
           <div
-            className="zl-perspective-grid w-full h-[140%]"
+            className="zl-orb-breathe absolute -top-24 left-1/2 -translate-x-1/2 w-[140%] sm:w-[920px] h-[420px] sm:h-[520px] rounded-full"
             style={{
-              backgroundImage:
-                'radial-gradient(circle, rgba(213, 255, 64, 0.34) 1.25px, transparent 1.25px), linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px)',
-              backgroundSize: '32px 32px, 64px 64px, 64px 64px',
-              transformOrigin: '50% 20%',
+              background:
+                'radial-gradient(50% 50% at 50% 45%, rgba(213, 255, 64, 0.14) 0%, rgba(0, 255, 135, 0.06) 38%, rgba(7, 8, 11, 0) 74%)',
+            }}
+          />
+          <div
+            className="absolute -bottom-32 left-1/2 -translate-x-1/2 w-[130%] sm:w-[980px] h-[380px] rounded-full opacity-90"
+            style={{
+              background:
+                'radial-gradient(55% 55% at 50% 60%, rgba(99, 102, 241, 0.12) 0%, rgba(213, 255, 64, 0.05) 42%, rgba(7, 8, 11, 0) 75%)',
+            }}
+          />
+
+          {/* Subtle overhead dot-matrix veil */}
+          <div
+            className="absolute inset-0 opacity-[0.18]"
+            style={{
+              backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
+              backgroundSize: '24px 24px',
+              maskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
+              WebkitMaskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
+            }}
+          />
+
+          {/* 3D Perspective Studio Floor Grid */}
+          <div
+            className="absolute inset-x-[-20%] bottom-[-8%] h-[58%] sm:h-[62%]"
+            style={{
+              maskImage:
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
+              WebkitMaskImage:
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
+            }}
+          >
+            <div
+              className="zl-perspective-grid w-full h-[140%]"
+              style={{
+                backgroundImage:
+                  'radial-gradient(circle, rgba(213, 255, 64, 0.34) 1.25px, transparent 1.25px), linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px)',
+                backgroundSize: '32px 32px, 64px 64px, 64px 64px',
+                transformOrigin: '50% 20%',
+              }}
+            />
+          </div>
+
+          {/* Soft horizon light seam */}
+          <div
+            className="absolute inset-x-0 top-[46%] h-px opacity-30"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent 5%, rgba(213, 255, 64, 0.35) 50%, transparent 95%)',
             }}
           />
         </div>
 
-        {/* Soft horizon light seam */}
+        {/* 2. Active Gallery Darkroom Backdrop (fades in after images appear — clean architectural framing without distracting dots) */}
         <div
-          className="absolute inset-x-0 top-[46%] h-px opacity-30"
-          style={{
-            background:
-              'linear-gradient(90deg, transparent 5%, rgba(213, 255, 64, 0.35) 50%, transparent 95%)',
-          }}
-        />
+          className={`absolute inset-0 transition-opacity duration-700 ${
+            hasGeneratedTurns ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          {/* Soft neutral gallery spotlight behind generated artwork */}
+          <div
+            className="absolute inset-x-0 top-0 h-full"
+            style={{
+              background:
+                'radial-gradient(65% 50% at 50% 36%, rgba(255, 255, 255, 0.035) 0%, rgba(99, 102, 241, 0.035) 42%, rgba(7, 8, 11, 0) 78%)',
+            }}
+          />
+          {/* Subtle architectural darkroom framing lines around outer edges only */}
+          <div
+            className="absolute inset-0 opacity-[0.45]"
+            style={{
+              backgroundImage:
+                'linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px)',
+              backgroundSize: '48px 48px',
+              maskImage:
+                'radial-gradient(ellipse 68% 68% at 50% 48%, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.85) 100%)',
+              WebkitMaskImage:
+                'radial-gradient(ellipse 68% 68% at 50% 48%, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.85) 100%)',
+            }}
+          />
+          {/* Warm subtle ambient bounce from bottom chat bar */}
+          <div
+            className="absolute inset-x-0 bottom-0 h-44"
+            style={{
+              background:
+                'radial-gradient(50% 100% at 50% 100%, rgba(213, 255, 64, 0.055) 0%, transparent 72%)',
+            }}
+          />
+        </div>
       </div>
 
       <div className="relative z-10 w-full h-full flex flex-col min-h-0">
