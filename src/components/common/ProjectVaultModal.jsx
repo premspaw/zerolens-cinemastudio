@@ -7,6 +7,7 @@ import {
   Layers,
   Loader2,
   MapPin,
+  Maximize2,
   Package,
   Pencil,
   Plus,
@@ -72,6 +73,7 @@ export function ProjectVaultModal() {
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const [addedIds, setAddedIds] = useState([]);
+  const [previewItem, setPreviewItem] = useState(null);
 
   const fileInputRef = useRef(null);
 
@@ -655,7 +657,7 @@ export function ProjectVaultModal() {
                             No generated images found in your gallery yet. Use Upload Image above instead.
                           </div>
                         ) : (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             {galleryImagesOnly.map((img) => {
                               const alreadyIn = (activeProject.items || []).some((it) => it.url === img.url);
                               return (
@@ -671,16 +673,16 @@ export function ProjectVaultModal() {
                                       : 'border-white/10 hover:border-[#D5FF40]/70 hover:-translate-y-0.5'
                                   )}
                                 >
-                                  <div className="aspect-square w-full overflow-hidden bg-black">
+                                  <div className="aspect-video w-full overflow-hidden bg-[#07090E] flex items-center justify-center">
                                     <img
                                       src={img.url}
                                       alt={img.name || 'Gallery'}
                                       loading="lazy"
-                                      className="w-full h-full object-cover"
+                                      className="w-full h-full object-contain"
                                     />
                                   </div>
-                                  <div className="px-2.5 py-2 border-t border-white/[0.06] flex items-center justify-between">
-                                    <span className={cn('text-[11px] font-bold line-clamp-1', alreadyIn ? 'text-[#00FF87]' : 'text-neutral-200 group-hover:text-[#D5FF40]')}>
+                                  <div className="px-3 py-2 border-t border-white/[0.06] flex items-center justify-between">
+                                    <span className={cn('text-xs font-bold line-clamp-1', alreadyIn ? 'text-[#00FF87]' : 'text-neutral-200 group-hover:text-[#D5FF40]')}>
                                       {alreadyIn ? 'Saved in Project ✓' : '+ Save to Project'}
                                     </span>
                                   </div>
@@ -721,38 +723,48 @@ export function ProjectVaultModal() {
                         </div>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {filteredItems.map((item) => (
                           <div
                             key={item.id}
                             className="group rounded-2xl overflow-hidden border border-white/[0.1] hover:border-[#D5FF40]/70 bg-[#121622] flex flex-col transition-all duration-200 hover:-translate-y-0.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
                           >
-                            {/* Pure, unobstructed image preview — zero overlays */}
+                            {/* Pure, unobstructed 16:9 image preview — full image visible, zero overlays */}
                             <div
-                              onClick={() => handleUseReference(item)}
-                              className="aspect-square w-full overflow-hidden cursor-pointer bg-black"
+                              onClick={() => setPreviewItem(item)}
+                              title="Click to inspect full screen"
+                              className="aspect-video w-full overflow-hidden cursor-zoom-in bg-[#07090E] flex items-center justify-center"
                             >
                               <img
                                 src={item.url}
                                 alt={item.name}
                                 loading="lazy"
-                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                                className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
                               />
                             </div>
 
                             {/* Clean metadata & action bar below image */}
-                            <div className="p-2.5 flex flex-col gap-2 bg-[#10131C] border-t border-white/[0.06]">
-                              <div className="min-w-0 flex items-center justify-between gap-1.5">
-                                <p className="text-xs font-bold tracking-tight text-neutral-100 truncate">
+                            <div className="p-3 flex flex-col gap-2 bg-[#10131C] border-t border-white/[0.06]">
+                              <div className="min-w-0 flex items-center justify-between gap-2">
+                                <p className="text-xs sm:text-[13px] font-bold tracking-tight text-neutral-100 truncate">
                                   {item.name}
                                 </p>
-                                <span className="shrink-0 text-[9.5px] font-mono uppercase tracking-wide text-neutral-400">
+                                <span className="shrink-0 text-[10px] font-mono uppercase tracking-wide text-neutral-400">
                                   {item.category.replace('_', ' ')}
                                 </span>
                               </div>
 
                               <div className="flex items-center justify-between gap-1.5">
                                 <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewItem(item)}
+                                    aria-label="Inspect full screen"
+                                    className="size-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-neutral-300 hover:text-white flex items-center justify-center border border-white/[0.08] transition-colors cursor-pointer"
+                                    title="View full screen"
+                                  >
+                                    <Maximize2 className="size-3.5" />
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => handleCopyUrl(item)}
@@ -781,7 +793,7 @@ export function ProjectVaultModal() {
                                   type="button"
                                   onClick={() => handleUseReference(item)}
                                   className={cn(
-                                    'shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all active:scale-[0.97] cursor-pointer border',
+                                    'shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all active:scale-[0.97] cursor-pointer border',
                                     addedIds.includes(item.id)
                                       ? 'bg-[#D5FF40]/15 border-[#D5FF40]/45 text-[#D5FF40]'
                                       : 'bg-white/[0.08] hover:bg-[#D5FF40] border-white/[0.14] hover:border-[#D5FF40] text-white hover:text-[#0A0C10]'
@@ -789,12 +801,12 @@ export function ProjectVaultModal() {
                                 >
                                   {addedIds.includes(item.id) ? (
                                     <>
-                                      <Check className="size-3 stroke-[2.5]" />
+                                      <Check className="size-3.5 stroke-[2.5]" />
                                       <span>Added</span>
                                     </>
                                   ) : (
                                     <>
-                                      <Plus className="size-3 stroke-[2.5]" />
+                                      <Plus className="size-3.5 stroke-[2.5]" />
                                       <span>Use</span>
                                     </>
                                   )}
@@ -811,6 +823,45 @@ export function ProjectVaultModal() {
             </div>
           </div>
         </motion.div>
+
+        {/* Fullscreen Image Preview Lightbox */}
+        {previewItem && (
+          <div
+            onClick={() => setPreviewItem(null)}
+            className="pointer-events-auto fixed inset-0 z-[600] bg-black/92 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8"
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewItem(null)}
+              aria-label="Close Preview"
+              className="absolute top-4 right-4 size-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="size-5" />
+            </button>
+            <img
+              src={previewItem.url}
+              alt={previewItem.name}
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[80dvh] rounded-2xl object-contain border border-white/15 shadow-2xl"
+            />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mt-4 flex items-center gap-3 px-4 py-2 rounded-xl bg-[#111520] border border-white/10"
+            >
+              <span className="text-sm font-bold text-white">{previewItem.name}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleUseReference(previewItem);
+                  setPreviewItem(null);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] text-[#0A0C10] text-xs font-bold cursor-pointer"
+              >
+                Use as Reference
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </AnimatePresence>
   );
