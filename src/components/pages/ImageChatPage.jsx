@@ -1,11 +1,47 @@
-import React, { useMemo, useState } from 'react';
-import { Image as ImageIcon, Loader2, RotateCcw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Camera, Image as ImageIcon, Layers, Loader2, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
 import { useImageTemplateRemix } from '../templates/hooks/useImageTemplateRemix';
 import { ImageTemplateTurnCard } from '../templates/components/ImageTemplateTurnCard';
 import { ImageTemplateComposer } from '../templates/components/ImageTemplateComposer';
 import { ImageResultLightbox } from '../common/imageLightbox/ImageResultLightbox';
 import { useImageLightboxActions } from '../common/imageLightbox/useImageLightboxActions';
 import { InpaintEditor } from '../common/InpaintEditor';
+
+const HERO_PHRASES = [
+  'what you imagine.',
+  'studio product shots.',
+  'cinematic portraits.',
+  '3D visual concepts.',
+  'instant photo remixes.',
+];
+
+const QUICK_STARTERS = [
+  {
+    label: 'Product Shot',
+    icon: Camera,
+    prompt:
+      'Luxury matte-black perfume bottle resting on wet dark volcanic stone, soft rim lighting, dramatic mist, ultra-clean commercial studio photography',
+  },
+  {
+    label: 'Editorial Portrait',
+    icon: Sparkles,
+    prompt:
+      'Editorial close-up portrait in warm golden-hour window light, shallow depth of field, crisp film texture, natural skin detail, 85mm lens',
+  },
+  {
+    label: '3D Concept',
+    icon: Layers,
+    prompt:
+      'Sleek translucent glass and brushed titanium wireless headphones floating in mid-air, soft lime accent rim glow, minimal dark studio backdrop, octane 3D render',
+  },
+  {
+    label: 'Poster Art',
+    icon: Wand2,
+    prompt:
+      'Bold minimalist geometric art poster of a futuristic desert monolith under twin moons, high-contrast studio lighting, crisp gallery print aesthetic',
+  },
+];
 
 /**
  * Standalone Image Chat page — uses the same chat composer and turn cards as
@@ -63,6 +99,22 @@ export default function ImageChatPage() {
   } = useImageTemplateRemix({ template: null });
 
   const [brushEditUrl, setBrushEditUrl] = useState(null);
+  const [heroPhraseIdx, setHeroPhraseIdx] = useState(0);
+
+  useEffect(() => {
+    if (turns.length > 0) return undefined;
+    const timer = window.setInterval(() => {
+      setHeroPhraseIdx((prev) => (prev + 1) % HERO_PHRASES.length);
+    }, 2800);
+    return () => window.clearInterval(timer);
+  }, [turns.length]);
+
+  const handleApplyStarter = (prompt) => {
+    setUserPrompt(prompt);
+    window.requestAnimationFrame(() => {
+      chatInputRef?.current?.focus();
+    });
+  };
   const lightbox = useImageLightboxActions({
     folder: 'image-chat',
     creditReasonPrefix: 'image_chat',
@@ -87,22 +139,62 @@ export default function ImageChatPage() {
 
   return (
     <div className="h-full w-full bg-[#07080B] text-white flex flex-col relative overflow-hidden">
-      {/* Layered ambient studio lighting + subtle dot grid (mobile & desktop) */}
+      {/* Layered 3D-feel studio backdrop: volumetric ambient glow + 3D perspective dot floor + top dot matrix */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        {/* Volumetric studio ambient light fields */}
         <div
-          className="absolute inset-0 opacity-90"
+          className="zl-orb-breathe absolute -top-24 left-1/2 -translate-x-1/2 w-[140%] sm:w-[920px] h-[420px] sm:h-[520px] rounded-full"
           style={{
             background:
-              'radial-gradient(62% 46% at 50% 18%, rgba(213, 255, 64, 0.09) 0%, rgba(16, 185, 129, 0.04) 42%, rgba(7, 8, 11, 0) 76%), radial-gradient(70% 50% at 50% 92%, rgba(99, 102, 241, 0.08) 0%, rgba(7, 8, 11, 0) 72%)',
+              'radial-gradient(50% 50% at 50% 45%, rgba(213, 255, 64, 0.14) 0%, rgba(0, 255, 135, 0.06) 38%, rgba(7, 8, 11, 0) 74%)',
           }}
         />
         <div
-          className="absolute inset-0 opacity-[0.14]"
+          className="absolute -bottom-32 left-1/2 -translate-x-1/2 w-[130%] sm:w-[980px] h-[380px] rounded-full opacity-90"
           style={{
-            backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.28) 1px, transparent 1px)',
+            background:
+              'radial-gradient(55% 55% at 50% 60%, rgba(99, 102, 241, 0.12) 0%, rgba(213, 255, 64, 0.05) 42%, rgba(7, 8, 11, 0) 75%)',
+          }}
+        />
+
+        {/* Subtle overhead dot-matrix veil */}
+        <div
+          className="absolute inset-0 opacity-[0.18]"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
             backgroundSize: '24px 24px',
-            maskImage: 'radial-gradient(ellipse 75% 65% at 50% 45%, #000 10%, transparent 80%)',
-            WebkitMaskImage: 'radial-gradient(ellipse 75% 65% at 50% 45%, #000 10%, transparent 80%)',
+            maskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
+            WebkitMaskImage: 'radial-gradient(ellipse 80% 55% at 50% 28%, #000 10%, transparent 78%)',
+          }}
+        />
+
+        {/* 3D Perspective Studio Floor Grid — creates subtle spatial depth on desktop & mobile */}
+        <div
+          className="absolute inset-x-[-20%] bottom-[-8%] h-[58%] sm:h-[62%]"
+          style={{
+            maskImage:
+              'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
+            WebkitMaskImage:
+              'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.9) 42%, rgba(0,0,0,0.45) 85%, transparent 100%)',
+          }}
+        >
+          <div
+            className="zl-perspective-grid w-full h-[140%]"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle, rgba(213, 255, 64, 0.34) 1.25px, transparent 1.25px), linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px)',
+              backgroundSize: '32px 32px, 64px 64px, 64px 64px',
+              transformOrigin: '50% 20%',
+            }}
+          />
+        </div>
+
+        {/* Soft horizon light seam */}
+        <div
+          className="absolute inset-x-0 top-[46%] h-px opacity-30"
+          style={{
+            background:
+              'linear-gradient(90deg, transparent 5%, rgba(213, 255, 64, 0.35) 50%, transparent 95%)',
           }}
         />
       </div>
@@ -153,16 +245,114 @@ export default function ImageChatPage() {
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
           <div className="w-full max-w-4xl mx-auto min-h-full flex flex-col px-3 sm:px-6 py-2.5 sm:py-4 space-y-3 sm:space-y-4">
           {turns.length === 0 ? (
-            <div className="flex-1 min-h-[220px] flex items-center justify-center text-center px-5">
+            <div className="flex-1 min-h-[280px] sm:min-h-[380px] flex flex-col items-center justify-center text-center px-2 sm:px-6 py-6 sm:py-10 relative">
               {isLoadingHistory ? (
                 <div className="inline-flex items-center gap-2 text-xs font-medium text-neutral-400 px-4 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                   <Loader2 size={14} className="animate-spin text-[#D5FF40]" />
-                  <span>Loading your saved images...</span>
+                  <span>Loading your saved images</span>
                 </div>
               ) : (
-                <p className="text-sm sm:text-[15px] font-medium text-neutral-200/90 max-w-md leading-relaxed tracking-[-0.01em] px-5 py-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.07] backdrop-blur-md shadow-[0_12px_40px_rgba(0,0,0,0.35)]">
-                  Describe any image to generate, or attach reference photos below to remix and edit.
-                </p>
+                <div className="relative w-full max-w-2xl flex flex-col items-center">
+                  {/* Subtle 3D floating studio depth cards (desktop flanking accents) */}
+                  <div
+                    aria-hidden="true"
+                    className="zl-card-float hidden md:flex flex-col justify-between pointer-events-none absolute -left-24 -top-6 w-28 h-32 rounded-2xl border border-white/[0.09] bg-gradient-to-br from-white/[0.07] via-[#131722]/80 to-transparent p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="size-2 rounded-full bg-[#D5FF40]/80" />
+                      <span className="font-mono text-[8px] font-bold uppercase text-neutral-400">4K HDR</span>
+                    </div>
+                    <div className="h-14 rounded-lg bg-gradient-to-tr from-[#D5FF40]/15 via-emerald-400/10 to-indigo-400/20 border border-white/[0.08]" />
+                    <div className="h-1.5 w-14 rounded-full bg-white/15" />
+                  </div>
+
+                  <div
+                    aria-hidden="true"
+                    className="zl-card-float-alt hidden md:flex flex-col justify-between pointer-events-none absolute -right-24 top-2 w-28 h-32 rounded-2xl border border-white/[0.09] bg-gradient-to-bl from-[#D5FF40]/[0.08] via-[#131722]/80 to-transparent p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[8px] font-bold uppercase text-[#D5FF40]">REMIX</span>
+                      <span className="size-2 rounded-full bg-[#00FF87]/80" />
+                    </div>
+                    <div className="h-14 rounded-lg bg-gradient-to-br from-indigo-500/20 via-white/[0.04] to-[#D5FF40]/15 border border-white/[0.08]" />
+                    <div className="h-1.5 w-16 rounded-full bg-white/15" />
+                  </div>
+
+                  {/* Studio Eyebrow Badge */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.1] mb-4 sm:mb-5"
+                  >
+                    <span className="size-1.5 rounded-full bg-[#D5FF40] animate-pulse" />
+                    <span className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-300">
+                      ZeroLens Image Studio
+                    </span>
+                  </motion.div>
+
+                  {/* Big Animated Hero Display Headline */}
+                  <motion.h2
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                    className="text-[2rem] leading-[1.08] sm:text-5xl md:text-[3.5rem] font-black tracking-[-0.035em] text-balance"
+                  >
+                    <span className="block bg-gradient-to-b from-white via-white to-neutral-400 bg-clip-text text-transparent">
+                      Describe anything.
+                    </span>
+                    <span className="mt-1 sm:mt-1.5 flex flex-wrap items-center justify-center gap-x-2 sm:gap-x-3 min-h-[1.25em]">
+                      <span className="text-neutral-300">Get</span>
+                      <span className="relative inline-flex overflow-hidden align-bottom pb-0.5">
+                        <AnimatePresence mode="wait">
+                          <motion.span
+                            key={HERO_PHRASES[heroPhraseIdx]}
+                            initial={{ opacity: 0, y: 22 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -22 }}
+                            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                            className="inline-block text-[#D5FF40] drop-shadow-[0_0_24px_rgba(213,255,64,0.28)]"
+                          >
+                            {HERO_PHRASES[heroPhraseIdx]}
+                          </motion.span>
+                        </AnimatePresence>
+                      </span>
+                    </span>
+                  </motion.h2>
+
+                  {/* Concise How-To Subtitle */}
+                  <motion.p
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.42, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                    className="mt-3 sm:mt-4 text-xs sm:text-[15px] font-medium text-neutral-400 max-w-md sm:max-w-lg leading-relaxed text-pretty px-2"
+                  >
+                    Type any idea below or attach reference photos to generate, restyle, and refine studio visuals in seconds.
+                  </motion.p>
+
+                  {/* Interactive 1-Tap Starter Chips (Mobile & Desktop responsive) */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.42, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="mt-5 sm:mt-7 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 max-w-xl"
+                  >
+                    {QUICK_STARTERS.map((starter) => {
+                      const StarterIcon = starter.icon;
+                      return (
+                        <button
+                          key={starter.label}
+                          type="button"
+                          onClick={() => handleApplyStarter(starter.prompt)}
+                          className="group inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-[#D5FF40]/10 border border-white/[0.09] hover:border-[#D5FF40]/45 text-[11px] sm:text-xs font-semibold text-neutral-200 hover:text-white transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5FF40]"
+                        >
+                          <StarterIcon className="size-3.5 text-[#D5FF40] transition-transform duration-200 group-hover:scale-110" />
+                          <span>{starter.label}</span>
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                </div>
               )}
             </div>
           ) : (

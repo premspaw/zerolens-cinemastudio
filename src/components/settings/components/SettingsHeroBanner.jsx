@@ -1,5 +1,36 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Shield, Check, Copy, Zap } from 'lucide-react';
+
+function useAnimatedCount(target, durationMs = 650) {
+  const numericTarget = Number(target) || 0;
+  const [display, setDisplay] = useState(numericTarget);
+  const prevRef = useRef(0);
+
+  useEffect(() => {
+    const startVal = prevRef.current;
+    const endVal = numericTarget;
+    if (startVal === endVal) {
+      setDisplay(endVal);
+      return undefined;
+    }
+    let rafId = 0;
+    const startTime = performance.now();
+    const tick = (now) => {
+      const progress = Math.min((now - startTime) / durationMs, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(startVal + (endVal - startVal) * eased));
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        prevRef.current = endVal;
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [numericTarget, durationMs]);
+
+  return display;
+}
 
 export default function SettingsHeroBanner({
   profile,
@@ -15,6 +46,7 @@ export default function SettingsHeroBanner({
   setShowAuditModal,
   handleTopUpRenew,
 }) {
+  const animatedCredits = useAnimatedCount(userCredits, 700);
   const shortId = (profile?.id || authUser?.id || '').slice(0, 8);
   const expiresAt = profile?.credits_expires_at ? new Date(profile.credits_expires_at) : null;
   const isExpired = Boolean(expiresAt && !isNaN(expiresAt.getTime()) && expiresAt.getTime() <= Date.now());
@@ -91,13 +123,19 @@ export default function SettingsHeroBanner({
 
         {/* Balance + Single Primary CTA */}
         <div className="flex items-center justify-between gap-4 border-t border-white/[0.07] pt-3 sm:justify-end sm:border-t-0 sm:pt-0">
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-[#D5FF40] tabular-nums leading-none">
-              {Number(userCredits).toLocaleString('en-IN')}
-            </span>
-            <span className="font-mono text-[11px] font-medium uppercase text-[#8E94A6]">
-              Shorts
-            </span>
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex size-9 items-center justify-center rounded-xl bg-[#D5FF40]/10 border border-[#D5FF40]/30 shrink-0">
+              <span className="absolute inset-0 rounded-xl border border-[#D5FF40]/40 animate-ping opacity-25" />
+              <Zap className="size-4 fill-[#D5FF40] text-[#D5FF40] drop-shadow-[0_0_8px_rgba(213,255,64,0.6)]" />
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-2xl font-extrabold text-[#D5FF40] tabular-nums leading-none">
+                {animatedCredits.toLocaleString('en-IN')}
+              </span>
+              <span className="font-mono text-[11px] font-medium uppercase text-[#8E94A6]">
+                Shorts
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">

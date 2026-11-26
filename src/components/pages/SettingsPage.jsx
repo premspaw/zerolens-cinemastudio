@@ -58,6 +58,8 @@ export default function SettingsPage() {
         <div>
           {studio.activeTab === 'credits' && (
             <SettingsCreditsTab
+              userCredits={studio.userCredits}
+              currentTier={studio.currentTier}
               handlePurchasePack={studio.handlePurchasePack}
               billingHistory={studio.billingHistory}
             />

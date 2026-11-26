@@ -1,7 +1,28 @@
-import React from 'react';
-import { ArrowRight, Gift, ShieldCheck, Zap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { ArrowRight, Gift, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { CREDIT_PACKS } from '../settingsConstants';
+
+function useCountUp(target, durationMs = 750) {
+  const num = Number(target) || 0;
+  const [val, setVal] = useState(0);
+
+  useEffect(() => {
+    let rafId = 0;
+    const start = performance.now();
+    const tick = (now) => {
+      const p = Math.min((now - start) / durationMs, 1);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setVal(Math.round(num * eased));
+      if (p < 1) rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [num, durationMs]);
+
+  return val;
+}
 
 const COMPACT_METRICS = {
   pack_starter: [
@@ -32,28 +53,41 @@ const COMPACT_METRICS = {
 };
 
 export default function SettingsCreditsTab({
+  userCredits = 0,
+  currentTier = 'Starter',
   handlePurchasePack,
   billingHistory,
 }) {
   const corePacks = CREDIT_PACKS.filter((p) => p.tier === 'core');
   const volumePacks = CREDIT_PACKS.filter((p) => p.tier === 'volume');
+  const animatedShorts = useCountUp(userCredits, 800);
+  const energyFillPct = Math.min(100, Math.max(8, Math.round((Number(userCredits) / 2500) * 100)));
 
-  const renderPackCard = (pack) => {
+  const renderPackCard = (pack, idx = 0) => {
     const metrics = COMPACT_METRICS[pack.id] || [];
     const hasUnlimitedLite = pack.deliverables?.some((d) =>
       String(d.value || '').toLowerCase().includes('unlimited')
     );
 
     return (
-      <article
+      <motion.article
         key={pack.id}
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, delay: Math.min(idx * 0.05, 0.25), ease: [0.22, 1, 0.36, 1] }}
         className={cn(
-          'flex flex-col justify-between rounded-2xl border p-5 transition-colors',
+          'relative overflow-hidden flex flex-col justify-between rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-0.5',
           pack.popular
-            ? 'border-[#D5FF40]/45 bg-[#121611]'
+            ? 'border-[#D5FF40]/50 bg-[#121611] shadow-[0_12px_36px_rgba(213,255,64,0.08)]'
             : 'border-white/[0.08] bg-[#11131A] hover:border-white/20'
         )}
       >
+        {pack.popular && (
+          <div
+            aria-hidden="true"
+            className="zl-sheen-sweep pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-[#D5FF40]/[0.08] to-transparent"
+          />
+        )}
         <div>
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-base font-bold text-white">{pack.name}</h3>
@@ -131,12 +165,102 @@ export default function SettingsCreditsTab({
           <span>Pay {pack.price}</span>
           <ArrowRight className="size-3.5" />
         </button>
-      </article>
+      </motion.article>
     );
   };
 
   return (
     <div className="space-y-6">
+      {/* Animated Shorts Energy Balance Card */}
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-2xl border border-[#D5FF40]/25 bg-gradient-to-br from-[#131812] via-[#11131A] to-[#0B0D14] p-4 sm:p-6"
+      >
+        {/* Subtle sweeping metallic glass sheen */}
+        <div
+          aria-hidden="true"
+          className="zl-sheen-sweep pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-[#D5FF40]/[0.09] to-transparent"
+        />
+        {/* Ambient radial energy aura */}
+        <div
+          aria-hidden="true"
+          className="zl-orb-breathe pointer-events-none absolute -right-12 -top-12 size-56 rounded-full"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(213, 255, 64, 0.16) 0%, rgba(0, 255, 135, 0.06) 45%, transparent 72%)',
+          }}
+        />
+
+        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4 min-w-0">
+            {/* Orbital Animated Shorts Energy Core */}
+            <div className="relative flex size-14 sm:size-16 shrink-0 items-center justify-center">
+              <div
+                aria-hidden="true"
+                className="animate-spin-slow absolute inset-0 rounded-full border border-dashed border-[#D5FF40]/45"
+              />
+              <div
+                aria-hidden="true"
+                className="zl-ring-reverse absolute inset-1.5 rounded-full border border-[#00FF87]/35 border-t-[#D5FF40] border-r-transparent"
+              />
+              <div className="relative flex size-9 sm:size-10 items-center justify-center rounded-full bg-[#D5FF40]/15 border border-[#D5FF40]/45 shadow-[0_0_24px_rgba(213,255,64,0.28)]">
+                <Zap className="size-4 sm:size-5 fill-[#D5FF40] text-[#D5FF40]" />
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#D5FF40]">
+                  Active Shorts Balance
+                </span>
+                <span className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-neutral-300">
+                  {currentTier}
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-3xl sm:text-4xl font-black tracking-tight text-white tabular-nums leading-none">
+                  {animatedShorts.toLocaleString('en-IN')}
+                </span>
+                <span className="font-mono text-xs font-bold uppercase text-[#D5FF40]">
+                  Shorts
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] sm:text-xs text-[#8E94A6]">
+                Ready for instant image generations, video reels, and studio edits.
+              </p>
+            </div>
+          </div>
+
+          {/* Animated Live Energy Gauge + Quick Usage Pills */}
+          <div className="w-full sm:w-64 shrink-0 space-y-2.5">
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase">
+              <span className="inline-flex items-center gap-1 text-neutral-300">
+                <Sparkles className="size-3 text-[#D5FF40]" />
+                <span>Studio Energy</span>
+              </span>
+              <span className="font-bold text-[#00FF87] tabular-nums">
+                {Number(userCredits) > 0 ? 'Charged' : 'Top Up Needed'}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.07] border border-white/[0.06]">
+              <motion.div
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: energyFillPct / 100 }}
+                transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+                style={{ transformOrigin: '0% 50%' }}
+                className="h-full w-full rounded-full bg-gradient-to-r from-[#00FF87] via-[#D5FF40] to-[#E9FF8A] shadow-[0_0_14px_rgba(213,255,64,0.45)]"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono text-[#8E94A6]">
+              <span>Images · Reels · Upscale</span>
+              <span className="text-[#D5FF40] tabular-nums">1x Instant</span>
+            </div>
+          </div>
+        </div>
+      </motion.section>
+
       {/* Credit Packs */}
       <section id="topup-packs" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -148,11 +272,11 @@ export default function SettingsCreditsTab({
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {corePacks.map(renderPackCard)}
+          {corePacks.map((pack, i) => renderPackCard(pack, i))}
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {volumePacks.map(renderPackCard)}
+          {volumePacks.map((pack, i) => renderPackCard(pack, i + corePacks.length))}
         </div>
       </section>
 

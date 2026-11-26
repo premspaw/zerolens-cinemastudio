@@ -708,3 +708,78 @@ img {
     0 0 38px rgba(213, 255, 64, 0.32),
     0 20px 52px rgba(0, 0, 0, 0.92) !important;
 }
+
+/* ── Image Studio 3D Perspective Backdrop & Shorts Energy Animations ── */
+@keyframes zl-grid-drift {
+  0% { transform: perspective(900px) rotateX(62deg) translate3d(0, 0, 0); }
+  100% { transform: perspective(900px) rotateX(62deg) translate3d(0, 32px, 0); }
+}
+
+@keyframes zl-orb-breathe {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
+  50% { transform: translate3d(0, -14px, 0) scale(1.06); opacity: 1; }
+}
+
+@keyframes zl-card-float {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-6deg); }
+  50% { transform: translate3d(0, -8px, 0) rotate(-4deg); }
+}
+
+@keyframes zl-card-float-alt {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(6deg); }
+  50% { transform: translate3d(0, -10px, 0) rotate(4deg); }
+}
+
+@keyframes zl-sheen-sweep {
+  0% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+  15% { opacity: 0.75; }
+  45% { transform: translateX(240%) skewX(-18deg); opacity: 0; }
+  100% { transform: translateX(240%) skewX(-18deg); opacity: 0; }
+}
+
+@keyframes zl-ring-reverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+.zl-perspective-grid {
+  animation: zl-grid-drift 4.5s linear infinite;
+  will-change: transform;
+}
+
+.zl-orb-breathe {
+  animation: zl-orb-breathe 7s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.zl-card-float {
+  animation: zl-card-float 6.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.zl-card-float-alt {
+  animation: zl-card-float-alt 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.zl-sheen-sweep {
+  animation: zl-sheen-sweep 5.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.zl-ring-reverse {
+  animation: zl-ring-reverse 10s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zl-perspective-grid,
+  .zl-orb-breathe,
+  .zl-card-float,
+  .zl-card-float-alt,
+  .zl-sheen-sweep,
+  .zl-ring-reverse,
+  .animate-spin-slow {
+    animation: none !important;
+  }
+}
