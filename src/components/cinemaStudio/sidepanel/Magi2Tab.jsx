@@ -177,10 +177,6 @@ export function Magi2Tab({
             </div>
           </>
         )}
-
-        <p className="text-[10px] text-neutral-500 leading-snug">
-          1080p with native audio. Up to 10 images, 5 videos (max 30s total), and 5 audio clips (max 30s total).
-        </p>
       </div>
 
       {/* Scene Prompt Box with Live @ Mention Autocomplete */}

@@ -5,6 +5,64 @@ import { cn } from '../../../lib/utils';
 
 const SPRING = { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 };
 
+function Premium3DMediaIcon({ compact = false }) {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      fill="none"
+      className={cn(
+        'shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]',
+        compact ? 'size-7' : 'size-10'
+      )}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="refCardBack" x1="8" y1="6" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3B4256" />
+          <stop offset="100%" stopColor="#161923" />
+        </linearGradient>
+        <linearGradient id="refCardFront" x1="10" y1="10" x2="38" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2A2F3D" />
+          <stop offset="48%" stopColor="#151821" />
+          <stop offset="100%" stopColor="#0B0D13" />
+        </linearGradient>
+        <linearGradient id="refBevel" x1="12" y1="11" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.42" />
+          <stop offset="45%" stopColor="#C8F135" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.04" />
+        </linearGradient>
+        <linearGradient id="refLimeOrb" x1="27" y1="26" x2="43" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E6FF70" />
+          <stop offset="55%" stopColor="#C8F135" />
+          <stop offset="100%" stopColor="#7FA310" />
+        </linearGradient>
+        <linearGradient id="refMountain" x1="14" y1="22" x2="31" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#C8F135" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.7" />
+        </linearGradient>
+      </defs>
+
+      {/* Back tilted 3D card */}
+      <g transform="rotate(-10 22 24)">
+        <rect x="7" y="9" width="24" height="24" rx="6" fill="url(#refCardBack)" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
+      </g>
+
+      {/* Front elevated 3D glass card */}
+      <rect x="12" y="11" width="26" height="26" rx="7" fill="url(#refCardFront)" stroke="url(#refBevel)" strokeWidth="1.2" />
+      {/* Top specular highlight */}
+      <path d="M16 12.5H34" stroke="rgba(255,255,255,0.45)" strokeWidth="1" strokeLinecap="round" />
+
+      {/* Crisp stylized scene inside the 3D card */}
+      <circle cx="20.5" cy="19" r="2.3" fill="#FDE047" />
+      <path d="M15.5 31L21.5 24.2L25.5 28.4L29 24.8L34.5 31H15.5Z" fill="url(#refMountain)" />
+
+      {/* 3D Lime Plus Medallion */}
+      <circle cx="35.5" cy="34.5" r="8.5" fill="url(#refLimeOrb)" stroke="#0A0C10" strokeWidth="2" />
+      <path d="M35.5 31V38M32 34.5H39" stroke="#090B0E" strokeWidth="2.1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function ThumbContent({ item, compact = false }) {
   if (item.type === 'video') {
     return (
@@ -71,17 +129,38 @@ export function ReferenceBundleDeck({
       {totalLoaded === 0 ? (
         <motion.button
           type="button"
-          whileHover={{ scale: 1.01 }}
+          whileHover={{ scale: 1.012, y: -1 }}
           whileTap={{ scale: 0.985 }}
           transition={SPRING}
           onClick={onAddClick}
           aria-label={emptyLabel}
-          className="w-full h-14 rounded-xl border border-dashed border-white/20 hover:border-[#c8f135]/70 bg-neutral-950/60 hover:bg-neutral-900/90 flex items-center justify-center gap-2.5 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+          className="group relative w-full h-[68px] rounded-2xl overflow-hidden border border-white/[0.12] hover:border-[#c8f135]/55 bg-gradient-to-b from-[#1A1D27] via-[#12141C] to-[#0B0D13] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.45)] flex items-center justify-between px-3.5 text-left transition-all cursor-pointer"
         >
-          <div className="size-6 rounded-full bg-[#c8f135]/15 border border-[#c8f135]/35 flex items-center justify-center shrink-0">
-            <Plus size={13} className="text-[#c8f135]" />
+          {/* Ambient studio rim glow on hover */}
+          <div className="pointer-events-none absolute -right-6 -top-8 size-28 rounded-full bg-[#c8f135]/[0.07] group-hover:bg-[#c8f135]/[0.16] blur-2xl transition-colors duration-300" />
+          <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+
+          <div className="relative z-10 flex items-center gap-3 min-w-0">
+            <motion.div
+              className="shrink-0"
+              whileHover={{ rotate: -3, scale: 1.05 }}
+              transition={SPRING}
+            >
+              <Premium3DMediaIcon />
+            </motion.div>
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-bold tracking-tight text-white group-hover:text-[#e6ff70] transition-colors truncate">
+                {emptyLabel}
+              </div>
+              <div className="text-[10px] font-medium text-neutral-400 truncate mt-0.5">
+                Images · Video · Audio · Project Box
+              </div>
+            </div>
           </div>
-          <span className="text-xs font-semibold">{emptyLabel}</span>
+
+          <div className="relative z-10 size-7 rounded-xl bg-white/[0.06] group-hover:bg-[#c8f135] border border-white/[0.1] group-hover:border-[#c8f135] flex items-center justify-center text-neutral-300 group-hover:text-black transition-all shrink-0 shadow-inner">
+            <Plus size={14} strokeWidth={2.5} />
+          </div>
         </motion.button>
       ) : (
         <div className="grid grid-cols-4 gap-2 w-full">
@@ -192,22 +271,20 @@ export function ReferenceBundleDeck({
             </motion.button>
           )}
 
-          {/* Column 4 (or next col): Always fits cleanly inside the 4-col grid */}
+          {/* Column 4 (or next col): Premium 3D Add tile, always fits cleanly inside the 4-col grid */}
           {canAddMore && (
             <motion.button
               type="button"
               layout
-              whileHover={{ scale: 1.03 }}
+              whileHover={{ scale: 1.04, y: -1 }}
               whileTap={{ scale: 0.95 }}
               transition={SPRING}
               onClick={onAddClick}
               aria-label="Add Reference"
-              className="aspect-square w-full rounded-xl border border-dashed border-white/20 hover:border-[#c8f135]/70 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+              className="group relative aspect-square w-full rounded-xl overflow-hidden border border-white/[0.14] hover:border-[#c8f135]/65 bg-gradient-to-b from-[#1B1F2A] to-[#0D0F16] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_14px_rgba(0,0,0,0.4)] flex flex-col items-center justify-center gap-0.5 text-neutral-300 hover:text-white transition-colors cursor-pointer"
             >
-              <div className="size-5 rounded-full bg-[#c8f135]/15 border border-[#c8f135]/35 flex items-center justify-center shrink-0">
-                <Plus size={12} className="text-[#c8f135]" />
-              </div>
-              <span className="text-[9.5px] font-semibold text-neutral-300 leading-none">
+              <Premium3DMediaIcon compact />
+              <span className="text-[8.5px] font-bold tracking-wide text-neutral-300 group-hover:text-[#e6ff70] leading-none">
                 Add
               </span>
             </motion.button>
