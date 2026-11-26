@@ -399,18 +399,18 @@ export function ProjectVaultModal() {
 
           {/* Body: Sidebar (Projects) + Main Canvas (Categories & Reference Grid) */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-            {/* Projects Column */}
-            <aside className="w-full md:w-64 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0D1018] p-3 flex flex-col gap-2.5 shrink-0 max-h-[200px] md:max-h-none overflow-y-auto custom-scrollbar">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black uppercase tracking-wider text-neutral-300">
-                  Movie Projects ({projects.length})
+            {/* Projects Column — compact width so 16:9 reference images get maximum room */}
+            <aside className="w-full md:w-44 border-b md:border-b-0 md:border-r border-white/[0.08] bg-[#0D1018] p-2.5 flex flex-col gap-2 shrink-0 max-h-[180px] md:max-h-none overflow-y-auto custom-scrollbar">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-neutral-300 truncate">
+                  Projects ({projects.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowCreateForm((v) => !v)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] active:scale-[0.98] text-[#0A0C10] text-xs font-bold tracking-tight transition-all cursor-pointer"
+                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[#D5FF40] hover:bg-[#E2FF6A] active:scale-[0.98] text-[#0A0C10] text-[11px] font-bold tracking-tight transition-all cursor-pointer shrink-0"
                 >
-                  <Plus className="size-3.5 stroke-[2.5]" />
+                  <Plus className="size-3 stroke-[2.5]" />
                   <span>New</span>
                 </button>
               </div>
