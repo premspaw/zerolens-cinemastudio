@@ -791,14 +791,76 @@ export function useStudioPageState() {
 
   const canGenerate = userCredits >= requiredCredits;
 
-  // Poll Seedance generation task until completed
-  const pollMagi2Task = async (jobId, activePrompt, activeRatio, tempId) => {
+const PENDING_JOBS_TTL_MS = 45 * 60 * 1000;
+
+const getPendingJobsKey = (uid) => `cs_pending_jobs_${uid || 'anon'}`;
+
+const readPendingStudioJobs = (uid) => {
+  try {
+    const raw = localStorage.getItem(getPendingJobsKey(uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    const fresh = parsed.filter(
+      (j) => j && j.jobId && j.tempId && now - (Number(j.startedAt) || 0) < PENDING_JOBS_TTL_MS
+    );
+    if (fresh.length !== parsed.length) {
+      localStorage.setItem(getPendingJobsKey(uid), JSON.stringify(fresh));
+    }
+    return fresh;
+  } catch (_) {
+    return [];
+  }
+};
+
+const upsertPendingStudioJob = (uid, job) => {
+  try {
+    const existing = readPendingStudioJobs(uid).filter(
+      (j) => j.tempId !== job.tempId && j.jobId !== job.jobId
+    );
+    localStorage.setItem(
+      getPendingJobsKey(uid),
+      JSON.stringify([{ ...job, startedAt: job.startedAt || Date.now() }, ...existing].slice(0, 12))
+    );
+  } catch (err) {
+    console.debug('[StudioPage] upsertPendingStudioJob ignored:', err);
+  }
+};
+
+const removePendingStudioJob = (uid, tempId, jobId = null) => {
+  try {
+    const remaining = readPendingStudioJobs(uid).filter(
+      (j) => j.tempId !== tempId && (!jobId || j.jobId !== jobId)
+    );
+    localStorage.setItem(getPendingJobsKey(uid), JSON.stringify(remaining));
+  } catch (err) {
+    console.debug('[StudioPage] removePendingStudioJob ignored:', err);
+  }
+};
+
+  // Poll MAGI-2 generation task until completed (persists across page refresh)
+  const pollMagi2Task = async (jobId, activePrompt, activeRatio, tempId, { resumed = false } = {}) => {
     const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
+    upsertPendingStudioJob(userId, {
+      kind: 'magi2',
+      jobId,
+      tempId,
+      prompt: activePrompt || 'MAGI-2 Reference Video',
+      aspectRatio: activeRatio || '16:9',
+      engine: 'MAGI-2',
+      projectId: targetProj,
+    });
     // Patient 7s polling up to ~42 minutes (Higgsfield MAGI-2 queue + 1080p render takes time)
     for (let i = 0; i < 360; i++) {
-      await new Promise((r) => setTimeout(r, 7000));
+      await new Promise((r) => setTimeout(r, resumed && i === 0 ? 1200 : 7000));
       try {
         const res = await fetch(getApiUrl(`/api/magi2/status/${encodeURIComponent(jobId)}`));
+        if (res.status === 404) {
+          removePendingStudioJob(userId, tempId, jobId);
+          setGallery((prev) => prev.filter((item) => item.id !== tempId));
+          return;
+        }
         if (!res.ok) continue;
         const json = await res.json();
         const st = String(json.status || '').toLowerCase();
@@ -824,6 +886,7 @@ export function useStudioPageState() {
         if (st === 'completed') {
           const url = json.videoUrl || json.url;
           if (url) {
+            removePendingStudioJob(userId, tempId, jobId);
             const completedAsset = {
               id: tempId || `magi2_${Date.now()}`,
               type: 'video',
@@ -856,10 +919,12 @@ export function useStudioPageState() {
                     userId,
                   }),
                 }).catch(() => {});
-              } catch (_) {}
+              } catch (err) {
+                console.debug('[StudioPage] MAGI-2 save-asset fallback ignored:', err);
+              }
             }
-            try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (_) {}
-            try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (_) {}
+            try { useAppStore.getState().addProjectAsset(completedAsset, targetProj); } catch (err) { console.debug(err); }
+            try { useAppStore.getState().addUnifiedAsset(completedAsset); } catch (err) { console.debug(err); }
             if (typeof refreshShorts === 'function') refreshShorts(userId);
             useAppStore.getState().showToast?.('MAGI-2 1080p video rendered!', 'success');
             return;
@@ -867,6 +932,7 @@ export function useStudioPageState() {
         }
 
         if (st === 'failed' || st === 'canceled') {
+          removePendingStudioJob(userId, tempId, jobId);
           const errMsg = sanitizeUserErrorMessage(json.error || 'MAGI-2 generation failed.');
           setGallery((prev) =>
             prev.map((item) =>
@@ -877,20 +943,39 @@ export function useStudioPageState() {
           useAppStore.getState().showToast?.(errMsg, 'error');
           return;
         }
-      } catch (_) {}
+      } catch (err) {
+        console.debug('[StudioPage] MAGI-2 poll transient error:', err);
+      }
     }
+    removePendingStudioJob(userId, tempId, jobId);
   };
 
-  const pollSeedanceTask = async (taskId, activePrompt, activeRatio, engine, tempId) => {
+  const pollSeedanceTask = async (taskId, activePrompt, activeRatio, engine, tempId, { resumed = false } = {}) => {
     const engineLabel = (engine.includes('vortex') || engine.includes('wan') || engine.includes('flash-pro'))
       ? 'Flash Pro'
       : engine.includes('fast') ? 'Seedance Fast' : engine.includes('mini') ? 'Seedance Mini' : engine.includes('2.5') ? 'Seedance 2.5 Pro' : 'Seedance 2.0 Pro';
     const targetProj = (activeProjectId === 'all' || !activeProjectId) ? 'default' : activeProjectId;
 
+    upsertPendingStudioJob(userId, {
+      kind: 'seedance',
+      jobId: taskId,
+      tempId,
+      prompt: activePrompt || `${engineLabel} Video`,
+      aspectRatio: activeRatio || '16:9',
+      engine: engine || 'seedance-2.5',
+      engineLabel,
+      projectId: targetProj,
+    });
+
     for (let i = 0; i < 300; i++) {
-      await new Promise(r => setTimeout(r, 5000));
+      await new Promise(r => setTimeout(r, resumed && i === 0 ? 1200 : 5000));
       try {
         const res = await fetch(getApiUrl(`/api/seedance/status/${taskId}?userId=${userId || ''}&aspectRatio=${encodeURIComponent(activeRatio)}&engine=${encodeURIComponent(engine)}&projectId=${encodeURIComponent(targetProj)}&prompt=${encodeURIComponent(activePrompt || '')}`));
+        if (res.status === 404) {
+          removePendingStudioJob(userId, tempId, taskId);
+          setGallery(prev => prev.filter(item => item.id !== tempId));
+          return;
+        }
         if (!res.ok) continue;
         const json = await res.json();
         const st = json.status;
@@ -898,6 +983,7 @@ export function useStudioPageState() {
         if (st === 'completed') {
           const url = json.url || json.videoUrl || json.video_url || json.resultUrl || json.data?.url;
           if (url) {
+            removePendingStudioJob(userId, tempId, taskId);
             const completedAsset = {
               id: tempId || `asset_${Date.now()}`,
               type: 'video',
@@ -956,17 +1042,64 @@ export function useStudioPageState() {
         }
 
         if (st === 'failed' || st === 'error') {
+          removePendingStudioJob(userId, tempId, taskId);
+          setGallery(prev => prev.map(item => item.id === tempId ? { ...item, loading: false, status: 'failed', error: json.error || json.message || `${engineLabel} generation failed.` } : item));
           throw new Error(json.error || json.message || `${engineLabel} generation failed.`);
         }
       } catch (pollErr) {
         if (pollErr.message && !pollErr.message.includes('fetch') && (pollErr.message.includes('failed') || pollErr.message.includes('error'))) {
+          removePendingStudioJob(userId, tempId, taskId);
           throw pollErr;
         }
       }
     }
+    removePendingStudioJob(userId, tempId, taskId);
     const showToast = useAppStore.getState().showToast;
     if (showToast) showToast(`${engineLabel} is rendering on cloud GPU. The server is tracking it and will save to your assets automatically.`, 'info');
   };
+
+  // Restore any in-flight video generations after a browser refresh so the waiting 3D card stays visible until the video lands
+  const resumedJobsRef = useRef(new Set());
+  useEffect(() => {
+    const pending = readPendingStudioJobs(userId);
+    if (!pending.length) return;
+
+    const toResume = pending.filter((job) => !resumedJobsRef.current.has(job.tempId));
+    if (!toResume.length) return;
+
+    toResume.forEach((job) => resumedJobsRef.current.add(job.tempId));
+
+    setGallery((prev) => {
+      const existingIds = new Set(prev.map((item) => item?.id));
+      const restoredCards = toResume
+        .filter((job) => !existingIds.has(job.tempId))
+        .map((job) => ({
+          id: job.tempId,
+          type: 'video',
+          url: '',
+          prompt: job.prompt || 'Generating Video...',
+          engine: job.engineLabel || job.engine || 'MAGI-2',
+          aspect: job.aspectRatio || '16:9',
+          aspectRatio: job.aspectRatio || '16:9',
+          timestamp: job.startedAt || Date.now(),
+          ts: job.startedAt || Date.now(),
+          projectId: job.projectId || 'default',
+          loading: true,
+          status: 'generating',
+          statusLabel: 'Resuming render...',
+        }));
+      return restoredCards.length ? [...restoredCards, ...prev] : prev;
+    });
+
+    toResume.forEach((job) => {
+      if (job.kind === 'magi2') {
+        pollMagi2Task(job.jobId, job.prompt, job.aspectRatio || '16:9', job.tempId, { resumed: true }).catch(() => {});
+      } else if (job.kind === 'seedance') {
+        pollSeedanceTask(job.jobId, job.prompt, job.aspectRatio || '16:9', job.engine || 'seedance-2.5', job.tempId, { resumed: true }).catch(() => {});
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   // Omni Flash Video Extension Handler (+4s = 20⚡, +6s = 30⚡, +8s = 40⚡, +10s = 50⚡)
   const handleExtensionGenerate = useCallback(async (overrideOpts = {}) => {
@@ -1860,7 +1993,9 @@ export function useStudioPageState() {
             try {
               const parsed = JSON.parse(errText);
               if (parsed.error) parsedError = parsed.error;
-            } catch (_) {}
+            } catch (parseErr) {
+              console.debug('[StudioPage] MAGI-2 error parse fallback:', parseErr);
+            }
             throw new Error(parsedError);
           }
 
