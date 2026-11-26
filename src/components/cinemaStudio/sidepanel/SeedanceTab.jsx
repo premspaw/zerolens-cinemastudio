@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Sparkles, Video, Music, Image as ImageIcon, Film, Upload,
   Plus, X, Loader2, Wand2, Check
@@ -33,15 +33,18 @@ export function SeedanceTab({
   setShowRefBoard,
   renderPromptStudio
 }) {
+  const [bundleOpen, setBundleOpen] = useState(false);
   const isMobileKeyboardOpen = useAppStore(state => state.isMobileKeyboardOpen);
   const maxImages = panelTab === 'seedance-2.5' ? 30 : 9;
   const maxTotal = panelTab === 'seedance-2.5' ? 38 : 17;
   const hasAssets = activeSeedanceItems.length > 0;
+  const visibleSeedanceItems = activeSeedanceItems.slice(0, 3);
+  const bundledSeedanceItems = activeSeedanceItems.slice(3);
 
   return (
     <div className="flex-1 flex flex-col gap-2.5 min-h-0">
-      {/* Reference Assets Card — Clean Box Uploader + Add More Box */}
-      <div className={cn("p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 relative transition-all", seedanceAddMenuOpen ? "z-30" : "z-10")}>
+      {/* Reference Assets Card — Fixed-height single row + 3D Stacked Bundle (never expands vertically) */}
+      <div className={cn("p-2.5 rounded-2xl bg-neutral-900/75 border border-white/[0.08] space-y-2 relative transition-all shrink-0", (seedanceAddMenuOpen || bundleOpen) ? "z-30" : "z-10")}>
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-neutral-200 flex items-center gap-1.5 truncate">
             <Sparkles className="size-3.5 text-[#c8f135] shrink-0" />
@@ -52,86 +55,96 @@ export function SeedanceTab({
           </span>
         </div>
 
-        {/* Box Thumbnails + Add / Add More Box */}
-        <div className="flex flex-wrap items-center gap-2">
-          {activeSeedanceItems.map((item) => {
-            const isCompact = activeSeedanceItems.length > 8;
-            const isMicro = activeSeedanceItems.length > 16;
-            const sizeClass = isMicro
-              ? "size-12 rounded-lg"
-              : isCompact
-              ? "size-14 rounded-xl"
-              : "size-[76px] sm:size-20 rounded-xl";
-
-            return (
-              <div
-                key={item.id}
-                className={cn(
-                  "relative group overflow-hidden border border-white/15 bg-neutral-950 flex items-center justify-center shrink-0 cursor-pointer transition-all",
-                  sizeClass
-                )}
-                onClick={() => insertTagAtCursor(item.tag)}
-                title={`Insert ${item.tag}`}
-              >
-                {item.type === 'video' ? (
-                  <div className="relative w-full h-full">
-                    <video src={item.url} className="w-full h-full object-cover" muted playsInline />
-                    <div className="absolute top-1 left-1 p-0.5 rounded bg-black/75 text-cyan-400">
-                      <Video size={8} />
-                    </div>
+        {/* Fixed Single-Row Thumbnails + Stacked Bundle Deck + Add Button */}
+        <div className="flex items-center gap-2 flex-nowrap">
+          {visibleSeedanceItems.map((item) => (
+            <div
+              key={item.id}
+              className="relative group overflow-hidden border border-white/15 bg-neutral-950 flex items-center justify-center shrink-0 cursor-pointer transition-all hover:border-[#c8f135]/60 size-16 rounded-xl"
+              onClick={() => insertTagAtCursor(item.tag)}
+              title={`Insert ${item.tag}`}
+            >
+              {item.type === 'video' ? (
+                <div className="relative w-full h-full">
+                  <video src={item.url} className="w-full h-full object-cover" muted playsInline />
+                  <div className="absolute top-1 left-1 p-0.5 rounded bg-black/75 text-cyan-400">
+                    <Video size={8} />
                   </div>
-                ) : item.type === 'audio' ? (
-                  <div className="flex flex-col items-center justify-center w-full h-full bg-emerald-950/40 p-1">
-                    <Music size={14} className="text-emerald-400" />
-                  </div>
-                ) : (
-                  <img src={item.url} alt={item.label} className="w-full h-full object-cover" />
-                )}
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    item.onRemove();
-                  }}
-                  aria-label={`Remove ${item.tag}`}
-                  className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/85 text-white hover:bg-rose-600 flex items-center justify-center transition-colors z-10 cursor-pointer"
-                >
-                  <X size={9} />
-                </button>
-
-                <div className="absolute inset-x-0.5 bottom-0.5 py-0.2 px-0.5 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
-                  {item.tag}
                 </div>
-              </div>
-            );
-          })}
+              ) : item.type === 'audio' ? (
+                <div className="flex flex-col items-center justify-center w-full h-full bg-emerald-950/40 p-1">
+                  <Music size={14} className="text-emerald-400" />
+                </div>
+              ) : (
+                <img src={item.url} alt={item.label} className="w-full h-full object-cover" />
+              )}
 
-          {activeSeedanceItems.length < maxTotal && (
-            <div className="relative z-40">
               <button
                 type="button"
-                onClick={() => setSeedanceAddMenuOpen(!seedanceAddMenuOpen)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  item.onRemove();
+                }}
+                aria-label={`Remove ${item.tag}`}
+                className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/85 text-white hover:bg-rose-600 flex items-center justify-center transition-colors z-10 cursor-pointer"
+              >
+                <X size={9} />
+              </button>
+
+              <div className="absolute inset-x-0.5 bottom-0.5 py-0.2 px-0.5 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
+                {item.tag}
+              </div>
+            </div>
+          ))}
+
+          {/* Stacked Bundle Deck for overflow items (>3) */}
+          {bundledSeedanceItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setBundleOpen((v) => !v)}
+              title={`View all ${activeSeedanceItems.length} bundled references`}
+              className="relative size-16 shrink-0 cursor-pointer group focus-visible:outline-none"
+            >
+              <div className="absolute inset-0 rounded-xl bg-neutral-800 border border-white/15 translate-x-1 -translate-y-1 rotate-3 transition-transform group-hover:translate-x-1.5 group-hover:rotate-6" />
+              <div className="absolute inset-0 rounded-xl bg-neutral-900 border border-[#c8f135]/30 -translate-x-0.5 -translate-y-0.5 -rotate-2 transition-transform group-hover:-rotate-3" />
+              <div className="relative size-full rounded-xl overflow-hidden border border-[#c8f135]/55 bg-neutral-950 flex flex-col items-center justify-center">
+                {bundledSeedanceItems[0]?.type !== 'video' && bundledSeedanceItems[0]?.type !== 'audio' && bundledSeedanceItems[0]?.url && (
+                  <img
+                    src={bundledSeedanceItems[0].url}
+                    alt="Bundled"
+                    className="absolute inset-0 w-full h-full object-cover opacity-35"
+                  />
+                )}
+                <span className="relative z-10 text-sm font-black text-[#d9ff52] font-mono tabular-nums leading-none">
+                  +{bundledSeedanceItems.length}
+                </span>
+                <span className="relative z-10 mt-0.5 text-[8.5px] font-bold uppercase tracking-wider text-neutral-200">
+                  Bundle
+                </span>
+              </div>
+            </button>
+          )}
+
+          {activeSeedanceItems.length < maxTotal && (
+            <div className="relative z-40 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setBundleOpen(false);
+                  setSeedanceAddMenuOpen(!seedanceAddMenuOpen);
+                }}
                 aria-label={hasAssets ? 'Add More Assets' : 'Add Reference Asset'}
                 className={cn(
-                  "border border-dashed border-white/20 hover:border-[#c8f135]/70 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-1.5 text-neutral-300 hover:text-white transition-colors cursor-pointer shrink-0 px-2",
-                  !hasAssets
-                    ? "w-24 h-24 sm:w-28 sm:h-24 rounded-xl"
-                    : activeSeedanceItems.length > 16
-                    ? "size-12 rounded-lg gap-0.5"
-                    : activeSeedanceItems.length > 8
-                    ? "size-14 rounded-xl gap-0.5"
-                    : "size-[76px] sm:size-20 rounded-xl gap-1"
+                  "border border-dashed border-white/20 hover:border-[#c8f135]/70 bg-neutral-950/60 hover:bg-neutral-900 flex flex-col items-center justify-center gap-1 text-neutral-300 hover:text-white transition-colors cursor-pointer shrink-0 px-2 rounded-xl",
+                  !hasAssets ? "w-28 h-16" : "size-16"
                 )}
               >
-                <div className="size-6 rounded-full bg-[#c8f135]/15 border border-[#c8f135]/35 flex items-center justify-center shrink-0">
-                  <Plus size={13} className="text-[#c8f135]" />
+                <div className="size-5 rounded-full bg-[#c8f135]/15 border border-[#c8f135]/35 flex items-center justify-center shrink-0">
+                  <Plus size={12} className="text-[#c8f135]" />
                 </div>
-                {activeSeedanceItems.length <= 16 && (
-                  <span className="text-[10px] font-semibold text-neutral-300 leading-tight text-center">
-                    {hasAssets ? 'Add More' : 'Add Assets'}
-                  </span>
-                )}
+                <span className="text-[9.5px] font-semibold text-neutral-300 leading-tight text-center">
+                  {hasAssets ? 'Add' : 'Add Assets'}
+                </span>
               </button>
 
               {seedanceAddMenuOpen && (
@@ -265,6 +278,62 @@ export function SeedanceTab({
               })}
             </div>
           </div>
+        )}
+        {/* Floating Bundle Popover — shows all references without expanding SidePanel height */}
+        {bundleOpen && activeSeedanceItems.length > 0 && (
+          <>
+            <div className="fixed inset-0 z-[230] bg-black/40" onClick={() => setBundleOpen(false)} />
+            <div className="absolute left-0 right-0 top-full mt-2 z-[240] rounded-2xl bg-[#0E111A] border border-white/[0.14] shadow-2xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white">
+                  All References ({activeSeedanceItems.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBundleOpen(false)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <div className="grid grid-cols-4 gap-2 max-h-52 overflow-y-auto custom-scrollbar pr-0.5">
+                {activeSeedanceItems.map((item) => (
+                  <div
+                    key={`bundle_${item.id}`}
+                    onClick={() => {
+                      insertTagAtCursor(item.tag);
+                      setBundleOpen(false);
+                    }}
+                    className="relative aspect-square rounded-xl overflow-hidden border border-white/15 bg-neutral-950 cursor-pointer hover:border-[#c8f135]/60"
+                  >
+                    {item.type === 'video' ? (
+                      <video src={item.url} className="w-full h-full object-cover" muted playsInline />
+                    ) : item.type === 'audio' ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-emerald-950/40">
+                        <Music size={14} className="text-emerald-400" />
+                      </div>
+                    ) : (
+                      <img src={item.url} alt={item.label || item.tag} className="w-full h-full object-cover" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        item.onRemove();
+                      }}
+                      aria-label={`Remove ${item.tag}`}
+                      className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/85 text-white hover:bg-rose-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X size={9} />
+                    </button>
+                    <div className="absolute inset-x-0.5 bottom-0.5 py-0.5 px-1 rounded bg-black/80 font-mono font-bold text-center text-[#c8f135] truncate text-[7.5px]">
+                      {item.tag}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
         )}
       </div>
 
