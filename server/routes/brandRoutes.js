@@ -157,7 +157,8 @@ function extractBrandFromHtml(html, finalUrl) {
   };
 }
 
-export default function createBrandRouter() {
+export default function createBrandRouter(deps = {}) {
+  const { getVertexToken, VERTEX_PROJECT_ID } = deps;
   const router = express.Router();
 
   router.post('/extract', async (req, res) => {
@@ -212,53 +213,59 @@ export default function createBrandRouter() {
 
       const extracted = extractBrandFromHtml(html, finalUrl);
 
-      // Optional fast Gemini Flash refinement for crisp "whatTheyDo", "tagline", and "tone"
-      const geminiKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
+      // Optional fast Vertex AI Gemini Flash refinement for crisp "whatTheyDo", "tagline", and "tone"
       let refined = {};
-      if (geminiKey && extracted.visibleExcerpt.length > 40) {
+      if (typeof getVertexToken === 'function' && extracted.visibleExcerpt.length > 40) {
         try {
-          const aiController = new AbortController();
-          const aiTimer = setTimeout(() => aiController.abort(), 4500);
-          try {
-            const prompt = [
-              'Extract concise brand identity JSON from this website text.',
-              'Return ONLY valid JSON with keys: brandName, tagline, whatTheyDo, tone.',
-              'Rules:',
-              '- brandName: short official brand name.',
-              '- tagline: crisp 4-10 word tagline.',
-              '- whatTheyDo: clear 1-2 sentence description of what this company/brand does and who it serves.',
-              '- tone: pick one of ["Bold & Cinematic", "Minimal & Luxury", "Warm & Authentic", "Playful & Viral", "Editorial & Sharp"].',
-              `URL: ${extracted.website}`,
-              `Meta Brand: ${extracted.brandName}`,
-              `Meta Description: ${extracted.whatTheyDo}`,
-              `Page Excerpt: ${extracted.visibleExcerpt.slice(0, 1400)}`,
-            ].join('\n');
+          const token = await getVertexToken();
+          if (token) {
+            const aiController = new AbortController();
+            const aiTimer = setTimeout(() => aiController.abort(), 5000);
+            try {
+              const prompt = [
+                'Extract concise brand identity JSON from this website text.',
+                'Return ONLY valid JSON with keys: brandName, tagline, whatTheyDo, tone.',
+                'Rules:',
+                '- brandName: short official brand name.',
+                '- tagline: crisp 4-10 word tagline.',
+                '- whatTheyDo: clear 1-2 sentence description of what this company/brand does and who it serves.',
+                '- tone: pick one of ["Bold & Cinematic", "Minimal & Luxury", "Warm & Authentic", "Playful & Viral", "Editorial & Sharp"].',
+                `URL: ${extracted.website}`,
+                `Meta Brand: ${extracted.brandName}`,
+                `Meta Description: ${extracted.whatTheyDo}`,
+                `Page Excerpt: ${extracted.visibleExcerpt.slice(0, 1400)}`,
+              ].join('\n');
 
-            const aiRes = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-              {
-                method: 'POST',
-                signal: aiController.signal,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ parts: [{ text: prompt }] }],
-                  generationConfig: {
-                    temperature: 0.2,
-                    responseMimeType: 'application/json',
+              const projectId = VERTEX_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+              const aiRes = await fetch(
+                `https://us-central1-aiplatform.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent`,
+                {
+                  method: 'POST',
+                  signal: aiController.signal,
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
                   },
-                }),
+                  body: JSON.stringify({
+                    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                    generationConfig: {
+                      temperature: 0.2,
+                      responseMimeType: 'application/json',
+                    },
+                  }),
+                }
+              );
+              if (aiRes.ok) {
+                const aiJson = await aiRes.json();
+                const rawText = aiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                const parsedAi = JSON.parse(rawText);
+                if (parsedAi && typeof parsedAi === 'object') {
+                  refined = parsedAi;
+                }
               }
-            );
-            if (aiRes.ok) {
-              const aiJson = await aiRes.json();
-              const rawText = aiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-              const parsedAi = JSON.parse(rawText);
-              if (parsedAi && typeof parsedAi === 'object') {
-                refined = parsedAi;
-              }
+            } finally {
+              clearTimeout(aiTimer);
             }
-          } finally {
-            clearTimeout(aiTimer);
           }
         } catch {
           // Graceful fallback to deterministic HTML metadata extraction

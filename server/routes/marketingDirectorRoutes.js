@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getVertexAccessToken } from '../lib/vertexClient.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -239,37 +240,62 @@ function normalizePlan(rawPlan, campaignType, aspectRatio, slideCount) {
   };
 }
 
-async function callGeminiMultimodal(geminiKey, systemInstruction, parts) {
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+async function callVertexMultimodal({ getVertexToken, projectId }, systemInstruction, parts) {
+  let token = null;
+  if (typeof getVertexToken === 'function') {
+    token = await getVertexToken();
+  }
+  if (!token) {
+    try {
+      token = await getVertexAccessToken();
+    } catch {
+      token = null;
+    }
+  }
+  if (!token) {
+    throw new Error('Vertex AI authentication token is not available on the server.');
+  }
+
+  const resolvedProject = projectId || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
+  const attempts = [
+    { model: 'gemini-3.8-flash', location: 'global', apiVersion: 'v1beta1' },
+    { model: 'gemini-4-neon', location: 'global', apiVersion: 'v1beta1' },
+    { model: 'gemini-2.5-flash', location: 'global', apiVersion: 'v1beta1' },
+    { model: 'gemini-2.5-flash', location: 'us-central1', apiVersion: 'v1' },
+    { model: 'gemini-4-hydrogen', location: 'global', apiVersion: 'v1beta1' },
+  ];
   let lastError = null;
 
-  for (const model of models) {
+  for (const { model, location, apiVersion } of attempts) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 35000);
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: systemInstruction }],
-            },
-            contents: [{ role: 'user', parts }],
-            generationConfig: {
-              temperature: 0.45,
-              responseMimeType: 'application/json',
-            },
-          }),
-        }
-      );
+      const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
+      const endpoint = `https://${host}/${apiVersion}/projects/${encodeURIComponent(resolvedProject)}/locations/${location}/publishers/google/models/${model}:generateContent`;
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemInstruction }],
+          },
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: 0.45,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
 
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         const msg = data?.error?.message || `HTTP ${resp.status}`;
-        lastError = new Error(`${model}: ${msg}`);
+        console.warn(`[MarketingDirector] Vertex ${model} (${location}) failed: ${msg}`);
+        lastError = new Error(`Vertex ${model}: ${msg}`);
         continue;
       }
 
@@ -278,7 +304,7 @@ async function callGeminiMultimodal(geminiKey, systemInstruction, parts) {
         .join('')
         .trim();
       if (!text) {
-        lastError = new Error(`${model}: empty response`);
+        lastError = new Error(`Vertex ${model}: empty response`);
         continue;
       }
       return { text, model };
@@ -289,10 +315,58 @@ async function callGeminiMultimodal(geminiKey, systemInstruction, parts) {
     }
   }
 
+  // Fallback: OpenAI / OpenRouter vision-capable JSON chat completion if Vertex is rate-limited
+  const fallbackKey = process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY;
+  if (fallbackKey) {
+    const isOpenRouter = !process.env.OPENAI_API_KEY && Boolean(process.env.OPENROUTER_API_KEY);
+    const baseUrl = isOpenRouter ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
+    const fallbackModel = isOpenRouter ? 'google/gemini-2.5-flash' : 'gpt-4o-mini';
+    const contentBlocks = parts.map((p) => {
+      if (p.inlineData) {
+        return {
+          type: 'image_url',
+          image_url: { url: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}` },
+        };
+      }
+      return { type: 'text', text: p.text || '' };
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${fallbackKey}`,
+        },
+        body: JSON.stringify({
+          model: fallbackModel,
+          temperature: 0.45,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: contentBlocks },
+          ],
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      const text = data?.choices?.[0]?.message?.content?.trim();
+      if (resp.ok && text) {
+        return { text, model: fallbackModel };
+      }
+    } catch (fbErr) {
+      console.warn('[MarketingDirector] Fallback provider failed:', fbErr.message);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   throw lastError || new Error('AI campaign planning failed.');
 }
 
-export default function createMarketingDirectorRouter() {
+export default function createMarketingDirectorRouter(deps = {}) {
+  const { getVertexToken, VERTEX_PROJECT_ID } = deps;
   const router = express.Router();
 
   router.get('/skills', (_req, res) => {
@@ -332,11 +406,6 @@ export default function createMarketingDirectorRouter() {
       const skillMarkdown = loadSkillMarkdown(campaignType);
       if (!skillMarkdown) {
         return res.status(500).json({ error: 'Campaign director blueprint could not be loaded.' });
-      }
-
-      const geminiKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
-      if (!geminiKey) {
-        return res.status(503).json({ error: 'AI service key is not configured on the server.' });
       }
 
       const slideCount = Math.max(
@@ -424,7 +493,11 @@ export default function createMarketingDirectorRouter() {
         userParts.push(palettePart);
       }
 
-      const { text } = await callGeminiMultimodal(geminiKey, systemInstruction, userParts);
+      const { text } = await callVertexMultimodal(
+        { getVertexToken, projectId: VERTEX_PROJECT_ID },
+        systemInstruction,
+        userParts
+      );
       const parsed = safeJsonParse(text);
       const normalized = normalizePlan(parsed, campaignType, aspectRatio, slideCount);
 
