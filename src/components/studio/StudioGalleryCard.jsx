@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils';
 import { resolveUrl } from '../../config/apiConfig';
 import { sanitizeUserErrorMessage } from '../../utils/errorSanitizer';
 import { LazyVideo } from '../cinemaStudio/LazyVideo';
+import { PremiumGeneratingBackdrop } from '../common/PremiumGeneratingScene';
 import { formatRelativeTime } from './studioHelpers';
 
 const StudioGalleryCard = React.memo(function StudioGalleryCard({
@@ -50,56 +51,58 @@ const StudioGalleryCard = React.memo(function StudioGalleryCard({
     return (
       <div
         className={cn(
-          "w-full rounded-2xl border border-[#c8f135]/40 bg-[#0c0c14] relative overflow-hidden shadow-[0_0_30px_rgba(200,241,53,0.2)] flex flex-col justify-between p-3 sm:p-3.5 text-center group",
+          "w-full rounded-2xl border border-[#c8f135]/45 bg-[#07080C] relative overflow-hidden shadow-[0_12px_36px_rgba(200,241,53,0.16)] flex flex-col justify-between p-3 sm:p-3.5 text-center group",
           getAspectClass()
         )}
       >
+        {/* 3D Parallax Cinematic Mountain Chase Backdrop */}
+        <PremiumGeneratingBackdrop variant="studio" />
+
+        {/* Subtle Top & Bottom Readability Scrims */}
         <div
-          className="absolute inset-0 bg-gradient-to-r from-transparent via-[#c8f135]/15 to-transparent pointer-events-none"
-          style={{ animation: 'shimmer 1.8s infinite', transform: 'translateX(-100%)' }}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/75 to-transparent z-[1]"
         />
-        
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/90 via-black/65 to-transparent z-[1]"
+        />
+
         {/* Top Badges */}
-        <div className="w-full flex items-center justify-between z-10 shrink-0">
-          <span className="px-2 py-0.5 rounded-full bg-[#c8f135]/15 text-[#c8f135] border border-[#c8f135]/30 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shadow-sm">
-            <span className="size-1.5 rounded-full bg-[#c8f135] animate-ping" />
+        <div className="w-full flex items-center justify-between gap-2 z-10 shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-black/65 text-[#D5FF40] border border-[#D5FF40]/40 text-[10px] font-bold uppercase tracking-wide flex items-center gap-1.5 shadow-sm">
+            <span className="size-1.5 rounded-full bg-[#D5FF40] animate-ping" />
             <span className="truncate max-w-[130px] sm:max-w-[160px]">{item.engine || 'Rendering Video'}</span>
           </span>
-          <span className="text-[9px] font-mono tabular-nums text-neutral-400 font-bold px-1.5 py-0.5 rounded bg-white/5 border border-white/10 shrink-0">
+          <span className="text-[10px] font-sans font-bold tabular-nums text-neutral-100 px-2 py-0.5 rounded-full bg-black/60 border border-white/15 shrink-0">
             {rawAspect} · {item.duration || 5}s
           </span>
         </div>
 
-        {/* Center Spinner */}
-        <div className="relative z-10 flex flex-col items-center justify-center gap-1 sm:gap-1.5 my-auto py-0.5">
-          <div className="relative size-8 sm:size-9 shrink-0">
-            <div className="absolute inset-0 rounded-full border-2 border-[#c8f135]/20 animate-ping" />
-            <div className="absolute inset-0 rounded-full border-2 border-t-[#c8f135] border-r-transparent border-b-transparent border-l-transparent animate-spin" />
-            <Film className="absolute inset-0 m-auto size-4 text-[#c8f135]" />
-          </div>
-          <div className="space-y-0.5 max-w-[90%] px-1">
-            <p className="text-[11px] sm:text-xs font-bold text-neutral-100 tracking-wide truncate">
-              Rendering Video Clip
+        {/* Bottom Clean Bold Status & Cancel */}
+        <div className="relative z-10 w-full mt-auto space-y-2 pt-2">
+          <div className="text-left space-y-0.5">
+            <p className="text-xs sm:text-sm font-extrabold text-white tracking-tight truncate drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+              {item.statusLabel || 'Rendering Video Clip'}
             </p>
-            <p className="text-[9px] sm:text-[9.5px] text-neutral-400 font-mono line-clamp-1">
-              "{cleanPromptText}"
+            <p className="text-[11px] font-medium text-neutral-200/90 line-clamp-1">
+              “{cleanPromptText}”
             </p>
           </div>
-        </div>
 
-        {/* Bottom Status & Cancel */}
-        <div className="w-full flex items-center justify-between pt-1 border-t border-white/5 z-10 shrink-0">
-          <span className="text-[9px] font-mono text-[#c8f135]/80 animate-pulse truncate max-w-[75%] text-left">
-            Processing in background
-          </span>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
-            className="text-[9px] text-neutral-400 hover:text-neutral-100 transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-white/10 shrink-0"
-            title="Cancel or Dismiss"
-          >
-            Cancel
-          </button>
+          <div className="w-full flex items-center justify-between pt-1.5 border-t border-white/15">
+            <span className="text-[11px] font-semibold text-[#D5FF40] truncate max-w-[72%] text-left">
+              Processing in background
+            </span>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onDeleteItem(item.id, e); }}
+              className="text-[11px] font-bold text-neutral-200 hover:text-white transition-colors cursor-pointer px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 shrink-0"
+              title="Cancel or Dismiss"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       </div>
     );

@@ -3,6 +3,7 @@ import { useUGC } from '../context/UGCContext';
 import { motion } from 'motion/react';
 import { Play, Video, Download, Wand2, Plus, Film, Clock, AlertCircle, X, RotateCcw, CheckCircle2, Layers } from 'lucide-react';
 import { resolveUrl } from '../../../config/apiConfig';
+import { PremiumGeneratingBackdrop } from '../../../components/common/PremiumGeneratingScene';
 import type { GalleryItem } from '../context/UGCContext';
 
 // Resolve a numeric timestamp from a gallery item
@@ -174,19 +175,28 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
       {/* Grid */}
       <div className="flex-1 overflow-y-auto custom-scrollbar bg-neutral-950" style={{ paddingBottom: '120px', minHeight: 0 }}>
         {(isGeneratingVideo || isGeneratingImg) && realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-4 min-h-[300px]">
-            <div className="relative size-14">
-              <div className="absolute inset-0 rounded-full border-4 border-white/[0.06]" />
-              <div className="absolute inset-0 rounded-full border-4 border-t-[#c8f135] border-r-transparent border-b-transparent border-l-transparent animate-spin" />
-              {isGeneratingVideo ? (
-                <Film className="absolute inset-0 m-auto size-5 text-[#c8f135]" />
-              ) : (
-                <Wand2 className="absolute inset-0 m-auto size-5 text-[#c8f135]" />
-              )}
+          <div className="w-full h-full flex items-center justify-center p-4 min-h-[340px]">
+            <div className="relative w-full max-w-[260px] aspect-[9/16] rounded-3xl border border-[#D5FF40]/45 overflow-hidden shadow-[0_16px_48px_rgba(213,255,64,0.16)] flex flex-col justify-between p-4">
+              <PremiumGeneratingBackdrop variant="ugc" />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-[1]"
+              />
+              <div className="relative z-10 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 border border-[#D5FF40]/40 text-[10px] font-bold uppercase tracking-wide text-[#D5FF40]">
+                  <span className="size-1.5 rounded-full bg-[#D5FF40] animate-ping" />
+                  <span>{isGeneratingVideo ? 'UGC Video' : 'UGC Studio'}</span>
+                </span>
+              </div>
+              <div className="relative z-10 text-center space-y-1">
+                <p className="text-sm font-extrabold text-white tracking-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+                  {isGeneratingVideo ? (videoProgressMsg || 'Generating Video') : (imageMsg || 'Generating Image')}
+                </p>
+                <p className="text-[11px] font-semibold text-[#D5FF40]">
+                  Crafting your product scene
+                </p>
+              </div>
             </div>
-            <p className="text-xs font-medium text-[#c8f135]">
-              {isGeneratingVideo ? (videoProgressMsg || 'Generating') : (imageMsg || 'Generating')}
-            </p>
           </div>
         ) : realItems.length === 0 && loadingItems.length === 0 && failedItems.length === 0 ? (
           <div className="w-full flex flex-col items-center justify-center gap-2.5 min-h-[300px] p-6 text-center select-none">
@@ -305,20 +315,27 @@ export default function GalleryGrid({ onSetStartFrame, startFrameUrl, onSetRealt
               return (
                 <div
                   key={item.id}
-                  className="w-full rounded-xl border border-white/[0.08] bg-neutral-900/70 flex flex-col items-center justify-center gap-2 aspect-[9/16] relative overflow-hidden"
+                  className="w-full rounded-2xl border border-[#D5FF40]/45 bg-[#07080C] flex flex-col justify-between p-3 aspect-[9/16] relative overflow-hidden shadow-[0_12px_32px_rgba(213,255,64,0.14)]"
                 >
-                  <div className="relative size-8">
-                    <div className="absolute inset-0 rounded-full border-2 border-[#c8f135]/20" />
-                    <div className="absolute inset-0 rounded-full border-2 border-t-[#c8f135] border-r-transparent border-b-transparent border-l-transparent animate-spin" />
-                    {isVideo ? (
-                      <Film className="absolute inset-0 m-auto size-3.5 text-[#c8f135]" />
-                    ) : (
-                      <Wand2 className="absolute inset-0 m-auto size-3.5 text-[#c8f135]" />
-                    )}
+                  <PremiumGeneratingBackdrop variant="ugc" />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/65 to-transparent z-[1]"
+                  />
+                  <div className="relative z-10 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/65 border border-[#D5FF40]/40 text-[9.5px] font-bold uppercase text-[#D5FF40]">
+                      <span className="size-1.5 rounded-full bg-[#D5FF40] animate-ping" />
+                      <span>{isVideo ? 'Video' : 'Photo'}</span>
+                    </span>
                   </div>
-                  <span className="text-[11px] text-[#c8f135] font-medium text-center px-2">
-                    {progressMsg}
-                  </span>
+                  <div className="relative z-10 text-center space-y-0.5">
+                    <p className="text-xs font-extrabold text-white leading-snug drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+                      {progressMsg}
+                    </p>
+                    <p className="text-[10px] font-semibold text-[#D5FF40]">
+                      Building scene
+                    </p>
+                  </div>
                 </div>
               );
             })}

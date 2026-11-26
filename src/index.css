@@ -773,6 +773,59 @@ img {
   will-change: transform, opacity;
 }
 
+/* ── Premium Studio & UGC Generating Scene Animations (GPU-composited only) ── */
+@keyframes zl-parallax-scroll {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+@keyframes zl-speed-streak {
+  0% { transform: translate3d(120%, 0, 0); opacity: 0; }
+  20% { opacity: 0.85; }
+  80% { opacity: 0.85; }
+  100% { transform: translate3d(-140%, 0, 0); opacity: 0; }
+}
+
+@keyframes zl-ugc-bob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.5deg); }
+  50% { transform: translate3d(0, -6px, 0) rotate(1.5deg); }
+}
+
+@keyframes zl-product-float {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(0, -7px, 0) scale(1.04); }
+}
+
+.zl-parallax-far {
+  animation: zl-parallax-scroll 22s linear infinite;
+  will-change: transform;
+}
+
+.zl-parallax-mid {
+  animation: zl-parallax-scroll 12s linear infinite;
+  will-change: transform;
+}
+
+.zl-parallax-near {
+  animation: zl-parallax-scroll 5.5s linear infinite;
+  will-change: transform;
+}
+
+.zl-speed-streak {
+  animation: zl-speed-streak 2.1s linear infinite;
+  will-change: transform, opacity;
+}
+
+.zl-ugc-bob {
+  animation: zl-ugc-bob 2.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.zl-product-float {
+  animation: zl-product-float 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
 .zl-perspective-grid {
   animation: zl-grid-drift 4.5s linear infinite;
   will-change: transform;
@@ -814,6 +867,12 @@ img {
   .zl-wave-drift-slow,
   .zl-wave-drift-fast,
   .zl-ripple-pulse,
+  .zl-parallax-far,
+  .zl-parallax-mid,
+  .zl-parallax-near,
+  .zl-speed-streak,
+  .zl-ugc-bob,
+  .zl-product-float,
   .animate-spin-slow {
     animation: none !important;
   }
