@@ -146,8 +146,11 @@ if (R2_CONFIGURED) {
 let storageOptions = {};
 try {
     if (process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON) {
-        let cleanJson = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
-        if (cleanJson.startsWith("'") && cleanJson.endsWith("'")) cleanJson = cleanJson.slice(1, -1);
+        let cleanJson = String(process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON).replace(/^['"]|['"]$/g, '').trim();
+        if (!cleanJson.startsWith('{') && cleanJson.length > 50) {
+            const decoded = Buffer.from(cleanJson, 'base64').toString('utf8').trim();
+            if (decoded.startsWith('{')) cleanJson = decoded;
+        }
         const credentials = JSON.parse(cleanJson);
         if (credentials.private_key) credentials.private_key = credentials.private_key.replace(/\\n/g, '\n');
         storageOptions.credentials = credentials;

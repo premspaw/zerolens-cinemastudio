@@ -1,5 +1,6 @@
 // server/prism-agent/prismRouter.js — Isolated HTTP Router for PRISM Lab (/api/prism-agent)
 import express from 'express';
+import crypto from 'crypto';
 import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
@@ -15,17 +16,21 @@ import {
   runPrismPipelineCAgent,
 } from './index.js';
 import { loadPrismCKnowledgeBase } from './googleAdkWorkflow.js';
+import { createUtilityAuth } from '../utils/utilityAuth.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 150 * 1024 * 1024 },
+  limits: { fileSize: 150 * 1024 * 1024, files: 1 },
 });
 
-export default function createPrismRouter() {
+export default function createPrismRouter(deps = {}) {
   const router = express.Router();
+  const authGuard = typeof deps.requireAuth === 'function'
+    ? createUtilityAuth(deps.requireAuth)
+    : (_req, _res, next) => next();
   const runsRoot = path.join(process.cwd(), 'workspace', 'prism-agent', 'runs');
 
-  router.get('/status', (req, res) => {
+  router.get('/status', authGuard, (req, res) => {
     const memory = loadPrismMemory();
     res.json({
       success: true,
@@ -42,12 +47,12 @@ export default function createPrismRouter() {
     });
   });
 
-  router.post('/pipeline-b', upload.single('video'), async (req, res) => {
+  router.post('/pipeline-b', authGuard, upload.single('video'), async (req, res) => {
     try {
       if (!req.file?.buffer) {
         return res.status(400).json({ success: false, error: 'Upload a video file (field: video).' });
       }
-      const runId = `prism-b-${Date.now()}`;
+      const runId = `prism-b-${Date.now()}-${crypto.randomBytes(12).toString('hex')}`;
       const runDir = path.join(runsRoot, runId);
       fs.mkdirSync(runDir, { recursive: true });
       const rawPath = path.join(runDir, 'raw_input.mp4');
@@ -77,8 +82,12 @@ export default function createPrismRouter() {
     }
   });
 
+  // Streamed via HTML <video src="..."> (which cannot attach Bearer headers); protected by 96-bit unguessable runId token
   router.get('/media/:runId/clean', (req, res) => {
     const safeRunId = String(req.params.runId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!/^prism-b-\d+-[a-f0-9]{24}$/.test(safeRunId)) {
+      return res.status(404).json({ error: 'Video not found' });
+    }
     const filePath = path.join(runsRoot, safeRunId, 'clean_video.mp4');
     if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Video not found' });
 
@@ -100,7 +109,7 @@ export default function createPrismRouter() {
     return fs.createReadStream(filePath).pipe(res);
   });
 
-  router.post('/pipeline-c', async (req, res) => {
+  router.post('/pipeline-c', authGuard, async (req, res) => {
     try {
       const prompt = String(req.body?.prompt || '').trim();
       if (!prompt) return res.status(400).json({ success: false, error: 'Prompt is required.' });
@@ -122,7 +131,7 @@ export default function createPrismRouter() {
     }
   });
 
-  router.post('/chat', async (req, res) => {
+  router.post('/chat', authGuard, async (req, res) => {
     try {
       const { messages = [], activePlan = null, creatorId = 'lab-creator', brandId = 'lab-brand', provider = '' } = req.body || {};
       if (!Array.isArray(messages) || !messages.length) {
@@ -153,7 +162,7 @@ export default function createPrismRouter() {
     }
   });
 
-  router.post('/feedback', (req, res) => {
+  router.post('/feedback', authGuard, (req, res) => {
     try {
       const { domain = 'pipelineB', creatorId = 'lab-creator', brandId = 'lab-brand', mode = '', note = '', winningHook = '', productLock = '' } = req.body || {};
       if (domain === 'pipelineC') {

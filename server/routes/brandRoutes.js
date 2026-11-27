@@ -1,4 +1,5 @@
 import express from 'express';
+import { createUtilityAuth } from '../utils/utilityAuth.js';
 
 function isBlockedHost(hostname) {
   const h = String(hostname || '').toLowerCase().trim();
@@ -158,10 +159,11 @@ function extractBrandFromHtml(html, finalUrl) {
 }
 
 export default function createBrandRouter(deps = {}) {
-  const { getVertexToken, VERTEX_PROJECT_ID } = deps;
+  const { requireAuth, getVertexToken, VERTEX_PROJECT_ID } = deps;
   const router = express.Router();
+  const authGuard = typeof requireAuth === 'function' ? createUtilityAuth(requireAuth) : (_req, _res, next) => next();
 
-  router.post('/extract', async (req, res) => {
+  router.post('/extract', authGuard, async (req, res) => {
     try {
       let rawUrl = String(req.body?.url || '').trim();
       if (!rawUrl) {

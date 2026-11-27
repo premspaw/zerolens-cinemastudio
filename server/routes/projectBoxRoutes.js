@@ -6,6 +6,7 @@ import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { createUtilityAuth } from '../utils/utilityAuth.js';
 
 const ALLOWED_CATEGORIES = new Set([
   'character',
@@ -101,10 +102,16 @@ async function writeManifest(userId, manifest, storageService) {
 
 export default function createProjectBoxRouter(deps = {}) {
   const router = express.Router();
-  const { storageService, uploadImageToSupabase } = deps;
+  const { requireAuth, storageService, uploadImageToSupabase } = deps;
+  if (typeof requireAuth === 'function') {
+    router.use(createUtilityAuth(requireAuth));
+  }
 
-  const resolveUid = (req) =>
-    sanitizeUserId(req.query?.userId || req.body?.userId || req.user?.id || req.headers['x-user-id']);
+  const resolveUid = (req) => {
+    if (req.utilityUser?.id) return sanitizeUserId(req.utilityUser.id);
+    if (typeof requireAuth === 'function') return null;
+    return sanitizeUserId(req.query?.userId || req.body?.userId || req.user?.id || req.headers['x-user-id']);
+  };
 
   // GET /api/project-box?userId=...
   router.get('/', async (req, res) => {

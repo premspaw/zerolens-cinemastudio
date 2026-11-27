@@ -16,7 +16,10 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-export const upload = multer({ dest: uploadDir });
+export const upload = multer({
+  dest: uploadDir,
+  limits: { fileSize: 150 * 1024 * 1024, files: 1 },
+});
 
 // Strict JSON Schema forcing Argon 4 to return a 100% render-ready EditManifest
 export const EDIT_MANIFEST_SCHEMA = {

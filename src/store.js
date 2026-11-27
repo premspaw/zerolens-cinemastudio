@@ -1230,20 +1230,29 @@ export const useAppStore = create((set, get) => ({
                             if (typeof srv.balance === 'number') {
                                 const cleanBalance = roundShorts(srv.balance);
                                 set((state) => {
+                                    const resolvedExpiresAt = srv.creditsExpiresAt ?? srv.expiresAt ?? state.userProfile?.credits_expires_at;
+                                    const resolvedFreeImg = srv.freeImageCredits ?? srv.freeImageRemaining;
+                                    const resolvedFreeVid = srv.freeVideoCredits ?? srv.freeVideoRemaining;
+                                    const resolvedShortsInt = typeof srv.shortsBalance === 'number'
+                                        ? srv.shortsBalance
+                                        : Math.floor(cleanBalance);
+                                    const resolvedFract = typeof srv.fractionalShorts === 'number'
+                                        ? srv.fractionalShorts
+                                        : Number((cleanBalance - resolvedShortsInt).toFixed(4));
                                     const nextProfile = state.userProfile
                                         ? {
                                             ...state.userProfile,
-                                            shorts_balance: cleanBalance,
-                                            credits_expires_at: srv.expiresAt ?? state.userProfile.credits_expires_at,
+                                            shorts_balance: resolvedShortsInt,
+                                            credits_expires_at: resolvedExpiresAt,
                                             tier: srv.tier ?? state.userProfile.tier,
                                             brand_voice: {
                                                 ...(state.userProfile.brand_voice || {}),
-                                                fractional_shorts: 0,
-                                                ...(srv.freeImageRemaining !== null && srv.freeImageRemaining !== undefined
-                                                    ? { free_image_credits: srv.freeImageRemaining }
+                                                fractional_shorts: resolvedFract,
+                                                ...(resolvedFreeImg !== null && resolvedFreeImg !== undefined
+                                                    ? { free_image_credits: resolvedFreeImg }
                                                     : {}),
-                                                ...(srv.freeVideoRemaining !== null && srv.freeVideoRemaining !== undefined
-                                                    ? { free_video_credits: srv.freeVideoRemaining }
+                                                ...(resolvedFreeVid !== null && resolvedFreeVid !== undefined
+                                                    ? { free_video_credits: resolvedFreeVid }
                                                     : {})
                                             }
                                         }

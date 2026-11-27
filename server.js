@@ -1,5 +1,6 @@
 import { requireAppUser } from './server/auth/requireAppUser.js';
-import { createCreditService, setDefaultCreditService } from './server/services/creditService.js';
+import { createCreditService, setDefaultCreditService, withUserCreditLock } from './server/services/creditService.js';
+import { createUtilityAuth } from './server/utils/utilityAuth.js';
 import { createImageGenerationService } from './server/services/imageGenerationService.js';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -115,12 +116,16 @@ const isOriginAllowed = (origin) => {
         if (allowed.some(a => {
             try { return new URL(a).origin === parsed.origin; } catch (_) { return false; }
         })) return true;
-        // Allow Railway deployment domains
-        if (parsed.hostname.endsWith('.railway.app') || parsed.hostname.endsWith('.up.railway.app')) return true;
-        // Allow Google Cloud Run deployment domains (before custom domain is mapped)
-        if (parsed.hostname.endsWith('.run.app')) return true;
-        // Allow ZeroLens domains
+        // Allow ZeroLens domains and this project's own Cloud Run service hostname
         if (parsed.hostname === 'zerolens.in' || parsed.hostname.endsWith('.zerolens.in')) return true;
+        if (/^zerolens-studio-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(parsed.hostname)) return true;
+        // Allow generic preview PaaS domains only in non-production or when explicitly opted in via ALLOW_PREVIEW_ORIGINS=1
+        if (
+            (process.env.NODE_ENV !== 'production' || process.env.ALLOW_PREVIEW_ORIGINS === '1') &&
+            (parsed.hostname.endsWith('.railway.app') ||
+                parsed.hostname.endsWith('.up.railway.app') ||
+                parsed.hostname.endsWith('.run.app'))
+        ) return true;
         // Allow localhost & ngrok dev tunnels in non-production
         if (
             process.env.NODE_ENV !== 'production' &&
@@ -1666,84 +1671,99 @@ app.post(['/api/webhook/razorpay', '/api/webhooks/razorpay'],
                 let validityDays = 90;
                 let unlimitedLiteDays = 0;
 
-                // Exact Match Checks (Plans & Top-Ups)
+                // Exact Match Checks (Plans & Top-Ups — synced with PricingPage.jsx & creditsRoutes.js)
                 if (amount_in_rs === 9999 || amount_in_rs === 10000 || amount_in_rs === 7999) {
-                    creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 7;
+                    creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 3;
                 } else if (amount_in_rs === 4999 || amount_in_rs === 5000 || amount_in_rs === 3999) {
-                    creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk'; validityDays = 365; unlimitedLiteDays = 7;
+                    creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk'; validityDays = 365; unlimitedLiteDays = 3;
                 } else if (amount_in_rs === 2499 || amount_in_rs === 2500 || amount_in_rs === 1999) {
-                    creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 7;
+                    creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 3;
                 } else if (amount_in_rs === 999 || amount_in_rs === 1000) {
                     creditsToAdd = 1000; targetTier = null; planName = 'Creator Pro'; validityDays = 180;
                 } else if (amount_in_rs === 299 || amount_in_rs === 300 || amount_in_rs === 399 || amount_in_rs === 319) {
                     creditsToAdd = 300; targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90;
+                } else {
+                    console.warn(`[RAZORPAY_WEBHOOK] Unrecognized payment amount ₹${amount_in_rs} (tx=${transaction_id}) for user ${userId}. Skipping automatic credit grant.`);
                 }
-                
-                // Fallback Range Checks
-                else if (amount_in_rs >= 7500) { creditsToAdd = 11000; targetTier = 'ENTERPRISE'; planName = 'Agency Max'; validityDays = 365; unlimitedLiteDays = 7; }
-                else if (amount_in_rs >= 3500) { creditsToAdd = 5500; targetTier = 'DIRECTOR'; planName = 'Enterprise Bulk'; validityDays = 365; unlimitedLiteDays = 7; }
-                else if (amount_in_rs >= 1500) { creditsToAdd = 2600; targetTier = 'INFLUENCER'; planName = 'Studio Master'; validityDays = 365; unlimitedLiteDays = 7; }
-                else if (amount_in_rs >= 700)  { creditsToAdd = 1000; targetTier = null; planName = 'Creator Pro'; validityDays = 180; }
-                else if (amount_in_rs >= 200)  { creditsToAdd = 300;  targetTier = 'STARTER'; planName = 'Starter Fuel'; validityDays = 90; }
 
                 if (creditsToAdd > 0 && supabaseAdmin) {
-                    const { data: existingPayment } = await supabaseAdmin
-                        .from('billing_history')
-                        .select('id')
-                        .eq('transaction_id', transaction_id)
-                        .maybeSingle();
+                    const webhookResult = await withUserCreditLock(userId, async () => {
+                        const { data: existingPayment } = await supabaseAdmin
+                            .from('billing_history')
+                            .select('id')
+                            .eq('transaction_id', transaction_id)
+                            .maybeSingle();
 
-                    if (existingPayment) {
-                        console.log(`[RAZORPAY_WEBHOOK] Duplicate payment ignored: ${transaction_id}`);
+                        if (existingPayment) {
+                            console.log(`[RAZORPAY_WEBHOOK] Duplicate payment ignored: ${transaction_id}`);
+                            return { duplicate: true };
+                        }
+
+                        // Insert billing_history FIRST so the DB unique index on transaction_id
+                        // atomically blocks concurrent duplicate deliveries (e.g. payment.captured + order.paid).
+                        const { error: billErr } = await supabaseAdmin
+                            .from('billing_history')
+                            .insert({ user_id: userId, plan_name: planName, amount: amount_in_rs, status: 'SUCCESS', transaction_id });
+
+                        if (billErr) {
+                            if (billErr.code === '23505' || /duplicate key/i.test(billErr.message || '')) {
+                                console.log(`[RAZORPAY_WEBHOOK] Concurrent duplicate payment blocked by unique index: ${transaction_id}`);
+                                return { duplicate: true };
+                            }
+                            throw billErr;
+                        }
+
+                        const { data: profile } = await supabaseAdmin.from('profiles').select('*').eq('id', userId).single();
+                        const nowMs = Date.now();
+                        const isCurrentlyExpired = Boolean(profile?.credits_expires_at && new Date(profile.credits_expires_at).getTime() < nowMs);
+                        const baseBalance = isCurrentlyExpired ? 0 : (profile?.shorts_balance ?? 0);
+                        const new_balance = baseBalance + creditsToAdd;
+
+                        const validityBaseMs = (profile?.credits_expires_at && new Date(profile.credits_expires_at).getTime() > nowMs)
+                            ? new Date(profile.credits_expires_at).getTime()
+                            : nowMs;
+                        const nextExpiresAt = new Date(validityBaseMs + validityDays * 86400000).toISOString();
+
+                        const liteBaseMs = (profile?.unlimited_lite_until && new Date(profile.unlimited_lite_until).getTime() > nowMs)
+                            ? new Date(profile.unlimited_lite_until).getTime()
+                            : nowMs;
+                        const nextUnlimitedLiteUntil = unlimitedLiteDays > 0
+                            ? new Date(liteBaseMs + unlimitedLiteDays * 86400000).toISOString()
+                            : null;
+
+                        const profileUpdate = {
+                            shorts_balance: new_balance,
+                            last_payment_at: new Date(nowMs).toISOString(),
+                            credits_expires_at: nextExpiresAt,
+                            ...(nextUnlimitedLiteUntil ? { unlimited_lite_until: nextUnlimitedLiteUntil } : {})
+                        };
+                        if (targetTier) profileUpdate.tier = targetTier;
+
+                        const { error: upErr } = await supabaseAdmin.from('profiles').update(profileUpdate).eq('id', userId);
+                        if (upErr) {
+                            // Graceful fallback if 20261117_credit_validity_and_plans.sql has not been applied yet
+                            const baseUpdate = { shorts_balance: new_balance, last_payment_at: new Date(nowMs).toISOString() };
+                            if (targetTier) baseUpdate.tier = targetTier;
+                            await supabaseAdmin.from('profiles').update(baseUpdate).eq('id', userId);
+                        }
+                        await supabaseAdmin.from('shorts_transactions').insert({ user_id: userId, amount: creditsToAdd, action_type: 'razorpay_payment', reason: `Purchase: ${planName}` });
+                        return { duplicate: false, profile, new_balance };
+                    });
+
+                    if (webhookResult?.duplicate) {
                         return res.status(200).json({ success: true, duplicate: true });
                     }
 
-                    const { data: profile } = await supabaseAdmin.from('profiles').select('*').eq('id', userId).single();
-                    const nowMs = Date.now();
-                    const isCurrentlyExpired = Boolean(profile?.credits_expires_at && new Date(profile.credits_expires_at).getTime() < nowMs);
-                    const baseBalance = isCurrentlyExpired ? 0 : (profile?.shorts_balance ?? 0);
-                    const new_balance = baseBalance + creditsToAdd;
-
-                    const validityBaseMs = (profile?.credits_expires_at && new Date(profile.credits_expires_at).getTime() > nowMs)
-                        ? new Date(profile.credits_expires_at).getTime()
-                        : nowMs;
-                    const nextExpiresAt = new Date(validityBaseMs + validityDays * 86400000).toISOString();
-
-                    const liteBaseMs = (profile?.unlimited_lite_until && new Date(profile.unlimited_lite_until).getTime() > nowMs)
-                        ? new Date(profile.unlimited_lite_until).getTime()
-                        : nowMs;
-                    const nextUnlimitedLiteUntil = unlimitedLiteDays > 0
-                        ? new Date(liteBaseMs + unlimitedLiteDays * 86400000).toISOString()
-                        : null;
-
-                    const profileUpdate = {
-                        shorts_balance: new_balance,
-                        last_payment_at: new Date(nowMs).toISOString(),
-                        credits_expires_at: nextExpiresAt,
-                        ...(nextUnlimitedLiteUntil ? { unlimited_lite_until: nextUnlimitedLiteUntil } : {})
-                    };
-                    if (targetTier) profileUpdate.tier = targetTier;
-
-                    const { error: upErr } = await supabaseAdmin.from('profiles').update(profileUpdate).eq('id', userId);
-                    if (upErr) {
-                        // Graceful fallback if 20261117_credit_validity_and_plans.sql has not been applied yet
-                        const baseUpdate = { shorts_balance: new_balance, last_payment_at: new Date(nowMs).toISOString() };
-                        if (targetTier) baseUpdate.tier = targetTier;
-                        await supabaseAdmin.from('profiles').update(baseUpdate).eq('id', userId);
-                    }
-                    await supabaseAdmin.from('billing_history').insert({ user_id: userId, plan_name: planName, amount: amount_in_rs, status: 'SUCCESS', transaction_id });
-                    await supabaseAdmin.from('shorts_transactions').insert({ user_id: userId, amount: creditsToAdd, action_type: 'razorpay_payment', reason: `Purchase: ${planName}` });
-
                     // Automated Payment Confirmation Email from support@zerolens.in
-                    const recipientEmail = customerEmail || profile?.email;
+                    const recipientEmail = customerEmail || webhookResult?.profile?.email;
                     if (recipientEmail) {
                         sendPaymentSuccessEmail({
                             email: recipientEmail,
-                            name: profile?.full_name || 'Creator',
+                            name: webhookResult?.profile?.full_name || 'Creator',
                             planName,
                             amountPaid: amount_in_rs,
                             creditsAdded: creditsToAdd,
-                            newBalance: new_balance,
+                            newBalance: webhookResult.new_balance,
                             transactionId: transaction_id
                         }).catch(e => console.error('[RAZORPAY_EMAIL] Failed to send payment confirmation email:', e));
                     }
@@ -2061,7 +2081,7 @@ app.use('/api/ads-studio', createAdsStudioRouter(deps));
 
 // ── ZeroLens Argon 4 Autonomous Video Editor ─────────────────────────────────
 app.get('/api/argon-auto-edit', (req, res) => res.json(DEFAULT_PHOTOSYNTHESIS_MANIFEST));
-app.post('/api/argon-auto-edit', argonUpload.single('video'), handleArgonAutoEditRequest);
+app.post('/api/argon-auto-edit', createUtilityAuth(requireAuth), argonUpload.single('video'), handleArgonAutoEditRequest);
 
 // ── Motion Studio (Gemini 4 Argon & Claude Procedural Choreography) ───────────
 app.use('/api/motion-studio', createMotionStudioRouter(deps));
@@ -2077,7 +2097,7 @@ app.use('/api/cortex', createCortexRouter(deps));
 app.use('/api/pipeline-b', createPipelineBRouter(deps));
 
 // ── PRISM Agent Sandbox Lab (Isolated from Pipeline B & C) ───────────────────
-app.use('/api/prism-agent', createPrismRouter());
+app.use('/api/prism-agent', createPrismRouter(deps));
 
 // ── Health & Queue Diagnostics (Railway + 100-User Monitoring) ───────────────
 app.get('/api/health', (req, res) => {

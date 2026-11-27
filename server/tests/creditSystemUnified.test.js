@@ -65,6 +65,7 @@ function createFakeSupabase({ initialProfiles = [] } = {}) {
           select() { return builder; },
           eq(col, val) { filters.push((tx) => tx[col] === val); return builder; },
           lt(col, val) { filters.push((tx) => Number(tx[col]) < Number(val)); return builder; },
+          lte(col, val) { filters.push((tx) => Number(tx[col]) <= Number(val)); return builder; },
           is(col, val) { filters.push((tx) => (val === null ? tx[col] == null : tx[col] === val)); return builder; },
           gte(col, val) { filters.push((tx) => tx[col] >= val); return builder; },
           order() { return builder; },
@@ -231,6 +232,21 @@ test('creditService prevents double-charging via claimOrCreateSpend and blocks e
     svc.consumeCredits(expiredUserId, 1, 'test_spend'),
     (err) => err?.status === 402
   );
+
+  // Security regression: a small 1-credit spend MUST NOT claim a 120-credit generation
+  const attackerId = '77777777-7777-4777-8777-777777777777';
+  db.profiles.set(attackerId, {
+    id: attackerId,
+    email: 'attacker@example.com',
+    tier: 'PRO',
+    role: 'user',
+    shorts_balance: 200,
+    brand_voice: { fractional_shorts: 0 }
+  });
+  await svc.consumeCredits(attackerId, 1, 'cinematic_video_generation', { claimable: true });
+  await svc.claimOrCreateSpend(attackerId, 120, 'cinematic_video_generation');
+  const attackerSummary = await svc.getUserCreditSummary(attackerId);
+  assert.equal(attackerSummary.balance, 79, '1-credit spend must not claim a 120-credit charge');
 });
 
 test('creditsRoutes exposes unified GET /api/credits/balance, POST /api/credits/spend, and enforces 403 on /credits/refund', async () => {

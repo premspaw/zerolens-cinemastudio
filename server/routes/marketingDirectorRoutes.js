@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getVertexAccessToken } from '../lib/vertexClient.js';
+import { createUtilityAuth } from '../utils/utilityAuth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -366,8 +367,9 @@ async function callVertexMultimodal({ getVertexToken, projectId }, systemInstruc
 }
 
 export default function createMarketingDirectorRouter(deps = {}) {
-  const { getVertexToken, VERTEX_PROJECT_ID } = deps;
+  const { requireAuth, getVertexToken, VERTEX_PROJECT_ID } = deps;
   const router = express.Router();
+  const authGuard = typeof requireAuth === 'function' ? createUtilityAuth(requireAuth) : (_req, _res, next) => next();
 
   router.get('/skills', (_req, res) => {
     const available = Object.values(SKILL_MAP).map((entry) => ({
@@ -380,7 +382,7 @@ export default function createMarketingDirectorRouter(deps = {}) {
     res.json({ success: true, skills: available });
   });
 
-  router.post('/plan-campaign', async (req, res) => {
+  router.post('/plan-campaign', authGuard, async (req, res) => {
     try {
       const {
         campaignType = 'carousel',

@@ -439,12 +439,14 @@ export function createCreditService(deps = {}) {
           .limit(1);
 
         if ((!txs || txs.length === 0) && !fetchErr) {
+          // Only allow claiming a recent transaction whose deducted amount is AT LEAST the required cost
+          // (amount is negative, so amount <= roundedNegative prevents a 1-credit spend from claiming a 120-credit job).
           const fallbackCheck = await client
             .from('shorts_transactions')
             .select('id, amount')
             .eq('user_id', userId)
             .eq('action_type', reason)
-            .lt('amount', 0)
+            .lte('amount', roundedNegative)
             .is('reason', null)
             .gte('created_at', sixtySecondsAgo)
             .order('created_at', { ascending: false })

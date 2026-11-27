@@ -149,8 +149,14 @@ async function getMotionVertexAccessToken() {
 export function createMotionTransferAdapter(deps = {}) {
   const { uploadToR2OrGcs } = deps;
 
+  function isRateLimitError(err) {
+    const msg = String(err?.message || err || '');
+    return err?.status === 429 || err?.code === 429 || /429|RESOURCE_EXHAUSTED/i.test(msg);
+  }
+
   /**
-   * Slot 1: Vertex AI Video Vision (gemini-4-carbon) with native function calling (`submit_motion_analysis`).
+   * Slot 1: Vertex AI Video Vision (gemini-4-carbon) with native function calling (`submit_motion_analysis`)
+   * and automatic 429/RESOURCE_EXHAUSTED fallback across Vertex models.
    */
   async function analyzeSourceVideo({ videoBuffer, mimeType = 'video/mp4', mode, durationSec, model }) {
     const userText =
@@ -158,37 +164,54 @@ export function createMotionTransferAdapter(deps = {}) {
       `Divide 0.0 to ${durationSec.toFixed(1)}s into contiguous 2-4s mechanical beats, select optimal clean_plate_timestamps, ` +
       `and call submit_motion_analysis with the complete structured telemetry.`;
 
-    const { client } = await getMotionVertexClient({ model, timeoutMs: 240000 });
-    const response = await client.models.generateContent({
-      model,
-      contents: [
-        {
-          role: 'user',
-          parts: [
+    const candidates = [...new Set([model, 'gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(Boolean))];
+    let response = null;
+    let lastErr = null;
+    for (const candidateModel of candidates) {
+      try {
+        const locationOverride = candidateModel === 'gemini-2.5-flash' ? 'us-central1' : 'global';
+        const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 240000 });
+        const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
+        response = await client.models.generateContent({
+          model: candidateModel,
+          contents: [
             {
-              inlineData: {
-                mimeType,
-                data: videoBuffer.toString('base64'),
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: videoBuffer.toString('base64'),
+                  },
+                },
+                { text: userText },
+              ],
+            },
+          ],
+          config: {
+            systemInstruction: VIDEO_VISION_SYSTEM_PROMPT,
+            tools: [{ functionDeclarations: [SUBMIT_MOTION_ANALYSIS_TOOL] }],
+            toolConfig: {
+              functionCallingConfig: {
+                mode: 'ANY',
+                allowedFunctionNames: ['submit_motion_analysis'],
               },
             },
-            { text: userText },
-          ],
-        },
-      ],
-      config: {
-        systemInstruction: VIDEO_VISION_SYSTEM_PROMPT,
-        tools: [{ functionDeclarations: [SUBMIT_MOTION_ANALYSIS_TOOL] }],
-        toolConfig: {
-          functionCallingConfig: {
-            mode: 'ANY',
-            allowedFunctionNames: ['submit_motion_analysis'],
+            ...(useThinking ? { thinkingConfig: { thinkingLevel: 'MEDIUM' } } : {}),
+            safetySettings: VERTEX_SAFETY_OFF,
+            temperature: 0.25,
           },
-        },
-        thinkingConfig: { thinkingLevel: 'MEDIUM' },
-        safetySettings: VERTEX_SAFETY_OFF,
-        temperature: 0.25,
-      },
-    });
+        });
+        break;
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[MOTION-TRANSFER] Video analysis model ${candidateModel} failed, trying fallback:`, err.message);
+        if (isRateLimitError(err)) {
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+      }
+    }
+    if (!response) throw lastErr || new Error('All Vertex video analysis models failed.');
 
     const parts = response?.candidates?.[0]?.content?.parts || [];
     const fnCall = parts.find((p) => p?.functionCall?.name === 'submit_motion_analysis')?.functionCall;
@@ -249,24 +272,41 @@ export function createMotionTransferAdapter(deps = {}) {
       text: `Inspect these ${imageItems.length} reference photos for ZeroLens mode="${mode}". Call submit_subject_forensics with the complete Identity/Object Lock.`,
     });
 
-    const { client } = await getMotionVertexClient({ model, timeoutMs: 120000 });
-    const response = await client.models.generateContent({
-      model,
-      contents: [{ role: 'user', parts }],
-      config: {
-        systemInstruction: SUBJECT_INSPECTOR_SYSTEM_PROMPT,
-        tools: [{ functionDeclarations: [SUBMIT_SUBJECT_FORENSICS_TOOL] }],
-        toolConfig: {
-          functionCallingConfig: {
-            mode: 'ANY',
-            allowedFunctionNames: ['submit_subject_forensics'],
+    const candidates = [...new Set([model, 'gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(Boolean))];
+    let response = null;
+    let lastErr = null;
+    for (const candidateModel of candidates) {
+      try {
+        const locationOverride = candidateModel === 'gemini-2.5-flash' ? 'us-central1' : 'global';
+        const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 120000 });
+        const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
+        response = await client.models.generateContent({
+          model: candidateModel,
+          contents: [{ role: 'user', parts }],
+          config: {
+            systemInstruction: SUBJECT_INSPECTOR_SYSTEM_PROMPT,
+            tools: [{ functionDeclarations: [SUBMIT_SUBJECT_FORENSICS_TOOL] }],
+            toolConfig: {
+              functionCallingConfig: {
+                mode: 'ANY',
+                allowedFunctionNames: ['submit_subject_forensics'],
+              },
+            },
+            ...(useThinking ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+            safetySettings: VERTEX_SAFETY_OFF,
+            temperature: 0.2,
           },
-        },
-        thinkingConfig: { thinkingLevel: 'LOW' },
-        safetySettings: VERTEX_SAFETY_OFF,
-        temperature: 0.2,
-      },
-    });
+        });
+        break;
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[MOTION-TRANSFER] Subject inspector model ${candidateModel} failed, trying fallback:`, err.message);
+        if (isRateLimitError(err)) {
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+      }
+    }
+    if (!response) throw lastErr || new Error('All Vertex subject inspector models failed.');
 
     const respParts = response?.candidates?.[0]?.content?.parts || [];
     const fnCall = respParts.find((p) => p?.functionCall?.name === 'submit_subject_forensics')?.functionCall;
@@ -568,7 +608,7 @@ export function createMotionTransferAdapter(deps = {}) {
       } catch (err) {
         lastErr = err;
         console.warn(`[MOTION-TRANSFER] Prompt compiler model ${candidateModel} failed (status=${err?.status || 'err'}), trying fallback:`, err.message);
-        if (err?.status === 429) {
+        if (isRateLimitError(err)) {
           await new Promise((r) => setTimeout(r, 2500));
         }
       }
