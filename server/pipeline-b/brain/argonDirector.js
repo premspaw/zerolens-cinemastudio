@@ -78,7 +78,7 @@ export async function getArgonGenAIClient({ vertexLocation, requireVertex = fals
           client: new GoogleGenAI({
             vertexai: true,
             project: String(process.env.GOOGLE_PROJECT_ID || authOptions.credentials?.project_id || 'new-zerolens-api').trim(),
-            location: vertexLocation || 'global', // gemini-4-argon is only published under 'global'
+            location: vertexLocation || 'us', // gemini-4-argon/hydrogen/carbon run on 'us' multi-region
             googleAuthOptions: authOptions,
             ...(Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
               ? { httpOptions: { timeout: Number(timeoutMs) } }

@@ -57,12 +57,12 @@ const resolveKeyFilePath = () => {
 const KEY_FILE_PATH = resolveKeyFilePath();
 
 // Exact Model to Vertex Location Mapping
-// Gemini 4 Neon, Hydrogen, Argon, Carbon, and 3.8 are published under 'global'
+// Gemini 4 Neon runs on 'eu'; Hydrogen, Argon, Carbon run on 'us' multi-region (avoiding global DSQ 429/403).
 export const VERTEX_MODEL_LOCATIONS = Object.freeze({
-  'gemini-4-neon': 'global',
-  'gemini-4-hydrogen': 'global',
-  'gemini-4-argon': 'global',
-  'gemini-4-carbon': 'global',
+  'gemini-4-neon': 'eu',
+  'gemini-4-hydrogen': 'us',
+  'gemini-4-argon': 'us',
+  'gemini-4-carbon': 'us',
   'gemini-3.8-flash': 'global',
   'gemini-3.8-flash-tts': 'global',
   'gemini-3.8-flash-lite-tts': 'global',
@@ -127,7 +127,7 @@ export async function getVertexGenAIClient({ model = process.env.PRIMARY_MODEL |
   }
 
   const token = await getVertexAccessToken();
-  const location = locationOverride || VERTEX_MODEL_LOCATIONS[model] || (/argon|hydrogen|neon|carbon|3\.8/i.test(model) ? 'global' : 'global');
+  const location = locationOverride || VERTEX_MODEL_LOCATIONS[model] || (/neon/i.test(model) ? 'eu' : /argon|hydrogen|carbon/i.test(model) ? 'us' : 'global');
   let saProjectId = '';
   try {
     saProjectId = JSON.parse(fs.readFileSync(keyFilePath, 'utf8'))?.project_id || '';

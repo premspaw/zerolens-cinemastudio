@@ -105,13 +105,21 @@ function resolveMotionVertexServiceAccount() {
   return { keyFile: null, projectId: process.env.GOOGLE_PROJECT_ID || 'zerolensai' };
 }
 
+function resolveMotionModelLocation(model) {
+  const m = String(model || '').toLowerCase();
+  if (m === 'gemini-2.5-flash' || m === 'gemini-2.5-flash-image') return 'us-central1';
+  if (m.includes('neon')) return 'eu';
+  if (m.includes('hydrogen') || m.includes('argon') || m.includes('carbon')) return 'us';
+  return 'global';
+}
+
 /**
  * Creates a Vertex AI OAuth2 GoogleGenAI client bound strictly to the resolved paid service account
  * (`zerolensai-sa.json`), avoiding both API-key 401s and legacy project billing 403s.
  */
 async function getMotionVertexClient({ model, locationOverride = null, timeoutMs = 180000 } = {}) {
   const { keyFile, projectId } = resolveMotionVertexServiceAccount();
-  const location = locationOverride || (model === 'gemini-2.5-flash' || model === 'gemini-2.5-flash-image' ? 'us-central1' : 'global');
+  const location = locationOverride || resolveMotionModelLocation(model);
 
   if (keyFile) {
     const client = new GoogleGenAI({
@@ -164,12 +172,12 @@ export function createMotionTransferAdapter(deps = {}) {
       `Divide 0.0 to ${durationSec.toFixed(1)}s into contiguous 2-4s mechanical beats, select optimal clean_plate_timestamps, ` +
       `and call submit_motion_analysis with the complete structured telemetry.`;
 
-    const candidates = [...new Set([model, 'gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(Boolean))];
+    const candidates = [...new Set([model, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-carbon'].filter(Boolean))];
     let response = null;
     let lastErr = null;
     for (const candidateModel of candidates) {
       try {
-        const locationOverride = candidateModel === 'gemini-2.5-flash' ? 'us-central1' : 'global';
+        const locationOverride = resolveMotionModelLocation(candidateModel);
         const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 240000 });
         const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
         response = await client.models.generateContent({
@@ -272,12 +280,12 @@ export function createMotionTransferAdapter(deps = {}) {
       text: `Inspect these ${imageItems.length} reference photos for ZeroLens mode="${mode}". Call submit_subject_forensics with the complete Identity/Object Lock.`,
     });
 
-    const candidates = [...new Set([model, 'gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(Boolean))];
+    const candidates = [...new Set([model, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-carbon'].filter(Boolean))];
     let response = null;
     let lastErr = null;
     for (const candidateModel of candidates) {
       try {
-        const locationOverride = candidateModel === 'gemini-2.5-flash' ? 'us-central1' : 'global';
+        const locationOverride = resolveMotionModelLocation(candidateModel);
         const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 120000 });
         const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
         response = await client.models.generateContent({
@@ -578,13 +586,13 @@ export function createMotionTransferAdapter(deps = {}) {
     }
     parts.push({ text: userPrompt });
 
-    const candidates = [...new Set([model, 'gemini-4-carbon', 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(Boolean))];
+    const candidates = [...new Set([model, 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-carbon'].filter(Boolean))];
     let response = null;
     let lastErr = null;
 
     for (const candidateModel of candidates) {
       try {
-        const locationOverride = candidateModel === 'gemini-2.5-flash' ? 'us-central1' : 'global';
+        const locationOverride = resolveMotionModelLocation(candidateModel);
         const { client } = await getMotionVertexClient({ model: candidateModel, locationOverride, timeoutMs: 120000 });
         const useThinking = /gemini-4|gemini-3\.8/i.test(candidateModel);
         response = await client.models.generateContent({

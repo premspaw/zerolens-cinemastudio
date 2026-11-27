@@ -2688,19 +2688,22 @@ Return ONLY valid JSON.`
                 });
 
                 // Vertex AI model+location attempts (new Gemini 3.8 / 4 / 2.5 API)
+                const resolveUgcLoc = (m) =>
+                    m.includes('2.5') ? 'us-central1' : m.includes('neon') ? 'eu' : /hydrogen|argon|carbon/i.test(m) ? 'us' : 'global';
                 const vertexAttempts = fastProductScan
                     ? [
-                        { model: mappedModel, location: mappedModel.includes('2.5') ? 'us-central1' : 'global' },
+                        { model: mappedModel, location: resolveUgcLoc(mappedModel) },
                         { model: 'gemini-3.8-flash', location: 'global' },
-                        { model: 'gemini-4-neon', location: 'global' },
+                        { model: 'gemini-4-neon', location: 'eu' },
+                        { model: 'gemini-4-hydrogen', location: 'us' },
                         { model: 'gemini-2.5-flash', location: 'global' },
                         { model: 'gemini-2.5-flash', location: 'us-central1' },
-                        { model: 'gemini-4-hydrogen', location: 'global' },
                     ]
                     : [
-                        { model: mappedModel, location: mappedModel.includes('2.5') ? 'us-central1' : 'global' },
+                        { model: mappedModel, location: resolveUgcLoc(mappedModel) },
                         { model: 'gemini-3.8-flash', location: 'global' },
-                        { model: 'gemini-4-neon', location: 'global' },
+                        { model: 'gemini-4-neon', location: 'eu' },
+                        { model: 'gemini-4-hydrogen', location: 'us' },
                         { model: 'gemini-2.5-flash', location: 'global' },
                         { model: 'gemini-2.5-flash', location: 'us-central1' },
                         { model: 'gemini-3.1-pro-preview', location: 'global' },

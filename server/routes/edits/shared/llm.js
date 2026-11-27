@@ -381,8 +381,14 @@ export async function callGeminiModel({
           continue;
         }
         try {
-          // Gemini 4 Neon, Hydrogen, Carbon, Argon, and 3.8 are published under global.
-          const region = /neon|hydrogen|carbon|argon|3\.8/i.test(modelId) ? 'global' : defaultRegion;
+          // Gemini 4 Neon runs on 'eu'; Hydrogen, Carbon, Argon run on 'us' multi-region; 3.8 runs on 'global'.
+          const region = /neon/i.test(modelId)
+            ? 'eu'
+            : /hydrogen|carbon|argon/i.test(modelId)
+            ? 'us'
+            : /3\.8/i.test(modelId)
+            ? 'global'
+            : defaultRegion;
           const host = region === 'global' ? 'aiplatform.googleapis.com' : `${region}-aiplatform.googleapis.com`;
           const apiVersion = enableGoogleSearch || enableUrlContext || canAttachFunctionTools || /hydrogen|neon|3\.8/i.test(modelId) ? 'v1beta1' : 'v1';
           const url = `https://${host}/${apiVersion}/projects/${projectId}/locations/${region}/publishers/google/models/${modelId}:generateContent`;

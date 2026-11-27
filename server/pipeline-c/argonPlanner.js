@@ -321,7 +321,7 @@ export async function planPipelineCStory({ input, duration, beatDurations, templ
   const adBrief = normalizedTemplateId === 'productAd'
     ? normalizeProductAdBrief({ input, duration, aspectRatio, language, references, userOverrides })
     : null;
-  const vertexLocation = process.env.PIPELINE_C_VERTEX_LOCATION || 'global';
+  const vertexLocation = process.env.PIPELINE_C_VERTEX_LOCATION || 'us';
   // Keep the model timeout below the HTTP server's 15-minute socket timeout,
   // leaving time for the route to return a useful error or completed plan.
   const plannerTimeoutMs = Number(process.env.PIPELINE_C_ARGON_TIMEOUT_MS) || 12 * 60 * 1000;

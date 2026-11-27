@@ -260,10 +260,10 @@ async function callVertexMultimodal({ getVertexToken, projectId }, systemInstruc
   const resolvedProject = projectId || process.env.GOOGLE_PROJECT_ID || 'new-zerolens-api';
   const attempts = [
     { model: 'gemini-3.8-flash', location: 'global', apiVersion: 'v1beta1' },
-    { model: 'gemini-4-neon', location: 'global', apiVersion: 'v1beta1' },
+    { model: 'gemini-4-neon', location: 'eu', apiVersion: 'v1beta1' },
+    { model: 'gemini-4-hydrogen', location: 'us', apiVersion: 'v1beta1' },
     { model: 'gemini-2.5-flash', location: 'global', apiVersion: 'v1beta1' },
     { model: 'gemini-2.5-flash', location: 'us-central1', apiVersion: 'v1' },
-    { model: 'gemini-4-hydrogen', location: 'global', apiVersion: 'v1beta1' },
   ];
   let lastError = null;
 
